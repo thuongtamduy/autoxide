@@ -1,6 +1,6 @@
-// Hợp đồng của `RelocateTable`: kernel mở transaction qua `RelocationContext::begin_on` rồi gọi `copy_into` /
-// `clean_from` của bảng, nhận đúng số dòng bảng trả về. Snapshot của nguồn mở được khi transaction ở đích (cùng
-// database) đang mở.
+// Hợp đồng của `RelocateTable`: kernel gọi `copy_into` (bảng tự mở transaction ở đích qua `begin_target`) và
+// `clean_from` (bảng tự mở transaction ở nguồn qua `begin_source`, theo lô) của bảng, nhận đúng số dòng bảng trả về. Snapshot của
+// nguồn mở được khi transaction ở đích (cùng database) đang mở.
 
 use crate::db::SqlQueries as _;
 use std::collections::HashSet;
@@ -11,7 +11,6 @@ use uuid::Uuid;
 use super::{RelocateTable, RelocationContext, RelocationKind, TableReport};
 use crate::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use crate::database::Database;
-use crate::db::AllTenantsTx;
 use crate::error::Error;
 use crate::tenancy::{OrgId, TenantId};
 
@@ -22,14 +21,20 @@ impl RelocateTable for Handler {
     async fn plan(&self, _context: &RelocationContext) -> Result<TableReport, Error> {
         Ok(TableReport::rows(0))
     }
-    async fn copy_into(&self, context: &RelocationContext, _: &AllTenantsTx) -> Result<u64, Error> {
-        // Đọc nguồn trong lúc transaction ở đích đang mở (cùng database ở test này).
+    async fn copy_into(&self, context: &RelocationContext) -> Result<u64, Error> {
+        // Đọc nguồn trong lúc transaction ở đích (bảng tự mở) đang mở (cùng database ở test này).
+        let target = context.begin_target().await?;
         let snapshot = context.source_snapshot().await?;
         let rows: Vec<(i64,)> = snapshot.sql("SELECT CAST(1 AS BIGINT)").all().await?;
         snapshot.finish().await?;
+        target.commit().await?;
         Ok(rows.len() as u64)
     }
-    async fn clean_from(&self, _: &RelocationContext, _: &AllTenantsTx) -> Result<u64, Error> {
+    async fn clean_from(&self, context: &RelocationContext) -> Result<u64, Error> {
+        // Hai lô, mỗi lô một transaction ngắn ở nguồn.
+        for _ in 0..2 {
+            context.begin_source().await?.commit().await?;
+        }
         Ok(2)
     }
 }
@@ -56,10 +61,8 @@ async fn kernel_goi_copy_into_va_clean_from_cua_bang() {
         let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
         let context = context(&database);
         let handler: &dyn RelocateTable = &Handler;
-        let transaction = RelocationContext::begin_on(&database).await.unwrap();
-        let copied = handler.copy_into(&context, &transaction).await.unwrap();
-        let cleaned = handler.clean_from(&context, &transaction).await.unwrap();
-        transaction.rollback().await.unwrap();
+        let copied = handler.copy_into(&context).await.unwrap();
+        let cleaned = handler.clean_from(&context).await.unwrap();
         assert_eq!((copied, cleaned), (1, 2));
     })
     .await

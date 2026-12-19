@@ -23,6 +23,73 @@ const RESERVED: [&str; 12] = [
     "type",
 ];
 
+/// File lock của workspace.
+const LOCK_FILE: &str = "Cargo.lock";
+
+/// Nơi lấy `Cargo.lock` của một tag phát hành (GitHub raw).
+pub fn lock_url(version: &str) -> String {
+    let path = REPOSITORY.trim_start_matches("https://github.com/");
+    format!("https://raw.githubusercontent.com/{path}/v{version}/{LOCK_FILE}")
+}
+
+/// `Cargo.lock` của core theo `core`: bản tag tải từ GitHub (lock của đúng tag, nên repo mới bắt đầu từ bộ phiên bản
+/// thư viện mà bản phát hành đã được test), `--core-path` đọc lock của bản checkout. Tải bằng lệnh `curl`: CLI cố ý không
+/// kéo thư viện HTTP (người lạ `cargo install` nó; `reqwest` + rustls nhân thời gian build lên nhiều lần cho một lần tải
+/// duy nhất). Không tải được thì trả lỗi; người gọi cảnh báo bằng [`lock_warning`] và để cargo tự giải phiên bản.
+pub fn core_lock(core: &CoreSource<'_>) -> Result<String, String> {
+    match core {
+        CoreSource::Path(dir) => fs::read_to_string(dir.join(LOCK_FILE))
+            .map_err(|error| format!("cannot read {}: {error}", dir.join(LOCK_FILE).display())),
+        CoreSource::Tag(version) => download("curl", &lock_url(version)),
+    }
+}
+
+/// Tải `url` bằng chương trình `program` (`curl`; test thay bằng tên không có để thử nhánh máy thiếu curl).
+fn download(program: &str, url: &str) -> Result<String, String> {
+    let output = std::process::Command::new(program)
+        .args(["--fail", "--silent", "--show-error", "--location", "--max-time", "30", url])
+        .output()
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => {
+                format!("`{program}` is not installed, so {url} could not be downloaded")
+            }
+            _ => format!("cannot run `{program}` to download {url}: {error}"),
+        })?;
+    if !output.status.success() {
+        return Err(format!(
+            "cannot download {url}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    String::from_utf8(output.stdout).map_err(|_| format!("{url} is not text"))
+}
+
+/// Lời cảnh báo khi không lấy được lock của core (`error` từ [`core_lock`] / [`write_lock`]): hậu quả, và cách làm tay
+/// (với bản tag: tải đúng `url` rồi `cargo update --workspace`).
+pub fn lock_warning(error: &str, core: &CoreSource<'_>, target: &Path) -> String {
+    let lock = target.join(LOCK_FILE);
+    let fetch = match core {
+        CoreSource::Tag(version) => {
+            format!("download {} (any browser or HTTP tool)", lock_url(version))
+        }
+        CoreSource::Path(dir) => format!("copy {}", dir.join(LOCK_FILE).display()),
+    };
+    format!(
+        "warning: {error}\n  \
+         without it, the first build resolves every library to its newest version instead of the versions this \
+         Autoxide release was tested with, and may fail to compile or behave differently.\n  \
+         to fix it by hand: {fetch}, save it as {}, then run `cargo update --workspace` in {}.",
+        lock.display(),
+        target.display()
+    )
+}
+
+/// Ghi `text` làm `Cargo.lock` của workspace ở `target`.
+pub fn write_lock(target: &Path, text: &str) -> Result<(), String> {
+    let path = target.join(LOCK_FILE);
+    fs::write(&path, text).map_err(|error| format!("cannot write {}: {error}", path.display()))
+}
+
 /// Một dạng chữ của khuôn và chữ thay nó.
 pub struct Rename {
     pub from: String,
@@ -348,6 +415,63 @@ mod tests {
         assert!(out.contains("members = [\"bookmarks\", \"server\"]"), "{out}");
     }
 
+    #[test]
+    fn lock_cua_tag_lay_tu_dung_tag() {
+        assert_eq!(
+            lock_url("1.2.3"),
+            "https://raw.githubusercontent.com/thuongtamduy/autoxide/v1.2.3/Cargo.lock"
+        );
+    }
+
+    #[test]
+    fn lock_cua_core_path_doc_tu_checkout_va_ghi_vao_workspace() {
+        let core =
+            std::env::temp_dir().join(format!("autoxide-cli-lock-core-{}", std::process::id()));
+        let target =
+            std::env::temp_dir().join(format!("autoxide-cli-lock-new-{}", std::process::id()));
+        for dir in [&core, &target] {
+            let _ = fs::remove_dir_all(dir);
+            fs::create_dir_all(dir).unwrap();
+        }
+        // Không có lock trong checkout: lỗi nói rõ, không ghi gì.
+        assert!(core_lock(&CoreSource::Path(&core)).unwrap_err().contains("Cargo.lock"));
+        fs::write(core.join("Cargo.lock"), "# lock of the core\n").unwrap();
+        let text = core_lock(&CoreSource::Path(&core)).unwrap();
+        write_lock(&target, &text).unwrap();
+        assert_eq!(fs::read_to_string(target.join("Cargo.lock")).unwrap(), "# lock of the core\n");
+        let _ = fs::remove_dir_all(&core);
+        let _ = fs::remove_dir_all(&target);
+    }
+
+    /// Máy không có `curl`: lỗi nói rõ thiếu chương trình nào và URL nào; lời cảnh báo nêu hậu quả và cách làm tay.
+    #[test]
+    fn may_khong_co_curl_bao_ro_hau_qua_va_cach_lam_tay() {
+        let url = lock_url("1.2.3");
+        let error = download("autoxide-no-such-downloader", &url).unwrap_err();
+        assert_eq!(
+            error,
+            format!(
+                "`autoxide-no-such-downloader` is not installed, so {url} could not be downloaded"
+            )
+        );
+        let target = Path::new("acme");
+        let warning = lock_warning(&error, &CoreSource::Tag("1.2.3"), target);
+        assert!(warning.starts_with(&format!("warning: {error}")), "{warning}");
+        assert!(warning.contains("newest version"), "{warning}");
+        assert!(warning.contains(&format!("download {url}")), "{warning}");
+        assert!(
+            warning.contains(&format!("save it as {}", target.join("Cargo.lock").display())),
+            "{warning}"
+        );
+        assert!(warning.contains("cargo update --workspace"), "{warning}");
+        // `--core-path`: chép lock của bản checkout.
+        let warning = lock_warning("x", &CoreSource::Path(Path::new("core")), target);
+        assert!(
+            warning.contains(&format!("copy {}", Path::new("core").join("Cargo.lock").display())),
+            "{warning}"
+        );
+    }
+
     /// Sinh thật từ khuôn NHÚNG trong binary: đổi hết tên, phụ thuộc core bằng git tag, không còn đường dẫn vào
     /// repo core; tên đụng module chính thức hay thư mục đã có bị từ chối.
     #[test]
@@ -384,9 +508,11 @@ mod tests {
         ] {
             assert!(relative.contains(&expected.to_owned()), "{expected} missing: {relative:?}");
         }
-        assert!(!relative.iter().any(|path| {
-            path.starts_with("target") || path.starts_with(MINIMAL_MODULE) || path == "Cargo.lock"
-        }));
+        assert!(
+            !relative
+                .iter()
+                .any(|path| { path.starts_with("target") || path.starts_with(MINIMAL_MODULE) })
+        );
         let manifest = fs::read_to_string(target.join("Cargo.toml")).unwrap();
         assert!(
             manifest.contains(

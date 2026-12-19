@@ -315,24 +315,24 @@ async fn dry_run_bao_loi_dung_dong_va_khong_ghi() {
 async fn nhap_that_ghi_theo_lo_va_chay_lai_sau_loi_may_chu_khong_ghi_trung() {
     TestDatabase::run(async |test| {
         let (app, trace) = app(test).await;
-        // 1 200 dòng = 3 lô (500, 500, 200); dòng `item-0700` (lô thứ hai) làm lần ghi đầu hỏng như đĩa đầy.
+        // 480 dòng = 3 lô (200, 200, 80); dòng `item-0270` (lô thứ hai) làm lần ghi đầu hỏng như đĩa đầy.
         let mut csv = String::from("name,qty\n");
-        for n in 0..1200 {
+        for n in 0..480 {
             csv.push_str(&format!("item-{n:04},{n}\n"));
         }
-        trace.lock().unwrap().fail_once_on = Some("item-0700".to_owned());
+        trace.lock().unwrap().fail_once_on = Some("item-0270".to_owned());
         let (status, created) = create(&app, "ada", "", csv).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
         let id = created["data"]["id"].as_str().unwrap().to_owned();
         drain(&app).await;
 
-        // Lô đầu đã commit, lô hai hỏng: lượt vẫn chạy, tiến độ dừng ở 500.
+        // Lô đầu đã commit, lô hai hỏng: lượt vẫn chạy, tiến độ dừng ở 200.
         let (_, import) = get(&app, "ada", &format!("/{id}")).await;
         assert_eq!(import["data"]["status"], "running", "{import}");
-        assert_eq!(import["data"]["rows_written"], 500);
-        assert_eq!(items(&app, "acme").await.len(), 500);
+        assert_eq!(import["data"]["rows_written"], 200);
+        assert_eq!(items(&app, "acme").await.len(), 200);
 
-        // Job tới hạn chạy lại: đi tiếp từ dòng 501, không ghi lại lô đầu.
+        // Job tới hạn chạy lại: đi tiếp từ dòng 201, không ghi lại lô đầu.
         let all = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         all.sql("UPDATE kernel_jobs SET run_at = created_at WHERE completed_at IS NULL")
             .execute()
@@ -349,14 +349,14 @@ async fn nhap_that_ghi_theo_lo_va_chay_lai_sau_loi_may_chu_khong_ghi_trung() {
                 import["rows_written"].clone(),
                 import["rows_failed"].clone()
             ),
-            (json!(1200), json!(1200), json!(0))
+            (json!(480), json!(480), json!(0))
         );
         let written = items(&app, "acme").await;
-        assert_eq!(written.len(), 1200);
-        assert_eq!(written[1199].qty, Some(1199));
+        assert_eq!(written.len(), 480);
+        assert_eq!(written[479].qty, Some(479));
         // Lô hỏng được giữ chỗ lại với cùng tên lô (lượt chạy lại không giữ thêm).
         let batches = trace.lock().unwrap().batches.clone();
-        let second = format!("kernel.import:{id}:502:500");
+        let second = format!("kernel.import:{id}:202:200");
         assert_eq!(
             batches.iter().filter(|(reference, _)| *reference == second).count(),
             2,
@@ -366,7 +366,7 @@ async fn nhap_that_ghi_theo_lo_va_chay_lai_sau_loi_may_chu_khong_ghi_trung() {
 
         // Chạy lại job lần nữa không làm gì; file tạm đã xoá.
         drain(&app).await;
-        assert_eq!(items(&app, "acme").await.len(), 1200);
+        assert_eq!(items(&app, "acme").await.len(), 480);
         let tenant = app.tenant("acme").await.unwrap();
         let chunks = tenant
             .db()
@@ -584,10 +584,10 @@ async fn huy_khi_dang_chay_thi_dung_truoc_lo_ke_tiep() {
     TestDatabase::run(async |test| {
         let (app, trace) = app(test).await;
         let mut csv = String::from("name\n");
-        for n in 0..1200 {
+        for n in 0..480 {
             csv.push_str(&format!("item-{n:04}\n"));
         }
-        trace.lock().unwrap().fail_once_on = Some("item-0700".to_owned());
+        trace.lock().unwrap().fail_once_on = Some("item-0270".to_owned());
         let (_, created) = create(&app, "ada", "", csv).await;
         let id = created["data"]["id"].as_str().unwrap().to_owned();
         drain(&app).await;
@@ -604,8 +604,8 @@ async fn huy_khi_dang_chay_thi_dung_truoc_lo_ke_tiep() {
         drain(&app).await;
         let (_, import) = get(&app, "ada", &format!("/{id}")).await;
         assert_eq!(import["data"]["status"], "cancelled", "{import}");
-        assert_eq!(import["data"]["rows_written"], 500);
-        assert_eq!(items(&app, "acme").await.len(), 500);
+        assert_eq!(import["data"]["rows_written"], 200);
+        assert_eq!(items(&app, "acme").await.len(), 200);
     })
     .await
     .unwrap();

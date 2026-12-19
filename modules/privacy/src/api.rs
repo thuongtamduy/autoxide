@@ -28,7 +28,8 @@
 //!
 //! A child's consent counts only with the consent of a parent or guardian, and also their own from the age the law
 //! sets (both thresholds are data with effective dates, `GET /api/v1/privacy/rules`): record the person's birth date
-//! (`PUT /api/v1/privacy/subjects/{id}/birth-date`) when they may be a child. With no birth date the person counts as
+//! (`PUT /api/v1/privacy/subjects/{id}/birth-date` for staff, [`SubjectConsents::record_birth_date`] for a module,
+//! `PUT /api/v1/privacy/me/birth-date` for the user themselves) when they may be a child. With no birth date the person counts as
 //! an adult: checking a person's age before processing their data is the tenant's duty (Decree 330/2026/ND-CP Article
 //! 60), the module only applies the birth date it is given.
 //!
@@ -108,6 +109,186 @@ pub fn restriction(event: &Delivered) -> Option<(Uuid, Option<String>)> {
     Some((user, purpose))
 }
 
+/// Name of the event recorded when a data subject must be told how their request stands: it was extended once, or
+/// closed as completed or rejected. `payload` has `request_id`, `subject_id`, `user_id` (`null` for a person without an
+/// account), `kind`, `outcome` (`extended`, `completed` or `rejected`), `due_at`, `closed_at` and `guardian_relation`
+/// (set when a parent, guardian or legal representative made the request: tell them too); never the reason, which the
+/// person reads with the request. A module that sends notifications tells the user, once per `request_id` and
+/// `outcome`; [`request_outcome`] reads it, and [`OutcomeRecipients`] gives the address of a person without an
+/// account or of the parent or guardian.
+pub const REQUEST_OUTCOME: &str = "privacy.request_outcome";
+
+/// What a [`REQUEST_OUTCOME`] event says, read by [`request_outcome`]. Never has the reason, the grounds or an address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RequestOutcome {
+    /// The request.
+    pub request_id: Uuid,
+    /// The data subject.
+    pub subject_id: Uuid,
+    /// The user to tell; `None` for a person without an account (use [`OutcomeRecipients`]).
+    pub user_id: Option<Uuid>,
+    /// `extended`, `completed` or `rejected`.
+    pub outcome: String,
+    /// Deadline to carry it out, extension included.
+    pub due_at: Timestamp,
+    /// When it was closed; `None` for `extended`.
+    pub closed_at: Option<Timestamp>,
+    /// `parent`, `guardian` or `court_appointed` when a parent or guardian made the request: tell them too
+    /// ([`OutcomeRecipients`]); `None`: the person themselves.
+    pub guardian_relation: Option<String>,
+}
+
+/// The [`RequestOutcome`] of a [`REQUEST_OUTCOME`] event; `None` for another event, an unknown `outcome` or a wrong
+/// shape.
+pub fn request_outcome(event: &Delivered) -> Option<RequestOutcome> {
+    if event.name != REQUEST_OUTCOME {
+        return None;
+    }
+    let payload = &event.payload;
+    let id = |key: &str| payload.get(key)?.as_str()?.parse::<Uuid>().ok();
+    let time =
+        |key: &str| payload.get(key)?.as_str().and_then(|raw| Timestamp::parse_rfc3339(raw).ok());
+    let outcome = payload.get("outcome")?.as_str()?;
+    if !["extended", "completed", "rejected"].contains(&outcome) {
+        return None;
+    }
+    Some(RequestOutcome {
+        request_id: id("request_id")?,
+        subject_id: id("subject_id")?,
+        user_id: id("user_id"),
+        outcome: outcome.to_owned(),
+        due_at: time("due_at")?,
+        closed_at: time("closed_at"),
+        guardian_relation: payload
+            .get("guardian_relation")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+    })
+}
+
+/// Where to tell a person without an account, or the parent or guardian who made a request, how it stands.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct OutcomeRecipient {
+    /// The address given with the request, normalized. Send only there; never log it.
+    pub email: String,
+    /// `vi` or `en`; `None`: the sender's default.
+    pub locale: Option<String>,
+}
+
+impl std::fmt::Debug for OutcomeRecipient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OutcomeRecipient").field("locale", &self.locale).finish_non_exhaustive()
+    }
+}
+
+impl OutcomeRecipient {
+    /// An address in `locale` (`None`: default).
+    pub fn new(email: impl Into<String>, locale: Option<String>) -> Self {
+        OutcomeRecipient { email: email.into(), locale }
+    }
+}
+
+/// The address to tell about a [`REQUEST_OUTCOME`] when [`RequestOutcome::user_id`] is `None` or a parent or guardian
+/// made the request. The module providing [`Consents`] provides this too.
+#[autoxide_kernel::async_trait]
+pub trait OutcomeRecipients: Send + Sync {
+    /// Any module can ask for any request of the tenant, so ask only from the listener of [`REQUEST_OUTCOME`], once
+    /// per event. The address given with request `request_id` (by the person, the parent or guardian, or the staff who
+    /// recorded it), if one was given for someone who needs it, it is the subject's own address on record or its owner
+    /// confirmed it (see [`ContactConfirmations`]), and it is still kept: it is deleted a day after the request closes,
+    /// when it was not confirmed in time, and when the subject is erased. `None` otherwise: nothing to send.
+    async fn outcome_recipient(
+        &self,
+        tenant: &TenantContext,
+        request_id: Uuid,
+    ) -> Result<Option<OutcomeRecipient>, Error>;
+}
+
+/// Name of the event recorded when a data subject request was made with an email address to tell how it stands that is
+/// not the subject's own address on record (a parent or guardian, staff recording it, a user making it for a child).
+/// `payload` has `request_id` only: never the address or a token. The module that sends mails subscribes to it, calls
+/// [`ContactConfirmations::contact_confirmation`] with [`request_contact_id`], and sends the mail it returns, once per
+/// `request_id`. Until the owner confirms, [`OutcomeRecipients`] gives `None` for that request.
+pub const REQUEST_CONTACT_ADDED: &str = "privacy.request_contact_added";
+
+/// `request_id` of a [`REQUEST_CONTACT_ADDED`] event; `None` for another event or a wrong shape.
+pub fn request_contact_id(event: &Delivered) -> Option<Uuid> {
+    if event.name != REQUEST_CONTACT_ADDED {
+        return None;
+    }
+    event.payload["request_id"].as_str()?.parse().ok()
+}
+
+/// The mail asking the owner of an address to confirm it, for one [`REQUEST_CONTACT_ADDED`] event. Its `Debug` output
+/// hides the address, the token and the link, so logging it leaks nothing.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ContactConfirmationMail {
+    /// The address left with the request, normalized. Send only there.
+    pub email: String,
+    /// Language of the mail: `vi` or `en`; `None`: default.
+    pub locale: Option<String>,
+    /// Id of the request, to quote in the mail.
+    pub request_id: Uuid,
+    /// A fresh confirmation token: whoever holds it confirms the address at
+    /// `POST /api/v1/privacy/request-contacts/confirm`. Put it in the mail only; never log it or put it in an event.
+    pub token: String,
+    /// When the token stops working; an address not confirmed by then is deleted.
+    pub expires_at: Timestamp,
+    /// The page of the tenant's app that takes the token (the tenant setting `privacy.link.contact_confirmation`,
+    /// `{token}` already filled); `None` when the tenant set none: put the token itself in the mail.
+    pub link: Option<String>,
+}
+
+impl std::fmt::Debug for ContactConfirmationMail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ContactConfirmationMail")
+            .field("locale", &self.locale)
+            .field("request_id", &self.request_id)
+            .field("expires_at", &self.expires_at)
+            .field("link", &self.link.as_ref().map(|_| "…"))
+            .finish_non_exhaustive()
+    }
+}
+
+impl ContactConfirmationMail {
+    /// A mail to `email` in `locale` for request `request_id`, carrying `token` (valid until `expires_at`), and the
+    /// page `link` when the tenant set one.
+    pub fn new(
+        email: impl Into<String>,
+        locale: Option<String>,
+        request_id: Uuid,
+        token: impl Into<String>,
+        expires_at: Timestamp,
+        link: Option<String>,
+    ) -> Self {
+        ContactConfirmationMail {
+            email: email.into(),
+            locale,
+            request_id,
+            token: token.into(),
+            expires_at,
+            link,
+        }
+    }
+}
+
+/// Mails asking the owner of an address left with a data subject request to confirm it. The module providing
+/// [`Consents`] provides this too.
+#[autoxide_kernel::async_trait]
+pub trait ContactConfirmations: Send + Sync {
+    /// The mail for request `request_id` of a [`REQUEST_CONTACT_ADDED`] event, with a token issued now. `None` when
+    /// there is nothing to send: the address was confirmed, deleted or not confirmed in time, the subject was erased,
+    /// or, for a request not recorded by staff, the address already got 3 confirmation mails today.
+    async fn contact_confirmation(
+        &self,
+        tenant: &TenantContext,
+        request_id: Uuid,
+    ) -> Result<Option<ContactConfirmationMail>, Error>;
+}
+
 /// Consent of data subjects to the purposes the tenant declared.
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
@@ -129,6 +310,26 @@ pub trait Consents: Send + Sync {
         user_id: Uuid,
         purpose: &str,
     ) -> Result<bool, Error>;
+
+    /// [`has_consent`](Consents::has_consent) for many users at once: the ids among `user_ids` whose consent to the
+    /// purpose with key `purpose` counts NOW, in input order, without repeats. The same rule and errors; a few queries
+    /// per thousand ids instead of a few per user — ask it before a run over many people (a mailing, an export).
+    /// The default asks [`has_consent`](Consents::has_consent) for each id.
+    async fn has_consent_many(
+        &self,
+        tenant: &TenantContext,
+        user_ids: &[Uuid],
+        purpose: &str,
+    ) -> Result<Vec<Uuid>, Error> {
+        let mut counted = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for id in user_ids {
+            if seen.insert(*id) && self.has_consent(tenant, *id, purpose).await? {
+                counted.push(*id);
+            }
+        }
+        Ok(counted)
+    }
 
     /// Whether user `user_id` of tenant `tenant` asked to restrict, or objected to, the processing of their data for
     /// the purpose with key `purpose`, and that request is in force NOW: a request of kind `restrict` or `object` for
@@ -186,6 +387,9 @@ pub struct CurrentNotice {
     pub text: String,
     /// Sensitive personal data is processed; the person must be told.
     pub sensitive: bool,
+    /// What the processing rests on: ask for consent only when it is `consent`; for another basis show the notice for
+    /// information — recording a consent is refused (`privacy.consent_not_basis`).
+    pub legal_basis: String,
 }
 
 /// One consent or withdrawal to record for a [`Subject`].
@@ -297,6 +501,17 @@ pub trait SubjectConsents: Send + Sync {
         tenant: &TenantContext,
         subject: &Subject,
     ) -> Result<String, Error>;
+
+    /// Records the birth date of `subject` (registering it the first time), replacing one recorded before: for example
+    /// the sign-up form of the tenant's app after checking the person's age (Decree 330/2026/ND-CP Article 60). From
+    /// then on a child needs the consent of a parent or guardian. A date in the future or before 1900 is a validation
+    /// error on `birth_date`. A signed-in user may also give their own once, at `PUT /api/v1/privacy/me/birth-date`.
+    async fn record_birth_date(
+        &self,
+        tenant: &TenantContext,
+        subject: &Subject,
+        birth_date: autoxide_kernel::time::Date,
+    ) -> Result<(), Error>;
 }
 
 /// Name of the event recorded when a person without an account asked for a new request link by email

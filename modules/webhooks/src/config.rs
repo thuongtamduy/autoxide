@@ -57,6 +57,17 @@ pub(crate) const ENDPOINT_CONCURRENCY: Setting = Setting::new(
 )
 .with_default("2");
 
+pub(crate) const MAX_ENDPOINTS: Setting = Setting::new(
+    "AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS",
+    "The most webhook endpoints one tenant keeps at once, at every unit, turned off or not (1 to 10000). Applies to \
+     every tenant, with or without a plan; a plan's `webhooks.endpoints` limit can only be lower. Each event is checked \
+     against every endpoint of its tenant, so this bounds the work one event costs.",
+)
+.with_default("1000");
+
+/// Mặc định của [`MAX_ENDPOINTS`].
+pub(crate) const DEFAULT_MAX_ENDPOINTS: i64 = 1000;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WebhooksConfig {
     pub allow_http: bool,
@@ -68,6 +79,8 @@ pub(crate) struct WebhooksConfig {
     pub keep_bodies_days: i64,
     /// Số lần gửi tối đa cùng lúc tới một endpoint (`load`).
     pub endpoint_concurrency: i32,
+    /// Số endpoint tối đa của một khách, mọi gói.
+    pub max_endpoints: i64,
 }
 
 impl Default for WebhooksConfig {
@@ -79,6 +92,7 @@ impl Default for WebhooksConfig {
             keep_attempts_days: crate::delivery::KEEP_DELIVERIES_DAYS,
             keep_bodies_days: DEFAULT_KEEP_BODIES_DAYS,
             endpoint_concurrency: 2,
+            max_endpoints: DEFAULT_MAX_ENDPOINTS,
         }
     }
 }
@@ -96,7 +110,12 @@ impl WebhooksConfig {
         });
         let endpoint_concurrency =
             reader.get_with(&ENDPOINT_CONCURRENCY, |raw| parse_in_range(raw, 1i32, 64));
+        // Trần 10000: danh sách ID endpoint của một khách còn nằm gọn trong một câu `IN (…)` (SQLite tối đa 32766
+        // tham số, Postgres 65535).
+        let max_endpoints =
+            reader.get_with(&MAX_ENDPOINTS, |raw| parse_in_range(raw, 1i64, 10_000));
         Ok(WebhooksConfig {
+            max_endpoints: max_endpoints?,
             endpoint_concurrency: endpoint_concurrency?,
             allow_http: allow_http?,
             allow_private_networks: allow_private_networks?,
@@ -138,6 +157,10 @@ mod tests {
         assert_eq!(short.keep_bodies_days, 1);
         assert!(read(&[("AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS", "0")]).is_err());
         assert!(read(&[("AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS", "31")]).is_err());
+        assert_eq!(config.max_endpoints, 1000);
+        assert_eq!(read(&[("AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS", "5")]).unwrap().max_endpoints, 5);
+        assert!(read(&[("AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS", "0")]).is_err());
+        assert!(read(&[("AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS", "10001")]).is_err());
         let one = read(&[("AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY", "1")]).unwrap();
         assert_eq!(one.endpoint_concurrency, 1);
         assert!(read(&[("AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY", "0")]).is_err());

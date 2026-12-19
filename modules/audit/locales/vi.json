@@ -1,5 +1,8 @@
 {
+  "audit.anchor_unavailable": "Không đọc hay ghi được nơi lưu checkpoint audit `{store}`; chưa xoá gì. Sửa nơi lưu (`AUTOXIDE_AUDIT_ANCHOR_DIR` hay module bộ nối cung cấp nó) rồi thử lại.",
+  "audit.chain_broken": "Nhật ký audit của khách không khớp đầu chuỗi đã ký hay checkpoint ngoài gần nhất, nên không ký checkpoint mới (và không xoá được khách: chưa xoá gì). Chạy kiểm nhật ký audit (`POST /api/v1/audit/verification` dưới tên khách, hay `autoxide doctor`) để tìm dòng hỏng đầu tiên; lượt lùi phiên bản còn dở thì chạy lại rồi `autoxide migrate up`; nơi lưu checkpoint bị đổi thì khôi phục. Nhật ký bị sửa là chứng cứ: giữ lại và điều tra trước khi thử lại.",
   "audit.entry_not_found": "Không có dòng audit `{id}`.",
+  "audit.export_too_large_for_tool": "Bản xuất lớn hơn {limit} dòng hay {megabytes} MB, mức tối đa một tool trả về; thu hẹp bằng `from` và `to`, hay tải file qua `GET /api/v1/audit/export`.",
   "audit.export_too_large": "Bản xuất lớn hơn {limit} dòng hay {megabytes} MB dữ liệu; thu hẹp bằng `from` và `to`.",
   "audit.verify_selected_records_key": "API key chỉ dùng cho bản ghi đã chọn không kiểm được cả nhật ký audit; dùng key không có giới hạn đó.",
   "field:must be a module that records changes: the part before the dot of an `action` such as `auth.user_updated`": "phải là module có ghi thay đổi: phần trước dấu chấm của một `action` như `auth.user_updated`",
@@ -10,6 +13,7 @@
   "text:Audit log": "Nhật ký audit",
   "text:Check that the tenant's audit log was not changed, removed or inserted into after it was written (hash chain and outside checkpoints). Shows counts and the first broken entry only.": "Kiểm nhật ký audit của khách không bị sửa, xoá hay chèn thêm sau khi ghi (chuỗi băm và checkpoint ngoài database). Chỉ cho thấy số dòng và dòng hỏng đầu tiên.",
   "text:Read and export the audit log of the records at the units where it is granted: who changed what, when, before and after. The before and after values hold the data of every module (draft content, private media details, user names), so at depth `tenant` this amounts to reading everything.": "Xem và xuất nhật ký audit của các bản ghi ở những nút được cấp quyền: ai đổi gì, lúc nào, trước và sau. Giá trị trước và sau chứa dữ liệu của mọi module (bản nháp, thông tin media riêng tư, tên người dùng), nên ở độ sâu `tenant` có quyền này là đọc được mọi thứ.",
+  "text:See the client IP address and source port of the request behind each audit entry you can read (personal data, kept for the legal log of sign-ins and changes).": "Xem địa chỉ IP và cổng nguồn của request đằng sau mỗi dòng audit bạn đọc được (dữ liệu cá nhân, giữ làm nhật ký đăng nhập và thay đổi theo luật).",
   "text:Settings": "Cài đặt",
   "text:Someone exported the audit log (`GET /api/v1/audit/export`): the filters, the file format and the number of entries; the actor is who exported it.": "Có người đã xuất nhật ký audit (`GET /api/v1/audit/export`): bộ lọc, định dạng file và số dòng; người làm là người đã xuất."
 }

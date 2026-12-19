@@ -112,8 +112,15 @@ autoxide_kernel::pagination::Page
 autoxide_kernel::pagination::PageQuery
 autoxide_kernel::pagination::NaturalOrderPageQuery
 autoxide_kernel::pagination::SortChoicePageQuery
+autoxide_kernel::pagination::PageRequest
+autoxide_kernel::pagination::Pagination
+autoxide_kernel::pagination::Order
+autoxide_kernel::pagination::MAX_LIMIT
+autoxide_kernel::pagination::page_of
 autoxide_kernel::response::Data
 autoxide_kernel::response::Created
+autoxide_kernel::response::Accepted
+autoxide_kernel::response::AcceptedAt
 autoxide_kernel::response::Problem
 autoxide_kernel::response::ProblemField
 
@@ -152,6 +159,7 @@ autoxide_kernel::event::Subscription
 autoxide_kernel::event::Delivered
 autoxide_kernel::event::EventHandler
 autoxide_kernel::event::EventScope
+autoxide_kernel::event::RequestOrigin
 autoxide_kernel::job::JobQueue
 autoxide_kernel::job::EnqueueOptions
 autoxide_kernel::job::JobStatus
@@ -204,6 +212,15 @@ autoxide_kernel::privacy::DataProcessorRegistry
 autoxide_kernel::privacy::Processor
 autoxide_kernel::privacy::ProcessorService
 autoxide_kernel::privacy::data_kind
+autoxide_kernel::privacy::DataCategory
+autoxide_kernel::privacy::Keep
+autoxide_kernel::privacy::RetentionPolicy
+autoxide_kernel::privacy::MASK
+autoxide_kernel::privacy::mask_email
+autoxide_kernel::privacy::mask_phone
+autoxide_kernel::privacy::mask_text
+autoxide_kernel::privacy::mask_url
+autoxide_kernel::privacy::SensitiveReads
 autoxide_kernel::version::IfMatch
 autoxide_kernel::version::Tagged
 autoxide_kernel::version::MaybeTagged
@@ -211,17 +228,30 @@ autoxide_kernel::version::etag
 autoxide_kernel::version::changed
 autoxide_kernel::version::changed_with
 autoxide_kernel::version::none_match
+autoxide_kernel::version::Masked
 autoxide_kernel::time::Timestamp
 autoxide_kernel::time::Date
 autoxide_kernel::time::Duration
 autoxide_kernel::time::TimeZone
 autoxide_kernel::time::DateTime
 autoxide_kernel::time::Weekday
+autoxide_kernel::time::TimeOfDay
+autoxide_kernel::time::Precision
+autoxide_kernel::time::TimeUnit
+autoxide_kernel::time::ParseError
 autoxide_kernel::currency::Currency
 autoxide_kernel::currency::CURRENCIES
 autoxide_kernel::secret::SecretKey
 autoxide_kernel::secret::random_token
 autoxide_kernel::secret::sha256
+autoxide_kernel::secret::Sealer
+autoxide_kernel::secret::Plaintext
+autoxide_kernel::secret::is_sealed
+# Kiểu của test: `TestDatabase::connect` trả nó, `all_tenants` / `control_plane` / `schema_snapshot` nhận nó. Ở bản dựng
+# mặc định chỉ còn `backend()`; mở database và các hàm của binary ở sau feature `host`.
+autoxide_kernel::database::Database
+# Quan hệ GraphQL module khai (`Manifest::graphql`).
+autoxide_kernel::graphql::Relation
 
 # ---- autoxide-testkit: đồ dùng test cho module ----
 autoxide_testkit::TestDatabase
@@ -237,6 +267,39 @@ autoxide_testkit::all_tenants
 autoxide_testkit::control_plane
 autoxide_testkit::http::StatusCode
 autoxide_testkit::http::Method
+autoxide_testkit::TEST_DATABASE_URL
+autoxide_testkit::leak_check
+autoxide_testkit::branch_leak_check
+autoxide_testkit::cursor_leak_check
+autoxide_testkit::schema_snapshot
+autoxide_testkit::schema_snapshot_where
+autoxide_testkit::SchemaSnapshot
+autoxide_testkit::TableSnapshot
+autoxide_testkit::ColumnSnapshot
+autoxide_testkit::IndexSnapshot
+autoxide_testkit::schema_ownership_violations
+autoxide_testkit::schema_tenancy_violations
+autoxide_testkit::module_openapi
+autoxide_testkit::check_openapi_snapshot
+# Đồ giả của hợp đồng ổn định `tenancy::TenantSettings`.
+autoxide_testkit::FakeTenantSettings
+# Client MCP của `TestApp::mcp` và kiểu vào / ra của nó.
+autoxide_testkit::mcp::McpClient
+autoxide_testkit::mcp::McpClientError
+autoxide_testkit::mcp::CallToolRequestParams
+autoxide_testkit::mcp::ReadResourceRequestParams
+autoxide_testkit::mcp::GetPromptRequestParams
+autoxide_testkit::mcp::CallToolResult
+autoxide_testkit::mcp::Meta
+autoxide_testkit::mcp::Tool
+autoxide_testkit::mcp::ToolAnnotations
+autoxide_testkit::mcp::Resource
+autoxide_testkit::mcp::ReadResourceResult
+autoxide_testkit::mcp::ResourceContents
+autoxide_testkit::mcp::Prompt
+autoxide_testkit::mcp::PromptArgument
+autoxide_testkit::mcp::GetPromptResult
+autoxide_testkit::mcp::PromptMessage
 
 # ---- autoxide (thư viện): chỉ `Autoxide` ----
 autoxide::Autoxide

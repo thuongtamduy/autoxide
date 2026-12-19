@@ -62,6 +62,8 @@ impl UserService {
         self.forget_identities(transaction, tenant, actor, id).await?;
         revoke_durable_grants_in(transaction, tenant, &self.outbox, actor, id, "locked_out")
             .await?;
+        // Số điện thoại kẻ chiếm đã gắn (và xác minh bằng máy của nó): không để SMS của tài khoản tiếp tục tới nó.
+        crate::phone::remove_in(transaction, tenant, outbox, actor, id, "locked_out").await?;
         Ok(())
     }
 }

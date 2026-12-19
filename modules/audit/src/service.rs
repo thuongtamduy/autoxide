@@ -9,7 +9,7 @@ use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
 use crate::entity::AuditEntry;
-use crate::http::{AUDIT_READ, VerificationResponse};
+use crate::http::AUDIT_READ;
 
 /// Điều kiện lọc; trường `None` không lọc. Service kiểm mọi trường và báo mọi lỗi một lần.
 #[derive(Debug, Clone, Default)]
@@ -24,6 +24,8 @@ pub(crate) struct Filter {
     pub from: Option<Timestamp>,
     /// Chỉ thay đổi xảy ra trước lúc này.
     pub to: Option<Timestamp>,
+    /// Chỉ dòng của request này (`x-request-id`): nối dòng audit với nhật ký request.
+    pub request_id: Option<String>,
 }
 
 /// Loại bên làm hợp lệ trong bộ lọc `actor_kind` (giá trị `Actor::kind` của kernel).
@@ -44,9 +46,11 @@ pub(crate) struct AuditService {
     events: autoxide_kernel::unstable::event::EventCatalog,
     translations: autoxide_kernel::i18n::Translations,
     /// Khoá chuỗi và nơi lưu checkpoint, để kiểm chuỗi qua API (`None` ở test dựng service tay).
-    chain: Option<ChainAccess>,
+    pub(crate) chain: Option<ChainAccess>,
     /// Nơi ghi event của module (lần xuất audit log); `None` ở test dựng service tay.
     outbox: Option<autoxide_kernel::event::Outbox>,
+    /// Hàng đợi job của module (kiểm chuỗi chạy thành job); `None` ở test dựng service tay.
+    pub(crate) jobs: Option<autoxide_kernel::job::JobQueue>,
 }
 
 /// Thứ cần để kiểm chuỗi băm của một khách.
@@ -56,12 +60,51 @@ pub(crate) struct ChainAccess {
     pub anchors: crate::anchor::Anchors,
 }
 
-/// Số dòng tối đa của một lần xuất: nhiều hơn thì người gọi thu hẹp khoảng thời gian. Giữ cả file trong bộ nhớ, nên
-/// có trần cả số dòng lẫn cỡ dữ liệu ([`EXPORT_BYTES`]).
-pub(crate) const EXPORT_LIMIT: u64 = 20_000;
+/// Trần của một lần xuất: nhiều hơn thì người gọi thu hẹp khoảng thời gian. Giữ cả file trong bộ nhớ, nên có trần cả
+/// số dòng lẫn tổng cỡ trước / sau / chi tiết (file và các bản sao lúc dựng nó vài lần cỡ này).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ExportLimits {
+    pub(crate) entries: u64,
+    pub(crate) bytes: u64,
+    /// Cỡ tối đa của file đã dựng; `None`: không xét (file REST chỉ cần hai trần trên để chặn bộ nhớ).
+    pub(crate) content: Option<u64>,
+}
 
-/// Tổng cỡ tối đa của trước / sau / chi tiết trong một lần xuất (32 MB): file và các bản sao lúc dựng nó vài lần cỡ này.
-pub(crate) const EXPORT_BYTES: u64 = 32 * 1024 * 1024;
+impl ExportLimits {
+    /// File tải qua REST (`GET /api/v1/audit/export`): 20000 dòng, 32 MB.
+    pub(crate) const FILE: Self = Self { entries: 20_000, bytes: 32 * 1024 * 1024, content: None };
+    /// Tool MCP: nội dung nằm ngay trong câu trả lời cho agent, nên cả FILE ĐÃ DỰNG (mọi cột, không chỉ trước / sau)
+    /// không quá 1 MiB, cỡ `files.read_file`; hai trần đầu chỉ để dừng đọc sớm. Lớn hơn thì thu hẹp `from` / `to` hay
+    /// tải file qua REST.
+    pub(crate) const TOOL: Self =
+        Self { entries: 2_000, bytes: 1024 * 1024, content: Some(1024 * 1024) };
+
+    /// Lỗi khi vượt trần; tool chỉ thêm đường tải REST.
+    pub(crate) fn too_large(&self) -> Error {
+        let error = if self.content.is_some() {
+            Error::new(
+                autoxide_kernel::error::ErrorKind::Validation,
+                "audit.export_too_large_for_tool",
+                "The export is larger than {limit} entries or {megabytes} MB, the most a tool returns; narrow it \
+                 with `from` and `to`, or download it with `GET /api/v1/audit/export`.",
+            )
+        } else {
+            Error::new(
+                autoxide_kernel::error::ErrorKind::Validation,
+                "audit.export_too_large",
+                "The export is larger than {limit} entries or {megabytes} MB of data; narrow it \
+                 with `from` and `to`.",
+            )
+        };
+        error.with_param("limit", self.entries).with_param("megabytes", self.bytes / (1024 * 1024))
+    }
+}
+
+/// Dòng của một lần xuất đã đọc, chưa ghi event: [`AuditService::record_export`] ghi sau khi file dựng xong.
+pub(crate) struct PendingExport {
+    pub(crate) rows: Vec<AuditEntry>,
+    pub(crate) filter: crate::events::ExportFilter,
+}
 
 /// Số dòng đọc mỗi lô khi xuất.
 const EXPORT_BATCH: u64 = 1000;
@@ -76,6 +119,19 @@ pub(crate) struct ActivityLine {
 /// thì không có tên).
 const USER_KIND: &str = "auth.user";
 
+/// Độ lệch tối đa giữa thời điểm trong `id` (UUIDv7) và `occurred_at` của cùng một dòng: bộ ghi lấy `occurred_at` không
+/// muộn hơn thời điểm trong `id` (`recorder::occurred_at`), và outbox sinh `id` cùng lúc ghi event. Nới rộng không đổi
+/// kết quả, chỉ đọc thêm vài dòng ở hai đầu khoảng.
+const ID_TIME_SLACK: autoxide_kernel::time::Duration =
+    autoxide_kernel::time::Duration::from_secs(60);
+
+/// UUIDv7 nhỏ nhất của mili giây `at` (trước 1970: UUIDv7 nhỏ nhất). UUID so theo byte trên cả hai database, và UUIDv7 bắt
+/// đầu bằng thời điểm tạo, nên khoảng thời gian thành khoảng `id`.
+fn lowest_id_at(at: Timestamp) -> uuid::Uuid {
+    let millis = u64::try_from(at.as_unix_millis()).unwrap_or(0);
+    uuid::Builder::from_unix_timestamp_millis(millis, &[0; 10]).into_uuid()
+}
+
 impl AuditService {
     pub(crate) fn new(resources: autoxide_kernel::unstable::resource::ResourceDirectory) -> Self {
         AuditService {
@@ -84,11 +140,17 @@ impl AuditService {
             translations: autoxide_kernel::i18n::Translations::default(),
             chain: None,
             outbox: None,
+            jobs: None,
         }
     }
 
     pub(crate) fn with_outbox(mut self, outbox: autoxide_kernel::event::Outbox) -> Self {
         self.outbox = Some(outbox);
+        self
+    }
+
+    pub(crate) fn with_jobs(mut self, jobs: autoxide_kernel::job::JobQueue) -> Self {
+        self.jobs = Some(jobs);
         self
     }
 
@@ -237,16 +299,15 @@ impl AuditService {
     }
 
     /// Mọi dòng khớp bộ lọc mà người gọi được thấy, cũ nhất trước, đã che như [`list`](Self::list); quá
-    /// [`EXPORT_LIMIT`] dòng thì lỗi `audit.export_too_large` (không cắt lặng lẽ). Một câu truy vấn theo index
-    /// `(tenant_id, id)`. Ghi event `audit.log_exported` (ai, bộ lọc, định dạng `format`, số dòng) trong một
-    /// transaction ngắn SAU khi đọc xong: không ghi được event thì không trả bản xuất.
+    /// trần `limits` ([`ExportLimits`]) thì lỗi (không cắt lặng lẽ). Một câu truy vấn theo index `(tenant_id, id)`.
+    /// Chưa ghi event: người gọi dựng file, kiểm cỡ, rồi gọi [`record_export`](Self::record_export) trước khi trả.
     pub(crate) async fn export(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         filter: Filter,
-        format: &str,
-    ) -> Result<Vec<AuditEntry>, Error> {
+        limits: ExportLimits,
+    ) -> Result<PendingExport, Error> {
         let used = crate::events::ExportFilter {
             actor_user_id: filter.actor_user_id,
             subject: filter.subject.clone(),
@@ -255,6 +316,7 @@ impl AuditService {
             actor_kind: filter.actor_kind.clone(),
             from: filter.from,
             to: filter.to,
+            request_id: filter.request_id.clone(),
         };
         let checked = self.check_filter(filter)?;
         let (visible, condition) = (Self::visible(principal)?, Self::condition(checked));
@@ -277,15 +339,8 @@ impl AuditService {
                     .sum::<u64>();
                 after = Some(row.id);
                 rows.push(row);
-                if rows.len() as u64 > EXPORT_LIMIT || bytes > EXPORT_BYTES {
-                    return Err(Error::new(
-                        autoxide_kernel::error::ErrorKind::Validation,
-                        "audit.export_too_large",
-                        "The export is larger than {limit} entries or {megabytes} MB of data; narrow it \
-                         with `from` and `to`.",
-                    )
-                    .with_param("limit", EXPORT_LIMIT)
-                    .with_param("megabytes", EXPORT_BYTES / (1024 * 1024)));
+                if rows.len() as u64 > limits.entries || bytes > limits.bytes {
+                    return Err(limits.too_large());
                 }
             }
             if !full {
@@ -293,143 +348,28 @@ impl AuditService {
             }
         }
         let rows = self.shown_all(tenant, principal, rows).await?;
+        Ok(PendingExport { rows, filter: used })
+    }
+
+    /// Ghi event `audit.log_exported` (ai, bộ lọc, định dạng `format`, số dòng) của một lần xuất trong một transaction
+    /// ngắn SAU khi đọc và dựng xong: không ghi được event thì không trả bản xuất.
+    pub(crate) async fn record_export(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        filter: crate::events::ExportFilter,
+        format: &str,
+        entries: u64,
+    ) -> Result<(), Error> {
         if let Some(outbox) = &self.outbox {
-            let event = crate::events::LogExported {
-                filter: used,
-                format: format.to_owned(),
-                entries: rows.len() as u64,
-            };
+            let event = crate::events::LogExported { filter, format: format.to_owned(), entries };
             let transaction = tenant.db().begin_write().await?;
             let actor = autoxide_kernel::event::Actor::from(principal);
             outbox.record(&transaction, tenant, actor, None, &event).await?;
             transaction.commit().await?;
         }
-        tracing::info!(entries = rows.len(), format, "audit log exported");
-        Ok(rows)
-    }
-
-    /// Kiểm chuỗi băm của khách `tenant` trên một bức ảnh nhất quán, rồi so với checkpoint mới nhất ngoài database
-    /// (có nơi lưu thì). Chỉ đọc; chỉ trả kết quả, không trả dữ liệu dòng.
-    /// Cần `audit.verify` ở nút gốc của khách (kết quả nói về cả khách), không qua API key chỉ bản ghi đã chọn.
-    pub(crate) async fn verify(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-    ) -> Result<VerificationResponse, Error> {
-        principal.require_at_root(&crate::http::AUDIT_VERIFY)?;
-        if principal.has_record_fence() {
-            return Err(Error::forbidden(
-                "audit.verify_selected_records_key",
-                "An API key for selected records cannot check the whole audit log; use a key without that limit.",
-            ));
-        }
-        let chain = self
-            .chain
-            .as_ref()
-            .ok_or_else(|| Error::internal("the audit chain keys are not set up"))?;
-        let keys = chain.keys.for_tenant(tenant);
-        // Checkpoint đọc TRƯỚC khi mở snapshot (như bước kiểm của doctor): checkpoint ghi trong lúc snapshot mở có thể ở
-        // số thứ tự snapshot chưa thấy — so nó sẽ báo nhầm "chuỗi bị cắt".
-        let anchor = chain.anchors.get();
-        let latest = match &anchor {
-            Some(anchor) => anchor.latest(tenant.id()).await?,
-            None => None,
-        };
-        let id = autoxide_kernel::db::TenantKey::new(tenant.id());
-        // Đầu chuỗi trên database chính, đọc sau checkpoint và trước snapshot: snapshot đọc từ bản sao (có thể trễ) —
-        // checkpoint vượt đầu chuỗi snapshot thấy mà database chính đã tới thì là bản sao trễ, không phải chuỗi bị cắt.
-        let primary_head = tenant
-            .db()
-            .read_latest()
-            .find::<crate::entity::ChainHead>()
-            .filter(crate::entity::ChainHead::TENANT_ID.eq(id))
-            .filter(crate::entity::ChainHead::NAME.eq(crate::chain::HEAD.to_owned()))
-            .one()
-            .await?
-            .map_or(0, |head| head.sequence);
-        let snapshot = tenant.db().begin_snapshot().await?;
-        let outcome = Self::verify_in(&snapshot, &keys, id, latest.as_ref(), primary_head).await;
-        snapshot.finish().await?;
-        let (verdict, checkpoint_sequence, removed_before) = outcome?;
-        // Vị trí trong chuỗi tính cả phần đã xoá theo thời hạn lưu; số dòng chỉ tính phần còn giữ.
-        let removed = removed_before.unwrap_or(0);
-        let mut answer = VerificationResponse {
-            status: "intact".to_owned(),
-            entries: 0,
-            removed_before,
-            broken_sequence: None,
-            broken_entry_id: None,
-            reason: None,
-            checkpoint_sequence,
-            checked_at: Timestamp::now(),
-        };
-        match verdict {
-            crate::chain::Verdict::Intact(last) => {
-                answer.entries = last.saturating_sub(u64::try_from(removed).unwrap_or_default());
-            }
-            crate::chain::Verdict::Broken { sequence, id, reason } => {
-                tracing::warn!(tenant = %tenant.id(), sequence, reason, "audit chain broken");
-                answer.status = "broken".to_owned();
-                // Số dòng còn nguyên trước chỗ hỏng (hỏng ở checkpoint: dòng checkpoint phủ không còn như lúc ký).
-                answer.entries = u64::try_from(sequence - 1 - removed).unwrap_or_default();
-                answer.broken_sequence = Some(sequence);
-                answer.broken_entry_id = id;
-                answer.reason = Some(reason.to_owned());
-            }
-        }
-        Ok(answer)
-    }
-
-    /// Phần đọc trong snapshot của [`verify`](Self::verify): kết quả kiểm chuỗi, số thứ tự checkpoint đã so và mốc neo
-    /// của đoạn đã xoá theo thời hạn lưu.
-    async fn verify_in<H: autoxide_kernel::db::Handle>(
-        snapshot: &H,
-        keys: &autoxide_kernel::unstable::security::DataKeysOn,
-        tenant: autoxide_kernel::db::TenantKey,
-        latest: Option<&autoxide_kernel::unstable::security::Checkpoint>,
-        primary_head: i64,
-    ) -> Result<(crate::chain::Verdict, Option<i64>, Option<i64>), Error>
-    where
-        autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
-    {
-        use crate::entity::ChainHead;
-        let head = snapshot
-            .find::<ChainHead>()
-            .filter(ChainHead::TENANT_ID.eq(tenant))
-            .filter(ChainHead::NAME.eq(crate::chain::HEAD.to_owned()))
-            .one()
-            .await?;
-        let removed = head.as_ref().and_then(|head| head.pruned_to);
-        if head.is_none() {
-            let broken = crate::chain::Verdict::Broken {
-                sequence: 1,
-                id: None,
-                reason: "the head of the chain is missing",
-            };
-            return Ok((broken, None, removed));
-        }
-        // Khoá đọc SAU khi mở snapshot: có đủ khoá của mọi dòng snapshot thấy.
-        let known = crate::chain::keys_of(keys).await?;
-        let verdict = crate::chain::verify(snapshot, tenant, &known).await?;
-        let Some(checkpoint) = latest else { return Ok((verdict, None, removed)) };
-        let seen = match verdict {
-            crate::chain::Verdict::Intact(count) => i64::try_from(count).unwrap_or(i64::MAX),
-            crate::chain::Verdict::Broken { .. } => {
-                return Ok((verdict, Some(checkpoint.sequence), removed));
-            }
-        };
-        if checkpoint.sequence > seen && checkpoint.sequence <= primary_head {
-            // Bản sao đọc chưa tới checkpoint mà database chính đã tới: chưa so được lần này.
-            return Ok((verdict, None, removed));
-        }
-        let sign_keys = crate::anchor::sign_keys(keys).await?;
-        if let Some(reason) = crate::anchor::check(snapshot, tenant, checkpoint, &sign_keys).await?
-        {
-            let broken =
-                crate::chain::Verdict::Broken { sequence: checkpoint.sequence, id: None, reason };
-            return Ok((broken, Some(checkpoint.sequence), removed));
-        }
-        Ok((verdict, Some(checkpoint.sequence), removed))
+        tracing::info!(entries, format, "audit log exported");
+        Ok(())
     }
 
     /// Dòng người gọi được thấy: nút của bản ghi (`org_id`) trong phạm vi `audit.read`, hay ở độ sâu `own` thì người
@@ -460,10 +400,18 @@ impl AuditService {
         if let Some(module) = filter.module {
             all = all.with(AuditEntry::MODULE.eq(module));
         }
+        if let Some(request_id) = filter.request_id {
+            all = all.with(AuditEntry::REQUEST_ID.eq(Some(request_id)));
+        }
+        // `id` là UUIDv7 sinh gần lúc `occurred_at` (outbox gán khi ghi event; dời khách giữ nguyên cả hai): khoảng
+        // khoảng `id` nới `ID_TIME_SLACK` mỗi bên cho index `(tenant_id, id)` — cùng index sắp trang — tìm khoảng, còn so
+        // `occurred_at` giữ kết quả đúng tới từng micro giây.
         if let Some(from) = filter.from {
+            all = all.with(AuditEntry::ID.gte(lowest_id_at(from - ID_TIME_SLACK)));
             all = all.with(AuditEntry::OCCURRED_AT.gte(from));
         }
         if let Some(to) = filter.to {
+            all = all.with(AuditEntry::ID.lt(lowest_id_at(to + ID_TIME_SLACK)));
             all = all.with(AuditEntry::OCCURRED_AT.lt(to));
         }
         if !kinds.is_empty() {
@@ -501,6 +449,12 @@ impl AuditService {
         answers: &mut std::collections::HashMap<(&'static str, Uuid), bool>,
         mut row: AuditEntry,
     ) -> Result<AuditEntry, Error> {
+        // IP và cổng nguồn là dữ liệu cá nhân: chỉ người có `audit.read_origin` ở nút gốc thấy; request id thì ai đọc
+        // được dòng cũng thấy (nối với nhật ký request).
+        if principal.require_at_root(&crate::http::AUDIT_READ_ORIGIN).is_err() {
+            row.client_ip = None;
+            row.client_port = None;
+        }
         let personal = self
             .events
             .iter()

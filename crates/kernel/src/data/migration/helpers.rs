@@ -98,12 +98,20 @@ impl std::fmt::Debug for HelperUpgrade {
 // Thêm phần tử mới ở cuối, tên `h<số kế tiếp>_…`; không sửa phần tử đã phát hành (như migration đã phát hành).
 // Bước h tự giữ luật "mở rộng rồi thu hẹp" (chỉ thêm index / cột cho phép NULL, không bỏ hay đổi gì bản đang chạy
 // cần): gate `migration-safety` chỉ quét migration của module, không quét bước ở đây.
-pub(crate) const UPGRADES: &[HelperUpgrade] = &[HelperUpgrade {
-    name: "h0001_jobs_dead_letter_idx",
-    table: HelperTable::Jobs,
-    up: crate::job::migration::add_dead_letter_index,
-    down: crate::job::migration::drop_dead_letter_index,
-}];
+pub(crate) const UPGRADES: &[HelperUpgrade] = &[
+    HelperUpgrade {
+        name: "h0001_jobs_dead_letter_idx",
+        table: HelperTable::Jobs,
+        up: crate::job::migration::add_dead_letter_index,
+        down: crate::job::migration::drop_dead_letter_index,
+    },
+    HelperUpgrade {
+        name: "h0002_events_request_origin",
+        table: HelperTable::Events,
+        up: crate::event::migration::add_origin_columns,
+        down: crate::event::migration::drop_origin_columns,
+    },
+];
 
 /// The helper upgrades that follow `migration` of a module: those of the helper tables it creates (in the order of
 /// [`UPGRADES`]), minus the tables in `seen` (created by an earlier migration of the module), which it adds them to.

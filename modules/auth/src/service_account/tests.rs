@@ -405,3 +405,22 @@ async fn role_dang_giu_khong_bat_duoc_mfa() {
     .await
     .unwrap();
 }
+
+/// Tài khoản dịch vụ không có email: gửi lại thư xác minh cho nó là 409 `auth.not_a_person`, không phải lỗi gửi thư.
+#[tokio::test]
+async fn gui_lai_thu_xac_minh_cho_tai_khoan_dich_vu_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        root(&services).await;
+        let boss = bearer(&app, "root@example.com", PASSWORD).await;
+        let id = create(&app, &boss, "billing sync").await;
+
+        let path = format!("/users/{id}/email/verification");
+        let (status, _, problem) = call(&app, "POST", &path, Some(&boss), None).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["code"], "auth.not_a_person", "{problem}");
+    })
+    .await
+    .unwrap();
+}

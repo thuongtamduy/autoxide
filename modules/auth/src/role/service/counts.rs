@@ -151,7 +151,8 @@ pub(crate) async fn has_membership(tenant: &TenantContext, user_id: Uuid) -> Res
     Ok(found)
 }
 
-/// Người dùng `user_id` có giữ một trong các role `roles` ở khách `tenant` không (ở nút nào cũng được).
+/// Người dùng `user_id` có giữ một trong các role `roles` ở khách `tenant` không (ở nút nào cũng được). Đọc bản vừa
+/// commit: kết quả quyết định thư thật có rời sandbox không.
 pub(crate) async fn holds_any_role(
     tenant: &TenantContext,
     user_id: Uuid,
@@ -162,7 +163,7 @@ pub(crate) async fn holds_any_role(
     }
     tenant
         .db()
-        .read()
+        .read_latest()
         .find::<UserRoleRow>()
         .filter(UserRoleRow::USER_ID.eq(user_id))
         .filter(UserRoleRow::ROLE_ID.is_in(roles.iter().copied()))

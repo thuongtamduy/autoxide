@@ -37,7 +37,7 @@ pub(crate) struct UpdateNoteInput {
     id: Uuid,
     /// New title, 1 to 200 characters.
     title: Option<String>,
-    /// New text, up to 10000 characters.
+    /// New text, up to 10000 characters (an installation may set a lower limit).
     body: Option<String>,
     /// The `version` of the note you read. When given, the change is made only if nobody changed the note since;
     /// otherwise the error `precondition_failed` carries the note as it is now. `*` changes it whatever its
@@ -60,7 +60,8 @@ pub(crate) struct ListNotesInput {
     count: Option<bool>,
     /// What to sort by: `created` (the default), `updated` or `title`.
     sort: Option<String>,
-    /// Only notes whose title contains this text, ignoring case; at most 200 characters.
+    /// Only notes whose title contains this text, ignoring case; at most 200 characters. Without `notes.read_personal`
+    /// and with a scope wider than `own`, only your own notes are searched.
     q: Option<String>,
 }
 
@@ -87,7 +88,8 @@ pub(crate) fn all(service: &Arc<NoteService>) -> Vec<Tool> {
         Tool::new(
             "list_notes",
             "List the notes in your scope, newest created first unless `sort` says otherwise; `q` searches titles; \
-             follow `pagination.next_cursor` for more.",
+             follow `pagination.next_cursor` for more. Other people's notes reached through your scope are masked \
+             without `notes.read_personal`.",
             move |tenant: TenantContext, principal: Principal, input: ListNotesInput| {
                 let service = list.clone();
                 async move {
@@ -105,8 +107,8 @@ pub(crate) fn all(service: &Arc<NoteService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: NoteId| {
                 let service = get.clone();
                 async move {
-                    let note = service.get(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(NoteResponse::from(note))
+                    let viewed = service.get(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(NoteResponse::from(viewed.note))
                 }
             },
         )
@@ -139,9 +141,9 @@ pub(crate) fn all(service: &Arc<NoteService>) -> Vec<Tool> {
                         Some(version) => IfMatch::from_value(version).expected()?,
                         None => None,
                     };
-                    let note =
+                    let viewed =
                         service.update(&tenant, &principal, input.id, changes, expected).await?;
-                    Ok::<_, Error>(NoteResponse::from(note))
+                    Ok::<_, Error>(NoteResponse::from(viewed.note))
                 }
             },
         )
@@ -196,8 +198,8 @@ pub(crate) fn all(service: &Arc<NoteService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: NoteId| {
                 let service = restore.clone();
                 async move {
-                    let note = service.restore(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(NoteResponse::from(note))
+                    let viewed = service.restore(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(NoteResponse::from(viewed.note))
                 }
             },
         )

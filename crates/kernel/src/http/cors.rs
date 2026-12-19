@@ -154,6 +154,7 @@ pub(crate) fn layer(policy: &CorsPolicy) -> CorsLayer {
             HeaderName::from_static(REQUEST_ID_HEADER),
             idempotency::IDEMPOTENT_REPLAYED,
             HeaderName::from_static("mcp-session-id"),
+            HeaderName::from_static(super::log::VIEW_AS_HEADER),
         ])
         .max_age(Duration::from_secs(3600));
     if matches!(policy.origins, CorsOrigins::Any) {

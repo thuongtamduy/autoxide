@@ -17,7 +17,7 @@ use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::permissions::{SETTINGS_WRITE, TYPES_MANAGE, UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
+use crate::permissions::{TYPES_MANAGE, UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
 use crate::service::{
     NewUnit, NewUnitType, OrgService, UnitChanges, UnitFilter, UnitRow, UnitTypeRow,
 };
@@ -35,12 +35,9 @@ pub(crate) fn routes(service: Arc<OrgService>) -> Routes {
         create_unit_type,
         update_unit_type,
         delete_unit_type,
-        list_settings,
-        get_unit_settings,
-        set_unit_setting,
-        clear_unit_setting,
     ]
     .merge(crate::http_groups::routes())
+    .merge(crate::http_settings::routes())
     .with_state(service)
 }
 
@@ -73,6 +70,8 @@ pub(crate) struct UnitResponse {
     status: String,
     /// Why the status was last changed, when given.
     status_reason: Option<String>,
+    /// Postal address of the unit, checked against the official administrative units; `null` when none.
+    address: Option<autoxide_address::api::Address>,
     created_at: Timestamp,
     updated_at: Timestamp,
 }
@@ -109,6 +108,7 @@ impl From<UnitRow> for UnitResponse {
             code: row.code,
             status: row.status,
             status_reason: row.status_reason,
+            address: crate::service::stored_address(row.address.as_deref()),
             created_at: row.created_at,
             updated_at: row.updated_at,
         }
@@ -145,6 +145,8 @@ impl From<UnitTypeRow> for UnitTypeResponse {
 pub(crate) struct UnitsQuery {
     /// Only the units directly below this unit.
     pub parent_id: Option<Uuid>,
+    /// Only the units anywhere below this unit (every depth, not the unit itself), e.g. every store under a region.
+    pub under: Option<Uuid>,
     /// Only units of this type (code).
     #[serde(rename = "type")]
     #[param(rename = "type")]
@@ -161,6 +163,7 @@ impl From<UnitsQuery> for UnitFilter {
     fn from(query: UnitsQuery) -> Self {
         UnitFilter {
             parent_id: query.parent_id,
+            under: query.under,
             unit_type: query.unit_type,
             status: query.status,
             q: query.q,
@@ -182,6 +185,10 @@ pub(crate) struct CreateUnitRequest {
     pub name: String,
     /// Internal code, 1 to 64 characters, unique in the tenant.
     pub code: Option<String>,
+    /// Postal address; the commune must be in force today and in the province. Needs the `address` module
+    /// (`organizations.address_unsupported` otherwise).
+    #[schema(inline)]
+    pub address: Option<autoxide_address::api::AddressInput>,
 }
 
 impl From<CreateUnitRequest> for NewUnit {
@@ -191,6 +198,7 @@ impl From<CreateUnitRequest> for NewUnit {
             unit_type: input.unit_type,
             name: input.name,
             code: input.code.filter(|code| !code.trim().is_empty()),
+            address: input.address,
         }
     }
 }
@@ -206,6 +214,11 @@ pub(crate) struct UpdateUnitRequest {
     /// New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
     /// Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
     pub unit_type: Option<String>,
+    /// New postal address (checked as on create).
+    #[schema(inline)]
+    pub address: Option<autoxide_address::api::AddressInput>,
+    /// `true` removes the address; not together with `address`.
+    pub remove_address: Option<bool>,
 }
 
 impl From<UpdateUnitRequest> for UnitChanges {
@@ -214,6 +227,8 @@ impl From<UpdateUnitRequest> for UnitChanges {
             name: input.name,
             code: input.code.map(|code| Some(code).filter(|code| !code.trim().is_empty())),
             unit_type: input.unit_type,
+            address: input.address,
+            remove_address: input.remove_address.unwrap_or(false),
         }
     }
 }
@@ -475,7 +490,8 @@ async fn move_unit(
 ///
 /// Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
 /// `active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
-/// not active, nothing can be written to it or to any unit below it.
+/// not active, nothing can be written to it or to any unit below it. A unit is archived only once
+/// every child unit is archived (or moved away), and reactivated only under a parent that is not archived.
 #[endpoint(
     post,
     path = "/units/{id}/status",
@@ -488,7 +504,7 @@ async fn move_unit(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `organizations.units.manage` (`permission_denied`), or it does not cover this unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No such unit in your scope; code `organizations.unit_not_found`.", body = Problem),
-        (status = 409, description = "The change is not allowed from the current status (`organizations.invalid_transition`), or the unit is the root (`org_root_immutable`).", body = Problem),
+        (status = 409, description = "The change is not allowed from the current status (`organizations.invalid_transition`), the unit is the root (`org_root_immutable`), archiving a unit with child units not archived (`organizations.unit_has_children`), or reactivating a unit under an archived parent (`organizations.parent_archived`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -621,206 +637,4 @@ async fn delete_unit_type(
     principal.require(&TYPES_MANAGE)?;
     service.delete_type(&tenant, &principal, &code).await?;
     Ok(NoContent)
-}
-
-/// A setting that units can set and the units below them inherit.
-#[derive(Debug, Serialize, Deserialize, Schema)]
-pub(crate) struct SettingResponse {
-    /// `<module>.<name>`, e.g. `organizations.timezone`.
-    #[schema(example = "organizations.timezone")]
-    key: String,
-    /// What it is for and which values it takes.
-    description: String,
-    /// The value when no unit sets it; `null`: none.
-    default: Option<serde_json::Value>,
-    /// The shape of the value as a JSON Schema (`type`: `string`, `boolean`, `integer`, `number`,
-    /// `array` or `object`, with `enum`, `pattern`, `items`… where they apply), for building the
-    /// right input; `null` when the module does not say. The server checks every value anyway.
-    #[schema(value_type = Option<Object>, example = json!({"type": "string", "enum": ["en", "vi"]}))]
-    schema: Option<serde_json::Value>,
-}
-
-/// The value of a setting at a unit.
-#[derive(Debug, Serialize, Deserialize, Schema)]
-pub(crate) struct UnitSettingResponse {
-    /// Key of the setting.
-    #[schema(example = "organizations.timezone")]
-    key: String,
-    /// The value in force; `null` when nothing sets it and it has no default.
-    #[schema(example = "Asia/Ho_Chi_Minh")]
-    value: Option<serde_json::Value>,
-    /// The unit that set this value (this unit or one above it); `null`: the default.
-    source_unit_id: Option<Uuid>,
-    /// `true` when the value comes from a unit above or the default, not from this unit.
-    inherited: bool,
-}
-
-impl From<crate::api::EffectiveSetting> for UnitSettingResponse {
-    fn from(setting: crate::api::EffectiveSetting) -> Self {
-        UnitSettingResponse {
-            key: setting.key,
-            value: setting.value,
-            source_unit_id: setting.source_unit_id.map(|org| org.as_uuid()),
-            inherited: setting.inherited,
-        }
-    }
-}
-
-/// A new value for a setting.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct SettingValueRequest {
-    /// The value, checked by the setting (see its description).
-    #[schema(example = "Asia/Ho_Chi_Minh")]
-    value: serde_json::Value,
-}
-
-/// List the settings units can set.
-///
-/// Any signed-in user. Modules declare them; each unit inherits the value of the nearest unit
-/// above that sets it, or the default. By key unless `order=desc`; paged with `limit` / `cursor`.
-#[endpoint(
-    get,
-    path = "/settings",
-    signed_in,
-    operation_id = "list_org_settings",
-    params(NaturalOrderPageQuery),
-    responses(
-        (status = 200, description = "One page of the settings, by key.", body = Page<SettingResponse>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
-    )
-)]
-async fn list_settings(
-    State(service): State<Arc<OrgService>>,
-    _principal: Principal,
-    Query(page): Query<NaturalOrderPageQuery>,
-) -> Result<Page<SettingResponse>, Error> {
-    settings_catalog_page(&service, &PageRequest::try_from(page)?)
-}
-
-/// Một trang sổ cài đặt (REST và tool `organizations.list_available_settings`). Sổ do module khai
-/// trong code: phân trang trong bộ nhớ theo khoá.
-pub(crate) fn settings_catalog_page(
-    service: &OrgService,
-    page: &PageRequest,
-) -> Result<Page<SettingResponse>, Error> {
-    let data: Vec<SettingResponse> = service
-        .catalog
-        .iter()
-        .map(|setting| SettingResponse {
-            key: setting.key().to_owned(),
-            description: setting.description().to_owned(),
-            default: setting.default_value(),
-            schema: setting.schema(),
-        })
-        .collect();
-    page_of(data, |setting| setting.key.clone(), page)
-}
-
-/// Get the settings in force at an organization unit.
-///
-/// Requires `organizations.units.read` covering the unit. Each value says where it comes from:
-/// this unit, a unit above, or the default. By key unless `order=desc`; paged with `limit` /
-/// `cursor`.
-#[endpoint(
-    get,
-    path = "/units/{id}/settings",
-    permission = "organizations.units.read",
-    operation_id = "get_unit_settings",
-    params(("id" = Uuid, Path, description = "Id of the unit."), NaturalOrderPageQuery),
-    responses(
-        (status = 200, description = "One page of the settings at this unit, by key.", body = Page<UnitSettingResponse>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `organizations.units.read`; code `permission_denied`.", body = Problem),
-        (status = 404, description = "No such unit in your scope; code `organizations.unit_not_found`.", body = Problem),
-        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
-    )
-)]
-async fn get_unit_settings(
-    State(service): State<Arc<OrgService>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path(id): Path<Uuid>,
-    Query(page): Query<NaturalOrderPageQuery>,
-) -> Result<Page<UnitSettingResponse>, Error> {
-    principal.may_attempt(&UNITS_READ)?;
-    let page = PageRequest::try_from(page)?;
-    unit_settings_page(&service, &tenant, &principal, id, &page).await
-}
-
-/// Một trang cài đặt hiệu lực ở nút `id` (REST và tool `organizations.get_settings`). Không nằm trong
-/// database: mỗi cài đặt module khai (trong code) một dòng, giá trị gộp theo chuỗi tổ tiên — phân trang
-/// trong bộ nhớ theo khoá.
-pub(crate) async fn unit_settings_page(
-    service: &OrgService,
-    tenant: &TenantContext,
-    principal: &Principal,
-    id: Uuid,
-    page: &PageRequest,
-) -> Result<Page<UnitSettingResponse>, Error> {
-    let found = service.effective_settings(tenant, principal, id).await?;
-    Ok(page_of(found, |setting| setting.key.clone(), page)?.map(UnitSettingResponse::from))
-}
-
-/// Set a setting of an organization unit.
-///
-/// Requires `organizations.settings.write` covering the unit; the unit must be active. Units
-/// below it follow, unless they set their own value.
-#[endpoint(
-    put,
-    path = "/units/{id}/settings/{key}",
-    permission = "organizations.settings.write",
-    operation_id = "set_unit_setting",
-    params(("id" = Uuid, Path, description = "Id of the unit."), ("key" = String, Path, description = "Key of the setting, e.g. `organizations.timezone`.")),
-    request_body = SettingValueRequest,
-    responses(
-        (status = 200, description = "The setting at this unit after the change.", body = Data<UnitSettingResponse>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), or the unit is not active (`org_frozen`).", body = Problem),
-        (status = 404, description = "No such unit in your scope (`organizations.unit_not_found`), or no such setting (`organizations.setting_unknown`).", body = Problem),
-        (status = 422, description = "The value is not accepted by the setting; code `organizations.setting_invalid`.", body = Problem),
-    )
-)]
-async fn set_unit_setting(
-    State(service): State<Arc<OrgService>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path((id, key)): Path<(Uuid, String)>,
-    ValidJson(input): ValidJson<SettingValueRequest>,
-) -> Result<Data<UnitSettingResponse>, Error> {
-    principal.may_attempt(&SETTINGS_WRITE)?;
-    let setting = service.set_setting(&tenant, &principal, id, &key, Some(input.value)).await?;
-    Ok(Data { data: setting.into() })
-}
-
-/// Clear a setting of an organization unit, so it inherits again.
-///
-/// Requires `organizations.settings.write` covering the unit; the unit must be active. Clearing a
-/// setting the unit does not set changes nothing.
-///
-/// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[endpoint(
-    delete,
-    path = "/units/{id}/settings/{key}",
-    permission = "organizations.settings.write",
-    approval = "agent",
-    operation_id = "clear_unit_setting",
-    params(("id" = Uuid, Path, description = "Id of the unit."), ("key" = String, Path, description = "Key of the setting.")),
-    responses(
-        (status = 200, description = "The setting at this unit, now inherited.", body = Data<UnitSettingResponse>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), or the unit is not active (`org_frozen`).", body = Problem),
-        (status = 404, description = "No such unit in your scope (`organizations.unit_not_found`), or no such setting (`organizations.setting_unknown`).", body = Problem),
-    )
-)]
-async fn clear_unit_setting(
-    State(service): State<Arc<OrgService>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path((id, key)): Path<(Uuid, String)>,
-) -> Result<Data<UnitSettingResponse>, Error> {
-    principal.may_attempt(&SETTINGS_WRITE)?;
-    let setting = service.set_setting(&tenant, &principal, id, &key, None).await?;
-    Ok(Data { data: setting.into() })
 }

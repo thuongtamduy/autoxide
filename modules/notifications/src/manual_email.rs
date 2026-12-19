@@ -263,7 +263,7 @@ impl NotificationsService {
             mail_extras: None,
         };
         let rendered = self.render(tenant, kind, &probe).await?;
-        let content = self.email_content(tenant, &rendered, link).await?;
+        let content = self.email_content(tenant, &rendered, link, locale).await?;
         Ok((content, rendered.fallback))
     }
 
@@ -294,6 +294,11 @@ impl NotificationsService {
         let mail = Mail::new(address.clone(), content.subject, content.text)
             .html(content.html)
             .dedupe_key(format!("notifications:{}", row.id));
+        // Loại tin tắt được: link huỷ nhận một chạm cho người nhận `to` (bản cc / bcc không mang: module `mail` bỏ).
+        let mail = match self.kinds.get(&row.kind) {
+            Some(kind) => self.with_unsubscribe(tenant, &kind, row.user_id, mail).await?,
+            None => mail,
+        };
         // Module `mail` kiểm giới hạn của nó và đọc file bằng quyền người gọi gốc (lỗi kiểm tra là lỗi vĩnh viễn).
         mailer.send(tenant, crate::delivery::recipient_account(extras.apply(mail), row)).await?;
         Ok(Sent::Done(None))

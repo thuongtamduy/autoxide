@@ -15,13 +15,15 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, SortChoicePageQu
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+// Nâng cao, hạng thử nghiệm (feature `unstable`): đồng bộ ngoại tuyến (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::unstable::sync::{ChangesQuery, SyncChange};
-use autoxide_kernel::version::{IfMatch, Tagged};
+use autoxide_kernel::version::{IfMatch, Masked, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::listing::{NoteListing, NoteSort};
 use crate::permissions::{NOTES_READ, NOTES_WRITE};
+use crate::personal::Viewed;
 use crate::service::{NewNote, Note, NoteChanges, NoteService, NoteStats};
 
 pub(crate) fn routes(service: Arc<NoteService>) -> Routes {
@@ -67,10 +69,12 @@ pub(crate) struct NoteResponse {
     id: Uuid,
     /// The organization unit the note belongs to; the root unit has the id of the tenant.
     org_id: Uuid,
-    /// Unique among the notes of one user.
-    #[schema(example = "Shopping list")]
+    /// Unique among the notes of one user. Personal data: `•••` when you reach someone else's note through your scope
+    /// without `notes.read_personal`.
+    #[schema(example = "Shopping list", extensions(("x-data-class" = json!("personal"))))]
     title: String,
-    #[schema(example = "Milk, eggs, bread.")]
+    /// Text of the note. Personal data, masked like `title`.
+    #[schema(example = "Milk, eggs, bread.", extensions(("x-data-class" = json!("personal"))))]
     body: String,
     created_at: Timestamp,
     updated_at: Timestamp,
@@ -94,6 +98,12 @@ impl From<Note> for NoteResponse {
     }
 }
 
+/// The note as the reader may see it; a masked one has its own `ETag` (`…-masked`, accepted by `If-Match`).
+fn masked(viewed: Viewed) -> Masked<Tagged<NoteResponse>> {
+    let version = viewed.note.updated_at;
+    Masked::new(viewed.masked, Tagged { version, data: viewed.note.into() })
+}
+
 /// A new note.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -101,7 +111,7 @@ pub(crate) struct CreateNoteRequest {
     /// Title, 1 to 200 characters; unique among your notes.
     #[schema(example = "Shopping list")]
     title: String,
-    /// Text of the note, up to 10000 characters.
+    /// Text of the note, up to 10000 characters (an installation may set a lower limit).
     #[serde(default)]
     body: String,
     /// The organization unit of the note; you need `notes.write` there. Omit when you work in
@@ -121,7 +131,7 @@ impl From<CreateNoteRequest> for NewNote {
 pub(crate) struct UpdateNoteRequest {
     /// New title, 1 to 200 characters.
     title: Option<String>,
-    /// New text, up to 10000 characters.
+    /// New text, up to 10000 characters (an installation may set a lower limit).
     body: Option<String>,
 }
 
@@ -134,7 +144,8 @@ pub(crate) struct NoteListQuery {
     #[param(inline)]
     sort: Option<NoteSort>,
     /// Only notes whose title contains this text, ignoring case (`%` and `_` match themselves); at most 200
-    /// characters. Empty means no search.
+    /// characters. Empty means no search. Without `notes.read_personal` and with a scope wider than `own`, only your
+    /// own notes are searched (and `sort=title` lists only them).
     #[param(example = "shopping")]
     q: Option<String>,
 }
@@ -143,7 +154,8 @@ pub(crate) struct NoteListQuery {
 ///
 /// Requires `notes.read`; its scope decides which notes you see (`own`: yours; `unit`, `subtree`:
 /// notes of your unit, or of it and the units below; `tenant`: all). Sorted by `sort` (newest created first by
-/// default), narrowed by `q`.
+/// default), narrowed by `q`. The title and text of other people's notes you reach through your scope are masked
+/// (`•••`) unless you hold `notes.read_personal`; notes you own, and notes shared with you, are never masked.
 #[endpoint(
     get,
     path = "/",
@@ -224,7 +236,8 @@ async fn create_note(
 
 /// Get a note.
 ///
-/// Requires `notes.read` covering the note; a note outside your scope answers 404.
+/// Requires `notes.read` covering the note; a note outside your scope answers 404. Masked like the list, with its own
+/// `ETag` (`…-masked`).
 #[endpoint(
     get,
     path = "/{id}",
@@ -240,10 +253,10 @@ async fn get_note(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Tagged<NoteResponse>, Error> {
+) -> Result<Masked<Tagged<NoteResponse>>, Error> {
     principal.may_attempt(&NOTES_READ)?;
-    let note = service.get(&tenant, &principal, id).await?;
-    Ok(Tagged { version: note.updated_at, data: note.into() })
+    let viewed = service.get(&tenant, &principal, id).await?;
+    Ok(masked(viewed))
 }
 
 /// Word and character counts of a note.
@@ -258,6 +271,7 @@ async fn get_note(
     params(("id" = Uuid, Path, description = "Id of the note.")),
     responses(
         (status = 200, description = "The counts.", body = Data<NoteStatsResponse>),
+        (status = 403, description = "The note is someone else's, reached through your scope, and you lack `notes.read_personal` (`permission_denied`).", body = Problem),
         (status = 404, description = "The feature flag `notes.stats` is off for you (`feature_flag_off`), or no note with this id in your scope (`notes.note_not_found`).", body = Problem),
     )
 )]
@@ -317,12 +331,12 @@ async fn update_note(
     Path(id): Path<Uuid>,
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateNoteRequest>,
-) -> Result<Tagged<NoteResponse>, Error> {
+) -> Result<Masked<Tagged<NoteResponse>>, Error> {
     principal.may_attempt(&NOTES_WRITE)?;
     let changes = NoteChanges { title: input.title, body: input.body };
     let expected = if_match.expected()?;
-    let note = service.update(&tenant, &principal, id, changes, expected).await?;
-    Ok(Tagged { version: note.updated_at, data: note.into() })
+    let viewed = service.update(&tenant, &principal, id, changes, expected).await?;
+    Ok(masked(viewed))
 }
 
 /// Move a note to the trash.
@@ -399,10 +413,10 @@ async fn restore_note(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Tagged<NoteResponse>, Error> {
+) -> Result<Masked<Tagged<NoteResponse>>, Error> {
     principal.may_attempt(&NOTES_WRITE)?;
-    let note = service.restore(&tenant, &principal, id).await?;
-    Ok(Tagged { version: note.updated_at, data: note.into() })
+    let viewed = service.restore(&tenant, &principal, id).await?;
+    Ok(masked(viewed))
 }
 
 /// Delete a note in the trash for good.

@@ -8,6 +8,8 @@ use uuid::Uuid;
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "audit_entry", scope = tenant)]
 pub(crate) struct AuditEntry {
+    // Khoá chính của bảng là (`tenant_id`, `id`): `id` (ID của event) chỉ duy nhất trong một khách — dòng ghi lại khi
+    // tách / gộp giữ cùng `id` ở khách khác. Mọi câu theo `id` đi qua handle của khách hay lọc `tenant_id`.
     #[record(primary_key)]
     pub id: Uuid,
     /// Khách của event: mỗi khách một chuỗi băm.
@@ -32,6 +34,30 @@ pub(crate) struct AuditEntry {
     pub chain_hash: Option<String>,
     /// Khoá chuỗi đã ký dòng (`audit-v2`); trống ở dòng `v1`.
     pub chain_key_id: Option<Uuid>,
+    /// Nguồn request đã ghi event (NĐ 333/2026 Điều 16 khoản 6 điểm b: IP, cổng nguồn của đăng nhập / đăng xuất):
+    /// request id, IP và cổng nguồn của client; trống với event của job / lệnh. Không bị xoá khi bỏ dữ liệu của tài
+    /// khoản hay khách đã xoá (là nhật ký hệ thống), chỉ mất cùng dòng khi hết thời hạn lưu.
+    pub request_id: Option<String>,
+    pub client_ip: Option<String>,
+    pub client_port: Option<i32>,
+    /// HMAC của nguồn request dưới khoá chuỗi đã ký dòng (`chain_key_id`): nguồn nằm ngoài chuỗi băm (bước bỏ dữ liệu
+    /// không được đụng tới nó) mà vẫn không sửa được; có khi có một trong ba cột trên.
+    pub origin_mac: Option<String>,
+}
+
+/// Nguồn request của một dòng, cho bước kiểm chuỗi (`crate::chain::verify`): chỉ các cột cần để kiểm `origin_mac`.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "audit_entry", scope = tenant)]
+pub(crate) struct OriginEntry {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub sequence: Option<i64>,
+    pub chain_key_id: Option<Uuid>,
+    pub request_id: Option<String>,
+    pub client_ip: Option<String>,
+    pub client_port: Option<i32>,
+    pub origin_mac: Option<String>,
 }
 
 /// Các cột của `audit_entry` mà chuỗi băm dùng (mọi cột trừ `org_id`), cố định theo schema của `m0001_create_audit`.
@@ -98,4 +124,29 @@ pub(crate) struct ForgottenSubject {
     pub key_id: Uuid,
     pub mac: String,
     pub created_at: Timestamp,
+}
+
+/// Bảng `audit_verification`: mỗi khách một dòng, kết quả lần kiểm chuỗi gần nhất (job `audit.verify_chain`) và lần yêu
+/// cầu kiểm đang chờ. Kết quả ký HMAC (khách, mọi cột kết quả) bằng khoá chuỗi của khách: kẻ chỉ ghi được database không
+/// sửa được "bị sửa" thành "nguyên vẹn". Khoá chính là `tenant_id`.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "audit_verification", scope = tenant)]
+pub(crate) struct Verification {
+    pub tenant_id: TenantKey,
+    /// Lần yêu cầu kiểm gần nhất chưa chạy xong; trống: không có lần nào đang chờ.
+    pub requested_at: Option<Timestamp>,
+    pub requested_by: Option<Uuid>,
+    /// Lúc lần kiểm gần nhất chạy xong; trống: chưa kiểm lần nào.
+    pub checked_at: Option<Timestamp>,
+    /// `intact` / `broken`.
+    pub status: Option<String>,
+    pub entries: i64,
+    pub removed_before: Option<i64>,
+    pub broken_sequence: Option<i64>,
+    pub broken_entry_id: Option<Uuid>,
+    pub reason: Option<String>,
+    pub checkpoint_sequence: Option<i64>,
+    /// Khoá chuỗi đã ký kết quả.
+    pub key_id: Option<Uuid>,
+    pub mac: Option<String>,
 }

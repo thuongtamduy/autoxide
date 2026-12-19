@@ -118,6 +118,7 @@ impl Modules {
             &self.translations,
             &self.personal_data,
             self.sync_keep,
+            &self.entitlements,
         )?;
         self.dormant_subscriptions = dormant_started.subscriptions;
         self.dormant_jobs = dormant_started.jobs;
@@ -189,6 +190,36 @@ impl Modules {
         // đi cùng module đang bật.
         let every = || self.modules.iter().chain(&self.dormant);
         let retained = every().flat_map(|module| module.manifest().retained_tables).collect();
+        // Khoá của bảng giữ lại: đúng dạng purpose, và module khai nó phải có bảng giữ lại (khoá giữ mà không có dữ liệu
+        // nào cần mở là phá việc huỷ khoá khi xoá khách).
+        let mut retained_keys = Vec::new();
+        for module in every() {
+            let manifest = module.manifest();
+            for purpose in manifest.retained_keys {
+                if manifest.retained_tables.is_empty() {
+                    return Err(ModuleError(format!(
+                        "module `{}` retains the data keys `{purpose}` but declares no retained table",
+                        module.name()
+                    )));
+                }
+                crate::security::keys::check_purpose(purpose)
+                    .map_err(|error| ModuleError(error.to_string()))?;
+                // Chỉ khoá của chính module: giữ khoá của module khác là phá việc huỷ khoá dữ liệu của nó khi xoá khách.
+                // Ngoại lệ `kernel.<module>_…`: khoá kernel đặt tên cho module từ trước (chuỗi audit:
+                // `kernel.audit_chain`, `kernel.audit_anchor`), đổi tên thì khoá đã lưu không mở được.
+                let own = purpose.starts_with(&format!("{}.", module.name()))
+                    || purpose.starts_with(&format!("kernel.{}_", module.name()));
+                if !own {
+                    return Err(ModuleError(format!(
+                        "module `{}` retains the data keys `{purpose}` of another module: only its own \
+                         (`{}.…`) can be retained",
+                        module.name(),
+                        module.name()
+                    )));
+                }
+                retained_keys.push(purpose);
+            }
+        }
         // Cột secret khai thêm: chỉ trên bảng của chính module (`<module>_…`).
         let mut secret_columns = Vec::new();
         for module in every() {
@@ -213,6 +244,9 @@ impl Modules {
         // Hook của bước chuyển cần service nên đóng góp trong `start`; module đang nghỉ không `start` nên không có.
         let hooks = self.apis.contributions::<dyn crate::tenancy::SwitchHook>();
         policies.add_switch_hooks(hooks);
+        policies.add_checks(self.apis.contributions::<dyn crate::tenancy::RelocationCheck>());
+        // Module đang nghỉ: bảng của nó vẫn đi theo lượt tách / gộp, nên kiểm của nó vẫn được hỏi.
+        policies.add_checks(dormant_started.checks);
         // Luồng thay đổi của đồng bộ ngoại tuyến: tách / gộp ghi mốc "đồng bộ lại từ đầu" vào đó.
         policies.add_sync_tables(
             every()
@@ -245,6 +279,7 @@ impl Modules {
             backup_migrator,
             placements,
             retained,
+            retained_keys,
             secret_columns,
             policies,
             dormant,

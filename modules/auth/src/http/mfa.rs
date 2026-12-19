@@ -135,7 +135,7 @@ async fn mfa_status(
         (status = 200, description = "Add this secret to the authenticator app, then confirm.", body = Data<TotpSetupResponse>),
         (status = 400, description = "The current password is wrong; code `auth.wrong_password`. A user who forgot it resets it with `POST /api/v1/auth/password-reset`.", body = Problem),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
+        (status = 403, description = "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`), or this is the first second factor of an account whose role needs two-step sign-in and whose email is verified: prove the mailbox with a `reauth_token` sent by mail (`POST /api/v1/auth/me/reauth`, method `email_link`; code `auth.mfa_enrollment_mailbox_required`).", body = Problem),
         (status = 409, description = "Two-step sign-in is already on; code `auth.mfa_already_enabled`.", body = Problem),
     )
 )]
@@ -187,8 +187,10 @@ async fn confirm_totp(
 ) -> Result<Data<RecoveryCodesResponse>, Error> {
     require_session(&principal)?;
     // Phiên của chính token đang gọi: giữ lại; mọi phiên khác kết thúc khi TOTP bật.
-    let keep = crate::session::bearer_token(headers.get("authorization"))
-        .and_then(|token| state.sessions.verify_access(token))
+    let keep = state
+        .sessions
+        .verify_bearer(headers.get("authorization"))
+        .await
         .ok()
         .and_then(|verified| verified.session);
     let recovery_codes =

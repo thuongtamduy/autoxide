@@ -128,8 +128,9 @@ impl FileService {
         let name = check_name(&input.name)
             .map_err(|error| problems.extend(error.fields().iter().cloned()))
             .ok();
-        let content_type = self.declared_type(&input.content_type, &mut problems);
-        let max = self.limits().max_bytes;
+        let limits = self.limits_for(tenant).await?;
+        let content_type = Self::declared_type(&limits, &input.content_type, &mut problems);
+        let max = limits.max_bytes;
         if !(1..=max).contains(&input.size) {
             problems.push(
                 FieldError::new("size", "out_of_range", "must be 1 to {max} bytes")
@@ -571,4 +572,4 @@ pub(crate) fn part_mismatch(number: u64, detail: &str) -> Error {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

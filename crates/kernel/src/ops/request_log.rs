@@ -3,7 +3,10 @@
 //!
 //! - Table `kernel_request_log`, tenant level. Each row: time, user, API key, `actor_kind`, method, **route
 //!   template** (`/api/v1/auth/users/{id}`, with no real ID), status, error `code`, processing time,
-//!   `Idempotency-Key`, `approval_id`, `request_id`, `trace_id`. It stores no request body, authentication
+//!   `Idempotency-Key`, `approval_id`, `request_id`, `trace_id`, and the route into the tenant: `access`
+//!   ([`AccessPath`](crate::access::AccessPath) name) with `access_id` (the delegation or support grant), and
+//!   `view_session_id` for a "view as" session. Every call made under one support grant or one "view as" session is
+//!   listed with the filter `access_id` / `view_session_id`. It stores no request body, authentication
 //!   header or query string (they may contain personal data).
 //! - MCP commands: one row per tool call, path `mcp:<tool name>`, method `MCP`, with no parameters logged. The
 //!   enclosing `POST /mcp` request is not logged separately (the tool's row is enough).
@@ -14,8 +17,10 @@
 //!   (counted by `kernel_request_log_dropped_total`) rather than slowing the request. When the server stops,
 //!   rows still in the queue may be lost; this is a log, not business data.
 //! - Successful reads (`GET`, `HEAD`, `OPTIONS`) follow `AUTOXIDE_REQUEST_LOG_READS`: by default (`auto`) they are not
-//!   logged for a tenant whose database is SQLite, where every row waits for the one writer; writes, errors and
-//!   MCP tool calls are always logged.
+//!   logged for a tenant whose database is SQLite, where every row waits for the one writer; writes, errors,
+//!   MCP tool calls and every REST call or MCP tool call under a delegation, a support grant or a "view as" session
+//!   are always logged. MCP resource and prompt reads are not logged (they hold no tenant data).
+//!   A call kept from the tenant ([`Principal::is_concealed`]) is never logged.
 //! - Retention `AUTOXIDE_REQUEST_LOG_DAYS` (default 14, `0` turns it off): each row carries `expires_at`; the
 //!   writer task deletes the expired rows of every database at startup and then every hour, whether or not the
 //!   database receives new rows. With `0` nothing is logged, and the rows logged before are deleted once at startup.
@@ -26,23 +31,21 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration as StdDuration;
 
-use crate::http::Validate;
-use axum::extract::{Query, State};
-use serde::{Deserialize, Serialize};
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _};
 use tokio::sync::mpsc;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
-use crate::access::{ActorKind, Permission, Principal};
+use crate::access::{AccessPath, ActorKind, Permission, Principal};
 use crate::config::RequestLogReads;
-use crate::db::{Queries as _, TenantKey};
-use crate::error::{Error, FieldError};
-use crate::mcp::Tool;
-use crate::pagination::{Page, PageQuery, PageRequest};
-use crate::response::Problem;
+use crate::db::{Record as _, TenantKey};
+use crate::error::Error;
 use crate::tenancy::{DatabaseRegistry, TenantContext, TenantId};
+
+mod read;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use read::{routes, tools};
 
 /// Reading the technical desk: the request log.
 pub const DEVTOOLS_READ: Permission = Permission::new(
@@ -86,6 +89,12 @@ pub(crate) struct LogRow {
     pub approval_id: Option<Uuid>,
     pub request_id: Option<String>,
     pub trace_id: Option<String>,
+    /// Name of the [`AccessPath`] into the tenant: `direct`, `delegation`, `support`…
+    pub access: String,
+    /// The delegation or support grant the caller entered through.
+    pub access_id: Option<Uuid>,
+    /// The "view as" session ([`Principal::view_session`]).
+    pub view_session_id: Option<Uuid>,
 }
 
 // --- Ghi ------------------------------------------------------------------------------------
@@ -100,6 +109,10 @@ struct Caller {
     actor_kind: Option<ActorKind>,
     /// Access kept from the tenant: not logged.
     concealed: bool,
+    access: AccessPath,
+    /// Someone is viewing as the caller ([`Principal::is_viewing`]), with or without a named session.
+    viewing: bool,
+    view_session: Option<Uuid>,
 }
 
 /// A cell shared between the logging layer (placed into the request) and the extractor (fills it in). `Arc`
@@ -119,7 +132,15 @@ impl CallerSlot {
             caller.api_key_id = principal.credential_id();
             caller.actor_kind = Some(principal.actor_kind());
             caller.concealed = principal.is_concealed();
+            caller.access = principal.access();
+            caller.viewing = principal.is_viewing();
+            caller.view_session = principal.view_session();
         }
+    }
+
+    /// The "view as" session of the authenticated caller, for the `Autoxide-View-As` response header.
+    pub(crate) fn view_session(&self) -> Option<Uuid> {
+        self.0.lock().ok().and_then(|caller| caller.view_session)
     }
 
     /// Records the request's tenant.
@@ -147,6 +168,8 @@ pub(crate) struct Entry {
     approval_id: Option<Uuid>,
     request_id: Option<String>,
     trace_id: Option<String>,
+    access: AccessPath,
+    view_session: Option<Uuid>,
 }
 
 /// The part of the request that the HTTP layer knows (apart from the caller).
@@ -207,12 +230,22 @@ impl RequestLog {
     }
 
     /// Pushes a finished request into the queue; with no authenticated caller it is skipped, and a successful
-    /// read is skipped when [`RequestLogReads`] says so.
+    /// read is skipped when [`RequestLogReads`] says so — never a call under a delegation, a support grant or a
+    /// "view as" session.
     pub(crate) fn record(&self, slot: &CallerSlot, finished: Finished) {
         let read = matches!(finished.method.as_str(), "GET" | "HEAD" | "OPTIONS");
         let Some(entry) = slot.0.lock().ok().and_then(|caller| {
+            // Thao tác của người vào bằng đường khác người vào thẳng (uỷ quyền, lần cấp hỗ trợ, "xem như") luôn ghi, kể
+            // cả lần đọc: khách phải truy được từng thao tác của từng lần cấp. Lần cấp hỗ trợ và phiên xem hiếm; uỷ
+            // quyền dùng hằng ngày thì thêm dòng cho người ghi duy nhất của SQLite — chấp nhận, vì người được uỷ quyền
+            // làm thay người khác nên cần truy được như nhau. Bám `viewing` (không chỉ id phiên): module xác thực quên
+            // đặt phiên thì lần đọc của người xem vẫn được ghi.
+            let traced = caller.access != AccessPath::Direct || caller.viewing;
             if caller.concealed
-                || (read && finished.status < 400 && !self.keeps_reads(caller.tenant.as_ref()))
+                || (read
+                    && finished.status < 400
+                    && !traced
+                    && !self.keeps_reads(caller.tenant.as_ref()))
             {
                 return None;
             }
@@ -236,6 +269,8 @@ impl RequestLog {
                 approval_id: finished.approval_id,
                 request_id: finished.request_id,
                 trace_id: finished.trace_id,
+                access: caller.access,
+                view_session: caller.view_session,
             })
         }) else {
             return;
@@ -384,17 +419,14 @@ async fn write(
         approval_id: entry.approval_id,
         request_id: entry.request_id,
         trace_id: entry.trace_id,
+        access: entry.access.as_str().to_owned(),
+        access_id: entry.access.id(),
+        view_session_id: entry.view_session,
     });
     let write = tenant.db().begin_write().await?;
     write.insert_many(rows).exec().await?;
     write.commit().await
 }
-
-/// Why the request log retention deletes rows of every tenant.
-const PRUNE: crate::tenancy::CrossTenant = crate::tenancy::CrossTenant::new(
-    "kernel.request_log_retention",
-    "Delete the request log rows past their retention, for every tenant on a database.",
-);
 
 /// Deletes the rows of `database` (every tenant on that database) that expired before `before`; `None`: every row (the
 /// log is turned off).
@@ -402,438 +434,13 @@ pub(crate) async fn prune(
     database: &crate::database::Database,
     before: Option<Timestamp>,
 ) -> Result<u64, Error> {
-    // tenant-scope: hạn lưu như nhau cho mọi khách; một câu xoá dọn mọi khách trên database này.
-    let every = crate::db::AllTenants::counted(database, "kernel", &PRUNE);
-    let write = every.begin_write().await?;
-    let delete = write.delete::<LogRow>();
-    let delete = match before {
-        Some(before) => delete.filter(LogRow::EXPIRES_AT.lt(before)),
-        None => delete,
+    // tenant-scope: hạn lưu như nhau cho mọi khách; dọn mọi khách trên database này, theo lô tự commit (lần dọn đầu
+    // sau khi máy nghỉ lâu không giữ người ghi duy nhất của SQLite trong một câu khổng lồ).
+    let expired = match before {
+        Some(before) => {
+            Condition::all().add(Expr::col(Alias::new(LogRow::EXPIRES_AT.name())).lt(before))
+        }
+        None => Condition::all(),
     };
-    let deleted = delete.exec().await?;
-    write.commit().await?;
-    Ok(deleted)
-}
-
-// --- Đọc ------------------------------------------------------------------------------------
-
-/// One call in the log of the tenant.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub(crate) struct LoggedRequest {
-    pub id: Uuid,
-    pub at: Timestamp,
-    /// `user`, `agent`, `service`, `system`, `support`, `app` or `scim`.
-    #[schema(example = "agent")]
-    pub actor_kind: String,
-    pub user_id: Option<Uuid>,
-    /// The API key used, when the call came with one.
-    pub api_key_id: Option<Uuid>,
-    /// HTTP method, or `MCP` for a tool call.
-    #[schema(example = "POST")]
-    pub method: String,
-    /// The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or
-    /// `mcp:<tool>` for a tool call, e.g. `mcp:notes.create_note`.
-    #[schema(example = "/api/v1/auth/users/{id}")]
-    pub path: String,
-    /// HTTP status; for a tool call `200`, or `400` when the tool returned an error.
-    pub status: u16,
-    /// The error `code`, when the call failed.
-    pub code: Option<String>,
-    pub duration_ms: i64,
-    pub idempotency_key: Option<String>,
-    /// The approval request the call created (`202`) or used (`Autoxide-Approval`).
-    pub approval_id: Option<Uuid>,
-    /// `x-request-id` of the call.
-    pub request_id: Option<String>,
-    /// OpenTelemetry trace id, when traces are exported.
-    pub trace_id: Option<String>,
-}
-
-impl From<LogRow> for LoggedRequest {
-    fn from(row: LogRow) -> Self {
-        LoggedRequest {
-            id: row.id,
-            at: row.at,
-            actor_kind: row.actor_kind,
-            user_id: row.user_id,
-            api_key_id: row.api_key_id,
-            method: row.method,
-            path: row.path,
-            status: <u16 as TryFrom<i32>>::try_from(row.status).unwrap_or_default(),
-            code: row.code,
-            duration_ms: row.duration_ms,
-            idempotency_key: row.idempotency_key,
-            approval_id: row.approval_id,
-            request_id: row.request_id,
-            trace_id: row.trace_id,
-        }
-    }
-}
-
-/// Which calls to list.
-#[derive(Debug, Default, Clone, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct RequestFilter {
-    /// Only calls of these kinds of actor, comma-separated, e.g. `agent,service`.
-    #[param(example = "agent")]
-    pub actor_kind: Option<String>,
-    /// Only calls made with this API key.
-    pub api_key_id: Option<Uuid>,
-    /// Only calls to exactly this route template or tool, e.g. `mcp:notes.create_note`.
-    pub path: Option<String>,
-    /// Only calls that ended with this HTTP status.
-    pub status: Option<u16>,
-    /// Only calls whose HTTP status is in this class: `2xx`, `3xx`, `4xx` or `5xx` (e.g. `5xx` for
-    /// server errors).
-    #[param(example = "5xx")]
-    pub status_class: Option<String>,
-    /// Only calls at or after this time (RFC 3339).
-    pub from: Option<Timestamp>,
-    /// Only calls before this time (RFC 3339).
-    pub to: Option<Timestamp>,
-}
-
-/// The calls of `tenant` by filter, newest first (or by `order`); needs `kernel.devtools.read`. `page` is the paging
-/// request as the caller sent it: its problems and those of the filters are reported together, once. REST and the MCP
-/// tool share it.
-pub(crate) async fn list(
-    tenant: &TenantContext,
-    principal: &Principal,
-    filter: &RequestFilter,
-    page: Result<PageRequest, Error>,
-) -> Result<Page<LoggedRequest>, Error> {
-    principal.require(&DEVTOOLS_READ)?;
-    let mut problems = Vec::new();
-    let mut kinds = Vec::new();
-    if let Some(raw) = filter.actor_kind.as_deref().filter(|kinds| !kinds.is_empty()) {
-        match raw.split(',').map(|kind| ActorKind::parse(kind.trim())).collect::<Option<Vec<_>>>() {
-            Some(parsed) => kinds = parsed,
-            None => problems.push(FieldError::new(
-                "actor_kind",
-                "invalid",
-                "must be `user`, `agent`, `service`, `system`, `support`, `app` or `scim`, comma-separated",
-            )),
-        }
-    }
-    let class = filter.status_class.as_deref().map(str::trim).filter(|c| !c.is_empty());
-    let hundreds = match class {
-        None => None,
-        Some("2xx") => Some(200),
-        Some("3xx") => Some(300),
-        Some("4xx") => Some(400),
-        Some("5xx") => Some(500),
-        Some(_) => {
-            problems.push(FieldError::new(
-                "status_class",
-                "invalid",
-                "must be `2xx`, `3xx`, `4xx` or `5xx`",
-            ));
-            None
-        }
-    };
-    let page = crate::pagination::with_filter_problems(problems, page)?;
-    let read = tenant.db().read();
-    let mut select = read.find::<LogRow>();
-    if !kinds.is_empty() {
-        select = select.filter(
-            LogRow::ACTOR_KIND.is_in(kinds.into_iter().map(|kind| kind.as_str().to_owned())),
-        );
-    }
-    if let Some(key) = filter.api_key_id {
-        select = select.filter(LogRow::API_KEY_ID.eq(Some(key)));
-    }
-    if let Some(path) = &filter.path {
-        select = select.filter(LogRow::PATH.eq(path.clone()));
-    }
-    if let Some(status) = filter.status {
-        select = select.filter(LogRow::STATUS.eq(i32::from(status)));
-    }
-    if let Some(hundreds) = hundreds {
-        select =
-            select.filter(LogRow::STATUS.gte(hundreds)).filter(LogRow::STATUS.lte(hundreds + 99));
-    }
-    if let Some(from) = filter.from {
-        select = select.filter(LogRow::AT.gte(from));
-    }
-    if let Some(to) = filter.to {
-        select = select.filter(LogRow::AT.lt(to));
-    }
-    let rows = select.page(LogRow::ID, &page).await?;
-    Ok(rows.map(LoggedRequest::from))
-}
-
-/// List the calls made in this tenant.
-///
-/// Requires `kernel.devtools.read`. Signed-in REST calls and MCP tool calls (path `mcp:<tool>`),
-/// newest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). Paths are route templates
-/// without real ids; bodies, tokens and query strings are never logged. Calls are written a
-/// moment after they finish.
-#[utoipa::path(
-    get,
-    path = "/devtools/requests",
-    extensions(("x-permissions" = json!(["kernel.devtools.read"]))),
-    operation_id = "list_logged_requests",
-    security(("bearer" = [])),
-    params(PageQuery, RequestFilter),
-    responses(
-        (status = 200, description = "A page of calls.", body = Page<LoggedRequest>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `kernel.devtools.read`.", body = Problem),
-        (status = 422, description = "A filter or the page parameters are invalid; see `errors`.", body = Problem),
-    )
-)]
-// permission-first: trang chuyển nguyên dạng `Result` vào service; service kiểm quyền trước rồi mới đọc nó.
-async fn list_requests(
-    State(_state): State<Arc<DevtoolsState>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Query(page): Query<PageQuery>,
-    Query(filter): Query<RequestFilter>,
-) -> Result<Page<LoggedRequest>, Error> {
-    list(&tenant, &principal, &filter, PageRequest::try_from(page)).await
-}
-
-#[derive(Clone, Default)]
-pub(crate) struct DevtoolsState;
-
-pub(crate) fn routes() -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(list_requests)).with_state(Arc::new(DevtoolsState))
-}
-
-/// Which calls to list (the same filters as the REST endpoint).
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct RequestLogInput {
-    /// Kinds of actor, comma-separated, e.g. `agent`.
-    actor_kind: Option<String>,
-    /// Only calls made with this API key.
-    api_key_id: Option<Uuid>,
-    /// Exactly this route template or `mcp:<tool>`.
-    path: Option<String>,
-    /// Only calls that ended with this HTTP status.
-    status: Option<u16>,
-    /// Only calls whose status is in this class: `2xx`, `3xx`, `4xx` or `5xx`.
-    status_class: Option<String>,
-    /// At or after this time (RFC 3339).
-    from: Option<Timestamp>,
-    /// Before this time (RFC 3339).
-    to: Option<Timestamp>,
-    /// 1 to 200; 50 by default.
-    limit: Option<u32>,
-    /// `next_cursor` of the previous page.
-    cursor: Option<String>,
-    /// `true` to also get `pagination.total` (the number of matching calls) on the first page.
-    count: Option<bool>,
-}
-
-pub(crate) fn tools() -> Vec<Tool> {
-    vec![
-        Tool::new(
-            "request_log",
-            "List the recent API and MCP calls made in this tenant (who, which route or tool, \
-             status, error code), newest first. Filter by `actor_kind` (e.g. `agent`), \
-             `api_key_id`, exact `path` (e.g. `mcp:notes.create_note`), `status` or \
-             `status_class` (e.g. `5xx`).",
-            |tenant: TenantContext, principal: Principal, input: RequestLogInput| async move {
-                // Cùng hàm (kiểm quyền, kiểm bộ lọc, trang) với REST `GET /devtools/requests`.
-                let filter = RequestFilter {
-                    actor_kind: input.actor_kind,
-                    api_key_id: input.api_key_id,
-                    path: input.path,
-                    status: input.status,
-                    status_class: input.status_class,
-                    from: input.from,
-                    to: input.to,
-                };
-                let page = PageRequest::try_from(
-                    PageQuery::new(input.limit.map(|limit| limit.to_string()), input.cursor, None)
-                        .with_count(input.count.unwrap_or(false)),
-                );
-                list(&tenant, &principal, &filter, page).await
-            },
-        )
-        .requires(DEVTOOLS_READ)
-        .read_only(),
-    ]
-}
-
-// --- Migration ------------------------------------------------------------------------------
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::config::{Config, ConfigReader, ConfigSource};
-    use crate::database::Database;
-    use crate::migration::{Migrator, ModuleMigrations};
-    use autoxide_testkit::TestDatabase;
-    use std::time::Instant;
-
-    fn entry(tenant: &TenantContext) -> Entry {
-        Entry {
-            tenant: Some(tenant.clone()),
-            tenant_id: tenant.id(),
-            at: Timestamp::now(),
-            actor_kind: ActorKind::Agent,
-            user_id: Uuid::now_v7(),
-            api_key_id: None,
-            method: "GET".to_owned(),
-            path: "/api/v1/me/flags".to_owned(),
-            status: 200,
-            code: None,
-            duration: StdDuration::from_millis(3),
-            idempotency_key: None,
-            approval_id: None,
-            request_id: None,
-            trace_id: None,
-        }
-    }
-
-    #[tokio::test]
-    async fn request_log_het_han_bi_xoa() {
-        TestDatabase::run(async |test| {
-            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-            let mut reader = ConfigReader::new(&source);
-            let config = Config::read(&mut reader);
-            let (config, _) = reader.finish(config).unwrap();
-            let database = Database::connect(&config.database).await.unwrap();
-            let migrations = crate::ops::builtin::migrations();
-            Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
-                .unwrap()
-                .up(&database)
-                .await
-                .unwrap();
-            let tenant = TenantContext::default_on(database);
-            // Một dòng đã quá hạn (hạn lưu âm), một dòng còn hạn.
-            write(&tenant, vec![entry(&tenant)], SignedDuration::from_hours(-24)).await.unwrap();
-            write(&tenant, vec![entry(&tenant)], SignedDuration::from_hours(24 * 14))
-                .await
-                .unwrap();
-            assert_eq!(prune(tenant.database(), Some(Timestamp::now())).await.unwrap(), 1);
-            let left = tenant.db().read().find::<LogRow>().count().await.unwrap();
-            assert_eq!(left, 1);
-        })
-        .await
-        .unwrap();
-    }
-
-    // Database có bảng nhật ký request.
-    async fn log_database(test: &TestDatabase) -> Database {
-        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-        let mut reader = ConfigReader::new(&source);
-        let config = Config::read(&mut reader);
-        let (config, _) = reader.finish(config).unwrap();
-        let database = Database::connect(&config.database).await.unwrap();
-        let migrations = crate::ops::builtin::migrations();
-        Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
-            .unwrap()
-            .up(&database)
-            .await
-            .unwrap();
-        database
-    }
-
-    async fn rows(tenant: &TenantContext) -> i64 {
-        tenant.db().read_latest().find::<LogRow>().count().await.unwrap()
-    }
-
-    // Database không nhận dòng mới vẫn được dọn: lượt dọn chạy lúc khởi động (rồi mỗi giờ), không chờ lần ghi kế.
-    #[tokio::test]
-    async fn don_luc_khoi_dong_ca_database_khong_ghi_them() {
-        TestDatabase::run(async |test| {
-            let database = log_database(test).await;
-            let tenant = TenantContext::default_on(database.clone());
-            write(&tenant, vec![entry(&tenant)], SignedDuration::from_hours(-24)).await.unwrap();
-            write(&tenant, vec![entry(&tenant)], SignedDuration::from_hours(24)).await.unwrap();
-            let (sender, receiver) = mpsc::channel(10);
-            let writer = tokio::spawn(write_loop(
-                DatabaseRegistry::single(database),
-                receiver,
-                SignedDuration::from_hours(24),
-            ));
-            let deadline = Instant::now() + StdDuration::from_secs(10);
-            while rows(&tenant).await != 1 {
-                assert!(Instant::now() < deadline, "the expired row was not deleted");
-                tokio::time::sleep(StdDuration::from_millis(20)).await;
-            }
-            drop(sender);
-            writer.await.unwrap();
-            assert_eq!(rows(&tenant).await, 1, "the row still in its retention is kept");
-        })
-        .await
-        .unwrap();
-    }
-
-    // `AUTOXIDE_REQUEST_LOG_DAYS=0` (tài liệu: tắt nhật ký): không ghi gì, và dòng đã ghi trước đó — kể cả còn hạn —
-    // bị xoá một lần lúc khởi động.
-    #[tokio::test]
-    async fn tat_nhat_ky_thi_xoa_het_luc_khoi_dong() {
-        TestDatabase::run(async |test| {
-            let database = log_database(test).await;
-            let tenant = TenantContext::default_on(database.clone());
-            write(
-                &tenant,
-                vec![entry(&tenant), entry(&tenant)],
-                SignedDuration::from_hours(24 * 14),
-            )
-            .await
-            .unwrap();
-            let log =
-                RequestLog::start(DatabaseRegistry::single(database), 0, RequestLogReads::All);
-            assert!(log.is_none(), "nothing is logged");
-            let deadline = Instant::now() + StdDuration::from_secs(10);
-            while rows(&tenant).await != 0 {
-                assert!(Instant::now() < deadline, "the rows logged before were not deleted");
-                tokio::time::sleep(StdDuration::from_millis(20)).await;
-            }
-        })
-        .await
-        .unwrap();
-    }
-
-    // Ba khách trên cùng một database: một lần dọn là một câu xoá (trước đây mỗi khách một câu quét mọi khách).
-    #[tokio::test]
-    async fn don_mot_cau_moi_database_khong_theo_tung_khach() {
-        TestDatabase::run(async |test| {
-            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-            let mut reader = ConfigReader::new(&source);
-            let config = Config::read(&mut reader);
-            let (config, _) = reader.finish(config).unwrap();
-            let mut database = Database::connect(&config.database).await.unwrap();
-            let migrations = crate::ops::builtin::migrations();
-            Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
-                .unwrap()
-                .up(&database)
-                .await
-                .unwrap();
-            let deletes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            let counter = deletes.clone();
-            database.observe_statements(Arc::new(move |sql: &str| {
-                if sql.contains("DELETE") && sql.contains("kernel_request_log") {
-                    counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                }
-            }));
-            let (sender, receiver) = mpsc::channel(10);
-            for slug in ["a", "b", "c"] {
-                let tenant = TenantContext::new(
-                    TenantId::from_uuid(Uuid::now_v7()),
-                    slug,
-                    slug,
-                    crate::tenancy::TenantStatus::Active,
-                    crate::tenancy::MAIN_PLACEMENT,
-                    database.clone(),
-                );
-                sender.send(entry(&tenant)).await.unwrap();
-            }
-            drop(sender);
-            write_loop(
-                DatabaseRegistry::single(database.clone()),
-                receiver,
-                SignedDuration::from_hours(24),
-            )
-            .await;
-            assert_eq!(deletes.load(std::sync::atomic::Ordering::SeqCst), 1);
-        })
-        .await
-        .unwrap();
-    }
+    crate::db::delete_in_batches(database.write(), LogRow::TABLE, &["id"], expired).await
 }

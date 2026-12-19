@@ -167,8 +167,8 @@ Quy trình (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `main`, phát 
 
 - Cấm `unsafe`. Không `unwrap()` / `expect()` / `panic!` ngoài test (`#[cfg(test)] mod tests`, hay `tests/` với
   `#![allow(…)]` đầu file) — trả lỗi.
-- File `.rs` trên 800 dòng: cảnh báo; trên 1200: chặn (trừ `xtask/file-length-baseline.txt`, không được dài thêm). Tách
-  theo trách nhiệm, chỉ di chuyển code.
+- File `.rs` trên 800 dòng: cảnh báo; trên 1200: chặn (không có danh sách miễn). Tách theo trách nhiệm, chỉ di chuyển
+  code.
 - Một kiểu lỗi: `autoxide_kernel::error::Error`. `code` `snake_case`, lỗi module có tiền tố `<module>.`. **`code` là
   i18n key**: câu tiếng Anh ở chỗ tạo lỗi là mặc định, bản tiếng Việt ở `locales/vi.json` của crate (khai
   `Manifest::translation`); `xtask check` chặn `code` thiếu bản dịch. Client không nêu ngôn ngữ thì trả tiếng Anh.

@@ -65,14 +65,19 @@
     column body text NOT NULL
     column created_at timestamp_with_timezone_text NOT NULL
     column updated_at timestamp_with_timezone_text NOT NULL
-    column org_id uuid_text NULL
+    column org_id uuid_text NOT NULL
+    column title_folded varchar NOT NULL
     column deleted_at timestamp_with_timezone_text NULL
     column deleted_by uuid_text NULL
     UNIQUE index (auto) (id)
     UNIQUE index notes_note_owner_title_unique (tenant_id, owner_id, title)
+    index notes_note_live_idx (tenant_id, id)
     index notes_note_org_idx (tenant_id, org_id, id)
     index notes_note_owner_idx (tenant_id, owner_id, id)
-    index notes_note_trash_idx (tenant_id, id, deleted_at)
+    index notes_note_owner_updated_idx (tenant_id, owner_id, updated_at, id)
+    index notes_note_title_idx (tenant_id, title, id)
+    index notes_note_trash_idx (tenant_id, id)
+    index notes_note_updated_idx (tenant_id, updated_at, id)
 
 ## h0001_jobs_dead_letter_idx
 ~ table notes_jobs
@@ -97,47 +102,30 @@
     index notes_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index notes_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
 
-## m0002_org_required_and_list_indexes
-~ table notes_note
+## h0002_events_request_origin
+~ table notes_events
     column tenant_id uuid_text NOT NULL
     column id uuid_text NOT NULL
-    column owner_id uuid_text NOT NULL
-    column title varchar(200) NOT NULL
-    column body text NOT NULL
-    column created_at timestamp_with_timezone_text NOT NULL
-    column updated_at timestamp_with_timezone_text NOT NULL
-    column org_id uuid_text NOT NULL
-    column deleted_at timestamp_with_timezone_text NULL
-    column deleted_by uuid_text NULL
+    column name varchar(128) NOT NULL
+    column actor_user_id uuid_text NULL
+    column recipient_user_id uuid_text NULL
+    column actor_api_key_id uuid_text NULL
+    column subject varchar(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp_with_timezone_text NOT NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column actor_kind varchar(16) NULL
+    column actor_access varchar(16) NULL
+    column actor_access_id uuid_text NULL
+    column traceparent varchar(64) NULL
+    column request_id varchar(64) NULL
+    column client_ip varchar(45) NULL
+    column client_port integer NULL
     UNIQUE index (auto) (id)
-    UNIQUE index notes_note_owner_title_unique (tenant_id, owner_id, title)
-    index notes_note_live_idx (tenant_id, id)
-    index notes_note_org_idx (tenant_id, org_id, id)
-    index notes_note_owner_idx (tenant_id, owner_id, id)
-    index notes_note_owner_updated_idx (tenant_id, owner_id, updated_at, id)
-    index notes_note_title_idx (tenant_id, title, id)
-    index notes_note_trash_idx (tenant_id, id)
-    index notes_note_updated_idx (tenant_id, updated_at, id)
-
-## m0003_title_search
-~ table notes_note
-    column tenant_id uuid_text NOT NULL
-    column id uuid_text NOT NULL
-    column owner_id uuid_text NOT NULL
-    column title varchar(200) NOT NULL
-    column body text NOT NULL
-    column created_at timestamp_with_timezone_text NOT NULL
-    column updated_at timestamp_with_timezone_text NOT NULL
-    column org_id uuid_text NOT NULL
-    column deleted_at timestamp_with_timezone_text NULL
-    column deleted_by uuid_text NULL
-    column title_folded varchar NOT NULL DEFAULT ''
-    UNIQUE index (auto) (id)
-    UNIQUE index notes_note_owner_title_unique (tenant_id, owner_id, title)
-    index notes_note_live_idx (tenant_id, id)
-    index notes_note_org_idx (tenant_id, org_id, id)
-    index notes_note_owner_idx (tenant_id, owner_id, id)
-    index notes_note_owner_updated_idx (tenant_id, owner_id, updated_at, id)
-    index notes_note_title_idx (tenant_id, title, id)
-    index notes_note_trash_idx (tenant_id, id)
-    index notes_note_updated_idx (tenant_id, updated_at, id)
+    index notes_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+    index notes_events_recipient_idx (tenant_id, recipient_user_id, id)

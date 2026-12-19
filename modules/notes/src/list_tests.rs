@@ -103,7 +103,11 @@ async fn sap_xep_va_tim_theo_tieu_de() {
 async fn trang_hai_nhanh_theo_cot_sap_khong_lap_khong_sot() {
     TestDatabase::run(async |test| {
         let root = root_of(DEFAULT_TENANT);
-        let full = [("notes.read", Scope::Tenant), ("notes.write", Scope::Tenant)];
+        let full = [
+            ("notes.read", Scope::Tenant),
+            ("notes.write", Scope::Tenant),
+            ("notes.read_personal", Scope::Tenant),
+        ];
         let app = TestApp::builder(test)
             .member("ada", 0xada, root, &[("notes.read", Scope::Own), ("notes.write", Scope::Own)])
             .member("carol", 0xca, root, &full)
@@ -190,8 +194,7 @@ async fn trang_hai_nhanh_theo_cot_sap_khong_lap_khong_sot() {
 }
 
 /// `q` với chữ tiếng Việt: không phân biệt hoa thường và dấu, cùng kết quả trên SQLite và Postgres (trước đây SQLite
-/// dùng `LOWER` chỉ hạ ASCII nên `ưu` không ra `Ưu đãi`). Ghi chú có từ trước `m0003_title_search` được bước dữ liệu
-/// của nó điền `title_folded`.
+/// dùng `LOWER` chỉ hạ ASCII nên `ưu` không ra `Ưu đãi`).
 #[tokio::test]
 async fn tim_kiem_chu_co_dau_cung_ket_qua_hai_database() {
     TestDatabase::run(async |test| {
@@ -199,19 +202,6 @@ async fn tim_kiem_chu_co_dau_cung_ket_qua_hai_database() {
         for title in ["Ưu đãi tháng 12", "Đã giao hàng", "Sale"] {
             create(&app, title).await;
         }
-        // Như dữ liệu trước migration: cột trống; lùi `m0003_title_search` rồi chạy lại, bước dữ liệu điền lại.
-        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-        write.sql("UPDATE notes_note SET title_folded = ''").execute().await.unwrap();
-        write.commit().await.unwrap();
-        let migrator = autoxide_kernel::unstable::migration::Migrator::new(vec![
-            autoxide_kernel::migration::ModuleMigrations::new("notes", crate::migration::all()),
-        ])
-        .unwrap();
-        let all = crate::migration::all();
-        let at = all.iter().position(|step| step.name() == "m0003_title_search").unwrap();
-        let steps = u32::try_from(all.len() - at).unwrap();
-        migrator.down(app.database(), "notes", steps).await.unwrap();
-        migrator.up(app.database()).await.unwrap();
         // `q` trong URL phải mã hoá phần trăm từng byte UTF-8.
         let found = async |q: &str| -> Vec<String> {
             let encoded: String = q.bytes().map(|byte| format!("%{byte:02X}")).collect();
@@ -423,19 +413,26 @@ async fn tool_get_note_stats_sau_flag() {
 async fn org_id_khong_cho_null() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
-        let tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         let tenant = app.default_tenant().id().as_uuid();
-        let inserted = tx
-            .sql(
-                "INSERT INTO notes_note (tenant_id, id, owner_id, title, body, created_at, updated_at, org_id) \
-                 VALUES (:tenant, :id, :owner, 'no unit', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL)",
-            )
-            .bind("tenant", tenant)
-            .bind("id", uuid::Uuid::now_v7())
-            .bind("owner", uuid::Uuid::from_u128(1))
-            .execute()
-            .await;
-        assert!(inserted.is_err(), "a note without a unit must be refused");
+        // Cùng một câu INSERT, chỉ khác `org_id`: bản có nút thì qua (chứng tỏ lỗi của bản kia đến từ `org_id`).
+        let insert = async |org: &str| {
+            // `:tenant` là tên dành riêng của handle có khách; handle toàn khách ở đây nên ghi UUID thẳng vào câu lệnh.
+            let tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+            let sql = format!(
+                "INSERT INTO notes_note (tenant_id, id, owner_id, title, title_folded, body, created_at, updated_at, org_id) \
+                 VALUES ('{tenant}', :id, :owner, 'no unit', 'no unit', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, {org})"
+            );
+            let result = tx
+                .sql(&sql)
+                .bind("id", uuid::Uuid::now_v7())
+                .bind("owner", uuid::Uuid::from_u128(1))
+                .execute()
+                .await;
+            // Không commit: dòng thử bị bỏ khi transaction rơi.
+            result.is_ok()
+        };
+        assert!(insert(&format!("'{tenant}'")).await, "a note with a unit is accepted");
+        assert!(!insert("NULL").await, "a note without a unit must be refused");
     })
     .await
     .unwrap();

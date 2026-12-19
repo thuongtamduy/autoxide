@@ -9,6 +9,8 @@
 
 mod access;
 #[cfg(test)]
+mod access_log_tests;
+#[cfg(test)]
 mod activation_sweep_tests;
 #[cfg(test)]
 mod activation_tests;
@@ -23,6 +25,8 @@ mod api_key;
 mod api_key_approval_tests;
 #[cfg(test)]
 mod api_key_scope_tests;
+#[cfg(test)]
+mod api_reads_tests;
 #[cfg(test)]
 mod background_principal_tests;
 #[cfg(any(test, feature = "bench-seed"))]
@@ -89,13 +93,19 @@ mod pending_registration;
 mod permissions;
 #[cfg(test)]
 mod personal_fields_tests;
+mod phone;
+#[cfg(test)]
+mod phone_tests;
 mod policy;
 mod privacy;
+#[cfg(test)]
+mod privacy_tests;
 #[cfg(test)]
 mod read_only_status_tests;
 #[cfg(test)]
 mod read_only_tests;
 mod reauth;
+mod records;
 mod recovery;
 #[cfg(test)]
 pub(crate) mod registration_tests;
@@ -121,6 +131,8 @@ mod session;
 #[cfg(test)]
 mod session_lifetime_tests;
 mod settings;
+#[cfg(test)]
+mod sso_only_tests;
 mod step_up;
 #[cfg(test)]
 mod step_up_tests;
@@ -194,7 +206,7 @@ impl Module for AuthModule {
         .features([api_key::API_KEYS_FEATURE, scim::SCIM_FEATURE])
         .limits([crate::role::MEMBERS_LIMIT])
         .migrations(migration::all)
-        .records(records())
+        .records(records::all())
         .org_settings(settings::all())
         .tenant_settings(settings::tenant_settings())
         .retention(self.retention())
@@ -251,24 +263,27 @@ impl Module for AuthModule {
             UserService::new(Passwords::new().with_policy(policy.clone()), outbox.clone())
                 .with_mfa_policy(mfa_policy.clone()),
         );
-        let secret = match config.token_secret.clone() {
-            Some(secret) => secret,
-            None => {
-                tracing::warn!(
-                    "AUTOXIDE_AUTH_TOKEN_SECRET is not set, so a random signing key is used for this \
-                     run: every access token stops working when the server restarts (people and \
-                     scripts must sign in or refresh again), and several servers cannot accept each \
-                     other's tokens. Fix: put `AUTOXIDE_AUTH_TOKEN_SECRET=<output of `openssl rand \
-                     -base64 48`>` in .env or the environment, then restart."
-                );
-                random_secret()?
-            }
+        let secrets = context.require::<autoxide_kernel::secret::SecretKey>()?;
+        // Không đặt `AUTOXIDE_AUTH_TOKEN_SECRET`: khoá dẫn từ khoá gốc của kernel, chung cho mọi máy chủ.
+        let access_tokens = match config.token_secret.clone() {
+            Some(secret) => AccessTokens::new(secret, config.access_token_ttl)
+                .with_previous(config.token_secret_previous.clone()),
+            None => AccessTokens::derived(secrets.as_ref().clone(), config.access_token_ttl),
         };
-        let access_tokens = AccessTokens::new(secret, config.access_token_ttl)
-            .with_previous(config.token_secret_previous.clone());
         let throttle = LoginThrottle::new(config.login_max_failures, config.login_lock)?;
         let mailer = context.require::<dyn Mailer>()?;
-        let secrets = context.require::<autoxide_kernel::secret::SecretKey>()?;
+        let phones = Arc::new(phone::PhoneService {
+            users: users.clone(),
+            sms: context.later::<dyn autoxide_kernel::unstable::sms::SmsSender>(),
+            secrets: secrets.as_ref().clone(),
+            outbox: outbox.clone(),
+            translations: context.translations().clone(),
+            country: config.phone_country_code.clone(),
+            tenants: tenants.clone(),
+            server_per_number: config.phone_codes_per_number,
+        });
+        // Số điện thoại đã xác minh, cho module gửi SMS tới người dùng (`notifications`).
+        context.provide::<dyn api::VerifiedPhones>(phones.clone())?;
 
         let mfa = Arc::new(
             MfaService::new(secrets.as_ref().clone(), config.totp_issuer.clone(), outbox.clone())
@@ -558,6 +573,7 @@ impl Module for AuthModule {
             resets: resets.clone(),
             verifications: verifications.clone(),
             passkeys,
+            phones,
             self_registration: config.self_registration,
             forms,
             country_header: config.country_header.clone(),
@@ -660,8 +676,8 @@ impl AuthModule {
         ))?;
         context.check(autoxide_kernel::unstable::doctor::Check::new(
             "token_secret",
-            "AUTOXIDE_AUTH_TOKEN_SECRET is set, so access tokens survive a restart and work \
-             on every server.",
+            "Access tokens are signed with a key every server shares: AUTOXIDE_AUTH_TOKEN_SECRET, \
+             or a key derived from the server's secret key.",
             Arc::new(doctor::TokenSecret { configured: config.token_secret.is_some() }),
         ))?;
         context.check(autoxide_kernel::unstable::doctor::Check::new(
@@ -718,7 +734,14 @@ impl AuthModule {
                 DataCategory::Security,
                 Keep::Days(days.max(1)),
             )
-            .setting(config::REFRESH_TOKEN_DAYS.name),
+            .setting(config::SESSION_IDLE_MINUTES.name),
+            RetentionPolicy::new(
+                "auth.phones",
+                "Verified phone number of an account and the number waiting for its code (the code only hashed); \
+                 kept until the owner removes it or the account is deleted.",
+                DataCategory::Basic,
+                Keep::UntilDeleted,
+            ),
         ]
     }
 }
@@ -742,56 +765,6 @@ fn navigation() -> autoxide_kernel::unstable::module::navigation::Navigation {
             NavItem::new("settings.api_keys", "settings", "API keys", 20)
                 .mobile(autoxide_kernel::unstable::module::navigation::MobilePlacement::Hidden, 20),
         )
-}
-
-// Mọi bản ghi (`#[derive(Record)]`) của module, cho bước đối chiếu lúc khởi động.
-fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
-    vec![
-        autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyRow>(),
-        autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyPermissionRow>(),
-        autoxide_kernel::db::RecordInfo::of::<user::entity::UserRow>(),
-        autoxide_kernel::db::RecordInfo::of::<pending_registration::PendingRegistrationRow>(),
-        autoxide_kernel::db::RecordInfo::of::<mfa::entity::TotpRow>(),
-        autoxide_kernel::db::RecordInfo::of::<mfa::entity::RecoveryCodeRow>(),
-        autoxide_kernel::db::RecordInfo::of::<passkey::entity::PasskeyRow>(),
-        autoxide_kernel::db::RecordInfo::of::<passkey::entity::CeremonyRow>(),
-        autoxide_kernel::db::RecordInfo::of::<oauth::entity::ClientRow>(),
-        autoxide_kernel::db::RecordInfo::of::<oauth::entity::GrantRow>(),
-        autoxide_kernel::db::RecordInfo::of::<oauth::entity::TokenRow>(),
-        autoxide_kernel::db::RecordInfo::of::<oauth::entity::RevokedTokenRow>(),
-        autoxide_kernel::db::RecordInfo::of::<oidc::identity::IdentityRow>(),
-        autoxide_kernel::db::RecordInfo::of::<oidc::provider::ProviderRow>(),
-        autoxide_kernel::db::RecordInfo::of::<support::SupportGrantRow>(),
-        autoxide_kernel::db::RecordInfo::of::<view_as::ViewAsSessionRow>(),
-        autoxide_kernel::db::RecordInfo::of::<view_as::ViewAsConsentRow>(),
-        autoxide_kernel::db::RecordInfo::of::<support::requests::SupportRequestRow>(),
-        autoxide_kernel::db::RecordInfo::of::<support::policy::SupportPolicyRow>(),
-        autoxide_kernel::db::RecordInfo::of::<role::service::activation::ActivationRuleRow>(),
-        autoxide_kernel::db::RecordInfo::of::<role::service::activation::ActivationRow>(),
-        autoxide_kernel::db::RecordInfo::of::<role::service::emergency::EmergencyRow>(),
-        autoxide_kernel::db::RecordInfo::of::<delegation::DelegationRow>(),
-        autoxide_kernel::db::RecordInfo::of::<invitation::InvitationRow>(),
-        autoxide_kernel::db::RecordInfo::of::<guardrail::entity::GuardrailRow>(),
-        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimTokenRow>(),
-        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimUserRow>(),
-        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimGroupRow>(),
-        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimMemberRow>(),
-        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimMappingRow>(),
-        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimGrantRow>(),
-        autoxide_kernel::db::RecordInfo::of::<session::entity::RefreshTokenRow>(),
-        autoxide_kernel::db::RecordInfo::of::<session::challenge::ChallengeRow>(),
-        autoxide_kernel::db::RecordInfo::of::<role::entity::RoleRow>(),
-        autoxide_kernel::db::RecordInfo::of::<role::entity::RolePermissionRow>(),
-        autoxide_kernel::db::RecordInfo::of::<role::entity::UserRoleRow>(),
-    ]
-}
-
-/// Khoá ký token ngẫu nhiên 256 bit, khi người cài chưa đặt khoá.
-fn random_secret() -> Result<Vec<u8>, Error> {
-    let mut secret = vec![0u8; 32];
-    getrandom::fill(&mut secret)
-        .map_err(|error| Error::internal(format!("random number generator: {error}")))?;
-    Ok(secret)
 }
 
 #[cfg(test)]

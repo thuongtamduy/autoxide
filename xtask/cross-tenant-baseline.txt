@@ -22,6 +22,7 @@ auth.role_activations
 auth.sandbox
 auth.support
 files.bench_seed
+files.clean_orphans
 files.download_link
 files.purge_trash
 files.share_link
@@ -35,7 +36,6 @@ kernel.export_cleanup
 kernel.export_rows
 kernel.plan_upkeep
 kernel.relocation
-kernel.request_log_retention
 mail.bench_seed
 mail.bounces_retention
 mail.feedback_routing
@@ -45,7 +45,9 @@ notifications.bench_seed
 notifications.notifier
 notifications.platform_notice
 notifications.purge
+notifications.unsubscribe
 organizations.bench_seed
+organizations.renamed_settings
 privacy.bench_seed
 privacy.remind
 webhooks.bench_seed

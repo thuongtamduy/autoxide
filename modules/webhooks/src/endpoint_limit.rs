@@ -6,7 +6,7 @@
 //! nằm ở sổ của kernel nên hai lần tạo đồng thời không vượt trần. Khách không có gói (hay không đặt mức cho khóa
 //! này) thì không bị giới hạn — đúng quy ước chung của `plans`.
 
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::entitlement::{Limit, UsageCounter};
@@ -45,6 +45,27 @@ fn endpoint_limit_exceeded(error: Error) -> Error {
 }
 
 impl WebhookService {
+    /// Khách còn dưới trần của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, áp cho mọi khách, có gói hay không): mỗi
+    /// event được xét với mọi endpoint của khách, nên trần này chặn việc một event tốn. Đếm-rồi-chèn TRONG transaction
+    /// ghi tạo endpoint, dưới khoá theo tên của khách (`lock_key`): Postgres (READ COMMITTED) không có khoá thì hai lần
+    /// tạo đồng thời cùng đếm số cũ và cùng vượt trần; có khoá thì lần sau chờ lần trước commit rồi mới đếm, và câu
+    /// đếm (bắt đầu sau khi có khoá) thấy endpoint vừa commit — đúng nhờ READ COMMITTED (mỗi câu một snapshot mới);
+    /// transaction ghi mà đổi sang REPEATABLE READ thì khoá này không còn đủ. SQLite: transaction ghi vốn giữ cả
+    /// database.
+    pub(crate) async fn below_cap(&self, transaction: &TenantTx) -> Result<(), Error> {
+        transaction.lock_key("webhooks.endpoint_cap").await?;
+        let kept = transaction.find::<EndpointRow>().count().await?;
+        if kept < self.max_endpoints {
+            return Ok(());
+        }
+        Err(Error::forbidden(
+            "webhooks.endpoint_cap_reached",
+            "The tenant already keeps {max} webhook endpoints, the most this server allows \
+             (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`). Delete one (paused and turned-off endpoints count too).",
+        )
+        .with_param("max", self.max_endpoints))
+    }
+
     /// Giữ chỗ cho endpoint sắp tạo `id`. Gọi TRƯỚC transaction ghi.
     pub(crate) async fn reserve_endpoint(
         &self,

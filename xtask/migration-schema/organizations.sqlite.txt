@@ -117,6 +117,34 @@
     column updated_at timestamp_with_timezone_text NOT NULL
     UNIQUE index (auto) (tenant_id, code)
 
+## h0002_events_request_origin
+~ table organizations_events
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column name varchar(128) NOT NULL
+    column actor_user_id uuid_text NULL
+    column recipient_user_id uuid_text NULL
+    column actor_api_key_id uuid_text NULL
+    column subject varchar(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp_with_timezone_text NOT NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column actor_kind varchar(16) NULL
+    column actor_access varchar(16) NULL
+    column actor_access_id uuid_text NULL
+    column traceparent varchar(64) NULL
+    column request_id varchar(64) NULL
+    column client_ip varchar(45) NULL
+    column client_port integer NULL
+    UNIQUE index (auto) (id)
+    index organizations_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+    index organizations_events_recipient_idx (tenant_id, recipient_user_id, id)
+
 ## m0002_unit_quota_slots
 ~ table organizations_unit
     column id uuid_text NOT NULL
@@ -139,3 +167,72 @@
     index organizations_unit_parent_idx (tenant_id, parent_id, id)
     index organizations_unit_status_idx (tenant_id, status, id)
     index organizations_unit_type_idx (tenant_id, unit_type, id)
+
+## m0003_unit_address
+~ table organizations_unit
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column parent_id uuid_text NULL
+    column unit_type varchar(32) NOT NULL
+    column name varchar(200) NOT NULL
+    column search_text varchar NOT NULL
+    column code varchar(64) NULL
+    column status varchar(16) NOT NULL
+    column status_reason varchar(500) NULL
+    column created_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column quota_slot uuid_text NULL
+    column type_slot uuid_text NULL
+    column address text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index organizations_unit_code_unique (tenant_id, code)
+    index organizations_unit_list_idx (tenant_id, id)
+    index organizations_unit_parent_idx (tenant_id, parent_id, id)
+    index organizations_unit_status_idx (tenant_id, status, id)
+    index organizations_unit_type_idx (tenant_id, unit_type, id)
+
+## m0004_jobs
++ table organizations_jobs
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column kind varchar(128) NOT NULL
+    column payload text NOT NULL
+    column run_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column max_attempts integer NOT NULL
+    column claimed_by varchar(64) NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column completed_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column unique_key varchar(200) NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column traceparent varchar(64) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index (auto) (tenant_id, unique_key)
+    index organizations_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
+    index organizations_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## h0001_jobs_dead_letter_idx
+~ table organizations_jobs
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column kind varchar(128) NOT NULL
+    column payload text NOT NULL
+    column run_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column max_attempts integer NOT NULL
+    column claimed_by varchar(64) NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column completed_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column unique_key varchar(200) NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column traceparent varchar(64) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index (auto) (tenant_id, unique_key)
+    index organizations_jobs_dead_letter_idx (tenant_id, id)
+    index organizations_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
+    index organizations_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)

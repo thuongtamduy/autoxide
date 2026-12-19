@@ -46,6 +46,7 @@ pub(super) async fn open(
 /// database). Opens it read-only and asks SQLite itself (`sqlite_master`), so rows still sitting in the `-wal`
 /// file count: the size of the main file says nothing in WAL mode. Any doubt (cannot open, cannot read) answers
 /// `false`: callers use this to decide whether deleting the file is safe, so "unknown" must mean "keep".
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub async fn sqlite_file_has_no_tables(path: &std::path::Path) -> bool {
     use sea_orm::sqlx::{ConnectOptions as _, Connection as _};
     let options = sea_orm::sqlx::sqlite::SqliteConnectOptions::new()
@@ -225,12 +226,28 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
                 });
         }
         DatabaseBackend::Postgres => {
-            options
-                .max_connections(config.write_connections)
-                .map_sqlx_postgres_opts(|postgres| postgres.application_name("autoxide"));
+            let limits = server_limits(config);
+            options.max_connections(config.write_connections).map_sqlx_postgres_opts(
+                move |postgres| postgres.application_name("autoxide").options(limits.clone()),
+            );
         }
     }
     options
+}
+
+// Trần phía server của Postgres cho mọi kết nối của hai pool (không cho kết nối riêng của khoá migration — transaction
+// của nó mở suốt migration): huỷ future của sqlx (request hết giờ) không dừng câu trên server — kết nối trả về pool chờ
+// câu chạy xong (`ping` chờ `ReadyForQuery`), câu vẫn giữ lock tới khi xong. `statement_timeout` chặn câu chạy quá
+// lâu; `idle_in_transaction_session_timeout` chặn transaction bỏ dở giữ lock. Việc dài của kernel bỏ trần trong
+// transaction của nó (`database::unbounded`). Mili giây: đơn vị mặc định của hai biến.
+fn server_limits(config: &DatabaseConfig) -> Vec<(&'static str, u128)> {
+    match config.statement_timeout {
+        Some(limit) => vec![
+            ("statement_timeout", limit.as_millis()),
+            ("idle_in_transaction_session_timeout", limit.as_millis()),
+        ],
+        None => Vec::new(),
+    }
 }
 
 // Thư mục chứa file SQLite (thư mục cha của đường dẫn đã giải mã `%xx`, đúng chỗ sqlx sẽ mở file). Thư mục MỚI chỉ
@@ -345,11 +362,13 @@ pub(super) fn read_options(
             });
         }
         DatabaseBackend::Postgres => {
+            let limits = server_limits(config);
             options.map_sqlx_postgres_opts(move |postgres| {
                 postgres
                     .application_name(application_name)
                     // Mọi transaction trên kết nối này mặc định chỉ đọc.
                     .options([("default_transaction_read_only", "on")])
+                    .options(limits.clone())
             });
         }
     }

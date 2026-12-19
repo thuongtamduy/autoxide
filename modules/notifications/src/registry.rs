@@ -136,6 +136,40 @@ pub(crate) const PRIVACY_REQUEST_TOKEN: NotificationKind = NotificationKind::new
     ),
 ).server_only();
 
+/// Ai đó để lại địa chỉ này cùng một yêu cầu về dữ liệu cá nhân (người giám hộ gửi thay, nhân sự ghi thay — module
+/// `privacy`): thư xin người nhận xác nhận địa chỉ, mang link (trang của khách, đã điền token). Chưa xác nhận thì không
+/// thư kết quả nào tới đây. Nhóm bảo mật, không tắt được; `privacy` giới hạn số thư mỗi địa chỉ mỗi ngày. Thư chỉ nêu ID
+/// yêu cầu, không nội dung, không tên chủ thể.
+pub(crate) const PRIVACY_CONTACT_CONFIRM: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_contact_confirm",
+        "Confirm your address for a personal data request",
+        "This address was left to be told how a request about personal data stands (request {request}). If it is \
+         yours and you made or followed that request, confirm it before {expires_at} (UTC):\n\n{page}\n\nUntil \
+         then nothing more is sent here. If you know nothing about it, ignore this mail: the address is removed from \
+         the request after that date.",
+        "Confirm address for a data request",
+    ),
+).server_only();
+
+/// Như [`PRIVACY_CONTACT_CONFIRM`] khi khách chưa đặt trang xác nhận (`privacy.link.contact_confirmation`): thư mang
+/// token.
+pub(crate) const PRIVACY_CONTACT_CONFIRM_TOKEN: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_contact_confirm_token",
+        "Confirm your address for a personal data request",
+        "This address was left to be told how a request about personal data stands (request {request}). If it is \
+         yours and you made or followed that request, confirm it before {expires_at} (UTC) with this code, where the \
+         sender asks for it:\n\n{token}\n\nUntil then nothing more is sent here. If you know nothing about it, \
+         ignore this mail: the address is removed from the request after that date.",
+        "Confirm address for a data request",
+    ),
+).server_only();
+
 /// Một lần báo bắt buộc về vi phạm dữ liệu cá nhân (báo cơ quan trong 72 giờ, báo chủ thể) sắp tới hạn.
 pub(crate) const PRIVACY_BREACH_DUE_SOON: NotificationKind = NotificationKind::new(
     Category::Security,
@@ -159,6 +193,75 @@ pub(crate) const PRIVACY_BREACH_OVERDUE: NotificationKind = NotificationKind::ne
         "A notification the law requires for a personal data breach passed its deadline at {due_at} (UTC). Send \
          it now and record it in the breach register (breach {breach}).",
         "Breach notification overdue",
+    ),
+).server_only();
+
+/// Một hồ sơ đánh giá tác động đã nộp phải cập nhật và hạn sắp tới.
+pub(crate) const PRIVACY_DOSSIER_DUE_SOON: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_dossier_due_soon",
+        "A data protection dossier must be updated soon",
+        "A filed personal data impact assessment dossier must be updated and the update filed by {due_at} (UTC), \
+         the deadline set by the personal data protection law. Revise it in the dossiers (dossier {dossier}).",
+        "Dossier update due {due_at}",
+    ),
+).server_only();
+
+/// Một hồ sơ đánh giá tác động đã quá hạn cập nhật.
+pub(crate) const PRIVACY_DOSSIER_OVERDUE: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_dossier_overdue",
+        "A data protection dossier update is overdue",
+        "A filed personal data impact assessment dossier passed its update deadline at {due_at} (UTC). Revise it \
+         and file the update now in the dossiers (dossier {dossier}).",
+        "Dossier update overdue",
+    ),
+).server_only();
+
+/// Yêu cầu của chủ thể dữ liệu được gia hạn (một lần): luật bắt báo lý do cho người đó. `{request}` là ID để họ đọc lý
+/// do ở chính yêu cầu (event không mang chữ tự do).
+pub(crate) const PRIVACY_OUTCOME_EXTENDED: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_outcome_extended",
+        "More time is needed for a data request",
+        "A request about personal data (request {request}) needs more time and will be handled by {due_at} \
+         (UTC). The reason for the extension is shown with the request: the person it concerns reads it in their \
+         personal data requests, or with the link they were sent.",
+        "A data request was extended to {due_at}",
+    ),
+).server_only();
+
+/// Yêu cầu của chủ thể dữ liệu đã làm xong.
+pub(crate) const PRIVACY_OUTCOME_COMPLETED: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_outcome_completed",
+        "A data request was carried out",
+        "A request about personal data (request {request}) was carried out on {closed_at} (UTC). The outcome is \
+         shown with the request: the person it concerns reads it in their personal data requests, or with the \
+         link they were sent.",
+        "A data request was carried out",
+    ),
+).server_only();
+
+/// Yêu cầu của chủ thể dữ liệu bị từ chối: căn cứ từ chối nằm ở chính yêu cầu.
+pub(crate) const PRIVACY_OUTCOME_REJECTED: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_outcome_rejected",
+        "A data request was refused",
+        "A request about personal data (request {request}) was refused on {closed_at} (UTC). The grounds for the \
+         refusal are shown with the request: the person it concerns reads them in their personal data requests, \
+         or with the link they were sent.",
+        "A data request was refused",
     ),
 ).server_only();
 
@@ -229,10 +332,28 @@ pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
     ),
 ).server_only();
 
+/// Loại tin `privacy` gửi tới địa chỉ thô của người không tài khoản / người giám hộ (kết quả yêu cầu, link yêu cầu, xác
+/// nhận địa chỉ): địa chỉ không bao giờ ra API đọc nhật ký gửi, và job dọn xoá nó (cùng tham số, có thể mang token) sau
+/// 2 ngày thay vì hạn lưu của nhật ký.
+pub(crate) const PRIVATE_ADDRESS_KINDS: [NotificationKind; 7] = [
+    PRIVACY_OUTCOME_EXTENDED,
+    PRIVACY_OUTCOME_COMPLETED,
+    PRIVACY_OUTCOME_REJECTED,
+    PRIVACY_REQUEST_LINK,
+    PRIVACY_REQUEST_TOKEN,
+    PRIVACY_CONTACT_CONFIRM,
+    PRIVACY_CONTACT_CONFIRM_TOKEN,
+];
+
+/// `kind` là một loại trong [`PRIVATE_ADDRESS_KINDS`].
+pub(crate) fn is_private_address_kind(kind: &str) -> bool {
+    PRIVATE_ADDRESS_KINDS.iter().any(|private| private.key() == kind)
+}
+
 /// Mọi loại `notifications` tự khai (`Module::start` khai đúng danh sách này). Mọi loại đều chỉ máy chủ gửi
 /// (`server_only`): câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa đổi…", lời nền tảng), nên người giữ
 /// `notifications.send` gửi tay được thì giả được tin hệ thống kèm link lừa đảo tới bất kỳ ai.
-pub(crate) const BUILT_IN: [NotificationKind; 16] = [
+pub(crate) const BUILT_IN: [NotificationKind; 23] = [
     PLATFORM_NOTICE,
     PLATFORM_SECURITY_NOTICE,
     JOB_FINISHED,
@@ -243,8 +364,15 @@ pub(crate) const BUILT_IN: [NotificationKind; 16] = [
     PRIVACY_REQUEST_OVERDUE,
     PRIVACY_BREACH_DUE_SOON,
     PRIVACY_BREACH_OVERDUE,
+    PRIVACY_DOSSIER_DUE_SOON,
+    PRIVACY_DOSSIER_OVERDUE,
+    PRIVACY_OUTCOME_EXTENDED,
+    PRIVACY_OUTCOME_COMPLETED,
+    PRIVACY_OUTCOME_REJECTED,
     PRIVACY_REQUEST_LINK,
     PRIVACY_REQUEST_TOKEN,
+    PRIVACY_CONTACT_CONFIRM,
+    PRIVACY_CONTACT_CONFIRM_TOKEN,
     SUPPORT_ACCESS_REQUESTED,
     WEBHOOK_PAUSED,
     FILE_INFECTED,

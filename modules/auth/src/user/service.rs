@@ -48,6 +48,15 @@ pub(crate) enum PasswordWrite {
     Recovery,
 }
 
+/// Tài khoản của mật khẩu đang kiểm: chữ theo ngữ cảnh (email, tên) lấy từ đâu.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum PasswordOwner<'a> {
+    /// Tài khoản có sẵn: đọc email, tên của nó.
+    Account(Uuid),
+    /// Tài khoản sắp tạo.
+    New { email: &'a str, name: &'a str },
+}
+
 /// Dữ liệu để tạo một người dùng.
 #[derive(Debug, Clone)]
 pub(crate) struct NewUser {
@@ -128,6 +137,10 @@ impl UserService {
     }
 
     /// Chính sách MFA của khách (cho service mượn `UserService`: phiên, link đăng nhập).
+    pub(crate) fn tenant_policy(&self) -> &crate::policy::TenantPolicy {
+        self.passwords.policy()
+    }
+
     pub(crate) fn mfa_policy(&self) -> &crate::mfa::MfaPolicy {
         &self.mfa_policy
     }
@@ -357,7 +370,7 @@ impl UserService {
         email: &str,
     ) -> Result<Option<User>, Error> {
         let email = autoxide_kernel::unstable::email::normalize(email);
-        // Email rỗng là của mọi tài khoản chỉ có số điện thoại: không tra ra một người.
+        // Email rỗng là của mọi tài khoản dịch vụ: không tra ra một người.
         if email.is_empty() {
             return Ok(None);
         }
@@ -628,15 +641,20 @@ impl Accounts for UserService {
 
 #[autoxide_kernel::async_trait]
 impl Users for UserService {
+    // Bản vừa commit (`read_latest`): module khác dùng kết quả để quyết định (gửi thư / SMS ngay lúc này, kiểm tài khoản
+    // còn hoạt động); bản sao trễ thì tài khoản vừa khoá hay vừa xoá vẫn nhận.
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<User>, Error> {
-        self.get(tenant, id).await
+        let row =
+            tenant.db().read_latest().find::<UserRow>().filter(UserRow::ID.eq(id)).one().await?;
+        Ok(row.map(User::from))
     }
 }
 
 #[autoxide_kernel::async_trait]
 impl crate::api::TenantAdmins for UserService {
+    // Bản vừa commit: danh sách quyết định ai nhận thông báo của nền tảng (người vừa mất role admin thì không).
     async fn admins(&self, tenant: &TenantContext) -> Result<Vec<User>, Error> {
-        let read = tenant.db().read();
+        let read = tenant.db().read_latest();
         let ids = crate::role::active_admin_ids(&read).await?;
         if ids.is_empty() {
             return Ok(Vec::new());

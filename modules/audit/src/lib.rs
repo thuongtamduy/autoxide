@@ -15,6 +15,7 @@ mod bench_seed;
 mod chain;
 mod cross_tenant;
 mod entity;
+mod erase_seal;
 mod erased;
 mod events;
 mod export;
@@ -24,7 +25,11 @@ mod history_tests;
 mod http;
 #[cfg(test)]
 mod http_tests;
+#[cfg(test)]
+mod list_plan_tests;
 mod migration;
+#[cfg(test)]
+mod origin_tests;
 mod personal;
 #[cfg(test)]
 mod personal_tests;
@@ -38,6 +43,7 @@ mod retention;
 mod rotation;
 mod service;
 mod tools;
+mod verification;
 
 use std::sync::Arc;
 
@@ -97,17 +103,22 @@ impl Module for AuditModule {
         .records([
             RecordInfo::of::<entity::AuditEntry>(),
             RecordInfo::of::<entity::ChainedEntry>(),
+            RecordInfo::of::<entity::OriginEntry>(),
             RecordInfo::of::<entity::ChainHead>(),
             RecordInfo::of::<entity::ForgottenSubject>(),
+            RecordInfo::of::<entity::Verification>(),
         ])
         // Xoá hẳn khách: nhật ký giữ đủ thời hạn luật rồi job dọn mới xoá; phần dữ liệu bỏ ngay (`erased.rs`).
         .retained_tables(erased::RETAINED)
+        // Khoá chuỗi và khoá ký checkpoint (bọc bằng khoá bản cài) giữ cùng các bảng đó: phần giữ lại vẫn kiểm được sau
+        // khi xoá khách; job dọn bỏ chúng khi khách đã xoá hết dòng (`erased.rs`).
+        .retained_keys([chain::KEY_PURPOSE, anchor::SIGN_PURPOSE])
         // Tách / gộp khách: ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
         .relocation(relocation::relocation(self.keys.clone()))
         // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (không có nơi lưu thì job không làm gì); dọn dòng quá hạn
         // lưu mỗi ngày.
         .schedules([anchor::schedule(), retention::schedule()])
-        .permissions([http::AUDIT_READ.permission(), http::AUDIT_VERIFY])
+        .permissions([http::AUDIT_READ.permission(), http::AUDIT_VERIFY, http::AUDIT_READ_ORIGIN])
         // Mỗi lần xuất audit log để lại dấu vết (`events.rs`).
         .events(events::all())
         // Mọi lý do chạm khách khác khách được trao: một chỗ, xem `cross_tenant.rs`.
@@ -129,6 +140,18 @@ impl Module for AuditModule {
              is removed once it is older than the retention period (at least 12 months), also after \
              its tenant was deleted. The id of a deleted account is kept (with no other data) as proof \
              that its entries were erased on purpose.",
+            DataCategory::Security,
+            Keep::Days(retention::days(self.retention_months)),
+        )
+        .setting(retention::RETENTION_MONTHS.name),
+        // IP và cổng nguồn của request đằng sau mỗi dòng (NĐ 333/2026 Điều 16 khoản 6 điểm b, c): giữ cùng dòng, không bỏ
+        // khi xoá tài khoản hay khách — là nhật ký hệ thống luật bắt giữ ít nhất 12 tháng.
+        RetentionPolicy::new(
+            "audit.request_origin",
+            "The request id, client IP address and source port of the request behind each entry (the log of \
+             sign-ins, sign-outs and changes the law requires). Kept with the entry for the retention period (at \
+             least 12 months), also after the account or the tenant is deleted, then removed with it. Shown only \
+             with `audit.read_origin`.",
             DataCategory::Security,
             Keep::Days(retention::days(self.retention_months)),
         )
@@ -156,7 +179,8 @@ impl Module for AuditModule {
             AuditService::new(context.kernel()?)
                 .with_events(context.events().clone(), context.translations().clone())
                 .with_chain(service::ChainAccess { keys: keys.clone(), anchors: anchors.clone() })
-                .with_outbox(context.kernel()?),
+                .with_outbox(context.kernel()?)
+                .with_jobs(context.kernel()?),
         );
         // Phần của audit trong bản xuất dữ liệu cá nhân (`personal.rs`).
         context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
@@ -181,6 +205,10 @@ impl Module for AuditModule {
                 keys: keys.clone(),
                 tenants: tenants.clone(),
             }),
+        ))?;
+        context.job(autoxide_kernel::job::JobRegistration::new(
+            verification::VERIFY_JOB,
+            Arc::new(verification::VerifyJob(service.clone())),
         ))?;
         context.job(autoxide_kernel::job::JobRegistration::new(
             retention::PURGE_JOB,
@@ -234,8 +262,18 @@ impl Module for AuditModule {
             // Đọc cả audit log: lâu hơn bước kiểm thường.
             .with_timeout(chain::VERIFY_TIMEOUT),
         )?;
-        context.subscribe(erased::subscription(context.kernel()?))?;
-        context.subscribe(Subscription::new(Subscription::ALL, Arc::new(Recorder { keys })))?;
+        context.subscribe(erased::subscription(context.kernel()?, keys.clone()))?;
+        // Niêm chuỗi (checkpoint cuối ra nơi lưu ngoài) trước khi khách bị xoá hẳn.
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::BeforeTenantErased>(
+            std::sync::Arc::new(erase_seal::SealBeforeErase {
+                anchors: anchors.clone(),
+                keys: keys.clone(),
+            }),
+        )?;
+        context.subscribe(Subscription::new(
+            Subscription::ALL,
+            Arc::new(Recorder::new(keys).with_catalog(context.events())),
+        ))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))
     }

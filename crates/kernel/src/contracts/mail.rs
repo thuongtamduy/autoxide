@@ -59,7 +59,7 @@ pub struct Mail {
     /// Whose rights the attachments are read with: a file the person may not view is an error as if it did not
     /// exist, when the mail is queued and when it is sent. When sent, the snapshot is checked again
     /// (`PrincipalSnapshot::recheck`): rights revoked meanwhile fail the mail, and so does an account deleted or locked
-    /// meanwhile (failure `access_revoked`), or an API key or OAuth grant revoked meanwhile (`credential_revoked`).
+    /// meanwhile (failure `actor_revoked`), or an API key or OAuth grant revoked meanwhile (`credential_revoked`).
     pub on_behalf_of: Option<PrincipalSnapshot>,
     /// Which sending budget of the tenant the mail uses. Set by module code only ([`account`](Self::account)); an
     /// endpoint that sends mail for a caller never copies it from the request.
@@ -70,6 +70,14 @@ pub struct Mail {
     /// ([`USER_DELETED`](crate::privacy::USER_DELETED)); `cc` / `bcc` copies never are. Set with the `to_user` method;
     /// without it the mail is linked to no account, as before.
     pub to_user: Option<Uuid>,
+    /// The `to` recipient must not be identifiable from the mail log, e.g. a mail to a raw address of a person
+    /// without an account about a request on their personal data. The log entry shows no address (not even masked),
+    /// filtering the log by address never finds it, and the raw address is kept only until the mail is sent or given
+    /// up on. A mail still unsent after 7 days (a day more at most, the clean-up runs daily), e.g. held that long by the
+    /// tenant's sending limit, is then dropped unsent. Such a mail takes no `cc` / `bcc` (`validation_failed`). The
+    /// subject and bodies are kept with the queued mail until 7 days after it is sent, like any mail: do not write the
+    /// recipient's address into them. Set with the `private_recipient` method.
+    pub private_recipient: bool,
 }
 
 /// Which sending budget of the tenant a mail uses.
@@ -101,7 +109,14 @@ impl Mail {
             on_behalf_of: None,
             priority: MailPriority::Normal,
             to_user: None,
+            private_recipient: false,
         }
+    }
+
+    /// Hides the `to` recipient from the mail log (the field `private_recipient`).
+    pub fn private_recipient(mut self) -> Self {
+        self.private_recipient = true;
+        self
     }
 
     /// Says that the `to` address belongs to user account `user_id` (the field `to_user`).

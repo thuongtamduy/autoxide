@@ -23,8 +23,14 @@ use crate::job::{JobContext, JobHandler};
 use crate::tenancy::TenantContext;
 use crate::time::Timestamp;
 
-/// Rows checked and written together.
-pub(crate) const BATCH_ROWS: usize = 500;
+/// Rows checked and written together. The person is checked again before each batch, so someone whose access is
+/// revoked mid-run gets at most one batch more written.
+//
+// Vì sao 200: đo 100k dòng (bản debug, máy 4 nhân): lô 50 / 100 / 200 / 500 mất Postgres 2,6 / 2,1 / 1,6 / 1,2 giây,
+// SQLite 1,8 / 1,3 / 1,1 / 0,9 giây. 200 lấy gần hết lợi của lô lớn mà mỗi lần kiểm lại người nhập (vài câu truy vấn
+// của module auth) chỉ còn 1/4 so với lô 50, và người bị thu hồi quyền ghi thêm được nhiều nhất 200 dòng. Lý do:
+// `docs/DECISIONS.md`, mục Nhập dữ liệu hàng loạt.
+pub(crate) const BATCH_ROWS: usize = 200;
 
 /// How long a run the tenant's plan blocks waits before it checks again.
 const PLAN_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
@@ -378,7 +384,7 @@ impl<'a> Run<'a> {
 
     /// The person who started the run may still import (their account, the API key or OAuth grant it was started
     /// with, the importer's permission): the run then goes on with what they may do now; otherwise it fails with
-    /// `access_revoked` / `credential_revoked` / `permission_revoked` before writing anything more.
+    /// `actor_revoked` / `credential_revoked` / `permission_revoked` before writing anything more.
     async fn recheck(&mut self) -> Result<(), Stop> {
         match self.service.recheck(&self.tenant, &self.snapshot, &self.found).await {
             Ok(principal) => {
@@ -388,7 +394,7 @@ impl<'a> Run<'a> {
             Err(error)
                 if matches!(
                     error.code(),
-                    crate::access::recheck::ACCESS_REVOKED
+                    crate::access::recheck::ACTOR_REVOKED
                         | crate::access::recheck::CREDENTIAL_REVOKED
                         | crate::access::recheck::PERMISSION_REVOKED
                 ) =>

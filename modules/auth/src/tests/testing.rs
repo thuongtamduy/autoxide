@@ -77,7 +77,7 @@ pub struct Services {
     pub database: Database,
     /// Khách mặc định trên database của test.
     pub tenant: TenantContext,
-    pub personal_data: autoxide_kernel::privacy::PersonalDataExport,
+    pub personal_data: autoxide_kernel::unstable::privacy::PersonalDataExport,
 }
 
 pub async fn services(test: &TestDatabase) -> Services {
@@ -177,7 +177,7 @@ pub async fn services(test: &TestDatabase) -> Services {
         tenants: tenants.clone(),
         forms: Default::default(),
     });
-    let personal_data = autoxide_kernel::privacy::PersonalDataExport::default();
+    let personal_data = autoxide_kernel::unstable::privacy::PersonalDataExport::default();
     personal_data
         .register(
             "auth",
@@ -404,4 +404,26 @@ pub async fn signed_in(
     autoxide_kernel::access::Principal::with_grants(user_id, [])
         .in_tenant(services.tenant.id())
         .with_session(tokens.session_id)
+}
+
+/// Service số điện thoại trên database của `services`; `sms`: bên gửi SMS (`None`: máy chủ không gửi được SMS).
+pub fn phone_service(
+    services: &Services,
+    sms: Option<Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
+    country: Option<&str>,
+) -> crate::phone::PhoneService {
+    crate::phone::PhoneService {
+        users: services.users.clone(),
+        sms: autoxide_kernel::module::Later::ready(sms),
+        secrets: autoxide_kernel::secret::SecretKey::new(services.database.clone(), None),
+        outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+        translations: autoxide_kernel::i18n::Translations::new(vec![(
+            "auth",
+            vec![("vi", include_str!("../../locales/vi.json"))],
+        )])
+        .unwrap(),
+        country: country.map(str::to_owned),
+        tenants: autoxide_testkit::tenant_directory(&services.database, &manifest()),
+        server_per_number: 10,
+    }
 }

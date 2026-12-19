@@ -14,10 +14,12 @@ mod events;
 mod groups;
 mod http;
 mod http_groups;
+mod http_settings;
 mod migration;
 mod permissions;
 mod service;
 mod settings;
+mod settings_rename;
 mod tools;
 mod tools_groups;
 mod tools_settings;
@@ -75,6 +77,8 @@ impl Module for OrganizationsModule {
             "The organization tree inside each tenant (head office, regions, stores, sellers…), its \
              unit types, life cycle and settings.",
         )
+        // Kiểm địa chỉ của nút qua module `address` khi app có nó (`service/address.rs`).
+        .optional::<dyn autoxide_address::api::AdministrativeUnits>()
         // Module nền: không gói nào tắt được.
         .always_enabled()
         .navigation(navigation)
@@ -100,7 +104,9 @@ impl Module for OrganizationsModule {
         .org_settings(settings::all())
         .limits([service::UNITS_LIMIT])
         .permissions(permissions::all())
-        .cross_tenant([BENCH_SEED])
+        .cross_tenant([BENCH_SEED, settings_rename::RENAMED_SETTINGS])
+        // Giá trị của cài đặt đổi tên chuyển sang khoá mới (`settings_rename.rs`).
+        .schedules([settings_rename::schedule()])
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
     }
@@ -119,9 +125,16 @@ impl Module for OrganizationsModule {
         service.entitlements = context.kernel()?;
         // Kho giá trị theo nút cắm vào hệ cài đặt của kernel: đọc có cache, lưu có kiểm chéo.
         let settings = context.require::<autoxide_kernel::unstable::tenancy::SettingSystem>()?;
-        settings.use_org_store(Arc::new(settings::Store))?;
+        settings.use_org_store(Arc::new(settings::Store(service.catalog.clone())))?;
         service.settings = Some(settings.as_ref().clone());
+        // Kiểm địa chỉ của nút nếu app có module `address` (đăng ký trước `organizations`); không có thì nút không nhận
+        // địa chỉ.
+        service.addresses = context.optional::<dyn autoxide_address::api::AdministrativeUnits>()?;
         context.usage_counter(&service::UNITS_LIMIT, Arc::new(service::UnitCounter))?;
+        context.job(autoxide_kernel::job::JobRegistration::new(
+            settings_rename::MOVE_JOB,
+            settings_rename::job(service.catalog.clone(), service.settings.clone()),
+        ))?;
         let service = Arc::new(service);
         context.resource_type(unit_resource::UNIT, Arc::new(unit_resource::UnitResolver))?;
         // Người duyệt lệnh của agent thấy tên nút cạnh `org_id`, chỉ nút họ được xem.

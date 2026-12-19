@@ -42,9 +42,14 @@ impl PersonalData for AuditPersonalData {
             text.as_deref().and_then(|text| serde_json::from_str(text).ok()).unwrap_or(Value::Null)
         };
         Ok(json!({
+            // Nguồn request (IP, cổng nguồn) của chính các thao tác của người đó: dữ liệu cá nhân của họ mà audit giữ.
+            // Không kèm ở `about_you` (thao tác của người khác).
             "actions": actions.iter().map(|row| json!({
                 "id": row.id, "module": row.module, "action": row.action, "subject": row.subject,
                 "actor_kind": row.actor_kind, "occurred_at": row.occurred_at,
+                "origin": row.request_id.as_ref().map(|request_id| json!({
+                    "request_id": request_id, "client_ip": row.client_ip, "client_port": row.client_port,
+                })),
             })).collect::<Vec<_>>(),
             "about_you": about.iter().map(|row| json!({
                 "id": row.id, "module": row.module, "action": row.action,

@@ -165,3 +165,77 @@ async fn dat_lai_mat_khau_quen_mang_quen() {
     .await
     .unwrap();
 }
+
+/// Sai mật khẩu với tài khoản có thật: mỗi lần một event `auth.sign_in_failed` gắn với tài khoản, lần bật khoá thêm
+/// `auth.login_throttled` (một lần); lần gõ lúc đang khoá và email lạ không ghi event. Client nhận lỗi như cũ.
+#[tokio::test]
+async fn sai_mat_khau_ghi_event_gan_tai_khoan() {
+    TestDatabase::run(async |test| {
+        let services = with_ada(test).await;
+        let ada = services.users.find_by_email(&services.tenant, EMAIL).await.unwrap().unwrap().id;
+        for _ in 0..5 {
+            assert_eq!(
+                login(&services, "wrong password!!", "198.51.100.7").await.unwrap_err(),
+                "auth.invalid_credentials"
+            );
+        }
+        assert_eq!(
+            login(&services, "wrong password!!", "198.51.100.7").await.unwrap_err(),
+            "auth.login_throttled"
+        );
+        // Email lạ: không có tài khoản để gắn, không event.
+        let ip: IpAddr = "198.51.100.8".parse().unwrap();
+        let unknown = services
+            .sessions
+            .login_in(
+                &services.tenant,
+                Realm::Staff,
+                "ghost@example.com",
+                "wrong password!!",
+                Some(ip),
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(unknown.code(), "auth.invalid_credentials");
+
+        // Event ghi trên task riêng sau khi trả lời: chờ tới khi đủ (tối đa vài giây).
+        let mut events = Vec::new();
+        for _ in 0..200 {
+            events = crate::testing::recorded_events(&services.database).await;
+            if events
+                .iter()
+                .filter(|(name, ..)| {
+                    name.starts_with("auth.sign_in_failed") || name == "auth.login_throttled"
+                })
+                .count()
+                >= 6
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let subject = format!("auth.user:{ada}");
+        let failed: Vec<&String> = events
+            .iter()
+            .filter(|(name, ..)| name == "auth.sign_in_failed")
+            .map(|(_, _, about, payload)| {
+                assert_eq!(about.as_deref(), Some(subject.as_str()));
+                payload
+            })
+            .collect();
+        assert_eq!(failed.len(), 5, "{events:?}");
+        assert!(
+            failed[..4].iter().all(|payload| payload.contains(r#""locked":false"#)),
+            "{failed:?}"
+        );
+        assert!(failed[4].contains(r#""locked":true"#), "{failed:?}");
+        let locks: Vec<_> =
+            events.iter().filter(|(name, ..)| name == "auth.login_throttled").collect();
+        assert_eq!(locks.len(), 1, "{events:?}");
+        assert!(locks[0].3.contains(r#""scope":"network""#), "{locks:?}");
+        assert!(!events.iter().any(|(.., payload)| payload.contains("wrong password")));
+    })
+    .await
+    .unwrap();
+}

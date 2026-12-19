@@ -3,4 +3,4 @@
   entered the tenant is kept), and
   the daily `audit.purge` job removes them once they are older than `AUTOXIDE_AUDIT_RETENTION_MONTHS`
   (Vietnam's Decree 333/2026/ND-CP requires keeping system logs for 12 months). The `audit.chain`
-  doctor check skips the chains of deleted tenants, whose chain keys were destroyed with the tenant.
+  doctor check skips the chains of deleted tenants, whose erased details no longer verify in full.

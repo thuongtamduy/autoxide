@@ -82,6 +82,17 @@ pub const OTLP_HEADERS: Setting = Setting::new(
 .secret()
 .with_example("api-key=<key>");
 
+// Tên chuẩn OpenTelemetry. Đọc ở đây (không để SDK tự đọc biến môi trường) để giá trị trong file cấu hình cũng có hiệu
+// lực và chuỗi sai bị báo cùng mọi lỗi cấu hình lúc khởi động.
+pub const RESOURCE_ATTRIBUTES: Setting = Setting::new(
+    "OTEL_RESOURCE_ATTRIBUTES",
+    "Attributes added to the resource of every exported trace, metric and log, to tell deployments apart: \
+     `key=value` pairs separated by commas (`deployment.environment.name=prod,service.namespace=shop`); a value may \
+     use `%XX` escapes. `service.name` always comes from OTEL_SERVICE_NAME (default `autoxide`), so one given here is \
+     ignored. Standard OpenTelemetry variable.",
+)
+.with_example("deployment.environment.name=prod");
+
 /// Which traces are recorded ([`TraceConfig::sampler`]).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -135,16 +146,42 @@ fn parse_headers(raw: &str) -> Result<Vec<(String, String)>, String> {
     Ok(headers)
 }
 
+/// Splits `key=value,key2=value2` (OpenTelemetry's resource attribute list) into pairs, `%XX` escapes of the values
+/// decoded (the SDK does not decode attributes it is handed).
+fn parse_attributes(raw: &str) -> Result<Vec<(String, String)>, String> {
+    let mut attributes: Vec<(String, String)> = Vec::new();
+    for pair in raw.split(',').map(str::trim).filter(|pair| !pair.is_empty()) {
+        let Some((key, value)) = pair.split_once('=') else {
+            return Err(format!("`{pair}` is not a `key=value` pair; separate pairs with commas"));
+        };
+        let key = key.trim();
+        if key.is_empty() || !key.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(format!(
+                "`{pair}`: the key is empty or has spaces or non-ASCII characters"
+            ));
+        }
+        let value =
+            percent_decode(value.trim()).map_err(|problem| format!("`{key}`: {problem}"))?;
+        // Khoá lặp lại: giá trị sau thắng, như SDK của OpenTelemetry.
+        attributes.retain(|(existing, _)| existing != key);
+        attributes.push((key.to_owned(), value));
+    }
+    Ok(attributes)
+}
+
 fn percent_decode(value: &str) -> Result<String, String> {
     let bytes = value.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
         if bytes[index] == b'%' {
-            let hex =
-                value.get(index + 1..index + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            // Kiểm đúng hai chữ số hex: `from_str_radix` còn nhận dấu `+` đứng đầu (`%+1`).
+            let hex = value
+                .get(index + 1..index + 3)
+                .filter(|hex| hex.bytes().all(|b| b.is_ascii_hexdigit()))
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
             let Some(byte) = hex else {
-                return Err("a `%` in a header value must be followed by two hex digits".to_owned());
+                return Err("a `%` in a value must be followed by two hex digits".to_owned());
             };
             decoded.push(byte);
             index += 3;
@@ -153,7 +190,7 @@ fn percent_decode(value: &str) -> Result<String, String> {
             index += 1;
         }
     }
-    String::from_utf8(decoded).map_err(|_| "a header value is not valid UTF-8".to_owned())
+    String::from_utf8(decoded).map_err(|_| "a value is not valid UTF-8".to_owned())
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -174,6 +211,8 @@ pub struct TraceConfig {
     pub sampler: TraceSampler,
     /// Extra headers on every export request (`OTEL_EXPORTER_OTLP_HEADERS`); values are secrets.
     pub headers: Vec<(String, String)>,
+    /// Extra resource attributes (`OTEL_RESOURCE_ATTRIBUTES`), values decoded, in the order written.
+    pub resource_attributes: Vec<(String, String)>,
 }
 
 // Viết tay (không `derive`): `headers` chứa secret (API key của backend), `{config:?}` trong log không được in ra.
@@ -189,6 +228,7 @@ impl std::fmt::Debug for TraceConfig {
             .field("trust_traceparent", &self.trust_traceparent)
             .field("sampler", &self.sampler)
             .field("headers", &format_args!("{header_names:?} (values hidden)"))
+            .field("resource_attributes", &self.resource_attributes)
             .finish()
     }
 }
@@ -206,7 +246,15 @@ impl TraceConfig {
             trust_traceparent: false,
             sampler: TraceSampler::ParentBased(Box::new(TraceSampler::AlwaysOn)),
             headers: Vec::new(),
+            resource_attributes: Vec::new(),
         }
+    }
+
+    /// Add these attributes to the resource of everything exported.
+    #[must_use]
+    pub fn with_resource_attributes(mut self, attributes: Vec<(String, String)>) -> Self {
+        self.resource_attributes = attributes;
+        self
     }
 
     /// Record only the traces `sampler` selects.
@@ -238,13 +286,6 @@ impl TraceConfig {
         self
     }
 
-    /// Trust the `traceparent` of incoming requests: it becomes the parent of the request's span.
-    #[must_use]
-    pub fn with_trusted_traceparent(mut self) -> Self {
-        self.trust_traceparent = true;
-        self
-    }
-
     pub fn read(reader: &mut ConfigReader) -> Result<Self, Invalid> {
         let otlp_endpoint = reader.optional_with(&OTLP_ENDPOINT, |raw| {
             let host = raw.strip_prefix("http://").unwrap_or_default();
@@ -268,6 +309,7 @@ impl TraceConfig {
             TraceSampler::parse(name, ratio.as_ref().ok().copied().flatten().unwrap_or(1.0))
         });
         let headers = reader.optional_with(&OTLP_HEADERS, parse_headers);
+        let resource_attributes = reader.optional_with(&RESOURCE_ATTRIBUTES, parse_attributes);
         // Từ 1 giây tới 1 giờ: ngắn hơn thì dồn tải lên collector, dài hơn thì số đo mất ý nghĩa.
         let interval_ms = reader
             .get_with(&METRIC_EXPORT_INTERVAL, |raw| parse_in_range(raw, 1_000u64, 3_600_000));
@@ -301,6 +343,7 @@ impl TraceConfig {
             trust_traceparent: trust_traceparent?,
             sampler: sampler?,
             headers: headers?.unwrap_or_default(),
+            resource_attributes: resource_attributes?.unwrap_or_default(),
         })
     }
 }
@@ -362,6 +405,35 @@ mod tests {
         // Giá trị header là secret: không nằm trong thông báo lỗi.
         let message = read(&[("OTEL_EXPORTER_OTLP_HEADERS", "k=%zz-hunter2")]).unwrap_err();
         assert!(!message.contains("hunter2"), "{message}");
+    }
+
+    #[test]
+    fn thuoc_tinh_resource_theo_chuan_opentelemetry() {
+        assert!(read(&[]).unwrap().resource_attributes.is_empty());
+        let config = read(&[(
+            "OTEL_RESOURCE_ATTRIBUTES",
+            "deployment.environment.name=prod, service.namespace=shop%20vn,region=a,region=b",
+        )])
+        .unwrap();
+        assert_eq!(
+            config.resource_attributes,
+            [
+                ("deployment.environment.name".to_owned(), "prod".to_owned()),
+                ("service.namespace".to_owned(), "shop vn".to_owned()),
+                ("region".to_owned(), "b".to_owned()),
+            ]
+        );
+        for (raw, expected) in [
+            ("prod", "not a `key=value` pair"),
+            ("=x", "the key is empty"),
+            ("k=%z1", "two hex digits"),
+        ] {
+            let message = read(&[("OTEL_RESOURCE_ATTRIBUTES", raw)]).unwrap_err();
+            assert!(
+                message.contains("OTEL_RESOURCE_ATTRIBUTES") && message.contains(expected),
+                "{raw}: {message}"
+            );
+        }
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
-use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
+use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, SortChoicePageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
@@ -17,8 +17,11 @@ use uuid::Uuid;
 
 use super::{GuardianInput, RequestResponse};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
-use crate::requests::{NewRequest, ReceivedRequest, RequestChanges, RequestFilter};
+use crate::request_contact::Contact;
+use crate::request_lists::RequestFilter;
+use crate::requests::{NewRequest, ReceivedRequest, RequestChanges};
 use crate::service::PrivacyService;
+use autoxide_kernel::i18n::Language;
 
 /// A data subject request.
 #[derive(Debug, Deserialize, Validate, Schema)]
@@ -38,6 +41,12 @@ pub(crate) struct SubmitRequest {
     /// child (by the birth date recorded) or a person with a legal representative recorded, except to withdraw consent,
     /// restrict or object.
     pub guardian: Option<GuardianInput>,
+    /// Email address to tell how the request stands, kept only when `guardian` is given (a signed-in person is told in
+    /// the app and by their account mail). Its owner must confirm it first through a mail (link valid 7 days, see
+    /// `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Deleted a day after the request
+    /// closes, or when not confirmed in time.
+    #[schema(format = "email")]
+    pub contact_email: Option<String>,
 }
 
 /// A request a data subject made on another channel (letter, paper form, phone), recorded by staff.
@@ -59,6 +68,13 @@ pub(crate) struct RecordRequestBody {
     /// a child (by the birth date recorded) or a person with a legal representative recorded, except to withdraw
     /// consent, restrict or object.
     pub guardian: Option<GuardianInput>,
+    /// Email address to tell how the request stands, for a person without an account or the parent or guardian who
+    /// made it (ignored for a user without `guardian`). Unless it is the subject's own address on record (and no
+    /// `guardian`), its owner must confirm it first through a mail (link valid 7 days, see
+    /// `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+    /// after the request closes, or when not confirmed in time.
+    #[schema(format = "email")]
+    pub contact_email: Option<String>,
 }
 
 /// Changes to an open request; omitted fields stay as they are.
@@ -100,6 +116,12 @@ pub(crate) struct CloseRequest {
     pub outcome: String,
     /// What was done, or why not; 1 to 5000 characters.
     pub resolution: String,
+    /// For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in
+    /// `GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).
+    /// Required to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused
+    /// only on such a ground. Not allowed with `completed` or another kind.
+    #[schema(example = "legal_obligation")]
+    pub refusal_basis: Option<String>,
 }
 
 /// Why a completed restriction or objection is lifted.
@@ -107,6 +129,14 @@ pub(crate) struct CloseRequest {
 #[serde(deny_unknown_fields)]
 pub(crate) struct LiftRequest {
     /// Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters.
+    pub reason: String,
+}
+
+/// Why staff confirm the address left with a request for its owner.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConfirmContactRequest {
+    /// How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters.
     pub reason: String,
 }
 
@@ -119,15 +149,33 @@ pub(crate) struct RequestsFilter {
     pub status: Option<String>,
     /// Only the requests of this data subject.
     pub user_id: Option<Uuid>,
+    /// Only requests of this kind; see `kind` of `POST /api/v1/privacy/me/requests`.
+    #[param(example = "delete")]
+    pub kind: Option<String>,
+    /// Only the requests assigned to this staff member.
+    pub assignee_id: Option<Uuid>,
+    /// Only open requests whose deadline to carry them out (`due_at`) is before this moment: now for overdue
+    /// requests, a few days ahead for those soon due.
+    pub due_before: Option<Timestamp>,
+    /// `received` (the default: newest first unless `order=asc`) or `due` (by `due_at`, soonest first unless
+    /// `order=desc`).
+    #[param(example = "due")]
+    pub sort: Option<String>,
 }
 
-impl From<SubmitRequest> for NewRequest {
-    fn from(input: SubmitRequest) -> Self {
+/// `contact_email` của đầu vào kèm ngôn ngữ của người gọi.
+pub(super) fn contact(email: Option<String>, language: Language) -> Option<Contact> {
+    email.map(|email| Contact { email, locale: Some(language.tag().to_owned()) })
+}
+
+impl SubmitRequest {
+    fn into_new(self, language: Language) -> NewRequest {
         NewRequest {
-            kind: input.kind,
-            details: input.details,
-            purpose_id: input.purpose_id,
-            guardian: input.guardian.map(Into::into),
+            kind: self.kind,
+            details: self.details,
+            purpose_id: self.purpose_id,
+            guardian: self.guardian.map(Into::into),
+            contact: contact(self.contact_email, language),
         }
     }
 }
@@ -155,10 +203,12 @@ pub(super) async fn submit_my_request(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
+    language: Language,
     ValidJson(input): ValidJson<SubmitRequest>,
 ) -> Result<Created<RequestResponse>, Error> {
-    let request = service.submit_own_request(&tenant, &principal, input.into()).await?;
-    Ok(Created::new(format!("/privacy/me/requests/{}", request.id), request.into()))
+    let request = service.submit_own_request(&tenant, &principal, input.into_new(language)).await?;
+    let location = format!("/privacy/me/requests/{}", request.id);
+    Ok(Created::new(location, RequestResponse::for_subject(request)))
 }
 
 /// List your requests.
@@ -183,7 +233,7 @@ pub(super) async fn list_my_requests(
 ) -> Result<Page<RequestResponse>, Error> {
     let page =
         service.list_own_requests(&tenant, &principal, &PageRequest::try_from(query)?).await?;
-    Ok(page.map(RequestResponse::from))
+    Ok(page.map(RequestResponse::for_subject))
 }
 
 /// Get one of your requests.
@@ -210,7 +260,7 @@ pub(super) async fn get_my_request(
     if request.user_id != principal.user_id() {
         return Err(crate::requests::request_not_found(id));
     }
-    Ok(Data { data: request.into() })
+    Ok(Data { data: RequestResponse::for_subject(request) })
 }
 
 /// Record a request a data subject made on another channel.
@@ -235,6 +285,7 @@ pub(super) async fn record_privacy_request(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
+    language: Language,
     ValidJson(input): ValidJson<RecordRequestBody>,
 ) -> Result<Created<RequestResponse>, Error> {
     principal.require(&REQUESTS_MANAGE)?;
@@ -245,6 +296,7 @@ pub(super) async fn record_privacy_request(
             details: input.details,
             purpose_id: input.purpose_id,
             guardian: input.guardian.map(Into::into),
+            contact: contact(input.contact_email, language),
         },
         channel: input.channel,
         received_at: input.received_at,
@@ -255,30 +307,37 @@ pub(super) async fn record_privacy_request(
 
 /// List the data subject requests.
 ///
-/// Requires `privacy.requests.read` for the whole tenant. Newest first unless `order=asc`; filter by `status` or
-/// `user_id`.
+/// Requires `privacy.requests.read` for the whole tenant. Newest first by default; `sort=due` puts the soonest
+/// deadline first. Filter by `status`, `user_id`, `kind`, `assignee_id`, or `due_before` (open requests due before a
+/// moment: overdue, or soon due).
 #[endpoint(
     get,
     path = "/requests",
     permission = "privacy.requests.read",
-    params(PageQuery, RequestsFilter),
+    params(SortChoicePageQuery, RequestsFilter),
     responses(
         (status = 200, description = "One page of requests.", body = Page<RequestResponse>),
         (status = 403, description = "Missing permission `privacy.requests.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
-        (status = 422, description = "`status` or a paging parameter is invalid; see `errors`.", body = Problem),
+        (status = 422, description = "`status`, `kind`, `sort` or a paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
 pub(super) async fn list_privacy_requests(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
-    Query(query): Query<PageQuery>,
+    Query(query): Query<SortChoicePageQuery>,
     Query(filter): Query<RequestsFilter>,
 ) -> Result<Page<RequestResponse>, Error> {
     principal.require(&REQUESTS_READ)?;
-    let filter = RequestFilter { status: filter.status, user_id: filter.user_id };
-    let page =
-        service.list_requests(&tenant, &principal, filter, &PageRequest::try_from(query)?).await?;
+    let filter = RequestFilter {
+        status: filter.status,
+        user_id: filter.user_id,
+        kind: filter.kind,
+        assignee_id: filter.assignee_id,
+        due_before: filter.due_before,
+        sort: filter.sort,
+    };
+    let page = service.list_requests(&tenant, &principal, filter, query).await?;
     Ok(page.map(RequestResponse::from))
 }
 
@@ -372,8 +431,8 @@ pub(super) async fn extend_privacy_request(
 
 /// Close a request as completed or rejected.
 ///
-/// Closing a completed `withdraw_consent` request with a `purpose_id` also records the withdrawal in the consent
-/// history. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
+/// Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
+/// `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
 /// closes the person's open requests by itself. A closed request cannot be reopened. Requires
 /// `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
 #[endpoint(
@@ -399,8 +458,16 @@ pub(super) async fn close_privacy_request(
     ValidJson(input): ValidJson<CloseRequest>,
 ) -> Result<Data<RequestResponse>, Error> {
     principal.require(&REQUESTS_MANAGE)?;
-    let request =
-        service.close_request(&tenant, &principal, id, input.outcome, input.resolution).await?;
+    let request = service
+        .close_request(
+            &tenant,
+            &principal,
+            id,
+            input.outcome,
+            input.resolution,
+            input.refusal_basis,
+        )
+        .await?;
     Ok(Data { data: request.into() })
 }
 
@@ -434,6 +501,40 @@ pub(super) async fn lift_privacy_request(
 ) -> Result<Data<RequestResponse>, Error> {
     principal.require(&REQUESTS_MANAGE)?;
     let request = service.lift_restriction(&tenant, &principal, id, input.reason).await?;
+    Ok(Data { data: request.into() })
+}
+
+/// Confirm the email address left with a request, for its owner.
+///
+/// For an address still `pending` (`contact_status`): staff who checked it belongs to the person who left it (a parent
+/// who came in person, a call back) confirm it, with the reason. From then on it is as if its owner had confirmed it
+/// from the mail: news of the request is mailed there, including an extension or closing told before. The address
+/// itself is never returned. Calling it again once `confirmed` or `on_record` returns the request unchanged. Requires
+/// `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
+#[endpoint(
+    post,
+    path = "/requests/{id}/contact/confirm",
+    permission = "privacy.requests.manage",
+    approval = "agent",
+    params(("id" = Uuid, Path, description = "Id of the request.")),
+    request_body = ConfirmContactRequest,
+    responses(
+        (status = 200, description = "The request, its address `confirmed`.", body = Data<RequestResponse>),
+        (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
+        (status = 409, description = "No address waiting for confirmation: none was left, it was removed, or its time to confirm ran out; code `privacy.request_contact_missing`.", body = Problem),
+        (status = 422, description = "`reason` is empty or too long; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn confirm_privacy_request_contact(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<ConfirmContactRequest>,
+) -> Result<Data<RequestResponse>, Error> {
+    principal.require(&REQUESTS_MANAGE)?;
+    let request = service.confirm_contact_for(&tenant, &principal, id, input.reason).await?;
     Ok(Data { data: request.into() })
 }
 

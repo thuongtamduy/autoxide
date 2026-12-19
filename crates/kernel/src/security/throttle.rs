@@ -292,7 +292,7 @@ impl Throttle {
     }
 
     /// Deletes, through `target`, the rows (all tenants) whose window started before `before` and that are no longer
-    /// blocked, in batches of a thousand rows until none is left (no single statement over the whole table). The
+    /// blocked, in batches (`DELETE_BATCH` rows per statement) until none is left (no single statement over the whole table). The
     /// kernel already does this every hour for rows older than 25 hours; a module calls it in its own clean-up only
     /// to keep rows for a shorter time. `target` is a write handle of `db` across every tenant: the write
     /// transaction of `job.sweep_all_tenants(&REASON)?.begin_write()`, committed afterwards. Returns the number of
@@ -303,33 +303,14 @@ impl Throttle {
         before: Timestamp,
     ) -> Result<u64, Error> {
         let connection = &crate::db::Via::from_connection(target.purge_connection());
-        let now = now();
-        let table = Alias::new(&self.table);
-        let mut deleted = 0;
-        loop {
-            // tenant-scope: dọn theo hạn mọi khách, không đọc dữ liệu nào ra.
-            // Khoá chính là (tenant_id, key): xoá theo lô bằng cặp cột (`(a, b) IN (SELECT a, b … LIMIT n)`), cú pháp
-            // chung của Postgres và SQLite (≥ 3.15).
-            let batch = Query::select()
-                .columns([Alias::new("tenant_id"), Alias::new("key")])
-                .from(table.clone())
-                .cond_where(expired(before, now))
-                .limit(PURGE_BATCH)
-                .to_owned();
-            let delete = Query::delete()
-                .from_table(table.clone())
-                .and_where(
-                    Expr::tuple([Expr::col(Alias::new("tenant_id")), Expr::col(Alias::new("key"))])
-                        .in_subquery(batch),
-                )
-                .to_owned();
-            let count = connection.execute(&delete).await?.rows_affected();
-            deleted += count;
-            if count < PURGE_BATCH {
-                break;
-            }
-        }
-        Ok(deleted)
+        // tenant-scope: dọn theo hạn mọi khách, không đọc dữ liệu nào ra. Khoá chính là (tenant_id, key).
+        crate::db::delete_in_batches(
+            connection,
+            &self.table,
+            &["tenant_id", "key"],
+            expired(before, now()),
+        )
+        .await
     }
 
     /// When the threshold is exceeded, blocks until `now + lock` and restarts counting from zero, so once
@@ -367,12 +348,6 @@ fn expired(before: Timestamp, now: Timestamp) -> Condition {
             .add(Expr::col(Alias::new("locked_until")).lt(now)),
     )
 }
-
-/// Rows deleted per statement of [`Throttle::purge`].
-//
-// Xoá theo lô tới khi hết, không trần số vòng (khác `job/runs.rs`, trần 10 lô): bảng throttle có thể sinh hơn 10 nghìn
-// dòng mỗi chu kỳ dọn, trần số vòng sẽ để bảng phình dần.
-const PURGE_BATCH: u64 = 1000;
 
 /// Where [`Throttle::purge`] deletes: a handle of `db` ([`Executor`](crate::db::Executor)) — the write transaction
 /// of `job.sweep_all_tenants(&REASON)?.begin_write()`. Sealed: only these.

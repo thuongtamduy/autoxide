@@ -241,14 +241,31 @@ pub trait AccountRecovery: Send + Sync {
         email: &str,
     ) -> Result<(User, u64), Error>;
 
-    /// Turns on two-step sign-in (TOTP) for the account with email `email` with the authenticator `secret` the
-    /// operator hands to its owner (base32, at least 128 bits) — e.g. the administrator `autoxide demo` creates. No
-    /// recovery codes are made; the owner makes them later. Errors: `auth.account_not_found`, two-step sign-in
-    /// already on (`auth.mfa_already_enabled`), a bad secret (`validation_failed` on `secret`).
-    async fn turn_on_totp(
+    /// Creates an account (like [`Accounts::create`]) with two-step sign-in (TOTP) already on, using the
+    /// authenticator `secret` the operator hands to its owner (base32, at least 128 bits) — e.g. the administrator
+    /// `autoxide demo` creates. Both happen in one transaction: on any error nothing is created. No recovery codes
+    /// are made; the owner makes them later. Errors: those of [`Accounts::create`], a bad secret
+    /// (`validation_failed` on `secret`).
+    async fn create_with_totp(
         &self,
         tenant: &TenantContext,
-        email: &str,
+        account: NewAccount,
         secret: &str,
     ) -> Result<User, Error>;
+}
+
+/// Verified phone numbers of accounts: the number an account owner proved is theirs by typing a one-time code sent
+/// to it by SMS (`POST /api/v1/auth/me/phone/confirm`), or that an administrator set. Modules use it to send SMS to a
+/// user (the `notifications` module for its `sms` channel). Published by `auth` in `start`; get it with
+/// `context.require::<dyn VerifiedPhones>()?` from a module registered after `auth`.
+#[autoxide_kernel::async_trait]
+pub trait VerifiedPhones: Send + Sync {
+    /// The verified phone number (E.164) of user `user_id` of tenant `tenant`; `None` when the account has none or
+    /// does not exist. A number still waiting for its code is never returned. Does not look at whether the account is
+    /// disabled: the caller decides whether to send.
+    async fn verified_phone(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<autoxide_kernel::unstable::phone::PhoneNumber>, Error>;
 }

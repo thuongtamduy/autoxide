@@ -533,11 +533,13 @@
         "description": "An address to check: codes only; names are filled in.",
         "properties": {
           "commune_code": {
+            "description": "Code of the commune, ward or special zone in that province (5 digits for Vietnam).",
             "example": "00004",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "country": {
+            "description": "ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.",
             "example": "VN",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -548,6 +550,7 @@
             "x-autoxide-untrusted": true
           },
           "province_code": {
+            "description": "Code of the province (2 digits for Vietnam).",
             "example": "01",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -1211,6 +1214,17 @@
             "format": "uuid",
             "type": "string"
           },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RequestOriginResponse",
+                "description": "The request that made the change, when it came through the API (`null` for background jobs and commands)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "recorded_at": {
             "description": "When the audit log recorded it (shortly after).",
             "format": "date-time",
@@ -1685,6 +1699,22 @@
             "x-autoxide-untrusted": true
           },
           "closed_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confirmation_reference": {
+            "description": "Number or code of the report confirming the breach, drawn up by the controller.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "confirmed_at": {
+            "description": "When that report was drawn up; required before closing.",
             "format": "date-time",
             "type": [
               "string",
@@ -2277,6 +2307,15 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "refusal_basis": {
+            "description": "For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).\nRequired to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused\nonly on such a ground. Not allowed with `completed` or another kind.",
+            "example": "legal_obligation",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "resolution": {
             "description": "What was done, or why not; 1 to 5000 characters.",
             "type": "string",
@@ -2376,6 +2415,21 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "ConfirmContactRequest": {
+        "additionalProperties": false,
+        "description": "Why staff confirm the address left with a request for its owner.",
+        "properties": {
+          "reason": {
+            "description": "How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "reason"
+        ],
         "type": "object"
       },
       "ConflictResponse": {
@@ -2661,6 +2715,36 @@
         ],
         "type": "object"
       },
+      "ContactConfirmBody": {
+        "additionalProperties": false,
+        "description": "The token of a mail asking to confirm an email address left with a data subject request.",
+        "properties": {
+          "token": {
+            "description": "The token from the mail.",
+            "type": "string",
+            "writeOnly": true,
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "ContactConfirmed": {
+        "description": "A confirmed address.",
+        "properties": {
+          "request_id": {
+            "description": "Id of the request the address will be told about.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "type": "object"
+      },
       "ControllerRequest": {
         "additionalProperties": false,
         "description": "The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the\ncontroller. It replaces the whole profile: an omitted text means \"not given\".",
@@ -2922,7 +3006,7 @@
             "x-autoxide-untrusted": true
           },
           "events": {
-            "description": "Event names to receive (see `GET /api/v1/webhooks/events`), or `[\"*\"]` for every\nevent.",
+            "description": "Event names to receive (see `GET /api/v1/webhooks/events`), `<module>.*` for every event of a module (e.g.\n`auth.*`, including ones added later), or `[\"*\"]` for every event.",
             "example": [
               "auth.user_created"
             ],
@@ -3024,6 +3108,22 @@
         "additionalProperties": false,
         "description": "A new SCIM token.",
         "properties": {
+          "allowed_ips": {
+            "description": "Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call\nfrom elsewhere gets 401. Empty or left out: any address.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "expires_in_days": {
+            "description": "Days until the token stops working, 1 to 365 (default 365). Rotate before then.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "name": {
             "description": "1–100 characters, e.g. the identity provider it is for.",
             "example": "Microsoft Entra ID",
@@ -3179,6 +3279,50 @@
         "additionalProperties": false,
         "description": "A new unit.",
         "properties": {
+          "address": {
+            "description": "Postal address; the commune must be in force today and in the province. Needs the `address` module\n(`organizations.address_unsupported` otherwise).",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "An address to check: codes only; names are filled in.",
+                "properties": {
+                  "commune_code": {
+                    "description": "Code of the commune, ward or special zone in that province (5 digits for Vietnam).",
+                    "example": "00004",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "country": {
+                    "description": "ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.",
+                    "example": "VN",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "line": {
+                    "description": "House number, street, village… (1 to 300 characters).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "province_code": {
+                    "description": "Code of the province (2 digits for Vietnam).",
+                    "example": "01",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "country",
+                  "province_code",
+                  "commune_code",
+                  "line"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "code": {
             "description": "Internal code, 1 to 64 characters, unique in the tenant.",
             "type": [
@@ -4224,6 +4368,17 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "origin": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RequestOriginResponse",
+                    "description": "The request that made the change, when it came through the API (`null` for background jobs and commands)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "recorded_at": {
                 "description": "When the audit log recorded it (shortly after).",
                 "format": "date-time",
@@ -4464,6 +4619,22 @@
                 "x-autoxide-untrusted": true
               },
               "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confirmation_reference": {
+                "description": "Number or code of the report confirming the breach, drawn up by the controller.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "confirmed_at": {
+                "description": "When that report was drawn up; required before closing.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -4773,6 +4944,29 @@
               "requires",
               "channel",
               "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_ContactConfirmed": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A confirmed address.",
+            "properties": {
+              "request_id": {
+                "description": "Id of the request the address will be told about.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "request_id"
             ],
             "type": "object"
           }
@@ -5306,7 +5500,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -5544,6 +5738,22 @@
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
+              "update_due_at": {
+                "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "update_reason": {
+                "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
@@ -5713,7 +5923,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -5759,7 +5969,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -6721,7 +6931,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -6743,9 +6953,12 @@
                 "x-autoxide-untrusted": true
               },
               "recipient": {
-                "description": "The recipient, masked: the first letter and the domain.",
+                "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
                 "example": "a***@example.com",
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "x-autoxide-untrusted": true
               },
               "sent_at": {
@@ -6779,7 +6992,6 @@
             },
             "required": [
               "id",
-              "recipient",
               "status",
               "copy",
               "created_at",
@@ -6853,7 +7065,7 @@
                 "x-autoxide-untrusted": true
               },
               "mfa_required": {
-                "description": "`true` when a role of yours needs two-step sign-in and it is off: that role's permissions\nare left out of `permissions` until you turn on an authenticator app\n(`POST /api/v1/auth/me/mfa/totp`) or add a passkey.",
+                "description": "`true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that\nrole's permissions are left out of `permissions` until you turn on an authenticator app\n(`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the\ndelegated roles and the `auth.require_mfa` setting of your own tenant or of this one.",
                 "type": "boolean"
               },
               "name": {
@@ -7309,6 +7521,84 @@
         ],
         "type": "object"
       },
+      "Data_NoticeResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "One version of the notice of a purpose: what the person reads before consenting.",
+            "properties": {
+              "basis_detail": {
+                "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "data_kinds": {
+                "description": "Kinds of personal data processed, e.g. `email`, `phone`.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "legal_basis": {
+                "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+                "example": "consent",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent": {
+                "description": "This version changed what the person must know (data, purpose, controller or rights): consents to earlier\nversions stopped counting and must be asked again. `false` for version 1 and for wording fixes.",
+                "type": "boolean"
+              },
+              "sensitive": {
+                "description": "Sensitive personal data is processed; the person must be told.",
+                "type": "boolean"
+              },
+              "text": {
+                "description": "The text shown to the person: the data processed, the purpose, who controls the data, the person's rights.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "version": {
+                "description": "Starts at 1; each new text is a new version. A version never changes.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "purpose_id",
+              "version",
+              "text",
+              "data_kinds",
+              "sensitive",
+              "reconsent",
+              "legal_basis",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_NotificationBranding": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -7618,7 +7908,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, and after the retention time.",
+                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
                 "type": [
                   "string",
                   "null"
@@ -8468,6 +8758,66 @@
         ],
         "type": "object"
       },
+      "Data_PhoneResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "The phone number of an account.",
+            "properties": {
+              "code_expires_at": {
+                "description": "When the code sent to `pending_phone` expires.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pending_phone": {
+                "description": "The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once\nconfirmed with `POST /api/v1/auth/me/phone/confirm`.",
+                "example": "+84987654321",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
+              },
+              "phone": {
+                "description": "The verified number, E.164; `null` when the account has none. SMS to the account go to this number.",
+                "example": "+84912345678",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
+              },
+              "verified_at": {
+                "description": "When `phone` was verified; `null` when there is none.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified_by": {
+                "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
+                "example": "sms",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_Plan": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -8710,6 +9060,12 @@
           "data": {
             "description": "The notice of a purpose, to read before consenting.",
             "properties": {
+              "legal_basis": {
+                "description": "What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for\ninformation (consent is refused with `409 privacy.consent_not_basis`).",
+                "example": "consent",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
               "purpose": {
                 "description": "Key of the purpose.",
                 "example": "marketing.email",
@@ -8735,7 +9091,8 @@
               "purpose",
               "version",
               "text",
-              "sensitive"
+              "sensitive",
+              "legal_basis"
             ],
             "type": "object"
           }
@@ -9101,6 +9458,47 @@
                   "null"
                 ]
               },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own\nrequests (`/api/v1/privacy/me/requests`).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "details": {
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -9189,6 +9587,14 @@
               "received_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
               },
               "resolution": {
                 "type": [
@@ -9318,6 +9724,36 @@
               "module",
               "id",
               "kind"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_RescanFilesResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "The scan states whose files are being scanned again.",
+            "properties": {
+              "scan_status": {
+                "description": "The states taken on, sorted, without duplicates.",
+                "example": [
+                  "scan_failed",
+                  "unscanned"
+                ],
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "scan_status"
             ],
             "type": "object"
           }
@@ -10500,7 +10936,7 @@
                 "x-autoxide-untrusted": true
               },
               "tables": {
-                "description": "Rows deleted, per table (tables with none are left out).",
+                "description": "Rows deleted, per table, as the deletion counted them (tables with none are left out; retained tables and\nthe data keys kept for them are not counted).",
                 "items": {
                   "$ref": "#/components/schemas/TenantTableRows"
                 },
@@ -10990,7 +11426,7 @@
                 "x-autoxide-untrusted": true
               },
               "tables": {
-                "description": "Rows written to the target per table (after `copied`).",
+                "description": "Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was\nresumed after a stop.",
                 "items": {
                   "$ref": "#/components/schemas/TenantTableRows"
                 },
@@ -11207,6 +11643,17 @@
           "data": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -11929,7 +12376,7 @@
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
-            "description": "Result of checking the audit log.",
+            "description": "Result of the latest check of the audit log, and whether a check waits or runs.",
             "properties": {
               "broken_entry_id": {
                 "description": "Id of that entry, when it still exists.",
@@ -11948,9 +12395,12 @@
                 ]
               },
               "checked_at": {
-                "description": "When the check ran.",
+                "description": "When the latest check finished; `null` when `unchecked`.",
                 "format": "date-time",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "checkpoint_sequence": {
                 "description": "Position of the latest checkpoint kept outside the database that was compared; `null` when\nnone is configured or none was written yet.",
@@ -11965,6 +12415,10 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "pending": {
+                "description": "`true` while a requested check waits or runs: read this again later for its result.",
+                "type": "boolean"
               },
               "reason": {
                 "description": "Why it is `broken`, in English, e.g. `its data was changed`.",
@@ -11982,8 +12436,16 @@
                   "null"
                 ]
               },
+              "requested_at": {
+                "description": "When the check that waits or runs was requested.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "status": {
-                "description": "`intact` (nothing was changed, removed or inserted) or `broken`.",
+                "description": "Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or\n`unchecked` (no check ran yet).",
                 "example": "intact",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -11991,8 +12453,8 @@
             },
             "required": [
               "status",
-              "entries",
-              "checked_at"
+              "pending",
+              "entries"
             ],
             "type": "object"
           }
@@ -12567,7 +13029,7 @@
             ]
           },
           "last_error": {
-            "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+            "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
             "type": [
               "string",
               "null"
@@ -12870,6 +13332,22 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "update_due_at": {
+            "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "update_reason": {
+            "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -12922,6 +13400,22 @@
           },
           "submit_within_days": {
             "description": "Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "update_days": {
+            "description": "Once filed, days to update it after a reorganisation, a change of the party providing data protection services,\nor of the business lines; `null`: no update duty.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "update_months": {
+            "description": "Once filed, months between updates (counted from the first filing) when a new purpose or a new party appears;\n`null`: not filed, no update duty.",
             "format": "int64",
             "type": [
               "integer",
@@ -13109,7 +13603,7 @@
             ]
           },
           "events": {
-            "description": "Event names it receives; `*` means every event.",
+            "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
             "example": [
               "auth.user_created",
               "auth.user_deleted"
@@ -13155,7 +13649,7 @@
             ]
           },
           "paused_reason": {
-            "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+            "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
             "type": [
               "string",
               "null"
@@ -14633,6 +15127,54 @@
         ],
         "type": "object"
       },
+      "LegalBasis": {
+        "additionalProperties": false,
+        "description": "A legal basis to process personal data for a purpose, or a ground to refuse a data subject request.",
+        "properties": {
+          "basis": {
+            "description": "The legal basis (Vietnamese citation).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "description": {
+            "description": "What it covers, in English.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "key": {
+            "description": "Key to name it by (`legal_basis` of a purpose, `refusal_basis` of a closed request).",
+            "example": "contract",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "label": {
+            "description": "The basis as the legal text names it (Vietnamese).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "purpose": {
+            "description": "`true`: a purpose may rest on it. Every basis but `consent` processes data without consent.",
+            "type": "boolean"
+          },
+          "refuses": {
+            "description": "The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "description",
+          "purpose",
+          "refuses",
+          "basis"
+        ],
+        "type": "object"
+      },
       "LiftRequest": {
         "additionalProperties": false,
         "description": "Why a completed restriction or objection is lifted.",
@@ -14742,6 +15284,20 @@
       "LoggedRequest": {
         "description": "One call in the log of the tenant.",
         "properties": {
+          "access": {
+            "description": "How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform\nstaff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.",
+            "example": "support",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "access_id": {
+            "description": "The delegation or support grant the caller entered through; filter by it to see every call made under\none grant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "actor_kind": {
             "description": "`user`, `agent`, `service`, `system`, `support`, `app` or `scim`.",
             "example": "agent",
@@ -14749,7 +15305,7 @@
             "x-autoxide-untrusted": true
           },
           "api_key_id": {
-            "description": "The API key used, when the call came with one.",
+            "description": "The API key used, when the call came with one; for an OAuth client, its grant.",
             "format": "uuid",
             "type": [
               "string",
@@ -14831,6 +15387,14 @@
               "string",
               "null"
             ]
+          },
+          "view_session_id": {
+            "description": "The \"view as\" session the call was made in (`user_id` is then the person viewing); filter by it to see\nevery call of one session.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -14840,7 +15404,8 @@
           "method",
           "path",
           "status",
-          "duration_ms"
+          "duration_ms",
+          "access"
         ],
         "type": "object"
       },
@@ -14987,7 +15552,7 @@
             "type": "string"
           },
           "failure": {
-            "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+            "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
             "type": [
               "string",
               "null"
@@ -15009,9 +15574,12 @@
             "x-autoxide-untrusted": true
           },
           "recipient": {
-            "description": "The recipient, masked: the first letter and the domain.",
+            "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
             "example": "a***@example.com",
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "x-autoxide-untrusted": true
           },
           "sent_at": {
@@ -15045,7 +15613,6 @@
         },
         "required": [
           "id",
-          "recipient",
           "status",
           "copy",
           "created_at",
@@ -15150,7 +15717,7 @@
             "x-autoxide-untrusted": true
           },
           "mfa_required": {
-            "description": "`true` when a role of yours needs two-step sign-in and it is off: that role's permissions\nare left out of `permissions` until you turn on an authenticator app\n(`POST /api/v1/auth/me/mfa/totp`) or add a passkey.",
+            "description": "`true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that\nrole's permissions are left out of `permissions` until you turn on an authenticator app\n(`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the\ndelegated roles and the `auth.require_mfa` setting of your own tenant or of this one.",
             "type": "boolean"
           },
           "name": {
@@ -16331,6 +16898,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "mfa_required": {
+            "description": "`true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a\npasskey) before your roles there work: some of them (`direct`, `delegation`) or all of them\n(`support`, which cannot be entered until then) are held back.",
+            "type": "boolean"
+          },
           "name": {
             "type": "string",
             "x-autoxide-untrusted": true
@@ -16345,7 +16916,8 @@
           "id",
           "slug",
           "name",
-          "access"
+          "access",
+          "mfa_required"
         ],
         "type": "object"
       },
@@ -16622,6 +17194,14 @@
         "additionalProperties": false,
         "description": "A new version of the notice of a purpose.",
         "properties": {
+          "basis_detail": {
+            "description": "See `basis_detail` of `POST /api/v1/privacy/purposes`; omitted: kept from the notice in use when the basis stays.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "data_kinds": {
             "items": {
               "type": "string",
@@ -16629,8 +17209,16 @@
             },
             "type": "array"
           },
+          "legal_basis": {
+            "description": "See `legal_basis` of `POST /api/v1/privacy/purposes`; omitted: the basis of the notice in use.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "reconsent": {
-            "description": "`true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so\nconsents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier\nconsents keep counting, unless the key changed after the previous version (then the stored `reconsent` is\n`true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a\nmerged tenant.",
+            "description": "`true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so\nconsents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier\nconsents keep counting, unless the key changed after the previous version (then the stored `reconsent` is\n`true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a\nmerged tenant, or changes `legal_basis`.",
             "type": [
               "boolean",
               "null"
@@ -16653,6 +17241,14 @@
       "NoticeResponse": {
         "description": "One version of the notice of a purpose: what the person reads before consenting.",
         "properties": {
+          "basis_detail": {
+            "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -16668,6 +17264,12 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "legal_basis": {
+            "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+            "example": "consent",
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "purpose_id": {
             "format": "uuid",
@@ -16700,6 +17302,7 @@
           "data_kinds",
           "sensitive",
           "reconsent",
+          "legal_basis",
           "created_at"
         ],
         "type": "object"
@@ -17374,7 +17977,7 @@
         "description": "One message of the send log (one notification on one channel).",
         "properties": {
           "address": {
-            "description": "Email or phone number; `null` for push and in-app, and after the retention time.",
+            "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
             "type": [
               "string",
               "null"
@@ -18716,6 +19319,22 @@
         ],
         "type": "object"
       },
+      "OwnBirthDateRequest": {
+        "additionalProperties": false,
+        "description": "Your own birth date.",
+        "properties": {
+          "birth_date": {
+            "description": "`YYYY-MM-DD`; not in the future, not before 1900.",
+            "example": "2010-04-30",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "birth_date"
+        ],
+        "type": "object"
+      },
       "Page_ActivationResponse": {
         "description": "One page of a list.",
         "properties": {
@@ -19436,6 +20055,17 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "origin": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RequestOriginResponse",
+                      "description": "The request that made the change, when it came through the API (`null` for background jobs and commands)."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "recorded_at": {
                   "description": "When the audit log recorded it (shortly after).",
                   "format": "date-time",
@@ -19647,6 +20277,22 @@
                   "x-autoxide-untrusted": true
                 },
                 "closed_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "confirmation_reference": {
+                  "description": "Number or code of the report confirming the breach, drawn up by the controller.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "confirmed_at": {
+                  "description": "When that report was drawn up; required before closing.",
                   "format": "date-time",
                   "type": [
                     "string",
@@ -20381,7 +21027,7 @@
                   ]
                 },
                 "last_error": {
-                  "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                  "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                   "type": [
                     "string",
                     "null"
@@ -20503,6 +21149,22 @@
                 },
                 "title": {
                   "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "update_due_at": {
+                  "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "update_reason": {
+                  "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "x-autoxide-untrusted": true
                 },
                 "updated_at": {
@@ -20679,7 +21341,7 @@
                   ]
                 },
                 "events": {
-                  "description": "Event names it receives; `*` means every event.",
+                  "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                   "example": [
                     "auth.user_created",
                     "auth.user_deleted"
@@ -20725,7 +21387,7 @@
                   ]
                 },
                 "paused_reason": {
-                  "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                  "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                   "type": [
                     "string",
                     "null"
@@ -21688,6 +22350,20 @@
             "items": {
               "description": "One call in the log of the tenant.",
               "properties": {
+                "access": {
+                  "description": "How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform\nstaff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.",
+                  "example": "support",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "access_id": {
+                  "description": "The delegation or support grant the caller entered through; filter by it to see every call made under\none grant.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "actor_kind": {
                   "description": "`user`, `agent`, `service`, `system`, `support`, `app` or `scim`.",
                   "example": "agent",
@@ -21695,7 +22371,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "api_key_id": {
-                  "description": "The API key used, when the call came with one.",
+                  "description": "The API key used, when the call came with one; for an OAuth client, its grant.",
                   "format": "uuid",
                   "type": [
                     "string",
@@ -21777,6 +22453,14 @@
                     "string",
                     "null"
                   ]
+                },
+                "view_session_id": {
+                  "description": "The \"view as\" session the call was made in (`user_id` is then the person viewing); filter by it to see\nevery call of one session.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -21786,7 +22470,8 @@
                 "method",
                 "path",
                 "status",
-                "duration_ms"
+                "duration_ms",
+                "access"
               ],
               "type": "object"
             },
@@ -21822,7 +22507,7 @@
                   "type": "string"
                 },
                 "failure": {
-                  "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                  "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
                   "type": [
                     "string",
                     "null"
@@ -21844,9 +22529,12 @@
                   "x-autoxide-untrusted": true
                 },
                 "recipient": {
-                  "description": "The recipient, masked: the first letter and the domain.",
+                  "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
                   "example": "a***@example.com",
-                  "type": "string",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "x-autoxide-untrusted": true
                 },
                 "sent_at": {
@@ -21880,7 +22568,6 @@
               },
               "required": [
                 "id",
-                "recipient",
                 "status",
                 "copy",
                 "created_at",
@@ -22536,6 +23223,10 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "mfa_required": {
+                  "description": "`true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a\npasskey) before your roles there work: some of them (`direct`, `delegation`) or all of them\n(`support`, which cannot be entered until then) are held back.",
+                  "type": "boolean"
+                },
                 "name": {
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -22550,7 +23241,8 @@
                 "id",
                 "slug",
                 "name",
-                "access"
+                "access",
+                "mfa_required"
               ],
               "type": "object"
             },
@@ -22574,6 +23266,14 @@
             "items": {
               "description": "One version of the notice of a purpose: what the person reads before consenting.",
               "properties": {
+                "basis_detail": {
+                  "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
                 "created_at": {
                   "format": "date-time",
                   "type": "string"
@@ -22589,6 +23289,12 @@
                 "id": {
                   "format": "uuid",
                   "type": "string"
+                },
+                "legal_basis": {
+                  "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+                  "example": "consent",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
                 },
                 "purpose_id": {
                   "format": "uuid",
@@ -22621,6 +23327,7 @@
                 "data_kinds",
                 "sensitive",
                 "reconsent",
+                "legal_basis",
                 "created_at"
               ],
               "type": "object"
@@ -22901,7 +23608,7 @@
               "description": "One message of the send log (one notification on one channel).",
               "properties": {
                 "address": {
-                  "description": "Email or phone number; `null` for push and in-app, and after the retention time.",
+                  "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
                   "type": [
                     "string",
                     "null"
@@ -23847,6 +24554,47 @@
                     "null"
                   ]
                 },
+                "contact_confirm_by": {
+                  "description": "For a `pending` address: when it is removed unless confirmed.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "contact_confirm_reason": {
+                  "description": "Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "contact_confirmed_at": {
+                  "description": "When the address was confirmed.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "contact_confirmed_by": {
+                  "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own\nrequests (`/api/v1/privacy/me/requests`).",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "contact_status": {
+                  "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                  "example": "pending",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
                 "details": {
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -23935,6 +24683,14 @@
                 "received_at": {
                   "format": "date-time",
                   "type": "string"
+                },
+                "refusal_basis": {
+                  "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
                 },
                 "resolution": {
                   "type": [
@@ -24185,6 +24941,13 @@
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
+                "legal_bases": {
+                  "description": "The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse\na request.",
+                  "items": {
+                    "$ref": "#/components/schemas/LegalBasis"
+                  },
+                  "type": "array"
+                },
                 "reminders": {
                   "$ref": "#/components/schemas/Reminders"
                 },
@@ -24214,6 +24977,7 @@
                 "breach",
                 "reminders",
                 "children",
+                "legal_bases",
                 "dossiers"
               ],
               "type": "object"
@@ -24513,6 +25277,17 @@
             "items": {
               "description": "A SCIM token of the tenant, without its secret.",
               "properties": {
+                "allowed_ips": {
+                  "description": "Addresses or ranges the identity provider may call from; empty: any.",
+                  "example": [
+                    "203.0.113.0/24"
+                  ],
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
+                },
                 "created_at": {
                   "format": "date-time",
                   "type": "string"
@@ -24525,6 +25300,14 @@
                 "creator_status": {
                   "$ref": "#/components/schemas/ScimTokenCreatorStatus",
                   "description": "State of the token's creator. A SCIM token can do only what its creator can do now. In every\ncase other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost\n`auth.scim.manage`), every request with the token is refused with 403, reads included: create a\nnew token from an account with the needed roles and revoke this one. `active` does not mean the\ncreator still holds every role your group mappings give."
+                },
+                "expires_at": {
+                  "description": "When the token stops working; the identity provider then gets 401 until it holds a new\ntoken.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "id": {
                   "format": "uuid",
@@ -24557,6 +25340,7 @@
                 "prefix",
                 "created_by",
                 "created_at",
+                "allowed_ips",
                 "creator_status"
               ],
               "type": "object"
@@ -24991,7 +25775,7 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "description": "Where one of your requests stands: its kind, status and dates, nothing more.",
+              "description": "Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome.",
               "properties": {
                 "closed_at": {
                   "description": "When it was closed (completed, rejected or cancelled); `null` while open.",
@@ -25006,6 +25790,19 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "extension_days": {
+                  "description": "Days added by the one extension the law allows (0: none).",
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "extension_reason": {
+                  "description": "Why it was extended, as written for the person.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
                 "kind": {
                   "description": "See `kind` of `POST /api/v1/privacy/me/requests`.",
                   "type": "string",
@@ -25014,6 +25811,22 @@
                 "received_at": {
                   "format": "date-time",
                   "type": "string"
+                },
+                "refusal_basis": {
+                  "description": "For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`).",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "resolution": {
+                  "description": "What was done, or why it was refused, as written for the person when it was closed.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
                 },
                 "respond_by": {
                   "description": "Legal deadline for the first answer.",
@@ -25031,7 +25844,8 @@
                 "status",
                 "received_at",
                 "respond_by",
-                "due_at"
+                "due_at",
+                "extension_days"
               ],
               "type": "object"
             },
@@ -25932,6 +26746,17 @@
             "items": {
               "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
               "properties": {
+                "address": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Address",
+                      "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "code": {
                   "description": "Internal code, unique in the tenant when set.",
                   "example": "HCM-001",
@@ -26566,6 +27391,90 @@
           },
           "files": []
         }
+      },
+      "PhoneCodeRequest": {
+        "additionalProperties": false,
+        "description": "The code sent by SMS.",
+        "properties": {
+          "code": {
+            "description": "The 6-digit code.",
+            "example": "123456",
+            "type": "string",
+            "writeOnly": true,
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "PhoneRequest": {
+        "additionalProperties": false,
+        "description": "A phone number for an account.",
+        "properties": {
+          "phone": {
+            "description": "The number: international (`+84912345678`, `0084912345678`), or national (`0912345678`) when the server sets\na default country (`AUTOXIDE_AUTH_PHONE_COUNTRY_CODE`). Spaces, dots, dashes and brackets are ignored.",
+            "example": "+84912345678",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "type": "object"
+      },
+      "PhoneResponse": {
+        "description": "The phone number of an account.",
+        "properties": {
+          "code_expires_at": {
+            "description": "When the code sent to `pending_phone` expires.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pending_phone": {
+            "description": "The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once\nconfirmed with `POST /api/v1/auth/me/phone/confirm`.",
+            "example": "+84987654321",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
+          },
+          "phone": {
+            "description": "The verified number, E.164; `null` when the account has none. SMS to the account go to this number.",
+            "example": "+84912345678",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
+          },
+          "verified_at": {
+            "description": "When `phone` was verified; `null` when there is none.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verified_by": {
+            "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
+            "example": "sms",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "type": "object"
       },
       "Placement": {
         "description": "Where tenants' data is kept: one database. Connection URLs are never shown.",
@@ -27366,6 +28275,12 @@
       "PublicNoticeResponse": {
         "description": "The notice of a purpose, to read before consenting.",
         "properties": {
+          "legal_basis": {
+            "description": "What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for\ninformation (consent is refused with `409 privacy.consent_not_basis`).",
+            "example": "consent",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
           "purpose": {
             "description": "Key of the purpose.",
             "example": "marketing.email",
@@ -27391,7 +28306,8 @@
           "purpose",
           "version",
           "text",
-          "sensitive"
+          "sensitive",
+          "legal_basis"
         ],
         "type": "object"
       },
@@ -27430,6 +28346,14 @@
         "additionalProperties": false,
         "description": "A new processing purpose and the first version of its notice.",
         "properties": {
+          "basis_detail": {
+            "description": "Required for a basis other than `consent`, 1 to 1000 characters: the agreement, the law or the reason.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "data_kinds": {
             "description": "Kinds of personal data processed (up to 30), e.g. `email`.",
             "items": {
@@ -27447,6 +28371,15 @@
             "description": "Stable key, unique in the tenant: 1 to 100 lowercase letters, digits, `_` or `.`.",
             "example": "marketing.email",
             "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "legal_basis": {
+            "description": "What the processing rests on: `consent` (the default), or a case where the law needs no consent (`contract`,\n`legal_obligation`…; the list is `legal_bases` with `purpose: true` in `GET /api/v1/privacy/rules`). A purpose\nnot resting on consent takes no consent, and `has_consent` answers whether processing may go on.",
+            "example": "consent",
+            "type": [
+              "string",
+              "null"
+            ],
             "x-autoxide-untrusted": true
           },
           "name": {
@@ -27663,6 +28596,14 @@
             "description": "`paper`, `call`, `sms`, `email` or `other`.",
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "contact_email": {
+            "description": "Email address to tell how the request stands, for a person without an account or the parent or guardian who\nmade it (ignored for a user without `guardian`). Unless it is the subject's own address on record (and no\n`guardian`), its owner must confirm it first through a mail (link valid 7 days, see\n`POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day\nafter the request closes, or when not confirmed in time.",
+            "format": "email",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "details": {
             "type": "string",
@@ -28310,6 +29251,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "dossier_hours_before": {
+            "description": "Before the deadline to update a filed dossier.",
+            "format": "int64",
+            "type": "integer"
+          },
           "request_hours_before": {
             "format": "int64",
             "type": "integer"
@@ -28317,7 +29263,8 @@
         },
         "required": [
           "request_hours_before",
-          "breach_hours_before"
+          "breach_hours_before",
+          "dossier_hours_before"
         ],
         "type": "object"
       },
@@ -28353,6 +29300,36 @@
         ],
         "type": "object"
       },
+      "RequestOriginResponse": {
+        "description": "The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months).",
+        "properties": {
+          "client_ip": {
+            "description": "The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "client_port": {
+            "description": "The client's source port; `null` when unknown or without `audit.read_origin`.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "request_id": {
+            "description": "The request id (`x-request-id`), as in the server's request log.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "type": "object"
+      },
       "RequestResponse": {
         "description": "A data subject request and its legal deadlines.",
         "properties": {
@@ -28374,6 +29351,47 @@
               "string",
               "null"
             ]
+          },
+          "contact_confirm_by": {
+            "description": "For a `pending` address: when it is removed unless confirmed.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact_confirm_reason": {
+            "description": "Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "contact_confirmed_at": {
+            "description": "When the address was confirmed.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact_confirmed_by": {
+            "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own\nrequests (`/api/v1/privacy/me/requests`).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact_status": {
+            "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+            "example": "pending",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           },
           "details": {
             "type": "string",
@@ -28463,6 +29481,14 @@
           "received_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "refusal_basis": {
+            "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           },
           "resolution": {
             "type": [
@@ -28613,6 +29639,49 @@
           "module",
           "id",
           "kind"
+        ],
+        "type": "object"
+      },
+      "RescanFilesRequest": {
+        "additionalProperties": false,
+        "description": "Which files to scan again.",
+        "properties": {
+          "scan_status": {
+            "description": "Every file with one of these virus scan states is scanned again: `unscanned` (uploaded before a scanner was\nset up), `scan_failed`, `clean` (to check with newer virus signatures) or `infected`.",
+            "example": [
+              "unscanned",
+              "scan_failed"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "scan_status"
+        ],
+        "type": "object"
+      },
+      "RescanFilesResponse": {
+        "description": "The scan states whose files are being scanned again.",
+        "properties": {
+          "scan_status": {
+            "description": "The states taken on, sorted, without duplicates.",
+            "example": [
+              "scan_failed",
+              "unscanned"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "scan_status"
         ],
         "type": "object"
       },
@@ -29033,6 +30102,13 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "legal_bases": {
+            "description": "The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse\na request.",
+            "items": {
+              "$ref": "#/components/schemas/LegalBasis"
+            },
+            "type": "array"
+          },
           "reminders": {
             "$ref": "#/components/schemas/Reminders"
           },
@@ -29062,6 +30138,7 @@
           "breach",
           "reminders",
           "children",
+          "legal_bases",
           "dossiers"
         ],
         "type": "object"
@@ -29513,6 +30590,17 @@
       "ScimTokenResponse": {
         "description": "A SCIM token of the tenant, without its secret.",
         "properties": {
+          "allowed_ips": {
+            "description": "Addresses or ranges the identity provider may call from; empty: any.",
+            "example": [
+              "203.0.113.0/24"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -29525,6 +30613,14 @@
           "creator_status": {
             "$ref": "#/components/schemas/ScimTokenCreatorStatus",
             "description": "State of the token's creator. A SCIM token can do only what its creator can do now. In every\ncase other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost\n`auth.scim.manage`), every request with the token is refused with 403, reads included: create a\nnew token from an account with the needed roles and revoke this one. `active` does not mean the\ncreator still holds every role your group mappings give."
+          },
+          "expires_at": {
+            "description": "When the token stops working; the identity provider then gets 401 until it holds a new\ntoken.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "format": "uuid",
@@ -29557,6 +30653,7 @@
           "prefix",
           "created_by",
           "created_at",
+          "allowed_ips",
           "creator_status"
         ],
         "type": "object"
@@ -30282,6 +31379,14 @@
         "additionalProperties": false,
         "description": "A data subject request made through a request link, without an account.",
         "properties": {
+          "contact_email": {
+            "description": "Email address to tell how the request stands (an extension, the outcome), for the person or the parent or\nguardian who made it. Without `guardian` it must be the address the link was sent to (otherwise 422 on\n`contact_email`). With `guardian`, its owner must confirm it first through a mail (link valid 7 days, see\n`POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day\nafter the request closes, or when not confirmed in time. Without it, check the status with the token.",
+            "format": "email",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "details": {
             "description": "What you ask, up to 5000 characters.",
             "type": "string",
@@ -30368,7 +31473,7 @@
         "type": "object"
       },
       "SubjectRequestStatus": {
-        "description": "Where one of your requests stands: its kind, status and dates, nothing more.",
+        "description": "Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome.",
         "properties": {
           "closed_at": {
             "description": "When it was closed (completed, rejected or cancelled); `null` while open.",
@@ -30383,6 +31488,19 @@
             "format": "date-time",
             "type": "string"
           },
+          "extension_days": {
+            "description": "Days added by the one extension the law allows (0: none).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "extension_reason": {
+            "description": "Why it was extended, as written for the person.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "kind": {
             "description": "See `kind` of `POST /api/v1/privacy/me/requests`.",
             "type": "string",
@@ -30391,6 +31509,22 @@
           "received_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "refusal_basis": {
+            "description": "For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "resolution": {
+            "description": "What was done, or why it was refused, as written for the person when it was closed.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           },
           "respond_by": {
             "description": "Legal deadline for the first answer.",
@@ -30408,7 +31542,8 @@
           "status",
           "received_at",
           "respond_by",
-          "due_at"
+          "due_at",
+          "extension_days"
         ],
         "type": "object"
       },
@@ -30494,6 +31629,14 @@
         "additionalProperties": false,
         "description": "A data subject request.",
         "properties": {
+          "contact_email": {
+            "description": "Email address to tell how the request stands, kept only when `guardian` is given (a signed-in person is told in\nthe app and by their account mail). Its owner must confirm it first through a mail (link valid 7 days, see\n`POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Deleted a day after the request\ncloses, or when not confirmed in time.",
+            "format": "email",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "details": {
             "description": "What you ask, up to 5000 characters.",
             "type": "string",
@@ -31302,7 +32445,7 @@
             "x-autoxide-untrusted": true
           },
           "tables": {
-            "description": "Rows deleted, per table (tables with none are left out).",
+            "description": "Rows deleted, per table, as the deletion counted them (tables with none are left out; retained tables and\nthe data keys kept for them are not counted).",
             "items": {
               "$ref": "#/components/schemas/TenantTableRows"
             },
@@ -31869,7 +33012,7 @@
             "x-autoxide-untrusted": true
           },
           "tables": {
-            "description": "Rows written to the target per table (after `copied`).",
+            "description": "Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was\nresumed after a stop.",
             "items": {
               "$ref": "#/components/schemas/TenantTableRows"
             },
@@ -32256,6 +33399,17 @@
       "UnitResponse": {
         "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
         "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Address",
+                "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "code": {
             "description": "Internal code, unique in the tenant when set.",
             "example": "HCM-001",
@@ -32420,6 +33574,23 @@
         "additionalProperties": false,
         "description": "Changes to an open breach record; omitted fields stay as they are.",
         "properties": {
+          "confirmation_reference": {
+            "description": "Number or code of the report confirming the breach, which the controller must draw up (Law 91/2025/QH15\nArticle 23 clause 2); 1 to 200 characters, given with `confirmed_at`.",
+            "example": "BB-2026-014",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "confirmed_at": {
+            "description": "When that report was drawn up; not in the future, not before `detected_at`.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "consequences": {
             "type": [
               "string",
@@ -32485,7 +33656,7 @@
             ]
           },
           "status": {
-            "description": "`open`, `contained` or `closed`. Closing needs every required notification recorded first.",
+            "description": "`open`, `contained` or `closed`. Closing needs every required notification and the confirmation report\nrecorded first.",
             "type": [
               "string",
               "null"
@@ -32775,6 +33946,50 @@
         "additionalProperties": false,
         "description": "Changes to a unit; omitted fields stay as they are.",
         "properties": {
+          "address": {
+            "description": "New postal address (checked as on create).",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "An address to check: codes only; names are filled in.",
+                "properties": {
+                  "commune_code": {
+                    "description": "Code of the commune, ward or special zone in that province (5 digits for Vietnam).",
+                    "example": "00004",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "country": {
+                    "description": "ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.",
+                    "example": "VN",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "line": {
+                    "description": "House number, street, village… (1 to 300 characters).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "province_code": {
+                    "description": "Code of the province (2 digits for Vietnam).",
+                    "example": "01",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "country",
+                  "province_code",
+                  "commune_code",
+                  "line"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "code": {
             "description": "New internal code, 1 to 64 characters; an empty string removes the code.",
             "type": [
@@ -32790,6 +34005,13 @@
               "null"
             ],
             "x-autoxide-untrusted": true
+          },
+          "remove_address": {
+            "description": "`true` removes the address; not together with `address`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "unit_type": {
             "description": "New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.\nCounts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.",
@@ -33273,7 +34495,7 @@
         "type": "object"
       },
       "VerificationResponse": {
-        "description": "Result of checking the audit log.",
+        "description": "Result of the latest check of the audit log, and whether a check waits or runs.",
         "properties": {
           "broken_entry_id": {
             "description": "Id of that entry, when it still exists.",
@@ -33292,9 +34514,12 @@
             ]
           },
           "checked_at": {
-            "description": "When the check ran.",
+            "description": "When the latest check finished; `null` when `unchecked`.",
             "format": "date-time",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "checkpoint_sequence": {
             "description": "Position of the latest checkpoint kept outside the database that was compared; `null` when\nnone is configured or none was written yet.",
@@ -33309,6 +34534,10 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "pending": {
+            "description": "`true` while a requested check waits or runs: read this again later for its result.",
+            "type": "boolean"
           },
           "reason": {
             "description": "Why it is `broken`, in English, e.g. `its data was changed`.",
@@ -33326,8 +34555,16 @@
               "null"
             ]
           },
+          "requested_at": {
+            "description": "When the check that waits or runs was requested.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
-            "description": "`intact` (nothing was changed, removed or inserted) or `broken`.",
+            "description": "Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or\n`unchecked` (no check ran yet).",
             "example": "intact",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -33335,8 +34572,8 @@
         },
         "required": [
           "status",
-          "entries",
-          "checked_at"
+          "pending",
+          "entries"
         ],
         "type": "object"
       },
@@ -34840,6 +36077,16 @@
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The list of administrative units cannot be read right now (`address.unavailable`); retry after `Retry-After` seconds."
+          },
           "default": {
             "$ref": "#/components/responses/Problem"
           }
@@ -35003,6 +36250,15 @@
             "required": false,
             "schema": {
               "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only changes made by this request (its `x-request-id`), to match an entry with the server's request log.",
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           },
@@ -35335,6 +36591,15 @@
             }
           },
           {
+            "description": "Only changes made by this request (its `x-request-id`), to match an entry with the server's request log.",
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "`actor`: add `actor_name`, the display name of who made each change, in the same answer.",
             "in": "query",
             "name": "include",
@@ -35446,8 +36711,8 @@
     },
     "/api/v1/audit/verification": {
       "get": {
-        "description": "Requires `audit.verify` at the tenant's root unit (not through an API key for selected\nrecords). Recomputes the tenant's whole hash chain and compares it with the\nlatest checkpoint kept outside the database (when one is configured): `intact` means no entry\nwas changed, removed or inserted after it was written. Reads the whole log, so it can take a\nwhile on a large tenant; changes nothing.",
-        "operationId": "audit_verify_chain",
+        "description": "Requires `audit.verify` at the tenant's root unit (not through an API key for selected\nrecords). A check recomputes the tenant's whole hash chain and compares it with the latest\ncheckpoint kept outside the database (when one is configured): `intact` means no entry was\nchanged, removed or inserted after it was written. Start one with `POST /api/v1/audit/verification`.",
+        "operationId": "audit_get_verification",
         "parameters": [
           {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
@@ -35471,7 +36736,7 @@
                 }
               }
             },
-            "description": "The result; `status` is `broken` when tampering was found."
+            "description": "The latest result (`status` is `broken` when tampering was found, `unchecked` before the first check) and `pending` while a check waits or runs."
           },
           "401": {
             "content": {
@@ -35508,7 +36773,91 @@
             "apiKey": []
           }
         ],
-        "summary": "Check the audit log.",
+        "summary": "Get the result of the latest audit log check.",
+        "tags": [
+          "audit"
+        ],
+        "x-permissions": [
+          "audit.verify"
+        ]
+      },
+      "post": {
+        "description": "Requires `audit.verify` at the tenant's root unit (not through an API key for selected\nrecords). Queues a check of the tenant's whole hash chain, which reads every entry and can take a\nwhile on a large tenant; when one already waits, no second one is queued. Changes no entry. Read the\nresult with `GET /api/v1/audit/verification` once `pending` is `false`.",
+        "operationId": "audit_verify_chain",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_VerificationResponse"
+                }
+              }
+            },
+            "description": "The check is queued (`pending: true`); the body holds the previous result."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `audit.verify` (code `permission_denied`), held only below the root unit (`org_out_of_scope`), or an API key for selected records (`audit.verify_selected_records_key`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Start a check of the audit log.",
         "tags": [
           "audit"
         ],
@@ -38553,7 +39902,7 @@
                 }
               }
             },
-            "description": "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`); see `errors`."
+            "description": "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and neither on the list of common or breached passwords nor contain the account email, account name, tenant name or service name (field code `common_password`); see `errors`."
           },
           "429": {
             "content": {
@@ -38895,7 +40244,7 @@
                 }
               }
             },
-            "description": "The account holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`)."
+            "description": "The account holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`), or: The tenant signs its staff in only through its sign-in provider (setting `auth.sso_only`) and the account is not an emergency account: code `auth.sso_required`."
           },
           "422": {
             "content": {
@@ -39107,7 +40456,7 @@
                 }
               }
             },
-            "description": "The account is disabled (code `auth.user_disabled`), the tenant is read-only and the link would claim an account whose email is not verified yet (code `tenant_read_only`; the link keeps working once the tenant can be written again), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`; or code `auth.login_link_passkey_required` when its email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in)."
+            "description": "The account is disabled (code `auth.user_disabled`), the tenant is read-only and the link would claim an account whose email is not verified yet (code `tenant_read_only`; the link keeps working once the tenant can be written again), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`; or code `auth.login_link_passkey_required` when its email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in), or: The tenant signs its staff in only through its sign-in provider (setting `auth.sso_only`) and the account is not an emergency account: code `auth.sso_required`."
           },
           "404": {
             "content": {
@@ -39311,7 +40660,7 @@
                 }
               }
             },
-            "description": "The account is disabled (`auth.user_disabled`), or passkeys are off (`auth.passkeys_disabled`)."
+            "description": "The account is disabled (`auth.user_disabled`), passkeys are off (`auth.passkeys_disabled`), or: The tenant signs its staff in only through its sign-in provider (setting `auth.sso_only`) and the account is not an emergency account: code `auth.sso_required`."
           },
           "422": {
             "content": {
@@ -40023,7 +41372,7 @@
                 }
               }
             },
-            "description": "The address is already verified; code `auth.email_already_verified`."
+            "description": "The address is already verified (code `auth.email_already_verified`), or the user is a service account, which has no email (code `auth.not_a_person`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -41036,7 +42385,7 @@
                 }
               }
             },
-            "description": "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
+            "description": "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`), or this is the first second factor of an account whose role needs two-step sign-in and whose email is verified: prove the mailbox with a `reauth_token` sent by mail (`POST /api/v1/auth/me/reauth`, method `email_link`; code `auth.mfa_enrollment_mailbox_required`)."
           },
           "409": {
             "content": {
@@ -41866,7 +43215,7 @@
                 }
               }
             },
-            "description": "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
+            "description": "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`), or this is the first second factor of an account whose role needs two-step sign-in and whose email is verified: prove the mailbox with a `reauth_token` sent by mail (`POST /api/v1/auth/me/reauth`, method `email_link`; code `auth.mfa_enrollment_mailbox_required`)."
           },
           "409": {
             "content": {
@@ -42081,7 +43430,7 @@
                 }
               }
             },
-            "description": "The body is missing a field, or the new password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`) (see `errors`)."
+            "description": "The body is missing a field, or the new password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and neither on the list of common or breached passwords nor contain the account email, account name, tenant name or service name (field code `common_password`) (see `errors`)."
           },
           "429": {
             "content": {
@@ -42114,6 +43463,415 @@
           }
         ],
         "summary": "Change your own password.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/auth/me/phone": {
+      "delete": {
+        "description": "Needs a session (not an API key or an app's token). Removes the verified number and any number waiting for its\ncode; no SMS goes to your account afterwards. Succeeds also when you have none.",
+        "operationId": "auth_remove_phone",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "You have no phone number now."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called with an API key; code `auth.session_required`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove your phone number.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": []
+      },
+      "get": {
+        "description": "Any signed-in user, for their own account: the verified number and the one waiting for its code.",
+        "operationId": "auth_get_phone",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PhoneResponse"
+                }
+              }
+            },
+            "description": "Your phone number; every field is `null` when you have none."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Your phone number.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": []
+      },
+      "put": {
+        "description": "Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of\nyour account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.\nYour current verified number stays until then. Asking again sends a new code and the old one stops working. At\nmost 5 codes per hour for an account, 5 per hour to one number in this tenant, and\n`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server. When the SMS\nprovider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still\ncounts for the number unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells\nyou.",
+        "operationId": "auth_start_phone_verification",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PhoneResponse"
+                }
+              }
+            },
+            "description": "A code is on its way; `pending_phone` is the number waiting for it."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called with an API key (code `auth.session_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "You have no account in this tenant (you work here through a delegation or support access); code `auth.user_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "It is already your verified number (code `auth.phone_already_verified`), or the account is a service account (code `auth.not_a_person`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The number is not a phone number, or the SMS provider refused it; `errors` names the field `phone`."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many codes for this account or to this number; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server cannot send SMS (no SMS provider installed; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add or change your phone number.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/auth/me/phone/confirm": {
+      "post": {
+        "description": "Needs a session (not an API key or an app's token). The number waiting for the code becomes your verified number.\nAt most 10 tries per hour for an account.",
+        "operationId": "auth_confirm_phone",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PhoneResponse"
+                }
+              }
+            },
+            "description": "The number is verified."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called with an API key; code `auth.session_required`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No number is waiting for a code; code `auth.phone_not_pending`. Add one with `PUT /api/v1/auth/me/phone`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The code is wrong or expired; `errors` names the field `code`."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many wrong codes; code `auth.phone_confirm_throttled`. Wait the number of seconds in the `Retry-After` header.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confirm your phone number with the code sent by SMS.",
         "tags": [
           "auth"
         ],
@@ -45564,6 +47322,16 @@
             },
             "description": "The token is unknown, expired or used; code `auth.invalid_reset_token`, with `reason` (`expired`, `used` or `unknown`). Ask for a new mail with `POST /api/v1/auth/password-reset`."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant signs its staff in only through its sign-in provider (setting `auth.sso_only`) and the account is not an emergency account, so a password is no way in; code `auth.sso_required`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -45572,7 +47340,7 @@
                 }
               }
             },
-            "description": "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`); see `errors`."
+            "description": "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and neither on the list of common or breached passwords nor contain the account email, account name, tenant name or service name (field code `common_password`); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -45867,7 +47635,7 @@
                 }
               }
             },
-            "description": "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords (field code `common_password`); see `errors`."
+            "description": "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords or contains the account email, account name, tenant name or service name (field code `common_password`); see `errors`."
           },
           "429": {
             "content": {
@@ -48176,7 +49944,7 @@
                 }
               }
             },
-            "description": "`name` is empty or longer than 100 characters; code `validation_failed`."
+            "description": "`name` is empty or longer than 100 characters, `expires_in_days` is not 1 to 365, or an `allowed_ips` entry is not an address or range; code `validation_failed`, see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -52656,7 +54424,7 @@
                 }
               }
             },
-            "description": "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords (field code `common_password`); see `errors`."
+            "description": "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords or contains the account email, account name, tenant name or service name (field code `common_password`); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -53168,7 +54936,7 @@
                 }
               }
             },
-            "description": "The address is already verified; code `auth.email_already_verified`."
+            "description": "The address is already verified (code `auth.email_already_verified`), or the user is a service account, which has no email (code `auth.not_a_person`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -54461,7 +56229,7 @@
                 }
               }
             },
-            "description": "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`); see `errors`."
+            "description": "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and neither on the list of common or breached passwords nor contain the account email, account name, tenant name or service name (field code `common_password`); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -54489,6 +56257,392 @@
           }
         ],
         "summary": "Set the password of an account created without one.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.users.manage"
+        ]
+      }
+    },
+    "/api/v1/auth/users/{id}/phone": {
+      "delete": {
+        "description": "Requires `auth.users.manage`, and every permission the user has. Removes the verified number and any number\nwaiting for its code. Succeeds also when the user has none. An AI agent's call waits for a person's approval (202,\nsee `x-approval`).",
+        "operationId": "auth_remove_user_phone",
+        "parameters": [
+          {
+            "description": "Id of the user.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "204": {
+            "description": "The user has no phone number now."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No user has this id; code `auth.user_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Remove a user's phone number.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.users.manage"
+        ]
+      },
+      "get": {
+        "description": "Requires `auth.users.read` and `auth.read_personal` (a phone number is personal data).",
+        "operationId": "auth_get_user_phone",
+        "parameters": [
+          {
+            "description": "Id of the user.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PhoneResponse"
+                }
+              }
+            },
+            "description": "The user's phone number; every field is `null` when they have none."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.users.read` or `auth.read_personal`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No user has this id; code `auth.user_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "A user's phone number.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.users.read"
+        ]
+      },
+      "put": {
+        "description": "Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than\nyou). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,\nwith no code sent; a number waiting for a code is dropped. The user gets a security mail, and the\n`auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "operationId": "auth_set_user_phone",
+        "parameters": [
+          {
+            "description": "Id of the user.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PhoneResponse"
+                }
+              }
+            },
+            "description": "The user's verified number."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No user has this id; code `auth.user_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The user is a service account; code `auth.not_a_person`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The number is not a phone number; `errors` names the field `phone`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Set a user's verified phone number.",
         "tags": [
           "auth"
         ],
@@ -55396,6 +57550,122 @@
           }
         ],
         "summary": "List the quarantined files.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.manage"
+        ]
+      }
+    },
+    "/api/v1/files/scan": {
+      "post": {
+        "description": "In the background, every file of the tenant (also in the trash) in one of `scan_status` goes back to\n`pending_scan` (not downloadable meanwhile) and is scanned again, a batch at a time: for the files uploaded before\nthe scanner was set up, after failed scans, or to check `clean` files with newer virus signatures. Follow the\nfiles with `GET /api/v1/files?scan_status=pending_scan`. Asking again while the same state still waits for its\nturn adds nothing. Requires `files.manage`.",
+        "operationId": "files_rescan_files",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescanFilesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_RescanFilesResponse"
+                }
+              }
+            },
+            "description": "Accepted: the states whose files are being scanned again."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.manage`; code `permission_denied`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No virus scanner is configured; code `files.scan_unavailable`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`scan_status` is empty or names a state that cannot be scanned again; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Scan every file in some virus scan states again.",
         "tags": [
           "files"
         ],
@@ -59444,7 +61714,7 @@
     },
     "/api/v1/kernel/devtools/requests": {
       "get": {
-        "description": "Requires `kernel.devtools.read`. Signed-in REST calls and MCP tool calls (path `mcp:<tool>`),\nnewest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). Paths are route templates\nwithout real ids; bodies, tokens and query strings are never logged. Calls are written a\nmoment after they finish.",
+        "description": "Requires `kernel.devtools.read`. Signed-in REST calls and MCP tool calls (path `mcp:<tool>`),\nnewest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). `access_id` lists every\ncall made under one support grant or delegation, `view_session_id` every call of one \"view as\"\nsession. Paths are route templates without real ids; bodies, tokens and query strings are\nnever logged. Calls are written a moment after they finish.",
         "operationId": "kernel_list_logged_requests",
         "parameters": [
           {
@@ -59507,6 +61777,26 @@
             "description": "Only calls made with this API key.",
             "in": "query",
             "name": "api_key_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls made under this delegation or support grant.",
+            "in": "query",
+            "name": "access_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls made in this \"view as\" session.",
+            "in": "query",
+            "name": "view_session_id",
             "required": false,
             "schema": {
               "format": "uuid",
@@ -61697,7 +63987,7 @@
                 }
               }
             },
-            "description": "Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), your tenant is read-only (`tenant_read_only`), or the run could not check you again later (`access_revoked`: you entered from another tenant, or the server has no account module)."
+            "description": "Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), your tenant is read-only (`tenant_read_only`), or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module)."
           },
           "404": {
             "content": {
@@ -65793,7 +68083,7 @@
                 }
               }
             },
-            "description": "You lack the kind's manage permission (`permission_denied`) or a permission of the relation on this record (`kernel.share_escalation`)."
+            "description": "You lack the kind's manage permission (`permission_denied`) a permission of the relation on this record (`kernel.share_escalation`), or, for a kind with a guard and a record that is not yours, the guard permission (`kernel.share_guard_missing`)."
           },
           "404": {
             "content": {
@@ -67261,7 +69551,7 @@
                 }
               }
             },
-            "description": "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning or reseeding still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`)."
+            "description": "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning or reseeding still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message)."
           },
           "422": {
             "content": {
@@ -67284,7 +69574,7 @@
                 }
               }
             },
-            "description": "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again."
+            "description": "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `audit.anchor_unavailable`: the audit checkpoint store cannot be written to seal the log); nothing was deleted, the tenant stays suspended: fix the cause and call again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -67963,7 +70253,7 @@
     },
     "/api/v1/kernel/tenants/{id}/exports/{export_id}/link": {
       "post": {
-        "description": "Same permissions as `POST /tenants/{id}/exports`. The link works without signing in for 24\nhours (to open in a browser); a new link replaces the previous one. Links work only while the tenant is\nactive, so none is created for a suspended tenant, even for platform staff: download with\n`GET /tenants/{id}/exports/{export_id}/content` instead.",
+        "description": "Same permissions as `POST /tenants/{id}/exports`. The link works without signing in for 24\nhours (to open in a browser); a new link replaces the previous one. Links work only while the tenant is\nactive, so none is created for a suspended tenant, even for platform staff: download with\n`GET /tenants/{id}/exports/{export_id}/content` instead.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`): the link hands out every record of the\ntenant, personal data included.",
         "operationId": "kernel_create_tenant_export_link",
         "parameters": [
           {
@@ -68022,6 +70312,16 @@
             },
             "description": "The link."
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -68062,6 +70362,16 @@
             },
             "description": "The export is not `ready`; code `kernel.export_not_ready`."
           },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -68091,6 +70401,7 @@
         "tags": [
           "kernel"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "kernel.data.export",
           "kernel.tenants.operate"
@@ -70503,7 +72814,7 @@
             }
           },
           {
-            "description": "Only mail to this address (any case; `Name <address>` is accepted).",
+            "description": "Only mail to this address (any case; `Name <address>` is accepted). Never matches a mail whose recipient is\nprivate.",
             "in": "query",
             "name": "email",
             "required": false,
@@ -74103,6 +76414,71 @@
         ]
       }
     },
+    "/api/v1/notifications/public/unsubscribe/{token}": {
+      "post": {
+        "description": "The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry\n`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the\nmailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that\nrecipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs\nno sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link\nscanner that GETs the address unsubscribes nobody.",
+        "operationId": "notifications_unsubscribe_from_email",
+        "parameters": [
+          {
+            "description": "The token from the mail's `List-Unsubscribe` header.",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "That kind of email is turned off for the recipient."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The token is wrong, or names a tenant or a kind that no longer exists; code `notifications.unsubscribe_invalid`."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant is read-only; code `tenant_read_only`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Turn off one kind of notification email from the mail itself.",
+        "tags": [
+          "notifications"
+        ],
+        "x-public": true
+      }
+    },
     "/api/v1/notifications/public/web-push-key": {
       "get": {
         "description": "No sign-in.",
@@ -77252,6 +79628,16 @@
             }
           },
           {
+            "description": "Only the units anywhere below this unit (every depth, not the unit itself), e.g. every store under a region.",
+            "in": "query",
+            "name": "under",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
             "description": "Only units of this type (code).",
             "in": "query",
             "name": "type",
@@ -78531,7 +80917,7 @@
     },
     "/api/v1/organizations/units/{id}/status": {
       "post": {
-        "description": "Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,\n`active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is\nnot active, nothing can be written to it or to any unit below it.",
+        "description": "Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,\n`active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is\nnot active, nothing can be written to it or to any unit below it. A unit is archived only once\nevery child unit is archived (or moved away), and reactivated only under a parent that is not archived.",
         "operationId": "organizations_change_unit_status",
         "parameters": [
           {
@@ -78629,7 +81015,7 @@
                 }
               }
             },
-            "description": "The change is not allowed from the current status (`organizations.invalid_transition`), or the unit is the root (`org_root_immutable`)."
+            "description": "The change is not allowed from the current status (`organizations.invalid_transition`), the unit is the root (`org_root_immutable`), archiving a unit with child units not archived (`organizations.unit_has_children`), or reactivating a unit under an archived parent (`organizations.parent_archived`)."
           },
           "422": {
             "content": {
@@ -79107,7 +81493,7 @@
                 }
               }
             },
-            "description": "Closed (`privacy.breach_closed`), or closing before the required notifications are recorded (`privacy.breach_notification_pending`)."
+            "description": "Closed (`privacy.breach_closed`), or closing before the required notifications (`privacy.breach_notification_pending`) or the confirmation report (`privacy.breach_confirmation_missing`) are recorded."
           },
           "422": {
             "content": {
@@ -80659,6 +83045,130 @@
         ]
       }
     },
+    "/api/v1/privacy/me/birth-date": {
+      "put": {
+        "description": "For an app that asks your age (for example at sign-up): from then on, while you are a child, your consent counts\nonly with a parent's or guardian's. Given once: giving the same date again changes nothing; a different one is\nrefused, and the staff handling personal data correct it. Any signed-in user, for themselves.",
+        "operationId": "privacy_set_own_birth_date",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnBirthDateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SubjectResponse"
+                }
+              }
+            },
+            "description": "You as a data subject, with whose consent counts now (`requires`)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A service account has no birth date; code `privacy.not_a_person`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "You were erased as a data subject; code `privacy.subject_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Another birth date is already recorded; code `privacy.birth_date_recorded`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The date is invalid, in the future or before 1900; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Give your own birth date.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": []
+      }
+    },
     "/api/v1/privacy/me/consents": {
       "get": {
         "description": "One item per purpose you answered: your latest answer and whether it counts now (`effective`); a consent to a\nnotice replaced by a change that requires consent again shows `reconsent_required`. Any signed-in user, for\nthemselves.",
@@ -81397,7 +83907,7 @@
     },
     "/api/v1/privacy/notices/{key}": {
       "get": {
-        "description": "What a person reads before consenting, including people without an account (a form, a link in a mail): the text,\nits version (to send with the consent) and whether sensitive data is processed. Nothing else about the purpose.",
+        "description": "What a person reads before consenting, including people without an account (a form, a link in a mail): the text,\nits version (to send with the consent), whether sensitive data is processed, and the legal basis (ask for consent\nonly under `consent`). Nothing else about the purpose.",
         "operationId": "privacy_get_public_notice",
         "parameters": [
           {
@@ -81594,7 +84104,7 @@
         "x-permissions": []
       },
       "post": {
-        "description": "Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1.",
+        "description": "Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1. An AI\nagent's call waits for a person's approval (202): a purpose not resting on consent lets processing go on for\neveryone.",
         "operationId": "privacy_create_purpose",
         "parameters": [
           {
@@ -81652,6 +84162,16 @@
               }
             }
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -81695,6 +84215,16 @@
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
           "default": {
             "$ref": "#/components/responses/Problem"
           }
@@ -81711,6 +84241,7 @@
         "tags": [
           "privacy"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "privacy.purposes.manage"
         ]
@@ -82088,7 +84619,7 @@
         "x-permissions": []
       },
       "post": {
-        "description": "Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless\n`reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)\nuntil the person consents again.",
+        "description": "Requires `privacy.purposes.manage` for the whole tenant; an AI agent's call waits for a person's approval (202): a\nchange of `legal_basis` decides whether everyone's data may be processed. New consents must be given to the new\nversion. Unless\n`reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)\nuntil the person consents again.",
         "operationId": "privacy_publish_purpose_notice",
         "parameters": [
           {
@@ -82156,6 +84687,16 @@
               }
             }
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -82186,6 +84727,16 @@
             },
             "description": "No purpose with this id; code `privacy.purpose_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -82198,6 +84749,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -82215,14 +84776,199 @@
         "tags": [
           "privacy"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "privacy.purposes.manage"
         ]
       }
     },
+    "/api/v1/privacy/purposes/{id}/notices/{version}": {
+      "get": {
+        "description": "What that version said, as proof of what a person consented to. Any signed-in user.",
+        "operationId": "privacy_get_purpose_notice",
+        "parameters": [
+          {
+            "description": "Id of the purpose.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Version of the notice, from 1.",
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_NoticeResponse"
+                }
+              }
+            },
+            "description": "The notice version."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No purpose with this id (`privacy.purpose_not_found`), or no such version (`privacy.notice_not_found`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get one version of the notice of a purpose.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/privacy/request-contacts/confirm": {
+      "post": {
+        "description": "An address that is not the person's own address on record (a parent or guardian making the request, staff\nrecording it) gets only a mail asking to confirm it, with a token valid for 7 days. Until it is confirmed, no news\nabout the request (an extension, the outcome) is mailed there; an address not confirmed in time is deleted. When the\nrequest already has news, it is mailed right after. Calling again after confirming answers the same.",
+        "operationId": "privacy_confirm_request_contact",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactConfirmBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ContactConfirmed"
+                }
+              }
+            },
+            "description": "Confirmed."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The token is not valid for this tenant or its address was removed (`privacy.invalid_contact_token`), or it has expired (`privacy.contact_token_expired`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Confirm the email address you left with a data subject request, without an account.",
+        "tags": [
+          "privacy"
+        ],
+        "x-public": true
+      }
+    },
     "/api/v1/privacy/requests": {
       "get": {
-        "description": "Requires `privacy.requests.read` for the whole tenant. Newest first unless `order=asc`; filter by `status` or\n`user_id`.",
+        "description": "Requires `privacy.requests.read` for the whole tenant. Newest first by default; `sort=due` puts the soonest\ndeadline first. Filter by `status`, `user_id`, `kind`, `assignee_id`, or `due_before` (open requests due before a\nmoment: overdue, or soon due).",
         "operationId": "privacy_list_privacy_requests",
         "parameters": [
           {
@@ -82248,12 +84994,11 @@
             }
           },
           {
-            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "description": "`asc` or `desc`. Default: follows `sort` — `desc` (newest first) for a time, `asc` (A→Z, smallest first) for a name, position, code or size; the endpoint's `sort` says which. Text is ordered by the database's collation. Keep the same order and `sort` while following `next_cursor`: a cursor sent with another `order` or `sort` is refused (`422`, `cursor`).",
             "in": "query",
             "name": "order",
             "required": false,
             "schema": {
-              "default": "desc",
               "enum": [
                 "asc",
                 "desc"
@@ -82288,6 +85033,46 @@
             "required": false,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests of this kind; see `kind` of `POST /api/v1/privacy/me/requests`.",
+            "example": "delete",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the requests assigned to this staff member.",
+            "in": "query",
+            "name": "assignee_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only open requests whose deadline to carry them out (`due_at`) is before this moment: now for overdue\nrequests, a few days ahead for those soon due.",
+            "in": "query",
+            "name": "due_before",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`received` (the default: newest first unless `order=asc`) or `due` (by `due_at`, soonest first unless\n`order=desc`).",
+            "example": "due",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           },
@@ -82343,7 +85128,7 @@
                 }
               }
             },
-            "description": "`status` or a paging parameter is invalid; see `errors`."
+            "description": "`status`, `kind`, `sort` or a paging parameter is invalid; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -82730,7 +85515,7 @@
     },
     "/api/v1/privacy/requests/{id}/close": {
       "post": {
-        "description": "Closing a completed `withdraw_consent` request with a `purpose_id` also records the withdrawal in the consent\nhistory. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which\ncloses the person's open requests by itself. A closed request cannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
+        "description": "Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its\n`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which\ncloses the person's open requests by itself. A closed request cannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_close_privacy_request",
         "parameters": [
           {
@@ -82876,6 +85661,163 @@
           }
         ],
         "summary": "Close a request as completed or rejected.",
+        "tags": [
+          "privacy"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "privacy.requests.manage"
+        ]
+      }
+    },
+    "/api/v1/privacy/requests/{id}/contact/confirm": {
+      "post": {
+        "description": "For an address still `pending` (`contact_status`): staff who checked it belongs to the person who left it (a parent\nwho came in person, a call back) confirm it, with the reason. From then on it is as if its owner had confirmed it\nfrom the mail: news of the request is mailed there, including an extension or closing told before. The address\nitself is never returned. Calling it again once `confirmed` or `on_record` returns the request unchanged. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
+        "operationId": "privacy_confirm_privacy_request_contact",
+        "parameters": [
+          {
+            "description": "Id of the request.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_RequestResponse"
+                }
+              }
+            },
+            "description": "The request, its address `confirmed`."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No request with this id; code `privacy.request_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No address waiting for confirmation: none was left, it was removed, or its time to confirm ran out; code `privacy.request_contact_missing`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`reason` is empty or too long; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Confirm the email address left with a request, for its owner.",
         "tags": [
           "privacy"
         ],
@@ -83454,7 +86396,7 @@
     },
     "/api/v1/privacy/subject-requests": {
       "post": {
-        "description": "Needs no account: the token of the link names the person. The server records when it was received and the legal\ndeadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link\nwas sent to. At most 5 open requests per person through links. `Location` names the request in the staff API\n(`GET /api/v1/privacy/requests/{id}`), which the person cannot read.",
+        "description": "Needs no account: the token of the link names the person. The server records when it was received and the legal\ndeadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link\nwas sent to. At most 5 open requests per person through links. `Location` names where the person sees it with the\nsame token: `POST /api/v1/privacy/subject-requests/status`.",
         "operationId": "privacy_submit_subject_request",
         "parameters": [
           {
@@ -83667,7 +86609,7 @@
     },
     "/api/v1/privacy/subject-requests/status": {
       "post": {
-        "description": "Needs no account: the token of the link names the person (the same token as for\n`POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).\nLists every request about that person, newest first unless `order=asc`: kind, status, date received, legal\ndeadlines, date closed. The details of a request and who made it are never shown here.",
+        "description": "Needs no account: the token of the link names the person (the same token as for\n`POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).\nLists every request about that person, newest first unless `order=asc`: kind, status, date received, legal\ndeadlines, date closed, and what staff wrote for the person about an extension or the outcome. The details of a\nrequest and who made it are never shown here.",
         "operationId": "privacy_get_subject_request_status",
         "parameters": [
           {
@@ -85796,7 +88738,7 @@
         ]
       },
       "post": {
-        "description": "The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):\npast it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.\n\nRequires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\nand, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response\ncarries the signing secret, shown only once.",
+        "description": "The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):\npast it the answer is `403 webhooks.endpoint_limit_exceeded`. Every tenant also stops at the server's cap\n(`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, default 1000): `403 webhooks.endpoint_cap_reached`. Delete one to free a slot.\n\nRequires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\nand, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts); a 429 or\n503 with `Retry-After` holds every delivery to the endpoint that long (at most one hour), and a 410 Gone turns the\nendpoint off (`paused_reason` `endpoint_gone`) without retrying. The response\ncarries the signing secret, shown only once.",
         "operationId": "webhooks_create_webhook_endpoint",
         "parameters": [
           {
@@ -85872,7 +88814,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`; or the tenant's plan already allows no more endpoints (limit `webhooks.endpoints`; paused and turned-off ones count), code `webhooks.endpoint_limit_exceeded` with `used` and `max`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`; or the tenant's plan already allows no more endpoints (limit `webhooks.endpoints`; paused and turned-off ones count), code `webhooks.endpoint_limit_exceeded` with `used` and `max`; or the tenant already keeps the server's maximum (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`), code `webhooks.endpoint_cap_reached` with `max`."
           },
           "422": {
             "content": {

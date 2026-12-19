@@ -18,7 +18,7 @@ async fn setup(test: &TestDatabase) -> (TestApp, crate::recorder::Recorder) {
         .await
         .unwrap();
     let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
-    (app, crate::recorder::Recorder { keys: (*keys).clone() })
+    (app, crate::recorder::Recorder::new((*keys).clone()))
 }
 
 fn happened(app: &TestApp, name: &str, actor: Uuid, subject: &str, after: Value) -> Delivered {
@@ -39,7 +39,12 @@ async fn ban_xuat_du_lieu_ca_nhan_co_phan_audit() {
         for note in 1..=7 {
             let subject = format!("notes.note:{note}");
             let edit =
-                happened(&app, "notes.note_updated", ada, &subject, json!({"title": "Bob's"}));
+                happened(&app, "notes.note_updated", ada, &subject, json!({"title": "Bob's"}))
+                    .origin(Some(autoxide_kernel::event::RequestOrigin::new(
+                        format!("req-{note}"),
+                        Some("198.51.100.4".parse().unwrap()),
+                        Some(6000),
+                    )));
             recorder.handle(&edit).await.unwrap();
         }
         let about = format!("auth.user:{ada}");
@@ -61,6 +66,11 @@ async fn ban_xuat_du_lieu_ca_nhan_co_phan_audit() {
         assert_eq!(part["actions"][0]["action"], "notes.note_updated");
         assert_eq!(part["actions"][0]["subject"], "notes.note:1");
         assert!(part["actions"][0].get("after").is_none());
+        // Nguồn request của chính thao tác của Ada (IP, cổng nguồn): dữ liệu cá nhân của Ada.
+        assert_eq!(
+            part["actions"][0]["origin"],
+            json!({"request_id": "req-1", "client_ip": "198.51.100.4", "client_port": 6000})
+        );
         assert_eq!(part["about_you"].as_array().unwrap().len(), 1, "{part}");
         assert_eq!(part["about_you"][0]["after"], json!({"name": "Ada L."}));
         assert!(part["about_you"][0].get("actor_user_id").is_none());
@@ -69,7 +79,7 @@ async fn ban_xuat_du_lieu_ca_nhan_co_phan_audit() {
     .unwrap();
 }
 
-/// Mỗi lần xuất audit log ghi event `audit.log_exported`: ai xuất, bộ lọc, định dạng, số dòng.
+/// Mỗi lần xuất audit log (REST hay tool MCP) ghi event `audit.log_exported`: ai xuất, bộ lọc, định dạng, số dòng.
 #[tokio::test]
 async fn xuat_audit_log_de_lai_dau_vet() {
     TestDatabase::run(async |test| {
@@ -113,6 +123,41 @@ async fn xuat_audit_log_de_lai_dau_vet() {
             .await
             .unwrap();
         assert_eq!(rows.len(), 1);
+
+        // Tool MCP `audit.export_entries` ghi cùng event; vượt trần của tool (file đã dựng > 1 MiB) thì từ chối và
+        // không ghi gì.
+        let client = app.mcp("auditor").await.unwrap();
+        let arguments = json!({"actor_user_id": ada, "format": "ndjson"});
+        let answer = client.call_tool(tool("audit.export_entries", arguments)).await.unwrap();
+        assert_eq!(answer.is_error, Some(false), "{answer:?}");
+        let sql = "SELECT name, payload FROM audit_events ORDER BY id";
+        let rows: Vec<(String, String)> =
+            autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(rows[1].0, "audit.log_exported");
+        let payload: Value = serde_json::from_str(&rows[1].1).unwrap();
+        assert_eq!(
+            (payload["entries"].clone(), payload["format"].clone()),
+            (json!(2), json!("ndjson"))
+        );
+        // Trước / sau nhỏ (dưới trần đọc sớm) nhưng nhiều dòng: file đã dựng vượt 1 MiB vì mọi cột.
+        for n in 0..1500 {
+            let subject = format!("notes.note:{n}");
+            let event =
+                happened(&app, "notes.note_updated", ada, &subject, json!({"t": "x".repeat(400)}));
+            recorder.handle(&event).await.unwrap();
+        }
+        let answer = client.call_tool(tool("audit.export_entries", json!({}))).await.unwrap();
+        let problem = answer.structured_content.unwrap_or(Value::Null);
+        assert_eq!(problem["code"], "audit.export_too_large_for_tool", "{problem}");
+        client.cancel().await.unwrap();
+        let rows: Vec<(String,)> = autoxide_testkit::all_tenants(app.database())
+            .read()
+            .sql("SELECT name FROM audit_events")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2, "lần xuất bị từ chối không để lại event");
     })
     .await
     .unwrap();
@@ -131,7 +176,7 @@ async fn tool_hoat_dong_gan_day_nhu_rest() {
             .await
             .unwrap();
         let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
-        let recorder = crate::recorder::Recorder { keys: (*keys).clone() };
+        let recorder = crate::recorder::Recorder::new((*keys).clone());
         // Hai dòng hoạt động ada đọc được: trang không rỗng, so được nội dung.
         for name in ["first", "second"] {
             let payload = json!({"after": {"org_id": null, "name": name}});

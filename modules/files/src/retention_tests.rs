@@ -8,7 +8,6 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::privacy::Keep;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
 use uuid::Uuid;
 
@@ -50,7 +49,7 @@ async fn han_luu_cua_luot_tai_len_khop_job_don() {
     TestDatabase::run(async |test| {
         let (files, database) = service_on(test, no_limits(), Arc::new(MemoryStorage::new())).await;
         let tenant = TenantContext::default_on(database.clone());
-        let registry = DatabaseRegistry::single(database.clone());
+        let registry = crate::testing::tenants(&database);
         let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
         let start = async |name: &str| {
             let input = crate::uploads::StartUpload {

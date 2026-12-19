@@ -530,6 +530,34 @@
     index kernel_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index kernel_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
 
+## h0002_events_request_origin
+~ table kernel_events
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column name varchar(128) NOT NULL
+    column actor_user_id uuid_text NULL
+    column recipient_user_id uuid_text NULL
+    column actor_api_key_id uuid_text NULL
+    column subject varchar(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp_with_timezone_text NOT NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column actor_kind varchar(16) NULL
+    column actor_access varchar(16) NULL
+    column actor_access_id uuid_text NULL
+    column traceparent varchar(64) NULL
+    column request_id varchar(64) NULL
+    column client_ip varchar(45) NULL
+    column client_port integer NULL
+    UNIQUE index (auto) (id)
+    index kernel_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+    index kernel_events_recipient_idx (tenant_id, recipient_user_id, id)
+
 ## m0002_tenant_lease
 ~ table kernel_tenants
     column id uuid_text NOT NULL
@@ -627,3 +655,47 @@
     index kernel_tenants_placement_idx (placement_id)
     index kernel_tenants_sandbox_expiry_idx (kind, sandbox_expires_at)
     index kernel_tenants_sandbox_of_idx (sandbox_of)
+
+## m0006_request_log_access
+~ table kernel_request_log
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column at timestamp_with_timezone_text NOT NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column actor_kind varchar(16) NOT NULL
+    column user_id uuid_text NULL
+    column api_key_id uuid_text NULL
+    column method varchar(8) NOT NULL
+    column path varchar(300) NOT NULL
+    column status integer NOT NULL
+    column code varchar(200) NULL
+    column duration_ms integer NOT NULL
+    column idempotency_key varchar(255) NULL
+    column approval_id uuid_text NULL
+    column request_id varchar(128) NULL
+    column trace_id varchar(32) NULL
+    column access varchar(16) NOT NULL DEFAULT 'direct'
+    column access_id uuid_text NULL
+    column view_session_id uuid_text NULL
+    UNIQUE index (auto) (id)
+    index kernel_request_log_access_idx (tenant_id, access_id, id)
+    index kernel_request_log_actor_idx (tenant_id, actor_kind, id)
+    index kernel_request_log_expires_sweep_idx (expires_at)
+    index kernel_request_log_key_idx (tenant_id, api_key_id, id)
+    index kernel_request_log_tenant_idx (tenant_id, id)
+    index kernel_request_log_view_session_idx (tenant_id, view_session_id, id)
+
+## m0007_retained_data_keys
+~ table kernel_data_keys
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column purpose varchar(120) NOT NULL
+    column kind varchar(16) NOT NULL
+    column sealed_key text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column retired_at timestamp_with_timezone_text NULL
+    column retired_sequence integer NULL
+    column wrapped_with varchar(16) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_data_keys_active (tenant_id, purpose, kind)
+    index kernel_data_keys_lookup (tenant_id, purpose, kind, id)

@@ -17,6 +17,10 @@ use serde_json::Value;
 /// sentence saying clearly what to fix.
 pub type OrgSettingCheck = fn(&Value) -> Result<Value, String>;
 
+/// Converter from the value stored under a setting's old key to the new key's value ([`OrgSetting::renamed_from`]);
+/// `None` when the old value cannot be converted.
+pub type OrgSettingConvert = fn(&Value) -> Option<Value>;
+
 /// A per-node setting declared by a module.
 #[derive(Clone, Copy)]
 pub struct OrgSetting {
@@ -32,6 +36,8 @@ pub struct OrgSetting {
     step_up: bool,
     /// Changing it also needs this permission at the node ([`OrgSetting::guarded_by`]).
     guard: Option<&'static crate::access::Permission>,
+    /// The key it had before, and how to convert a value stored under it ([`OrgSetting::renamed_from`]).
+    renamed: Option<(&'static str, OrgSettingConvert)>,
 }
 
 impl std::fmt::Debug for OrgSetting {
@@ -51,6 +57,7 @@ impl OrgSetting {
             schema: None,
             step_up: false,
             guard: None,
+            renamed: None,
         }
     }
 
@@ -88,6 +95,32 @@ impl OrgSetting {
     pub const fn guarded_by(mut self, permission: &'static crate::access::Permission) -> Self {
         self.guard = Some(permission);
         self
+    }
+
+    /// The setting was called `old` (same module) and its value is now `convert(old value)`: the store of setting
+    /// values (module `organizations`) moves every value saved under `old` to this key, converted, so a value a tenant
+    /// set (a security limit) is never lost to the default. A stored value that does not convert ([`convert_old`]
+    /// gives `None`) stays under `old` and the store reports it, so nothing silently falls back to the default.
+    /// Startup fails when `old` is not `<module>.<name>` or is the key of a declared setting.
+    /// `.renamed_from("auth.session_days", |days| Some((days.as_i64()? * 1440).into()))`.
+    ///
+    /// [`convert_old`]: Self::convert_old
+    pub const fn renamed_from(mut self, old: &'static str, convert: OrgSettingConvert) -> Self {
+        self.renamed = Some((old, convert));
+        self
+    }
+
+    /// The key it had before ([`renamed_from`](Self::renamed_from)).
+    pub fn old_key(&self) -> Option<&'static str> {
+        self.renamed.map(|(old, _)| old)
+    }
+
+    /// The value to store under this key for `old`, a value stored under [`old_key`](Self::old_key): converted, then
+    /// checked and normalized like a new value ([`check`](Self::check)). `None` when the setting was not renamed, the
+    /// value does not convert, or the converted value is invalid.
+    pub fn convert_old(&self, old: &Value) -> Option<Value> {
+        let (_, convert) = self.renamed?;
+        self.check(&convert(old)?).ok()
     }
 
     /// The module's permission changing it also needs ([`guarded_by`](Self::guarded_by)).
@@ -153,6 +186,11 @@ impl OrgSettingCatalog {
     pub fn iter(&self) -> impl Iterator<Item = &OrgSetting> {
         self.0.iter()
     }
+
+    /// Every renamed setting, with its old key ([`OrgSetting::renamed_from`]): what the store moves.
+    pub fn renamed(&self) -> impl Iterator<Item = (&'static str, &OrgSetting)> {
+        self.0.iter().filter_map(|setting| setting.old_key().map(|old| (old, setting)))
+    }
 }
 
 /// Declaration problem of module `module`: the name must be `<module>.<name>` (lowercase, digits, `_`), not
@@ -202,6 +240,23 @@ pub(crate) fn declaration_problems(
         if let Some(json) = setting.schema {
             problems.extend(schema_problem(key, json, setting.default_value()));
         }
+    }
+    // Tên cũ: cùng module, không trùng tên đang khai (của mình hay module khác đã xét), không hai cài đặt cùng tên cũ.
+    for setting in declared {
+        let Some(old) = setting.old_key() else { continue };
+        let key = setting.key;
+        if !old.strip_prefix(module).is_some_and(|rest| rest.starts_with('.') && rest.len() > 1) {
+            problems.push(format!(
+                "organization setting `{key}` is renamed from `{old}`, which is not a key of module `{module}`"
+            ));
+        }
+        if seen.contains(&old) {
+            problems.push(format!(
+                "organization setting `{key}` is renamed from `{old}`, which is still declared or is the old key of \
+                 another setting"
+            ));
+        }
+        seen.push(old);
     }
     problems
 }
@@ -269,6 +324,45 @@ mod tests {
             .as_str()
             .map(|text| Value::from(text.to_uppercase()))
             .ok_or_else(|| "must be text".to_owned())
+    }
+
+    fn days_to_minutes(days: &Value) -> Option<Value> {
+        Some(Value::from(days.as_i64()?.checked_mul(1440)?))
+    }
+
+    fn positive(value: &Value) -> Result<Value, String> {
+        match value.as_i64() {
+            Some(minutes) if minutes > 0 => Ok(value.clone()),
+            _ => Err("must be a positive whole number".to_owned()),
+        }
+    }
+
+    // Đổi tên cài đặt: giá trị dưới tên cũ chuyển đổi rồi kiểm như giá trị mới; không đổi được thì `None` (bên lưu giữ
+    // nguyên dòng cũ); tên cũ phải thuộc module và không trùng tên đang khai.
+    #[test]
+    fn doi_ten_cai_dat_chuyen_gia_tri_cu() {
+        let renamed = OrgSetting::new("auth.session_idle_minutes", "Minutes.")
+            .checked(positive)
+            .renamed_from("auth.session_days", days_to_minutes);
+        assert_eq!(renamed.old_key(), Some("auth.session_days"));
+        assert_eq!(renamed.convert_old(&Value::from(2)), Some(Value::from(2880)));
+        assert_eq!(renamed.convert_old(&Value::from("x")), None);
+        assert_eq!(renamed.convert_old(&Value::from(0)), None, "the converted value is checked");
+        assert_eq!(OrgSetting::new("auth.x", "X.").convert_old(&Value::from(1)), None);
+        let mut seen = Vec::new();
+        assert!(declaration_problems("auth", &[renamed], &mut seen).is_empty());
+        let catalog = OrgSettingCatalog::of(vec![renamed, OrgSetting::new("auth.y", "Y.")]);
+        let moved: Vec<_> = catalog.renamed().map(|(old, setting)| (old, setting.key())).collect();
+        assert_eq!(moved, [("auth.session_days", "auth.session_idle_minutes")]);
+
+        let bad = [
+            OrgSetting::new("auth.a", "A.").renamed_from("shop.a", days_to_minutes),
+            OrgSetting::new("auth.b", "B.").renamed_from("auth.c", days_to_minutes),
+            OrgSetting::new("auth.c", "C."),
+            OrgSetting::new("auth.d", "D.").renamed_from("auth.session_days", days_to_minutes),
+        ];
+        let problems = declaration_problems("auth", &bad, &mut seen);
+        assert_eq!(problems.len(), 3, "{problems:#?}");
     }
 
     #[test]

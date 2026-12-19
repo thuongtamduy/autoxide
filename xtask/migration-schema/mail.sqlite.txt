@@ -117,6 +117,34 @@
     index mail_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index mail_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
 
+## h0002_events_request_origin
+~ table mail_events
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column name varchar(128) NOT NULL
+    column actor_user_id uuid_text NULL
+    column recipient_user_id uuid_text NULL
+    column actor_api_key_id uuid_text NULL
+    column subject varchar(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp_with_timezone_text NOT NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column actor_kind varchar(16) NULL
+    column actor_access varchar(16) NULL
+    column actor_access_id uuid_text NULL
+    column traceparent varchar(64) NULL
+    column request_id varchar(64) NULL
+    column client_ip varchar(45) NULL
+    column client_port integer NULL
+    UNIQUE index (auto) (id)
+    index mail_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+    index mail_events_recipient_idx (tenant_id, recipient_user_id, id)
+
 ## m0002_message_copies
 ~ table mail_messages
     column id uuid_text NOT NULL
@@ -238,3 +266,12 @@
     index mail_messages_tenant_recipient_idx (tenant_id, recipient_hash, id)
     index mail_messages_tenant_status_idx (tenant_id, status, id)
     index mail_messages_tenant_user_idx (tenant_id, user_id, id)
+
+## m0006_private_recipients
++ table mail_private_recipients
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column address text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    index mail_private_recipients_created_at_sweep_idx (created_at)

@@ -19,9 +19,11 @@ use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::privacy::{PersonalData, deleted_user};
+use autoxide_kernel::privacy::{MASK, PersonalData, deleted_user};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
+// Nâng cao, hạng thử nghiệm (feature `unstable`): chia sẻ, cờ tính năng, tìm kiếm bỏ dấu, đồng bộ ngoại tuyến, hạn mức
+// theo gói (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::unstable::access::{ShareTarget, Shares};
 use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
 use autoxide_kernel::unstable::search::fold;
@@ -30,8 +32,10 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{NoteSummary, Notes};
+use crate::config::BODY_CEILING;
 use crate::events::{self, NoteRef};
 use crate::permissions::{NOTE_SHARES, NOTES_READ, NOTES_WRITE};
+use crate::personal::{self, Viewed};
 
 pub(crate) use crate::entity::Note;
 
@@ -57,13 +61,14 @@ pub(crate) struct PreparedNote {
 /// Kiểm `input` của `principal` (độ dài, nút mặc định). Chỉ đọc database (cây tổ chức) khi chọn nút mặc định cho
 /// API key gắn nút.
 pub(crate) async fn prepare(
+    body_max: usize,
     tenant: &TenantContext,
     principal: &Principal,
     input: NewNote,
     id: Uuid,
 ) -> Result<PreparedNote, Error> {
     let owner = owner(Actor::from(principal))?;
-    let title = check(Some(&input.title), Some(&input.body))?.unwrap_or_default();
+    let title = check(Some(&input.title), Some(&input.body), body_max)?.unwrap_or_default();
     let org = match input.org_id {
         Some(org) => OrgId::from_uuid(org),
         None => principal.default_unit(&tenant.db().read_latest(), &NOTES_WRITE).await?,
@@ -90,6 +95,8 @@ pub(crate) struct NoteService {
     trash: Trash,
     /// Feature flag của kernel: hỏi flag `notes.stats` đã bật cho người gọi chưa.
     flags: FeatureFlags,
+    /// Độ dài tối đa của nội dung, theo ký tự (`AUTOXIDE_NOTES_BODY_MAX_CHARS`).
+    body_max: usize,
 }
 
 /// Feature flag mẫu: endpoint thử nghiệm `GET /api/v1/notes/{id}/stats` chỉ trả lời khi flag bật cho người gọi
@@ -131,7 +138,25 @@ impl NoteService {
         sync: SyncLog,
         trash: Trash,
     ) -> Self {
-        NoteService { outbox, entitlements, sync, trash, flags: FeatureFlags::default() }
+        NoteService {
+            outbox,
+            entitlements,
+            sync,
+            trash,
+            flags: FeatureFlags::default(),
+            body_max: BODY_CEILING,
+        }
+    }
+
+    /// Hạ độ dài tối đa của nội dung (`AUTOXIDE_NOTES_BODY_MAX_CHARS`, đọc trong `configure`); mặc định là trần.
+    pub(crate) fn with_body_max(mut self, body_max: usize) -> Self {
+        self.body_max = body_max;
+        self
+    }
+
+    /// Độ dài tối đa của nội dung đang áp dụng (cho bước kiểm của nhập CSV).
+    pub(crate) fn body_max(&self) -> usize {
+        self.body_max
     }
 
     /// Gắn feature flag của kernel (từ `context.kernel()` trong `start`). Service dựng tay trong test không gắn thì
@@ -152,7 +177,11 @@ impl NoteService {
         // Hỏi flag TRƯỚC khi đọc ghi chú: flag tắt thì không lộ ghi chú có hay không. Đọc từ cache của kernel, không
         // tốn query ở đường nóng.
         self.flags.require(&NOTE_STATS, principal).await?;
-        let note = self.get(tenant, principal, id).await?;
+        let Viewed { note, masked } = self.get(tenant, principal, id).await?;
+        // Số đếm tính từ nội dung nên cũng là dữ liệu cá nhân: người chỉ đọc được bản che thì không có.
+        if masked {
+            principal.require(&crate::permissions::NOTES_READ_PERSONAL)?;
+        }
         let text = format!("{} {}", note.title, note.body);
         let words = u64::try_from(text.split_whitespace().count()).unwrap_or(u64::MAX);
         let characters = u64::try_from(note.title.chars().count() + note.body.chars().count())
@@ -193,7 +222,7 @@ impl NoteService {
         input: NewNote,
         id: Uuid,
     ) -> Result<Note, Error> {
-        let prepared = prepare(tenant, principal, input, id).await?;
+        let prepared = prepare(self.body_max, tenant, principal, input, id).await?;
         let transaction = tenant.db().begin_write().await?;
         let note = self.insert_in(&transaction, tenant, principal, prepared).await?;
         transaction.commit().await?;
@@ -269,7 +298,8 @@ impl NoteService {
             Note::ORG_ID,
             Some(Note::OWNER_ID),
         )?;
-        self.sync
+        let mut page = self
+            .sync
             .changes(tenant, principal, &NOTES_SYNC, query, |ids| async move {
                 let notes = tenant
                     .db()
@@ -281,7 +311,12 @@ impl NoteService {
                     .await?;
                 Ok(notes.into_iter().map(|note| (note.id, note.updated_at, note)).collect())
             })
-            .await
+            .await?;
+        let mut notes: Vec<&mut Note> =
+            page.data.iter_mut().filter_map(|change| change.data.as_mut()).collect();
+        // Như `mask_all`: quyết che đọc bản vừa commit (chia sẻ vừa thu hồi không còn bỏ che).
+        personal::mask_unless_allowed(&tenant.db().read_latest(), principal, &mut notes).await?;
+        Ok(page)
     }
 
     /// Ghi chú `id`. Ngoài phạm vi `notes.read` (hay của khách khác) báo như không có.
@@ -290,7 +325,7 @@ impl NoteService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<Note, Error> {
+    ) -> Result<Viewed, Error> {
         let read = tenant.db().read();
         let note = read
             .find::<Note>()
@@ -300,7 +335,7 @@ impl NoteService {
             .ok_or_else(|| not_found(id))?;
         let target = target(&note);
         hidden(principal.require_on(&read, &NOTES_READ, &NOTE_SHARES, id, target).await, id)?;
-        Ok(note)
+        self.view(tenant, principal, note).await
     }
 
     /// Đổi tên hay nội dung ghi chú `id` của `actor`.
@@ -311,9 +346,9 @@ impl NoteService {
         id: Uuid,
         changes: NoteChanges,
         expected: Option<Timestamp>,
-    ) -> Result<Note, Error> {
+    ) -> Result<Viewed, Error> {
         let actor = Actor::from(principal);
-        let title = check(changes.title.as_deref(), changes.body.as_deref())?;
+        let title = check(changes.title.as_deref(), changes.body.as_deref(), self.body_max)?;
         let transaction = tenant.db().begin_write().await?;
         let before = transaction
             .find::<Note>()
@@ -340,9 +375,13 @@ impl NoteService {
             .map_err(|error| title_conflict(error, title.as_deref().unwrap_or_default()))?;
         let Some(after) = changed.into_iter().next() else {
             // Người khác vừa sửa: 412 kèm bản hiện tại, để app ngoại tuyến tự gộp.
+            // Bản hiện tại trong lỗi cũng qua bước che: không lộ nội dung cho người chỉ đọc được bản che.
+            let version = before.updated_at;
+            let mut current = before;
+            personal::mask_unless_allowed(&transaction, principal, &mut [&mut current]).await?;
             return Err(autoxide_kernel::version::changed_with(
-                &crate::http::NoteResponse::from(before.clone()),
-                before.updated_at,
+                &crate::http::NoteResponse::from(current),
+                version,
             ));
         };
         let change = Change::updated(snapshot(&before), snapshot(&after));
@@ -350,7 +389,7 @@ impl NoteService {
         self.outbox.record(&transaction, tenant, actor, events::note_subject(id), &event).await?;
         self.sync.changed(&transaction, tenant, &NOTES_SYNC, id, target(&after)).await?;
         transaction.commit().await?;
-        Ok(after)
+        self.view(tenant, principal, after).await
     }
 
     /// Đưa ghi chú `id` vào thùng rác (xoá mềm): biến mất khỏi mọi danh sách, khôi phục được tới khi job dọn xoá
@@ -401,7 +440,16 @@ impl NoteService {
             Note::ORG_ID,
             Some(Note::OWNER_ID),
         )?;
-        tenant.db().read().find::<Note>().only_deleted().filter(scope).page(Note::ID, page).await
+        let mut page = tenant
+            .db()
+            .read()
+            .find::<Note>()
+            .only_deleted()
+            .filter(scope)
+            .page(Note::ID, page)
+            .await?;
+        self.mask_all(tenant, principal, &mut page.data).await?;
+        Ok(page)
     }
 
     /// Khôi phục ghi chú `id` từ thùng rác. Cần `notes.write` phủ ghi chú như sửa; tên đã bị ghi chú sống khác lấy
@@ -411,7 +459,7 @@ impl NoteService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<Note, Error> {
+    ) -> Result<Viewed, Error> {
         let actor = Actor::from(principal);
         let transaction = tenant.db().begin_write().await?;
         let note = transaction
@@ -427,7 +475,12 @@ impl NoteService {
             .filter(Note::ID.eq(id))
             .returning()
             .await
-            .map_err(|error| title_conflict(error, &note.title))?;
+            .map_err(|error| {
+                // Người khôi phục ghi chú của người khác không được đọc tiêu đề thật qua câu báo lỗi.
+                let shown =
+                    if note.owner_id == principal.user_id() { note.title.as_str() } else { MASK };
+                title_conflict(error, shown)
+            })?;
         let Some(after) = restored.into_iter().next() else {
             transaction.rollback().await?;
             return Err(not_found(id));
@@ -436,7 +489,7 @@ impl NoteService {
         self.outbox.record(&transaction, tenant, actor, events::note_subject(id), &event).await?;
         self.sync.changed(&transaction, tenant, &NOTES_SYNC, id, target(&after)).await?;
         transaction.commit().await?;
-        Ok(after)
+        self.view(tenant, principal, after).await
     }
 
     /// Xoá vĩnh viễn ghi chú `id` đang ở thùng rác. Cần `notes.write` phủ ghi chú; ghi chú còn sống thì
@@ -635,7 +688,7 @@ impl Notes for NoteService {
 }
 
 /// Đích kiểm quyền của ghi chú: nút và người sở hữu.
-fn target(note: &Note) -> OrgTarget {
+pub(crate) fn target(note: &Note) -> OrgTarget {
     OrgTarget::owned(OrgId::from_uuid(note.org_id), Some(note.owner_id))
 }
 
@@ -672,11 +725,14 @@ fn owner(actor: Actor) -> Result<Uuid, Error> {
 
 /// Độ dài tối đa của tên và nội dung, theo ký tự.
 const TITLE_MAX_LENGTH: usize = 200;
-const BODY_MAX_LENGTH: usize = 10_000;
 
-/// Kiểm tên (bỏ khoảng trắng hai đầu, 1 tới 200 ký tự) và nội dung (tối đa 10000 ký
+/// Kiểm tên (bỏ khoảng trắng hai đầu, 1 tới 200 ký tự) và nội dung (tối đa `body_max` ký
 /// tự) — trường `None` bỏ qua. Mọi lỗi báo một lần. Trả tên đã chuẩn hoá.
-fn check(title: Option<&str>, body: Option<&str>) -> Result<Option<String>, Error> {
+fn check(
+    title: Option<&str>,
+    body: Option<&str>,
+    body_max: usize,
+) -> Result<Option<String>, Error> {
     let title = title.map(str::trim);
     let mut problems = Vec::new();
     if title.is_some_and(|title| !(1..=TITLE_MAX_LENGTH).contains(&title.chars().count())) {
@@ -689,10 +745,10 @@ fn check(title: Option<&str>, body: Option<&str>) -> Result<Option<String>, Erro
             .with_param("title_max_length", TITLE_MAX_LENGTH),
         );
     }
-    if body.is_some_and(|body| body.chars().count() > BODY_MAX_LENGTH) {
+    if body.is_some_and(|body| body.chars().count() > body_max) {
         problems.push(
             FieldError::new("body", "length", "must be at most {body_max_length} characters long")
-                .with_param("body_max_length", BODY_MAX_LENGTH),
+                .with_param("body_max_length", body_max),
         );
     }
     if !problems.is_empty() {

@@ -9,11 +9,13 @@ use autoxide_kernel::i18n::Language;
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::http::{AUDIT_READ, AUDIT_VERIFY, ActivityResponse, AuditEntryResponse, respond};
-use crate::service::{AuditService, Filter};
+use crate::http::{
+    AUDIT_READ, AUDIT_VERIFY, ActivityResponse, AuditEntryResponse, ExportFormat, respond,
+};
+use crate::service::{AuditService, ExportLimits, Filter};
 
 /// Which entries to list; every filter is optional. Paging as for every list.
 #[derive(Debug, Default, Deserialize, Validate, Schema)]
@@ -34,6 +36,8 @@ pub(crate) struct ListEntriesInput {
     from: Option<Timestamp>,
     /// Only changes that happened before this time (RFC 3339); must be later than `from`.
     to: Option<Timestamp>,
+    /// Only changes made by this request (its `x-request-id`).
+    request_id: Option<String>,
     /// `true` to add `actor_name`, the display name of who made each change.
     include_actor: Option<bool>,
     /// Maximum number of entries to return, 1 to 200. Defaults to 50.
@@ -45,6 +49,47 @@ pub(crate) struct ListEntriesInput {
     count: Option<bool>,
     /// `desc` (newest first, the default) or `asc` (oldest first).
     order: Option<String>,
+}
+
+/// Which entries to export, and as what; every filter is optional.
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ExportEntriesInput {
+    /// Only changes made by this user.
+    actor_user_id: Option<Uuid>,
+    /// Only changes to this record, e.g. `auth.user:<id>`.
+    subject: Option<String>,
+    /// Only this action (event name), e.g. `auth.user_updated`.
+    action: Option<String>,
+    /// Only changes from this module, e.g. `auth`.
+    module: Option<String>,
+    /// Only changes made by these kinds of actor, comma-separated: `user`, `agent`, `service` (a service
+    /// account), `support`, `app`, `scim`, `system` or `public`.
+    actor_kind: Option<String>,
+    /// Only changes that happened at or after this time (RFC 3339).
+    from: Option<Timestamp>,
+    /// Only changes that happened before this time (RFC 3339); must be later than `from`.
+    to: Option<Timestamp>,
+    /// Only changes made by this request (its `x-request-id`).
+    request_id: Option<String>,
+    /// `true` to add `actor_name`, the display name of who made each change.
+    include_actor: Option<bool>,
+    /// `ndjson` (the default) or `csv`.
+    #[schema(inline)]
+    format: Option<ExportFormat>,
+}
+
+/// An exported part of the audit log.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct AuditExport {
+    /// The file name, e.g. `audit-20261218T020000Z.ndjson`.
+    file_name: String,
+    /// `application/x-ndjson` or `text/csv; charset=utf-8`.
+    media_type: String,
+    /// Number of entries in the file.
+    entries: u64,
+    /// The file's content (UTF-8 text), oldest entry first.
+    content: String,
 }
 
 /// Which page of recent activity, and in which language.
@@ -80,7 +125,7 @@ pub(crate) struct EntryId {
 
 pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
     let (list, get, verify) = (service.clone(), service.clone(), service.clone());
-    let activity = service.clone();
+    let (activity, verification, export) = (service.clone(), service.clone(), service.clone());
     vec![
         Tool::new(
             "list_activity",
@@ -131,10 +176,57 @@ pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
                         actor_kind: input.actor_kind,
                         from: input.from,
                         to: input.to,
+                        request_id: input.request_id,
                     };
                     let page = service.list(&tenant, &principal, filter, &page.page()?).await?;
                     let with_actor = input.include_actor.unwrap_or(false);
                     respond(&service, &tenant, page, with_actor).await
+                }
+            },
+        )
+        .requires(AUDIT_READ)
+        .read_only(),
+        // Như `files.read_file`: nội dung nằm ngay trong câu trả lời, nên trần nhỏ hơn file REST (`ExportLimits::TOOL`).
+        // Không cần người duyệt: cùng dữ liệu, cùng che như `list_entries`, chỉ gom thành một file.
+        Tool::new(
+            "export_entries",
+            "Export the audit log as one file's content (NDJSON or CSV), oldest entry first: the same entries, filters \
+             and masking as `audit.list_entries`, the same answer as `GET /api/v1/audit/export`, and recorded the \
+             same way (event `audit.log_exported`). At most 2000 entries and 1 MB of content here; a larger result \
+             answers `audit.export_too_large_for_tool` — narrow it with `from` / `to`, or download the file with \
+             `GET /api/v1/audit/export` (up to 20000 entries).",
+            move |tenant: TenantContext, principal: Principal, input: ExportEntriesInput| {
+                let service = export.clone();
+                async move {
+                    let filter = Filter {
+                        actor_user_id: input.actor_user_id,
+                        subject: input.subject,
+                        action: input.action,
+                        module: input.module,
+                        actor_kind: input.actor_kind,
+                        from: input.from,
+                        to: input.to,
+                        request_id: input.request_id,
+                    };
+                    let file = crate::export::run(
+                        &service,
+                        &tenant,
+                        &principal,
+                        filter,
+                        input.include_actor.unwrap_or(false),
+                        input.format.unwrap_or_default(),
+                        ExportLimits::TOOL,
+                    )
+                    .await?;
+                    let content = String::from_utf8(file.content).map_err(|error| {
+                        Error::internal(format!("the export is not UTF-8: {error}"))
+                    })?;
+                    Ok::<_, Error>(AuditExport {
+                        file_name: file.file_name,
+                        media_type: file.media_type.to_owned(),
+                        entries: file.entries,
+                        content,
+                    })
                 }
             },
         )
@@ -156,13 +248,23 @@ pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "verify_chain",
-            "Check that the tenant's audit log was not changed, removed or inserted into after it \
-             was written: recomputes the hash chain and compares it with the latest outside \
-             checkpoint. `status` is `intact` or `broken` (with the first broken entry). Slow on a \
-             large log; changes nothing.",
+            "Start a check that the tenant's audit log was not changed, removed or inserted into after it was \
+             written (recomputes the hash chain, compares it with the latest outside checkpoint). The check runs \
+             in the background; this returns the previous result with `pending: true`. Read the result with \
+             `audit.get_verification`. Changes no entry.",
             move |tenant: TenantContext, principal: Principal, _: NoInput| {
                 let service = verify.clone();
-                async move { service.verify(&tenant, &principal).await }
+                async move { service.request_verification(&tenant, &principal).await }
+            },
+        )
+        .requires(AUDIT_VERIFY),
+        Tool::new(
+            "get_verification",
+            "Result of the latest audit log check: `status` `intact`, `broken` (with the first broken entry) or \
+             `unchecked`, and `pending` while a check started with `audit.verify_chain` waits or runs.",
+            move |tenant: TenantContext, principal: Principal, _: NoInput| {
+                let service = verification.clone();
+                async move { service.verification(&tenant, &principal).await }
             },
         )
         .requires(AUDIT_VERIFY)

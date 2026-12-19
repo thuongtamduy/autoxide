@@ -6,7 +6,7 @@
         "description": "A new note.",
         "properties": {
           "body": {
-            "description": "Text of the note, up to 10000 characters.",
+            "description": "Text of the note, up to 10000 characters (an installation may set a lower limit).",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -37,9 +37,11 @@
             "description": "A note.",
             "properties": {
               "body": {
+                "description": "Text of the note. Personal data, masked like `title`.",
                 "example": "Milk, eggs, bread.",
                 "type": "string",
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "created_at": {
                 "format": "date-time",
@@ -55,10 +57,11 @@
                 "type": "string"
               },
               "title": {
-                "description": "Unique among the notes of one user.",
+                "description": "Unique among the notes of one user. Personal data: `•••` when you reach someone else's note through your scope\nwithout `notes.read_personal`.",
                 "example": "Shopping list",
                 "type": "string",
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "updated_at": {
                 "format": "date-time",
@@ -125,9 +128,11 @@
         "description": "A note.",
         "properties": {
           "body": {
+            "description": "Text of the note. Personal data, masked like `title`.",
             "example": "Milk, eggs, bread.",
             "type": "string",
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "created_at": {
             "format": "date-time",
@@ -143,10 +148,11 @@
             "type": "string"
           },
           "title": {
-            "description": "Unique among the notes of one user.",
+            "description": "Unique among the notes of one user. Personal data: `•••` when you reach someone else's note through your scope\nwithout `notes.read_personal`.",
             "example": "Shopping list",
             "type": "string",
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "updated_at": {
             "format": "date-time",
@@ -179,9 +185,11 @@
               "description": "A note.",
               "properties": {
                 "body": {
+                  "description": "Text of the note. Personal data, masked like `title`.",
                   "example": "Milk, eggs, bread.",
                   "type": "string",
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "created_at": {
                   "format": "date-time",
@@ -197,10 +205,11 @@
                   "type": "string"
                 },
                 "title": {
-                  "description": "Unique among the notes of one user.",
+                  "description": "Unique among the notes of one user. Personal data: `•••` when you reach someone else's note through your scope\nwithout `notes.read_personal`.",
                   "example": "Shopping list",
                   "type": "string",
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "updated_at": {
                   "format": "date-time",
@@ -253,9 +262,11 @@
                   "description": "A note.",
                   "properties": {
                     "body": {
+                      "description": "Text of the note. Personal data, masked like `title`.",
                       "example": "Milk, eggs, bread.",
                       "type": "string",
-                      "x-autoxide-untrusted": true
+                      "x-autoxide-untrusted": true,
+                      "x-data-class": "personal"
                     },
                     "created_at": {
                       "format": "date-time",
@@ -271,10 +282,11 @@
                       "type": "string"
                     },
                     "title": {
-                      "description": "Unique among the notes of one user.",
+                      "description": "Unique among the notes of one user. Personal data: `•••` when you reach someone else's note through your scope\nwithout `notes.read_personal`.",
                       "example": "Shopping list",
                       "type": "string",
-                      "x-autoxide-untrusted": true
+                      "x-autoxide-untrusted": true,
+                      "x-data-class": "personal"
                     },
                     "updated_at": {
                       "format": "date-time",
@@ -526,7 +538,7 @@
         "description": "Changes to a note. Omitted fields stay as they are.",
         "properties": {
           "body": {
-            "description": "New text, up to 10000 characters.",
+            "description": "New text, up to 10000 characters (an installation may set a lower limit).",
             "type": [
               "string",
               "null"
@@ -549,7 +561,7 @@
   "paths": {
     "/api/v1/notes": {
       "get": {
-        "description": "Requires `notes.read`; its scope decides which notes you see (`own`: yours; `unit`, `subtree`:\nnotes of your unit, or of it and the units below; `tenant`: all). Sorted by `sort` (newest created first by\ndefault), narrowed by `q`.",
+        "description": "Requires `notes.read`; its scope decides which notes you see (`own`: yours; `unit`, `subtree`:\nnotes of your unit, or of it and the units below; `tenant`: all). Sorted by `sort` (newest created first by\ndefault), narrowed by `q`. The title and text of other people's notes you reach through your scope are masked\n(`•••`) unless you hold `notes.read_personal`; notes you own, and notes shared with you, are never masked.",
         "operationId": "notes_list_notes",
         "parameters": [
           {
@@ -568,7 +580,7 @@
             }
           },
           {
-            "description": "Only notes whose title contains this text, ignoring case (`%` and `_` match themselves); at most 200\ncharacters. Empty means no search.",
+            "description": "Only notes whose title contains this text, ignoring case (`%` and `_` match themselves); at most 200\ncharacters. Empty means no search. Without `notes.read_personal` and with a scope wider than `own`, only your\nown notes are searched (and `sort=title` lists only them).",
             "example": "shopping",
             "in": "query",
             "name": "q",
@@ -1264,7 +1276,7 @@
         ]
       },
       "get": {
-        "description": "Requires `notes.read` covering the note; a note outside your scope answers 404.",
+        "description": "Requires `notes.read` covering the note; a note outside your scope answers 404. Masked like the list, with its own\n`ETag` (`…-masked`).",
         "operationId": "notes_get_note",
         "parameters": [
           {
@@ -1682,7 +1694,7 @@
                 }
               }
             },
-            "description": "Missing permission `notes.read`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "The note is someone else's, reached through your scope, and you lack `notes.read_personal` (`permission_denied`). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {

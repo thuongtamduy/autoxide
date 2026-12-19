@@ -27,7 +27,20 @@
           "takes_value": true
         }
       ],
-      "path": "backup"
+      "path": "backup",
+      "subcommand_required": false
+    },
+    {
+      "arguments": [
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<directory>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "backup verify"
     },
     {
       "arguments": [],
@@ -474,6 +487,10 @@
     },
     {
       "arguments": [],
+      "path": "secrets remove-generated-key"
+    },
+    {
+      "arguments": [],
       "path": "secrets reseal"
     },
     {
@@ -858,6 +875,12 @@
           "name": "--json",
           "required": false,
           "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--keep",
+          "required": false,
+          "takes_value": true
         },
         {
           "multiple": false,

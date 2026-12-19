@@ -29,6 +29,9 @@ pub(crate) struct Purpose {
     pub controller_id: Uuid,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Căn cứ xử lý của thông báo đang dùng (`legal_bases` trong `rules/vn.json`): `consent` (cần sổ đồng ý) hay một
+    /// trường hợp không cần đồng ý (Luật 91/2025/QH15 Điều 19 khoản 1).
+    pub legal_basis: String,
 }
 
 /// Một phiên bản nội dung thông báo của một mục đích: KHÔNG BAO GIỜ sửa (bằng chứng chủ thể đã đồng ý với nội dung
@@ -51,6 +54,10 @@ pub(crate) struct Notice {
     pub reconsent: bool,
     pub created_at: Timestamp,
     pub created_by: Option<Uuid>,
+    /// Căn cứ xử lý phiên bản này nêu (`Purpose::legal_basis`).
+    pub legal_basis: String,
+    /// Với căn cứ khác `consent`: thoả thuận, văn bản luật hay lý do cụ thể (bên kiểm soát phải chứng minh được).
+    pub basis_detail: Option<String>,
 }
 
 /// Một lần đồng ý hay rút đồng ý: sổ chỉ THÊM, không sửa, không xoá (lịch sử là bằng chứng).
@@ -160,6 +167,26 @@ pub(crate) struct Request {
     pub guardian_relation: Option<String>,
     /// Tên người gửi thay; xoá cùng nội dung tự do khi chủ thể bị xoá.
     pub guardian_name: Option<String>,
+    /// Đóng `rejected`: căn cứ từ chối (khoá `legal_bases` có loại này trong `refuses`), bắt buộc với xoá, rút đồng ý, hạn chế, phản
+    /// đối (Luật 91/2025/QH15 Điều 10 khoản 1, Điều 14 khoản 2).
+    pub refusal_basis: Option<String>,
+    /// Địa chỉ email báo kết quả yêu cầu cho người không tài khoản hay người gửi thay (đã chuẩn hoá); xoá khi yêu cầu
+    /// đóng quá [`crate::request_contact::CONTACT_KEEP_HOURS`] giờ hay khi chủ thể bị xoá. Không bao giờ ra API, event hay log.
+    pub contact_email: Option<String>,
+    /// Ngôn ngữ thư báo (`vi` / `en`); `None`: mặc định của bên gửi.
+    pub contact_locale: Option<String>,
+    /// Có giá trị: `contact_email` chưa được người nhận xác nhận — chỉ được gửi thư xác nhận, tới lúc này; quá hạn thì
+    /// job dọn xoá địa chỉ. `None` (có `contact_email`): đã xác nhận, hay là địa chỉ của chính chủ thể trong sổ.
+    pub contact_confirm_by: Option<Timestamp>,
+    /// Lúc `contact_email` được xác nhận (chủ nhân qua thư, hay nhân sự xác nhận thay); `None`: không cần hay chưa xác
+    /// nhận.
+    pub contact_confirmed_at: Option<Timestamp>,
+    /// Nhân sự xác nhận thay chủ nhân; `None`: chủ nhân tự xác nhận (hay chưa xác nhận). Xoá cùng địa chỉ.
+    pub contact_confirmed_by: Option<Uuid>,
+    /// Vì sao nhân sự xác nhận thay (vd. người giám hộ đến tận nơi, đã đối chiếu giấy tờ). Xoá cùng địa chỉ.
+    pub contact_confirm_reason: Option<String>,
+    /// Lúc thư xác nhận của yêu cầu này được tính vào hạn mức thư của địa chỉ: giao lại event không đếm lần nữa.
+    pub contact_counted_at: Option<Timestamp>,
 }
 
 /// Một sự cố vi phạm / lộ lọt dữ liệu cá nhân (Luật 91/2025 Điều 23, Nghị định 356/2025 Điều 28, 29).
@@ -205,6 +232,10 @@ pub(crate) struct Breach {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub closed_at: Option<Timestamp>,
+    /// Số / ký hiệu biên bản xác nhận vi phạm bên kiểm soát lập (Luật 91/2025/QH15 Điều 23 khoản 2).
+    pub confirmation_reference: Option<String>,
+    /// Lúc lập biên bản đó; thiếu thì chưa đóng được sự cố.
+    pub confirmed_at: Option<Timestamp>,
 }
 
 /// Một PHIÊN BẢN của một hồ sơ theo luật (sổ hoạt động xử lý, đánh giá tác động xử lý, đánh giá tác động chuyển dữ
@@ -235,6 +266,13 @@ pub(crate) struct Dossier {
     pub created_by: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Bản đã nộp, chưa có bản mới thay: hạn cập nhật hồ sơ sau một thay đổi core biết (Nghị định 356/2025/NĐ-CP Điều
+    /// 20); `None`: chưa có thay đổi nào phải cập nhật.
+    pub update_due_at: Option<Timestamp>,
+    /// Thay đổi gần nhất đặt hạn đó: `new_purpose` hay `protection_contact`.
+    pub update_reason: Option<String>,
+    /// Lần nhắc kế tiếp của hạn cập nhật; `None`: không còn gì để nhắc.
+    pub remind_at: Option<Timestamp>,
 }
 
 /// Hồ sơ pháp nhân của khách cho mục đích bảo vệ dữ liệu cá nhân: MỘT dòng cho mỗi khách (chỉ mục duy nhất theo

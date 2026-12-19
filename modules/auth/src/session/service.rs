@@ -32,7 +32,7 @@ use uuid::Uuid;
 use super::entity::RefreshTokenRow;
 use crate::api::User;
 use crate::token::{self, AccessTokens};
-use crate::user::UserService;
+use crate::user::{PasswordOwner, UserService};
 
 use super::throttle::{account_key, throttle_key};
 use super::{LoginThrottle, challenge};
@@ -43,15 +43,18 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tenancy::link_token;
 
+mod bearer;
 mod devices;
+mod failures;
 mod issue;
 mod proof;
 mod refresh;
+pub(crate) use bearer::bearer_token;
 use devices::*;
 pub(crate) use issue::acr;
 use issue::{SessionDetails, new_refresh_token};
 use proof::{Proof, lock_active_user, lock_user};
-pub(crate) use proof::{lock_grant, session_live_in};
+pub(crate) use proof::{lock_grant, session_live_in, session_not_ended};
 
 /// Mã lỗi khi sai email hoặc mật khẩu (tạo ở `user::service`).
 const INVALID_CREDENTIALS: &str = "auth.invalid_credentials";
@@ -112,7 +115,7 @@ pub(crate) struct SessionService {
     outbox: Outbox,
     /// Sổ database: tìm khách ghi trong refresh token / `mfa_token`.
     tenants: TenantDirectory,
-    /// Thời hạn phiên theo khách (`auth.session_days`, chỉ ngắn hơn `refresh_token_ttl`).
+    /// Thời hạn phiên theo khách (`auth.session_idle_minutes`, chỉ ngắn hơn `refresh_token_ttl`).
     policy: crate::policy::TenantPolicy,
 }
 
@@ -127,11 +130,11 @@ pub(crate) enum LoginOutcome {
 
 /// Hash mật khẩu đang lưu (bản mới nhất) của tài khoản `realm` có email `email`; `None` khi không có tài khoản hay mật
 /// khẩu (email rỗng không phải khoá của tài khoản nào).
-async fn current_password_hash(
+async fn current_account(
     tenant: &TenantContext,
     realm: Realm,
     email: &str,
-) -> Result<Option<String>, Error> {
+) -> Result<Option<(Uuid, Option<String>)>, Error> {
     use crate::user::entity::{UserRow, realm_str};
     let email = autoxide_kernel::unstable::email::normalize(email);
     if email.is_empty() {
@@ -145,7 +148,16 @@ async fn current_password_hash(
         .filter(UserRow::EMAIL.eq(email))
         .one()
         .await?;
-    Ok(row.and_then(|row| row.password_hash))
+    Ok(row.map(|row| (row.id, row.password_hash)))
+}
+
+/// 403 khi khách chỉ cho nhân sự đăng nhập qua nhà cung cấp danh tính (`auth.sso_only`).
+pub(crate) fn sso_required() -> Error {
+    Error::forbidden(
+        "auth.sso_required",
+        "This organization signs its staff in only through its sign-in provider. Use the \"sign in with\" button \
+         of your organization (`GET /api/v1/auth/oidc/providers`).",
+    )
 }
 
 #[cfg(test)]
@@ -240,19 +252,29 @@ impl SessionService {
         let throttled = throttle_key(realm, email);
         let email_for_check = email;
         let email = throttled.as_str();
-        // Mật khẩu đang lưu (nếu có tài khoản): dấu "mạng quen" gắn với nó.
-        let current = current_password_hash(tenant, realm, email_for_check).await?;
+        // Tài khoản (nếu có) và mật khẩu đang lưu: dấu "mạng quen" gắn với nó; ID cho event / log khi sai.
+        let account = current_account(tenant, realm, email_for_check).await?;
+        let account_id = account.as_ref().map(|(id, _)| *id);
+        let current = account.and_then(|(_, hash)| hash);
         // Lượt thử được giữ TRƯỚC khi kiểm mật khẩu; sai thì giữ làm một lần sai, đúng thì trả / xoá bên dưới. Mọi lỗi
         // giữa chừng không do mật khẩu trả lượt. Request bị huỷ giữa chừng (client ngắt) thì lượt nằm lại tới hết cửa
         // sổ, tính như một lần thử: không bao giờ vượt trần, chỉ chậm hơn — `Drop` không chạy được việc async để trả.
-        let attempt = self.throttle.reserve_login(tenant, email, ip, current.as_deref()).await?;
+        let attempt = match self.throttle.reserve_login(tenant, email, ip, current.as_deref()).await
+        {
+            Ok(attempt) => attempt,
+            Err(error) => {
+                failures::refused(&error, account_id);
+                return Err(error);
+            }
+        };
         let checked =
             self.users.verify_credentials_in(tenant, realm, email_for_check, password).await;
         let (user, hash) = match checked {
             Ok(found) => found,
             Err(error) => {
                 if error.code() == "auth.invalid_credentials" {
-                    self.throttle.fail(tenant, email, ip, attempt).await?;
+                    let lock = self.throttle.fail(tenant, email, ip, attempt).await?;
+                    failures::wrong_password(tenant, &self.outbox, account_id, lock).await;
                 } else {
                     // Lỗi không do mật khẩu (database…): không tính là lần sai.
                     self.throttle.refund(tenant, email, ip, attempt).await?;
@@ -260,6 +282,12 @@ impl SessionService {
                 return Err(error);
             }
         };
+        // Khách chỉ cho đăng nhập qua SSO: mật khẩu đúng cũng không mở phiên (kiểm SAU mật khẩu: email lạ và mật khẩu
+        // sai vẫn cùng lỗi, không lộ ai là tài khoản khẩn cấp). Trả lượt như khi còn bước hai.
+        if self.policy.sso_only_for(tenant, &user).await? {
+            self.throttle.refund(tenant, email, ip, attempt).await?;
+            return Err(sso_required());
+        }
         let second_step = async {
             if self.mfa.status(tenant, user.id).await?.totp_enabled {
                 return Ok(Some(true));
@@ -312,7 +340,11 @@ impl SessionService {
         // Mọi lỗi của đầu vào báo một lần.
         let problems: Vec<FieldError> = FieldError::blank("current_password", current)
             .into_iter()
-            .chain(self.users.password_problem(tenant, "new_password", &new).await?)
+            .chain(
+                self.users
+                    .password_problem(tenant, "new_password", &new, PasswordOwner::Account(user_id))
+                    .await?,
+            )
             .collect();
         if !problems.is_empty() {
             return Err(Error::validation(problems));
@@ -393,6 +425,9 @@ impl SessionService {
         if !user.is_active() {
             return Err(crate::user::user_disabled());
         }
+        if method != "oidc" && self.policy.sso_only_for(tenant, &user).await? {
+            return Err(sso_required());
+        }
         if self.mfa.status(tenant, user.id).await?.totp_enabled {
             return self.open_challenge(tenant, user.id, &proof).await;
         }
@@ -442,6 +477,9 @@ impl SessionService {
             .ok_or_else(|| crate::user::user_not_found(user_id))?;
         if !user.is_active() {
             return Err(crate::user::user_disabled());
+        }
+        if self.policy.sso_only_for(tenant, &user).await? {
+            return Err(sso_required());
         }
         let proof = Proof::Passkey(passkey_id);
         self.start_session(tenant, user_id, "passkey", user_agent, proof).await
@@ -494,7 +532,7 @@ impl SessionService {
         // Tài khoản chờ xác minh email: từ chối trước bước xác nhận lại (lần quyết định ở `MfaService::start_totp`,
         // dưới khoá dòng).
         crate::pending_registration::refuse_pending(tenant, user_id).await?;
-        let (user, _) = confirm.into().check(self, tenant, user_id).await?;
+        let user = confirm.into().check_mailbox_when_pending(self, tenant, user_id).await?;
         self.mfa.start_totp(tenant, user.id, &user.email).await
     }
 
@@ -619,63 +657,12 @@ impl SessionService {
         tracing::info!(user_id = %user_id, "signed in");
         let session =
             Stamp { id: family_id, authenticated_at: now, multi_factor, ends_at: expires_at };
-        self.tokens(tenant, user_id, session, &refresh_token, expires_at, now)
-    }
-
-    /// Token "xem như", xem [`token::AccessTokens::issue_view_as`].
-    pub(crate) fn issue_view_as(
-        &self,
-        tenant: autoxide_kernel::tenancy::TenantId,
-        target: Uuid,
-        actor: Uuid,
-        session: Uuid,
-        now: Timestamp,
-        expires_at: Timestamp,
-    ) -> Result<String, Error> {
-        self.access_tokens.issue_view_as(tenant, target, actor, session, now, expires_at)
-    }
-
-    /// Kiểm access token `token` (không có chữ `Bearer`): khách ghi trong token, người dùng, phiên,
-    /// lần xác thực gần nhất. Chữ ký đã kiểm bằng khoá của đúng khách đó; chưa hỏi database nào.
-    pub(crate) fn verify_access(&self, token: &str) -> Result<token::Verified, Error> {
-        self.access_tokens.verify(token, Timestamp::now())
-    }
-
-    /// Người dùng `user_id` của một access token đã kiểm, tra ở khách `tenant` của token: không
-    /// còn thì token sai; bị khoá thì `auth.user_disabled`. Cho test: request đi qua
-    /// `RequestAuthenticator`, đọc người dùng cùng quyền trong một câu.
-    #[cfg(test)]
-    pub(crate) async fn token_user(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-    ) -> Result<User, Error> {
-        let user = self.users.get(tenant, user_id).await?.ok_or_else(token::invalid_token)?;
-        if !user.is_active() {
-            return Err(crate::user::user_disabled());
-        }
-        Ok(user)
-    }
-
-    /// Người dùng của access token trong header `Authorization` (nguyên giá trị), ở khách
-    /// `tenant` đã biết: token của khách khác là token sai. Cho test; request đi qua
-    /// `RequestAuthenticator` (khách lấy từ token).
-    #[cfg(test)]
-    pub(crate) async fn authenticate(
-        &self,
-        tenant: &TenantContext,
-        authorization: Option<&str>,
-    ) -> Result<User, Error> {
-        let verified = self.verify_access(bearer_token(authorization)?)?;
-        if verified.tenant != tenant.id() {
-            return Err(token::invalid_token());
-        }
-        self.token_user(tenant, verified.user).await
+        self.tokens(tenant, user_id, session, &refresh_token, expires_at, now).await
     }
 
     /// Cặp token của khách `tenant`: access token mang `tid`, refresh token (phần thô
     /// `refresh_token`) mang khách như token trong link.
-    fn tokens(
+    async fn tokens(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
@@ -684,7 +671,7 @@ impl SessionService {
         refresh_token_expires_at: Timestamp,
         now: Timestamp,
     ) -> Result<Tokens, Error> {
-        let access_token = self.access_tokens.issue(tenant.id(), user_id, now, session)?;
+        let access_token = self.access_tokens.issue(tenant.id(), user_id, now, session).await?;
         Ok(Tokens {
             access_token,
             // Access token không sống quá phiên (xem `AccessTokens::issue`): báo đúng thời gian còn lại.
@@ -721,19 +708,6 @@ pub(crate) struct Stamp {
     pub ends_at: Timestamp,
 }
 
-/// Lấy token từ giá trị header `Authorization: Bearer <token>` (RFC 6750). Chữ
-/// `Bearer` không phân biệt hoa thường.
-pub(crate) fn bearer_token(authorization: Option<&str>) -> Result<&str, Error> {
-    let missing = || Error::unauthenticated("auth.missing_token", "You need to sign in.");
-    let value = authorization.ok_or_else(missing)?.trim();
-    let (scheme, token) = value.split_once(' ').ok_or_else(missing)?;
-    let token = token.trim();
-    if !scheme.eq_ignore_ascii_case("bearer") || token.is_empty() {
-        return Err(missing());
-    }
-    Ok(token)
-}
-
 /// Bây giờ, cắt tới micro giây để hai database lưu cùng một giá trị.
 fn now() -> Timestamp {
     Timestamp::now()
@@ -751,28 +725,3 @@ mod mfa_proof_tests;
 
 #[cfg(test)]
 mod change_password_tests;
-
-/// Thử phá header `Authorization`.
-#[cfg(test)]
-mod properties {
-    use super::*;
-    use proptest::prelude::*;
-
-    proptest! {
-        #[test]
-        fn header_bat_ky_khong_panic(raw in proptest::option::of("\\PC{0,120}")) {
-            if let Ok(token) = bearer_token(raw.as_deref()) {
-                prop_assert!(!token.is_empty() && token == token.trim());
-            }
-        }
-
-        #[test]
-        fn bearer_khong_phan_biet_hoa_thuong(
-            scheme in "[bB][eE][aA][rR][eE][rR]",
-            token in "[A-Za-z0-9._~+/=-]{1,80}",
-        ) {
-            let header = format!("{scheme} {token}");
-            prop_assert_eq!(bearer_token(Some(&header)).unwrap(), token.as_str());
-        }
-    }
-}

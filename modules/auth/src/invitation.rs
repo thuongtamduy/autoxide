@@ -518,6 +518,13 @@ impl Invitations {
                     Some(name) => name.to_owned(),
                     None => crate::user::display_name(Some(&invitation.name), &invitation.email),
                 };
+                // Khách chỉ cho đăng nhập qua SSO (`auth.sso_only`): tài khoản mới không có mật khẩu (mật khẩu gửi kèm bị
+                // bỏ) và lời mời không mở phiên (`accept_roles`) — người được mời đăng nhập qua nhà cung cấp danh tính.
+                let password = if self.users.tenant_policy().sso_only(&tenant).await? {
+                    None
+                } else {
+                    password
+                };
                 // Kiểm đầu vào và hash mật khẩu NGOÀI transaction; chưa ghi gì.
                 let input = NewUser { email: invitation.email.clone(), name, password };
                 Some(self.users.prepare_new(&tenant, input, Realm::Staff).await?)

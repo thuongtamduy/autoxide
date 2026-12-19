@@ -34,7 +34,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
-| <a id="access_revoked"></a>`access_revoked` | [403](#status-403) | The person this work runs for can no longer act: their account was deleted or locked, they entered from another tenant, or the server's account module cannot check them again. Start it again as someone who may. |
+| <a id="actor_revoked"></a>`actor_revoked` | [403](#status-403) | The person this work runs for can no longer act: their account was deleted or locked, the sign-in session it was started from ended, they entered from another tenant, or the server's account module cannot check them again. Start it again as someone who may. |
 | <a id="antispam.challenge_failed"></a>`antispam.challenge_failed` | [400](#status-400) | The challenge solution is wrong or expired. Reload the form and try again. |
 | <a id="antispam.challenge_required"></a>`antispam.challenge_required` | [400](#status-400) | This form needs the solution of its challenge. Reload the form. |
 | <a id="antispam.rate_limited"></a>`antispam.rate_limited` | [429](#status-429) | Too many submissions. Wait {seconds} seconds, then try again. |
@@ -78,7 +78,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="headers_too_large"></a>`headers_too_large` | [431](#status-431) | _Varies with the cause._ The request headers are too large. |
 | <a id="http_error"></a>`http_error` | — | _Varies with the cause._ |
 | <a id="idempotency_key_in_progress"></a>`idempotency_key_in_progress` | [409](#status-409) | A request with this `Idempotency-Key` is still running. Retry in a moment to get its result. |
-| <a id="idempotency_key_invalid"></a>`idempotency_key_invalid` | [400](#status-400) | The `Idempotency-Key` header must be 1 to {max} visible ASCII characters; a random UUID is a good choice. |
+| <a id="idempotency_key_invalid"></a>`idempotency_key_invalid` | [400](#status-400) | The `Idempotency-Key` header must be 1 to {max} visible ASCII characters, bare or quoted as a Structured Field string (`"…"`); a random UUID is a good choice. |
 | <a id="idempotency_key_required"></a>`idempotency_key_required` | [400](#status-400) | This request needs an `Idempotency-Key` header: send a new random UUID with each new request, and the same one when you retry it. |
 | <a id="idempotency_key_reused"></a>`idempotency_key_reused` | [422](#status-422) | This `Idempotency-Key` was already used for a different request. Use a new key for each distinct request. |
 | <a id="idempotency_key_used_streamed"></a>`idempotency_key_used_streamed` | [409](#status-409) | This `Idempotency-Key` was already used for a request whose body was too large to compare, so its stored response is not replayed. Check whether the earlier request took effect, or send it again with a new key. |
@@ -110,7 +110,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.approval_self"></a>`kernel.approval_self` | [403](#status-403) | You asked for this yourself: another person holding {permissions} decides. |
 | <a id="kernel.approval_session_required"></a>`kernel.approval_session_required` | [403](#status-403) | Only a person signed in with a session decides an approval request, not an API key or an agent. |
 | <a id="kernel.connection_untestable"></a>`kernel.connection_untestable` | [404](#status-404) | Setting `{name}` belongs to no partner connection that can be tested. |
-| <a id="kernel.data_key_changed"></a>`kernel.data_key_changed` | [409](#status-409) | The key changed while it was being retired (another server or `autoxide keys rotate-kek`); retry. |
+| <a id="kernel.data_key_changed"></a>`kernel.data_key_changed` | [409](#status-409) | A data key changed while it was being retired or wrapped again (another server or `autoxide keys rotate-kek`); retry. |
 | <a id="kernel.database_newer"></a>`kernel.database_newer` | [409](#status-409) | the database was migrated by a newer Autoxide than this program ({version}): module `{module}` has {count} migration(s) this program does not know (first: {first}); run the newer program, or go back with that newer program (`autoxide rollback --to {version}`, or restore the backup taken before the upgrade), then use this one |
 | <a id="kernel.dead_delivery_not_found"></a>`kernel.dead_delivery_not_found` | [404](#status-404) | There is no failed event delivery `{id}`; list them with `GET /api/v1/kernel/dead-letter/events`. |
 | <a id="kernel.dead_job_not_found"></a>`kernel.dead_job_not_found` | [404](#status-404) | Module `{module}` has no job `{id}` that failed for good; list them with `GET /api/v1/kernel/dead-letter/jobs?module={module}`. |
@@ -135,15 +135,18 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.public_url_not_allowed"></a>`kernel.public_url_not_allowed` | [422](#status-422) | must start with `https://`<br>`{host}` is a verified domain of another tenant<br>`{host}` is not a verified domain of this tenant: add it with `POST /api/v1/kernel/domains` and verify it first<br>use `{host}` without a port: a verified domain is trusted on its default port only<br>must start with `https://` (`http://` only for `localhost` or `127.0.0.1`) |
 | <a id="kernel.record_history_unavailable"></a>`kernel.record_history_unavailable` | [404](#status-404) | This program keeps no audit log, so records have no activity; add the `audit` module. |
 | <a id="kernel.record_not_found"></a>`kernel.record_not_found` | [404](#status-404) | There is no `{kind}` record `{id}` for you. |
+| <a id="kernel.reseal_unknown_key"></a>`kernel.reseal_unknown_key` | [409](#status-409) | A stored value of `{place}` (row `{row}`) was encrypted with a key that is not configured: put that old AUTOXIDE_SECRET_KEY in AUTOXIDE_SECRET_KEY_PREVIOUS (or set the secret again through the API), then run `autoxide secrets reseal` again. |
+| <a id="kernel.reseal_unreadable"></a>`kernel.reseal_unreadable` | [409](#status-409) | A stored value of `{place}` (row `{row}`) cannot be opened: it is damaged or was copied from another row or tenant. Set that secret again through the API, then run `autoxide secrets reseal` again. |
 | <a id="kernel.secret_key_required"></a>`kernel.secret_key_required` | [503](#status-503) | AUTOXIDE_SECRET_KEY is not set, and the key generated earlier was removed from the database after AUTOXIDE_SECRET_KEY replaced it: set AUTOXIDE_SECRET_KEY to the key this installation uses. |
 | <a id="kernel.setting_secret_rest_only"></a>`kernel.setting_secret_rest_only` | [403](#status-403) | Setting `{name}` is secret: set it with `PUT /api/v1/kernel/settings/{name}`, not through a tool. |
 | <a id="kernel.share_busy"></a>`kernel.share_busy` | [409](#status-409) | This record was being shared with the same subject at the same moment. Send the request again. |
 | <a id="kernel.share_escalation"></a>`kernel.share_escalation` | [403](#status-403) | You cannot share access you do not have yourself: you lack `{permission}` on this record. Choose a relation that gives only permissions you hold on it. |
+| <a id="kernel.share_guard_missing"></a>`kernel.share_guard_missing` | [403](#status-403) | To share a `{kind}` record that is not yours you need `{permission}`: what you share would show more than you may see yourself. |
 | <a id="kernel.share_kind_unknown"></a>`kernel.share_kind_unknown` | [404](#status-404) | Records of kind `{kind}` cannot be shared. See `GET /api/v1/kernel/shares/kinds` for the kinds that can. |
 | <a id="kernel.share_not_found"></a>`kernel.share_not_found` | [404](#status-404) | There is no share with this id that you can manage. |
 | <a id="kernel.share_object_not_found"></a>`kernel.share_object_not_found` | [404](#status-404) | There is no `{kind}` record `{id}` for you. |
 | <a id="kernel.share_self_temporary"></a>`kernel.share_self_temporary` | [403](#status-403) | Part of your permissions holds only from some addresses or at some hours; you cannot share a record with yourself, a role you hold or a unit of yours. Ask someone else to share it. |
-| <a id="kernel.stored_root_key_busy"></a>`kernel.stored_root_key_busy` | [409](#status-409) | {count} tenant move(s), split(s) or merge(s) are under way: the key generated earlier stays in the database until they finish or are aborted. Try again then. |
+| <a id="kernel.stored_root_key_busy"></a>`kernel.stored_root_key_busy` | [409](#status-409) | {count} tenant move(s), split(s) or merge(s) ran during the check: they copy stored values between databases, so what still needs an old root key cannot be told until they finish or are aborted. Try again then. |
 | <a id="kernel.stored_root_key_current"></a>`kernel.stored_root_key_current` | [409](#status-409) | AUTOXIDE_SECRET_KEY is not set: the key stored in the database is the current key and cannot be removed. Set AUTOXIDE_SECRET_KEY on every server first. |
 | <a id="kernel.stored_root_key_in_use"></a>`kernel.stored_root_key_in_use` | [409](#status-409) | The key generated earlier stays in the database: {count} stored value(s) still need it ({places}). Encrypt them again with `autoxide secrets reseal` and `autoxide keys rotate-kek` (keep AUTOXIDE_SECRET_KEY set), then try again. |
 | <a id="kernel.stream_disabled"></a>`kernel.stream_disabled` | [404](#status-404) | Event streaming is not enabled on this server (`AUTOXIDE_EVENTS_STREAM`). |
@@ -283,14 +286,18 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="address.import_older"></a>`address.import_older` | [409](#status-409) | This list is in force from {effective_from}, earlier than the list in use ({newest}). Import lists in date order. |
 | <a id="address.import_unreadable"></a>`address.import_unreadable` | [400](#status-400) | Cannot read `{file}`: {reason}. |
 | <a id="address.mapping_not_found"></a>`address.mapping_not_found` | [404](#status-404) | No old administrative unit matches the given codes. |
+| <a id="address.unavailable"></a>`address.unavailable` | [503](#status-503) | The list of administrative units cannot be read right now. Retry in a few seconds. |
 | <a id="address.unit_not_found"></a>`address.unit_not_found` | [404](#status-404) | No administrative unit has this code.<br>There is no administrative unit with code `{code}`. |
 
 ## Module `audit`
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="audit.anchor_unavailable"></a>`audit.anchor_unavailable` | [503](#status-503) | The audit checkpoint store `{store}` cannot be read or written; nothing was deleted. Fix the store (`AUTOXIDE_AUDIT_ANCHOR_DIR` or the connector module that provides it), then try again. |
+| <a id="audit.chain_broken"></a>`audit.chain_broken` | [409](#status-409) | The tenant's audit log does not verify against its signed chain head or its last outside checkpoint, so no new checkpoint is signed (and the tenant cannot be erased: nothing was deleted). Run the audit verification (`POST /api/v1/audit/verification` as the tenant, or `autoxide doctor`) to find the first broken entry; if a rollback was left half done, run it again, then `autoxide migrate up`; if the checkpoint store was changed, restore it. A log that was tampered with is evidence: keep it and investigate before trying again. |
 | <a id="audit.entry_not_found"></a>`audit.entry_not_found` | [404](#status-404) | Audit entry `{id}` does not exist. |
 | <a id="audit.export_too_large"></a>`audit.export_too_large` | [422](#status-422) | The export is larger than {limit} entries or {megabytes} MB of data; narrow it with `from` and `to`. |
+| <a id="audit.export_too_large_for_tool"></a>`audit.export_too_large_for_tool` | [422](#status-422) | The export is larger than {limit} entries or {megabytes} MB, the most a tool returns; narrow it with `from` and `to`, or download it with `GET /api/v1/audit/export`. |
 | <a id="audit.verify_selected_records_key"></a>`audit.verify_selected_records_key` | [403](#status-403) | An API key for selected records cannot check the whole audit log; use a key without that limit. |
 
 ## Module `auth`
@@ -345,6 +352,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.login_link_passkey_required"></a>`auth.login_link_passkey_required` | [403](#status-403) | This account's email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in: sign in with the passkey. |
 | <a id="auth.login_throttled"></a>`auth.login_throttled` | [429](#status-429) | Too many failed sign-in attempts for this email. Wait {seconds} seconds, then try again. |
 | <a id="auth.mfa_already_enabled"></a>`auth.mfa_already_enabled` | [409](#status-409) | Two-step sign-in is already on.<br>Two-step sign-in is already on. Turn it off first to set up a new device. |
+| <a id="auth.mfa_enrollment_mailbox_required"></a>`auth.mfa_enrollment_mailbox_required` | [403](#status-403) | Your role needs two-step sign-in and this is your first second factor, so prove you own your mailbox first: ask for a confirmation token by mail with `POST /api/v1/auth/me/reauth` and `{"method": "email_link"}`, then send it as `reauth_token` instead of the current password. |
 | <a id="auth.mfa_locked"></a>`auth.mfa_locked` | [429](#status-429) | Too many wrong codes for this account. Wait {seconds} seconds, then try again, or ask an administrator to reset two-step sign-in. |
 | <a id="auth.mfa_not_enabled"></a>`auth.mfa_not_enabled` | [409](#status-409) | Two-step sign-in is not on. |
 | <a id="auth.mfa_setup_not_started"></a>`auth.mfa_setup_not_started` | [409](#status-409) | There is no two-step sign-in setup to confirm. Start the setup again. |
@@ -382,6 +390,10 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.passkeys_disabled"></a>`auth.passkeys_disabled` | [403](#status-403) | Passkey sign-in is not enabled here. The server's operator turns it on with AUTOXIDE_AUTH_PASSKEY_RP_ID, or the tenant with the setting `auth.passkey_rp_id`. |
 | <a id="auth.password_already_set"></a>`auth.password_already_set` | [409](#status-409) | This account already has a password. Only its owner can change it, or reset it by email. |
 | <a id="auth.permission_beyond_you"></a>`auth.permission_beyond_you` | [403](#status-403) | You cannot give a role permission `{permission}` (or give it more widely, lift a ban on it, take it away, narrow it or ban it): you do not have it that widely yourself. Ask someone who has it. |
+| <a id="auth.phone_already_verified"></a>`auth.phone_already_verified` | [409](#status-409) | This number is already the verified phone number of your account. |
+| <a id="auth.phone_code_throttled"></a>`auth.phone_code_throttled` | [429](#status-429) | Too many verification codes were sent for this account or to this number. Wait {seconds} seconds, then try again. |
+| <a id="auth.phone_confirm_throttled"></a>`auth.phone_confirm_throttled` | [429](#status-429) | Too many wrong phone verification codes for this account. Wait {seconds} seconds, then try again. |
+| <a id="auth.phone_not_pending"></a>`auth.phone_not_pending` | [409](#status-409) | No phone number is waiting for a code. Add one with `PUT /api/v1/auth/me/phone`; a code is sent to it. |
 | <a id="auth.reauth_token_invalid"></a>`auth.reauth_token_invalid` | [403](#status-403) | The confirmation token is unknown, expired, already used or not yours. Get a new one with `POST /api/v1/auth/me/reauth`. |
 | <a id="auth.refresh_token_reused"></a>`auth.refresh_token_reused` | [401](#status-401) | This refresh token was already used. The session has been ended for safety; sign in again. Use each refresh token once and keep only the newest one. |
 | <a id="auth.registration_disabled"></a>`auth.registration_disabled` | [403](#status-403) | Creating your own account is turned off here. Ask an administrator to create one for you. |
@@ -410,6 +422,8 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.session_expired"></a>`auth.session_expired` | [401](#status-401) | This session has reached its maximum lifetime. Sign in again to continue. |
 | <a id="auth.session_not_found"></a>`auth.session_not_found` | [404](#status-404) | You have no active session `{id}`. |
 | <a id="auth.session_required"></a>`auth.session_required` | [403](#status-403) | This action needs you to be signed in with your password; an API key cannot do it. |
+| <a id="auth.sms_unavailable"></a>`auth.sms_unavailable` | [503](#status-503) | This server cannot send SMS (no SMS provider module is installed), so a phone number cannot be verified. Ask the server operator to install one. |
+| <a id="auth.sso_required"></a>`auth.sso_required` | [403](#status-403) | This organization signs its staff in only through its sign-in provider. Use the "sign in with" button of your organization (`GET /api/v1/auth/oidc/providers`). |
 | <a id="auth.support_access_disabled"></a>`auth.support_access_disabled` | [403](#status-403) | This tenant turned support access off; only a request of a competent authority can be granted. |
 | <a id="auth.support_duration_exceeded"></a>`auth.support_duration_exceeded` | [422](#status-422) | Support access lasts at most {max} hours. |
 | <a id="auth.support_grant_legal_request"></a>`auth.support_grant_legal_request` | [403](#status-403) | Access granted for a request of a competent authority cannot be revoked by the tenant. |
@@ -484,6 +498,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="mail.attachments_unavailable"></a>`mail.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="mail.bounce_not_found"></a>`mail.bounce_not_found` | [404](#status-404) | There is no bounce record `{id}`. |
 | <a id="mail.message_not_found"></a>`mail.message_not_found` | [404](#status-404) | There is no mail `{id}` in the log. |
+| <a id="mail.sender_missing"></a>`mail.sender_missing` | [503](#status-503) | This tenant sends mail through its own SMTP server (`mail.connection.smtp.url`) but has no sender: set `mail.connection.smtp.from` to an address that server may send from. |
 | <a id="mail.smtp_unreachable"></a>`mail.smtp_unreachable` | [503](#status-503) | Cannot use the SMTP server: {reason}. |
 | <a id="mail.test_throttled"></a>`mail.test_throttled` | [429](#status-429) | Too many test mails; try again in {seconds} seconds. |
 
@@ -518,6 +533,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="notifications.test_address_unverified"></a>`notifications.test_address_unverified` | [422](#status-422) | Your email is not verified; a test email only goes to your own verified address. |
 | <a id="notifications.test_send_throttled"></a>`notifications.test_send_throttled` | [429](#status-429) | Too many test sends in the last hour; try again later. |
 | <a id="notifications.test_send_unsupported"></a>`notifications.test_send_unsupported` | [422](#status-422) | A test can only be sent on the `email` channel (to your verified email) or the `in_app` channel (to your inbox). |
+| <a id="notifications.unsubscribe_invalid"></a>`notifications.unsubscribe_invalid` | [400](#status-400) | This unsubscribe link is not valid. Turn notification emails off in your notification settings instead. |
 
 ## Module `organizations`
 
@@ -529,10 +545,12 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="organizations.group_too_large"></a>`organizations.group_too_large` | [422](#status-422) | A group can have at most {max} units. |
 | <a id="organizations.invalid_transition"></a>`organizations.invalid_transition` | [409](#status-409) | A unit cannot go from `{from}` to `{to}`. Allowed: pending → active, active ↔ suspended, active or suspended → archived, archived → active. |
 | <a id="organizations.move_widens_access"></a>`organizations.move_widens_access` | [403](#status-403) | Moving this unit there would give you `{permission}` on it, which you do not have now. Ask someone who already has that permission on the unit, or on the whole tenant, to move it. |
+| <a id="organizations.parent_archived"></a>`organizations.parent_archived` | [409](#status-409) | The parent unit `{parent}` is archived. Reactivate it first. |
 | <a id="organizations.setting_invalid"></a>`organizations.setting_invalid` | [422](#status-422) | The value of `{key}` is invalid: {reason} |
 | <a id="organizations.setting_unknown"></a>`organizations.setting_unknown` | [404](#status-404) | There is no setting `{key}`; see `GET /api/v1/organizations/settings`. |
 | <a id="organizations.unit_changed"></a>`organizations.unit_changed` | [409](#status-409) | The unit `{id}` changed while your request ran (another request archived, reactivated or retyped it). Get it again and retry. |
 | <a id="organizations.unit_code_taken"></a>`organizations.unit_code_taken` | [409](#status-409) | The code `{code}` is already used by another unit. Choose another code. |
+| <a id="organizations.unit_has_children"></a>`organizations.unit_has_children` | [409](#status-409) | The unit `{id}` still has child units that are not archived. Archive or move them first (approve a pending child before archiving it). |
 | <a id="organizations.unit_not_found"></a>`organizations.unit_not_found` | [404](#status-404) | There is no organization unit `{id}`. |
 | <a id="organizations.unit_type_in_use"></a>`organizations.unit_type_in_use` | [409](#status-409) | The unit type `{code}` is used by {count} units, so it cannot be deleted; a type that units use stays in place. |
 | <a id="organizations.unit_type_not_found"></a>`organizations.unit_type_not_found` | [404](#status-404) | There is no unit type `{code}`; see `GET /api/v1/organizations/unit-types`. |
@@ -543,11 +561,15 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="privacy.birth_date_recorded"></a>`privacy.birth_date_recorded` | [409](#status-409) | A birth date is already recorded for you. Ask the staff handling personal data to correct it. |
 | <a id="privacy.breach_already_notified"></a>`privacy.breach_already_notified` | [409](#status-409) | The `{target}` notification of breach `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.breach_closed"></a>`privacy.breach_closed` | [409](#status-409) | Breach `{id}` is closed and cannot change. |
+| <a id="privacy.breach_confirmation_missing"></a>`privacy.breach_confirmation_missing` | [409](#status-409) | Breach `{id}` cannot be closed before the report confirming it is recorded (`confirmation_reference`, `confirmed_at`). |
 | <a id="privacy.breach_not_found"></a>`privacy.breach_not_found` | [404](#status-404) | There is no breach record `{id}`. |
 | <a id="privacy.breach_notification_overdue"></a>`privacy.breach_notification_overdue` | [409](#status-409) | The subjects of breach `{id}` were due to be notified already; record that notification first. |
 | <a id="privacy.breach_notification_pending"></a>`privacy.breach_notification_pending` | [409](#status-409) | Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified, and after a public notice, before each subject is notified too. |
+| <a id="privacy.consent_not_basis"></a>`privacy.consent_not_basis` | [409](#status-409) | The purpose `{key}` rests on `{basis}`, not on consent: do not ask for consent to it. |
+| <a id="privacy.contact_token_expired"></a>`privacy.contact_token_expired` | [400](#status-400) | This confirmation link has expired; the address is being removed from the request. Contact the sender to be told how the request stands. |
 | <a id="privacy.controller_not_set"></a>`privacy.controller_not_set` | [404](#status-404) | The tenant has not set its legal-entity profile yet (`PUT /privacy/controller`). |
 | <a id="privacy.dossier_already_submitted"></a>`privacy.dossier_already_submitted` | [409](#status-409) | The filing of dossier `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.dossier_draft_exists"></a>`privacy.dossier_draft_exists` | [409](#status-409) | Dossier `{id}` already has a draft (`{draft}`); edit or complete that one. |
@@ -557,10 +579,12 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.dossier_not_found"></a>`privacy.dossier_not_found` | [404](#status-404) | There is no dossier `{id}`. |
 | <a id="privacy.dossier_superseded"></a>`privacy.dossier_superseded` | [409](#status-409) | Dossier version `{id}` was replaced by a newer version; work on the latest one. |
 | <a id="privacy.guardian_required"></a>`privacy.guardian_required` | [409](#status-409) | Data subject `{id}` is a child by the birth date recorded, or has a legal representative recorded: a parent, guardian or representative makes this request on their behalf. Send `guardian` with their relation and name. |
+| <a id="privacy.invalid_contact_token"></a>`privacy.invalid_contact_token` | [400](#status-400) | This confirmation link is not valid, or the address it confirms was removed. Use the link you were sent as it is. |
 | <a id="privacy.invalid_request_token"></a>`privacy.invalid_request_token` | [400](#status-400) | This request link is not valid. Use the link you were sent as it is, or contact the sender to make your request. |
 | <a id="privacy.invalid_withdrawal_token"></a>`privacy.invalid_withdrawal_token` | [400](#status-400) | This withdrawal link is not valid. Use the link from the mail as it is, or ask the sender to withdraw your consent. |
 | <a id="privacy.not_a_child"></a>`privacy.not_a_child` | [409](#status-409) | Data subject `{id}` is not a child by the birth date recorded and has no legal representative recorded: a parent or guardian cannot act for them. Record the birth date (`PUT /api/v1/privacy/subjects/{id}/birth-date`) or the legal representative (`PUT /api/v1/privacy/subjects/{id}/representative`) first. |
 | <a id="privacy.not_a_person"></a>`privacy.not_a_person` | [403](#status-403) | A service account has no personal data of its own, so it cannot make a data request or give consent for itself. Staff record a person's request or consent with the staff endpoints instead. |
+| <a id="privacy.notice_not_found"></a>`privacy.notice_not_found` | [404](#status-404) | Purpose `{id}` has no notice version {version}. |
 | <a id="privacy.notice_of_other_controller"></a>`privacy.notice_of_other_controller` | [409](#status-409) | The notice of `{key}` was published by another tenant that was merged into this one. Publish your own notice version before asking for consent. |
 | <a id="privacy.notice_outdated"></a>`privacy.notice_outdated` | [409](#status-409) | The notice of `{key}` is now version {version}. Show it to the person and send that version. |
 | <a id="privacy.notice_required"></a>`privacy.notice_required` | [409](#status-409) | The key of `{key}` changed after its notice was published. Publish a new notice version before asking for consent. |
@@ -570,6 +594,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.purpose_not_found"></a>`privacy.purpose_not_found` | [404](#status-404) | There is no purpose `{id}`. |
 | <a id="privacy.request_already_extended"></a>`privacy.request_already_extended` | [409](#status-409) | Request `{id}` was already extended once; the law allows one extension. |
 | <a id="privacy.request_closed"></a>`privacy.request_closed` | [409](#status-409) | Request `{id}` is closed and cannot change. |
+| <a id="privacy.request_contact_missing"></a>`privacy.request_contact_missing` | [409](#status-409) | Request `{id}` has no email address waiting for confirmation: none was left with it, it was removed, or its time to confirm ran out. Record the request again with the address to send the news there. |
 | <a id="privacy.request_kind_mismatch"></a>`privacy.request_kind_mismatch` | [409](#status-409) | Request `{id}` is not a request to see or receive data; only those are answered with an export. |
 | <a id="privacy.request_link_rate_limited"></a>`privacy.request_link_rate_limited` | [429](#status-429) | Too many requests for a link from this network. Wait {seconds} seconds, then try again. |
 | <a id="privacy.request_not_completed"></a>`privacy.request_not_completed` | [409](#status-409) | Request `{id}` is `{status}`. Only a completed restriction or objection is lifted; close an open one as `rejected` instead. |
@@ -591,9 +616,12 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="webhooks.delivery_in_progress"></a>`webhooks.delivery_in_progress` | [409](#status-409) | Delivery `{id}` is still being sent or retried; wait until it succeeds or fails. |
 | <a id="webhooks.delivery_not_found"></a>`webhooks.delivery_not_found` | [404](#status-404) | No webhook delivery `{id}`. |
 | <a id="webhooks.delivery_skipped"></a>`webhooks.delivery_skipped` | [409](#status-409) | Delivery `{id}` was skipped while its endpoint was turned off; send the skipped deliveries again with `POST /api/v1/webhooks/{endpoint_id}/replay-skipped`. |
+| <a id="webhooks.endpoint_cap_reached"></a>`webhooks.endpoint_cap_reached` | [403](#status-403) | The tenant already keeps {max} webhook endpoints, the most this server allows (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`). Delete one (paused and turned-off endpoints count too). |
 | <a id="webhooks.endpoint_disabled"></a>`webhooks.endpoint_disabled` | [409](#status-409) | Webhook `{id}` is turned off; turn it on (`PATCH` with `disabled: false`) first. |
 | <a id="webhooks.endpoint_limit_exceeded"></a>`webhooks.endpoint_limit_exceeded` | [403](#status-403) | The tenant already keeps {max} webhook endpoints, the most its plan allows. Delete one (paused and turned-off endpoints count too) or move to a bigger plan. |
 | <a id="webhooks.endpoint_not_found"></a>`webhooks.endpoint_not_found` | [404](#status-404) | There is no webhook `{id}`. |
 | <a id="webhooks.event_not_found"></a>`webhooks.event_not_found` | [404](#status-404) | No event is named `{name}`; see `GET /api/v1/webhooks/events`. |
+| <a id="webhooks.merge_endpoint_cap"></a>`webhooks.merge_endpoint_cap` | [409](#status-409) | After the merge the receiving tenant would keep {total} webhook endpoints, more than the {max} this server allows (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`). Delete {excess} endpoints of either tenant first (paused and turned-off endpoints count too), then plan the merge again. |
+| <a id="webhooks.merge_endpoint_limit"></a>`webhooks.merge_endpoint_limit` | [409](#status-409) | After the merge the receiving tenant would keep {total} webhook endpoints, more than the {max} its plan allows (limit `webhooks.endpoints`). Delete {excess} endpoints of either tenant first (paused and turned-off endpoints count too) or move the receiving tenant to a bigger plan, then plan the merge again. |
 | <a id="webhooks.owner_outside_tenant"></a>`webhooks.owner_outside_tenant` | [403](#status-403) | A unit's webhook answers to one person of this tenant, and you entered from another tenant. Ask a person of this tenant who manages webhooks in that unit to create or change it, or use a tenant-wide webhook. |
 | <a id="webhooks.rate_limited"></a>`webhooks.rate_limited` | [429](#status-429) | Too many `{action}` calls for webhooks sending to `{address}`. Wait {seconds} seconds, then try again. |

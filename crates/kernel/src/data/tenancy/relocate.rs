@@ -22,6 +22,7 @@
 //!
 //! [`Manifest::relocation`]: crate::module::Manifest::relocation
 
+mod custom;
 mod domains;
 mod http;
 mod kernel_tables;
@@ -32,26 +33,26 @@ mod run;
 mod steps;
 mod store;
 
+/// State of a split / merge only requested (nothing planned or copied yet).
+pub(crate) use store::REQUESTED as REQUESTED_STATE;
 /// States of a split / merge between planning and its end (rows may be travelling between databases).
 pub(crate) use store::UNFINISHED as UNFINISHED_STATES;
 mod stray;
 
 use crate::time::Timestamp;
-use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::sync::Arc;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{OrgId, TenantId};
+use super::TenantId;
 use crate::access::{Permission, Risk};
 use crate::config::Setting;
-use crate::database::Database;
 use crate::error::Error;
 use crate::event::EventInfo;
 
-pub(crate) use http::{RelocationRequestsWork, routes};
+pub use custom::{RelocateTable, RelocationCheck, RelocationContext, TableReport};
+pub(crate) use http::{RelocationRequestsWork, routes, tools};
 pub(crate) use kernel_tables::kernel_relocation;
 pub(crate) use policy::Policies;
 pub(crate) use run::Wiring;
@@ -344,7 +345,8 @@ impl Relocation {
     }
 
     /// Column `table.column` holds a secret encrypted per tenant with `purpose`, rows identified by
-    /// `row_column`.
+    /// `row_column`. Also what `autoxide secrets reseal` encrypts again after a root key rotation: declare every
+    /// sealed column, even of a table that stays on split / merge.
     pub fn sealed(
         mut self,
         table: &'static str,
@@ -384,182 +386,6 @@ impl Relocation {
     /// delegations, rules that act on a branch), declared with [`access_scoped`](Self::access_scoped).
     pub fn access_tables(&self) -> &[&'static str] {
         &self.access
-    }
-}
-
-/// What a module does itself for one table ([`TablePolicy::Custom`]). Every function is re-runnable:
-/// [`copy_into`](Self::copy_into) runs in a transaction at the target (on failure the target is as if not
-/// copied), [`clean_from`](Self::clean_from) in a transaction at the source and deletes only rows that already
-/// exist at the target. Read the source with [`RelocationContext::source_snapshot`].
-///
-/// Implement `plan`, `copy_into` and `clean_from`.
-//
-// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
-pub trait RelocateTable: Send + Sync {
-    /// Number of rows that will go, conflicts, warnings; changes nothing.
-    async fn plan(&self, context: &RelocationContext) -> Result<TableReport, Error>;
-    /// Runs right before the copy transaction at the target opens: fetch here what
-    /// [`copy_into`](Self::copy_into) needs from outside that transaction (keys, other writes of its own); inside
-    /// it, only `target` may touch the target database. Default: nothing.
-    async fn before_copy(&self, _context: &RelocationContext) -> Result<(), Error> {
-        Ok(())
-    }
-    /// Writes the table's part to the target through `target` (a transaction at the target database across
-    /// every tenant: rows are written with the receiving tenant's ID); returns the number of rows written.
-    async fn copy_into(
-        &self,
-        context: &RelocationContext,
-        target: &crate::db::AllTenantsTx,
-    ) -> Result<u64, Error>;
-
-    /// Deletes at the source, through `source` (a transaction at the source database across every tenant), the
-    /// part that has moved; returns the number of rows deleted.
-    async fn clean_from(
-        &self,
-        context: &RelocationContext,
-        source: &crate::db::AllTenantsTx,
-    ) -> Result<u64, Error>;
-}
-
-/// Plan of one `Custom` table.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct TableReport {
-    pub rows: u64,
-    pub conflicts: Vec<RelocationConflict>,
-    pub warnings: Vec<String>,
-}
-
-impl TableReport {
-    pub fn rows(rows: u64) -> Self {
-        TableReport { rows, ..TableReport::default() }
-    }
-}
-
-// Nhãn `module` của số đo `kernel_all_tenant_queries` cho các handle quét mọi khách mà việc tách / gộp mở.
-const RELOCATION_METRIC: &str = "relocation";
-
-/// Why a split / merge reads the source and writes the target across every tenant of a database.
-const RELOCATION: super::CrossTenant = super::CrossTenant::new(
-    "kernel.relocation",
-    "Read the source and copy into or clean the target of a tenant split or merge.",
-);
-
-/// What a `Custom` table needs to know about the split / merge run.
-#[derive(Clone)]
-pub struct RelocationContext {
-    id: Uuid,
-    kind: RelocationKind,
-    source_tenant: TenantId,
-    target_tenant: TenantId,
-    source: Database,
-    target: Database,
-    org: OrgId,
-    moved: Arc<HashSet<Uuid>>,
-}
-
-impl RelocationContext {
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
-        id: Uuid,
-        kind: RelocationKind,
-        source_tenant: TenantId,
-        target_tenant: TenantId,
-        source: Database,
-        target: Database,
-        org: OrgId,
-        moved: HashSet<Uuid>,
-    ) -> Self {
-        RelocationContext {
-            id,
-            kind,
-            source_tenant,
-            target_tenant,
-            source,
-            target,
-            org,
-            moved: Arc::new(moved),
-        }
-    }
-
-    /// ID of the split / merge run.
-    pub fn id(&self) -> Uuid {
-        self.id
-    }
-
-    pub fn kind(&self) -> RelocationKind {
-        self.kind
-    }
-
-    /// The tenant whose data leaves (T on a split, T' on a merge).
-    pub fn source_tenant(&self) -> TenantId {
-        self.source_tenant
-    }
-
-    /// The tenant that receives the data (T' on a split, T on a merge).
-    pub fn target_tenant(&self) -> TenantId {
-        self.target_tenant
-    }
-
-    /// Database of the source tenant.
-    pub fn source(&self) -> &Database {
-        &self.source
-    }
-
-    /// Database of the target tenant.
-    pub fn target(&self) -> &Database {
-        &self.target
-    }
-
-    /// A read-only `Snapshot` of the source database across every tenant that sees every
-    /// committed change (never a lagging read replica), the way the kernel reads the source when it copies the
-    /// tables it handles. It can be open while the target transaction is, even when source and target are the
-    /// same database. The source tenant takes no writes from the moment it is frozen, before the copy step.
-    /// Filter by [`source_tenant`](Self::source_tenant) yourself.
-    pub async fn source_snapshot(&self) -> Result<crate::db::AllTenantsSnapshot, Error> {
-        crate::db::AllTenants::counted(&self.source, RELOCATION_METRIC, &RELOCATION)
-            .begin_fresh_snapshot()
-            .await
-    }
-
-    /// Opens the transaction the kernel hands to [`RelocateTable::copy_into`] / `clean_from` on `database`.
-    pub(crate) async fn begin_on(database: &Database) -> Result<crate::db::AllTenantsTx, Error> {
-        crate::db::AllTenants::counted(database, RELOCATION_METRIC, &RELOCATION).begin_write().await
-    }
-
-    /// Split: the branch root node (= the new tenant's ID). Merge: the node of the receiving tenant under which
-    /// the root of the merged tenant becomes a child.
-    pub fn org(&self) -> OrgId {
-        self.org
-    }
-
-    /// Split: `id` is a node of the branch, or the primary key of a row that goes / is copied under the general
-    /// policy. Merge: always `true` (everything of the merged tenant goes).
-    pub fn moved(&self, id: Uuid) -> bool {
-        self.kind == RelocationKind::Merge || self.moved.contains(&id)
-    }
-
-    /// Condition "a source tenant row whose `column` is a node of the branch" (split), or "a source tenant row"
-    /// (merge). Read at the source database.
-    pub(crate) fn branch_condition(&self, column: &str) -> Condition {
-        let mine = Condition::all()
-            .add(Expr::col(Alias::new("tenant_id")).eq(self.source_tenant.as_uuid()));
-        match self.kind {
-            RelocationKind::Merge => mine,
-            RelocationKind::Split => mine.add(
-                Expr::col(Alias::new(column)).in_subquery(
-                    Query::select()
-                        .column(Alias::new("descendant_id"))
-                        .from(Alias::new("kernel_org_closure"))
-                        .and_where(
-                            Expr::col(Alias::new("tenant_id")).eq(self.source_tenant.as_uuid()),
-                        )
-                        .and_where(Expr::col(Alias::new("ancestor_id")).eq(self.org.as_uuid()))
-                        .to_owned(),
-                ),
-            ),
-        }
     }
 }
 
@@ -688,7 +514,8 @@ pub struct TenantRelocation {
     pub reason: String,
     /// The plan made when it started (or when it was requested).
     pub plan: Option<RelocationPlan>,
-    /// Rows written to the target per table (after `copied`).
+    /// Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
+    /// resumed after a stop.
     pub tables: Vec<super::TenantTableRows>,
     /// Why the last run stopped; running it again resumes it.
     pub error: Option<String>,

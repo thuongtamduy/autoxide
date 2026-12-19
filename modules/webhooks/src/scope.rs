@@ -19,14 +19,14 @@ use autoxide_kernel::db::Executor;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::access::{
-    ACCESS_REVOKED, Authenticator, CREDENTIAL_REVOKED as CREDENTIAL_REVOKED_CODE,
+    ACTOR_REVOKED, Authenticator, CREDENTIAL_REVOKED as CREDENTIAL_REVOKED_CODE,
     PERMISSION_REVOKED, PermissionCatalog, Rights,
 };
 use autoxide_kernel::unstable::event::EventCatalog;
 use uuid::Uuid;
 
 use crate::permissions::WEBHOOKS_MANAGE;
-use crate::service::{ALL_EVENTS, Endpoint};
+use crate::service::Endpoint;
 
 /// Lý do máy chủ tự tắt endpoint nhánh (cột `paused_reason`, trường cùng tên của API và event).
 pub(crate) const OWNER_UNAVAILABLE: &str = "owner_unavailable";
@@ -100,7 +100,7 @@ impl Owner {
 }
 
 /// Người gọi được quản lý endpoint ở nút `org` (`webhooks.manage` ở đó, nút còn mở) và được tự xem từng event trong
-/// `events` qua luồng event ở chính nút đó (`stream_permission`; `*`: mọi event có permission như vậy) — không thì
+/// `events` qua luồng event ở chính nút đó (`stream_permission`; `*` / `<module>.*`: mọi event khớp có permission như vậy) — không thì
 /// webhook thành đường vòng đọc event mà luồng event chặn. Gọi TRONG transaction ghi. Lỗi: 403 `permission_denied`
 /// nêu permission thiếu, hay `org_out_of_scope` khi chỉ có ở nút khác.
 pub(crate) async fn authorize<D: Executor>(
@@ -113,9 +113,8 @@ pub(crate) async fn authorize<D: Executor>(
 ) -> Result<(), Error> {
     let target = target(tenant, org);
     principal.require_write_at(transaction, &WEBHOOKS_MANAGE, target).await?;
-    let all = events.iter().any(|event| event.trim() == ALL_EVENTS);
     for info in catalog.iter() {
-        if !all && !events.iter().any(|event| event.trim() == info.name()) {
+        if !events.iter().any(|event| crate::service::matches(event.trim(), info.name())) {
             continue;
         }
         // `stream_permission` của event, cộng quyền dữ liệu cá nhân khi payload mang email, số điện thoại…
@@ -170,8 +169,8 @@ impl Owners {
     /// Endpoint `endpoint` có được nhận event `name` xảy ra ở nút `event_org` không, theo chủ HIỆN TẠI của nó (nhánh:
     /// [`Owners::verdict`]; cả khách: [`Owners::tenant_verdict`]). Bộ nhận event gọi lúc ghi lần gửi; bộ gửi gọi lại
     /// trước khi gửi một lần gửi mà endpoint đã đổi (chủ, event) từ lúc ghi, hay được mở lại bằng tay. Cây tổ chức,
-    /// chia sẻ và quyền đọc qua `read`: bộ nhận event dùng handle đọc (bản sao được), bộ gửi dùng `read_latest` —
-    /// quyết định ngay trước khi gửi không dựa trên bản sao trễ.
+    /// chia sẻ và quyền đọc qua `read`: cả hai dùng `read_latest` — quyết định dẫn tới một lần ghi (tạo / bỏ qua lần
+    /// gửi, tạm dừng endpoint, gửi đi) không dựa trên bản sao trễ.
     pub(crate) async fn decide<D: Executor + Sync>(
         &self,
         read: &D,
@@ -288,7 +287,7 @@ impl Owners {
         match rechecked {
             Ok(owner) => Ok(Ok(owner)),
             Err(error) if error.code() == CREDENTIAL_REVOKED_CODE => Ok(Err(CREDENTIAL_REVOKED)),
-            Err(error) if error.code() == ACCESS_REVOKED => Ok(Err(OWNER_UNAVAILABLE)),
+            Err(error) if error.code() == ACTOR_REVOKED => Ok(Err(OWNER_UNAVAILABLE)),
             Err(error) if error.code() == PERMISSION_REVOKED => Ok(Err(PERMISSION_LOST)),
             Err(error) => Err(error),
         }

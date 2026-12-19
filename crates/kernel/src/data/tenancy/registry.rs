@@ -40,8 +40,11 @@ use crate::storage::{Storage, StorageLocation, StorageOpener, UnavailableStorage
 
 mod chain;
 mod outages;
+mod storage;
 pub use chain::ChildTenant;
 pub(crate) use outages::WorkPlacement;
+pub use storage::FileStore;
+use storage::StorageSlot;
 
 /// Purpose (AAD of `Sealer`) of the placement connection URL; the row is the placement ID.
 pub const PLACEMENT_URL: &str = "kernel.placement_url";
@@ -50,32 +53,9 @@ pub const PLACEMENT_READ_URL: &str = "kernel.placement_read_url";
 /// Purpose of the placement's own file storage (JSON of [`StorageLocation`]); the row is the placement ID.
 pub const PLACEMENT_STORAGE: &str = "kernel.placement_storage";
 
-/// A file storage and the tenants that use it (the orphan-file cleanup job scans each storage): the shared
-/// storage (`placement = None`) or a placement's own storage.
-#[derive(Clone)]
-#[non_exhaustive]
-pub struct FileStore {
-    pub placement: Option<PlacementId>,
-    pub storage: Arc<dyn Storage>,
-}
-
-impl FileStore {
-    /// Tenant `tenant` stores files here (keys of other tenants found here, e.g. copies left over after a
-    /// move, are not the concern of this scan).
-    pub fn serves(&self, tenant: &TenantContext) -> bool {
-        tenant.storage_placement() == self.placement
-    }
-}
-
 /// An opened own storage and the stored (encrypted) value used to build it: when the value in the table
 /// changes (another server changed the storage), it is rebuilt.
 type OpenStore = (String, Arc<dyn Storage>);
-
-/// The shared storage and the opener for own storage (published by the `files` module; filled after every module starts).
-struct StorageSlot {
-    shared: Option<Arc<dyn Storage>>,
-    opener: Option<Arc<dyn StorageOpener>>,
-}
 
 /// Database registry of the installation. Cheap to clone (it holds an `Arc` inside).
 #[derive(Clone)]
@@ -383,106 +363,6 @@ impl DatabaseRegistry {
         let _ = self.0.secret.set(key);
     }
 
-    /// The shared storage (`shared`, of the `files` module) and the opener for a placement's own storage
-    /// (`opener`). Set once (`Modules::start_in` sets it after every module starts); later calls are ignored.
-    pub(crate) fn use_storage(
-        &self,
-        shared: Option<Arc<dyn Storage>>,
-        opener: Option<Arc<dyn StorageOpener>>,
-    ) {
-        let _ = self.0.storage.set(StorageSlot { shared, opener });
-    }
-
-    /// The shared file storage (configuration of the `files` module), if a module publishes it.
-    pub fn shared_storage(&self) -> Option<Arc<dyn Storage>> {
-        self.0.storage.get().and_then(|slot| slot.shared.clone())
-    }
-
-    /// Opens the value `sealed` (the `storage_sealed` column of placement `id`).
-    pub(crate) async fn storage_location(
-        &self,
-        id: PlacementId,
-        sealed: &str,
-    ) -> Result<StorageLocation, Error> {
-        let plain =
-            self.sealer().await?.open(NO_TENANT, PLACEMENT_STORAGE, &id.to_string(), sealed)?;
-        serde_json::from_slice(&plain).map_err(|_| {
-            Error::internal(format!(
-                "placement {id}: the stored file storage settings are not valid"
-            ))
-        })
-    }
-
-    /// The own file storage of placement `id` (re-reads the table); `None`: the placement uses the shared storage.
-    pub(crate) async fn placement_storage(
-        &self,
-        id: PlacementId,
-    ) -> Result<Option<Arc<dyn Storage>>, Error> {
-        if id == MAIN_PLACEMENT {
-            return Ok(None);
-        }
-        let select = Query::select()
-            .column(Alias::new("storage_sealed"))
-            .from(Alias::new("kernel_placements"))
-            .and_where(Expr::col(Alias::new("id")).eq(id.as_uuid()))
-            .to_owned();
-        let row = self.0.control.read().query_one(&select).await?;
-        let row = row.ok_or_else(|| errors::tenant_placement_not_found(&id.to_string()))?;
-        let sealed: Option<String> = row.try_get("", "storage_sealed")?;
-        match sealed {
-            Some(sealed) => self.open_storage(id, &sealed).await.map(Some),
-            None => Ok(None),
-        }
-    }
-
-    /// The own storage built from `sealed` of placement `id`, through the cache.
-    async fn open_storage(&self, id: PlacementId, sealed: &str) -> Result<Arc<dyn Storage>, Error> {
-        let cached = lock(&self.0.stores).get(&id).cloned();
-        if let Some((known, store)) = cached
-            && known == sealed
-        {
-            return Ok(store);
-        }
-        let location = self.storage_location(id, sealed).await?;
-        let opener =
-            self.0.storage.get().and_then(|slot| slot.opener.clone()).ok_or_else(|| {
-                Error::internal(format!(
-                    "placement {id} has its own file storage, but no module opens file storage \
-                 (register the `files` module)"
-                ))
-            })?;
-        let store = opener.open(&location)?;
-        lock(&self.0.stores).insert(id, (sealed.to_owned(), store.clone()));
-        Ok(store)
-    }
-
-    /// Every file storage: `shared` (the shared storage), then each placement's own storage, by name.
-    /// An own storage that cannot be opened is skipped (logged); the next round retries.
-    pub async fn file_stores(&self, shared: Arc<dyn Storage>) -> Result<Vec<FileStore>, Error> {
-        let mut all = vec![FileStore { placement: None, storage: shared }];
-        if self.0.mode == TenancyMode::Single {
-            return Ok(all);
-        }
-        let select = Query::select()
-            .columns(["id", "storage_sealed"].map(Alias::new))
-            .from(Alias::new("kernel_placements"))
-            .and_where(Expr::col(Alias::new("id")).ne(MAIN_PLACEMENT.as_uuid()))
-            .and_where(Expr::col(Alias::new("storage_sealed")).is_not_null())
-            .order_by(Alias::new("name"), sea_orm::sea_query::Order::Asc)
-            .to_owned();
-        for row in self.0.control.read().query_all(&select).await? {
-            let id = PlacementId::from_uuid(row.try_get::<Uuid>("", "id")?);
-            let sealed: String = row.try_get("", "storage_sealed")?;
-            match self.open_storage(id, &sealed).await {
-                Ok(storage) => all.push(FileStore { placement: Some(id), storage }),
-                Err(error) => {
-                    tracing::warn!(placement_id = %id, error = %error, "cannot open the placement's file storage");
-                }
-            }
-        }
-        Ok(all)
-    }
-
     /// Drops every tenant on placement `id` from the cache (after its `schema_state` or file storage changes).
     pub(crate) fn invalidate_placement(&self, id: PlacementId) {
         lock(&self.0.stores).remove(&id);
@@ -671,12 +551,19 @@ impl DatabaseRegistry {
                 .map_err(|error| Error::internal(format!("placement URL is invalid: {error}")))
         };
         let wait = self.0.base.as_ref().map_or(Duration::from_secs(5), |base| base.wait);
+        // Trần thời gian câu của placement như database chính (không có cấu hình chính: mặc định 60 giây).
+        let statement_timeout = self
+            .0
+            .base
+            .as_ref()
+            .map_or(Some(Duration::from_secs(60)), |base| base.statement_timeout);
         let config = DatabaseConfig {
             url: parse(url)?,
             read_url: read_url.map(parse).transpose()?,
             write_connections: self.0.config.write_connections,
             read_connections: self.0.config.read_connections,
             wait,
+            statement_timeout,
         };
         Database::connect(&config).await.map_err(|error| Error::internal(error.to_string()))
     }

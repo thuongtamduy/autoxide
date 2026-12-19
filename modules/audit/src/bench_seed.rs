@@ -4,7 +4,7 @@
 //! theo lô (không qua event: dữ liệu giả không cần bên nhận nào khác), mỗi dòng NỐI ĐÚNG chuỗi băm của khách như bộ ghi
 //! (`crate::recorder`): `payload_hash` tính như bộ ghi, `chain_hash` ký HMAC bằng khoá chuỗi đang hoạt động
 //! (`chain::link`), rồi dời đầu chuỗi `audit_chain` (đã ký) trong một transaction khoá đầu chuỗi. Nhờ vậy kiểm chuỗi
-//! (`GET /api/v1/audit/verification`, tool `audit.verify_chain`, `autoxide doctor`) nhận dữ liệu gieo là nguyên vẹn,
+//! (`POST` / `GET /api/v1/audit/verification`, tools `audit.verify_chain` / `audit.get_verification`, `autoxide doctor`) nhận dữ liệu gieo là nguyên vẹn,
 //! và event thật ghi sau đó nối tiếp được.
 //!
 //! Thời gian rải đều trong [`SPAN_DAYS`] ngày trước lúc chạy, tăng dần theo số thứ tự (như chuỗi thật), nằm trong thời
@@ -342,6 +342,10 @@ impl Generator {
             payload_hash: Some(payload_hash),
             chain_hash: None,
             chain_key_id: None,
+            request_id: None,
+            client_ip: None,
+            client_port: None,
+            origin_mac: None,
         };
         let linked = chain::link(&self.key, self.tenant, &self.head, &row);
         self.head.sequence = linked.sequence.unwrap_or(self.head.sequence + 1);
@@ -482,13 +486,12 @@ mod tests {
             assert_eq!(rows, 1500);
 
             // Chuỗi băm nhận dữ liệu gieo: kiểm qua API như người vận hành.
-            let (status, verified) = get(&app, "/api/v1/audit/verification").await;
-            assert_eq!(status, StatusCode::OK, "{verified}");
+            let verified = crate::query_tests::verified(&app, "auditor").await;
             assert_eq!(verified["data"]["status"], "intact", "{verified}");
             assert_eq!(verified["data"]["entries"], 1500);
 
             // Event thật ghi sau đó nối tiếp được, chuỗi vẫn nguyên.
-            let recorder = crate::recorder::Recorder { keys };
+            let recorder = crate::recorder::Recorder::new(keys);
             let event = autoxide_kernel::event::Delivered::new(
                 tenant.clone(),
                 "notes",
@@ -498,7 +501,7 @@ mod tests {
             .actor(autoxide_kernel::event::Actor::user(admin))
             .occurred_at(Timestamp::now());
             autoxide_kernel::event::EventHandler::handle(&recorder, &event).await.unwrap();
-            let (_, verified) = get(&app, "/api/v1/audit/verification").await;
+            let verified = crate::query_tests::verified(&app, "auditor").await;
             assert_eq!(verified["data"]["status"], "intact", "{verified}");
             assert_eq!(verified["data"]["entries"], 1501);
 

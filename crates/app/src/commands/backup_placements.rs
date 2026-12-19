@@ -118,7 +118,7 @@ pub(crate) async fn write_all(
 }
 
 /// `<directory>/placements/<name>`; tên placement chỉ gồm chữ thường, số, `-` và `_` (không đi ra ngoài thư mục).
-fn placement_directory(directory: &Path, name: &str) -> Result<PathBuf, String> {
+pub(crate) fn placement_directory(directory: &Path, name: &str) -> Result<PathBuf, String> {
     let plain =
         !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if !plain {

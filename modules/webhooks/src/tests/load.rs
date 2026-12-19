@@ -83,6 +83,7 @@ async fn queue_many(tenant: &TenantContext, endpoint: Uuid, count: usize) -> Vec
             crate::delivery::Decided::default(),
         )
         .await
+        .unwrap()
         .unwrap();
         ids.push(row.id);
     }
@@ -384,6 +385,172 @@ async fn endpoint_treo_khong_lam_tre_endpoint_khac() {
         assert!(hung.seen.load(Ordering::SeqCst) >= 1);
         stop.send(()).unwrap();
         running.await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Một event tới nhiều endpoint hơn một lô ghi: mỗi endpoint đúng một lần gửi và một job; event giao lại không tạo
+/// thêm (lần gửi đã có bị bỏ qua trong cùng transaction, không làm hỏng các lần gửi khác của lô).
+#[tokio::test]
+async fn mot_event_nhieu_endpoint_ghi_theo_lo_khong_trung() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        for index in 0..150 {
+            endpoint_to(&setup, format!("https://example.com/hook/{index}")).await;
+        }
+        let happened = event(&setup.database, DEMO_EVENT);
+        setup.fanout.handle(&happened).await.unwrap();
+        assert_eq!(deliveries(&setup.database).await.len(), 150);
+        // Giao lại sau khi một phần đã có (xoá vài lần gửi): chỉ tạo lại phần thiếu.
+        let some = deliveries(&setup.database).await.into_iter().take(3).map(|row| row.id);
+        let transaction = all_tenants(&setup.database).begin_write().await.unwrap();
+        transaction
+            .delete::<DeliveryRow>()
+            .filter(DeliveryRow::ID.is_in(some))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        setup.fanout.handle(&happened).await.unwrap();
+        assert_eq!(deliveries(&setup.database).await.len(), 150);
+        let jobs = count_rows(&setup.database, "SELECT COUNT(*) AS n FROM webhooks_jobs").await;
+        assert_eq!(jobs, 153, "one job per delivery written");
+    })
+    .await
+    .unwrap();
+}
+
+/// Trần số endpoint của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`) áp cho khách không có gói; xoá một thì tạo lại được.
+#[tokio::test]
+async fn tran_so_endpoint_cua_may_chu() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let service = WebhookService::new(
+            autoxide_kernel::secret::SecretKey::new(setup.database.clone(), None),
+            Outbox::standalone("webhooks", crate::events::all()),
+            EventCatalog::new(vec![
+                ("demo", vec![EventInfo::new(DEMO_EVENT, "Something happened.")]),
+                ("webhooks", crate::events::all()),
+            ])
+            .unwrap(),
+            true,
+            true,
+        )
+        .with_max_endpoints(2);
+        let new = |index: usize| NewEndpoint {
+            org_id: None,
+            headers: Default::default(),
+            url: format!("https://example.com/hook/{index}"),
+            description: String::new(),
+            events: vec!["*".to_owned()],
+        };
+        let first = service.create(&setup.tenant, &admin(), new(0)).await.unwrap().endpoint;
+        service.create(&setup.tenant, &admin(), new(1)).await.unwrap();
+        let error = service.create(&setup.tenant, &admin(), new(2)).await.unwrap_err();
+        assert_eq!(error.code(), "webhooks.endpoint_cap_reached");
+        service.delete(&setup.tenant, &admin(), first.id).await.unwrap();
+        service.create(&setup.tenant, &admin(), new(3)).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhiều lần tạo đồng thời không vượt trần của máy chủ: đếm-rồi-chèn chạy dưới khoá theo tên của khách (Postgres:
+/// advisory lock; SQLite: transaction ghi vốn giữ cả database), nên lần tạo sau thấy endpoint lần trước vừa commit.
+#[tokio::test]
+async fn tao_dong_thoi_khong_vuot_tran_cua_may_chu() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let service = WebhookService::new(
+            autoxide_kernel::secret::SecretKey::new(setup.database.clone(), None),
+            Outbox::standalone("webhooks", crate::events::all()),
+            EventCatalog::new(vec![
+                ("demo", vec![EventInfo::new(DEMO_EVENT, "Something happened.")]),
+                ("webhooks", crate::events::all()),
+            ])
+            .unwrap(),
+            true,
+            true,
+        )
+        .with_max_endpoints(3);
+        let principal = admin();
+        // Khách thứ hai tạo cùng lúc: khoá theo tên mang tiền tố khách, nên nó không chờ khách đầu và đủ trần riêng.
+        let other = TenantContext::new(
+            autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
+            "other",
+            "Other",
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
+            setup.database.clone(),
+        );
+        // Người gọi luôn thuộc khách của lệnh (như phiên thật): người quản trị của khách thứ hai.
+        let other_admin = admin().in_tenant(other.id());
+        let create = |tenant: &'static str, index: usize| {
+            let (tenant, principal) =
+                if tenant == "main" { (&setup.tenant, &principal) } else { (&other, &other_admin) };
+            service.create(
+                tenant,
+                principal,
+                NewEndpoint {
+                    org_id: None,
+                    headers: Default::default(),
+                    url: format!("https://example.com/hook/{index}"),
+                    description: String::new(),
+                    events: vec!["*".to_owned()],
+                },
+            )
+        };
+        // Một vòng đủ lộ lỗi trên Postgres (không khoá: cả 8 lần tạo đều qua); lặp vài vòng cho ổn định.
+        for round in 0..3 {
+            let base = round * 8;
+            let (a, b, c, d, e, f, g, h, (x, y, z)) = tokio::join!(
+                create("main", base),
+                create("main", base + 1),
+                create("main", base + 2),
+                create("main", base + 3),
+                create("main", base + 4),
+                create("main", base + 5),
+                create("main", base + 6),
+                create("main", base + 7),
+                async {
+                    tokio::join!(
+                        create("other", base),
+                        create("other", base + 1),
+                        create("other", base + 2)
+                    )
+                },
+            );
+            for answer in [x, y, z] {
+                answer.unwrap();
+            }
+            let answers = [a, b, c, d, e, f, g, h];
+            let created = answers.iter().filter(|answer| answer.is_ok()).count();
+            for answer in &answers {
+                if let Err(error) = answer {
+                    assert_eq!(error.code(), "webhooks.endpoint_cap_reached", "{error}");
+                }
+            }
+            let kept = setup.tenant.db().read_latest().find::<EndpointRow>().count().await.unwrap();
+            assert_eq!(kept, 3, "round {round}: {created} created");
+            // Xoá hết (cả khách thứ hai) để vòng sau lại đua từ số 0.
+            for (tenant, principal) in [(&setup.tenant, &principal), (&other, &other_admin)] {
+                let ids: Vec<Uuid> = tenant
+                    .db()
+                    .read_latest()
+                    .find::<EndpointRow>()
+                    .all()
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|row| row.id)
+                    .collect();
+                assert_eq!(ids.len(), 3, "round {round}");
+                for id in ids {
+                    service.delete(tenant, principal, id).await.unwrap();
+                }
+            }
+        }
     })
     .await
     .unwrap();

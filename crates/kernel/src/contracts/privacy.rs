@@ -2,7 +2,7 @@
 //!
 //! - **Export:** a module that holds user data implements [`PersonalData`] and registers it with
 //!   `context.contribute::<dyn PersonalData>(…)` ([`StartContext::contribute`](crate::module::StartContext::contribute)).
-//!   The account-management module gathers all parts with [`PersonalDataExport::export`].
+//!   The account-management module gathers all parts (experimental tier: `unstable::privacy::PersonalDataExport`).
 //! - **Deletion:** the account-management module emits the [`USER_DELETED`] event when an account is
 //!   deleted; other modules receive it through `StartContext::subscribe` and delete that person's data
 //!   (get the id with [`deleted_user`]). Events are redelivered until the receiver finishes, so the
@@ -16,9 +16,11 @@ pub use fields::{MASK, SensitiveReads, mask_email, mask_phone, mask_text, mask_u
 pub use processors::{
     DataProcessorRegistry, DataProcessors, Processor, ProcessorService, data_kind,
 };
-
-use std::collections::BTreeMap;
-use std::sync::{Arc, RwLock};
+// Hạng thử nghiệm: hai sổ chung chỉ module quản lý tài khoản / quyền riêng tư dùng (gom bản xuất, đọc sổ thời hạn lưu).
+// Bên ngoài đi qua `autoxide_kernel::unstable::privacy::…`; trong kernel vẫn viết `crate::privacy::…`.
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod registries;
+pub(crate) use registries::{PersonalDataExport, RetentionCatalog};
 
 use serde_json::Value;
 use uuid::Uuid;
@@ -50,101 +52,6 @@ pub trait PersonalData: Send + Sync {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error>;
 }
 
-/// Part of a module: (module name, exporter, the module is turned off — dormant mode).
-type Exporter = (&'static str, Arc<dyn PersonalData>, bool);
-
-/// Registry of the registered [`PersonalData`] exporters, shared by all modules. Cloning is cheap: every
-/// clone sees the same registry, including registrations made after the clone.
-#[derive(Clone, Default)]
-pub struct PersonalDataExport {
-    // Ghi chỉ lúc khởi động; đọc mỗi lần xuất. `RwLock` của thư viện chuẩn: không bao
-    // giờ giữ khoá qua một `await` (chép danh sách ra rồi mới gọi).
-    exporters: Arc<RwLock<Vec<Exporter>>>,
-    /// Set by [`release`](Self::release): an export after it would silently miss every module's part.
-    released: Arc<std::sync::atomic::AtomicBool>,
-}
-
-impl PersonalDataExport {
-    /// Drops every registered part (the module registry does this when it is dropped): a module's service may
-    /// both hold this registry and be held by it, so without this the two keep each other alive after the
-    /// program is dropped. An export after this fails instead of returning an incomplete result.
-    pub(crate) fn release(&self) {
-        self.released.store(true, std::sync::atomic::Ordering::Release);
-        self.exporters.write().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
-    }
-
-    /// Registers the part for module `module`. Modules use
-    /// `context.contribute::<dyn PersonalData>(…)`; calling this function
-    /// directly is for tests only.
-    pub fn register(
-        &self,
-        module: &'static str,
-        exporter: Arc<dyn PersonalData>,
-    ) -> Result<(), Error> {
-        self.insert(module, exporter, false)
-    }
-
-    /// Registers the part of module `module`, which is turned off (dormant mode): it is asked only for tenants whose database has the module's tables.
-    pub(crate) fn register_dormant(
-        &self,
-        module: &'static str,
-        exporter: Arc<dyn PersonalData>,
-    ) -> Result<(), Error> {
-        self.insert(module, exporter, true)
-    }
-
-    fn insert(
-        &self,
-        module: &'static str,
-        exporter: Arc<dyn PersonalData>,
-        dormant: bool,
-    ) -> Result<(), Error> {
-        let mut exporters = self.exporters.write().map_err(|_| poisoned())?;
-        if exporters.iter().any(|(name, _, _)| *name == module) {
-            return Err(Error::internal(format!(
-                "module `{module}` registers personal data twice; register it once"
-            )));
-        }
-        exporters.push((module, exporter, dormant));
-        Ok(())
-    }
-
-    /// Names of the modules that registered a part (turned-off modules included), in registration order.
-    // Cho test của chương trình (crate `autoxide` kiểm mọi module có phần "nghỉ"); không thuộc hợp đồng.
-    #[doc(hidden)]
-    pub fn modules(&self) -> Result<Vec<&'static str>, Error> {
-        let exporters = self.exporters.read().map_err(|_| poisoned())?;
-        Ok(exporters.iter().map(|(name, _, _)| *name).collect())
-    }
-
-    /// Data of user `user_id` of tenant `tenant` from every registered module, keyed by module
-    /// name.
-    pub async fn export(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-    ) -> Result<BTreeMap<&'static str, Value>, Error> {
-        let exporters = self.exporters.read().map_err(|_| poisoned())?.clone();
-        // Sổ đã dọn (chương trình đã bị bỏ): bản xuất thiếu phần của module là sai, nên báo lỗi thay vì trả thiếu.
-        if self.released.load(std::sync::atomic::Ordering::Acquire) {
-            return Err(crate::module::stopped());
-        }
-        let mut data = BTreeMap::new();
-        for (module, exporter, dormant) in exporters {
-            // Module đang tắt mà database của khách chưa từng có bảng của nó: không có dữ liệu.
-            if dormant && !crate::module::installed(module, tenant).await? {
-                continue;
-            }
-            data.insert(module, exporter.export(tenant, user_id).await?);
-        }
-        Ok(data)
-    }
-}
-
-fn poisoned() -> Error {
-    Error::internal("the personal data registry is unusable after a panic")
-}
-
 // --- Thời hạn lưu theo loại dữ liệu -------------------------------------------
 
 // Loại dữ liệu cá nhân theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (cần đối chiếu văn bản gốc).
@@ -167,6 +74,7 @@ pub enum DataCategory {
 }
 
 impl DataCategory {
+    /// The `snake_case` name, as in JSON (`basic`, `sensitive`, `security`, `accounting`).
     pub fn as_str(self) -> &'static str {
         match self {
             DataCategory::Basic => "basic",
@@ -179,6 +87,7 @@ impl DataCategory {
 
 /// How long it is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Keep {
     /// Deleted after this many days.
     Days(u32),
@@ -197,13 +106,16 @@ pub struct RetentionPolicy {
     pub name: &'static str,
     /// English description for API readers (of a retention register).
     pub description: &'static str,
+    /// Kind of personal data.
     pub category: DataCategory,
+    /// How long it is kept.
     pub keep: Keep,
     /// Configuration variable that sets this period, if any.
     pub setting: Option<&'static str>,
 }
 
 impl RetentionPolicy {
+    /// A kind of data `name` (`<module>.<kind>`), described by `description`, of kind `category`, kept `keep`.
     pub fn new(
         name: &'static str,
         description: &'static str,
@@ -213,26 +125,11 @@ impl RetentionPolicy {
         RetentionPolicy { name, description, category, keep, setting: None }
     }
 
+    /// The configuration variable `name` that sets this period.
     #[must_use]
     pub fn setting(mut self, name: &'static str) -> Self {
         self.setting = Some(name);
         self
-    }
-}
-
-/// Registry of every module's retention periods (gathered once at startup, after `configure`). Cheap to clone.
-#[derive(Clone, Debug, Default)]
-pub struct RetentionCatalog(Arc<Vec<(&'static str, RetentionPolicy)>>);
-
-impl RetentionCatalog {
-    /// Registry from (module name, period); built by the kernel, built by hand in tests.
-    pub fn new(policies: Vec<(&'static str, RetentionPolicy)>) -> Self {
-        RetentionCatalog(Arc::new(policies))
-    }
-
-    /// Every entry, in module registration order.
-    pub fn all(&self) -> &[(&'static str, RetentionPolicy)] {
-        &self.0
     }
 }
 
@@ -241,6 +138,7 @@ mod tests {
     use super::*;
     use crate::event::Actor;
     use serde_json::json;
+    use std::sync::Arc;
 
     struct Fixed(Value);
 
@@ -329,6 +227,7 @@ mod tests {
                 subject: None,
                 payload: json!({"before": {"id": id}}),
                 occurred_at: crate::time::Timestamp::now(),
+                origin: None,
                 traceparent: None,
                 about_unit: None,
             };

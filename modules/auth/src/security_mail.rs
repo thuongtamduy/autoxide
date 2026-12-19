@@ -1,6 +1,8 @@
 //! Thư cảnh báo bảo mật tới chủ tài khoản khi một cửa vào tài khoản đổi: bật / tắt xác thực hai bước, thay mã dự
 //! phòng, dùng một mã dự phòng, thêm passkey, tạo API key, liên kết đăng nhập ngoài (OIDC), refresh token bị dùng lại hay
-//! token của phiên đã kết thúc bị gửi lại, refresh token của client OAuth bị dùng lại (kể cả sau khi đã thu hồi).
+//! token của phiên đã kết thúc bị gửi lại, refresh token của client OAuth bị dùng lại (kể cả sau khi đã thu hồi), duyệt
+//! client OAuth / MCP, khoá mã MFA vì sai nhiều, khoá đăng nhập vì sai mật khẩu nhiều, tạo token SCIM (tới người tạo),
+//! đăng nhập từ quốc gia chưa từng thấy.
 //!
 //! Vì sao: kẻ chiếm được một phiên có thể âm thầm tự mở cửa riêng (passkey, API key, liên kết OIDC) hay gỡ MFA; thư báo
 //! cho chủ biết để kịp đổi mật khẩu. Đổi mật khẩu đã có thư của `notifications`, đổi email có thư tới địa chỉ cũ
@@ -103,6 +105,28 @@ const PASSKEY_ADDED: MailTemplate = MailTemplate::new(
     ),
 );
 
+const PHONE_VERIFIED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_phone_verified",
+    "The phone number of your account changed",
+    concat!(
+        "The verified phone number of your account {email} became {phone} at {at} UTC. Text messages (SMS) for your \
+         account go to that number from now on.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const PHONE_REMOVED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_phone_removed",
+    "The phone number of your account was removed",
+    concat!(
+        "The phone number {phone} was removed from your account {email} at {at} UTC. No text message (SMS) goes to \
+         your account any more.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
 const API_KEY_CREATED: MailTemplate = MailTemplate::new(
     "auth.mail.security_api_key_created",
     "An API key was created for your account",
@@ -199,8 +223,85 @@ const RECOVERY_CODE_USED: MailTemplate = MailTemplate::new(
     ),
 );
 
+const OAUTH_GRANTED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_oauth_granted",
+    "An app can now act for your account",
+    concat!(
+        "At {at} UTC your account {email} allowed the app \"{client}\" to act for you for {days} days. It can use \
+         your permissions without your password until then, or until you revoke it in the list of your app \
+         approvals (`GET /api/v1/auth/me/oauth-grants`).",
+        not_you!()
+    ),
+);
+
+const MFA_LOCKED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_mfa_locked",
+    "Too many wrong two-step sign-in codes",
+    concat!(
+        "At {at} UTC too many wrong two-step sign-in codes were entered for your account {email}, so codes are not \
+         checked until {until} UTC. Whoever typed them got past the password step, or holds one of your sessions.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const LOGIN_THROTTLED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_login_throttled",
+    "Sign-in to your account was paused after wrong passwords",
+    concat!(
+        "At {at} UTC too many wrong passwords were tried for your account {email}, so password sign-in was paused \
+         for {minutes} minutes (from that network, or from every network you have not used before). Someone may be \
+         guessing your password. A long password that you use nowhere else, and two-step sign-in, keep it safe.",
+        not_you!()
+    ),
+);
+
+const SCIM_TOKEN_CREATED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_scim_token_created",
+    "You created a SCIM token",
+    concat!(
+        "At {at} UTC your account {email} created a SCIM token named \"{name}\". An identity provider holding it can \
+         create, change and disable accounts of your organization with your permissions, until it is revoked.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const NEW_COUNTRY: MailTemplate = MailTemplate::new(
+    "auth.mail.security_new_country",
+    "New sign-in to your account from {country}",
+    concat!(
+        "At {at} UTC your account {email} signed in from a country it was not signed in from before: {country}. \
+         If you are travelling or use a VPN, this is expected.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const VIEW_AS_STARTED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_view_as_started",
+    "Someone is viewing your account",
+    concat!(
+        "At {at} UTC {viewer} started viewing your account {email} read-only, until {until} UTC at the latest. They \
+         see what you see, and cannot change anything or act for you. Viewing session: {session} (an administrator \
+         can list every request made in it).",
+        not_you!()
+    ),
+);
+
+const VIEW_AS_BY_SUPPORT: MailTemplate = MailTemplate::new(
+    "auth.mail.security_view_as_by_support",
+    "Support is viewing your account",
+    concat!(
+        "At {at} UTC platform support staff started viewing your account {email} read-only, until {until} UTC at the \
+         latest. They see what you see, and cannot change anything or act for you. Viewing session: {session} \
+         (an administrator can list every request made in it).",
+        not_you!()
+    ),
+);
+
 /// Event mà thư này nghe.
-const LISTENED: [&str; 10] = [
+const LISTENED: [&str; 18] = [
     <events::MfaEnabled as Event>::NAME,
     <events::MfaDisabled as Event>::NAME,
     <events::RecoveryCodesReplaced as Event>::NAME,
@@ -211,6 +312,14 @@ const LISTENED: [&str; 10] = [
     <events::RevokedRefreshTokenUsed as Event>::NAME,
     <events::RecoveryCodeUsed as Event>::NAME,
     <events::OauthRefreshTokenReused as Event>::NAME,
+    <events::OauthGranted as Event>::NAME,
+    <events::MfaLocked as Event>::NAME,
+    <events::LoginThrottled as Event>::NAME,
+    <events::ScimTokenCreated as Event>::NAME,
+    <events::NewCountrySignIn as Event>::NAME,
+    <events::ViewAsStarted as Event>::NAME,
+    <events::PhoneVerified as Event>::NAME,
+    <events::PhoneRemoved as Event>::NAME,
 ];
 
 /// Độ dài tối đa của tên do người dùng đặt (passkey, API key, tài khoản dịch vụ) trong thư.
@@ -349,6 +458,65 @@ impl SecurityMail {
                 limit = user.map(|user| limit_key(kind, user));
                 (user, template, default_dedupe)
             }
+            name if name == <events::OauthGranted as Event>::NAME => {
+                // Duyệt client là quyền bền (tới 90 ngày): kẻ chiếm phiên duyệt client của chúng thì chủ phải biết. Tên
+                // client do client tự khai: một dòng, cắt ngắn, không thành link.
+                params.push(("client", one_line(&payload["after"]["client_name"])));
+                params.push((
+                    "days",
+                    payload["after"]["days"].as_i64().unwrap_or_default().to_string(),
+                ));
+                let user = payload["after"]["user_id"].as_str().and_then(|id| id.parse().ok());
+                (user, OAUTH_GRANTED, default_dedupe)
+            }
+            name if name == <events::MfaLocked as Event>::NAME => {
+                params.push(("until", readable(&payload["after"]["locked_until"])));
+                // Kẻ gõ sai liên tục kích hoạt lại được: tối đa một thư mỗi người mỗi giờ.
+                let user = subject_user(event);
+                limit = user.map(|user| limit_key("mfa_locked", user));
+                (user, MFA_LOCKED, default_dedupe)
+            }
+            name if name == <events::LoginThrottled as Event>::NAME => {
+                let seconds = payload["after"]["retry_after_seconds"].as_u64().unwrap_or_default();
+                params.push(("minutes", seconds.div_ceil(60).max(1).to_string()));
+                // Người lạ bật khoá được bất kỳ lúc nào: tối đa một thư mỗi người mỗi giờ.
+                let user = subject_user(event);
+                limit = user.map(|user| limit_key("login_throttled", user));
+                (user, LOGIN_THROTTLED, default_dedupe)
+            }
+            name if name == <events::ScimTokenCreated as Event>::NAME => {
+                // Token SCIM làm việc bằng quyền của người tạo: báo người tạo (không có thì người vận hành, bỏ qua).
+                params.push(("name", one_line(&payload["after"]["name"])));
+                (event.actor.user_id, SCIM_TOKEN_CREATED, default_dedupe)
+            }
+            name if name == <events::NewCountrySignIn as Event>::NAME => {
+                let country = payload["after"]["country"]
+                    .as_str()
+                    .filter(|c| c.len() == 2 && c.chars().all(|c| c.is_ascii_uppercase()))
+                    .unwrap_or("-")
+                    .to_owned();
+                params.push(("country", country));
+                let user = subject_user(event);
+                limit = user.map(|user| limit_key("new_country", user));
+                (user, NEW_COUNTRY, default_dedupe)
+            }
+            name if name == <events::ViewAsStarted as Event>::NAME => {
+                return self.view_as_alert(event, default_dedupe).await;
+            }
+            name if name == <events::PhoneVerified as Event>::NAME => {
+                // SMS của tài khoản đi tới số mới: kẻ chiếm phiên (hay quản trị viên) đổi số thì chủ phải biết. Chỉ dạng
+                // che của số trong thư.
+                params.push(("phone", masked_phone(&payload["after"]["phone"])));
+                (subject_user(event), PHONE_VERIFIED, default_dedupe)
+            }
+            name if name == <events::PhoneRemoved as Event>::NAME => {
+                // Bỏ trong lúc khoá mọi cửa vào: chủ không tự làm, thư "đã xoá số" sai ngữ cảnh (như MFA).
+                if payload["after"]["reason"].as_str() == Some("locked_out") {
+                    return Ok(None);
+                }
+                params.push(("phone", masked_phone(&payload["before"]["phone"])));
+                (subject_user(event), PHONE_REMOVED, default_dedupe)
+            }
             _ => return Ok(None),
         };
         Ok(user_id.map(|user_id| Alert { user_id, template, params, dedupe, limit }))
@@ -380,6 +548,39 @@ impl SecurityMail {
         params.push(("account", clip(&account.name, NAME_MAX)));
         let template = SERVICE_API_KEY_CREATED;
         Ok(Some(Alert { user_id: creator, template, params, dedupe, limit: None }))
+    }
+
+    /// Phiên "xem như" mở: báo người bị xem (nhân viên bị xem không cần đồng ý, nên ít nhất phải được biết). Người xem
+    /// là nhân sự nền tảng (lần cấp hỗ trợ) thì gọi chung "platform support"; không thì tên của họ ở khách này (chữ tự
+    /// đặt: một dòng, cắt ngắn, không thành link).
+    async fn view_as_alert(
+        &self,
+        event: &Delivered,
+        dedupe: String,
+    ) -> Result<Option<Alert>, Error> {
+        let after = &event.payload["after"];
+        let Some(target) = after["target_id"].as_str().and_then(|id| id.parse::<Uuid>().ok())
+        else {
+            return Ok(None);
+        };
+        let actor = after["actor_id"].as_str().and_then(|id| id.parse::<Uuid>().ok());
+        // Mã phiên xem: quản trị viên lọc nhật ký request theo `view_session_id` để thấy từng thao tác của người xem.
+        let session = after["session_id"].as_str().unwrap_or_default().to_owned();
+        let mut params = vec![("until", readable(&after["expires_at"])), ("session", session)];
+        let named = match actor {
+            Some(actor) if after["support_grant_id"].is_null() => {
+                self.users.get_latest(&event.tenant, actor).await?
+            }
+            _ => None,
+        };
+        let template = match named {
+            Some(user) => {
+                params.push(("viewer", format!("\"{}\"", clip(&user.name, NAME_MAX))));
+                VIEW_AS_STARTED
+            }
+            None => VIEW_AS_BY_SUPPORT,
+        };
+        Ok(Some(Alert { user_id: target, template, params, dedupe, limit: None }))
     }
 
     /// Quốc gia lúc mở phiên `session`, nếu có ghi.
@@ -451,6 +652,14 @@ impl SecurityMail {
         }
         Ok(())
     }
+}
+
+/// Số E.164 trong payload ở dạng che (`+8491****678`); không đọc được thì `-`.
+fn masked_phone(value: &Value) -> String {
+    value
+        .as_str()
+        .and_then(|raw| autoxide_kernel::unstable::phone::PhoneNumber::parse(raw, "0"))
+        .map_or_else(|| "-".to_owned(), |phone| phone.masked())
 }
 
 /// Khoá giới hạn thư loại `kind` của người dùng `user` (bảng `auth_throttle` lưu dạng băm).

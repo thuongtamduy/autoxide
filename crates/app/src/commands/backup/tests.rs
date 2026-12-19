@@ -10,6 +10,7 @@ use serde_json::Value;
 mod files;
 mod selection;
 mod unowned;
+mod verify;
 
 /// `AUTOXIDE_MODULES` tắt một module (`webhooks`) có bảng: thử chế độ "nghỉ" — bảng của module tắt vẫn vào bản backup
 /// và được restore. Mọi module của binary đều chính thức, nên tắt bằng `-tên`.
@@ -39,6 +40,16 @@ fn settings(database_url: &str, files: &Path) -> Settings {
         ("AUTOXIDE_FILES_DIR", files.as_str()),
     ]);
     crate::settings::read(&source).unwrap()
+}
+
+/// Bỏ mã băm khỏi `backup.json` của bản backup trong `directory`, như bản làm trước khi có: bài test sửa
+/// `database.sqlite` để thử các lần kiểm SAU lần kiểm SHA-256 (số dòng, lúc chép vào đích).
+fn forget_checksums(directory: &Path) {
+    let path = directory.join(MANIFEST);
+    let mut manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    manifest.as_object_mut().unwrap().remove("sha256");
+    std::fs::write(&path, manifest.to_string()).unwrap();
 }
 
 /// Chạy từng câu SQL trên database `url` (sửa một bản backup cho bài test).
@@ -179,6 +190,12 @@ async fn multi_backup_all_roi_restore_placement() {
         let manifest = read(&eu1);
         assert_eq!(manifest["placement"]["name"], "eu-1", "{manifest}");
         assert!(!manifest["migrations"].as_array().unwrap().is_empty(), "{manifest}");
+        // `backup verify` đi vào từng placement của bản `--all`.
+        let verified = run_verify(backup.clone()).await.unwrap();
+        for what in ["The backup (", "Placement `eu-1` (", "Placement `eu-2` ("] {
+            assert!(verified.contains(what), "{verified}");
+        }
+        assert_eq!(verified.matches(" is intact: ").count(), 3, "{verified}");
 
         // Database của eu-1 "mất": trống lại (mọi migration được gỡ), cùng URL.
         let id =
@@ -216,6 +233,7 @@ async fn multi_backup_all_roi_restore_placement() {
         for file in [MANIFEST, "database.sqlite"] {
             std::fs::copy(eu1.join(file), broken.join(file)).unwrap();
         }
+        forget_checksums(&broken);
         let manifest = read(&broken);
         let first = manifest["tables"][0]["table"].as_str().unwrap().to_owned();
         let broken_url = format!("sqlite://{}?mode=rw", broken.join("database.sqlite").display());
@@ -313,6 +331,7 @@ async fn backup_database_chua_migrate_giu_schema_nguon() {
         // Bản backup đi sau chương trình mà bị bớt dòng: vẫn bắt được (đếm trên bản sao trước khi nâng schema).
         let short = scratch.0.join("short");
         copy_tree(&backup, &short);
+        forget_checksums(&short);
         let short_url = format!("sqlite://{}?mode=rw", short.join("database.sqlite").display());
         sql(&short_url, &["DELETE FROM auth_user"]).await;
         let other = format!("sqlite://{}?mode=rwc", scratch.0.join("other.sqlite").display());
@@ -582,6 +601,7 @@ async fn restore_hong_giua_chung_dua_dich_ve_trong_chay_lai_duoc() {
             serde_json::from_str(&std::fs::read_to_string(broken.join(MANIFEST)).unwrap()).unwrap();
         let first = manifest["tables"][0]["table"].as_str().unwrap().to_owned();
         manifest["tables"].as_array_mut().unwrap().remove(0);
+        manifest.as_object_mut().unwrap().remove("sha256");
         std::fs::write(broken.join(MANIFEST), manifest.to_string()).unwrap();
         let broken_url = format!("sqlite://{}?mode=rw", broken.join("database.sqlite").display());
         sql(&broken_url, &[format!("DROP TABLE {first}").as_str()]).await;
@@ -597,85 +617,6 @@ async fn restore_hong_giua_chung_dua_dich_ve_trong_chay_lai_duoc() {
 
         run_restore(settings(test.url(), &files), backup).await.unwrap();
         check(test.url(), &files).await;
-    })
-    .await
-    .unwrap();
-}
-
-/// Bản backup hỏng mà vẫn đủ số file: tên file kho không nhận, file bị cắt ngắn (tổng byte lệch `file_bytes`),
-/// database thiếu dòng (lệch `rows` của manifest) — từ chối khi đích còn nguyên. Không
-/// bao giờ báo "Restored" với dữ liệu hỏng.
-#[tokio::test]
-async fn ban_backup_hong_bi_tu_choi_khong_bao_restored() {
-    TestDatabase::run(async |test| {
-        let scratch = Scratch::new();
-        let source = format!("sqlite://{}?mode=rwc", scratch.0.join("source.sqlite").display());
-        seed(&source, &scratch.0.join("files-a")).await;
-        let backup = scratch.0.join("backup");
-        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone(), false)
-            .await
-            .unwrap();
-        let copy_of = |name: &str| {
-            let copy = scratch.0.join(name);
-            for file in [MANIFEST, "database.sqlite"] {
-                std::fs::create_dir_all(&copy).unwrap();
-                std::fs::copy(backup.join(file), copy.join(file)).unwrap();
-            }
-            copy_tree(&backup.join(FILES_DIR), &copy.join(FILES_DIR));
-            copy
-        };
-        let target_is_empty = async || {
-            let target = settings(test.url(), &scratch.0.join("files-t"));
-            let database = Database::connect(&target.config.database).await.unwrap();
-            let states = target.modules.migrator().unwrap().status(&database).await.unwrap();
-            database.close().await.unwrap();
-            states.iter().all(|state| !state.applied)
-        };
-        let restore = async |directory: PathBuf| {
-            run_restore(settings(test.url(), &scratch.0.join("files-t")), directory)
-                .await
-                .unwrap_err()
-        };
-
-        // Tên file mà kho không nhận làm khoá (cùng số file: thay tên một file).
-        let renamed = copy_of("renamed");
-        std::fs::rename(renamed.join("files/files/a"), renamed.join("files/files/a b")).unwrap();
-        let refused = restore(renamed).await;
-        assert!(refused.contains("has no file or directory with that name"), "{refused}");
-        assert!(target_is_empty().await, "refused before touching the target");
-
-        // File bị cắt ngắn: cùng số file, khác tổng byte.
-        let cut = copy_of("cut");
-        std::fs::write(cut.join("files/files/a"), "f").unwrap();
-        let refused = restore(cut).await;
-        assert!(refused.contains("bytes of files"), "{refused}");
-        assert!(target_is_empty().await, "refused before touching the target");
-
-        // Database thiếu dòng: xoá một dòng của bảng có dữ liệu.
-        let short = copy_of("short");
-        let manifest: Value =
-            serde_json::from_str(&std::fs::read_to_string(short.join(MANIFEST)).unwrap()).unwrap();
-        let table = manifest["tables"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|table| table["rows"].as_u64().unwrap_or_default() > 0)
-            .unwrap()["table"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let short_url = format!("sqlite://{}?mode=rw", short.join("database.sqlite").display());
-        sql(
-            &short_url,
-            &[format!("DELETE FROM {table} WHERE rowid = (SELECT MIN(rowid) FROM {table})")
-                .as_str()],
-        )
-        .await;
-        // Kiểm trên bản sao, trước khi chạm đích.
-        let failed = restore(short).await;
-        assert!(failed.contains(&format!("rows in `{table}`")), "{failed}");
-        assert!(failed.contains("incomplete or damaged"), "{failed}");
-        assert!(target_is_empty().await, "refused before touching the target");
     })
     .await
     .unwrap();

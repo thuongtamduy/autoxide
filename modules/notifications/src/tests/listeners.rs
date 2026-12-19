@@ -73,6 +73,10 @@ const REQUESTS_MANAGE: Permission = Permission::new(
     "privacy.requests.manage",
     "Send security and transactional notifications of a declared kind to people of the tenant.",
 );
+pub(super) const DOSSIERS_MANAGE: Permission = Permission::new(
+    "privacy.dossiers.manage",
+    "Send security and transactional notifications of a declared kind to people of the tenant.",
+);
 const BREACHES_MANAGE: Permission = Permission::new(
     "privacy.breaches.manage",
     "Platform staff: send a notice to the admins of every tenant (in-app and email).",
@@ -84,8 +88,10 @@ fn privacy() -> Emitter {
         events: vec![
             EventInfo::new("privacy.request_deadline", "A request deadline.").about_tenant(),
             EventInfo::new("privacy.breach_deadline", "A breach deadline.").about_tenant(),
+            EventInfo::new("privacy.dossier_deadline", "A breach deadline.").about_tenant(),
+            EventInfo::new("privacy.request_outcome", "A request deadline.").about_tenant(),
         ],
-        permissions: vec![REQUESTS_MANAGE, BREACHES_MANAGE],
+        permissions: vec![REQUESTS_MANAGE, BREACHES_MANAGE, DOSSIERS_MANAGE],
     }
 }
 
@@ -105,6 +111,13 @@ impl Event for Raw<2> {
 }
 impl Event for Raw<3> {
     const NAME: &'static str = "privacy.breach_deadline";
+}
+
+impl Event for Raw<4> {
+    const NAME: &'static str = "privacy.dossier_deadline";
+}
+impl Event for Raw<5> {
+    const NAME: &'static str = "privacy.request_outcome";
 }
 
 /// Người dùng giả theo từng khách: quản trị viên là người có email bắt đầu bằng `admin`.
@@ -141,7 +154,7 @@ pub(super) async fn setup(test: &TestDatabase) -> Setup {
 }
 
 /// Như [`setup`], với bên tra người giữ quyền `holders` (nếu có) và trần số người nhận `max` (nếu có).
-async fn setup_with(
+pub(super) async fn setup_with(
     test: &TestDatabase,
     holders: Option<Arc<dyn PermissionHolders>>,
     max: Option<&str>,
@@ -159,6 +172,7 @@ async fn setup_with(
         .user("alice", 2, &[])
         .user("dpo", 3, &[])
         .user("breach", 4, &[])
+        .user("auditor", 5, &["notifications.messages.read"])
         .user_in("other", "admin-other", 11, &[])
         .user_in("other", "dpo-other", 12, &[])
         .provide::<dyn Users>(users)
@@ -241,6 +255,10 @@ pub(super) async fn twice(app: &TestApp, event: &Delivered) {
     let handler: Box<dyn EventHandler> = match event.name.as_str() {
         "auth.password_changed" => Box::new(listeners::PasswordChangedListener(service)),
         "auth.support_access_requested" => Box::new(listeners::SupportRequestListener(service)),
+        "privacy.request_outcome" => Box::new(listeners::PrivacyOutcomeListener {
+            service,
+            recipients: autoxide_kernel::module::Later::ready(None),
+        }),
         _ => Box::new(listeners::PrivacyDeadlineListener(service)),
     };
     handler.handle(event).await.unwrap();
@@ -472,7 +490,12 @@ async fn han_privacy_dung_o_tran_so_nguoi_nhan() {
 }
 
 /// `user` của khách `tenant` giữ `permission` ở gốc của khách đó.
-fn hold_at_root(holders: &FakeHolders, tenant: TenantId, permission: &Permission, user: u128) {
+pub(super) fn hold_at_root(
+    holders: &FakeHolders,
+    tenant: TenantId,
+    permission: &Permission,
+    user: u128,
+) {
     holders.hold(tenant, permission, root_of(tenant), Uuid::from_u128(user), HolderKind::Person);
 }
 

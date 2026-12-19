@@ -163,6 +163,8 @@ pub struct TenantRelocations {
     pub(super) seeds: Seeds,
     /// Settings of the tenants (cache cleared once a run ends: the run moved their setting rows).
     pub(super) settings: Option<Arc<crate::tenancy::settings::SettingsService>>,
+    /// Usage ledgers of the plans, recounted for the tenants of a run once it has moved their records.
+    pub(super) entitlements: crate::entitlement::EntitlementsHandle,
 }
 
 impl TenantRelocations {
@@ -201,26 +203,28 @@ impl TenantRelocations {
         Ok(self.setup.policies()?.uncovered(&tables))
     }
 
-    /// The plan from the check result.
+    /// The plan from the check result, and the modules' refusals ([`super::RelocationCheck`]; blocking reasons of
+    /// the plan too).
     async fn plan_of(
         &self,
         prepared: &Prepared,
         language: Language,
-    ) -> Result<RelocationPlan, Error> {
+    ) -> Result<(RelocationPlan, Vec<Error>), Error> {
         let report = self.report(prepared).await?;
+        let (tables, conflicts, warnings, refusals) = match report {
+            Some(report) => (report.tables, report.conflicts, report.warnings, report.refusals),
+            None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+        };
         let blocking: Vec<RelocationBlocker> = prepared
             .blockers
             .iter()
+            .chain(&refusals)
             .map(|error| RelocationBlocker {
                 code: error.code().to_owned(),
                 message: self.translations.message(error, language),
             })
             .collect();
-        let (tables, conflicts, warnings) = match report {
-            Some(report) => (report.tables, report.conflicts, report.warnings),
-            None => (Vec::new(), Vec::new(), Vec::new()),
-        };
-        Ok(RelocationPlan {
+        let plan = RelocationPlan {
             kind: prepared.kind,
             source_tenant_id: prepared.source.id,
             source: prepared.source.slug.clone(),
@@ -238,7 +242,8 @@ impl TenantRelocations {
                 .map(|table| table.rows)
                 .sum(),
             tables,
-        })
+        };
+        Ok((plan, refusals))
     }
 
     /// The plan for `input`, changing nothing: blocking reasons (sentences in `language`), conflicts, row
@@ -251,7 +256,7 @@ impl TenantRelocations {
         let spec = input.spec();
         spec.check(true)?;
         let prepared = self.prepare(&spec, None).await?;
-        self.plan_of(&prepared, language).await
+        Ok(self.plan_of(&prepared, language).await?.0)
     }
 
     /// Starts run `input` (or carries out the tenant's request `request` with the values of `input`):
@@ -271,7 +276,10 @@ impl TenantRelocations {
         if !prepared.blockers.is_empty() {
             return Err(prepared.blockers.swap_remove(0));
         }
-        let plan = self.plan_of(&prepared, Language::En).await?;
+        let (plan, mut refusals) = self.plan_of(&prepared, Language::En).await?;
+        if !refusals.is_empty() {
+            return Err(refusals.swap_remove(0));
+        }
         let at = now();
         let id = match request {
             Some(id) => {
@@ -346,6 +354,22 @@ impl TenantRelocations {
                     }
                 }
                 return Ok(relocation);
+            }
+        }
+    }
+
+    // Sổ dùng hạn mức khớp lại bản ghi thật: lượt đã chuyển bản ghi giữa hai khách mà không qua giữ / trả chỗ của
+    // module (vd. endpoint webhook của khách bị gộp). Khách nhận: ngay sau bước chuyển (nó đã phục vụ), và lần nữa khi
+    // xong (tiến trình chết giữa hai việc). Khách nguồn của lượt tách: sau bước dọn (dòng đã đi mới xoá lúc đó); khách
+    // bị gộp thì không (sổ của khách `merged` bị dọn). Lỗi chỉ ghi log — job bảo trì của gói đối chiếu lại sau, lượt
+    // không dừng vì sổ.
+    async fn recount(&self, row: &Model, cleaned: bool) {
+        let split = row.kind == RelocationKind::Split.as_str();
+        let source = (cleaned && split).then_some(row.source_tenant_id);
+        for tenant in row.target_tenant_id.into_iter().chain(source) {
+            let tenant = crate::tenancy::TenantId::from_uuid(tenant);
+            if let Err(error) = self.entitlements.recount(tenant).await {
+                tracing::warn!(relocation_id = %row.id, tenant_id = %tenant, code = error.code(), error = %error, "usage not recounted after a split / merge; the plan upkeep job retries");
             }
         }
     }
@@ -461,6 +485,26 @@ impl TenantRelocations {
         Ok(())
     }
 
+    /// Renews the lease of `row` while this party still holds it (same state, same runner, term not over); an
+    /// error `in_progress` when another party took it over. Asked before work outside the control database that a
+    /// stale party must not do.
+    pub(super) async fn hold_lease(&self, row: &Model, runner: &str) -> Result<(), Error> {
+        let at = now();
+        let until = at + SignedDuration::try_from(LEASE).map_err(Error::internal)?;
+        let held = Entity::update_many()
+            .col_expr(Column::RunnerUntil, Expr::value(until))
+            .filter(Column::Id.eq(row.id))
+            .filter(Column::State.eq(row.state.as_str()))
+            .filter(Column::Runner.eq(runner))
+            .filter(Column::RunnerUntil.gte(at))
+            .exec(self.control().write())
+            .await?;
+        if held.rows_affected != 1 {
+            return Err(errors::in_progress(&row.id.to_string()));
+        }
+        Ok(())
+    }
+
     /// Takes the lease of run `id`. `None`: the run has ended. Another party holds it: `in_progress`.
     async fn acquire(&self, id: Uuid, runner: &str) -> Result<Option<Model>, Error> {
         let at = now();
@@ -561,9 +605,15 @@ impl TenantRelocations {
             store::PLANNED => Box::pin(self.freeze(row, runner)).await,
             store::FROZEN => Box::pin(self.copy(row, runner)).await,
             store::COPIED => Box::pin(self.verify(row, runner)).await,
-            store::VERIFIED => Box::pin(self.switch(row, runner)).await,
+            store::VERIFIED => {
+                Box::pin(self.switch(row, runner)).await?;
+                // Khách nhận phục vụ từ bước chuyển: sổ của nó đúng ngay, không chờ bước dọn (có thể lâu).
+                self.recount(row, false).await;
+                Ok(())
+            }
             store::SWITCHED => Box::pin(self.clean(row, runner)).await,
             store::CLEANED => {
+                self.recount(row, true).await;
                 self.set_state(self.control().write(), row, runner, store::DONE, Ok).await
             }
             _ => Ok(()),
@@ -659,6 +709,7 @@ impl Wiring {
             key,
             seeds,
             settings,
+            entitlements: context.kernel()?,
         });
         context.contribute::<dyn crate::ops::work::WorkSource>(Arc::new(
             super::RelocationRequestsWork(service.clone()),
@@ -670,6 +721,10 @@ impl Wiring {
 
     pub(crate) fn routes(&self) -> utoipa_axum::router::OpenApiRouter {
         self.service.clone().map_or_else(utoipa_axum::router::OpenApiRouter::new, super::routes)
+    }
+
+    pub(crate) fn tools(&self) -> Vec<crate::mcp::Tool> {
+        self.service.clone().map_or_else(Vec::new, super::tools)
     }
 
     pub(crate) fn jobs(&self) -> Vec<JobRegistration> {

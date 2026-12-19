@@ -13,7 +13,7 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
-use autoxide_kernel::pagination::Page;
+use autoxide_kernel::pagination::{Page, SortChoicePageQuery};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -28,7 +28,7 @@ use crate::http::{
 use crate::permissions::{
     BREACHES_MANAGE, BREACHES_READ, DOSSIERS_MANAGE, DOSSIERS_READ, REQUESTS_MANAGE, REQUESTS_READ,
 };
-use crate::requests::RequestFilter;
+use crate::request_lists::RequestFilter;
 use crate::service::PrivacyService;
 
 /// A request about your personal data (fields of `POST /api/v1/privacy/me/requests`, flat for MCP).
@@ -47,6 +47,10 @@ pub(crate) struct SubmitRequestInput {
     guardian_relation: Option<String>,
     /// Name of the parent or guardian, 1 to 200 characters (with `guardian_relation`).
     guardian_name: Option<String>,
+    /// Email address to tell how the request stands; kept only with `guardian_relation`. Its owner must confirm it
+    /// first through a mail (valid 7 days); no news is mailed there before. Deleted a day after the request closes, or
+    /// when not confirmed in time.
+    contact_email: Option<String>,
 }
 
 /// Người gửi thay trẻ em từ hai trường phẳng của tool (MCP không lồng kiểu): thiếu cả hai là chính chủ thể; thiếu một
@@ -79,15 +83,23 @@ pub(crate) struct SetConsentInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListRequestsInput {
-    /// `received`, `in_progress`, `completed`, `rejected` or `cancelled`.
+    /// `received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted`.
     status: Option<String>,
     /// Only the requests of this data subject.
     user_id: Option<Uuid>,
+    /// Only requests of this kind (`access`, `delete`…).
+    kind: Option<String>,
+    /// Only the requests assigned to this staff member.
+    assignee_id: Option<Uuid>,
+    /// Only open requests due (`due_at`) before this moment: now for overdue ones, a few days ahead for those soon due.
+    due_before: Option<autoxide_kernel::time::Timestamp>,
+    /// `received` (the default) or `due` (soonest deadline first).
+    sort: Option<String>,
     /// Maximum number of items to return, 1 to 200. Defaults to 50.
     limit: Option<u32>,
     /// Where to continue: the `next_cursor` of the previous page.
     cursor: Option<String>,
-    /// `desc` (newest first, the default) or `asc`.
+    /// `asc` or `desc`. Defaults to newest first for `received`, soonest first for `due`.
     order: Option<String>,
     /// `true` to also get `pagination.total` on the first page.
     count: Option<bool>,
@@ -103,6 +115,9 @@ pub(crate) struct CloseRequestInput {
     outcome: String,
     /// What was done, or why not; 1 to 5000 characters.
     resolution: String,
+    /// For `rejected`: the legal ground (`legal_bases` whose `refuses` lists the kind, in `list_privacy_rules`); required to refuse
+    /// `delete`, `withdraw_consent`, `restrict` or `object`.
+    refusal_basis: Option<String>,
 }
 
 /// Which breaches to list.
@@ -269,9 +284,12 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         details: input.details,
                         purpose_id: input.purpose_id,
                         guardian: guardian(input.guardian_relation, input.guardian_name),
+                        contact: input
+                            .contact_email
+                            .map(|email| crate::request_contact::Contact { email, locale: None }),
                     };
                     let request = service.submit_own_request(&tenant, &principal, request).await?;
-                    Ok::<_, Error>(RequestResponse::from(request))
+                    Ok::<_, Error>(RequestResponse::for_subject(request))
                 }
             },
         )
@@ -283,7 +301,7 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 let service = mine.clone();
                 async move {
                     let page = service.list_own_requests(&tenant, &principal, &input.page()?).await?;
-                    Ok::<Page<RequestResponse>, Error>(page.map(RequestResponse::from))
+                    Ok::<Page<RequestResponse>, Error>(page.map(RequestResponse::for_subject))
                 }
             },
         )
@@ -291,14 +309,26 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
         .for_any_signed_in(),
         Tool::new(
             "list_requests",
-            "List the data subject requests of the tenant, newest first, with their deadlines; filter by `status` or \
-             `user_id`.",
+            "List the data subject requests of the tenant with their deadlines, newest first or soonest due first \
+             (`sort`); filter by `status`, `user_id`, `kind`, `assignee_id` or `due_before`.",
             move |tenant: TenantContext, principal: Principal, input: ListRequestsInput| {
                 let service = requests.clone();
                 async move {
-                    let filter = RequestFilter { status: input.status, user_id: input.user_id };
-                    let page =
-                        service.list_requests(&tenant, &principal, filter, &paging(input.limit, input.cursor, input.order, input.count)?).await?;
+                    let filter = RequestFilter {
+                        status: input.status,
+                        user_id: input.user_id,
+                        kind: input.kind,
+                        assignee_id: input.assignee_id,
+                        due_before: input.due_before,
+                        sort: input.sort,
+                    };
+                    let page = SortChoicePageQuery::new(
+                        input.limit.map(|limit| limit.to_string()),
+                        input.cursor,
+                        input.order,
+                    )
+                    .with_count(input.count.unwrap_or(false));
+                    let page = service.list_requests(&tenant, &principal, filter, page).await?;
                     Ok::<Page<RequestResponse>, Error>(page.map(RequestResponse::from))
                 }
             },
@@ -318,6 +348,7 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                             input.id,
                             input.outcome,
                             input.resolution,
+                            input.refusal_basis,
                         )
                         .await?;
                     Ok::<_, Error>(RequestResponse::from(request))

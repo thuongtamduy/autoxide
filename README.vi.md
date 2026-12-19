@@ -70,7 +70,7 @@ RUN="docker run --rm --env-file autoxide.env -v autoxide-data:/var/lib/autoxide/
 
 $RUN $IMAGE migrate up                                            # bắt buộc trước serve, và sau mỗi lần cập nhật
 $RUN $IMAGE user create --email you@example.com --name "Your Name" --admin   # in mật khẩu một lần
-$RUN $IMAGE task address.import                                   # dữ liệu tham chiếu; chạy lại an toàn
+$RUN $IMAGE task address.import                                   # dữ liệu tham chiếu ngay (worker cũng tự nhập); chạy lại an toàn
 docker run -d --name autoxide --restart unless-stopped --env-file autoxide.env \
   -v autoxide-data:/var/lib/autoxide/data -p 127.0.0.1:8080:8080 $IMAGE serve
 

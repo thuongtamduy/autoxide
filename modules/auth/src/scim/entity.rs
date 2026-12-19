@@ -16,6 +16,10 @@ pub(crate) struct ScimTokenRow {
     pub created_by: Uuid,
     pub created_at: Timestamp,
     pub last_used_at: Option<Timestamp>,
+    /// Hết hạn lúc này. Mọi token đều có (migration `m0013` điền cho token cũ); `None` coi như đã hết hạn.
+    pub expires_at: Option<Timestamp>,
+    /// Dải IP được gọi, CIDR cách nhau bằng dấu phẩy (như `allowed_ips` của API key); `None`: mọi địa chỉ.
+    pub allowed_ips: Option<String>,
 }
 
 /// Người dùng do SCIM tạo / nhận diện.

@@ -571,7 +571,7 @@ enum RunRequested {
 
 pub(crate) fn tools(runs: Arc<MigrationRuns>) -> Vec<crate::mcp::Tool> {
     use crate::mcp::Tool;
-    let (start, get) = (runs.clone(), runs);
+    let (start, get, list) = (runs.clone(), runs.clone(), runs);
     vec![
         Tool::new(
             "migrate_placements",
@@ -602,6 +602,19 @@ pub(crate) fn tools(runs: Arc<MigrationRuns>) -> Vec<crate::mcp::Tool> {
             move |_tenant: super::TenantContext, principal: Principal, input: MigrationRunRef| {
                 let runs = get.clone();
                 async move { runs.get(&principal, input.id).await }
+            },
+        )
+        .requires(crate::builtin::TENANTS_OPERATE)
+        .read_only(),
+        Tool::new(
+            "list_placement_migrations",
+            "List the recent placement migration runs, newest first. Platform staff only.",
+            move |_tenant: super::TenantContext,
+                  principal: Principal,
+                  input: crate::mcp::PageInput| {
+                let runs = list.clone();
+                // Cùng hàm với REST: service kiểm quyền trước rồi mới đọc tham số trang.
+                async move { runs.page(&principal, input.page()).await }
             },
         )
         .requires(crate::builtin::TENANTS_OPERATE)

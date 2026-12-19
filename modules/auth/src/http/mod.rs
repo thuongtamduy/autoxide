@@ -16,6 +16,7 @@ mod mfa;
 pub(crate) mod oauth;
 pub(crate) mod oidc;
 pub(crate) mod passkeys;
+pub(crate) mod phone;
 mod reauth;
 mod reset;
 pub(crate) mod roles;
@@ -57,6 +58,8 @@ pub(crate) struct HttpState {
     pub resets: Arc<PasswordResets>,
     pub verifications: Arc<EmailVerifications>,
     pub passkeys: Arc<crate::passkey::PasskeyService>,
+    /// Số điện thoại đã xác minh của tài khoản.
+    pub phones: Arc<crate::phone::PhoneService>,
     /// Cây tổ chức: cài đặt của khách (`auth.end_user_registration`…). `None`: app không có
     /// module `organizations`.
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
@@ -74,7 +77,7 @@ pub(crate) struct HttpState {
     /// Xác nhận lại danh tính (`POST /me/reauth`).
     pub reauth: Arc<crate::reauth::Reauthentication>,
     /// Dữ liệu cá nhân của mọi module, cho `GET /me/export`.
-    pub personal_data: autoxide_kernel::privacy::PersonalDataExport,
+    pub personal_data: autoxide_kernel::unstable::privacy::PersonalDataExport,
     /// Cho người lạ tự đăng ký (`POST /registrations`).
     pub self_registration: bool,
     /// Chống spam của form công khai (`AUTOXIDE_AUTH_ANTISPAM`), cho `POST /registrations`.
@@ -118,6 +121,8 @@ fn secret_routes() -> autoxide_kernel::http::Routes<Arc<HttpState>> {
         .merge(email::routes())
         .merge(passkeys::routes())
         .merge(passkeys::login_routes())
+        // Số điện thoại (dữ liệu cá nhân) và hạn của mã một lần: lớp idempotency không giữ lại.
+        .merge(phone::routes())
         .merge(reauth::routes())
         .merge(login_link::routes())
         .merge(oidc::routes())

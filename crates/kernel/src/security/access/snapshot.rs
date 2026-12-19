@@ -44,6 +44,12 @@ pub struct PrincipalSnapshot {
     concealed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     viewer: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    view_session: Option<Uuid>,
+    /// The sign-in session the request came with: work started from it stops when it ends
+    /// ([`Authenticator::session_active`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session: Option<Uuid>,
 }
 
 impl PrincipalSnapshot {
@@ -93,6 +99,7 @@ impl PrincipalSnapshot {
             read_only: self.read_only,
             concealed: self.concealed,
             viewer: self.viewer,
+            view_session: self.view_session,
             // Job không qua HTTP nên không có resource để kiểm audience: chỉ giữ loại credential.
             oauth: self.oauth.as_ref().map(|(grant, client)| {
                 Arc::new(OAuthAccess::new(*grant, client.clone(), String::new()))
@@ -106,6 +113,12 @@ impl PrincipalSnapshot {
     /// The person who made the request.
     pub fn user_id(&self) -> Uuid {
         self.user_id
+    }
+
+    /// The sign-in session the request came with, if any ([`Principal::session_id`]).
+    #[autoxide_macros::unstable_pub]
+    pub fn session_id(&self) -> Option<Uuid> {
+        self.session
     }
 }
 
@@ -155,6 +168,8 @@ impl Principal {
             read_only: self.read_only,
             concealed: self.concealed,
             viewer: self.viewer,
+            view_session: self.view_session,
+            session: self.session,
         }
     }
 }

@@ -10,15 +10,19 @@ mod attachments;
 mod bench_seed;
 mod bounces;
 mod client_config;
+mod compose;
 mod config;
 mod doctor;
 mod erasure;
 mod messages;
 mod migration;
 mod personal;
+mod private;
 mod processors;
 mod rate;
+mod sender;
 mod service;
+mod tenant_smtp;
 mod test_send;
 mod tools;
 mod transport;
@@ -38,6 +42,8 @@ mod messages_tests;
 #[cfg(test)]
 mod personal_tests;
 #[cfg(test)]
+mod private_tests;
+#[cfg(test)]
 mod rate_tests;
 #[cfg(test)]
 mod tests;
@@ -56,7 +62,8 @@ use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::config::MailConfig;
-use crate::service::{MailService, Sender};
+use crate::sender::Sender;
+use crate::service::MailService;
 use crate::transport::Transport;
 
 /// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
@@ -94,10 +101,18 @@ impl Module for MailModule {
         .records([
             RecordInfo::of::<bounces::entity::MailBounce>(),
             RecordInfo::of::<messages::entity::MailMessage>(),
+            RecordInfo::of::<private::entity::PrivateRecipient>(),
         ])
+        // `mail_private_recipients` cũng ở lại: job thư riêng tư đang chờ mà bị dời sang nơi khác thì thất bại
+        // `mail.recipient_forgotten`, không gửi — chấp nhận được cho thư hiếm, hạn ngắn.
         // Nhật ký thư như sổ dội: mã băm người nhận dùng khoá của khách nguồn, gộp sang khách khác thì không tra được nữa —
         // ở lại khách nguồn khi tách, bỏ khi gộp.
-        .relocation(Relocation::new().ephemeral(&["mail_bounces", "mail_throttle", "mail_messages"]))
+        .relocation(Relocation::new().ephemeral(&[
+            "mail_bounces",
+            "mail_throttle",
+            "mail_messages",
+            "mail_private_recipients",
+        ]))
         .permissions([
             bounces::BOUNCES_READ,
             bounces::BOUNCES_MANAGE,
@@ -120,7 +135,14 @@ impl Module for MailModule {
             DataCategory::Basic,
             Keep::Days(message_days),
         )
-        .setting(config::MESSAGE_RETENTION_DAYS.name)])
+        .setting(config::MESSAGE_RETENTION_DAYS.name),
+        RetentionPolicy::new(
+            "mail.private_recipients",
+            "The raw address of a mail whose sender marked its recipient private, kept out of the job queue: deleted \
+             once the mail is sent or given up on; the daily clean-up deletes any left over after 7 days.",
+            DataCategory::Basic,
+            Keep::Days(crate::private::KEEP_DAYS),
+        )])
         .schedules([
             Schedule::new(bounces::CLEANUP, bounces::CLEANUP, std::time::Duration::from_secs(24 * 3600)),
             Schedule::new(
@@ -138,21 +160,23 @@ impl Module for MailModule {
         .events([
             bounces::ADDRESS_SUPPRESSED,
             bounces::SUPPRESSION_RELEASED,
-            EventInfo::of::<service::DeliveryFailed>(
+            EventInfo::of::<sender::DeliveryFailed>(
                 "A mail was refused for good because of its recipient address (SMTP enhanced status \
-             5.1.x or 5.2.x); `to` is the address, `dedupe_key` the sender's key, `enhanced` the \
-             enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, \
-             5.1.3, 5.1.6, 5.1.10): stop mailing it only when `hard` is true; `copy` says whether the \
-             address was the mail's `to`, a `cc` or a `bcc` (each recipient is sent on its own).",
+             5.1.x or 5.2.x); `message_id` is the mail in the mail log (`GET /api/v1/mail/messages/{id}`, masked \
+             recipient), `user_id` the account it was sent to (or `null`), `dedupe_key` the sender's key, `enhanced` \
+             the enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, 5.1.3, 5.1.6, \
+             5.1.10): stop mailing it only when `hard` is true; `copy` says whether the recipient was the mail's \
+             `to`, a `cc` or a `bcc` (each recipient is sent on its own). The address itself is never in the event.",
             )
-            // Payload mang địa chỉ email: ai nhận nó ra ngoài (webhook, quy tắc tự động) phải đọc được sổ dội.
+            // Payload gắn với một người (`user_id`, sổ dội): ai nhận nó ra ngoài (webhook, quy tắc tự động) phải đọc được
+            // sổ dội.
             .personal(bounces::BOUNCES_READ)
             .about_tenant(),
         ])
         .tenant_settings([
-            service::TENANT_SMTP_URL,
-            service::TENANT_FROM,
-            service::TENANT_SMTP_COUNTRY,
+            tenant_smtp::TENANT_SMTP_URL,
+            tenant_smtp::TENANT_FROM,
+            tenant_smtp::TENANT_SMTP_COUNTRY,
             rate::TENANT_PER_MINUTE,
             rate::TENANT_PER_HOUR,
         ])
@@ -179,7 +203,7 @@ impl Module for MailModule {
                  sent; set it for production"
             );
         }
-        service::allow_private_networks(config.allow_private_networks);
+        tenant_smtp::allow_private_networks(config.allow_private_networks);
         // Trước khi `config.file_dir` bị chuyển vào `Transport`.
         let processors = processors::MailProcessors::new(
             &config,
@@ -188,7 +212,11 @@ impl Module for MailModule {
         context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(processors))?;
         context.client_config(client_config::section(&config)?)?;
         let transport = Arc::new(Transport::new(config.smtp_url.as_deref(), config.file_dir)?);
-        let probe = Arc::new(doctor::SmtpProbe { transport: transport.clone() });
+        let probe = Arc::new(doctor::SmtpProbe {
+            transport: transport.clone(),
+            from: config.from.clone(),
+            url: config.smtp_url.clone(),
+        });
         context.check(autoxide_kernel::unstable::doctor::Check::new(
             "smtp",
             "Mail can be handed to the configured SMTP server.",
@@ -258,7 +286,7 @@ impl Module for MailModule {
             config.limits,
         ));
         let sender = Arc::new(Sender::new(
-            (transport, config.from),
+            (transport, config.from.clone(), config.return_path.clone()),
             context.kernel()?,
             settings,
             bounces.clone(),

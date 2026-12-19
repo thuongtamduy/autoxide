@@ -11,7 +11,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::http::{
+use crate::http_settings::{
     SettingResponse, UnitSettingResponse, settings_catalog_page, unit_settings_page,
 };
 use crate::permissions::{SETTINGS_WRITE, UNITS_READ};

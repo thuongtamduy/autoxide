@@ -139,11 +139,6 @@ impl Selection {
         }
         Ok(selection)
     }
-
-    /// The installer set `AUTOXIDE_MODULES` explicitly (it is not the default).
-    pub fn is_explicit(&self) -> bool {
-        self.text.is_some()
-    }
 }
 
 /// A module that is in the binary but does not run in this installation.
@@ -533,11 +528,6 @@ impl Modules {
     /// The `AUTOXIDE_MODULES` value the installer set, verbatim; `None`: the program's default.
     pub fn selection_text(&self) -> Option<&str> {
         self.selection_text.as_deref()
-    }
-
-    /// The installer set `AUTOXIDE_MODULES` explicitly (it is not the program's default).
-    pub fn selection_is_explicit(&self) -> bool {
-        self.selection_text.is_some()
     }
 
     /// The configuration line that enables the extra modules `names` beyond the current selection - so the

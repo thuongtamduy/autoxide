@@ -5,7 +5,8 @@ and an in-app inbox. Modules declare kinds; people choose which they get; platfo
 every tenant. Per-endpoint contract (paths under `/api/v1/notifications`, permissions, templates, branding): OpenAPI;
 MCP tools: [`guides/mcp.md`](guides/mcp.md).
 
-**No advertising**: no marketing category, advertising label or unsubscribe link. A kind can require consent to a
+**No advertising**: no marketing category, advertising label or advertising opt-out process. (Email of a kind people
+may turn off carries a one-click unsubscribe for that kind: [below](#turning-email-off-from-the-mail).) A kind can require consent to a
 `privacy` purpose ([Kinds that need consent](#kinds-that-need-consent)), but a module of yours that advertises must
 still follow the law on advertising messages (in Vietnam, Decree 91/2020/ND-CP).
 
@@ -52,7 +53,8 @@ kinds cannot require consent; plain transactional kinds never ask.
    returns the same messages and sends nothing new: retry safely. The same key to another recipient is a new
    notification (`tenant_admins` counts as its own recipient).
 4. The job re-reads the message, renders it (tenant template, else translation, else English) and hands it to the
-   provider. Temporary errors retry with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
+   provider (for email, handing it to `mail`, which then retries delivery itself for days). Temporary errors retry
+   with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
    mark it `failed` with an `error_code`; `POST /messages/{id}/retry` sends it again.
 5. [Quiet hours and digest](#quiet-hours-and-email-digest) may hold a transactional message; security never.
 
@@ -64,7 +66,7 @@ Skipped channels appear in the result (`skipped`) and the send log with a reason
 | Channel | Provider (kernel trait) | Address |
 |---|---|---|
 | `email` | `Mailer` (module `mail`) | the account's email once verified (unverified: `no_address`, security kinds too; checked again right before sending), or the email given. An admin must verify their email to get notifications by email |
-| `sms` | `SmsSender` | the phone number given |
+| `sms` | `SmsSender` | the phone number given (`Recipient::Phone`), international (`+84912345678`, `0084…`); a national number (`0912…`) only with `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` set. For a **user**: their verified phone number from module `auth` (unverified, none, account disabled, or `auth` off: `no_address`; checked again right before sending) |
 | `web_push` | `WebPushSender` | browsers registered with `POST /me/push-subscriptions` (key: `GET /public/web-push-key`) |
 | `mobile_push` | `MobilePushSender` | FCM / APNs tokens registered with `POST /me/device-tokens` (`platform`, `token`, `app_id`) |
 | `in_app` | built in | the user's inbox (`GET /me/inbox`) |
@@ -75,9 +77,15 @@ Skipped channels appear in the result (`skipped`) and the send log with a reason
 - Push secrets (browser `auth` key, device tokens) are stored encrypted; tokens are never returned. A subscription or
   token the push service reports gone is removed at once; a device token the provider rejects, or failing 10 times in a
   row, too.
+- Each person has at most 10 browser subscriptions and 10 device tokens; registering one more removes the one unused
+  longest (event `notifications.push_subscription_removed`, reason `limit`).
 - Push goes to each registered browser / device once per message. One that fails does not stop the others; the message
   is retried only while no browser / device got it, so a retry never repeats it on one that did (one that failed while
-  others got it misses that message).
+  others got it misses that message). If the worker dies after the push service accepted a message but before the
+  send log is written, the job runs again and those browsers / devices get it a second time. Every push carries the
+  message ID (`PushContent::reference`): a connector should send it as the web push `Topic` (RFC 8030) / collapse key,
+  and a service worker should show notifications with it as `tag`, so a repeat replaces the first instead of showing
+  twice.
 - When `auth` locks an account out because someone else may have held it (`auth.access_revoked`, reason
   `locked_out`, e.g. the mailbox owner takes back an account a stranger signed up first) its browser subscriptions and
   device tokens are removed, and its preferences and delivery settings go back to the defaults; with reason
@@ -123,6 +131,16 @@ curl -X PUT "$BASE/api/v1/notifications/me/preferences" \
 
 Not valid: a bare array, a map such as `{"email": false}`, or `kind` /
 `category` as separate fields — the target is one string with its prefix.
+
+### Turning email off from the mail
+
+Email of a `transactional` kind sent to an account carries `List-Unsubscribe: <$BASE/api/v1/notifications/public/unsubscribe/{token}>`
+and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058): mailboxes show an unsubscribe button and POST that
+address. It saves `kind:<key>` / `email` / `false` for that person, like `PUT /me/preferences`; other channels and kinds
+stay. Needs an `https://` `AUTOXIDE_HTTP_PUBLIC_URL` (RFC 8058; no link without it), and mailboxes act on it only
+when the relay's DKIM signature covers both headers. For a deleted account it answers the same and saves nothing. The token names its tenant and is signed with that
+tenant's key; it has no expiry and does only that one thing. Only `POST` works: a link scanner's `GET` unsubscribes
+nobody. Not on `security` kinds, email to a raw address, or the email digest; `cc` / `bcc` copies never carry it.
 
 ### Quiet hours and email digest
 
@@ -187,6 +205,8 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | `auth.password_changed` | `notifications.password_changed` | the account owner (skipped when the account is deleted) | email |
 | `auth.support_access_requested` | `notifications.support_access_requested` | every admin of the tenant (once per request) | in-app, email |
 | `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | holders of `privacy.requests.manage` through a root membership, else every admin | in-app, email |
+| `privacy.request_outcome` | `notifications.privacy_outcome_extended` / `_completed` / `_rejected` | the data subject with an account; a person without an account and a parent or guardian who made the request, at the address left with the request (asked from `privacy`'s `OutcomeRecipients` when sending, once per request and outcome). The reason or grounds stay in the request, not in the message | in-app, email |
+| `privacy.dossier_deadline` | `notifications.privacy_dossier_due_soon` / `_overdue` | holders of `privacy.dossiers.manage` through a root membership, else every admin | in-app, email |
 | `privacy.request_link_requested` | `notifications.privacy_request_link` (the tenant set the page `privacy.link.subject_request`) / `notifications.privacy_request_token` | the address the person typed, from `privacy`'s `RequestLinks` (once per ask) | email |
 | `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | holders of `privacy.breaches.manage` through a root membership, else every admin | in-app, email |
 | `webhooks.endpoint_paused` | `notifications.webhook_paused` | every admin of the tenant (once per endpoint per UTC day) | in-app, email |
@@ -260,6 +280,7 @@ notifier.notify(tenant_id, notification).await?;
 | `AUTOXIDE_NOTIFICATIONS_RETENTION_DAYS` | 90 | days a message's address and values stay in the send log |
 | `AUTOXIDE_NOTIFICATIONS_INBOX_RETENTION_DAYS` | 180 | days a notification stays in the inbox |
 | `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` | 20 | transactional notifications per recipient per hour |
+| `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` | unset | country calling code (`84`) for phone numbers written in national form; unset: international numbers only |
 
 Daily job `notifications.purge` applies these and deletes notifications marked done over 90 days ago; saved ones stay.
 Inbox, preferences, delivery settings, devices and send log are in the person's data export; on account deletion they

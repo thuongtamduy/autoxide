@@ -12,6 +12,11 @@
 //!   async đang phục vụ request khác;
 //! - số lần hash chạy cùng lúc bị giới hạn bằng số nhân CPU, để một loạt request
 //!   đăng nhập không ăn hết bộ nhớ của máy.
+//!
+//! Mật khẩu được chuẩn hoá Unicode NFKC trước khi hash (NIST SP 800-63B-4 §3.1.1.2): cùng chữ "mật khẩu" gõ
+//! trên macOS (dấu tách rời, NFD) và trên Windows / điện thoại (dấu dựng sẵn, NFC) là hai chuỗi byte khác nhau,
+//! nhưng phải là cùng một mật khẩu. Hash lưu trước khi có chuẩn hoá được tính trên chuỗi thô: lúc kiểm thử cả
+//! hai dạng, khớp dạng thô thì báo `rehash` để hash lại theo dạng chuẩn.
 
 use crate::policy::TenantPolicy;
 use std::num::NonZero;
@@ -22,6 +27,7 @@ use argon2::password_hash::{PasswordHasher as _, PasswordVerifier as _};
 use argon2::{Algorithm, Argon2, Params, Version};
 use autoxide_kernel::error::{Error, FieldError};
 use tokio::sync::Semaphore;
+use unicode_normalization::UnicodeNormalization as _;
 
 /// Bộ nhớ dùng cho một lần hash, theo KiB.
 const MEMORY_KIB: u32 = 19 * 1024;
@@ -75,23 +81,36 @@ impl Passwords {
         self
     }
 
+    /// Chính sách đăng nhập theo khách.
+    pub(crate) fn policy(&self) -> &TenantPolicy {
+        &self.policy
+    }
+
     /// Lỗi của trường `field` nếu `password` không đạt luật của khách `tenant`: độ dài (xem [`check_length`])
     /// rồi danh sách mật khẩu phổ biến / đã lộ (xem [`check_common`]).
+    /// `context`: chữ gắn với tài khoản (email, tên) — mật khẩu chứa chúng cũng bị chặn, cùng tên khách và tên dịch
+    /// vụ (xem [`check_context`]).
     pub(crate) async fn problem(
         &self,
         tenant: &autoxide_kernel::tenancy::TenantContext,
         field: &str,
         password: &str,
+        context: &[&str],
     ) -> Result<Option<FieldError>, Error> {
         let min = self.policy.password_min_length(tenant).await?;
-        Ok(check_length(field, password, min).or_else(|| check_common(field, password)))
+        Ok(check_length(field, password, min).or_else(|| check_common(field, password)).or_else(
+            || {
+                let tenant = [tenant.slug(), tenant.name()];
+                check_context(field, password, context.iter().copied(), tenant)
+            },
+        ))
     }
 
     /// Hash `password` với salt ngẫu nhiên; trả chuỗi PHC để lưu.
     pub(crate) async fn hash(&self, password: String) -> Result<String, Error> {
         self.run(move || {
             let hash = argon2()?
-                .hash_password(password.as_bytes())
+                .hash_password(normalize(&password).as_bytes())
                 .map_err(|error| Error::internal(format!("argon2: cannot hash: {error}")))?;
             Ok(hash.to_string())
         })
@@ -112,12 +131,24 @@ impl Passwords {
             let parsed = PasswordHash::new(stored).map_err(|error| {
                 Error::internal(format!("argon2: stored password hash is malformed: {error}"))
             })?;
-            let matches = argon2()?.verify_password(password.as_bytes(), &parsed).is_ok();
-            Ok(if known && matches {
-                Verification::Valid { rehash: is_outdated(&parsed) }
-            } else {
-                Verification::Invalid
-            })
+            let argon2 = argon2()?;
+            let normalized = normalize(&password);
+            if argon2.verify_password(normalized.as_bytes(), &parsed).is_ok() {
+                return Ok(if known {
+                    Verification::Valid { rehash: is_outdated(&parsed) }
+                } else {
+                    Verification::Invalid
+                });
+            }
+            // Hash cũ tính trên chuỗi thô (trước khi chuẩn hoá). Chỉ thử khi hai dạng khác nhau — mật khẩu ASCII
+            // không tốn thêm lần kiểm nào; khác nhau thì luôn thử, kể cả hash giả, để thời gian không lộ email.
+            if normalized != password
+                && argon2.verify_password(password.as_bytes(), &parsed).is_ok()
+                && known
+            {
+                return Ok(Verification::Valid { rehash: true });
+            }
+            Ok(Verification::Invalid)
         })
         .await
     }
@@ -131,6 +162,11 @@ impl Passwords {
         let _permit = self.permits.acquire().await.map_err(Error::internal)?;
         tokio::task::spawn_blocking(work).await.map_err(Error::internal)?
     }
+}
+
+/// Dạng chuẩn NFKC của `password`: dạng được hash và tra danh sách chặn.
+pub(crate) fn normalize(password: &str) -> String {
+    password.nfkc().collect()
 }
 
 /// Bộ Argon2id với tham số hiện hành.
@@ -169,11 +205,64 @@ pub(crate) const COMMON_PASSWORD: &str = "common_password";
 /// Lỗi của trường `field` nếu `password` là mật khẩu phổ biến hay đã lộ.
 /// Lỗi không nhắc lại mật khẩu, và không mật khẩu nào được ghi vào log.
 pub(crate) fn check_common(field: &str, password: &str) -> Option<FieldError> {
-    crate::breached::is_common(password).then(|| {
+    crate::breached::is_common(&normalize(password)).then(|| {
         FieldError::new(
             field,
             COMMON_PASSWORD,
             "is a commonly used or breached password; choose one that is harder to guess",
+        )
+    })
+}
+
+/// Chữ ngắn hơn chừng này không xét trong [`check_context`]: tên ba chữ cái ("ada") nằm trong quá nhiều mật khẩu
+/// tốt, chặn thì chỉ làm người dùng bực.
+const MIN_CONTEXT_WORD: usize = 4;
+
+/// Tên dịch vụ: luôn là chữ theo ngữ cảnh (NIST SP 800-63B-4 §3.1.1.2 nêu tên dịch vụ, tên người dùng).
+const SERVICE_NAME: &str = "autoxide";
+
+/// Lỗi của trường `field` nếu `password` chứa một chữ theo ngữ cảnh: tên dịch vụ, hay một trong `account` (email,
+/// phần trước `@` của email, tên người dùng) ở bất kỳ đâu; hay một trong `tenant` (tên / slug của khách) ở ĐẦU một cụm
+/// chữ-số của mật khẩu — tên khách thường là từ ngắn thông dụng ("other", "home"), so ở mọi vị trí thì chặn nhầm
+/// "another…". So sau khi chuẩn hoá NFKC và chữ thường, bỏ khoảng trắng; chữ dưới [`MIN_CONTEXT_WORD`] ký tự bỏ qua.
+/// Cùng mã trường `common_password` với danh sách phổ biến: với client hai lỗi như nhau — chọn mật khẩu khó đoán hơn.
+pub(crate) fn check_context<'a>(
+    field: &str,
+    password: &str,
+    account: impl IntoIterator<Item = &'a str>,
+    tenant: impl IntoIterator<Item = &'a str>,
+) -> Option<FieldError> {
+    let lower = |text: &str| -> String { normalize(text).to_lowercase() };
+    let squash = |text: &str| -> String {
+        lower(text).chars().filter(|character| !character.is_whitespace()).collect()
+    };
+    let long_enough = |word: &String| word.chars().count() >= MIN_CONTEXT_WORD;
+    let squashed = squash(password);
+    let mut anywhere = vec![SERVICE_NAME.to_owned()];
+    for word in account {
+        let word = squash(word);
+        if let Some((local, _)) = word.split_once('@') {
+            anywhere.push(local.to_owned());
+        }
+        anywhere.push(word);
+    }
+    let lowered = lower(password);
+    let runs: Vec<&str> = lowered.split(|character: char| !character.is_alphanumeric()).collect();
+    let found = anywhere
+        .iter()
+        .filter(|word| long_enough(word))
+        .any(|word| squashed.contains(word.as_str()))
+        || tenant.into_iter().map(squash).filter(long_enough).any(|word| {
+            // Tên khách nhiều chữ ("Acme Corp"): cả cụm bỏ khoảng trắng, ở đầu một cụm hay đầu mật khẩu đã bỏ
+            // khoảng trắng.
+            squashed.starts_with(word.as_str())
+                || runs.iter().any(|run| run.starts_with(word.as_str()))
+        });
+    found.then(|| {
+        FieldError::new(
+            field,
+            COMMON_PASSWORD,
+            "contains your email, your name or the name of this service; choose one that is harder to guess",
         )
     })
 }

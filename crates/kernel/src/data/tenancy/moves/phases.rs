@@ -133,7 +133,10 @@ impl TenantMoves {
         let deleted = tables
             .delete(&transaction, tenant, |table| !keep || tables.kind(table) != TableKind::Data)
             .await
-            .map_err(transfer)?;
+            .map_err(transfer)?
+            .iter()
+            .map(|table| table.rows)
+            .sum::<u64>();
         transaction.commit().await?;
         let mut files = 0;
         if !keep && let Some((from_store, to_store)) = self.file_stores(&from, &to).await? {

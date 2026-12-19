@@ -217,8 +217,8 @@
       "tier": "advanced"
     },
     {
-      "default": "true",
-      "description": "Let MCP clients register themselves with `POST /api/v1/auth/oauth/register` (RFC 7591; deprecated by MCP 2026-07-28 in favour of client metadata documents, kept for clients that still use it) (`true` or `false`).",
+      "default": "false",
+      "description": "Let MCP clients register themselves with `POST /api/v1/auth/oauth/register` (RFC 7591; deprecated by MCP 2026-07-28 in favour of client metadata documents) (`true` or `false`). Off by default: anyone can call it without signing in, and every registration stores a client. Turn it on only for MCP clients that cannot use a client metadata document.",
       "name": "AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION",
       "old_names": [],
       "required": false,
@@ -281,6 +281,24 @@
     },
     {
       "default": "10",
+      "description": "Most phone verification codes sent by SMS to one phone number per hour, counted across every tenant of the server (1 to 1000), so many tenants or accounts cannot flood one number or run up the SMS bill. Each tenant also allows at most 5 per number and 5 per account per hour.",
+      "name": "AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Country calling code (1 to 3 digits, without `+`) for phone numbers an account owner writes in national form (`0912 345 678`) when adding their phone number. Unset: the number must be international (`+84912345678` or `0084912345678`); a national number is refused.",
+      "name": "AUTOXIDE_AUTH_PHONE_COUNTRY_CODE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
       "description": "How long a confirmation token from `POST /api/v1/auth/me/reauth` stays usable (1 to 60 minutes). It is used once, for one sensitive change.",
       "name": "AUTOXIDE_AUTH_REAUTH_MINUTES",
       "old_names": [],
@@ -289,18 +307,27 @@
       "tier": "advanced"
     },
     {
-      "default": "30",
-      "description": "How long a refresh token stays valid, in days (1 to 365). Each refresh issues a new one with a fresh lifetime, never past AUTOXIDE_AUTH_SESSION_MAX_DAYS; a session left unused this long must sign in again. A tenant may shorten it for itself with the setting `auth.session_days` at its root unit.",
+      "default": null,
+      "description": "Removed: replaced by AUTOXIDE_AUTH_SESSION_IDLE_MINUTES (the same lifetime in minutes; days × 1440). Leave it unset: the server refuses to start while it is set, so a lifetime set in days is never silently dropped.",
       "name": "AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Let anyone create an account with `POST /api/v1/auth/registrations` (`true` or `false`). New accounts get no role. When `false`, only users with the `auth.users.manage` permission create accounts. A tenant may decide for itself with the setting `auth.staff_registration` at its root unit.",
+      "name": "AUTOXIDE_AUTH_SELF_REGISTRATION",
       "old_names": [],
       "required": false,
       "secret": false,
       "tier": "stable"
     },
     {
-      "default": "false",
-      "description": "Let anyone create an account with `POST /api/v1/auth/registrations` (`true` or `false`). New accounts get no role. When `false`, only users with the `auth.users.manage` permission create accounts. A tenant may decide for itself with the setting `auth.staff_registration` at its root unit.",
-      "name": "AUTOXIDE_AUTH_SELF_REGISTRATION",
+      "default": "43200",
+      "description": "How long a sign-in session may stay unused, in minutes (5 to 525600, a year): the lifetime of each refresh token, counted again at every refresh, never past AUTOXIDE_AUTH_SESSION_MAX_DAYS. A session left unused this long must sign in again. NIST SP 800-63B-4 suggests about 60 for AAL2. A tenant may shorten it for itself with the setting `auth.session_idle_minutes` at its root unit.",
+      "name": "AUTOXIDE_AUTH_SESSION_IDLE_MINUTES",
       "old_names": [],
       "required": false,
       "secret": false,
@@ -335,7 +362,7 @@
     },
     {
       "default": null,
-      "description": "Secret key that signs access tokens: at least 32 characters, random. Generate one with `openssl rand -base64 48`. Every server of one deployment must use the same value. When unset, a random key is generated at startup: access tokens then stop working after a restart (clients refresh them), and several servers cannot share them.",
+      "description": "Secret key that signs access tokens: at least 32 characters, random. Generate one with `openssl rand -base64 48`. Every server of one deployment must use the same value. Optional: when unset, the key is derived from AUTOXIDE_SECRET_KEY (or the key the server keeps in its database), so it is the same on every server and survives restarts. Set it only to rotate access-token keys on their own.",
       "name": "AUTOXIDE_AUTH_TOKEN_SECRET",
       "old_names": [],
       "required": false,
@@ -458,6 +485,15 @@
       "required": false,
       "secret": false,
       "tier": "stable"
+    },
+    {
+      "default": "60",
+      "description": "PostgreSQL only: the server stops a statement that runs longer than this, and ends a session left idle inside a transaction this long (`statement_timeout`, `idle_in_transaction_session_timeout`), so a request cancelled by its timeout does not leave its statement running and holding locks. Kernel work meant to run long (migrations, snapshots, backups, tenant copies and exports) lifts it for its own transaction. `0` turns it off. SQLite ignores it.",
+      "name": "AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
     },
     {
       "default": "10",
@@ -776,7 +812,7 @@
     },
     {
       "default": null,
-      "description": "Behind a reverse proxy, the header in which the proxy passes the client's address, usually `X-Forwarded-For`. Set it only when every request goes through your proxies: clients can forge the header otherwise. Without AUTOXIDE_HTTP_TRUSTED_PROXIES the address is found by counting proxies, so a client that reaches this port directly chooses its own address (the server warns at startup): list your proxies there, or open the port only to them. When unset, the address of the connection is used.",
+      "description": "Behind a reverse proxy, the header in which the proxy passes the client's address, usually `X-Forwarded-For`, or `Forwarded` (RFC 7239, its `for=` values). The client's source port, stored with events, comes from the same chosen entry (`ip:port`, `for=\"ip:port\"`) or is left out. Set it only when every request goes through your proxies: clients can forge the header otherwise. Without AUTOXIDE_HTTP_TRUSTED_PROXIES the address is found by counting proxies, so a client that reaches this port directly chooses its own address (the server warns at startup): list your proxies there, or open the port only to them. When unset, the address of the connection is used.",
       "name": "AUTOXIDE_HTTP_CLIENT_IP_HEADER",
       "old_names": [],
       "required": false,
@@ -1091,7 +1127,7 @@
     },
     {
       "default": "info",
-      "description": "Least severe level to log: `trace`, `debug`, `info`, `warn` or `error`.",
+      "description": "What to log, as comma-separated directives: a bare level (`trace`, `debug`, `info`, `warn`, `error` or `off`) for everything, and `target=level` for the event targets starting with that crate or module path, the longest match winning. Example: `info,autoxide_notes=debug,hyper=warn` logs module `notes` in detail without the debug output of the HTTP libraries.",
       "name": "AUTOXIDE_LOG_LEVEL",
       "old_names": [],
       "required": false,
@@ -1192,6 +1228,15 @@
       "default": "90",
       "description": "Days a row of the mail log (masked recipient, template, status, provider code of one mail; never its subject or body) is kept after the mail was queued, 1 to 3650.",
       "name": "AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Envelope sender (SMTP `MAIL FROM`, the `Return-Path` the receiving server writes) of mail sent through AUTOXIDE_MAIL_SMTP_URL: the address that delivery reports (bounces, RFC 3464) go to. Point it at a mailbox your bounce connector reads (`POST /api/v1/mail/bounces/feedback`, or `MailFeedback` in process); the reports carry the mail's `Message-ID`, which ties them to the tenant and the mail. Unset: the address of AUTOXIDE_MAIL_FROM. Its domain should pass SPF for your SMTP server. A tenant's own SMTP server (`mail.connection.smtp.url`) uses that tenant's sender instead.",
+      "name": "AUTOXIDE_MAIL_RETURN_PATH",
       "old_names": [],
       "required": false,
       "secret": false,
@@ -1306,6 +1351,15 @@
       "tier": "advanced"
     },
     {
+      "default": null,
+      "description": "Country calling code (1 to 3 digits, without `+`) for phone numbers written in national form (`0912 345 678`). Unset: phone recipients must be international (`+84912345678` or `0084912345678`); a national number is refused.",
+      "name": "AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "90",
       "description": "Days the address and the filled-in values of a sent notification are kept in the send log; a daily job blanks them after that (1 to 3650). The log row itself stays for statistics.",
       "name": "AUTOXIDE_NOTIFICATIONS_RETENTION_DAYS",
@@ -1388,7 +1442,7 @@
     },
     {
       "default": "auto",
-      "description": "Which successful reads (`GET`, `HEAD`, `OPTIONS`) the request log keeps: `all`, `none` (only writes, errors and MCP tool calls — far fewer rows to write) or `auto` (`none` for a tenant whose database is SQLite, where every row waits for the one writer; `all` on PostgreSQL). Writes, errors and MCP tool calls are always logged.",
+      "description": "Which successful reads (`GET`, `HEAD`, `OPTIONS`) the request log keeps: `all`, `none` (only writes, errors and MCP tool calls — far fewer rows to write) or `auto` (`none` for a tenant whose database is SQLite, where every row waits for the one writer; `all` on PostgreSQL). Writes, errors, MCP tool calls and every call under a delegation, a support grant or a \"view as\" session are always logged.",
       "name": "AUTOXIDE_REQUEST_LOG_READS",
       "old_names": [],
       "required": false,
@@ -1406,7 +1460,7 @@
     },
     {
       "default": null,
-      "description": "Old values of AUTOXIDE_SECRET_KEY, separated by commas, while rotating the key: secrets stored encrypted with an old key stay readable until `autoxide secrets reseal` encrypts them again with the current one. Remove them after that.",
+      "description": "Old values of AUTOXIDE_SECRET_KEY, separated by commas, while rotating the key: secrets stored encrypted with an old key stay readable, and links and tokens signed with it stay valid, until `autoxide secrets reseal` encrypts the secrets again with the current one. Remove an old key once that command reports that no stored value needs it.",
       "name": "AUTOXIDE_SECRET_KEY_PREVIOUS",
       "old_names": [],
       "required": false,
@@ -1612,6 +1666,15 @@
       "tier": "advanced"
     },
     {
+      "default": "1000",
+      "description": "The most webhook endpoints one tenant keeps at once, at every unit, turned off or not (1 to 10000). Applies to every tenant, with or without a plan; a plan's `webhooks.endpoints` limit can only be lower. Each event is checked against every endpoint of its tenant, so this bounds the work one event costs.",
+      "name": "AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "10",
       "description": "How long to wait for a webhook receiver to answer, in seconds (1 to 60). A slower answer counts as a failure and is retried.",
       "name": "AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS",
@@ -1640,12 +1703,57 @@
     },
     {
       "default": null,
+      "description": "Value of the `Authorization` header sent for the container credentials.",
+      "name": "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "File holding the `Authorization` header for the container credentials (EKS Pod Identity sets it); read again at each renewal. Wins over AWS_CONTAINER_AUTHORIZATION_TOKEN.",
+      "name": "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Full address of the container credentials (EKS Pod Identity sets it): `https://`, or `http://` to a loopback address or the ECS / EKS agent (`169.254.170.2`, `169.254.170.23`, `[fd00:ec2::23]`).",
+      "name": "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Path of the ECS task role credentials, read from `http://169.254.170.2` (ECS sets it).",
+      "name": "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
       "description": "Address of an S3-compatible service (Cloudflare R2, Backblaze B2, Garage, SeaweedFS…). Unset: Amazon S3.",
       "name": "AWS_ENDPOINT_URL",
       "old_names": [],
       "required": false,
       "secret": false,
       "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Address of AWS STS, where the web identity token is exchanged. Unset: the regional endpoint of AWS_REGION.",
+      "name": "AWS_ENDPOINT_URL_STS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
     },
     {
       "default": "us-east-1",
@@ -1658,12 +1766,48 @@
     },
     {
       "default": null,
+      "description": "IAM role to take with the token of AWS_WEB_IDENTITY_TOKEN_FILE.",
+      "name": "AWS_ROLE_ARN",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "autoxide",
+      "description": "Session name recorded in AWS CloudTrail when taking AWS_ROLE_ARN.",
+      "name": "AWS_ROLE_SESSION_NAME",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
       "description": "Secret of AWS_ACCESS_KEY_ID.",
       "name": "AWS_SECRET_ACCESS_KEY",
       "old_names": [],
       "required": false,
       "secret": true,
       "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Session token that goes with temporary AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (from `aws sts` or SSO). Temporary keys expire: prefer an IAM role (web identity, container or instance credentials) for a server.",
+      "name": "AWS_SESSION_TOKEN",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "File holding an OIDC token to exchange for the S3 credentials of AWS_ROLE_ARN (EKS IAM roles for service accounts set it). Read again at each renewal, as the token is rotated.",
+      "name": "AWS_WEB_IDENTITY_TOKEN_FILE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
     },
     {
       "default": null,
@@ -1705,6 +1849,15 @@
       "default": "60000",
       "description": "With AUTOXIDE_OTEL_METRICS=true: milliseconds between two metric exports.",
       "name": "OTEL_METRIC_EXPORT_INTERVAL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Attributes added to the resource of every exported trace, metric and log, to tell deployments apart: `key=value` pairs separated by commas (`deployment.environment.name=prod,service.namespace=shop`); a value may use `%XX` escapes. `service.name` always comes from OTEL_SERVICE_NAME (default `autoxide`), so one given here is ignored. Standard OpenTelemetry variable.",
+      "name": "OTEL_RESOURCE_ATTRIBUTES",
       "old_names": [],
       "required": false,
       "secret": false,

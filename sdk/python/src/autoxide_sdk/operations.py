@@ -193,6 +193,7 @@ class Operations:
         actor_kind: str | None = None,
         from_: str | None = None,
         to: str | None = None,
+        request_id: str | None = None,
         include: Literal["actor"] | None = None,
         format: Literal["ndjson", "csv"] | None = None,
     ) -> str:
@@ -206,7 +207,7 @@ class Operations:
         """
         return cast(
             'str',
-            self._call('get', '/api/v1/audit/export', query={'actor_user_id': actor_user_id, 'subject': subject, 'action': action, 'module': module, 'actor_kind': actor_kind, 'from': from_, 'to': to, 'include': include, 'format': format}),
+            self._call('get', '/api/v1/audit/export', query={'actor_user_id': actor_user_id, 'subject': subject, 'action': action, 'module': module, 'actor_kind': actor_kind, 'from': from_, 'to': to, 'request_id': request_id, 'include': include, 'format': format}),
         )
 
     def audit_get_entry(
@@ -221,6 +222,21 @@ class Operations:
         return cast(
             'AuditEntryResponse',
             self._call('get', '/api/v1/audit/{id}', path_params={'id': id}),
+        )
+
+    def audit_get_verification(
+        self,
+    ) -> VerificationResponse:
+        """`GET /api/v1/audit/verification`: Get the result of the latest audit log check.
+
+        Requires `audit.verify` at the tenant's root unit (not through an API key for selected
+        records). A check recomputes the tenant's whole hash chain and compares it with the latest
+        checkpoint kept outside the database (when one is configured): `intact` means no entry was
+        changed, removed or inserted after it was written. Start one with `POST /api/v1/audit/verification`.
+        """
+        return cast(
+            'VerificationResponse',
+            self._call('get', '/api/v1/audit/verification'),
         )
 
     def audit_list_activity(
@@ -254,6 +270,7 @@ class Operations:
         actor_kind: str | None = None,
         from_: str | None = None,
         to: str | None = None,
+        request_id: str | None = None,
         include: Literal["actor"] | None = None,
         limit: int | None = None,
         cursor: str | None = None,
@@ -269,23 +286,24 @@ class Operations:
         """
         return cast(
             'Page_AuditEntryResponse',
-            self._call('get', '/api/v1/audit', query={'actor_user_id': actor_user_id, 'subject': subject, 'action': action, 'module': module, 'actor_kind': actor_kind, 'from': from_, 'to': to, 'include': include, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/audit', query={'actor_user_id': actor_user_id, 'subject': subject, 'action': action, 'module': module, 'actor_kind': actor_kind, 'from': from_, 'to': to, 'request_id': request_id, 'include': include, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def audit_verify_chain(
         self,
+        *,
+        idempotency_key: str | None = None,
     ) -> VerificationResponse:
-        """`GET /api/v1/audit/verification`: Check the audit log.
+        """`POST /api/v1/audit/verification`: Start a check of the audit log.
 
         Requires `audit.verify` at the tenant's root unit (not through an API key for selected
-        records). Recomputes the tenant's whole hash chain and compares it with the
-        latest checkpoint kept outside the database (when one is configured): `intact` means no entry
-        was changed, removed or inserted after it was written. Reads the whole log, so it can take a
-        while on a large tenant; changes nothing.
+        records). Queues a check of the tenant's whole hash chain, which reads every entry and can take a
+        while on a large tenant; when one already waits, no second one is queued. Changes no entry. Read the
+        result with `GET /api/v1/audit/verification` once `pending` is `false`.
         """
         return cast(
             'VerificationResponse',
-            self._call('get', '/api/v1/audit/verification'),
+            self._call('post', '/api/v1/audit/verification', headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_accept_invitation(
@@ -548,6 +566,22 @@ class Operations:
         return cast(
             'None',
             self._call('post', '/api/v1/auth/password-reset/confirm', body=body, content_type='application/json'),
+        )
+
+    def auth_confirm_phone(
+        self,
+        *,
+        body: PhoneCodeRequest,
+        idempotency_key: str | None = None,
+    ) -> PhoneResponse:
+        """`POST /api/v1/auth/me/phone/confirm`: Confirm your phone number with the code sent by SMS.
+
+        Needs a session (not an API key or an app's token). The number waiting for the code becomes your verified number.
+        At most 10 tries per hour for an account.
+        """
+        return cast(
+            'PhoneResponse',
+            self._call('post', '/api/v1/auth/me/phone/confirm', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_confirm_totp(
@@ -1179,6 +1213,18 @@ class Operations:
             self._call('get', '/api/v1/auth/oidc-providers/{id}', path_params={'id': id}),
         )
 
+    def auth_get_phone(
+        self,
+    ) -> PhoneResponse:
+        """`GET /api/v1/auth/me/phone`: Your phone number.
+
+        Any signed-in user, for their own account: the verified number and the one waiting for its code.
+        """
+        return cast(
+            'PhoneResponse',
+            self._call('get', '/api/v1/auth/me/phone'),
+        )
+
     def auth_get_role(
         self,
         id: str,
@@ -1288,6 +1334,19 @@ class Operations:
         return cast(
             'Page_MembershipResponse',
             self._call('get', '/api/v1/auth/users/{id}/memberships', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def auth_get_user_phone(
+        self,
+        id: str,
+    ) -> PhoneResponse:
+        """`GET /api/v1/auth/users/{id}/phone`: A user's phone number.
+
+        Requires `auth.users.read` and `auth.read_personal` (a phone number is personal data).
+        """
+        return cast(
+            'PhoneResponse',
+            self._call('get', '/api/v1/auth/users/{id}/phone', path_params={'id': id}),
         )
 
     def auth_get_user_roles(
@@ -2215,6 +2274,21 @@ class Operations:
             self._call('delete', '/api/v1/auth/guardrails/{tenant_id}', path_params={'tenant_id': tenant_id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def auth_remove_phone(
+        self,
+        *,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """`DELETE /api/v1/auth/me/phone`: Remove your phone number.
+
+        Needs a session (not an API key or an app's token). Removes the verified number and any number waiting for its
+        code; no SMS goes to your account afterwards. Succeeds also when you have none.
+        """
+        return cast(
+            'None',
+            self._call('delete', '/api/v1/auth/me/phone', headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def auth_remove_role_activation_rule(
         self,
         id: str,
@@ -2270,6 +2344,23 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/auth/users/{id}/passkeys', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def auth_remove_user_phone(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/users/{id}/phone`: Remove a user's phone number.
+
+        Requires `auth.users.manage`, and every permission the user has. Removes the verified number and any number
+        waiting for its code. Succeeds also when the user has none. An AI agent's call waits for a person's approval (202,
+        see `x-approval`).
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/users/{id}/phone', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_replace_role(
@@ -3000,6 +3091,25 @@ class Operations:
             self._call('put', '/api/v1/auth/users/{id}/password', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_set_user_phone(
+        self,
+        id: str,
+        *,
+        body: PhoneRequest,
+        idempotency_key: str | None = None,
+    ) -> PhoneResponse | dict[str, Any]:
+        """`PUT /api/v1/auth/users/{id}/phone`: Set a user's verified phone number.
+
+        Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than
+        you). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,
+        with no code sent; a number waiting for a code is dropped. The user gets a security mail, and the
+        `auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'PhoneResponse | dict[str, Any]',
+            self._call('put', '/api/v1/auth/users/{id}/phone', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def auth_start_identity_link(
         self,
         slug: str,
@@ -3060,6 +3170,28 @@ class Operations:
         return cast(
             'CeremonyResponse',
             self._call('post', '/api/v1/auth/me/passkeys/registration', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def auth_start_phone_verification(
+        self,
+        *,
+        body: PhoneRequest,
+        idempotency_key: str | None = None,
+    ) -> PhoneResponse:
+        """`PUT /api/v1/auth/me/phone`: Add or change your phone number.
+
+        Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of
+        your account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.
+        Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
+        most 5 codes per hour for an account, 5 per hour to one number in this tenant, and
+        `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server. When the SMS
+        provider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still
+        counts for the number unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
+        you.
+        """
+        return cast(
+            'PhoneResponse',
+            self._call('put', '/api/v1/auth/me/phone', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_start_totp(
@@ -3529,6 +3661,25 @@ class Operations:
             self._call('put', '/api/v1/files/uploads/{id}/parts/{number}', path_params={'id': id, 'number': number}, query={'token': token}, body=body, content_type='application/octet-stream'),
         )
 
+    def files_rescan_files(
+        self,
+        *,
+        body: RescanFilesRequest,
+        idempotency_key: str | None = None,
+    ) -> RescanFilesResponse:
+        """`POST /api/v1/files/scan`: Scan every file in some virus scan states again.
+
+        In the background, every file of the tenant (also in the trash) in one of `scan_status` goes back to
+        `pending_scan` (not downloadable meanwhile) and is scanned again, a batch at a time: for the files uploaded before
+        the scanner was set up, after failed scans, or to check `clean` files with newer virus signatures. Follow the
+        files with `GET /api/v1/files?scan_status=pending_scan`. Asking again while the same state still waits for its
+        turn adds nothing. Requires `files.manage`.
+        """
+        return cast(
+            'RescanFilesResponse',
+            self._call('post', '/api/v1/files/scan', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def files_restore_file(
         self,
         id: str,
@@ -3880,16 +4031,19 @@ class Operations:
         export_id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> TenantExportLink:
+    ) -> TenantExportLink | dict[str, Any]:
         """`POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link`: Create a download link for a data export.
 
         Same permissions as `POST /tenants/{id}/exports`. The link works without signing in for 24
         hours (to open in a browser); a new link replaces the previous one. Links work only while the tenant is
         active, so none is created for a suspended tenant, even for platform staff: download with
         `GET /tenants/{id}/exports/{export_id}/content` instead.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`): the link hands out every record of the
+        tenant, personal data included.
         """
         return cast(
-            'TenantExportLink',
+            'TenantExportLink | dict[str, Any]',
             self._call('post', '/api/v1/kernel/tenants/{id}/exports/{export_id}/link', path_params={'id': id, 'export_id': export_id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
@@ -4578,6 +4732,8 @@ class Operations:
         count: bool | None = None,
         actor_kind: str | None = None,
         api_key_id: str | None = None,
+        access_id: str | None = None,
+        view_session_id: str | None = None,
         path: str | None = None,
         status: int | None = None,
         status_class: str | None = None,
@@ -4587,13 +4743,14 @@ class Operations:
         """`GET /api/v1/kernel/devtools/requests`: List the calls made in this tenant.
 
         Requires `kernel.devtools.read`. Signed-in REST calls and MCP tool calls (path `mcp:<tool>`),
-        newest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). Paths are route templates
-        without real ids; bodies, tokens and query strings are never logged. Calls are written a
-        moment after they finish.
+        newest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). `access_id` lists every
+        call made under one support grant or delegation, `view_session_id` every call of one "view as"
+        session. Paths are route templates without real ids; bodies, tokens and query strings are
+        never logged. Calls are written a moment after they finish.
         """
         return cast(
             'Page_LoggedRequest',
-            self._call('get', '/api/v1/kernel/devtools/requests', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'actor_kind': actor_kind, 'api_key_id': api_key_id, 'path': path, 'status': status, 'status_class': status_class, 'from': from_, 'to': to}),
+            self._call('get', '/api/v1/kernel/devtools/requests', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'actor_kind': actor_kind, 'api_key_id': api_key_id, 'access_id': access_id, 'view_session_id': view_session_id, 'path': path, 'status': status, 'status_class': status_class, 'from': from_, 'to': to}),
         )
 
     def kernel_list_modules(
@@ -6319,6 +6476,24 @@ class Operations:
             self._call('delete', '/api/v1/notifications/templates/{kind}/{channel}/{locale}/published', path_params={'kind': kind, 'channel': channel, 'locale': locale}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def notifications_unsubscribe_from_email(
+        self,
+        token: str,
+    ) -> None:
+        """`POST /api/v1/notifications/public/unsubscribe/{token}`: Turn off one kind of notification email from the mail itself.
+
+        The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry
+        `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
+        mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
+        recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
+        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+        scanner that GETs the address unsubscribes nobody.
+        """
+        return cast(
+            'None',
+            self._call('post', '/api/v1/notifications/public/unsubscribe/{token}', path_params={'token': token}),
+        )
+
     def notifications_update_my_notification(
         self,
         id: str,
@@ -6414,7 +6589,8 @@ class Operations:
 
         Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
         `active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
-        not active, nothing can be written to it or to any unit below it.
+        not active, nothing can be written to it or to any unit below it. A unit is archived only once
+        every child unit is archived (or moved away), and reactivated only under a parent that is not archived.
         """
         return cast(
             'UnitResponse',
@@ -6668,6 +6844,7 @@ class Operations:
         self,
         *,
         parent_id: str | None = None,
+        under: str | None = None,
         type: str | None = None,
         status: Literal["pending", "active", "suspended", "archived"] | None = None,
         q: str | None = None,
@@ -6683,7 +6860,7 @@ class Operations:
         """
         return cast(
             'Page_UnitResponse',
-            self._call('get', '/api/v1/organizations/units', query={'parent_id': parent_id, 'type': type, 'status': status, 'q': q, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/organizations/units', query={'parent_id': parent_id, 'under': under, 'type': type, 'status': status, 'q': q, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def organizations_move_unit(
@@ -6802,14 +6979,51 @@ class Operations:
     ) -> RequestResponse | dict[str, Any]:
         """`POST /api/v1/privacy/requests/{id}/close`: Close a request as completed or rejected.
 
-        Closing a completed `withdraw_consent` request with a `purpose_id` also records the withdrawal in the consent
-        history. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
+        Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
+        `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
         closes the person's open requests by itself. A closed request cannot be reopened. Requires
         `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
         """
         return cast(
             'RequestResponse | dict[str, Any]',
             self._call('post', '/api/v1/privacy/requests/{id}/close', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def privacy_confirm_privacy_request_contact(
+        self,
+        id: str,
+        *,
+        body: ConfirmContactRequest,
+        idempotency_key: str | None = None,
+    ) -> RequestResponse | dict[str, Any]:
+        """`POST /api/v1/privacy/requests/{id}/contact/confirm`: Confirm the email address left with a request, for its owner.
+
+        For an address still `pending` (`contact_status`): staff who checked it belongs to the person who left it (a parent
+        who came in person, a call back) confirm it, with the reason. From then on it is as if its owner had confirmed it
+        from the mail: news of the request is mailed there, including an extension or closing told before. The address
+        itself is never returned. Calling it again once `confirmed` or `on_record` returns the request unchanged. Requires
+        `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
+        """
+        return cast(
+            'RequestResponse | dict[str, Any]',
+            self._call('post', '/api/v1/privacy/requests/{id}/contact/confirm', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def privacy_confirm_request_contact(
+        self,
+        *,
+        body: ContactConfirmBody,
+    ) -> ContactConfirmed:
+        """`POST /api/v1/privacy/request-contacts/confirm`: Confirm the email address you left with a data subject request, without an account.
+
+        An address that is not the person's own address on record (a parent or guardian making the request, staff
+        recording it) gets only a mail asking to confirm it, with a token valid for 7 days. Until it is confirmed, no news
+        about the request (an extension, the outcome) is mailed there; an address not confirmed in time is deleted. When the
+        request already has news, it is mailed right after. Calling again after confirming answers the same.
+        """
+        return cast(
+            'ContactConfirmed',
+            self._call('post', '/api/v1/privacy/request-contacts/confirm', body=body, content_type='application/json'),
         )
 
     def privacy_create_dossier(
@@ -6834,13 +7048,15 @@ class Operations:
         *,
         body: PurposeRequest,
         idempotency_key: str | None = None,
-    ) -> PurposeResponse:
+    ) -> PurposeResponse | dict[str, Any]:
         """`POST /api/v1/privacy/purposes`: Declare a processing purpose.
 
-        Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1.
+        Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1. An AI
+        agent's call waits for a person's approval (202): a purpose not resting on consent lets processing go on for
+        everyone.
         """
         return cast(
-            'PurposeResponse',
+            'PurposeResponse | dict[str, Any]',
             self._call('post', '/api/v1/privacy/purposes', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -7030,7 +7246,8 @@ class Operations:
         """`GET /api/v1/privacy/notices/{key}`: Read the notice of a purpose without signing in.
 
         What a person reads before consenting, including people without an account (a form, a link in a mail): the text,
-        its version (to send with the consent) and whether sensitive data is processed. Nothing else about the purpose.
+        its version (to send with the consent), whether sensitive data is processed, and the legal basis (ask for consent
+        only under `consent`). Nothing else about the purpose.
         """
         return cast(
             'PublicNoticeResponse',
@@ -7048,6 +7265,20 @@ class Operations:
         return cast(
             'PurposeResponse',
             self._call('get', '/api/v1/privacy/purposes/{id}', path_params={'id': id}),
+        )
+
+    def privacy_get_purpose_notice(
+        self,
+        id: str,
+        version: int,
+    ) -> NoticeResponse:
+        """`GET /api/v1/privacy/purposes/{id}/notices/{version}`: Get one version of the notice of a purpose.
+
+        What that version said, as proof of what a person consented to. Any signed-in user.
+        """
+        return cast(
+            'NoticeResponse',
+            self._call('get', '/api/v1/privacy/purposes/{id}/notices/{version}', path_params={'id': id, 'version': version}),
         )
 
     def privacy_get_subject(
@@ -7077,7 +7308,8 @@ class Operations:
         Needs no account: the token of the link names the person (the same token as for
         `POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).
         Lists every request about that person, newest first unless `order=asc`: kind, status, date received, legal
-        deadlines, date closed. The details of a request and who made it are never shown here.
+        deadlines, date closed, and what staff wrote for the person about an extension or the outcome. The details of a
+        request and who made it are never shown here.
         """
         return cast(
             'Page_SubjectRequestStatus',
@@ -7236,15 +7468,20 @@ class Operations:
         count: bool | None = None,
         status: str | None = None,
         user_id: str | None = None,
+        kind: str | None = None,
+        assignee_id: str | None = None,
+        due_before: str | None = None,
+        sort: str | None = None,
     ) -> Page_RequestResponse:
         """`GET /api/v1/privacy/requests`: List the data subject requests.
 
-        Requires `privacy.requests.read` for the whole tenant. Newest first unless `order=asc`; filter by `status` or
-        `user_id`.
+        Requires `privacy.requests.read` for the whole tenant. Newest first by default; `sort=due` puts the soonest
+        deadline first. Filter by `status`, `user_id`, `kind`, `assignee_id`, or `due_before` (open requests due before a
+        moment: overdue, or soon due).
         """
         return cast(
             'Page_RequestResponse',
-            self._call('get', '/api/v1/privacy/requests', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'user_id': user_id}),
+            self._call('get', '/api/v1/privacy/requests', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'user_id': user_id, 'kind': kind, 'assignee_id': assignee_id, 'due_before': due_before, 'sort': sort}),
         )
 
     def privacy_list_privacy_rules(
@@ -7383,15 +7620,17 @@ class Operations:
         *,
         body: NoticeRequest,
         idempotency_key: str | None = None,
-    ) -> PurposeResponse:
+    ) -> PurposeResponse | dict[str, Any]:
         """`POST /api/v1/privacy/purposes/{id}/notices`: Publish a new version of the notice of a purpose.
 
-        Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless
+        Requires `privacy.purposes.manage` for the whole tenant; an AI agent's call waits for a person's approval (202): a
+        change of `legal_basis` decides whether everyone's data may be processed. New consents must be given to the new
+        version. Unless
         `reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)
         until the person consents again.
         """
         return cast(
-            'PurposeResponse',
+            'PurposeResponse | dict[str, Any]',
             self._call('post', '/api/v1/privacy/purposes/{id}/notices', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -7589,6 +7828,23 @@ class Operations:
             self._call('put', '/api/v1/privacy/me/consents/{purpose_id}', path_params={'purpose_id': purpose_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def privacy_set_own_birth_date(
+        self,
+        *,
+        body: OwnBirthDateRequest,
+        idempotency_key: str | None = None,
+    ) -> SubjectResponse:
+        """`PUT /api/v1/privacy/me/birth-date`: Give your own birth date.
+
+        For an app that asks your age (for example at sign-up): from then on, while you are a child, your consent counts
+        only with a parent's or guardian's. Given once: giving the same date again changes nothing; a different one is
+        refused, and the staff handling personal data correct it. Any signed-in user, for themselves.
+        """
+        return cast(
+            'SubjectResponse',
+            self._call('put', '/api/v1/privacy/me/birth-date', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def privacy_set_subject_birth_date(
         self,
         id: str,
@@ -7654,8 +7910,8 @@ class Operations:
 
         Needs no account: the token of the link names the person. The server records when it was received and the legal
         deadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link
-        was sent to. At most 5 open requests per person through links. `Location` names the request in the staff API
-        (`GET /api/v1/privacy/requests/{id}`), which the person cannot read.
+        was sent to. At most 5 open requests per person through links. `Location` names where the person sees it with the
+        same token: `POST /api/v1/privacy/subject-requests/status`.
         """
         return cast(
             'SubjectRequestReceipt',
@@ -7753,7 +8009,8 @@ class Operations:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
 
         The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
-        past it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.
+        past it the answer is `403 webhooks.endpoint_limit_exceeded`. Every tenant also stops at the server's cap
+        (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, default 1000): `403 webhooks.endpoint_cap_reached`. Delete one to free a slot.
 
         Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
         and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
@@ -7763,7 +8020,9 @@ class Operations:
         `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
         `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
         (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-        Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
+        Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts); a 429 or
+        503 with `Retry-After` holds every delivery to the endpoint that long (at most one hour), and a 410 Gone turns the
+        endpoint off (`paused_reason` `endpoint_gone`) without retrying. The response
         carries the signing secret, shown only once.
         """
         return cast(

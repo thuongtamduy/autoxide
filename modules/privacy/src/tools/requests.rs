@@ -47,6 +47,11 @@ pub(crate) struct RecordRequestInput {
     guardian_relation: Option<String>,
     /// Name of the parent or guardian, 1 to 200 characters (with `guardian_relation`).
     guardian_name: Option<String>,
+    /// Email address to tell how the request stands, for a person without an account or the parent or guardian who
+    /// made it. Unless it is the subject's own address on record (and no guardian), its owner must confirm it first
+    /// through a mail (valid 7 days); no news is mailed there before. Deleted a day after the request closes, or when
+    /// not confirmed in time.
+    contact_email: Option<String>,
 }
 
 /// Changes to an open request; omitted fields stay as they are.
@@ -85,10 +90,21 @@ pub(crate) struct LiftRequestInput {
     reason: String,
 }
 
+/// Why staff confirm the address left with a request for its owner.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConfirmContactInput {
+    /// Id of the request whose address is `pending` (`contact_status`).
+    id: Uuid,
+    /// How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters.
+    reason: String,
+}
+
 pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
     let (mine, record, get, update) =
         (service.clone(), service.clone(), service.clone(), service.clone());
-    let (extend, export, lift) = (service.clone(), service.clone(), service.clone());
+    let (extend, export, lift, contact) =
+        (service.clone(), service.clone(), service.clone(), service.clone());
     vec![
         Tool::new(
             "get_my_request",
@@ -101,7 +117,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                     if request.user_id != principal.user_id() {
                         return Err(crate::requests::request_not_found(input.id));
                     }
-                    Ok::<_, Error>(RequestResponse::from(request))
+                    Ok::<_, Error>(RequestResponse::for_subject(request))
                 }
             },
         )
@@ -121,6 +137,9 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                             details: input.details,
                             purpose_id: input.purpose_id,
                             guardian: super::guardian(input.guardian_relation, input.guardian_name),
+                            contact: input
+                                .contact_email
+                                .map(|email| crate::request_contact::Contact { email, locale: None }),
                         },
                         channel: input.channel,
                         received_at: input.received_at,
@@ -204,6 +223,24 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 async move {
                     let request =
                         service.lift_restriction(&tenant, &principal, input.id, input.reason).await?;
+                    Ok::<_, Error>(RequestResponse::from(request))
+                }
+            },
+        )
+        .requires(REQUESTS_MANAGE)
+        .idempotent()
+        .requires_approval_for_agent(),
+        Tool::new(
+            "confirm_privacy_request_contact",
+            "Confirm, for its owner, the email address left with a request (`contact_status` `pending`) once staff \
+             checked it is theirs, with the reason; news of the request is then mailed there, including any told \
+             before. Calling it again once confirmed returns the request unchanged.",
+            move |tenant: TenantContext, principal: Principal, input: ConfirmContactInput| {
+                let service = contact.clone();
+                async move {
+                    let request = service
+                        .confirm_contact_for(&tenant, &principal, input.id, input.reason)
+                        .await?;
                     Ok::<_, Error>(RequestResponse::from(request))
                 }
             },

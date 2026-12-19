@@ -226,13 +226,16 @@ class Address(TypedDict):
 class AddressInput(TypedDict):
     """An address to check: codes only; names are filled in."""
 
+    #: Code of the commune, ward or special zone in that province (5 digits for Vietnam).
     commune_code: str
 
+    #: ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
     country: str
 
     #: House number, street, village… (1 to 300 characters).
     line: str
 
+    #: Code of the province (2 digits for Vietnam).
     province_code: str
 
 
@@ -545,6 +548,8 @@ class AuditEntryResponse(TypedDict):
     #: unit and the units below it.
     org_id: str
 
+    origin: NotRequired[RequestOriginResponse | None]
+
     #: When the audit log recorded it (shortly after).
     recorded_at: str
 
@@ -759,6 +764,12 @@ class BreachResponse(TypedDict):
     authority_reference: NotRequired[str | None]
 
     closed_at: NotRequired[str | None]
+
+    #: Number or code of the report confirming the breach, drawn up by the controller.
+    confirmation_reference: NotRequired[str | None]
+
+    #: When that report was drawn up; required before closing.
+    confirmed_at: NotRequired[str | None]
 
     consequences: str
 
@@ -1040,6 +1051,12 @@ class CloseRequest(TypedDict):
     #: `completed` (done) or `rejected` (not done, for a reason the law allows).
     outcome: str
 
+    #: For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in
+    #: `GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).
+    #: Required to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused
+    #: only on such a ground. Not allowed with `completed` or another kind.
+    refusal_basis: NotRequired[str | None]
+
     #: What was done, or why not; 1 to 5000 characters.
     resolution: str
 
@@ -1079,6 +1096,13 @@ class Conditions(TypedDict):
 
     #: Only during these working hours.
     hours: NotRequired[ConditionsHours1 | None]
+
+
+class ConfirmContactRequest(TypedDict):
+    """Why staff confirm the address left with a request for its owner."""
+
+    #: How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters.
+    reason: str
 
 
 class ConflictResponse(TypedDict):
@@ -1221,6 +1245,20 @@ class ConsentStateResponse(TypedDict):
     user_id: str
 
 
+class ContactConfirmBody(TypedDict):
+    """The token of a mail asking to confirm an email address left with a data subject request."""
+
+    #: The token from the mail.
+    token: str
+
+
+class ContactConfirmed(TypedDict):
+    """A confirmed address."""
+
+    #: Id of the request the address will be told about.
+    request_id: str
+
+
 class ControllerRequest(TypedDict):
     """The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the
     controller. It replaces the whole profile: an omitted text means "not given".
@@ -1353,8 +1391,8 @@ class CreateEndpointRequest(TypedDict):
     #: What the endpoint is for, up to 200 characters.
     description: NotRequired[str]
 
-    #: Event names to receive (see `GET /api/v1/webhooks/events`), or `["*"]` for every
-    #: event.
+    #: Event names to receive (see `GET /api/v1/webhooks/events`), `<module>.*` for every event of a module (e.g.
+    #: `auth.*`, including ones added later), or `["*"]` for every event.
     events: list[str]
 
     #: Extra headers sent with each request, e.g. a token the receiver checks: at most 10, names as in HTTP (any
@@ -1399,6 +1437,13 @@ class CreateScimGroupMappingRequest(TypedDict):
 
 class CreateScimTokenRequest(TypedDict):
     """A new SCIM token."""
+
+    #: Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call
+    #: from elsewhere gets 401. Empty or left out: any address.
+    allowed_ips: NotRequired[list[str]]
+
+    #: Days until the token stops working, 1 to 365 (default 365). Rotate before then.
+    expires_in_days: NotRequired[int | None]
 
     #: 1–100 characters, e.g. the identity provider it is for.
     name: str
@@ -1468,6 +1513,10 @@ class CreateShareLinkRequest(TypedDict):
 
 class CreateUnitRequest(TypedDict):
     """A new unit."""
+
+    #: Postal address; the commune must be in force today and in the province. Needs the `address` module
+    #: (`organizations.address_unsupported` otherwise).
+    address: NotRequired[AddressInput | None]
 
     #: Internal code, 1 to 64 characters, unique in the tenant.
     code: NotRequired[str | None]
@@ -1579,7 +1628,7 @@ class CreatedEndpointResponse(TypedDict):
     #: When it was turned off; `null` while it receives events.
     disabled_at: NotRequired[str | None]
 
-    #: Event names it receives; `*` means every event.
+    #: Event names it receives; `<module>.*` means every event of that module, `*` every event.
     events: list[str]
 
     #: Names of the extra headers sent with each request (lowercase). Their values are never shown: set them again
@@ -1598,7 +1647,8 @@ class CreatedEndpointResponse(TypedDict):
     #: send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
     #: for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
     #: `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
+    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
+    #: receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
     #: (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
     #: the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
     #: the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -1650,6 +1700,9 @@ class CreatedScimGroupMappingResponse(TypedDict):
 class CreatedScimTokenResponse(TypedDict):
     """A SCIM token just created: the only time its secret is shown."""
 
+    #: Addresses or ranges the identity provider may call from; empty: any.
+    allowed_ips: list[str]
+
     created_at: str
 
     #: The user who created it.
@@ -1661,6 +1714,10 @@ class CreatedScimTokenResponse(TypedDict):
     #: new token from an account with the needed roles and revoke this one. `active` does not mean the
     #: creator still holds every role your group mappings give.
     creator_status: ScimTokenCreatorStatus
+
+    #: When the token stops working; the identity provider then gets 401 until it holds a new
+    #: token.
+    expires_at: NotRequired[str | None]
 
     id: str
 
@@ -1854,6 +1911,13 @@ class Data_ConsentStateResponse(TypedDict):
 
     #: A person's latest answer to a purpose, and whether it counts now.
     data: ConsentStateResponse
+
+
+class Data_ContactConfirmed(TypedDict):
+    """Envelope of a single result."""
+
+    #: A confirmed address.
+    data: ContactConfirmed
 
 
 class Data_ControllerResponse(TypedDict):
@@ -2133,6 +2197,13 @@ class Data_NavigationView(TypedDict):
     data: NavigationView
 
 
+class Data_NoticeResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: One version of the notice of a purpose: what the person reads before consenting.
+    data: NoticeResponse
+
+
 class Data_NotificationBranding(TypedDict):
     """Envelope of a single result."""
 
@@ -2297,6 +2368,13 @@ class Data_PersonalDataResponse(TypedDict):
     data: PersonalDataResponse
 
 
+class Data_PhoneResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: The phone number of an account.
+    data: PhoneResponse
+
+
 class Data_Plan(TypedDict):
     """Envelope of a single result."""
 
@@ -2394,6 +2472,13 @@ class Data_RequeuedJob(TypedDict):
 
     #: A module job queued again.
     data: RequeuedJob
+
+
+class Data_RescanFilesResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: The scan states whose files are being scanned again.
+    data: RescanFilesResponse
 
 
 class Data_RoleResponse(TypedDict):
@@ -2665,7 +2750,7 @@ class Data_Vec_RoleResponse(TypedDict):
 class Data_VerificationResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: Result of checking the audit log.
+    #: Result of the latest check of the audit log, and whether a check waits or runs.
     data: VerificationResponse
 
 
@@ -2859,7 +2944,8 @@ class DeliveryDetailResponse(TypedDict):
     last_attempt_at: NotRequired[str | None]
 
     #: Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
-    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or
+    #: `endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).
     last_error: NotRequired[str | None]
 
     #: HTTP status of the last answer; `null` when there was none.
@@ -2901,7 +2987,8 @@ class DeliveryResponse(TypedDict):
     last_attempt_at: NotRequired[str | None]
 
     #: Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
-    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or
+    #: `endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).
     last_error: NotRequired[str | None]
 
     #: HTTP status of the last answer; `null` when there was none.
@@ -3045,6 +3132,14 @@ class DossierResponse(TypedDict):
 
     title: str
 
+    #: For a filed version still in force: the deadline to file an update after a change the law names (Decree
+    #: 356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.
+    update_due_at: NotRequired[str | None]
+
+    #: What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)
+    #: or `protection_contact` (the data protection unit or contact changed: 10 days).
+    update_reason: NotRequired[str | None]
+
     updated_at: str
 
     #: Starts at 1; updating a completed dossier drafts the next version.
@@ -3068,6 +3163,14 @@ class DossierRule(TypedDict):
 
     #: Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed.
     submit_within_days: NotRequired[int | None]
+
+    #: Once filed, days to update it after a reorganisation, a change of the party providing data protection services,
+    #: or of the business lines; `null`: no update duty.
+    update_days: NotRequired[int | None]
+
+    #: Once filed, months between updates (counted from the first filing) when a new purpose or a new party appears;
+    #: `null`: not filed, no update duty.
+    update_months: NotRequired[int | None]
 
 
 class DossierSubmissionRequest(TypedDict):
@@ -3145,7 +3248,7 @@ class EndpointResponse(TypedDict):
     #: When it was turned off; `null` while it receives events.
     disabled_at: NotRequired[str | None]
 
-    #: Event names it receives; `*` means every event.
+    #: Event names it receives; `<module>.*` means every event of that module, `*` every event.
     events: list[str]
 
     #: Names of the extra headers sent with each request (lowercase). Their values are never shown: set them again
@@ -3164,7 +3267,8 @@ class EndpointResponse(TypedDict):
     #: send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
     #: for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
     #: `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
+    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
+    #: receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
     #: (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
     #: the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
     #: the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -3819,6 +3923,28 @@ class LastDelivery(TypedDict):
     status: str
 
 
+class LegalBasis(TypedDict):
+    """A legal basis to process personal data for a purpose, or a ground to refuse a data subject request."""
+
+    #: The legal basis (Vietnamese citation).
+    basis: str
+
+    #: What it covers, in English.
+    description: str
+
+    #: Key to name it by (`legal_basis` of a purpose, `refusal_basis` of a closed request).
+    key: str
+
+    #: The basis as the legal text names it (Vietnamese).
+    label: str
+
+    #: `true`: a purpose may rest on it. Every basis but `consent` processes data without consent.
+    purpose: bool
+
+    #: The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none.
+    refuses: list[str]
+
+
 class LiftRequest(TypedDict):
     """Why a completed restriction or objection is lifted."""
 
@@ -3871,10 +3997,18 @@ class LinkStartRequest(TypedDict):
 class LoggedRequest(TypedDict):
     """One call in the log of the tenant."""
 
+    #: How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+    #: staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
+    access: str
+
+    #: The delegation or support grant the caller entered through; filter by it to see every call made under
+    #: one grant.
+    access_id: NotRequired[str | None]
+
     #: `user`, `agent`, `service`, `system`, `support`, `app` or `scim`.
     actor_kind: str
 
-    #: The API key used, when the call came with one.
+    #: The API key used, when the call came with one; for an OAuth client, its grant.
     api_key_id: NotRequired[str | None]
 
     #: The approval request the call created (`202`) or used (`Autoxide-Approval`).
@@ -3908,6 +4042,10 @@ class LoggedRequest(TypedDict):
     trace_id: NotRequired[str | None]
 
     user_id: NotRequired[str | None]
+
+    #: The "view as" session the call was made in (`user_id` is then the person viewing); filter by it to see
+    #: every call of one session.
+    view_session_id: NotRequired[str | None]
 
 
 class LoginLinkConfirmation(TypedDict):
@@ -3984,7 +4122,8 @@ class MailMessageResponse(TypedDict):
     created_at: str
 
     #: Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-    #: the sender may no longer view it); `null` otherwise.
+    #: the sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted
+    #: before the mail could be sent); `null` otherwise.
     failure: NotRequired[str | None]
 
     #: Id of the mail (also the id of the job that sends it).
@@ -3993,8 +4132,10 @@ class MailMessageResponse(TypedDict):
     #: The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given.
     provider_code: NotRequired[str | None]
 
-    #: The recipient, masked: the first letter and the domain.
-    recipient: str
+    #: The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private
+    #: (e.g. a mail about a personal data request to a person without an account): such a row never shows or matches
+    #: an address, not even through the `email` filter.
+    recipient: NotRequired[str | None]
 
     #: When the receiving server accepted the mail.
     sent_at: NotRequired[str | None]
@@ -4111,9 +4252,10 @@ class MeResponse(TypedDict):
     #: request. Change it with `PATCH /api/v1/auth/me`.
     locale: NotRequired[str | None]
 
-    #: `true` when a role of yours needs two-step sign-in and it is off: that role's permissions
-    #: are left out of `permissions` until you turn on an authenticator app
-    #: (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
+    #: `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
+    #: role's permissions are left out of `permissions` until you turn on an authenticator app
+    #: (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
+    #: delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
     mfa_required: bool
 
     #: Display name.
@@ -4624,6 +4766,11 @@ class MyTenantResponse(TypedDict):
     #: Send it in the header `Autoxide-Tenant` to work there.
     id: str
 
+    #: `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
+    #: passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
+    #: (`support`, which cannot be entered until then) are held back.
+    mfa_required: bool
+
     name: str
 
     slug: str
@@ -4739,13 +4886,19 @@ class NewTenantDomain(TypedDict):
 class NoticeRequest(TypedDict):
     """A new version of the notice of a purpose."""
 
+    #: See `basis_detail` of `POST /api/v1/privacy/purposes`; omitted: kept from the notice in use when the basis stays.
+    basis_detail: NotRequired[str | None]
+
     data_kinds: NotRequired[list[str]]
+
+    #: See `legal_basis` of `POST /api/v1/privacy/purposes`; omitted: the basis of the notice in use.
+    legal_basis: NotRequired[str | None]
 
     #: `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
     #: consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
     #: consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
     #: `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-    #: merged tenant.
+    #: merged tenant, or changes `legal_basis`.
     reconsent: NotRequired[bool | None]
 
     sensitive: NotRequired[bool]
@@ -4757,12 +4910,19 @@ class NoticeRequest(TypedDict):
 class NoticeResponse(TypedDict):
     """One version of the notice of a purpose: what the person reads before consenting."""
 
+    #: For a basis other than `consent`: the agreement, the law or the reason.
+    basis_detail: NotRequired[str | None]
+
     created_at: str
 
     #: Kinds of personal data processed, e.g. `email`, `phone`.
     data_kinds: list[str]
 
     id: str
+
+    #: What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in
+    #: `GET /api/v1/privacy/rules`).
+    legal_basis: str
 
     purpose_id: str
 
@@ -5088,7 +5248,9 @@ class NotificationKindSchema(TypedDict):
 class NotificationMessage(TypedDict):
     """One message of the send log (one notification on one channel)."""
 
-    #: Email or phone number; `null` for push and in-app, and after the retention time.
+    #: Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
+    #: `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
+    #: or a guardian.
     address: NotRequired[str | None]
 
     #: Ids of the files attached to an email sent with `POST /messages/email`.
@@ -5674,6 +5836,13 @@ class OpsBacklog(TypedDict):
     databases: list[DatabaseBacklog]
 
 
+class OwnBirthDateRequest(TypedDict):
+    """Your own birth date."""
+
+    #: `YYYY-MM-DD`; not in the future, not before 1900.
+    birth_date: str
+
+
 # One page of a list.
 Page_ActivationResponse: TypeAlias = 'Page[ActivationResponse]'
 
@@ -6134,6 +6303,42 @@ class PersonalDataResponse(TypedDict):
     auth: dict[str, Any]
 
 
+class PhoneCodeRequest(TypedDict):
+    """The code sent by SMS."""
+
+    #: The 6-digit code.
+    code: str
+
+
+class PhoneRequest(TypedDict):
+    """A phone number for an account."""
+
+    #: The number: international (`+84912345678`, `0084912345678`), or national (`0912345678`) when the server sets
+    #: a default country (`AUTOXIDE_AUTH_PHONE_COUNTRY_CODE`). Spaces, dots, dashes and brackets are ignored.
+    phone: str
+
+
+class PhoneResponse(TypedDict):
+    """The phone number of an account."""
+
+    #: When the code sent to `pending_phone` expires.
+    code_expires_at: NotRequired[str | None]
+
+    #: The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once
+    #: confirmed with `POST /api/v1/auth/me/phone/confirm`.
+    pending_phone: NotRequired[str | None]
+
+    #: The verified number, E.164; `null` when the account has none. SMS to the account go to this number.
+    phone: NotRequired[str | None]
+
+    #: When `phone` was verified; `null` when there is none.
+    verified_at: NotRequired[str | None]
+
+    #: How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an
+    #: administrator); `null` when there is none.
+    verified_by: NotRequired[str | None]
+
+
 class Placement(TypedDict):
     """Where tenants' data is kept: one database. Connection URLs are never shown."""
 
@@ -6461,6 +6666,10 @@ class ProviderResponse(TypedDict):
 class PublicNoticeResponse(TypedDict):
     """The notice of a purpose, to read before consenting."""
 
+    #: What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for
+    #: information (consent is refused with `409 privacy.consent_not_basis`).
+    legal_basis: str
+
     #: Key of the purpose.
     purpose: str
 
@@ -6492,6 +6701,9 @@ class PublicProviderResponse(TypedDict):
 class PurposeRequest(TypedDict):
     """A new processing purpose and the first version of its notice."""
 
+    #: Required for a basis other than `consent`, 1 to 1000 characters: the agreement, the law or the reason.
+    basis_detail: NotRequired[str | None]
+
     #: Kinds of personal data processed (up to 30), e.g. `email`.
     data_kinds: NotRequired[list[str]]
 
@@ -6500,6 +6712,11 @@ class PurposeRequest(TypedDict):
 
     #: Stable key, unique in the tenant: 1 to 100 lowercase letters, digits, `_` or `.`.
     key: str
+
+    #: What the processing rests on: `consent` (the default), or a case where the law needs no consent (`contract`,
+    #: `legal_obligation`…; the list is `legal_bases` with `purpose: true` in `GET /api/v1/privacy/rules`). A purpose
+    #: not resting on consent takes no consent, and `has_consent` answers whether processing may go on.
+    legal_basis: NotRequired[str | None]
 
     #: 1 to 200 characters.
     name: str
@@ -6603,6 +6820,13 @@ class RecordRequestBody(TypedDict):
 
     #: `paper`, `call`, `sms`, `email` or `other`.
     channel: str
+
+    #: Email address to tell how the request stands, for a person without an account or the parent or guardian who
+    #: made it (ignored for a user without `guardian`). Unless it is the subject's own address on record (and no
+    #: `guardian`), its owner must confirm it first through a mail (link valid 7 days, see
+    #: `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+    #: after the request closes, or when not confirmed in time.
+    contact_email: NotRequired[str | None]
 
     details: NotRequired[str]
 
@@ -6900,6 +7124,9 @@ class Reminders(TypedDict):
 
     breach_hours_before: int
 
+    #: Before the deadline to update a filed dossier.
+    dossier_hours_before: int
+
     request_hours_before: int
 
 
@@ -6919,6 +7146,19 @@ class RequestLinkBody(TypedDict):
     email: str
 
 
+class RequestOriginResponse(TypedDict):
+    """The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months)."""
+
+    #: The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit.
+    client_ip: NotRequired[str | None]
+
+    #: The client's source port; `null` when unknown or without `audit.read_origin`.
+    client_port: NotRequired[int | None]
+
+    #: The request id (`x-request-id`), as in the server's request log.
+    request_id: NotRequired[str | None]
+
+
 class RequestResponse(TypedDict):
     """A data subject request and its legal deadlines."""
 
@@ -6929,6 +7169,26 @@ class RequestResponse(TypedDict):
     channel: str
 
     closed_at: NotRequired[str | None]
+
+    #: For a `pending` address: when it is removed unless confirmed.
+    contact_confirm_by: NotRequired[str | None]
+
+    #: Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).
+    contact_confirm_reason: NotRequired[str | None]
+
+    #: When the address was confirmed.
+    contact_confirmed_at: NotRequired[str | None]
+
+    #: The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own
+    #: requests (`/api/v1/privacy/me/requests`).
+    contact_confirmed_by: NotRequired[str | None]
+
+    #: The email address left to tell how the request stands; the address itself is never returned. `pending`: its
+    #: owner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs
+    #: can confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its
+    #: owner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none
+    #: kept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).
+    contact_status: NotRequired[str | None]
 
     details: str
 
@@ -6970,6 +7230,10 @@ class RequestResponse(TypedDict):
     purpose_id: NotRequired[str | None]
 
     received_at: str
+
+    #: For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
+    #: `GET /api/v1/privacy/rules`).
+    refusal_basis: NotRequired[str | None]
 
     resolution: NotRequired[str | None]
 
@@ -7036,6 +7300,21 @@ class RequeuedJob(TypedDict):
     kind: str
 
     module: str
+
+
+class RescanFilesRequest(TypedDict):
+    """Which files to scan again."""
+
+    #: Every file with one of these virus scan states is scanned again: `unscanned` (uploaded before a scanner was
+    #: set up), `scan_failed`, `clean` (to check with newer virus signatures) or `infected`.
+    scan_status: list[str]
+
+
+class RescanFilesResponse(TypedDict):
+    """The scan states whose files are being scanned again."""
+
+    #: The states taken on, sorted, without duplicates.
+    scan_status: list[str]
 
 
 class ResetConfirmation(TypedDict):
@@ -7226,6 +7505,10 @@ class RuleVersion(TypedDict):
 
     #: First day (Vietnam time, `YYYY-MM-DD`) this version applies to.
     effective_from: str
+
+    #: The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse
+    #: a request.
+    legal_bases: list[LegalBasis]
 
     reminders: Reminders
 
@@ -7448,6 +7731,9 @@ ScimTokenCreatorStatus: TypeAlias = 'Literal["active", "disabled", "deleted", "m
 class ScimTokenResponse(TypedDict):
     """A SCIM token of the tenant, without its secret."""
 
+    #: Addresses or ranges the identity provider may call from; empty: any.
+    allowed_ips: list[str]
+
     created_at: str
 
     #: The user who created it.
@@ -7459,6 +7745,10 @@ class ScimTokenResponse(TypedDict):
     #: new token from an account with the needed roles and revoke this one. `active` does not mean the
     #: creator still holds every role your group mappings give.
     creator_status: ScimTokenCreatorStatus
+
+    #: When the token stops working; the identity provider then gets 401 until it holds a new
+    #: token.
+    expires_at: NotRequired[str | None]
 
     id: str
 
@@ -7805,6 +8095,13 @@ class SubjectExport(TypedDict):
 class SubjectRequestBody(TypedDict):
     """A data subject request made through a request link, without an account."""
 
+    #: Email address to tell how the request stands (an extension, the outcome), for the person or the parent or
+    #: guardian who made it. Without `guardian` it must be the address the link was sent to (otherwise 422 on
+    #: `contact_email`). With `guardian`, its owner must confirm it first through a mail (link valid 7 days, see
+    #: `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+    #: after the request closes, or when not confirmed in time. Without it, check the status with the token.
+    contact_email: NotRequired[str | None]
+
     #: What you ask, up to 5000 characters.
     details: NotRequired[str]
 
@@ -7841,7 +8138,7 @@ class SubjectRequestReceipt(TypedDict):
 
 
 class SubjectRequestStatus(TypedDict):
-    """Where one of your requests stands: its kind, status and dates, nothing more."""
+    """Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome."""
 
     #: When it was closed (completed, rejected or cancelled); `null` while open.
     closed_at: NotRequired[str | None]
@@ -7849,10 +8146,22 @@ class SubjectRequestStatus(TypedDict):
     #: Legal deadline to carry it out, including the one extension the law allows, if used.
     due_at: str
 
+    #: Days added by the one extension the law allows (0: none).
+    extension_days: int
+
+    #: Why it was extended, as written for the person.
+    extension_reason: NotRequired[str | None]
+
     #: See `kind` of `POST /api/v1/privacy/me/requests`.
     kind: str
 
     received_at: str
+
+    #: For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`).
+    refusal_basis: NotRequired[str | None]
+
+    #: What was done, or why it was refused, as written for the person when it was closed.
+    resolution: NotRequired[str | None]
 
     #: Legal deadline for the first answer.
     respond_by: str
@@ -7901,6 +8210,12 @@ class SubjectResponse(TypedDict):
 
 class SubmitRequest(TypedDict):
     """A data subject request."""
+
+    #: Email address to tell how the request stands, kept only when `guardian` is given (a signed-in person is told in
+    #: the app and by their account mail). Its owner must confirm it first through a mail (link valid 7 days, see
+    #: `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Deleted a day after the request
+    #: closes, or when not confirmed in time.
+    contact_email: NotRequired[str | None]
 
     #: What you ask, up to 5000 characters.
     details: NotRequired[str]
@@ -8271,7 +8586,8 @@ class TenantErasure(TypedDict):
 
     slug: str
 
-    #: Rows deleted, per table (tables with none are left out).
+    #: Rows deleted, per table, as the deletion counted them (tables with none are left out; retained tables and
+    #: the data keys kept for them are not counted).
     tables: list[TenantTableRows]
 
     tenant_id: str
@@ -8494,7 +8810,8 @@ class TenantRelocation(TypedDict):
     #: (the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.
     state: str
 
-    #: Rows written to the target per table (after `copied`).
+    #: Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
+    #: resumed after a stop.
     tables: list[TenantTableRows]
 
     target_tenant_id: NotRequired[str | None]
@@ -8679,6 +8996,8 @@ class UnitMapping(TypedDict):
 class UnitResponse(TypedDict):
     """A unit of the organization tree of the tenant (head office, region, store, warehouse…)."""
 
+    address: NotRequired[Address | None]
+
     #: Internal code, unique in the tenant when set.
     code: NotRequired[str | None]
 
@@ -8749,6 +9068,13 @@ class UnitTypeResponse(TypedDict):
 class UpdateBreachBody(TypedDict):
     """Changes to an open breach record; omitted fields stay as they are."""
 
+    #: Number or code of the report confirming the breach, which the controller must draw up (Law 91/2025/QH15
+    #: Article 23 clause 2); 1 to 200 characters, given with `confirmed_at`.
+    confirmation_reference: NotRequired[str | None]
+
+    #: When that report was drawn up; not in the future, not before `detected_at`.
+    confirmed_at: NotRequired[str | None]
+
     consequences: NotRequired[str | None]
 
     contact: NotRequired[str | None]
@@ -8767,7 +9093,8 @@ class UpdateBreachBody(TypedDict):
 
     special_data: NotRequired[bool | None]
 
-    #: `open`, `contained` or `closed`. Closing needs every required notification recorded first.
+    #: `open`, `contained` or `closed`. Closing needs every required notification and the confirmation report
+    #: recorded first.
     status: NotRequired[str | None]
 
     subjects_affected: NotRequired[int | None]
@@ -8892,11 +9219,17 @@ class UpdateServiceAccountRequest(TypedDict):
 class UpdateUnitRequest(TypedDict):
     """Changes to a unit; omitted fields stay as they are."""
 
+    #: New postal address (checked as on create).
+    address: NotRequired[AddressInput | None]
+
     #: New internal code, 1 to 64 characters; an empty string removes the code.
     code: NotRequired[str | None]
 
     #: New name, 1 to 200 characters.
     name: NotRequired[str | None]
+
+    #: `true` removes the address; not together with `address`.
+    remove_address: NotRequired[bool | None]
 
     #: New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
     #: Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
@@ -9112,7 +9445,7 @@ class VerificationConfirmation(TypedDict):
 
 
 class VerificationResponse(TypedDict):
-    """Result of checking the audit log."""
+    """Result of the latest check of the audit log, and whether a check waits or runs."""
 
     #: Id of that entry, when it still exists.
     broken_entry_id: NotRequired[str | None]
@@ -9120,8 +9453,8 @@ class VerificationResponse(TypedDict):
     #: Position of the first entry that does not match, when `broken`.
     broken_sequence: NotRequired[int | None]
 
-    #: When the check ran.
-    checked_at: str
+    #: When the latest check finished; `null` when `unchecked`.
+    checked_at: NotRequired[str | None]
 
     #: Position of the latest checkpoint kept outside the database that was compared; `null` when
     #: none is configured or none was written yet.
@@ -9131,6 +9464,9 @@ class VerificationResponse(TypedDict):
     #: `broken_sequence` when `broken`.
     entries: int
 
+    #: `true` while a requested check waits or runs: read this again later for its result.
+    pending: bool
+
     #: Why it is `broken`, in English, e.g. `its data was changed`.
     reason: NotRequired[str | None]
 
@@ -9139,7 +9475,11 @@ class VerificationResponse(TypedDict):
     #: was removed.
     removed_before: NotRequired[int | None]
 
-    #: `intact` (nothing was changed, removed or inserted) or `broken`.
+    #: When the check that waits or runs was requested.
+    requested_at: NotRequired[str | None]
+
+    #: Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
+    #: `unchecked` (no check ran yet).
     status: str
 
 

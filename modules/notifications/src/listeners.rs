@@ -1,15 +1,18 @@
 //! Tin cho event của module khác mà người nhận phải biết dù không mở ứng dụng:
 //!
 //! - `auth.password_changed`: mail bảo mật tới chính chủ tài khoản.
-//! - `privacy.request_deadline`, `privacy.breach_deadline`: nhắc hạn luật định tới người xử lý việc đó.
+//! - `privacy.request_deadline`, `privacy.breach_deadline`, `privacy.dossier_deadline`: nhắc hạn luật định tới người xử lý việc đó.
+//! - `privacy.request_outcome`: báo chủ thể (tài khoản, hay địa chỉ để lại cùng yêu cầu) và người gửi thay yêu cầu của họ
+//!   được gia hạn / đóng.
 //! - `auth.support_access_requested`: nhân sự nền tảng xin vào dữ liệu của khách, báo người duyệt được.
 //! - `privacy.request_link_requested`: chủ thể không tài khoản xin lại link yêu cầu — thư tới đúng địa chỉ người đó gõ.
+//! - `privacy.request_contact_added`: địa chỉ để lại cùng yêu cầu chưa được xác nhận — thư xin xác nhận tới địa chỉ đó.
 //!
 //! Mỗi tin gửi trong đúng khách của event (`event.tenant`), không bao giờ sang khách khác. Event giao lại thì
 //! `dedupe_key` (ID của event, hay ID yêu cầu hỗ trợ — kèm người nhận) chặn tin thứ hai.
 //!
 //! Người nhận nhắc hạn `privacy` chọn theo permission, không theo role (luật kiến trúc 7): người giữ
-//! `privacy.requests.manage` (hạn yêu cầu của chủ thể dữ liệu) hay `privacy.breaches.manage` (hạn báo vi phạm) qua
+//! `privacy.requests.manage` (hạn yêu cầu của chủ thể dữ liệu) hay `privacy.breaches.manage` (hạn báo vi phạm) hay `privacy.dossiers.manage` (hạn cập nhật hồ sơ) qua
 //! membership ở chính nút gốc của khách (`HolderQuery::not_inherited`, kèm role toàn quyền) — `privacy` đòi các
 //! permission này ở gốc (`require_at_root`), grant ở chi nhánh không đủ, nên đúng những người xử lý được việc đó.
 //! Tra qua trait kernel `PermissionHolders` (`auth` cung cấp), gửi từng người ngay trong lượt nhận event (không qua job
@@ -51,14 +54,22 @@ pub(crate) const REQUEST_DEADLINE: &str = "privacy.request_deadline";
 /// Event của module `privacy`: việc báo vi phạm dữ liệu cá nhân sắp / đã quá hạn.
 pub(crate) const BREACH_DEADLINE: &str = "privacy.breach_deadline";
 
+/// Event của module `privacy`: hồ sơ đánh giá tác động đã nộp phải cập nhật, hạn sắp tới / đã qua.
+pub(crate) const DOSSIER_DEADLINE: &str = "privacy.dossier_deadline";
+/// Event của module `privacy`: yêu cầu của chủ thể được gia hạn hay đóng.
+pub(crate) const REQUEST_OUTCOME: &str = autoxide_privacy::api::REQUEST_OUTCOME;
+
 /// Event của module `privacy`: chủ thể không tài khoản xin lại link yêu cầu bằng email.
 pub(crate) const REQUEST_LINK_REQUESTED: &str = autoxide_privacy::api::REQUEST_LINK_REQUESTED;
+pub(crate) const REQUEST_CONTACT_ADDED: &str = autoxide_privacy::api::REQUEST_CONTACT_ADDED;
 
 /// Permission của module `privacy` cho người xử lý yêu cầu của chủ thể dữ liệu. Viết thẳng tên (không phụ thuộc phần
 /// riêng của `privacy`): tên đổi mà quên sửa ở đây thì permission không còn khai → rơi về quản trị viên, không mất tin.
 const REQUESTS_MANAGE: &str = "privacy.requests.manage";
 /// Permission của module `privacy` cho người ghi nhận và báo vi phạm dữ liệu cá nhân.
 const BREACHES_MANAGE: &str = "privacy.breaches.manage";
+/// Permission của module `privacy` cho người soạn và cập nhật hồ sơ đánh giá tác động.
+const DOSSIERS_MANAGE: &str = "privacy.dossiers.manage";
 /// Trần số người giữ quyền nhận một nhắc hạn (thấp hơn nữa nếu `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` thấp hơn).
 /// Gửi ngay trong lượt nhận event, mà mọi bên nhận một event dùng chung quỹ thời gian của bộ phát: giữ nhỏ để không
 /// làm trễ webhook / audit. Người xử lý dữ liệu cá nhân của một khách thường chỉ vài người.
@@ -79,6 +90,61 @@ fn one_line(value: &Value, max: usize) -> String {
         .filter(|w| !w.is_empty())
         .collect();
     words.join(" ").chars().take(max).collect()
+}
+
+/// Địa chỉ để lại cùng một yêu cầu (`privacy`) cần chủ nhân xác nhận: hỏi `privacy` địa chỉ và token NGAY LÚC GỬI qua
+/// `ContactConfirmations` (event chỉ mang ID yêu cầu), rồi gửi thư xin xác nhận tới đúng địa chỉ đó. `privacy` trả `None`
+/// (đã xác nhận / xoá, quá hạn mức, module tắt) thì thôi. Giao lại event không gửi trùng: khoá tin theo ID yêu cầu.
+pub(crate) struct PrivacyContactListener {
+    pub service: Arc<NotificationsService>,
+    pub confirmations:
+        autoxide_kernel::module::Later<dyn autoxide_privacy::api::ContactConfirmations>,
+}
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for PrivacyContactListener {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let Some(request_id) = autoxide_privacy::api::request_contact_id(event) else {
+            return Ok(());
+        };
+        let Some(confirmations) = self.confirmations.get()? else {
+            return Ok(());
+        };
+        let Some(mail) = confirmations.contact_confirmation(&event.tenant, request_id).await?
+        else {
+            return Ok(());
+        };
+        let expires_at = mail.expires_at.format("%Y-%m-%d %H:%M");
+        let (kind, params) = match &mail.link {
+            Some(link) => (
+                registry::PRIVACY_CONTACT_CONFIRM,
+                json!({"page": link, "expires_at": expires_at, "request": request_id}),
+            ),
+            None => (
+                registry::PRIVACY_CONTACT_CONFIRM_TOKEN,
+                json!({"token": mail.token, "expires_at": expires_at, "request": request_id}),
+            ),
+        };
+        let mut notification = Notification::new(
+            kind.key(),
+            Recipient::Email(mail.email),
+            params,
+            format!("{REQUEST_CONTACT_ADDED}:{request_id}"),
+        )
+        .reason(Reason::Security);
+        if let Some(locale) = mail.locale {
+            notification = notification.locale(locale);
+        }
+        match self.service.notify(&event.tenant, notification).await {
+            Ok(_) => Ok(()),
+            // Địa chỉ `privacy` nhận mà bên gửi thư không nhận: giao lại cũng vậy — bỏ, không thử lại mãi. Không ghi địa chỉ.
+            Err(error) if error.kind() == ErrorKind::Validation => {
+                tracing::warn!(%request_id, code = error.code(), "privacy contact confirmation not mailed: address refused");
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// Chủ thể không tài khoản xin lại link yêu cầu (`privacy`): hỏi `privacy` địa chỉ và token NGAY LÚC GỬI qua
@@ -191,6 +257,12 @@ impl EventHandler for PrivacyDeadlineListener {
                 (BREACH_DEADLINE, true) => {
                     (registry::PRIVACY_BREACH_OVERDUE, "breach", BREACHES_MANAGE)
                 }
+                (DOSSIER_DEADLINE, false) => {
+                    (registry::PRIVACY_DOSSIER_DUE_SOON, "dossier", DOSSIERS_MANAGE)
+                }
+                (DOSSIER_DEADLINE, true) => {
+                    (registry::PRIVACY_DOSSIER_OVERDUE, "dossier", DOSSIERS_MANAGE)
+                }
                 _ => return Ok(()),
             };
         let mut params = serde_json::Map::new();
@@ -208,6 +280,91 @@ impl EventHandler for PrivacyDeadlineListener {
         }
         self.0.notify(&event.tenant, notification).await?;
         Ok(())
+    }
+}
+
+/// Yêu cầu của chủ thể dữ liệu được gia hạn hay đóng (`privacy.request_outcome`): báo chính người đó — luật bắt báo lý do
+/// gia hạn và kết quả (Nghị định 356/2025/NĐ-CP Điều 5; căn cứ đầy đủ ở `docs/DECISIONS.md`). Event chỉ mang ID, hạn, giờ
+/// đóng, không mang lý do hay chữ tự do: tin trỏ về yêu cầu, người nhận đọc lý do / căn cứ ở đó, không qua email. Khoá
+/// chống trùng theo yêu cầu + kết quả, không theo ID event: giao lại, hay hai event cùng kết quả, không gửi hai lần.
+///
+/// Hai đường, đủ cho cả ba loại người nhận:
+/// - chủ thể có tài khoản (`user_id`): tin trong ứng dụng và email của tài khoản;
+/// - chủ thể không tài khoản, hay cha mẹ / người giám hộ gửi thay (`guardian_relation`): thư tới địa chỉ họ để lại với
+///   yêu cầu, hỏi `privacy` qua `OutcomeRecipients` NGAY LÚC GỬI (event không mang địa chỉ; `privacy` xoá địa chỉ một
+///   ngày sau khi yêu cầu đóng nên trả `None` thì thôi). Địa chỉ không vào log.
+pub(crate) struct PrivacyOutcomeListener {
+    pub service: Arc<NotificationsService>,
+    pub recipients: autoxide_kernel::module::Later<dyn autoxide_privacy::api::OutcomeRecipients>,
+}
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for PrivacyOutcomeListener {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let Some(outcome) = autoxide_privacy::api::request_outcome(event) else {
+            return Ok(());
+        };
+        let request = outcome.request_id;
+        let kind = match outcome.outcome.as_str() {
+            "extended" => registry::PRIVACY_OUTCOME_EXTENDED,
+            "completed" => registry::PRIVACY_OUTCOME_COMPLETED,
+            _ => registry::PRIVACY_OUTCOME_REJECTED,
+        };
+        let params = json!({
+            "request": request,
+            "due_at": outcome.due_at.format("%Y-%m-%d %H:%M"),
+            "closed_at": outcome.closed_at.map_or_else(String::new, |at| at.format("%Y-%m-%d %H:%M")),
+        });
+        let key = format!("{REQUEST_OUTCOME}:{request}:{}", outcome.outcome);
+
+        if let Some(user) = outcome.user_id {
+            // Tài khoản đã xoá (hay thuộc khách khác: tra theo đúng khách của event): không còn ai để báo. Chỉ bỏ trường
+            // hợp này; lỗi khác (loại tin, khoá, tham số sai) là lỗi lập trình và phải trả về, không để tin luật định
+            // mất lặng lẽ.
+            if let Some(users) = &self.service.users
+                && users.find(&event.tenant, user).await?.is_some()
+            {
+                let notification = Notification::new(
+                    kind.key(),
+                    Recipient::User(user),
+                    params.clone(),
+                    key.clone(),
+                )
+                .reason(Reason::Security);
+                self.service.notify(&event.tenant, notification).await?;
+            }
+        }
+        if outcome.user_id.is_some() && outcome.guardian_relation.is_none() {
+            return Ok(());
+        }
+        // Người không tài khoản, hay người gửi thay: địa chỉ họ để lại với yêu cầu.
+        let Some(recipients) = self.recipients.get()? else {
+            tracing::info!(%request, "request outcome: privacy gives no address, nobody to mail");
+            return Ok(());
+        };
+        let Some(recipient) = recipients.outcome_recipient(&event.tenant, request).await? else {
+            tracing::info!(%request, "request outcome: no address kept for this request");
+            return Ok(());
+        };
+        let mut notification = Notification::new(
+            kind.key(),
+            Recipient::Email(recipient.email),
+            params,
+            format!("{key}:contact"),
+        )
+        .reason(Reason::Security);
+        if let Some(locale) = recipient.locale {
+            notification = notification.locale(locale);
+        }
+        match self.service.notify(&event.tenant, notification).await {
+            Ok(_) => Ok(()),
+            // Địa chỉ `privacy` nhận mà bên gửi thư không nhận: giao lại cũng vậy — bỏ, không để event thử lại mãi.
+            Err(error) if error.kind() == ErrorKind::Validation => {
+                tracing::warn!(%request, code = error.code(), "request outcome not mailed: address refused");
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 

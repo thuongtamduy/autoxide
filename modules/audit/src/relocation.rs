@@ -7,12 +7,10 @@
 //! không gãy. Gộp: mọi dòng của khách bị gộp được ghi lại vào chuỗi của khách nhận, trừ dòng mà khách
 //! nhận đã có (cùng `id` — bản đã ghi lại khi tách: cùng một lịch sử); sau đó dòng của khách bị gộp được dọn ở nguồn.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
-
-use autoxide_kernel::db::{AllTenantsTx, Queries as _, TenantKey};
+use autoxide_kernel::db::{
+    AcceptedBy, AllTenantsTx, Handle, Queries as _, Tenant, TenantKey, count,
+};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::security::{DataKey, DataKeys};
 use autoxide_kernel::unstable::tenancy::{
     RelocateTable, RelocationContext, RelocationKind, TableReport,
@@ -20,7 +18,7 @@ use autoxide_kernel::unstable::tenancy::{
 use uuid::Uuid;
 
 use crate::chain;
-use crate::entity::{AuditEntry, ChainHead, ForgottenSubject};
+use crate::entity::{AuditEntry, ChainHead, ForgottenSubject, Verification};
 
 /// Chỗ giữ khoá chuỗi của mọi khách: manifest (khai chính sách) dựng trước khi module khởi động, `start` điền sau.
 #[derive(Clone, Default)]
@@ -41,16 +39,12 @@ impl KeySlot {
 /// bằng khoá của khách nhận.
 pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::unstable::tenancy::Relocation {
     autoxide_kernel::unstable::tenancy::Relocation::new()
-        .custom(
-            "audit_entry",
-            std::sync::Arc::new(AuditRelocation {
-                keys,
-                prepared: Mutex::new(HashMap::new()),
-                sources: Mutex::new(HashMap::new()),
-            }),
-        )
+        .custom("audit_entry", std::sync::Arc::new(AuditRelocation { keys }))
         .handled_by("audit_chain", "audit_entry")
         .handled_by("audit_forgotten", "audit_entry")
+        // Kết quả kiểm chuỗi nói về chuỗi của chính khách nguồn: không chép (khách nhận kiểm lại chuỗi của mình), gộp thì
+        // dọn ở nguồn cùng các bảng kia.
+        .handled_by("audit_verification", "audit_entry")
         // `org_id` của dòng quyết định ai thấy dòng trong "hoạt động gần đây": gắn lại dòng vào nút khác là mở quyền
         // xem, nên công cụ "nút lạc" không liệt kê, không gắn lại.
         .access_scoped(&["audit_entry"])
@@ -58,14 +52,6 @@ pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::unstable::tenancy::R
 
 struct AuditRelocation {
     keys: KeySlot,
-    // Khoá chuỗi đang ký và mọi khoá chuỗi của khách nhận, lấy ở `before_copy` (ngoài transaction chép).
-    prepared: Mutex<HashMap<TenantId, (DataKey, chain::ChainKeys)>>,
-    // Mọi khoá chuỗi của khách nguồn, lấy ở `before_copy`.
-    sources: Mutex<HashMap<TenantId, chain::ChainKeys>>,
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Mọi UUID viết trong `text`.
@@ -84,117 +70,336 @@ fn uuids_in(text: &str) -> Vec<Uuid> {
     found
 }
 
-impl AuditRelocation {
-    /// Dòng của khách nguồn về thứ đi theo, theo thứ tự trong chuỗi. `verify_with`: khoá chuỗi của nguồn — kiểm cả
-    /// chuỗi nguồn trong CÙNG snapshot với các dòng trả về (dòng sửa sau lúc kiểm không lọt sang đích).
-    async fn entries(
-        &self,
+// Số dòng đọc mỗi lô khi tách / gộp: audit log của một khách có thể tới hàng triệu dòng, không đọc hết vào bộ nhớ.
+// Test dùng lô nhỏ để đi qua nhiều lô.
+const BATCH: u64 = if cfg!(test) { 3 } else { 1000 };
+
+/// Dòng của khách nguồn đọc theo lô, theo thứ tự trong chuỗi (keyset trên `sequence`), trong MỘT snapshot `handle`
+/// (snapshot của nguồn mà [`RelocationContext::source_snapshot`] mở; người gọi đóng nó).
+//
+// Generic theo `H` (kiểu handle) vì kiểu snapshot của kernel không đặt tên được từ module: chỉ mượn `&H`.
+struct SourceRows<'a, H> {
+    handle: &'a H,
+    tenant: TenantKey,
+    // `sequence` của dòng cuối đã đọc; `None`: chưa đọc lô nào.
+    after: Option<i64>,
+    done: bool,
+}
+
+impl<'a, H: Handle> SourceRows<'a, H>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    /// Dòng của khách nguồn trong `handle`. `verify_with`: khoá chuỗi của nguồn — kiểm cả chuỗi nguồn trong CÙNG
+    /// snapshot với các dòng sẽ đọc (dòng sửa sau lúc kiểm không lọt sang đích).
+    async fn open(
+        handle: &'a H,
         context: &RelocationContext,
         verify_with: Option<&chain::ChainKeys>,
-    ) -> Result<Vec<AuditEntry>, Error> {
-        // Snapshot của nguồn trên kết nối luôn thấy dữ liệu mới nhất (cách kernel đọc nguồn khi dời khách); lọc
-        // theo khách nguồn ở câu.
-        let snapshot = context.source_snapshot().await?;
-        if let Some(keys) = verify_with {
-            let source = TenantKey::new(context.source_tenant());
-            let verdict = chain::verify(&snapshot, source, keys).await;
-            if let Ok(chain::Verdict::Broken { sequence, reason, .. }) = verdict {
-                snapshot.finish().await?;
-                return Err(Error::internal(format!(
-                    "the audit log of the source tenant was tampered with at entry #{sequence} \
-                     ({reason}): it is not copied to the target; run `autoxide doctor`"
-                )));
+    ) -> Result<Self, Error> {
+        let tenant = TenantKey::new(context.source_tenant());
+        if let Some(keys) = verify_with
+            && let chain::Verdict::Broken { sequence, reason, .. } =
+                chain::verify(handle, tenant, keys).await?
+        {
+            return Err(Error::internal(format!(
+                "the audit log of the source tenant was tampered with at entry #{sequence} \
+                 ({reason}): it is not copied to the target; run `autoxide doctor`"
+            )));
+        }
+        Ok(SourceRows { handle, tenant, after: None, done: false })
+    }
+
+    /// Số dòng của khách nguồn bằng một câu đếm.
+    async fn count(&self) -> Result<u64, Error> {
+        let rows = self
+            .handle
+            .find::<AuditEntry>()
+            .filter(AuditEntry::TENANT_ID.eq(self.tenant))
+            .count()
+            .await?;
+        Ok(u64::try_from(rows).unwrap_or_default())
+    }
+
+    /// Lô kế tiếp về thứ đi theo (gộp: mọi dòng; tách: dòng có `subject` chứa ID của thứ đi theo); rỗng khi hết.
+    /// Dòng ngoài chuỗi (`sequence` trống) không đọc: kiểm chuỗi đã từ chối nguồn có dòng như vậy.
+    async fn next(&mut self, context: &RelocationContext) -> Result<Vec<AuditEntry>, Error> {
+        while !self.done {
+            let mut find = self
+                .handle
+                .find::<AuditEntry>()
+                .filter(AuditEntry::TENANT_ID.eq(self.tenant))
+                .filter(AuditEntry::SEQUENCE.is_not_null());
+            if let Some(after) = self.after {
+                find = find.filter(AuditEntry::SEQUENCE.gt(Some(after)));
             }
-            if let Err(error) = verdict {
-                snapshot.finish().await?;
-                return Err(error);
+            let rows: Vec<AuditEntry> =
+                find.order_asc(AuditEntry::SEQUENCE).limit(BATCH).all().await?;
+            self.done = (rows.len() as u64) < BATCH;
+            if let Some(last) = rows.last() {
+                self.after = last.sequence;
+            }
+            let kept: Vec<AuditEntry> = match context.kind() {
+                RelocationKind::Merge => rows,
+                RelocationKind::Split => rows
+                    .into_iter()
+                    .filter(|row| {
+                        row.subject.as_deref().is_some_and(|subject| {
+                            uuids_in(subject).into_iter().any(|id| context.moved(id))
+                        })
+                    })
+                    .collect(),
+            };
+            if !kept.is_empty() {
+                return Ok(kept);
             }
         }
-        let rows = snapshot
-            .find::<AuditEntry>()
-            .filter(AuditEntry::TENANT_ID.eq(TenantKey::new(context.source_tenant())))
-            .order_asc(AuditEntry::SEQUENCE)
-            .order_asc(AuditEntry::ID)
-            .all()
-            .await?;
-        snapshot.finish().await?;
-        Ok(match context.kind() {
-            RelocationKind::Merge => rows,
-            RelocationKind::Split => rows
-                .into_iter()
-                .filter(|row| {
-                    row.subject.as_deref().is_some_and(|subject| {
-                        uuids_in(subject).into_iter().any(|id| context.moved(id))
-                    })
-                })
-                .collect(),
-        })
+        Ok(Vec::new())
     }
 }
+
+/// Số dòng sẽ đi theo. Gộp: một câu đếm. Tách: ID của thứ đi theo nằm trong chữ `subject` (dạng `<loại>:<id>`), tập thứ
+/// đi theo có thể tới hàng nghìn ID, nên không viết được thành một câu đếm; thay vào đó database đếm số dòng của MỖI
+/// `subject` khác nhau (`GROUP BY subject` trên index (`tenant_id`, `subject`, `id`), không đọc dòng), module lọc các
+/// nhóm theo ID trong chữ và cộng. Một bản ghi thường có nhiều dòng audit nên số nhóm ít hơn số dòng nhiều lần; nhóm
+/// đọc theo lô (keyset trên `subject`), bộ nhớ có cận với khách lớn. Không lọc `sequence`: dòng ngoài chuỗi làm kiểm
+/// chuỗi ở `check` từ chối cả lượt, nên với nguồn chạy được hai cách đếm như nhau.
+async fn planned<H: Handle>(handle: &H, context: &RelocationContext) -> Result<u64, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    let source = SourceRows::open(handle, context, None).await?;
+    if context.kind() == RelocationKind::Merge {
+        return source.count().await;
+    }
+    let tenant = TenantKey::new(context.source_tenant());
+    let mut after: Option<String> = None;
+    let mut rows = 0;
+    loop {
+        let mut find = handle
+            .find::<AuditEntry>()
+            .filter(AuditEntry::TENANT_ID.eq(tenant))
+            .filter(AuditEntry::SUBJECT.is_not_null());
+        if let Some(after) = after.take() {
+            find = find.filter(AuditEntry::SUBJECT.gt(Some(after)));
+        }
+        let groups: Vec<(Option<String>, i64)> = find
+            .select((AuditEntry::SUBJECT, count()))
+            .group_by(AuditEntry::SUBJECT)
+            .order_asc(AuditEntry::SUBJECT)
+            .limit(PLAN_BATCH)
+            .all()
+            .await?;
+        let done = (groups.len() as u64) < PLAN_BATCH;
+        for (subject, entries) in &groups {
+            if subject
+                .as_deref()
+                .is_some_and(|subject| uuids_in(subject).into_iter().any(|id| context.moved(id)))
+            {
+                rows += u64::try_from(*entries).unwrap_or_default();
+            }
+        }
+        after = groups.into_iter().last().and_then(|(subject, _)| subject);
+        if done || after.is_none() {
+            return Ok(rows);
+        }
+    }
+}
+
+// Số nhóm `subject` mỗi lô khi đếm cho kế hoạch tách: mỗi nhóm một chữ ngắn và một số, lô lớn hơn lô chép.
+const PLAN_BATCH: u64 = if cfg!(test) { 4 } else { 10_000 };
 
 #[autoxide_kernel::async_trait]
 impl RelocateTable for AuditRelocation {
     async fn plan(&self, context: &RelocationContext) -> Result<TableReport, Error> {
-        Ok(TableReport::rows(self.entries(context, None).await?.len() as u64))
+        // Snapshot của nguồn trên kết nối luôn thấy dữ liệu mới nhất (cách kernel đọc nguồn khi dời khách).
+        let snapshot = context.source_snapshot().await?;
+        let rows = planned(&snapshot, context).await;
+        snapshot.finish().await?;
+        Ok(TableReport::rows(rows?))
     }
 
-    async fn before_copy(&self, context: &RelocationContext) -> Result<(), Error> {
-        // Khoá chuỗi của nguồn, để `copy_into` kiểm chuỗi nguồn trước khi ký lại dòng ở đích (trong transaction chép
-        // chỉ được đọc snapshot).
-        let source = context.source_tenant();
-        let known = chain::keys_of(&self.keys.get()?.relocation_source(context)).await?;
-        lock(&self.sources).insert(source, known);
-        let tenant = context.target_tenant();
-        let keys = self.keys.get()?.relocation_target(context);
-        // Khoá đang hoạt động lấy từ danh sách vừa nạp (bản nhớ đệm có thể là khoá vừa nghỉ).
-        let mut target_keys = chain::keys_of(&keys).await?;
-        let key = chain::signing_key(&keys, &target_keys).await?;
-        if !target_keys.contains_key(&key.id()) {
-            target_keys = chain::keys_of(&keys).await?;
-        }
-        lock(&self.prepared).insert(tenant, (key, target_keys));
-        Ok(())
-    }
-
-    async fn copy_into(
-        &self,
-        context: &RelocationContext,
-        target: &AllTenantsTx,
-    ) -> Result<u64, Error> {
-        let (key, target_keys) = lock(&self.prepared)
-            .get(&context.target_tenant())
-            .cloned()
-            .ok_or_else(|| Error::internal("the audit chain key of the target was not prepared"))?;
+    async fn check(&self, context: &RelocationContext) -> Result<(), Error> {
+        // Chuỗi nguồn, chuỗi của khách nhận, lượt xoay khoá dở: kiểm trước khi kernel ghi gì ở đích (gộp: khách nhận có
+        // sẵn dữ liệu, lỗi sau khi kernel commit để nó nửa chừng). `copy_into` kiểm lại trong lúc chép.
+        let keys = self.keys.get()?;
+        let known = chain::keys_of(&keys.relocation_source(context)).await?;
+        let target_keys = chain::keys_of(&keys.relocation_target(context)).await?;
+        let snapshot = context.source_snapshot().await?;
+        let source = SourceRows::open(&snapshot, context, Some(&known)).await.map(|_| ());
+        snapshot.finish().await?;
+        source?;
         let tenant = TenantKey::new(context.target_tenant());
-        chain::seed_head(target, tenant, &key).await?;
-        let locked = chain::lock_head(target, tenant).await?;
-        // Chuỗi của khách nhận phải nguyên vẹn trước khi nối thêm và ký lại đầu chuỗi (kẻo ký lại "rửa" chuỗi đã sửa).
-        if let chain::Verdict::Broken { sequence, reason, .. } =
-            chain::verify(target, tenant, &target_keys).await?
-        {
-            return Err(Error::internal(format!(
-                "the audit log of the target tenant was tampered with at entry #{sequence} ({reason}): \
-                 nothing is copied; run `autoxide doctor`"
-            )));
+        let target = context.begin_target().await?;
+        let checked = check_target(&target, tenant, &target_keys).await;
+        target.rollback().await?;
+        checked
+    }
+
+    async fn copy_into(&self, context: &RelocationContext) -> Result<u64, Error> {
+        // Khoá lấy trước mọi transaction ở đích (trên SQLite transaction giữ kết nối ghi duy nhất).
+        let keys = self.keys.get()?;
+        let known = chain::keys_of(&keys.relocation_source(context)).await?;
+        let on = keys.relocation_target(context);
+        // Khoá đang hoạt động lấy từ danh sách vừa nạp (bản nhớ đệm có thể là khoá vừa nghỉ).
+        let mut target_keys = chain::keys_of(&on).await?;
+        let key = chain::signing_key(&on, &target_keys).await?;
+        if !target_keys.contains_key(&key.id()) {
+            target_keys = chain::keys_of(&on).await?;
         }
-        // Lượt xoay khoá chuỗi của khách nhận chưa xong: không nối (bằng chứng chưa ký lại sẽ không còn được nhận).
-        if crate::forgotten::handover_pending(target, tenant, &locked, &target_keys).await? {
+        let tenant = TenantKey::new(context.target_tenant());
+        // Chuỗi của khách nhận đã kiểm trọn ở `check` (kernel gọi ngay trước bước chép, mỗi lần chạy, trước khi ghi gì ở
+        // đích): không kiểm cả chuỗi lần nữa — với khách nhận lớn là đọc lại hàng triệu dòng. Nối thêm không "rửa" được
+        // chỗ sửa trong chuỗi (mã băm của dòng bị sửa vẫn gãy khi kiểm về sau); thứ nối thêm có thể che là đầu chuỗi sai,
+        // mà mỗi lô kiểm lại dưới khoá (`chain::advance` chỉ dời đầu chuỗi đã ký đúng). Ở đây chỉ gieo đầu chuỗi (khách
+        // mới của lượt tách) và kiểm lượt xoay khoá dở, dưới khoá đầu chuỗi.
+        let check = context.begin_target().await?;
+        chain::seed_head(&check, tenant, &key).await?;
+        let head = chain::lock_head(&check, tenant).await?;
+        if crate::forgotten::handover_pending(&check, tenant, &head, &target_keys).await? {
             return Err(crate::forgotten::rotation_unfinished(tenant));
         }
+        check.commit().await?;
+        let target = Target { context, key: &key, keys: &target_keys, tenant };
+        let snapshot = context.source_snapshot().await?;
+        let copied = async {
+            let mut source = SourceRows::open(&snapshot, context, Some(&known)).await?;
+            let mut covered = 0;
+            loop {
+                let rows = source.next(context).await?;
+                if rows.is_empty() {
+                    return Ok(covered);
+                }
+                covered += target.write(rows).await?;
+            }
+        }
+        .await;
+        snapshot.finish().await?;
+        copied
+    }
+
+    async fn clean_from(&self, context: &RelocationContext) -> Result<u64, Error> {
+        // Tách: dòng gốc ở lại nguồn, chuỗi của nguồn không gãy.
+        if context.kind() != RelocationKind::Merge {
+            return Ok(0);
+        }
+        // Gộp: khách nguồn thôi tồn tại và mọi dòng của nó đã ghi lại vào chuỗi của khách nhận (`copy_into`), nơi chúng
+        // được giữ đủ thời hạn luật. Bảng audit nằm trong `retained_tables` (giữ khi xoá hẳn khách), nên kernel không dọn
+        // chúng ở khách đã gộp như các bảng khác: module tự dọn ở đây, theo lô (`id`), mỗi lô một transaction
+        // ngắn ở nguồn — khách bị gộp có thể có hàng triệu dòng. Dừng giữa chừng thì gọi lại xoá phần còn lại.
+        let tenant = TenantKey::new(context.source_tenant());
+        let mut removed = 0;
+        loop {
+            // Lấy khoá của lô trước khi mở transaction (trên SQLite transaction giữ kết nối ghi duy nhất).
+            let snapshot = context.source_snapshot().await?;
+            let ids = snapshot
+                .find::<AuditEntry>()
+                .filter(AuditEntry::TENANT_ID.eq(tenant))
+                .order_asc(AuditEntry::ID)
+                .select((AuditEntry::ID,))
+                .limit(BATCH)
+                .all()
+                .await;
+            snapshot.finish().await?;
+            let ids: Vec<Uuid> = ids?.into_iter().map(|(id,)| id).collect();
+            if ids.is_empty() {
+                break;
+            }
+            let source = context.begin_source().await?;
+            removed += source
+                .delete::<AuditEntry>()
+                .filter(AuditEntry::TENANT_ID.eq(tenant))
+                .filter(AuditEntry::ID.is_in(ids))
+                .exec()
+                .await?;
+            #[cfg(test)]
+            tests::fail_after_batch(tenant)?;
+            source.commit().await?;
+        }
+        // Đầu chuỗi, bằng chứng xoá, kết quả kiểm chuỗi của khách nguồn: ít dòng, một transaction sau cùng.
+        let source = context.begin_source().await?;
+        source.delete::<ChainHead>().filter(ChainHead::TENANT_ID.eq(tenant)).exec().await?;
+        source
+            .delete::<ForgottenSubject>()
+            .filter(ForgottenSubject::TENANT_ID.eq(tenant))
+            .exec()
+            .await?;
+        source.delete::<Verification>().filter(Verification::TENANT_ID.eq(tenant)).exec().await?;
+        source.commit().await?;
+        Ok(removed)
+    }
+}
+
+/// Chuỗi của khách nhận `tenant` (đọc qua `handle`) nguyên vẹn và không có lượt xoay khoá dở; không có đầu chuỗi
+/// (khách mới của lượt tách) thì không có gì để kiểm.
+async fn check_target(
+    handle: &AllTenantsTx,
+    tenant: TenantKey,
+    keys: &chain::ChainKeys,
+) -> Result<(), Error> {
+    let Some(head) = handle
+        .find::<ChainHead>()
+        .filter(ChainHead::TENANT_ID.eq(tenant))
+        .filter(ChainHead::NAME.eq(chain::HEAD.to_owned()))
+        .one()
+        .await?
+    else {
+        return Ok(());
+    };
+    if let chain::Verdict::Broken { sequence, reason, .. } =
+        chain::verify(handle, tenant, keys).await?
+    {
+        return Err(Error::internal(format!(
+            "the audit log of the target tenant was tampered with at entry #{sequence} ({reason}): \
+             nothing is copied; run `autoxide doctor`"
+        )));
+    }
+    // Lượt xoay khoá chuỗi của khách nhận chưa xong: không nối (bằng chứng chưa ký lại sẽ không còn được nhận).
+    if crate::forgotten::handover_pending(handle, tenant, &head, keys).await? {
+        return Err(crate::forgotten::rotation_unfinished(tenant));
+    }
+    Ok(())
+}
+
+/// Chuỗi của khách nhận: mỗi lô dòng của nguồn ghi trong một transaction ngắn ở đích.
+struct Target<'a> {
+    context: &'a RelocationContext,
+    /// Khoá chuỗi đang ký của khách nhận.
+    key: &'a DataKey,
+    /// Mọi khoá chuỗi của khách nhận.
+    keys: &'a chain::ChainKeys,
+    tenant: TenantKey,
+}
+
+impl Target<'_> {
+    /// Nối lô `rows` của nguồn vào chuỗi của khách nhận trong MỘT transaction (khoá đầu chuỗi, ghi dòng, ký lại đầu
+    /// chuỗi, nhớ bằng chứng xoá); trả số dòng của lô đang nằm ở đích sau lần gọi (ghi lần này hay đã có). Dòng khách
+    /// nhận đã có (cùng `id` ở chính khách nhận: lần chạy trước đã chép, hay bản ghi lại khi tách) bỏ qua — chạy lại sau lỗi không chép hai
+    /// lần, và số báo cáo của lượt chạy lại bằng số của lượt không dừng (hợp đồng `RelocateTable::copy_into`).
+    async fn write(&self, rows: Vec<AuditEntry>) -> Result<u64, Error> {
+        let (tenant, key) = (self.tenant, self.key);
+        let transaction = self.context.begin_target().await?;
+        let locked = chain::lock_head(&transaction, tenant).await?;
         let mut head = locked.clone();
-        let mut written = 0;
         // Subject của các dòng đã bỏ dữ liệu được chép: chuỗi nguồn vừa kiểm nhận chúng (tài khoản đã xoá), nên khách
         // nhận giữ bằng chứng đã xoá của chúng, ký bằng khoá của nó — dòng xoá tài khoản có thể đã bị dọn ở nguồn.
         let mut forgotten = std::collections::BTreeSet::new();
+        // Dòng khách nhận đã có (khoá chính (`tenant_id`, `id`)). Một câu cho cả lô.
+        let present: std::collections::HashSet<Uuid> = transaction
+            .find::<AuditEntry>()
+            .filter(AuditEntry::TENANT_ID.eq(tenant))
+            .filter(AuditEntry::ID.is_in(rows.iter().map(|row| row.id)))
+            .select((AuditEntry::ID,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect();
         let empty = chain::payload_hash(None, None, None);
-        let known =
-            lock(&self.sources).get(&context.source_tenant()).cloned().ok_or_else(|| {
-                Error::internal("the audit chain keys of the source were not prepared")
-            })?;
-        for row in self.entries(context, Some(&known)).await? {
-            // Khoá chính chỉ là `id`: dòng đã có ở đích (ghi lại khi tách) là cùng một lịch sử.
-            // tenant-scope: khoá chính `id` duy nhất mọi khách; tra ở database đích khi dời khách.
-            if target.find::<AuditEntry>().filter(AuditEntry::ID.eq(row.id)).exists().await? {
+        let covered = rows.len() as u64;
+        let mut written = 0;
+        for row in rows {
+            if present.contains(&row.id) {
                 continue;
             }
             let payload = match &row.payload_hash {
@@ -212,46 +417,53 @@ impl RelocateTable for AuditRelocation {
                 forgotten.insert(subject.clone());
             }
             let moved = AuditEntry { tenant_id: tenant, payload_hash: Some(payload), ..row };
-            let linked = chain::link(&key, tenant, &head, &moved);
+            let linked = chain::link(key, tenant, &head, &moved);
             head.sequence = linked.sequence.unwrap_or_default();
             head.hash = linked.chain_hash.clone().unwrap_or_default();
-            target.insert(linked).exec().await?;
+            transaction.insert(linked).exec().await?;
             written += 1;
         }
-        crate::forgotten::remember(target, tenant, &key, forgotten).await?;
-        chain::advance(target, tenant, &key, &target_keys, &locked, head.sequence, &head.hash)
-            .await?;
-        Ok(written)
-    }
-
-    async fn clean_from(
-        &self,
-        context: &RelocationContext,
-        source: &AllTenantsTx,
-    ) -> Result<u64, Error> {
-        // Tách: dòng gốc ở lại nguồn, chuỗi của nguồn không gãy.
-        if context.kind() != RelocationKind::Merge {
-            return Ok(0);
+        if written == 0 {
+            transaction.rollback().await?;
+            return Ok(covered);
         }
-        // Gộp: khách nguồn thôi tồn tại và mọi dòng của nó đã ghi lại vào chuỗi của khách nhận (`copy_into`), nơi chúng
-        // được giữ đủ thời hạn luật. Bảng audit nằm trong `retained_tables` (giữ khi xoá hẳn khách), nên kernel không dọn
-        // chúng ở khách đã gộp như các bảng khác: module tự dọn ở đây, trong transaction dọn nguồn của lượt gộp.
-        let tenant = TenantKey::new(context.source_tenant());
-        let removed =
-            source.delete::<AuditEntry>().filter(AuditEntry::TENANT_ID.eq(tenant)).exec().await?;
-        source.delete::<ChainHead>().filter(ChainHead::TENANT_ID.eq(tenant)).exec().await?;
-        source
-            .delete::<ForgottenSubject>()
-            .filter(ForgottenSubject::TENANT_ID.eq(tenant))
-            .exec()
+        crate::forgotten::remember(&transaction, tenant, key, forgotten).await?;
+        chain::advance(&transaction, tenant, key, self.keys, &locked, head.sequence, &head.hash)
             .await?;
-        Ok(removed)
+        #[cfg(test)]
+        tests::fail_after_batch(tenant)?;
+        transaction.commit().await?;
+        Ok(covered)
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    // Lỗi giả sau n lô đã ghi xong (trước khi commit lô kế) cho khách nhận nêu rõ: test chạy lại sau lỗi giữa chừng. Theo
+    // khách (ID mỗi test khác nhau): test khác chạy song song không bị chạm.
+    static FAIL_AFTER: std::sync::Mutex<Option<(uuid::Uuid, u32)>> = std::sync::Mutex::new(None);
+
+    /// Đặt lỗi giả sau `batches` lô ghi xong vào chuỗi của khách nhận `tenant`.
+    pub(crate) fn fail_after(tenant: uuid::Uuid, batches: u32) {
+        *FAIL_AFTER.lock().unwrap() = Some((tenant, batches));
+    }
+
+    pub(super) fn fail_after_batch(tenant: TenantKey) -> Result<(), Error> {
+        let mut slot = FAIL_AFTER.lock().unwrap();
+        match *slot {
+            Some((target, 0)) if target == tenant.as_uuid() => {
+                *slot = None;
+                Err(Error::internal("injected failure in the middle of an audit relocation"))
+            }
+            Some((target, left)) if target == tenant.as_uuid() => {
+                *slot = Some((target, left - 1));
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
 
     #[test]
     fn tim_uuid_trong_subject() {

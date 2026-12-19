@@ -2,7 +2,7 @@
 //! cùng tham số, cùng kiểm tra, cùng lỗi. Đây là chỗ DUY NHẤT trong repo dùng `SortChoicePageQuery` làm mẫu.
 //!
 //! Mỗi cách sắp cần một index khớp `tenant_id [AND owner_id] AND deleted_at IS NULL ORDER BY <cột>, id`
-//! (`migration/m0002_…`), nếu không database đọc cả phạm vi rồi sắp: thời gian tăng theo cỡ bảng.
+//! (`migration/m0001_create_note.rs`), nếu không database đọc cả phạm vi rồi sắp: thời gian tăng theo cỡ bảng.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
@@ -10,6 +10,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Order, Page, PageRequest, SortChoicePageQuery};
 use autoxide_kernel::tenancy::TenantContext;
+// Nâng cao, hạng thử nghiệm (feature `unstable`): tìm theo tiêu đề bỏ dấu (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::unstable::search::fold;
 use serde::Deserialize;
 
@@ -108,13 +109,19 @@ impl NoteService {
         )?;
         let read = tenant.db().read();
         let mut find = read.find::<Note>().filter(scope);
+        // Tìm và sắp theo tiêu đề làm lộ tiêu đề (kết quả và thứ tự cho biết nó chứa gì): người thiếu
+        // `notes.read_personal` mà với tới ghi chú người khác qua phạm vi chỉ tìm / sắp trên ghi chú của chính mình.
+        let by_title = listing.q.is_some() || listing.sort == NoteSort::Title;
+        if by_title && crate::personal::title_search_only_own(principal)? {
+            find = find.filter(Note::OWNER_ID.eq(principal.user_id()));
+        }
         if let Some(q) = &listing.q {
             // So trên cột đã `fold` (Rust tính lúc ghi) với chữ tìm cũng `fold`: không phân biệt hoa thường và dấu, cùng
             // kết quả trên SQLite và Postgres; `%`, `_`, `\` là chữ thường. Không dùng được index, nhưng chạy
             // TRONG phạm vi và thứ tự của index đã chọn, nên trang đầu dừng sớm khi có nhiều dòng khớp.
             find = find.filter(Note::TITLE_FOLDED.contains_verbatim(&fold(q)));
         }
-        match listing.sort {
+        let mut page = match listing.sort {
             // Mặc định: `id` là UUIDv7 nên sắp theo `id` chính là theo lúc tạo; trang đi theo hai nhánh (của mình /
             // được chia) khi người gọi có chia sẻ.
             NoteSort::Created => find.page(Note::ID, page).await,
@@ -124,6 +131,8 @@ impl NoteService {
             NoteSort::Title => {
                 find.page_by(Note::TITLE, |note| note.title.clone(), Note::ID, page).await
             }
-        }
+        }?;
+        self.mask_all(tenant, principal, &mut page.data).await?;
+        Ok(page)
     }
 }

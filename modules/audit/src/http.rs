@@ -7,7 +7,7 @@ use autoxide_kernel::access::{Permission, Principal, Risk, ScopedPermission};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Download, Params, Path, Query, Routes, Schema, State, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::response::{Accepted, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,14 @@ pub(crate) const AUDIT_READ: ScopedPermission = ScopedPermission::new(
 );
 
 /// Kiểm chuỗi băm của cả khách: chỉ trả kết quả (đếm, số thứ tự hỏng), không trả dữ liệu dòng nào.
+/// Thấy IP và cổng nguồn của request đằng sau mỗi dòng audit (dữ liệu cá nhân; NĐ 333/2026 Điều 16 khoản 6 điểm b).
+pub(crate) const AUDIT_READ_ORIGIN: Permission = Permission::new(
+    "audit.read_origin",
+    "See the client IP address and source port of the request behind each audit entry you can read \
+         (personal data, kept for the legal log of sign-ins and changes).",
+)
+.with_risk(Risk::Read);
+
 pub(crate) const AUDIT_VERIFY: Permission = Permission::new(
     "audit.verify",
     "Check that the tenant's audit log was not changed, removed or inserted into after it was \
@@ -34,7 +42,7 @@ pub(crate) const AUDIT_VERIFY: Permission = Permission::new(
 .with_risk(Risk::Read);
 
 pub(crate) fn routes(service: Arc<AuditService>) -> Routes {
-    routes![list_entries, list_activity, export_entries, verify_chain, get_entry]
+    routes![list_entries, list_activity, export_entries, get_verification, verify_chain, get_entry]
         .with_state(service)
 }
 
@@ -83,6 +91,19 @@ pub(crate) struct AuditEntryResponse {
     occurred_at: Timestamp,
     /// When the audit log recorded it (shortly after).
     recorded_at: Timestamp,
+    /// The request that made the change, when it came through the API (`null` for background jobs and commands).
+    origin: Option<RequestOriginResponse>,
+}
+
+/// The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months).
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct RequestOriginResponse {
+    /// The request id (`x-request-id`), as in the server's request log.
+    request_id: Option<String>,
+    /// The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit.
+    client_ip: Option<String>,
+    /// The client's source port; `null` when unknown or without `audit.read_origin`.
+    client_port: Option<i32>,
 }
 
 impl From<AuditEntry> for AuditEntryResponse {
@@ -106,6 +127,11 @@ impl From<AuditEntry> for AuditEntryResponse {
             details: json(row.details),
             occurred_at: row.occurred_at,
             recorded_at: row.recorded_at,
+            origin: row.request_id.map(|request_id| RequestOriginResponse {
+                request_id: Some(request_id),
+                client_ip: row.client_ip,
+                client_port: row.client_port,
+            }),
         }
     }
 }
@@ -132,6 +158,8 @@ pub(crate) struct AuditFilter {
     /// Only changes that happened before this time (RFC 3339); must be later than `from`.
     #[param(example = "2026-12-08T00:00:00Z")]
     to: Option<Timestamp>,
+    /// Only changes made by this request (its `x-request-id`), to match an entry with the server's request log.
+    request_id: Option<String>,
     /// `actor`: add `actor_name`, the display name of who made each change, in the same answer.
     #[param(inline)]
     include: Option<AuditInclude>,
@@ -216,6 +244,7 @@ impl AuditFilter {
             actor_kind: self.actor_kind,
             from: self.from,
             to: self.to,
+            request_id: self.request_id,
         };
         (filter, with_actor)
     }
@@ -285,6 +314,16 @@ pub(crate) enum ExportFormat {
     Csv,
 }
 
+impl ExportFormat {
+    /// Tên định dạng, cũng là đuôi file.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Ndjson => "ndjson",
+            Self::Csv => "csv",
+        }
+    }
+}
+
 /// How to export.
 #[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
@@ -327,35 +366,30 @@ async fn export_entries(
     principal.may_attempt(&AUDIT_READ)?;
     let (filter, with_actor) = filter.into_filter();
     let format = export.format.unwrap_or_default();
-    let name = match format {
-        ExportFormat::Ndjson => "ndjson",
-        ExportFormat::Csv => "csv",
-    };
-    let rows = service.export(&tenant, &principal, filter, name).await?;
-    let page =
-        Page { data: rows, pagination: autoxide_kernel::pagination::Pagination::new(0, None) };
-    let entries = respond(&service, &tenant, page, with_actor).await?.data;
-    let stamp = Timestamp::now().format("%Y%m%dT%H%M%SZ");
-    Ok(match format {
-        ExportFormat::Ndjson => Download::new(
-            crate::export::ndjson(&entries)?,
-            "application/x-ndjson",
-            format!("audit-{stamp}.ndjson"),
-        ),
-        ExportFormat::Csv => Download::new(
-            crate::export::csv(&entries)?,
-            "text/csv; charset=utf-8",
-            format!("audit-{stamp}.csv"),
-        ),
-    })
+    let file = crate::export::run(
+        &service,
+        &tenant,
+        &principal,
+        filter,
+        with_actor,
+        format,
+        crate::service::ExportLimits::FILE,
+    )
+    .await?;
+    Ok(Download::new(file.content, file.media_type, file.file_name))
 }
 
-/// Result of checking the audit log.
+/// Result of the latest check of the audit log, and whether a check waits or runs.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct VerificationResponse {
-    /// `intact` (nothing was changed, removed or inserted) or `broken`.
+    /// Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
+    /// `unchecked` (no check ran yet).
     #[schema(example = "intact")]
     pub(crate) status: String,
+    /// `true` while a requested check waits or runs: read this again later for its result.
+    pub(crate) pending: bool,
+    /// When the check that waits or runs was requested.
+    pub(crate) requested_at: Option<Timestamp>,
     /// Entries found intact, from the first one kept: all of them when `intact`, those before
     /// `broken_sequence` when `broken`.
     pub(crate) entries: u64,
@@ -372,24 +406,49 @@ pub(crate) struct VerificationResponse {
     /// Position of the latest checkpoint kept outside the database that was compared; `null` when
     /// none is configured or none was written yet.
     pub(crate) checkpoint_sequence: Option<i64>,
-    /// When the check ran.
-    pub(crate) checked_at: Timestamp,
+    /// When the latest check finished; `null` when `unchecked`.
+    pub(crate) checked_at: Option<Timestamp>,
 }
 
-/// Check the audit log.
+/// Get the result of the latest audit log check.
 ///
 /// Requires `audit.verify` at the tenant's root unit (not through an API key for selected
-/// records). Recomputes the tenant's whole hash chain and compares it with the
-/// latest checkpoint kept outside the database (when one is configured): `intact` means no entry
-/// was changed, removed or inserted after it was written. Reads the whole log, so it can take a
-/// while on a large tenant; changes nothing.
+/// records). A check recomputes the tenant's whole hash chain and compares it with the latest
+/// checkpoint kept outside the database (when one is configured): `intact` means no entry was
+/// changed, removed or inserted after it was written. Start one with `POST /api/v1/audit/verification`.
 #[endpoint(
     get,
     path = "/verification",
     permission = "audit.verify",
+    operation_id = "get_verification",
+    responses(
+        (status = 200, description = "The latest result (`status` is `broken` when tampering was found, `unchecked` before the first check) and `pending` while a check waits or runs.", body = Data<VerificationResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `audit.verify` (code `permission_denied`), held only below the root unit (`org_out_of_scope`), or an API key for selected records (`audit.verify_selected_records_key`).", body = Problem),
+    )
+)]
+async fn get_verification(
+    State(service): State<Arc<AuditService>>,
+    tenant: TenantContext,
+    principal: Principal,
+) -> Result<Data<VerificationResponse>, Error> {
+    principal.require(&AUDIT_VERIFY)?;
+    Ok(Data { data: service.verification(&tenant, &principal).await? })
+}
+
+/// Start a check of the audit log.
+///
+/// Requires `audit.verify` at the tenant's root unit (not through an API key for selected
+/// records). Queues a check of the tenant's whole hash chain, which reads every entry and can take a
+/// while on a large tenant; when one already waits, no second one is queued. Changes no entry. Read the
+/// result with `GET /api/v1/audit/verification` once `pending` is `false`.
+#[endpoint(
+    post,
+    path = "/verification",
+    permission = "audit.verify",
     operation_id = "verify_chain",
     responses(
-        (status = 200, description = "The result; `status` is `broken` when tampering was found.", body = Data<VerificationResponse>),
+        (status = 202, description = "The check is queued (`pending: true`); the body holds the previous result.", body = Data<VerificationResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `audit.verify` (code `permission_denied`), held only below the root unit (`org_out_of_scope`), or an API key for selected records (`audit.verify_selected_records_key`).", body = Problem),
     )
@@ -398,9 +457,9 @@ async fn verify_chain(
     State(service): State<Arc<AuditService>>,
     tenant: TenantContext,
     principal: Principal,
-) -> Result<Data<VerificationResponse>, Error> {
+) -> Result<Accepted<VerificationResponse>, Error> {
     principal.require(&AUDIT_VERIFY)?;
-    Ok(Data { data: service.verify(&tenant, &principal).await? })
+    Ok(Accepted(service.request_verification(&tenant, &principal).await?))
 }
 
 /// Get one audit entry.

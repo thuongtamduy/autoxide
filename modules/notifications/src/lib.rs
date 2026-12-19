@@ -20,6 +20,7 @@ mod cross_tenant;
 mod custom;
 mod custom_preview;
 mod delivery;
+mod devices;
 mod digest;
 mod entity;
 mod events;
@@ -46,6 +47,7 @@ mod platform;
 mod privacy;
 mod provider;
 mod purge;
+mod recipients;
 mod registry;
 mod revoked_access;
 mod sandbox;
@@ -57,6 +59,7 @@ mod tools_admin;
 mod tools_group;
 mod tools_inbox;
 mod tools_me;
+mod unsubscribe;
 
 #[cfg(test)]
 mod tests;
@@ -159,6 +162,7 @@ impl Module for NotificationsModule {
                 .map(|key| (*key).clone()),
             users: context.require::<dyn autoxide_auth::api::Users>().ok(),
             admins: context.require::<dyn autoxide_auth::api::TenantAdmins>().ok(),
+            phones: context.require::<dyn autoxide_auth::api::VerifiedPhones>().ok(),
             holders: context
                 .optional::<dyn autoxide_kernel::unstable::access::PermissionHolders>()?,
             permissions: context.permissions().clone(),
@@ -187,6 +191,7 @@ impl Module for NotificationsModule {
                     .unwrap_or_default(),
                 &self.config.link_hosts,
             ),
+            entitlements: context.kernel()?,
             test_throttle: Throttle::new(
                 "notifications",
                 TEST_SENDS_PER_HOUR,
@@ -206,7 +211,8 @@ impl Module for NotificationsModule {
                 .merge(http_schedule::routes(service.clone()))
                 .merge(http_templates::routes(service.clone()))
                 .merge(http_admin::routes(service.clone()))
-                .merge(http_group::routes(service.clone())),
+                .merge(http_group::routes(service.clone()))
+                .merge(unsubscribe::routes(service.clone())),
         )?;
         context.tools(tools::all(&service))?;
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
@@ -257,7 +263,9 @@ impl Module for NotificationsModule {
             ))?;
         }
         // Hạn luật định của yêu cầu chủ thể dữ liệu / báo vi phạm (module `privacy`): nhắc người quản trị.
-        for name in [listeners::REQUEST_DEADLINE, listeners::BREACH_DEADLINE] {
+        for name in
+            [listeners::REQUEST_DEADLINE, listeners::BREACH_DEADLINE, listeners::DOSSIER_DEADLINE]
+        {
             if context.events().contains(name) {
                 context.subscribe(Subscription::new(
                     name,
@@ -265,12 +273,34 @@ impl Module for NotificationsModule {
                 ))?;
             }
         }
+        // Yêu cầu của chủ thể được gia hạn / đóng (module `privacy`): báo chủ thể và người gửi thay.
+        if context.events().contains(listeners::REQUEST_OUTCOME) {
+            let recipients = context.later::<dyn autoxide_privacy::api::OutcomeRecipients>();
+            context.subscribe(Subscription::new(
+                listeners::REQUEST_OUTCOME,
+                Arc::new(listeners::PrivacyOutcomeListener {
+                    service: service.clone(),
+                    recipients,
+                }),
+            ))?;
+        }
         // Chủ thể không tài khoản xin lại link yêu cầu (module `privacy`): thư tới đúng địa chỉ người đó gõ.
         if context.events().contains(listeners::REQUEST_LINK_REQUESTED) {
             let links = context.later::<dyn autoxide_privacy::api::RequestLinks>();
             context.subscribe(Subscription::new(
                 listeners::REQUEST_LINK_REQUESTED,
                 Arc::new(listeners::PrivacyRequestLinkListener { service: service.clone(), links }),
+            ))?;
+        }
+        // Địa chỉ để lại cùng yêu cầu chưa xác nhận (module `privacy`): thư xin xác nhận tới địa chỉ đó.
+        if context.events().contains(listeners::REQUEST_CONTACT_ADDED) {
+            let confirmations = context.later::<dyn autoxide_privacy::api::ContactConfirmations>();
+            context.subscribe(Subscription::new(
+                listeners::REQUEST_CONTACT_ADDED,
+                Arc::new(listeners::PrivacyContactListener {
+                    service: service.clone(),
+                    confirmations,
+                }),
             ))?;
         }
         // Sự cố webhook / file / mail: báo mọi quản trị viên của khách (`crate::incidents`).

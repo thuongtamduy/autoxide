@@ -42,6 +42,7 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         consent::update_purpose,
         consent::publish_purpose_notice,
         consent::list_purpose_notices,
+        consent::get_purpose_notice,
         consent::get_public_notice,
         consent::list_my_consents,
         consent::list_my_consent_history,
@@ -59,6 +60,7 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         requests::extend_privacy_request,
         requests::close_privacy_request,
         requests::lift_privacy_request,
+        requests::confirm_privacy_request_contact,
         requests::export_privacy_request_data,
         breaches::record_breach,
         breaches::list_breaches,
@@ -87,10 +89,12 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         subjects::export_subject,
         subjects::erase_subject,
         subjects::withdraw_consent_by_link,
+        subjects::set_own_birth_date,
         subject_requests::get_subject_request_token,
         subject_requests::submit_subject_request,
         subject_requests::get_subject_request_status,
-        subject_requests::request_subject_request_link
+        subject_requests::request_subject_request_link,
+        subject_requests::confirm_request_contact
     ]
     .with_state(service)
 }
@@ -111,6 +115,12 @@ pub(crate) struct NoticeResponse {
     /// This version changed what the person must know (data, purpose, controller or rights): consents to earlier
     /// versions stopped counting and must be asked again. `false` for version 1 and for wording fixes.
     pub reconsent: bool,
+    /// What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in
+    /// `GET /api/v1/privacy/rules`).
+    #[schema(example = "consent")]
+    pub legal_basis: String,
+    /// For a basis other than `consent`: the agreement, the law or the reason.
+    pub basis_detail: Option<String>,
     pub created_at: Timestamp,
 }
 
@@ -124,6 +134,8 @@ impl From<Notice> for NoticeResponse {
             text: notice.text,
             sensitive: notice.sensitive,
             reconsent: notice.reconsent,
+            legal_basis: notice.legal_basis,
+            basis_detail: notice.basis_detail,
             created_at: notice.created_at,
         }
     }
@@ -321,10 +333,42 @@ pub(crate) struct RequestResponse {
     pub guardian_relation: Option<String>,
     /// Name of the parent or guardian who made it.
     pub guardian_name: Option<String>,
+    /// For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
+    /// `GET /api/v1/privacy/rules`).
+    pub refusal_basis: Option<String>,
+    /// The email address left to tell how the request stands; the address itself is never returned. `pending`: its
+    /// owner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs
+    /// can confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its
+    /// owner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none
+    /// kept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).
+    #[schema(example = "pending")]
+    pub contact_status: Option<String>,
+    /// For a `pending` address: when it is removed unless confirmed.
+    pub contact_confirm_by: Option<Timestamp>,
+    /// When the address was confirmed.
+    pub contact_confirmed_at: Option<Timestamp>,
+    /// The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own
+    /// requests (`/api/v1/privacy/me/requests`).
+    pub contact_confirmed_by: Option<Uuid>,
+    /// Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).
+    pub contact_confirm_reason: Option<String>,
+}
+
+impl RequestResponse {
+    /// Bản cho chính chủ thể (`/me/requests`, tool `*_my_request*`): bỏ nhân sự nào xác nhận thay địa chỉ và lý do —
+    /// lý do có thể nói về người giám hộ (giấy tờ, hoàn cảnh), và chủ thể không cần ID nhân sự.
+    pub(crate) fn for_subject(request: Request) -> Self {
+        RequestResponse {
+            contact_confirmed_by: None,
+            contact_confirm_reason: None,
+            ..request.into()
+        }
+    }
 }
 
 impl From<Request> for RequestResponse {
     fn from(request: Request) -> Self {
+        let contact_status = crate::request_contact::contact_status(&request).map(str::to_owned);
         RequestResponse {
             id: request.id,
             user_id: request.user_id,
@@ -350,9 +394,15 @@ impl From<Request> for RequestResponse {
             lifted_at: request.lifted_at,
             lifted_by: request.lifted_by,
             lift_reason: request.lift_reason,
+            contact_status,
+            contact_confirm_by: request.contact_confirm_by,
+            contact_confirmed_at: request.contact_confirmed_at,
+            contact_confirmed_by: request.contact_confirmed_by,
+            contact_confirm_reason: request.contact_confirm_reason,
             subject_deleted_at: request.subject_deleted_at,
             guardian_relation: request.guardian_relation,
             guardian_name: request.guardian_name,
+            refusal_basis: request.refusal_basis,
         }
     }
 }
@@ -397,6 +447,10 @@ pub(crate) struct BreachResponse {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub closed_at: Option<Timestamp>,
+    /// Number or code of the report confirming the breach, drawn up by the controller.
+    pub confirmation_reference: Option<String>,
+    /// When that report was drawn up; required before closing.
+    pub confirmed_at: Option<Timestamp>,
 }
 
 impl From<Breach> for BreachResponse {
@@ -428,6 +482,8 @@ impl From<Breach> for BreachResponse {
             created_at: breach.created_at,
             updated_at: breach.updated_at,
             closed_at: breach.closed_at,
+            confirmation_reference: breach.confirmation_reference,
+            confirmed_at: breach.confirmed_at,
         }
     }
 }

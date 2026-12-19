@@ -277,6 +277,7 @@ impl Seeder {
             updated_at: created,
             quota_slot: None,
             type_slot: None,
+            address: None,
         }
     }
 

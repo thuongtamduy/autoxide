@@ -101,7 +101,7 @@ impl Authenticator for RequestAuthenticator {
         }
         // Chữ ký kiểm bằng khoá của khách ghi trong token TRƯỚC khi tra khách: `tid` giả không
         // dò được khách nào tồn tại.
-        let verified = self.sessions.verify_access(token)?;
+        let verified = self.sessions.verify_access(token).await?;
         let (tenant, user_id) = (verified.tenant, verified.user);
         let tenant = self.tenant(tenant, crate::token::invalid_token).await?;
         // Token "xem như": quyền của người bị xem, chỉ đọc, mang người xem — không bao giờ đi đường phiên thường.
@@ -217,6 +217,18 @@ impl Authenticator for RequestAuthenticator {
                 .await;
         }
         Ok(crate::oauth::grant_active(tenant, credential).await?.unwrap_or(false))
+    }
+
+    // Phiên còn sống với việc chạy nền: họ refresh token còn token chưa dùng, chưa thu hồi. Đăng xuất, "đăng xuất mọi
+    // nơi", đổi mật khẩu, khoá tài khoản thu hồi họ → `false`. Chỉ HẾT HẠN thì vẫn `true` (như credential: việc chạy
+    // tiếp trong lúc người đó không làm gì). Bản vừa commit: lần đăng xuất vừa ghi dừng việc ở lần kiểm kế tiếp.
+    async fn session_active(
+        &self,
+        tenant: &TenantContext,
+        user_id: uuid::Uuid,
+        session: uuid::Uuid,
+    ) -> Result<bool, Error> {
+        crate::session::session_not_ended(tenant, user_id, session).await
     }
 
     // Role của khách: đọc qua handle của khách (tự lọc `tenant_id`), nên ID bịa hay role của khách khác là `false`.

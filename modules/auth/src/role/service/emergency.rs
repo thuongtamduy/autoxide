@@ -107,6 +107,17 @@ impl RoleService {
     }
 }
 
+/// `user_id` là tài khoản khẩn cấp (break-glass). Bản vừa commit: dấu vừa gỡ có hiệu lực ngay.
+pub(crate) async fn is_emergency(tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
+    tenant
+        .db()
+        .read_latest()
+        .find::<EmergencyRow>()
+        .filter(EmergencyRow::USER_ID.eq(user_id))
+        .exists()
+        .await
+}
+
 /// Người `user_id` giữ role `admin` dựng sẵn ở nút gốc.
 async fn holds_admin(
     transaction: &TenantTx,

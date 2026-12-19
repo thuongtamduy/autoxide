@@ -110,9 +110,9 @@ impl TenantMoves {
         }
         let tables = self.tables(&live, &database).await?;
         let tenant_id = TenantId::from_uuid(row.id);
-        let counts = tables.count(&database, tenant_id).await.map_err(transfer)?;
         let transaction = database.begin_write().await?;
-        tables.delete(&transaction, tenant_id, |_| true).await.map_err(transfer)?;
+        // Báo cáo từ số dòng mỗi câu xoá thật sự xoá, không từ một lần đếm trước.
+        let deleted = tables.delete(&transaction, tenant_id, |_| true).await.map_err(transfer)?;
         transaction.commit().await?;
         let mut files = 0;
         if let Some((copy_store, live_store)) = self.file_stores(copy, current).await? {
@@ -123,7 +123,7 @@ impl TenantMoves {
         }
         self.copy_gone(row.id, copy.id).await?;
         tracing::info!(tenant_id = %row.id, placement, files, "copy of the tenant's data deleted");
-        Ok(counts.into_iter().map(TenantTableRows::from).filter(|table| table.rows > 0).collect())
+        Ok(deleted.into_iter().map(TenantTableRows::from).filter(|table| table.rows > 0).collect())
     }
 
     /// The copy of `tenant` at `placement` is gone (purged, or cleaned by a later move): the earlier moves stop

@@ -4,7 +4,7 @@
 //! A backup is a file tree, readable on any machine and for every installation:
 //!
 //! ```text
-//! backup.json       description: version, creation time, row count per table, file count
+//! backup.json       description: version, creation time, row count per table, file count, SHA-256 of every file
 //! database.sqlite   data of every module, copied from SQLite or PostgreSQL
 //! files/<key>       files from the storage (disk or S3), when files are copied
 //! ```
@@ -20,8 +20,10 @@ pub mod scheduled;
 use crate::time::Timestamp;
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use tokio::io::AsyncReadExt as _;
 
 use crate::config::{ConfigReader, ConfigSource, DatabaseConfig};
@@ -74,6 +76,11 @@ pub struct BackupManifest {
     /// leave them out ([`UnownedTables::LeaveOut`]); otherwise such tables stop the backup.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<BackupTable>,
+    /// SHA-256 (lowercase hex) of every file of the backup but `backup.json`, by its path inside the backup
+    /// (`database.sqlite`, `files/<key>`), so a copy damaged in storage or in transit is found before a restore relies
+    /// on it. Empty in a backup made before checksums were recorded.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sha256: BTreeMap<String, String>,
 }
 
 /// What a backup does with tables that hold rows but belong to no module it copies: their schema is not in any
@@ -317,9 +324,10 @@ pub async fn write_backup_of(
             .filter(|state| state.applied)
             .map(|state| format!("{}/{}", state.module, state.name))
             .collect();
-        sink.put(DATABASE_FILE, read_file(path).await?).await?;
+        let mut sha256 = BTreeMap::new();
+        put_hashed(sink, DATABASE_FILE, read_file(path).await?, &mut sha256).await?;
         let (count, bytes) = match files {
-            Some(storage) => copy_files(storage.as_ref(), sink).await?,
+            Some(storage) => copy_files(storage.as_ref(), sink, &mut sha256).await?,
             None => (0, 0),
         };
         let manifest = BackupManifest {
@@ -340,6 +348,7 @@ pub async fn write_backup_of(
                 .into_iter()
                 .map(|table| BackupTable { table: table.table, rows: table.rows })
                 .collect(),
+            sha256,
         };
         let text = serde_json::to_vec_pretty(&manifest).map_err(Error::internal)?;
         let stream = futures_util::stream::once(async move { Ok(bytes::Bytes::from(text)) });
@@ -377,8 +386,58 @@ fn safe_relative(relative: &str) -> bool {
             .all(|component| matches!(component, std::path::Component::Normal(_)))
 }
 
-/// Copies every file of `storage` (except [`BACKUP_PREFIX`]) into `files/` of `sink`.
-async fn copy_files(storage: &dyn Storage, sink: &dyn BackupSink) -> Result<(u64, u64), Error> {
+/// Writes `content` to `relative` of `sink`, recording the SHA-256 of the bytes written in `sha256`; returns the number
+/// of bytes.
+async fn put_hashed(
+    sink: &dyn BackupSink,
+    relative: &str,
+    content: ByteStream,
+    sha256: &mut BTreeMap<String, String>,
+) -> Result<u64, Error> {
+    // Băm ngay trên luồng đang ghi (không đọc lại đích): bản backup trên S3 không phải tải về để băm. `Arc<Mutex<…>>`:
+    // luồng được chuyển (move) cho bên ghi, nên bộ băm phải dùng chung giữa luồng và hàm này.
+    let hasher = Arc::new(Mutex::new(Sha256::new()));
+    let feeding = hasher.clone();
+    let content = content
+        .inspect(move |chunk| {
+            if let Ok(bytes) = chunk {
+                feeding.lock().unwrap_or_else(PoisonError::into_inner).update(bytes);
+            }
+        })
+        .boxed();
+    let written = sink.put(relative, content).await?;
+    let digest = std::mem::take(&mut *hasher.lock().unwrap_or_else(PoisonError::into_inner));
+    sha256.insert(relative.to_owned(), hex(&digest.finalize()));
+    Ok(written)
+}
+
+/// SHA-256 (lowercase hex) of everything `reader` yields, read in 64 KiB chunks: what [`BackupManifest::sha256`]
+/// records for a file. Takes an opened file (not a path), so the caller checks what it opened.
+pub async fn sha256_of(
+    mut reader: impl tokio::io::AsyncRead + Unpin,
+) -> Result<String, std::io::Error> {
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        let read = reader.read(&mut buffer).await?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hex(&hasher.finalize()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Copies every file of `storage` (except [`BACKUP_PREFIX`]) into `files/` of `sink`, recording their SHA-256.
+async fn copy_files(
+    storage: &dyn Storage,
+    sink: &dyn BackupSink,
+    sha256: &mut BTreeMap<String, String>,
+) -> Result<(u64, u64), Error> {
     let mut files = 0;
     let mut bytes = 0;
     for key in storage.keys().await? {
@@ -387,7 +446,7 @@ async fn copy_files(storage: &dyn Storage, sink: &dyn BackupSink) -> Result<(u64
         }
         // File bị xoá trong lúc backup: bỏ qua.
         let Some(stored) = storage.get(&key).await? else { continue };
-        bytes += sink.put(&format!("{FILES_DIR}/{key}"), stored.content).await?;
+        bytes += put_hashed(sink, &format!("{FILES_DIR}/{key}"), stored.content, sha256).await?;
         files += 1;
     }
     Ok((files, bytes))
@@ -518,6 +577,23 @@ mod tests {
         ] {
             assert!(!safe_relative(bad), "{bad}");
         }
+    }
+
+    #[tokio::test]
+    async fn bam_luong_dang_ghi_khop_bam_doc_lai_file() {
+        let base = std::env::temp_dir().join(format!("autoxide-hash-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&base).unwrap();
+        let sink = DirectorySink::new(&base);
+        let chunks = [bytes::Bytes::from_static(b"hello "), bytes::Bytes::from_static(b"backup")];
+        let stream = futures_util::stream::iter(chunks.map(Ok)).boxed();
+        let mut sums = BTreeMap::new();
+        assert_eq!(put_hashed(&sink, "files/a", stream, &mut sums).await.unwrap(), 12);
+        // `printf 'hello backup' | sha256sum`
+        let expected = "f2dfa540bf318617061062c6fe0936fe39076a64a432ea9c94d181ded01d04ec";
+        assert_eq!(sums["files/a"], expected);
+        let file = tokio::fs::File::open(base.join("files/a")).await.unwrap();
+        assert_eq!(sha256_of(file).await.unwrap(), expected);
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[tokio::test]

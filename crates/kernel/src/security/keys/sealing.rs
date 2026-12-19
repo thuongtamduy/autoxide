@@ -2,8 +2,8 @@
 //! sequence number it protected), so someone who can write to the database cannot un-retire a key or move its
 //! retirement point by editing `retired_at` / `retired_sequence` — the key would no longer open.
 //!
-//! Keys retired before this binding were sealed like active keys: when the retired AAD does not open one whose
-//! `retired_sequence` is empty, the active AAD is tried (only for those).
+//! Every retirement has sealed this way since the first release: a row is opened only with the AAD its columns
+//! claim, never with another one as a fallback (a key someone marked retired by hand does not open).
 
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query, UpdateStatement};
@@ -33,7 +33,25 @@ impl Sealing {
         let sequence = row.try_get::<Option<i64>>("", "retired_sequence")?;
         Ok(if retired { Sealing::Retired(sequence) } else { Sealing::Active })
     }
+
+    /// The key that wraps a row of `kernel_data_keys` of `tenant` and `kind`: the installation key when the row says so
+    /// (`wrapped_with`, a key of a retained table wrapped again when its tenant was erased), else the one `kind`
+    /// decides. Editing the column only makes the key unreadable: the other key cannot open what one wrapped.
+    pub(super) fn wrap_of(
+        row: &sea_orm::QueryResult,
+        kind: KeyKind,
+        tenant: TenantId,
+    ) -> Result<WrapKey, Error> {
+        match row.try_get::<Option<String>>("", "wrapped_with")?.as_deref() {
+            None => Ok(kind.wrapped_with(tenant)),
+            Some(INSTALLATION) => Ok(WrapKey::Installation),
+            Some(other) => Err(Error::internal(format!("unknown data key wrapping `{other}`"))),
+        }
+    }
 }
+
+/// `kernel_data_keys.wrapped_with` of a key wrapped again with the installation key (see [`Sealing::wrap_of`]).
+pub(super) const INSTALLATION: &str = "installation";
 
 /// AAD of a data key sealed as `sealing`.
 pub(super) fn aad(
@@ -53,7 +71,8 @@ pub(super) fn aad(
 }
 
 impl DataKeys {
-    /// Opens the sealed key of row `id` claiming `sealing`; returns the key and the AAD it was sealed with.
+    /// Opens the sealed key of row `id` claiming `sealing`; `wrapped`: the key that wrapped it and the wrapped value.
+    /// Returns the key and the AAD it was sealed with.
     pub(super) async fn unseal(
         &self,
         id: Uuid,
@@ -61,23 +80,15 @@ impl DataKeys {
         purpose: &str,
         kind: KeyKind,
         sealing: Sealing,
-        sealed: &str,
+        wrapped: (WrapKey, &str),
     ) -> Result<(Zeroizing<Vec<u8>>, Vec<u8>), Error> {
+        let (with, sealed) = wrapped;
         let provider = self.provider().await?;
-        let with = kind.wrapped_with(tenant);
         let claimed = aad(id, tenant, purpose, kind, sealing);
-        match provider.unwrap(with, &claimed, sealed).await {
-            Ok(key) => Ok((key, claimed)),
-            // Khoá nghỉ trước khi có ràng buộc này (không ghi số thứ tự) được bọc như khoá đang hoạt động.
-            Err(error) if sealing == Sealing::Retired(None) => {
-                let legacy = aad(id, tenant, purpose, kind, Sealing::Active);
-                match provider.unwrap(with, &legacy, sealed).await {
-                    Ok(key) => Ok((key, legacy)),
-                    Err(_) => Err(error),
-                }
-            }
-            Err(error) => Err(error),
-        }
+        // Chỉ thử đúng AAD mà các cột của dòng nêu: thử thêm AAD khác (vd "đang hoạt động" cho dòng ghi đã nghỉ) thì ai
+        // ghi được database tự đặt `retired_at` mà khoá vẫn mở.
+        let key = provider.unwrap(with, &claimed, sealed).await?;
+        Ok((key, claimed))
     }
 
     /// The statements that retire the active key of (`tenant`, `purpose`, `kind`) on `database`, sealing it again
@@ -93,12 +104,13 @@ impl DataKeys {
     ) -> Result<Vec<UpdateStatement>, Error> {
         let rows = database.write().query_all(&select(tenant, purpose, kind, true)).await?;
         let provider = self.provider().await?;
-        let with: WrapKey = kind.wrapped_with(tenant);
         let mut updates = Vec::with_capacity(rows.len());
         for row in rows {
             let id: Uuid = row.try_get("", "id")?;
             let sealed: String = row.try_get("", "sealed_key")?;
-            let (key, _) = self.unseal(id, tenant, purpose, kind, Sealing::Active, &sealed).await?;
+            let with = Sealing::wrap_of(&row, kind, tenant)?;
+            let (key, _) =
+                self.unseal(id, tenant, purpose, kind, Sealing::Active, (with, &sealed)).await?;
             let retired = aad(id, tenant, purpose, kind, Sealing::Retired(last_sequence));
             let resealed = provider.wrap(with, &retired, &key).await?;
             updates.push(

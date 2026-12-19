@@ -1,11 +1,13 @@
 //! Module mẫu `notes`: ghi chú cá nhân.
 //!
-//! Đây là KHUÔN cho module về sau, dùng đủ mọi phần của hợp đồng module: migration,
-//! permission, service, REST + OpenAPI, event (vào audit log), tool MCP, bản dịch, và
-//! trait công bố cho module khác. Không đăng ký sẵn trong binary — core trung lập với
+//! Đây là KHUÔN cho module về sau, dùng các phần của hợp đồng module mà một module ghi chú cần: migration,
+//! cấu hình (`config.rs`), permission, service, REST + OpenAPI, event (vào audit log), tool MCP, bản dịch, và
+//! trait công bố cho module khác. Phần khuôn không minh hoạ (`require`, quan hệ GraphQL) nằm ở mục
+//! "What `notes` leaves out" của `docs/MODULE_GUIDE.md`. Không đăng ký sẵn trong binary — core trung lập với
 //! nghiệp vụ. Cách tạo module mới từ khuôn này: `docs/MODULE_GUIDE.md`.
 
 pub mod api;
+mod config;
 mod entity;
 mod events;
 mod http;
@@ -13,6 +15,7 @@ mod import;
 mod listing;
 mod migration;
 mod permissions;
+mod personal;
 mod service;
 mod tools;
 
@@ -23,9 +26,13 @@ mod flag_tests;
 #[cfg(test)]
 mod import_tests;
 #[cfg(test)]
+mod list_cost_tests;
+#[cfg(test)]
 mod list_plan_tests;
 #[cfg(test)]
 mod list_tests;
+#[cfg(test)]
+mod personal_tests;
 #[cfg(test)]
 mod share_plan_tests;
 #[cfg(test)]
@@ -41,22 +48,27 @@ mod trash_tests;
 
 use std::sync::Arc;
 
+use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::trash::Trash;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
 use autoxide_kernel::tenancy::CrossTenant;
+// Nâng cao, hạng thử nghiệm (feature `unstable`): dời / tách dữ liệu khách theo đơn vị (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::service::NoteService;
 
 /// Module `notes`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
-    NotesModule
+    NotesModule { body_max: config::BODY_CEILING }
 }
 
-struct NotesModule;
+struct NotesModule {
+    /// Độ dài tối đa của nội dung: đọc ở `configure`, dùng ở `start`.
+    body_max: usize,
+}
 
 /// Job dọn thùng rác (cũng là tên lịch, chạy hằng ngày): xoá vĩnh viễn ghi chú nằm trong thùng rác quá
 /// `AUTOXIDE_TRASH_RETENTION_DAYS` ngày.
@@ -75,7 +87,7 @@ impl Module for NotesModule {
     fn manifest(&self) -> Manifest {
         Manifest::new(
             "notes",
-            "Sample module: personal notes, showing every part of the module contract.",
+            "Sample module: personal notes, the template for new modules.",
         )
         // `migration::all` là con trỏ hàm: kernel tự gọi khi cần, manifest vẫn rẻ để dựng lại.
         .migrations(migration::all)
@@ -117,6 +129,12 @@ impl Module for NotesModule {
         .unstable(|unstable| unstable.sync_resources([service::NOTES_SYNC]))
     }
 
+    // `configure` chạy trước `start`: đọc biến cấu hình của module ở đây, lỗi thì khởi động báo nêu tên biến.
+    fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
+        self.body_max = config::read_body_max(reader)?;
+        Ok(())
+    }
+
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
         let trash: Trash = context.kernel()?;
@@ -127,7 +145,8 @@ impl Module for NotesModule {
                 context.kernel()?,
                 trash.clone(),
             )
-            .with_flags(context.kernel()?),
+            .with_flags(context.kernel()?)
+            .with_body_max(self.body_max),
         );
         // Job dọn thùng rác của kernel: tìm ghi chú quá hạn rồi gọi `Purge` của service ở khách của từng ghi chú.
         context.job(trash.purge_job::<entity::Note>(

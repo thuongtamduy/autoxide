@@ -172,6 +172,9 @@ reaches a real adapter at all: the kernel gives it the simulated partners.
 
 ## 5. Test without the network
 
+`FakeProviderServer` is in the test kit's experimental tier: declare
+`autoxide-testkit = { …, features = ["unstable"] }` in `[dev-dependencies]`.
+
 ```rust
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};
 

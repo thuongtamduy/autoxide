@@ -1,0 +1,45 @@
+//! Mọi bản ghi (`#[derive(Record)]`) của module `auth`, cho bước đối chiếu lúc khởi động (`Manifest::records`).
+
+pub(crate) fn all() -> Vec<autoxide_kernel::db::RecordInfo> {
+    vec![
+        autoxide_kernel::db::RecordInfo::of::<crate::api_key::entity::KeyRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::api_key::entity::KeyPermissionRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::user::entity::UserRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::pending_registration::PendingRegistrationRow>(
+        ),
+        autoxide_kernel::db::RecordInfo::of::<crate::phone::PhoneRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::mfa::entity::TotpRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::mfa::entity::RecoveryCodeRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::passkey::entity::PasskeyRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::passkey::entity::CeremonyRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::oauth::entity::ClientRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::oauth::entity::GrantRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::oauth::entity::TokenRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::oauth::entity::RevokedTokenRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::oidc::identity::IdentityRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::oidc::provider::ProviderRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::support::SupportGrantRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::view_as::ViewAsSessionRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::view_as::ViewAsConsentRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::support::requests::SupportRequestRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::support::policy::SupportPolicyRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::role::service::activation::ActivationRuleRow>(
+        ),
+        autoxide_kernel::db::RecordInfo::of::<crate::role::service::activation::ActivationRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::role::service::emergency::EmergencyRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::delegation::DelegationRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::invitation::InvitationRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::guardrail::entity::GuardrailRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::scim::entity::ScimTokenRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::scim::entity::ScimUserRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::scim::entity::ScimGroupRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::scim::entity::ScimMemberRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::scim::entity::ScimMappingRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::scim::entity::ScimGrantRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::session::entity::RefreshTokenRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::session::challenge::ChallengeRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::role::entity::RoleRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::role::entity::RolePermissionRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::role::entity::UserRoleRow>(),
+    ]
+}

@@ -15,9 +15,9 @@
 //!   (`i18n.rs`), tài liệu EN / VI (`docs.rs`), doc comment tiếng Anh của phần công khai
 //!   (`doc_language.rs`), mảnh thay đổi
 //!   (`changelog.rs`), lọc theo khách (`tenant_scope.rs`), tool MCP theo phạm vi
-//!   (`mcp_principal.rs`; chỗ cũ chờ sửa ở `baseline.rs`), handler kiểm quyền trước khi đọc tham số trang
+//!   (`mcp_principal.rs`), handler kiểm quyền trước khi đọc tham số trang
 //!   (`permission_first.rs`) và độ dài
-//!   file `.rs` (`lengths.rs`: quá 800 dòng thì cảnh báo, quá 1200 thì chặn trừ file miễn), hình
+//!   file `.rs` (`lengths.rs`: quá 800 dòng thì cảnh báo, quá 1200 thì chặn), hình
 //!   dạng thống nhất của API trên `docs/openapi.json` (`api_shape.rs`: thân request đóng, lỗi
 //!   `Problem`, danh sách `Page<T>`).
 //!   `./gate.sh` gọi lệnh này; vi phạm thì gate đỏ.
@@ -26,7 +26,7 @@
 //! - `publish-check [--no-verify]` — đóng gói mọi crate như `cargo publish` rồi build thử
 //!   từng gói; chạy lúc phát hành, không đăng gì (xem `publish.rs`). Luật `publish-ready` của `check`
 //!   giữ metadata và phiên bản phụ thuộc nội bộ.
-//! - `migration-releases record <X.Y.Z> [--from <file>]` — ghi các migration lần đầu có ở bản X.Y.Z vào
+//! - `migration-releases record <X.Y.Z>` — ghi các migration lần đầu có ở bản X.Y.Z vào
 //!   `crates/app/migration-releases.json` cho `autoxide rollback`; chạy lúc phát hành (xem `migration_releases.rs`).
 //! - `changelog` — gộp các mảnh trong `changelog.d/` vào `## [Unreleased]` của `CHANGELOG.md` rồi
 //!   xoá chúng; chạy lúc phát hành (xem `changelog.rs`).
@@ -106,10 +106,10 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask regen [--check [--test-build]]   regenerate every generated file (openapi, mcp-tools, .env.example, error codes, SDK)
        cargo xtask changelog                     fold changelog.d/ fragments into CHANGELOG.md (at release)
        cargo xtask migration-schema [--postgres <url>]   regenerate xtask/migration-schema/ (schema after each migration)
-       cargo xtask migration-releases record <X.Y.Z> [--from <file>]   record the migrations of a release (at release)
+       cargo xtask migration-releases record <X.Y.Z>   record the migrations of a release (at release)
        cargo xtask api-diff [--base <ref>]       default base: the last release tag before HEAD
        cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--hints] [--shard <k>/<n>]
-       cargo xtask stable-signatures [--update-baseline]   the stable Rust surface (xtask/stable-surface.txt) of kernel, testkit and
+       cargo xtask stable-signatures                     the stable Rust surface (xtask/stable-surface.txt) of kernel, testkit and
                                                  autoxide: no public item outside the list, no wrapped library, unstable or module type in it
        cargo xtask stable-signatures --needed-since <ref>   `true` / `false`: whether the quick gate must run it
        cargo xtask release-clippy --needed-since <ref>   `true` / `false`: whether the quick gate must run
@@ -166,18 +166,14 @@ fn main() -> ExitCode {
         ["regen", "--check"] => regen(true, false),
         ["regen", "--check", "--test-build"] => regen(true, true),
         ["changelog"] => changelog(),
-        ["migration-releases", "record", version] => migration_releases(version, None),
-        ["migration-releases", "record", version, "--from", file] => {
-            migration_releases(version, Some(file))
-        }
+        ["migration-releases", "record", version] => migration_releases(version),
         ["migration-schema"] => migration_schema(None),
         ["migration-schema", "--postgres", url] => migration_schema(Some(url)),
         ["api-diff"] => api_diff(None),
         ["api-diff", "--base", base] => api_diff(Some(base)),
         ["semver", rest @ ..] => semver(rest, shard),
         ["publish-check", rest @ ..] => publish_check(rest),
-        ["stable-signatures"] => stable_signatures::command::run(false),
-        ["stable-signatures", "--update-baseline"] => stable_signatures::command::run(true),
+        ["stable-signatures"] => stable_signatures::command::run(),
         ["stable-signatures", "--needed-since", base] => {
             stable_signatures::command::needed_since(base)
         }
@@ -410,14 +406,9 @@ fn check() -> ExitCode {
         violations.extend(tenancy::check_entities(&workspace)?);
         // Tên permission của module bắt đầu bằng `<module>.`.
         violations.extend(permission_prefix::check(&workspace)?);
-        // Hai luật bảo mật có danh sách chỗ cũ chờ sửa.
-        let mut security = tenant_scope::check(&workspace)?;
-        security.extend(mcp_principal::check(&workspace)?);
-        let security = baseline::apply(&workspace.root, security)?;
-        for warning in &security.warnings {
-            eprintln!("{warning}");
-        }
-        violations.extend(security.violations);
+        // Hai luật bảo mật; chỗ cố ý ghi chú thích miễn trừ có lý do tại chỗ.
+        violations.extend(tenant_scope::check(&workspace)?);
+        violations.extend(mcp_principal::check(&workspace)?);
         // Lớp kernel thay thư viện: chỗ cũ chờ chuyển ở `library-baseline.txt`.
         let layer = library_layer::check(&workspace)?;
         let layer = baseline::apply_file(&workspace.root, library_layer::BASELINE, layer)?;
@@ -427,14 +418,8 @@ fn check() -> ExitCode {
         violations.extend(layer.violations);
         // Đường viết migration cũ (`MigrationTrait` + `SchemaManager`) đã gỡ: chặn nó quay lại, không có chỗ cũ.
         violations.extend(migration_legacy::check(&workspace)?);
-        // Payload event có schema: event official bắt buộc; event thử nghiệm chưa có kiểu ở
-        // `event-payload-baseline.txt`, chỉ giảm.
-        let payloads = event_payload::check(&workspace.root)?;
-        let payloads = baseline::apply_file(&workspace.root, event_payload::BASELINE, payloads)?;
-        for warning in &payloads.warnings {
-            eprintln!("{warning}");
-        }
-        violations.extend(payloads.violations);
+        // Payload event có schema, mọi event.
+        violations.extend(event_payload::check(&workspace.root)?);
         // Crate dùng `autoxide_kernel::unstable::…` phải bật feature `unstable` của kernel.
         violations.extend(unstable_feature::check(&workspace)?);
         violations.extend(library_layer::check_private_paths(&workspace)?);
@@ -496,11 +481,7 @@ fn check() -> ExitCode {
         }
         violations.extend(approval.violations);
         // Hợp đồng tool MCP: tiêu đề, gợi ý, schema kết quả có kiểu.
-        let contract = mcp_contract::check(&workspace.root)?;
-        for warning in &contract.warnings {
-            eprintln!("{warning}");
-        }
-        violations.extend(contract.violations);
+        violations.extend(mcp_contract::check(&workspace.root)?);
         // Mỗi operation REST có tool MCP cùng việc, cùng permission.
         let parity = mcp_parity::check(&workspace.root)?;
         for warning in &parity.warnings {
@@ -533,10 +514,10 @@ fn check() -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn migration_releases(version: &str, from: Option<&str>) -> ExitCode {
+fn migration_releases(version: &str) -> ExitCode {
     let result = workspace::load()
         .map_err(|error| error.to_string())
-        .and_then(|workspace| migration_releases::record(&workspace.root, version, from));
+        .and_then(|workspace| migration_releases::record(&workspace.root, version));
     match result {
         Ok(added) => {
             println!(

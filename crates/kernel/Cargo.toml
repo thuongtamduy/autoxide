@@ -55,6 +55,8 @@ url.workspace = true
 uuid.workspace = true
 # Tên miền Unicode của email phải ở dạng chuẩn IDNA (UTS 46) (`email::is_valid`).
 idna.workspace = true
+# Mỗi nhãn của email một hệ chữ (UTS #39, `email::is_valid`).
+icu_properties.workspace = true
 zeroize.workspace = true
 
 [features]

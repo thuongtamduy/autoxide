@@ -464,8 +464,9 @@ async fn probe_secret_key(key: Option<&SecretKey>) -> Finding {
                  database: a copy of the database (a backup) can still open what that key encrypted.",
             )
             .with_hint(
-                "Run `autoxide secrets reseal` (each module's re-encryption task) and `autoxide keys \
-                 rotate-kek`: they then remove the old key, or name the tables that still need it.",
+                "Run `autoxide secrets reseal` (encrypts stored secrets again) and `autoxide keys \
+                 rotate-kek`, then `autoxide secrets remove-generated-key` (refused while a table still needs \
+                 the old key).",
             ),
             Err(error) => Finding::warning(format!(
                 "cannot tell whether a root key is still stored in the database: {error}"
@@ -666,8 +667,8 @@ mod tests {
                 // Bản cài mới chưa có bản backup theo lịch nào.
                 ("kernel.backup_age", "warning"),
                 ("auth.administrator", "warning"),
-                // Chưa đặt khoá ký access token: máy chủ tự sinh khoá mỗi lần khởi động.
-                ("auth.token_secret", "warning"),
+                // Chưa đặt khoá ký access token: khoá dẫn từ khoá gốc (ổn định), không phải cảnh báo.
+                ("auth.token_secret", "ok"),
                 ("files.storage", "ok"),
                 ("mail.smtp", "warning"),
                 // Chưa nhập danh mục đơn vị hành chính.
@@ -678,9 +679,9 @@ mod tests {
             assert!(lines.iter().all(|line| line.status != "failed"), "{lines:?}");
             let text = render(&lines, true);
             assert!(text.contains("→ Run `autoxide user create"), "{text}");
-            assert!(text.contains("→ Set AUTOXIDE_AUTH_TOKEN_SECRET"), "{text}");
+            assert!(!text.contains("→ Set AUTOXIDE_AUTH_TOKEN_SECRET"), "{text}");
             assert!(
-                text.ends_with("No failed checks; 6 warning(s) to look at before going live.\n"),
+                text.ends_with("No failed checks; 5 warning(s) to look at before going live.\n"),
                 "{text}"
             );
 

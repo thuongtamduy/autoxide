@@ -3,7 +3,7 @@
 use std::process::ExitCode;
 
 use crate::api_diff::git;
-use crate::{affected, baseline, stable_surface, workspace};
+use crate::{affected, stable_surface, workspace};
 
 /// `stable-signatures --needed-since <base>`: in `true` / `false` — gate nhanh có cần chạy `stable-signatures` cho
 /// thay đổi kể từ chỗ rẽ nhánh với `base` (cộng thay đổi chưa commit) không; lý do ra stderr.
@@ -36,46 +36,26 @@ pub fn needed_since(base: &str) -> ExitCode {
     }
 }
 
-/// `stable-signatures [--update-baseline]`: chữ ký và phạm vi của phần ổn định — rustdoc JSON của kernel, testkit và
-/// `autoxide` với feature mặc định. `update_baseline`: hạ số ở `stable-surface-baseline.txt` theo hiện trạng (chỉ
-/// giảm).
-pub fn run(update_baseline: bool) -> ExitCode {
-    let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
-        let found = super::run(&workspace)?;
-        if update_baseline {
-            let path = workspace.root.join(stable_surface::BASELINE);
-            let existing = std::fs::read_to_string(&path).unwrap_or_default();
-            std::fs::write(&path, stable_surface::render_baseline(&found, &existing)?)
-                .map_err(|error| format!("{}: {error}", stable_surface::BASELINE))?;
-            println!("xtask stable-signatures: {} updated", stable_surface::BASELINE);
-        }
-        // Hai chỗ cũ riêng: chữ ký (kiểu thư viện / thử nghiệm) và phạm vi (mục `pub` ngoài danh sách).
-        let (surface, signatures): (Vec<_>, Vec<_>) =
-            found.into_iter().partition(|violation| violation.rule == "stable-surface");
-        let mut filtered = baseline::apply_file(&workspace.root, super::BASELINE, signatures)?;
-        let scope = baseline::apply_file(&workspace.root, stable_surface::BASELINE, surface)?;
-        filtered.violations.extend(scope.violations);
-        filtered.warnings.extend(scope.warnings);
-        Ok(filtered)
-    });
+/// `stable-signatures`: chữ ký và phạm vi của phần ổn định — rustdoc JSON của kernel, testkit và `autoxide` với feature
+/// mặc định.
+pub fn run() -> ExitCode {
+    let result = workspace::load()
+        .map_err(|error| error.to_string())
+        .and_then(|workspace| super::run(&workspace));
     match result {
-        Ok(filtered) => {
-            for warning in &filtered.warnings {
-                eprintln!("{warning}");
-            }
-            if filtered.violations.is_empty() {
+        Ok(violations) => {
+            if violations.is_empty() {
                 println!(
                     "xtask stable-signatures: the stable Rust surface ({}) has no wrapped library or unstable type in its signatures, \
-                     and no public item outside it beyond {}",
-                    stable_surface::LIST,
-                    stable_surface::BASELINE
+                     and no public item outside it",
+                    stable_surface::LIST
                 );
                 return ExitCode::SUCCESS;
             }
-            for violation in &filtered.violations {
+            for violation in &violations {
                 eprintln!("{violation}");
             }
-            eprintln!("xtask stable-signatures: {} violation(s)", filtered.violations.len());
+            eprintln!("xtask stable-signatures: {} violation(s)", violations.len());
             ExitCode::FAILURE
         }
         Err(error) => {

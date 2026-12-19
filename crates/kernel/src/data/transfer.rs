@@ -65,7 +65,7 @@ impl From<sea_orm::DbErr> for TransferError {
     }
 }
 
-/// Result of copying one table.
+/// Rows of one table: copied, counted or deleted (as the function returning it says).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CopiedTable {
@@ -74,7 +74,7 @@ pub struct CopiedTable {
 }
 
 impl CopiedTable {
-    /// Table `table`, with `rows` rows copied.
+    /// Table `table`, with `rows` rows.
     pub fn new(table: impl Into<String>, rows: u64) -> Self {
         CopiedTable { table: table.into(), rows }
     }
@@ -149,6 +149,8 @@ pub async fn copy_modules_paced(
         plans.push((table, from, to));
     }
     let transaction = target.begin_write().await?;
+    // Chép cả database (backup, khôi phục): không theo trần thời gian câu của Postgres.
+    crate::database::unbounded(&transaction).await?;
     // Bảng tham chiếu xoá trước bảng được tham chiếu: ngược thứ tự tạo.
     for table in tables.iter().rev() {
         let mut delete = Query::delete();
@@ -345,7 +347,7 @@ async fn copy_table<S: ConnectionTrait + StreamTrait, C: ConnectionTrait>(
 }
 
 /// Reads a value by the column type at the source.
-fn read(row: &QueryResult, column: &Column) -> Result<Value, TransferError> {
+pub(crate) fn read(row: &QueryResult, column: &Column) -> Result<Value, TransferError> {
     let name = column.name.as_str();
     Ok(match column.kind {
         Kind::Uuid => Value::Uuid(row.try_get::<Option<Uuid>>("", name)?),
@@ -555,20 +557,24 @@ impl TenantTables {
 
     /// Deletes the rows of tenant `tenant` in every table whose name satisfies `only`, through `connection`
     /// (usually the caller's transaction): referencing tables before referenced tables (reverse creation
-    /// order). Returns the number of rows deleted.
+    /// order). Returns the rows deleted per table, in that order (a report built from what each `DELETE` removed,
+    /// not from an earlier count).
     pub(crate) async fn delete<C: ConnectionTrait>(
         &self,
         connection: &C,
         tenant: TenantId,
         only: impl Fn(&str) -> bool,
-    ) -> Result<u64, TransferError> {
-        let mut deleted = 0;
+    ) -> Result<Vec<CopiedTable>, TransferError> {
+        // Xoá mọi dòng của một khách: có thể lâu hơn trần thời gian câu.
+        crate::database::unbounded(connection).await?;
+        let mut deleted = Vec::new();
         for table in self.tables.iter().rev().filter(|table| only(&table.name)) {
             let mut delete = Query::delete();
             delete
                 .from_table(Alias::new(table.name.as_str()))
                 .and_where(Expr::col(Alias::new(TENANT_COLUMN)).eq(tenant.as_uuid()));
-            deleted += connection.execute(&delete).await?.rows_affected();
+            let rows = connection.execute(&delete).await?.rows_affected();
+            deleted.push(CopiedTable { table: table.name.clone(), rows });
         }
         Ok(deleted)
     }
@@ -584,16 +590,18 @@ impl TenantTables {
         tenant: TenantId,
     ) -> Result<Vec<CopiedTable>, TransferError> {
         self.delete(target, tenant, |_| true).await?;
-        let connection = fresh(source);
+        // Đọc nguồn trong snapshot không trần thời gian câu: khách lớn chép lâu hơn trần của request.
+        let snapshot = source.begin_fresh_snapshot().await?;
         let mut copied = Vec::with_capacity(self.tables.len());
         let mut pacer = Pacer::new(Pace::FULL);
         for table in &self.tables {
             let (name, from, to) = (&table.name, &table.from, &table.to);
             let rows =
-                copy_table(connection, target, name, from, to, Some(tenant), &mut pacer).await?;
+                copy_table(&snapshot, target, name, from, to, Some(tenant), &mut pacer).await?;
             tracing::info!(table = %table.name, rows, tenant_id = %tenant, "tenant rows copied");
             copied.push(CopiedTable { table: table.name.clone(), rows });
         }
+        snapshot.commit().await?;
         Ok(copied)
     }
 }
@@ -626,7 +634,9 @@ impl TenantTables {
     ) -> Result<Vec<CopiedTable>, TransferError> {
         use base64::Engine as _;
         const CHUNK: usize = 64 * 1024;
-        let connection = fresh(source);
+        // Bản xuất đọc theo nhịp nơi lưu nhận: snapshot không trần thời gian câu.
+        let snapshot = source.begin_fresh_snapshot().await?;
+        let connection = &snapshot;
         let backend = ConnectionTrait::get_database_backend(connection);
         let mut buffer: Vec<u8> = Vec::with_capacity(CHUNK * 2);
         let closed =
@@ -699,6 +709,7 @@ impl TenantTables {
         if !buffer.is_empty() {
             sink.send(Ok(bytes::Bytes::from(buffer))).await.map_err(|_| closed())?;
         }
+        snapshot.commit().await?;
         Ok(counted)
     }
 }

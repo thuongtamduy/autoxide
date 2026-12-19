@@ -52,6 +52,13 @@ pub(crate) struct SubjectRequestBody {
     /// child (by the birth date recorded) or a person with a legal representative recorded, except to withdraw consent,
     /// restrict or object.
     pub guardian: Option<GuardianInput>,
+    /// Email address to tell how the request stands (an extension, the outcome), for the person or the parent or
+    /// guardian who made it. Without `guardian` it must be the address the link was sent to (otherwise 422 on
+    /// `contact_email`). With `guardian`, its owner must confirm it first through a mail (link valid 7 days, see
+    /// `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+    /// after the request closes, or when not confirmed in time. Without it, check the status with the token.
+    #[schema(format = "email")]
+    pub contact_email: Option<String>,
 }
 
 /// A request received through a link: what the person needs to know, nothing more.
@@ -116,8 +123,8 @@ pub(super) async fn get_subject_request_token(
 ///
 /// Needs no account: the token of the link names the person. The server records when it was received and the legal
 /// deadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link
-/// was sent to. At most 5 open requests per person through links. `Location` names the request in the staff API
-/// (`GET /api/v1/privacy/requests/{id}`), which the person cannot read.
+/// was sent to. At most 5 open requests per person through links. `Location` names where the person sees it with the
+/// same token: `POST /api/v1/privacy/subject-requests/status`.
 #[endpoint(
     post,
     path = "/subject-requests",
@@ -135,6 +142,7 @@ pub(super) async fn get_subject_request_token(
 pub(super) async fn submit_subject_request(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
+    language: Language,
     ValidJson(input): ValidJson<SubjectRequestBody>,
 ) -> Result<Created<SubjectRequestReceipt>, Error> {
     let request = NewRequest {
@@ -142,9 +150,11 @@ pub(super) async fn submit_subject_request(
         details: input.details,
         purpose_id: input.purpose_id,
         guardian: input.guardian.map(Into::into),
+        contact: super::requests::contact(input.contact_email, language),
     };
     let request = service.submit_by_token(&tenant, &input.token, request).await?;
-    Ok(Created::new(format!("/privacy/requests/{}", request.id), request.into()))
+    // Người gửi không đọc được endpoint của nhân sự: trỏ về chỗ họ xem trạng thái bằng chính token này.
+    Ok(Created::new("/privacy/subject-requests/status", request.into()))
 }
 
 /// The token of a request link, to see the requests it was used for.
@@ -156,7 +166,7 @@ pub(crate) struct SubjectRequestStatusBody {
     pub token: String,
 }
 
-/// Where one of your requests stands: its kind, status and dates, nothing more.
+/// Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct SubjectRequestStatus {
     /// See `kind` of `POST /api/v1/privacy/me/requests`.
@@ -171,6 +181,14 @@ pub(crate) struct SubjectRequestStatus {
     pub due_at: Timestamp,
     /// When it was closed (completed, rejected or cancelled); `null` while open.
     pub closed_at: Option<Timestamp>,
+    /// Days added by the one extension the law allows (0: none).
+    pub extension_days: i32,
+    /// Why it was extended, as written for the person.
+    pub extension_reason: Option<String>,
+    /// What was done, or why it was refused, as written for the person when it was closed.
+    pub resolution: Option<String>,
+    /// For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`).
+    pub refusal_basis: Option<String>,
 }
 
 impl From<Request> for SubjectRequestStatus {
@@ -182,6 +200,10 @@ impl From<Request> for SubjectRequestStatus {
             respond_by: request.respond_by,
             due_at: request.due_at,
             closed_at: request.closed_at,
+            extension_days: request.extension_days,
+            extension_reason: request.extension_reason,
+            resolution: request.resolution,
+            refusal_basis: request.refusal_basis,
         }
     }
 }
@@ -191,7 +213,8 @@ impl From<Request> for SubjectRequestStatus {
 /// Needs no account: the token of the link names the person (the same token as for
 /// `POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).
 /// Lists every request about that person, newest first unless `order=asc`: kind, status, date received, legal
-/// deadlines, date closed. The details of a request and who made it are never shown here.
+/// deadlines, date closed, and what staff wrote for the person about an extension or the outcome. The details of a
+/// request and who made it are never shown here.
 #[endpoint(
     post,
     path = "/subject-requests/status",
@@ -252,4 +275,46 @@ pub(super) async fn request_subject_request_link(
 ) -> Result<Queued, Error> {
     service.ask_request_link(&tenant, &input.email, client.ip, language).await?;
     Ok(Queued)
+}
+
+/// The token of a mail asking to confirm an email address left with a data subject request.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ContactConfirmBody {
+    /// The token from the mail.
+    #[schema(write_only)]
+    pub token: String,
+}
+
+/// A confirmed address.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct ContactConfirmed {
+    /// Id of the request the address will be told about.
+    pub request_id: Uuid,
+}
+
+/// Confirm the email address you left with a data subject request, without an account.
+///
+/// An address that is not the person's own address on record (a parent or guardian making the request, staff
+/// recording it) gets only a mail asking to confirm it, with a token valid for 7 days. Until it is confirmed, no news
+/// about the request (an extension, the outcome) is mailed there; an address not confirmed in time is deleted. When the
+/// request already has news, it is mailed right after. Calling again after confirming answers the same.
+#[endpoint(
+    post,
+    path = "/request-contacts/confirm",
+    public,
+    request_body = ContactConfirmBody,
+    responses(
+        (status = 200, description = "Confirmed.", body = Data<ContactConfirmed>),
+        (status = 400, description = "The token is not valid for this tenant or its address was removed (`privacy.invalid_contact_token`), or it has expired (`privacy.contact_token_expired`).", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn confirm_request_contact(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    ValidJson(input): ValidJson<ContactConfirmBody>,
+) -> Result<NoStore<Data<ContactConfirmed>>, Error> {
+    let request_id = service.confirm_contact(&tenant, &input.token).await?;
+    Ok(NoStore(Data { data: ContactConfirmed { request_id } }))
 }

@@ -22,8 +22,10 @@ mod bench_seed;
 mod breaches;
 mod children;
 mod consent;
+mod consent_batch;
 mod controller;
 mod dossier_prefill;
+mod dossier_updates;
 mod dossiers;
 mod entity;
 mod events;
@@ -34,7 +36,10 @@ mod migration;
 mod permissions;
 mod purposes;
 mod reminders;
+mod request_closing;
+mod request_contact;
 mod request_links;
+mod request_lists;
 mod requests;
 mod restrictions;
 mod rules;
@@ -97,10 +102,11 @@ impl Module for PrivacyModule {
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([reminders::schedule()])
-        .tenant_settings([request_links::REQUEST_LINK_PAGE])
+        .tenant_settings([request_links::REQUEST_LINK_PAGE, request_contact::CONTACT_CONFIRM_PAGE])
         .cross_tenant([reminders::REMIND_REASON, BENCH_SEED])
         // Sổ sự cố có dữ liệu vị trí / sinh trắc học phải giữ tối thiểu 5 năm sau khi khắc phục xong (Nghị định
-        // 356/2025 Điều 29 khoản 1 điểm c): giữ cả khi khách bị xoá hẳn.
+        // 356/2025 Điều 29 khoản 1 điểm c): giữ cả khi khách bị xoá hẳn; job nhắc xoá hồ sơ đã đóng quá hạn đó
+        // (`breaches::purge_expired`, hạn lưu `privacy.breaches`).
         // `privacy_controller` cũng không giữ: thông tin pháp nhân của chính khách, không phải hồ sơ luật bắt phải lưu.
         // `privacy_dossier` cố ý KHÔNG giữ: văn bản không nêu thời hạn giữ hồ sơ sau khi thôi xử lý (docs/DECISIONS.md).
         .retained_tables(["privacy_breach"])
@@ -156,6 +162,15 @@ impl Module for PrivacyModule {
                 Keep::UntilDeleted,
             ),
             RetentionPolicy::new(
+                "privacy.breaches",
+                "The register of personal data breaches: what happened, the notifications and the report confirming \
+                 it. Kept after the tenant is deleted, then deleted this many days after the breach was closed \
+                 (Decree 356/2025/ND-CP, Article 29: at least five years after it was remedied for location or \
+                 biometric data; every breach is kept the same way).",
+                DataCategory::Basic,
+                Keep::Days(rules::breach_keep_days()),
+            ),
+            RetentionPolicy::new(
                 "privacy.requests",
                 "Data subject requests and how they were handled. The free text of a person's requests is \
                  erased when their account is deleted; the dates stay as proof of handling on time.",
@@ -208,6 +223,8 @@ impl Module for PrivacyModule {
         context.tools(tools::all(&service))?;
         context.provide::<dyn api::SubjectConsents>(service.clone())?;
         context.provide::<dyn api::RequestLinks>(service.clone())?;
+        context.provide::<dyn api::OutcomeRecipients>(service.clone())?;
+        context.provide::<dyn api::ContactConfirmations>(service.clone())?;
         context.provide::<dyn api::Consents>(service)
     }
 
@@ -219,6 +236,11 @@ impl Module for PrivacyModule {
     ) -> Result<(), Error> {
         let part = Arc::new(service::DormantPrivacy);
         context.personal_data(part.clone())?;
-        context.on_user_deleted(part)
+        context.on_user_deleted(part)?;
+        // Địa chỉ giữ tạm (thư link, nhận tin về yêu cầu) vẫn bị dọn đúng hạn khi module tắt.
+        context.retention_job(autoxide_kernel::job::JobRegistration::new(
+            reminders::REMIND,
+            Arc::new(reminders::DormantSweep),
+        ))
     }
 }

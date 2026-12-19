@@ -12,15 +12,18 @@
 //!   unsubscribe links in emails use a random token whose hash is stored.
 //!
 //! - Secrets a module needs to read back (TOTP secrets, webhook signing secrets, ...) are encrypted at rest
-//!   with a [`Sealer`] ([`SecretKey::sealer`]). Key rotation: put the new key in
-//!   `AUTOXIDE_SECRET_KEY`, the old key in `AUTOXIDE_SECRET_KEY_PREVIOUS`, run `autoxide secrets reseal`,
-//!   then drop the old key.
+//!   with a [`Sealer`] ([`SecretKey::sealer`]), in a column the module declares sealed
+//!   ([`Relocation::sealed`](crate::tenancy::Relocation::sealed)). Key rotation: put the new key in
+//!   `AUTOXIDE_SECRET_KEY`, the old key in `AUTOXIDE_SECRET_KEY_PREVIOUS`, run `autoxide secrets reseal` (it encrypts
+//!   every declared column again and reports whether a stored value still needs the old key), then drop the old key.
+//! - A keyed hash kept for later lookups (a blind index) is made with [`SecretKey::derive_for`] and looked up with every
+//!   key of [`SecretKey::verification_keys_for`]: rows hashed before a rotation stay findable while the old key is
+//!   kept. Hashes carry no key id, so the report cannot count them: keep the old key as long as such rows must match.
 //! - Old master keys (`AUTOXIDE_SECRET_KEY_PREVIOUS`, and the key the kernel generated earlier in the database
 //!   once `AUTOXIDE_SECRET_KEY` is set) keep opening what they sealed and verifying what they signed
 //!   ([`SecretKey::verification_keys`]) until the data is encrypted again.
-//! - Once `AUTOXIDE_SECRET_KEY` is set, `autoxide secrets reseal` and `autoxide keys rotate-kek` end by removing
-//!   the generated key from the database when no stored value needs it any more
-//!   ([`SecretKey::retire_stored_key`]); without `AUTOXIDE_SECRET_KEY` every use of the key then fails
+//! - Once `AUTOXIDE_SECRET_KEY` is set, `autoxide secrets remove-generated-key` removes the generated key from the
+//!   database when no encrypted value needs it any more ([`SecretKey::retire_stored_key`]); without `AUTOXIDE_SECRET_KEY` every use of the key then fails
 //!   (`kernel.secret_key_required`) instead of generating a new key.
 //!
 //! A module gets the key at startup: `let key = context.require::<SecretKey>()?;`.
@@ -40,7 +43,7 @@ use crate::config::{ConfigReader, Invalid, Setting};
 use crate::database::Database;
 use crate::error::Error;
 
-pub use super::seal::{Sealer, is_sealed};
+pub use super::seal::{Plaintext, Sealer, is_sealed};
 
 /// Minimum length of `AUTOXIDE_SECRET_KEY`.
 const MIN_LENGTH: usize = 32;
@@ -52,6 +55,7 @@ const SIGNING_KEY: &str = "signing_key";
 /// `AUTOXIDE_SECRET_KEY` the kernel then refuses to generate a new key, which could open nothing stored.
 const SIGNING_KEY_RETIRED: &str = "signing_key_retired";
 
+pub(crate) mod reseal;
 mod retire;
 
 pub(crate) const SECRET_KEY: Setting = Setting::new(
@@ -73,8 +77,9 @@ pub(crate) const SECRET_KEY: Setting = Setting::new(
 pub(crate) const SECRET_KEY_PREVIOUS: Setting = Setting::new(
     "AUTOXIDE_SECRET_KEY_PREVIOUS",
     "Old values of AUTOXIDE_SECRET_KEY, separated by commas, while rotating the key: secrets stored \
-     encrypted with an old key stay readable until `autoxide secrets reseal` encrypts them again \
-     with the current one. Remove them after that.",
+     encrypted with an old key stay readable, and links and tokens signed with it stay valid, until \
+     `autoxide secrets reseal` encrypts the secrets again with the current one. Remove an old key once \
+     that command reports that no stored value needs it.",
 ).stable()
 .secret();
 
@@ -232,7 +237,7 @@ impl SecretKey {
 
     /// Whether a master key the kernel generated is still stored in the database (table `kernel_secrets`).
     /// With `AUTOXIDE_SECRET_KEY` set, it is an old key that a copy of the database still carries: remove it with
-    /// `autoxide secrets reseal` once nothing needs it.
+    /// `autoxide secrets remove-generated-key` once nothing needs it.
     pub async fn has_stored_key(&self) -> Result<bool, Error> {
         Ok(read_key(self.database.read()).await?.is_some())
     }

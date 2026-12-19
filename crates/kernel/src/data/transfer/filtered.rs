@@ -177,7 +177,9 @@ impl TenantTables {
     /// Copies the rows of `table` that satisfy `condition` from `source` into `target` (the caller's
     /// transaction on the target database), each row going through `rewrite` before being written.
     /// `skip_existing`: a row whose key (primary or unique) already exists at the target is skipped,
-    /// without an error. Returns the number of rows written.
+    /// without an error. Returns the number of rows of `table` satisfying `condition`, all of which are at the target
+    /// once the call succeeds (written now, or skipped because already there): a copy run again after an
+    /// interruption reports the same number as an uninterrupted one.
     pub(crate) async fn copy_where<C: ConnectionTrait>(
         &self,
         source: &Database,
@@ -188,40 +190,49 @@ impl TenantTables {
         skip_existing: bool,
     ) -> Result<u64, TransferError> {
         let plan = self.plan_of(table)?;
-        let connection = fresh(source);
+        crate::database::unbounded(target).await?;
+        // Đọc nguồn trong snapshot không trần thời gian câu (bảng lớn chép lâu).
+        let snapshot = source.begin_fresh_snapshot().await?;
+        let connection = &snapshot;
         let mut select = Query::select();
         select.from(Alias::new(table)).cond_where(condition);
         for column in &plan.from {
             select.column(Alias::new(&column.name));
         }
         let backend = ConnectionTrait::get_database_backend(connection);
-        let rows = connection.stream_raw(backend.build(&select)).await?;
-        // `pin!`: luồng của database có thể tự trỏ vào mình; ghim nó tại chỗ để đọc dần.
-        let mut rows = std::pin::pin!(rows);
-        let mut batch = Vec::with_capacity(BATCH_ROWS);
-        let mut written = 0;
-        while let Some(found) = rows.try_next().await? {
-            let mut values = Vec::with_capacity(plan.from.len());
-            for column in &plan.from {
-                values.push((column.name.clone(), read(&found, column)?));
+        // Khối riêng: luồng (mượn snapshot) hết trước khi commit snapshot.
+        let written = {
+            let rows = connection.stream_raw(backend.build(&select)).await?;
+            // `pin!`: luồng của database có thể tự trỏ vào mình; ghim nó tại chỗ để đọc dần.
+            let mut rows = std::pin::pin!(rows);
+            let mut batch = Vec::with_capacity(BATCH_ROWS);
+            let mut written = 0_u64;
+            while let Some(found) = rows.try_next().await? {
+                written += 1;
+                let mut values = Vec::with_capacity(plan.from.len());
+                for column in &plan.from {
+                    values.push((column.name.clone(), read(&found, column)?));
+                }
+                let mut row = Row(values);
+                rewrite(&mut row)?;
+                batch.push(target_values(plan, row, table)?);
+                if batch.len() == BATCH_ROWS {
+                    insert_batch(
+                        target,
+                        table,
+                        &plan.from,
+                        std::mem::take(&mut batch),
+                        skip_existing,
+                    )
+                    .await?;
+                }
             }
-            let mut row = Row(values);
-            rewrite(&mut row)?;
-            batch.push(target_values(plan, row, table)?);
-            if batch.len() == BATCH_ROWS {
-                written += insert_batch(
-                    target,
-                    table,
-                    &plan.from,
-                    std::mem::take(&mut batch),
-                    skip_existing,
-                )
-                .await?;
+            if !batch.is_empty() {
+                insert_batch(target, table, &plan.from, batch, skip_existing).await?;
             }
-        }
-        if !batch.is_empty() {
-            written += insert_batch(target, table, &plan.from, batch, skip_existing).await?;
-        }
+            written
+        };
+        snapshot.commit().await?;
         Ok(written)
     }
 }
@@ -256,7 +267,7 @@ async fn insert_batch<C: ConnectionTrait>(
     columns: &[Column],
     rows: Vec<Vec<SimpleExpr>>,
     skip_existing: bool,
-) -> Result<u64, TransferError> {
+) -> Result<(), TransferError> {
     let mut insert = Query::insert();
     insert.into_table(Alias::new(table));
     insert.columns(columns.iter().map(|column| Alias::new(&column.name)));
@@ -266,7 +277,8 @@ async fn insert_batch<C: ConnectionTrait>(
     if skip_existing {
         insert.on_conflict(OnConflict::new().do_nothing().to_owned());
     }
-    Ok(target.execute(&insert).await?.rows_affected())
+    target.execute(&insert).await?;
+    Ok(())
 }
 
 async fn count_condition<C: ConnectionTrait>(

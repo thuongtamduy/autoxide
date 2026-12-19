@@ -94,6 +94,9 @@ pub(crate) struct Link<'a> {
     pub occurred_at: Timestamp,
     pub recorded_at: Timestamp,
     pub payload_hash: &'a str,
+    /// Chữ ký nguồn request của dòng (`AuditEntry::origin_mac`), có ở mọi dòng ghi từ khi có cột đó: nằm trong mã băm
+    /// chuỗi nên xoá nguồn (cả bốn cột) làm mã băm không khớp. Dòng cũ không có: không thêm phần nào.
+    pub origin_mac: Option<&'a str>,
 }
 
 // Hai Record của cùng bảng có cùng tên trường: một khuôn cho cả hai, khỏi chép tay.
@@ -111,17 +114,24 @@ macro_rules! link_of {
             occurred_at: $row.occurred_at,
             recorded_at: $row.recorded_at,
             payload_hash: $payload_hash,
+            origin_mac: None,
         }
     };
 }
 
 impl<'a> Link<'a> {
     pub(crate) fn of(row: &'a AuditEntry, sequence: i64, payload_hash: &'a str) -> Self {
-        link_of!(row, sequence, payload_hash)
+        Link { origin_mac: row.origin_mac.as_deref(), ..link_of!(row, sequence, payload_hash) }
     }
 
-    pub(crate) fn of_chained(row: &'a ChainedEntry, sequence: i64, payload_hash: &'a str) -> Self {
-        link_of!(row, sequence, payload_hash)
+    /// `origin_mac`: cột cùng tên của dòng (đọc riêng — `ChainedEntry` giữ đúng schema của `m0001_create_audit`).
+    pub(crate) fn of_chained(
+        row: &'a ChainedEntry,
+        sequence: i64,
+        payload_hash: &'a str,
+        origin_mac: Option<&'a str>,
+    ) -> Self {
+        Link { origin_mac, ..link_of!(row, sequence, payload_hash) }
     }
 }
 
@@ -232,6 +242,10 @@ fn link_text(mut text: String, previous: &str, link: &Link<'_>) -> String {
     ] {
         push(&mut text, part);
     }
+    if let Some(mac) = link.origin_mac {
+        push(&mut text, Some("origin"));
+        push(&mut text, Some(mac));
+    }
     text
 }
 
@@ -244,13 +258,48 @@ pub(crate) fn link(
 ) -> AuditEntry {
     let sequence = head.sequence + 1;
     let payload = row.payload_hash.as_deref().unwrap_or_default();
-    let hash = chain_hash_v2(key, tenant, &head.hash, &Link::of(row, sequence, payload));
+    let origin = Origin {
+        id: row.id,
+        request_id: row.request_id.as_deref(),
+        client_ip: row.client_ip.as_deref(),
+        client_port: row.client_port,
+    };
+    // Ký cả khi không có nguồn (event của job): dòng mới nào cũng có chữ ký nguồn, và chữ ký nằm trong mã băm chuỗi.
+    let signed = AuditEntry { origin_mac: Some(origin_mac(key, tenant, &origin)), ..row.clone() };
+    let hash = chain_hash_v2(key, tenant, &head.hash, &Link::of(&signed, sequence, payload));
     AuditEntry {
         sequence: Some(sequence),
         chain_hash: Some(hash),
         chain_key_id: Some(key.id()),
-        ..row.clone()
+        ..signed
     }
+}
+
+/// Nguồn request của một dòng (xem `AuditEntry::request_id`).
+pub(crate) struct Origin<'a> {
+    pub id: Uuid,
+    pub request_id: Option<&'a str>,
+    pub client_ip: Option<&'a str>,
+    pub client_port: Option<i32>,
+}
+
+impl Origin<'_> {
+    pub(crate) fn present(&self) -> bool {
+        self.request_id.is_some() || self.client_ip.is_some() || self.client_port.is_some()
+    }
+}
+
+/// HMAC-SHA256 (hex) của nguồn request `origin` của dòng ở khách `tenant`, dưới khoá chuỗi `key` đã ký dòng. Khách, id
+/// khoá và id dòng nằm trong phần được ký: chép nguồn sang dòng khác hay khách khác đều không khớp.
+pub(crate) fn origin_mac(key: &DataKey, tenant: TenantKey, origin: &Origin<'_>) -> String {
+    let mut text = String::from("audit-origin-v1");
+    push(&mut text, Some(&tenant.as_uuid().to_string()));
+    push(&mut text, Some(&key.id().to_string()));
+    push(&mut text, Some(&origin.id.to_string()));
+    push(&mut text, origin.request_id);
+    push(&mut text, origin.client_ip);
+    push(&mut text, origin.client_port.map(|port| port.to_string()).as_deref());
+    hex(&hmac_sha256(key.bytes(), text.as_bytes()))
 }
 
 /// Nối một phần vào chuỗi đem băm: `|<độ dài>:<giá trị>` hoặc `|-` khi không có. Ghi độ dài nên
@@ -519,212 +568,12 @@ where
     Ok(())
 }
 
-/// Thời gian tối đa cho bước kiểm chuỗi của `autoxide doctor`: đọc lại cả audit log.
-pub(crate) const VERIFY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
-
-/// Số dòng đọc mỗi lần khi kiểm chuỗi.
-const BATCH: u64 = 1000;
-
-/// Kết quả kiểm chuỗi.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Verdict {
-    /// Chuỗi còn nguyên; số dòng đã kiểm.
-    Intact(u64),
-    /// Dòng đầu tiên không khớp (số thứ tự mong đợi, ID nếu có dòng, lý do).
-    Broken { sequence: i64, id: Option<Uuid>, reason: &'static str },
-}
-
-/// Bộ kiểm từng dòng nối tiếp nhau: vị trí mong đợi kế tiếp và mã băm của dòng trước. Dùng chung cho kiểm cả chuỗi
-/// ([`verify`]) và kiểm đoạn sắp xoá theo thời hạn lưu (`crate::retention`).
-pub(crate) struct Walker<'a> {
-    tenant: TenantKey,
-    keys: &'a ChainKeys,
-    /// Điểm chuyển `v2` của đầu chuỗi (`i64::MAX` khi đầu chuỗi chưa ký: coi mọi dòng là `v1`).
-    v2_from: i64,
-    /// Subject đã có event xoá tài khoản: dòng về chúng được phép đã bỏ dữ liệu.
-    forgotten: HashSet<String>,
-    empty: String,
-    /// Số thứ tự mong đợi của dòng kế tiếp.
-    pub expected: i64,
-    /// Mã băm chuỗi của dòng trước (mốc neo của đoạn đã xoá, hay `""` ở đầu chuỗi).
-    pub previous: String,
-}
-
-impl<'a> Walker<'a> {
-    /// Bắt đầu ngay sau mốc neo `pruned` (không có: từ dòng 1).
-    pub(crate) fn new(
-        tenant: TenantKey,
-        keys: &'a ChainKeys,
-        v2_from: i64,
-        forgotten: HashSet<String>,
-        pruned: Option<&Pruned>,
-    ) -> Self {
-        Walker {
-            tenant,
-            keys,
-            v2_from,
-            forgotten,
-            empty: payload_hash(None, None, None),
-            expected: pruned.map_or(1, |pruned| pruned.sequence + 1),
-            previous: pruned.map(|pruned| pruned.hash.clone()).unwrap_or_default(),
-        }
-    }
-
-    /// Kiểm `row` là dòng kế tiếp; khớp thì tiến một bước, không thì trả lý do hỏng (không tiến).
-    pub(crate) fn step(&mut self, row: &ChainedEntry) -> Result<(), Verdict> {
-        let expected = self.expected;
-        let broken = |reason| Verdict::Broken { sequence: expected, id: Some(row.id), reason };
-        let (Some(sequence), Some(stored_payload), Some(stored_chain)) =
-            (row.sequence, row.payload_hash.as_deref(), row.chain_hash.as_deref())
-        else {
-            return Err(broken("the entry has no place in the chain"));
-        };
-        if sequence != expected {
-            return Err(Verdict::Broken {
-                sequence: expected,
-                id: None,
-                reason: "the entry is missing (deleted)",
-            });
-        }
-        let data = (row.before.as_deref(), row.after.as_deref(), row.details.as_deref());
-        let cleared = data == (None, None, None);
-        if cleared && stored_payload != self.empty {
-            let allowed =
-                row.subject.as_ref().is_some_and(|subject| self.forgotten.contains(subject));
-            if !allowed {
-                return Err(broken("its data was removed without an account deletion"));
-            }
-        } else if payload_hash(data.0, data.1, data.2) != stored_payload {
-            return Err(broken("its data was changed"));
-        }
-        let link = Link::of_chained(row, sequence, stored_payload);
-        let hash = if sequence >= self.v2_from {
-            let Some(key) = row.chain_key_id.and_then(|id| self.keys.get(&id)) else {
-                return Err(broken("the entry is not signed with a known audit chain key"));
-            };
-            if sequence > signs_up_to(key) {
-                return Err(broken(
-                    "the entry is signed with an audit chain key after it was retired",
-                ));
-            }
-            chain_hash_v2(key, self.tenant, &self.previous, &link)
-        } else if row.chain_key_id.is_some() {
-            return Err(broken("the entry claims a key before the keyed part of the chain"));
-        } else {
-            chain_hash(&self.previous, &link)
-        };
-        if !constant_time_eq(hash.as_bytes(), stored_chain.as_bytes()) {
-            return Err(broken("the entry or the one before it was changed"));
-        }
-        self.previous = hash;
-        self.expected += 1;
-        Ok(())
-    }
-}
-
-/// Kiểm chuỗi của khách `tenant` từ mốc neo của đoạn đã xoá (chưa xoá: từ dòng đầu) tới đầu chuỗi, dừng ở dòng hỏng đầu
-/// tiên, với mọi khoá chuỗi `keys` của khách. `handle` thường là một snapshot (mọi lần đọc thấy cùng một trạng thái);
-/// `keys` đọc SAU khi mở snapshot để có đủ khoá của mọi dòng snapshot thấy. `Intact(n)`: `n` là số thứ tự của dòng cuối
-/// (bằng số dòng khi chưa xoá dòng nào).
-pub(crate) async fn verify<H: Handle>(
-    handle: &H,
-    tenant: TenantKey,
-    keys: &ChainKeys,
-) -> Result<Verdict, Error>
-where
-    Tenant: AcceptedBy<H::Access>,
-{
-    let head = handle
-        .find::<ChainHead>()
-        .filter(ChainHead::TENANT_ID.eq(tenant))
-        .filter(ChainHead::NAME.eq(HEAD.to_owned()))
-        .one()
-        .await?
-        .ok_or_else(|| Error::internal("audit_chain has no head row"))?;
-    let Ok(pruned) = pruned_of(&head) else {
-        return Ok(Verdict::Broken {
-            sequence: head.pruned_to.unwrap_or(1),
-            id: None,
-            reason: "the head of the chain was changed",
-        });
-    };
-    // Đầu chuỗi chưa ký thì coi mọi dòng là `v1` để còn chỉ ra dòng hỏng; đầu chuỗi vẫn bị báo ở cuối.
-    let v2_from = head.v2_from.unwrap_or(i64::MAX);
-    let forgotten = crate::forgotten::subjects(handle, tenant, keys, &head, None).await?;
-    let mut walker = Walker::new(tenant, keys, v2_from, forgotten, pruned.as_ref());
-    // Dòng còn sót trước mốc neo (đáng lẽ đã xoá cùng đoạn): ai đó chèn lại — chuỗi không còn khớp.
-    if let Some(pruned) = &pruned
-        && let Some(row) = handle
-            .find::<ChainedEntry>()
-            .filter(ChainedEntry::TENANT_ID.eq(tenant))
-            .filter(ChainedEntry::SEQUENCE.lte(Some(pruned.sequence)))
-            .limit(1)
-            .one()
-            .await?
-    {
-        return Ok(Verdict::Broken {
-            sequence: row.sequence.unwrap_or(pruned.sequence),
-            id: Some(row.id),
-            reason: "the entry was inserted before the removed part of the chain",
-        });
-    }
-    loop {
-        let rows = handle
-            .find::<ChainedEntry>()
-            .filter(ChainedEntry::TENANT_ID.eq(tenant))
-            .filter(ChainedEntry::SEQUENCE.gte(Some(walker.expected)))
-            .order_asc(ChainedEntry::SEQUENCE)
-            .limit(BATCH)
-            .all()
-            .await?;
-        let count = rows.len();
-        for row in &rows {
-            if let Err(broken) = walker.step(row) {
-                return Ok(broken);
-            }
-        }
-        if (count as u64) < BATCH {
-            break;
-        }
-    }
-    let expected = walker.expected;
-    let unchained = handle
-        .find::<ChainedEntry>()
-        .filter(ChainedEntry::TENANT_ID.eq(tenant))
-        .filter(ChainedEntry::SEQUENCE.is_null())
-        .limit(1)
-        .one()
-        .await?;
-    if let Some(row) = unchained {
-        return Ok(Verdict::Broken {
-            sequence: expected,
-            id: Some(row.id),
-            reason: "the entry was inserted outside the chain",
-        });
-    }
-    if head.sequence != expected - 1 || head.hash != walker.previous {
-        return Ok(Verdict::Broken {
-            sequence: expected,
-            id: None,
-            reason: "entries at the end of the log are missing (deleted)",
-        });
-    }
-    let head_broken = |reason| Verdict::Broken { sequence: expected, id: None, reason };
-    match head_state(&head, tenant, keys) {
-        HeadState::Signed(_) => {}
-        HeadState::Unsigned | HeadState::Downgraded => {
-            return Ok(head_broken("the head of the chain is not signed"));
-        }
-        HeadState::UnknownKey => {
-            return Ok(head_broken("the head of the chain is signed with an unknown key"));
-        }
-        HeadState::RetiredKey => {
-            return Ok(head_broken("the head of the chain is signed with a retired key"));
-        }
-        HeadState::Forged => return Ok(head_broken("the head of the chain was changed")),
-    }
-    Ok(Verdict::Intact(u64::try_from(expected - 1).unwrap_or_default()))
-}
+// Kiểm chuỗi (đọc lại cả audit log của khách theo lô): file riêng (chỉ tách theo trách nhiệm).
+#[path = "chain_verify.rs"]
+mod verify;
+pub(crate) use verify::{
+    VERIFY_TIMEOUT, Verdict, Walker, origin_macs, verify, verify_without_origins,
+};
 
 // Bước kiểm của doctor và task so checkpoint: file riêng (chỉ tách theo trách nhiệm).
 #[path = "chain_probe.rs"]

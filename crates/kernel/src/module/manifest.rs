@@ -59,6 +59,7 @@ pub struct Manifest {
     pub(crate) tenant_settings: Vec<crate::tenancy::TenantSetting>,
     pub(crate) org_settings: Vec<crate::tenancy::OrgSetting>,
     pub(crate) retained_tables: Vec<&'static str>,
+    pub(crate) retained_keys: Vec<&'static str>,
     pub(crate) secret_columns: Vec<(&'static str, &'static str)>,
     pub(crate) retention: Vec<crate::privacy::RetentionPolicy>,
     pub(crate) control_plane_tables: Vec<&'static str>,
@@ -102,6 +103,7 @@ impl Manifest {
             tenant_settings: Vec::new(),
             org_settings: Vec::new(),
             retained_tables: Vec::new(),
+            retained_keys: Vec::new(),
             secret_columns: Vec::new(),
             retention: Vec::new(),
             control_plane_tables: Vec::new(),
@@ -310,6 +312,18 @@ impl Manifest {
     /// records kept for the period the law requires.
     pub fn retained_tables(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
         self.retained_tables.extend(tables);
+        self
+    }
+
+    /// Purposes of the data keys (`kernel_data_keys`, every kind) that protect values in the
+    /// [`retained_tables`](Self::retained_tables): when a tenant is erased, their keys are kept and wrapped again
+    /// with the installation key before the tenant key is destroyed, so the kept rows stay readable. Every other key
+    /// of the tenant is deleted and the tenant key destroyed (crypto-shredding). A module that declares keys must
+    /// declare at least one retained table, and only its own purposes (`<module>.…`); it discards the keys itself once the kept rows are gone
+    /// (`DataKeysOn::discard`).
+    #[autoxide_macros::unstable_pub]
+    pub fn retained_keys(mut self, purposes: impl IntoIterator<Item = &'static str>) -> Self {
+        self.retained_keys.extend(purposes);
         self
     }
 

@@ -89,4 +89,24 @@ impl Principal {
     pub fn viewer(&self) -> Option<Uuid> {
         self.viewer
     }
+
+    /// Whether someone is viewing as this caller ([`viewed_by`](Self::viewed_by)). Services skip writes that only
+    /// follow from a person looking (marking as read, last seen, presence): the viewer must leave no trace in the
+    /// viewed person's data. Requests that change data are already refused (`read_only_access`).
+    pub fn is_viewing(&self) -> bool {
+        self.viewer.is_some()
+    }
+
+    /// Names the "view as" session of this request: the request log records it (`view_session_id`) and the response
+    /// carries `Autoxide-View-As: <session>`. Has effect only together with [`viewed_by`](Self::viewed_by).
+    #[must_use]
+    pub fn in_view_session(mut self, session: Uuid) -> Self {
+        self.view_session = Some(session);
+        self
+    }
+
+    /// The "view as" session ([`in_view_session`](Self::in_view_session)); `None` when nobody is viewing.
+    pub fn view_session(&self) -> Option<Uuid> {
+        self.view_session.filter(|_| self.viewer.is_some())
+    }
 }

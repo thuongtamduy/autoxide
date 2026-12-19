@@ -19,6 +19,7 @@ use super::aead::framed;
 use super::errors;
 use super::local::{KEK_PURPOSE, LocalKeyProvider};
 use super::provider::{KeyCheck, KeyProvider, WrapKey};
+use super::retain::hold_tenant_key;
 use super::schema::{DATA_KEYS, TENANT_KEYS};
 use super::sealing::Sealing;
 use crate::database::Database;
@@ -56,13 +57,13 @@ impl KeyKind {
         }
     }
 
-    fn parse(name: &str) -> Option<Self> {
+    pub(super) fn parse(name: &str) -> Option<Self> {
         [KeyKind::Data, KeyKind::Chain, KeyKind::Sign, KeyKind::Lock, KeyKind::Index]
             .into_iter()
             .find(|kind| kind.as_str() == name)
     }
 
-    pub(super) fn wrapped_with(self, tenant: TenantId) -> WrapKey {
+    pub(crate) fn wrapped_with(self, tenant: TenantId) -> WrapKey {
         match self {
             KeyKind::Chain | KeyKind::Sign => WrapKey::Installation,
             KeyKind::Data | KeyKind::Lock | KeyKind::Index => WrapKey::Tenant(tenant),
@@ -144,9 +145,9 @@ pub struct KeyCount {
 
 /// The data keys of every tenant. Cheap to clone; one per process.
 #[derive(Clone)]
-pub struct DataKeys(Arc<Inner>);
+pub struct DataKeys(pub(super) Arc<Inner>);
 
-struct Inner {
+pub(super) struct Inner {
     secret: SecretKey,
     store: Option<PathBuf>,
     provider: OnceCell<Arc<dyn KeyProvider>>,
@@ -154,18 +155,18 @@ struct Inner {
     // không lấy được khoá từ cache. Nội dung không đổi, nên giữ được tới khi tiến trình dừng.
     // Kèm cách bọc mà dòng khai (đang hoạt động / đã nghỉ tới số thứ tự nào) và chính giá trị đã bọc: dòng bị sửa trong
     // database (kể cả sửa về một cách bọc đã từng thấy) thì không lấy được khoá đã mở trước đó.
-    opened: Mutex<HashMap<(Uuid, ActiveSlot, Sealing, String), OpenedKey>>,
+    pub(super) opened: Mutex<HashMap<(Uuid, ActiveSlot, Sealing, String), OpenedKey>>,
     // Khách đã đối chiếu khoá của kho với dấu vân tay trong database trong tiến trình này.
-    verified: Mutex<HashSet<TenantId>>,
+    pub(super) verified: Mutex<HashSet<TenantId>>,
     // Khoá đang hoạt động, giữ [`ACTIVE_TTL`]: đường ghi (mỗi event của audit) không phải hỏi database mỗi lần.
-    active: Mutex<HashMap<ActiveSlot, (DataKey, Instant)>>,
+    pub(super) active: Mutex<HashMap<ActiveSlot, (DataKey, Instant)>>,
 }
 
 /// An opened key, shared; zeroed when the last copy is dropped.
-type OpenedKey = Arc<Zeroizing<[u8; 32]>>;
+pub(super) type OpenedKey = Arc<Zeroizing<[u8; 32]>>;
 
 /// (tenant, purpose, kind) of an active key.
-type ActiveSlot = (TenantId, String, KeyKind);
+pub(super) type ActiveSlot = (TenantId, String, KeyKind);
 
 /// How long a server keeps using the active key it read: after another server rotates a key, this one may still
 /// protect new data with the retired key for that long (it stays usable to open and verify).
@@ -183,9 +184,9 @@ impl std::fmt::Debug for DataKeys {
 /// database), [`DataKeys::relocation_source`] / [`DataKeys::relocation_target`] (a split / merge).
 #[derive(Clone, Debug)]
 pub struct DataKeysOn {
-    keys: DataKeys,
-    database: Database,
-    tenant: TenantId,
+    pub(super) keys: DataKeys,
+    pub(super) database: Database,
+    pub(super) tenant: TenantId,
 }
 
 impl DataKeysOn {
@@ -376,11 +377,7 @@ impl DataKeys {
         for update in self.retirement(database, tenant, purpose, kind, last_sequence).await? {
             let changed = database.write().execute(&update).await?.rows_affected();
             if changed == 0 {
-                return Err(Error::conflict(
-                    "kernel.data_key_changed",
-                    "The key changed while it was being retired (another server or `autoxide keys \
-                     rotate-kek`); retry.",
-                ));
+                return Err(errors::data_key_changed());
             }
             retired += changed;
         }
@@ -504,6 +501,7 @@ impl DataKeys {
                     "sealed_key",
                     "retired_at",
                     "retired_sequence",
+                    "wrapped_with",
                 ]
                 .map(Alias::new),
             )
@@ -520,13 +518,14 @@ impl DataKeys {
             let sealed: String = row.try_get("", "sealed_key")?;
             let kind = KeyKind::parse(&kind_name)
                 .ok_or_else(|| Error::internal(format!("unknown data key kind `{kind_name}`")))?;
-            let with = kind.wrapped_with(tenant);
+            let with = Sealing::wrap_of(&row, kind, tenant)?;
             if !provider.needs_rewrap(with, &sealed) {
                 continue;
             }
-            // Giữ đúng AAD đã bọc (đang hoạt động / đã nghỉ, kể cả khoá nghỉ kiểu cũ).
+            // Giữ đúng AAD đã bọc (đang hoạt động / đã nghỉ).
             let sealing = Sealing::of_row(&row)?;
-            let (key, aad) = self.unseal(id, tenant, &purpose, kind, sealing, &sealed).await?;
+            let (key, aad) =
+                self.unseal(id, tenant, &purpose, kind, sealing, (with, &sealed)).await?;
             let fresh = provider.wrap(with, &aad, &key).await?;
             let update = Query::update()
                 .table(Alias::new(DATA_KEYS))
@@ -606,20 +605,24 @@ impl DataKeys {
                     .to_owned(),
             )
             .to_owned();
+        let hold = matches!(with, WrapKey::Tenant(_)).then(|| hold_tenant_key(tenant));
         database
             .write_with_retry(|| {
                 let insert = insert.clone();
                 let retiring = retiring.clone();
+                let hold = hold.clone();
                 async move {
                     let transaction = database.begin_write().await?;
+                    if let Some(hold) = &hold
+                        && transaction.execute(hold).await?.rows_affected() == 0
+                    {
+                        lock(&self.0.verified).remove(&tenant);
+                        return Err(errors::tenant_key_missing(tenant));
+                    }
                     for retire in &retiring {
                         // Dòng vừa đổi (`rotate-kek` bọc lại, máy chủ khác cho nghỉ): không lặng lẽ trả khoá cũ.
                         if transaction.execute(retire).await?.rows_affected() == 0 {
-                            return Err(Error::conflict(
-                                "kernel.data_key_changed",
-                                "The key changed while it was being retired (another server or `autoxide keys \
-                                 rotate-kek`); retry.",
-                            ));
+                            return Err(errors::data_key_changed());
                         }
                     }
                     transaction.execute(&insert).await?;
@@ -653,11 +656,11 @@ impl DataKeys {
         if let Some(key) = lock(&self.0.opened).get(&slot).cloned() {
             return Ok(DataKey { id, key, retired, retired_sequence });
         }
-        let with = kind.wrapped_with(tenant);
+        let with = Sealing::wrap_of(row, kind, tenant)?;
         if let WrapKey::Tenant(_) = with {
             self.verify_tenant_key(database, tenant).await?;
         }
-        let (opened, _) = self.unseal(id, tenant, purpose, kind, sealing, &sealed).await?;
+        let (opened, _) = self.unseal(id, tenant, purpose, kind, sealing, (with, &sealed)).await?;
         let bytes: [u8; 32] = opened
             .as_slice()
             .try_into()
@@ -672,7 +675,11 @@ impl DataKeys {
     }
 
     /// The tenant key recorded on `database` must be the one the provider holds; checked once per process.
-    async fn verify_tenant_key(&self, database: &Database, tenant: TenantId) -> Result<(), Error> {
+    pub(super) async fn verify_tenant_key(
+        &self,
+        database: &Database,
+        tenant: TenantId,
+    ) -> Result<(), Error> {
         if lock(&self.0.verified).contains(&tenant) {
             return Ok(());
         }
@@ -690,7 +697,7 @@ impl DataKeys {
 }
 
 /// Purpose names: `<module>.<name>`, lowercase letters, digits, `_` and `.`, at most 120 characters.
-fn check_purpose(purpose: &str) -> Result<(), Error> {
+pub(crate) fn check_purpose(purpose: &str) -> Result<(), Error> {
     let valid = purpose.len() <= 120
         && purpose
             .split_once('.')
@@ -725,7 +732,9 @@ pub(super) fn select(
 ) -> sea_orm::sea_query::SelectStatement {
     let mut query = Query::select();
     query
-        .columns(["id", "sealed_key", "retired_at", "retired_sequence"].map(Alias::new))
+        .columns(
+            ["id", "sealed_key", "retired_at", "retired_sequence", "wrapped_with"].map(Alias::new),
+        )
         .from(Alias::new(DATA_KEYS))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
         .and_where(Expr::col(Alias::new("purpose")).eq(purpose))
@@ -755,7 +764,7 @@ async fn read_tenant_key(
     )))
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     // Khoá hỏng (một luồng panic khi đang giữ) vẫn dùng được dữ liệu bên trong.
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }

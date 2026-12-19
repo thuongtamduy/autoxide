@@ -130,6 +130,14 @@ impl PrivacyService {
                     .filter(Controller::ID.eq(after.id))
                     .exec()
                     .await?;
+                // Đổi bộ phận / nhân sự bảo vệ dữ liệu: hồ sơ đánh giá tác động đã nộp phải cập nhật trong hạn ngắn.
+                if before.protection_unit != after.protection_unit
+                    || before.protection_contact != after.protection_contact
+                {
+                    let reason = crate::dossier_updates::UpdateReason::ProtectionContact;
+                    let actor = autoxide_kernel::event::Actor::from(principal);
+                    self.dossiers_need_update(&transaction, tenant, actor, reason, at).await?;
+                }
                 let change = Change::updated(
                     ControllerSnapshot::from(&before),
                     ControllerSnapshot::from(&after),

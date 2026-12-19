@@ -17,14 +17,12 @@ crates/kernel/src/http/output.rs NoStore # single-field wrapper or extractor: th
 crates/kernel/src/response.rs Accepted # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
 crates/testkit/src/mcp.rs Meta # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
 crates/kernel/src/config/database.rs DatabaseBackend # closed by nature: exactly the two supported databases (SQLite and Postgres, CLAUDE.md rule one)
-crates/kernel/src/config/log.rs LogLevel # closed by nature: the five standard log levels of tracing
 crates/kernel/src/security/antispam/nonce.rs Claim # closed by nature: the outcome of an idempotency claim is either a first time or a replay
 crates/kernel/src/data/tenancy/relocate.rs RelocationKind # closed by nature: a merge or a split, each handled by every relocation handler
 crates/kernel/src/security/access/types.rs Realm # closed by nature: the two sign-in realms, matched exhaustively by permission checks
 crates/kernel/src/security/access/types.rs Scope # closed by nature: the four data scopes of a permission grant; a new scope is a security decision
 crates/kernel/src/security/throttle.rs Outcome # closed by nature: a throttle hit is allowed or limited
 crates/kernel/src/security/access/decision.rs Decision # closed by nature: an authorization decision is allow, missing or out of scope; callers match it so a new outcome is never read as allow
-crates/kernel/src/contracts/privacy.rs Keep # closed by nature: how long a record is kept (days, until deleted, forever)
 crates/kernel/src/contracts/push.rs PushDelivery # closed by nature: a push is sent or the target is gone; no third result
 crates/kernel/src/security/entitlement.rs TenantAccess # closed by nature: full access or read only; each is enforced by its own check
 crates/kernel/src/http/server.rs Shutdown # closed by nature: the server stopped gracefully or timed out waiting for requests

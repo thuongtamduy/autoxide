@@ -22,6 +22,9 @@ pub(crate) struct PurposeSnapshot {
     /// stop processing for them until the person consents again.
     pub consent_from_version: i32,
     pub active: bool,
+    /// `consent`, or a case where the law needs no consent: then consent is not asked, and only a restriction or
+    /// objection stops the processing.
+    pub legal_basis: String,
 }
 
 impl From<&Purpose> for PurposeSnapshot {
@@ -33,6 +36,7 @@ impl From<&Purpose> for PurposeSnapshot {
             version: purpose.version,
             consent_from_version: purpose.consent_from_version,
             active: purpose.active,
+            legal_basis: purpose.legal_basis.clone(),
         }
     }
 }
@@ -133,6 +137,11 @@ pub(crate) struct RequestSnapshot {
     pub channel: String,
     /// `parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.
     pub guardian_relation: Option<String>,
+    /// For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).
+    pub refusal_basis: Option<String>,
+    /// The email address left to tell how the request stands (never the address itself): `pending` (its owner has
+    /// not confirmed it yet), `confirmed`, or `on_record` (the subject's own address on record); `null`: none kept.
+    pub contact_status: Option<String>,
 }
 
 impl From<&Request> for RequestSnapshot {
@@ -156,8 +165,34 @@ impl From<&Request> for RequestSnapshot {
             lifted_by: request.lifted_by,
             channel: request.channel.clone(),
             guardian_relation: request.guardian_relation.clone(),
+            refusal_basis: request.refusal_basis.clone(),
+            contact_status: crate::request_contact::contact_status(request).map(str::to_owned),
         }
     }
+}
+
+/// The data subject must be told how their request stands: it was extended, or closed as completed or rejected. Carries
+/// no free text: the reason is read where the person sees the request.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct OutcomeSnapshot {
+    /// The request.
+    pub request_id: Uuid,
+    /// The data subject (`GET /api/v1/privacy/subjects/{id}` for a person without an account).
+    pub subject_id: Uuid,
+    /// The user to tell, for a subject with an account; `null` for a person without one (they see it with the token
+    /// of their link, `POST /api/v1/privacy/subject-requests/status`).
+    pub user_id: Option<Uuid>,
+    /// See `kind` of `POST /api/v1/privacy/me/requests`.
+    pub kind: String,
+    /// `extended` (the one extension, `extension_reason` to tell), `completed` or `rejected` (`resolution` to tell).
+    pub outcome: String,
+    /// Deadline to carry it out, extension included.
+    pub due_at: Timestamp,
+    /// When it was closed; `null` for `extended`.
+    pub closed_at: Option<Timestamp>,
+    /// `parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child or a person
+    /// they represent: tell them, not only the person (`user_id`); `null`: the person themselves.
+    pub guardian_relation: Option<String>,
 }
 
 /// Processing for a purpose must pause: a person asked to restrict it or objected to it.
@@ -190,6 +225,8 @@ pub(crate) struct BreachSnapshot {
     /// When the subjects were notified one by one (after a public notice, or as the notice itself).
     pub subjects_individually_notified_at: Option<Timestamp>,
     pub closed_at: Option<Timestamp>,
+    /// When the report confirming the breach was drawn up.
+    pub confirmed_at: Option<Timestamp>,
 }
 
 impl From<&Breach> for BreachSnapshot {
@@ -206,6 +243,7 @@ impl From<&Breach> for BreachSnapshot {
             subjects_notified_at: breach.subjects_notified_at,
             subjects_individually_notified_at: breach.subjects_individually_notified_at,
             closed_at: breach.closed_at,
+            confirmed_at: breach.confirmed_at,
         }
     }
 }
@@ -223,6 +261,8 @@ pub(crate) struct DossierSnapshot {
     pub superseded_by: Option<Uuid>,
     pub finalized_at: Option<Timestamp>,
     pub submitted_at: Option<Timestamp>,
+    /// For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.
+    pub update_due_at: Option<Timestamp>,
 }
 
 impl From<&Dossier> for DossierSnapshot {
@@ -237,6 +277,7 @@ impl From<&Dossier> for DossierSnapshot {
             superseded_by: dossier.superseded_by,
             finalized_at: dossier.finalized_at,
             submitted_at: dossier.submitted_at,
+            update_due_at: dossier.update_due_at,
         }
     }
 }
@@ -280,6 +321,13 @@ pub(crate) struct RequestLinkAsk {
     pub subject_id: Uuid,
 }
 
+/// A data subject request was made with an email address that its owner must confirm before being told the outcome.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct ContactAdded {
+    /// Id of the request: the mailing module passes it to `ContactConfirmations::contact_confirmation`.
+    pub request_id: Uuid,
+}
+
 /// Một loại event: tên + payload.
 macro_rules! event {
     ($kind:ident, $payload:ty, $name:literal) => {
@@ -298,6 +346,7 @@ event!(PurposeUpdated, Change<PurposeSnapshot>, "privacy.purpose_updated");
 event!(ConsentRecorded, Change<ConsentSnapshot>, "privacy.consent_recorded");
 event!(RequestSubmitted, Change<RequestSnapshot>, "privacy.request_submitted");
 event!(RequestUpdated, Change<RequestSnapshot>, "privacy.request_updated");
+event!(RequestOutcome, OutcomeSnapshot, "privacy.request_outcome");
 event!(RequestDataExported, Change<RequestSnapshot>, "privacy.request_data_exported");
 event!(RequestDeadline, Deadline, "privacy.request_deadline");
 event!(ProcessingRestricted, RestrictionSnapshot, "privacy.processing_restricted");
@@ -307,12 +356,14 @@ event!(BreachUpdated, Change<BreachSnapshot>, "privacy.breach_updated");
 event!(BreachDeadline, Deadline, "privacy.breach_deadline");
 event!(DossierCreated, Change<DossierSnapshot>, "privacy.dossier_created");
 event!(DossierUpdated, Change<DossierSnapshot>, "privacy.dossier_updated");
+event!(DossierDeadline, Deadline, "privacy.dossier_deadline");
 event!(DossierDeleted, Change<DossierSnapshot>, "privacy.dossier_deleted");
 event!(ControllerUpdated, Change<ControllerSnapshot>, "privacy.controller_updated");
 event!(SubjectRegistered, Change<SubjectSnapshot>, "privacy.subject_registered");
 event!(SubjectUpdated, Change<SubjectSnapshot>, "privacy.subject_updated");
 event!(SubjectErased, SubjectSnapshot, "privacy.subject_erased");
 event!(RequestLinkRequested, RequestLinkAsk, "privacy.request_link_requested");
+event!(RequestContactAdded, ContactAdded, "privacy.request_contact_added");
 
 pub(crate) fn all() -> Vec<EventInfo> {
     vec![
@@ -349,9 +400,21 @@ pub(crate) fn all() -> Vec<EventInfo> {
              subject. Carries no address and no token: the mailing module gets both from `RequestLinks`.",
         )
         .about_tenant(),
+        EventInfo::of::<RequestContactAdded>(
+            "A data subject request was made with an email address that is not the subject's own address on record \
+             (a parent or guardian, staff recording it). Carries no address and no token: the mailing module gets both \
+             from `ContactConfirmations` and asks the owner to confirm; until then no outcome is mailed there.",
+        )
+        .about_tenant(),
         EventInfo::of::<RequestSubmitted>("A data subject request was received.").about_tenant(),
         EventInfo::of::<RequestUpdated>(
             "A data subject request changed: answered, assigned, extended or closed.",
+        )
+        .about_tenant(),
+        EventInfo::of::<RequestOutcome>(
+            "Tell the data subject how their request stands: extended once (`outcome: extended`, with the new \
+             `due_at`), or closed as `completed` or `rejected`. The reason is free text, so it is not in the event: \
+             the person reads it with the request (signed in, or through their link's token).",
         )
         .about_tenant(),
         EventInfo::of::<RequestDataExported>(
@@ -395,6 +458,11 @@ pub(crate) fn all() -> Vec<EventInfo> {
         )
         .about_tenant(),
         EventInfo::of::<DossierDeleted>("A dossier draft was discarded.").about_tenant(),
+        EventInfo::of::<DossierDeadline>(
+            "A filed impact assessment must be updated (a new purpose, or new data protection contacts) and the \
+             deadline is near, or past it (`overdue`).",
+        )
+        .about_tenant(),
         EventInfo::of::<ControllerUpdated>(
             "The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already \
              completed keep the copy they were made with.",

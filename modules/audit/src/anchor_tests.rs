@@ -140,8 +140,14 @@ async fn checkpoint_sua_hay_khoa_la_bi_bao() {
         assert_eq!(finding.status, Status::Failed);
         assert!(finding.message.contains("does not verify"), "{}", finding.message);
         // Nơi lưu không nhận checkpoint khác cho cùng số thứ tự.
+        // Là dấu hiệu bị sửa (409 `audit.chain_broken`), không phải nơi lưu hỏng (503).
         let original: Checkpoint = serde_json::from_str(&text).unwrap();
-        assert!(anchor.publish(&original).await.is_err());
+        let refused = anchor.publish(&original).await.unwrap_err();
+        assert_eq!(refused.code(), "audit.chain_broken");
+        // File checkpoint mới nhất hỏng JSON: cũng `audit.chain_broken`, kể cả khi ký checkpoint mới.
+        std::fs::write(&file, b"{not json").unwrap();
+        let broken = take_checkpoint(&database, &anchor).await.unwrap_err();
+        assert_eq!(broken.code(), "audit.chain_broken");
         // Không file tạm nào sót lại.
         let leftovers = std::fs::read_dir(file.parent().unwrap())
             .unwrap()
@@ -320,7 +326,7 @@ async fn job_ky_checkpoint_dung_khach_dung_khoa() {
             .unwrap();
         let (platform, b) = (app.default_tenant(), app.tenant("b").await.unwrap());
         let keys = (*app.api::<DataKeys>().unwrap()).clone();
-        let recorder = crate::recorder::Recorder { keys: keys.clone() };
+        let recorder = crate::recorder::Recorder::new(keys.clone());
         for (tenant, count) in [(&platform, 1), (&b, 3)] {
             for index in 0..count {
                 let event = autoxide_kernel::event::Delivered::new(
@@ -378,7 +384,7 @@ async fn kiem_chuoi_qua_moi_placement() {
         let (platform, b) = (app.default_tenant(), app.tenant("b").await.unwrap());
         assert_ne!(platform.placement(), b.placement());
         let keys = (*app.api::<DataKeys>().unwrap()).clone();
-        let recorder = crate::recorder::Recorder { keys: keys.clone() };
+        let recorder = crate::recorder::Recorder::new(keys.clone());
         for (tenant, count) in [(&platform, 1), (&b, 3)] {
             for index in 0..count {
                 let event = autoxide_kernel::event::Delivered::new(

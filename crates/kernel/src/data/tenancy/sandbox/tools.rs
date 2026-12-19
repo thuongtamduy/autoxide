@@ -1,5 +1,5 @@
-//! MCP tools of the sandbox: an agent tries a configuration in a sandbox, then pushes it across.
-//! There is no tool to delete a sandbox (REST only, with a human).
+//! MCP tools of the sandbox: an agent tries a configuration in a sandbox, then pushes it across. Deleting one waits
+//! for a person's approval when an agent calls it, as over REST.
 
 use std::sync::Arc;
 
@@ -68,7 +68,8 @@ pub(crate) struct SandboxId {
 }
 
 pub(crate) fn all(service: Arc<TenantSandboxes>) -> Vec<Tool> {
-    let (list, create, extend) = (service.clone(), service.clone(), service);
+    let (list, create, extend, delete) =
+        (service.clone(), service.clone(), service.clone(), service);
     vec![
         Tool::new(
             "list_sandboxes",
@@ -116,6 +117,20 @@ pub(crate) fn all(service: Arc<TenantSandboxes>) -> Vec<Tool> {
                 async move { service.extend(&tenant, &principal, input.id).await }
             },
         )
+        .requires(SANDBOXES_MANAGE),
+        Tool::new(
+            "delete_sandbox",
+            "Delete a sandbox of your tenant now, with everything tried in it; this cannot be undone.",
+            move |tenant: TenantContext, principal: Principal, input: SandboxId| {
+                let service = delete.clone();
+                async move {
+                    service.delete(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(crate::mcp::Deleted::new(input.id))
+                }
+            },
+        )
+        .destructive()
+        .requires_approval_for_agent()
         .requires(SANDBOXES_MANAGE),
         Tool::new(
             "list_sandbox_messages",

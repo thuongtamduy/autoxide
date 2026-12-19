@@ -35,6 +35,17 @@ pub(crate) const FROM: Setting = Setting::new(
 .stable()
 .with_default("Autoxide <noreply@localhost>");
 
+pub(crate) const RETURN_PATH: Setting = Setting::new(
+    "AUTOXIDE_MAIL_RETURN_PATH",
+    "Envelope sender (SMTP `MAIL FROM`, the `Return-Path` the receiving server writes) of mail sent through \
+     AUTOXIDE_MAIL_SMTP_URL: the address that delivery reports (bounces, RFC 3464) go to. Point it at a mailbox your \
+     bounce connector reads (`POST /api/v1/mail/bounces/feedback`, or `MailFeedback` in process); the reports carry \
+     the mail's `Message-ID`, which ties them to the tenant and the mail. Unset: the address of AUTOXIDE_MAIL_FROM. \
+     Its domain should pass SPF for your SMTP server. A tenant's own SMTP server (`mail.connection.smtp.url`) uses \
+     that tenant's sender instead.",
+)
+.with_example("bounces@mail.example.com");
+
 pub(crate) const FILE_DIR: Setting = Setting::new(
     "AUTOXIDE_MAIL_FILE_DIR",
     "Directory where mail is written when AUTOXIDE_MAIL_SMTP_URL is unset; created when \
@@ -136,6 +147,8 @@ pub(crate) struct MailConfig {
     /// `AUTOXIDE_MAIL_SMTP_COUNTRY`: nước của máy chủ SMTP chung (sổ bên xử lý).
     pub smtp_country: Option<String>,
     pub from: Mailbox,
+    /// `AUTOXIDE_MAIL_RETURN_PATH`: người gửi trong envelope SMTP của thư qua máy chủ chung; `None`: địa chỉ của `from`.
+    pub return_path: Option<lettre::Address>,
     pub file_dir: PathBuf,
     /// `AUTOXIDE_MAIL_ALLOW_PRIVATE_NETWORKS`.
     pub allow_private_networks: bool,
@@ -184,6 +197,18 @@ impl MailConfig {
             raw.parse::<Mailbox>()
                 .map_err(|_| "must be a mail address, like `Name <noreply@example.com>`".to_owned())
         });
+        let return_path = reader.optional_with(&RETURN_PATH, |raw| {
+            let address = raw.trim().parse::<lettre::Address>().map_err(|_| {
+                "must be a bare mail address, like `bounces@mail.example.com`".to_owned()
+            })?;
+            // Cùng luật địa chỉ như người nhận (không local part trong nháy, không ký tự lạ).
+            let normalized = autoxide_kernel::unstable::email::normalize(address.as_ref());
+            if autoxide_kernel::unstable::email::is_valid(&normalized) {
+                Ok(address)
+            } else {
+                Err("must be a bare mail address, like `bounces@mail.example.com`".to_owned())
+            }
+        });
         let smtp_country = reader.optional_with(&SMTP_COUNTRY, |raw| {
             autoxide_kernel::unstable::tenancy::parse_country(raw, "country").map_err(|_| {
                 "must be a two-letter country code (ISO 3166-1 alpha-2), like `VN`".to_owned()
@@ -225,6 +250,7 @@ impl MailConfig {
             smtp_url: smtp_url?,
             smtp_country: smtp_country?,
             from: from?,
+            return_path: return_path?,
             file_dir: file_dir?,
             allow_private_networks: allow_private_networks?,
             hard_bounce_limit: hard_bounce_limit?,
@@ -263,6 +289,7 @@ mod tests {
         assert_eq!(config.from.to_string(), "Autoxide <noreply@localhost>");
         assert_eq!(config.file_dir, PathBuf::from("data/mail"));
         assert!(!config.allow_private_networks);
+        assert_eq!(config.return_path, None);
         assert_eq!((config.tenant_per_minute, config.tenant_per_hour), (60, 1000));
         assert_eq!(config.message_retention_days, 90);
         assert_eq!(
@@ -283,6 +310,13 @@ mod tests {
         assert!(error.contains("AUTOXIDE_MAIL_FROM: must be a mail address"), "{error}");
         assert!(!error.contains("s3cr3t"), "{error}");
         assert!(read(&[("AUTOXIDE_MAIL_SMTP_URL", "smtps://u:p@smtp.example.com")]).is_ok());
+        let error = read(&[("AUTOXIDE_MAIL_RETURN_PATH", "Bounces <b@example.com>")]).unwrap_err();
+        assert!(
+            error.contains("AUTOXIDE_MAIL_RETURN_PATH: must be a bare mail address"),
+            "{error}"
+        );
+        let config = read(&[("AUTOXIDE_MAIL_RETURN_PATH", "bounces@mail.example.com")]).unwrap();
+        assert_eq!(config.return_path.unwrap().to_string(), "bounces@mail.example.com");
     }
 
     #[test]

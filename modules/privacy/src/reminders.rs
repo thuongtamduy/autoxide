@@ -1,12 +1,13 @@
-//! Job `privacy.remind` (mỗi giờ, một lần mỗi database): nhắc khi yêu cầu của chủ thể dữ liệu hay việc báo sự cố sắp
-//! tới hạn luật định, và khi đã quá hạn. Nhắc là một event (`privacy.request_deadline`, `privacy.breach_deadline`) ghi
+//! Job `privacy.remind` (mỗi giờ, một lần mỗi database): nhắc khi yêu cầu của chủ thể dữ liệu, việc báo sự cố hay việc
+//! cập nhật hồ sơ đã nộp (`dossier_updates.rs`) sắp tới hạn luật định, và khi đã quá hạn. Nhắc là một event (`privacy.request_deadline`, `privacy.breach_deadline`) ghi
 //! vào outbox của đúng khách: audit log, webhook, thông báo… nhận qua đường event chung.
 //!
 //! Mỗi dòng mang `remind_at` (lần nhắc kế tiếp, tính sẵn khi dòng đổi). Job quét `remind_at <= bây giờ` của mọi khách
 //! bằng index riêng, rồi xử lý từng dòng ở khách của nó: đọc lại và khoá dòng trong transaction ghi, ghi event, đặt
 //! `remind_at` kế tiếp — chạy lại hay hai máy cùng chạy cũng không nhắc hai lần cùng một mốc.
 //!
-//! Cùng lượt, job xoá email thô của các lần xin link yêu cầu đã quá một ngày (`request_links.rs`).
+//! Cùng lượt, job xoá email thô của các lần xin link yêu cầu đã quá một ngày (`request_links.rs`) và hồ sơ sự cố đã
+//! đóng quá hạn lưu (`breaches::purge_expired`).
 
 use std::sync::Arc;
 
@@ -19,7 +20,7 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::tenancy::{TenantDirectory, TenantStatus};
 use uuid::Uuid;
 
-use crate::entity::{Breach, Request};
+use crate::entity::{Breach, Dossier, Request};
 use crate::events::{self, Deadline};
 use crate::service::{PrivacyService, next_reminder, now};
 
@@ -29,9 +30,11 @@ pub(crate) const REMIND: &str = "privacy.remind";
 /// Job nhắc quét dòng tới hạn nhắc của mọi khách trên một database, rồi ghi event ở đúng khách của từng dòng.
 pub(crate) const REMIND_REASON: CrossTenant = CrossTenant::new(
     "privacy.remind",
-    "The deadline reminder (one job per database) finds the data subject requests and breach notifications of every \
-     tenant that are near or past their legal deadline, then records the reminder in the tenant each belongs to; it \
-     also deletes, across tenants, the email addresses kept for request-link mails once they are a day old.",
+    "The deadline reminder (one job per database) finds the data subject requests, breach notifications and dossier \
+     updates of every tenant that are near or past their legal deadline, then records the reminder in the tenant each \
+     belongs to; it also deletes, across tenants, the email addresses kept for request-link mails once they are a day \
+     old, the addresses kept to tell a person how a request stands once it closed a day ago or once they were not \
+     confirmed in time, and the breach records closed longer ago than the keeping period.",
 );
 
 /// Số dòng mỗi loại mỗi lượt; còn thì lượt sau.
@@ -68,6 +71,14 @@ impl JobHandler for Reminders {
             .select((Breach::ID, Breach::TENANT_ID))
             .all()
             .await?;
+        let dossiers: Vec<(Uuid, autoxide_kernel::db::TenantKey)> = read
+            .find::<Dossier>()
+            .filter(Dossier::REMIND_AT.lte(Some(at)))
+            .order_asc(Dossier::REMIND_AT)
+            .limit(BATCH)
+            .select((Dossier::ID, Dossier::TENANT_ID))
+            .all()
+            .await?;
         // Mỗi dòng xử lý riêng: một dòng lỗi (khách đang dời, database tạm lỗi) chỉ ghi cảnh báo và để lượt sau, không
         // chặn lời nhắc của mọi khách khác.
         let (mut sent, mut failed) = (0, 0);
@@ -95,8 +106,30 @@ impl JobHandler for Reminders {
                 None => failed += 1,
             }
         }
+        for (id, tenant) in dossiers {
+            match self.open(&sweep, tenant, id, Kind::Dossier).await {
+                Some(context) => match self.service.remind_dossier(&context, id, at).await {
+                    Ok(fired) => sent += usize::from(fired),
+                    Err(error) => {
+                        failed += 1;
+                        tracing::warn!(dossier_id = %id, %error, "privacy dossier reminder failed; retried next run");
+                    }
+                },
+                None => failed += 1,
+            }
+        }
         if sent > 0 || failed > 0 {
             tracing::info!(sent, failed, "privacy deadline reminders recorded");
+        }
+        // Hồ sơ sự cố đã đóng quá hạn lưu (`rules/vn.json`, `keep_years_after_closed`): xoá. Lỗi thì lượt sau.
+        match crate::breaches::purge_expired(&sweep, &self.service.rules).await {
+            Ok(0) => {}
+            Ok(deleted) => {
+                tracing::info!(deleted, "privacy breach records past their keeping period deleted")
+            }
+            Err(error) => {
+                tracing::warn!(%error, "privacy breach record clean-up failed; retried next run")
+            }
         }
         // Email thô của lần xin link yêu cầu: xoá khi quá hạn giữ (`request_links::KEEP_HOURS`). Lỗi thì lượt sau.
         match crate::request_links::purge(&sweep).await {
@@ -106,6 +139,29 @@ impl JobHandler for Reminders {
                 tracing::warn!(%error, "privacy request-link clean-up failed; retried next run")
             }
         }
+        // Địa chỉ nhận tin của yêu cầu đã đóng quá hạn giữ (`request_contact::CONTACT_KEEP_HOURS`). Lỗi thì lượt sau.
+        match crate::service::PrivacyService::purge_contacts(&sweep).await {
+            Ok(0) => {}
+            Ok(cleared) => tracing::info!(cleared, "privacy request contact addresses deleted"),
+            Err(error) => {
+                tracing::warn!(%error, "privacy request contact clean-up failed; retried next run")
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Job dọn khi module đang tắt (chế độ nghỉ): địa chỉ email giữ cho thư link và địa chỉ nhận tin của yêu cầu đã đóng quá
+/// hạn giữ không được nằm lại chỉ vì module tắt. Không nhắc hạn, không xoá hồ sơ sự cố (cần bảng thời hạn của module).
+pub(crate) struct DormantSweep;
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantSweep {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let sweep = job.sweep_all_tenants(&REMIND_REASON)?;
+        let links = crate::request_links::purge(&sweep).await?;
+        let contacts = PrivacyService::purge_contacts(&sweep).await?;
+        tracing::info!(links, contacts, "privacy addresses purged (module turned off)");
         Ok(())
     }
 }
@@ -115,6 +171,7 @@ impl JobHandler for Reminders {
 enum Kind {
     Request,
     Breach,
+    Dossier,
 }
 
 impl Reminders {
@@ -202,6 +259,14 @@ async fn forget(
                 .update::<Breach>()
                 .set(Breach::REMIND_AT, None::<Timestamp>)
                 .filter(Breach::ID.eq(id))
+                .exec()
+                .await?;
+        }
+        Kind::Dossier => {
+            transaction
+                .update::<Dossier>()
+                .set(Dossier::REMIND_AT, None::<Timestamp>)
+                .filter(Dossier::ID.eq(id))
                 .exec()
                 .await?;
         }

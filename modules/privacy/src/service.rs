@@ -14,12 +14,11 @@ use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
-use autoxide_kernel::privacy::{
-    DataProcessorRegistry, PersonalData, PersonalDataExport, RetentionCatalog, deleted_user,
-};
+use autoxide_kernel::privacy::{DataProcessorRegistry, PersonalData, deleted_user};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::privacy::{PersonalDataExport, RetentionCatalog};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -259,6 +258,15 @@ impl crate::api::Consents for PrivacyService {
         self.consent_counts(tenant, user_id, purpose).await
     }
 
+    async fn has_consent_many(
+        &self,
+        tenant: &TenantContext,
+        user_ids: &[Uuid],
+        purpose: &str,
+    ) -> Result<Vec<Uuid>, Error> {
+        self.consent_counts_many(tenant, user_ids, purpose).await
+    }
+
     async fn is_restricted(
         &self,
         tenant: &TenantContext,
@@ -313,6 +321,16 @@ impl PrivacyService {
         // Ai phải đồng ý (ngày sinh, người đại diện) đọc TRƯỚC trạng thái: đổi cờ người đại diện vô hiệu trạng thái trong
         // cùng transaction, nên cờ cũ ghép với trạng thái mới, hay cờ mới với trạng thái đã vô hiệu, đều ra `false`;
         // đọc sau thì ghép được cờ mới với một đồng ý đưa ra dưới cờ cũ. Một câu theo khoá chính.
+        // Mục đích không dựa trên đồng ý (Luật 91/2025/QH15 Điều 19 khoản 1): không có câu trả lời nào để tìm — xử lý
+        // được khi mục đích còn hiệu lực và người đó không đang hạn chế / phản đối (chỉ gỡ khi nhân sự từ chối hay gỡ
+        // yêu cầu: không có lần đồng ý nào gỡ được nó).
+        if !crate::consent::needs_consent(&found) {
+            if !crate::consent::in_force(&found) {
+                return Ok(false);
+            }
+            let restrictions = crate::restrictions::restrictions(&read, subject_id).await?;
+            return Ok(!crate::restrictions::restricts(&restrictions, found.id, None));
+        }
         let requires = self.requires_of(&read, subject_id).await?;
         let state = read
             .find::<crate::entity::ConsentState>()

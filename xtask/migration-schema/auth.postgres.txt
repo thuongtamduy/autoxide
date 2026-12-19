@@ -580,6 +580,34 @@
     index auth_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index auth_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
 
+## h0002_events_request_origin
+~ table auth_events
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column name character varying(128) NOT NULL
+    column actor_user_id uuid NULL
+    column recipient_user_id uuid NULL
+    column actor_api_key_id uuid NULL
+    column subject character varying(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp with time zone NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp with time zone NOT NULL
+    column claimed_until timestamp with time zone NULL
+    column delivered_at timestamp with time zone NULL
+    column failed_at timestamp with time zone NULL
+    column last_error text NULL
+    column actor_kind character varying(16) NULL
+    column actor_access character varying(16) NULL
+    column actor_access_id uuid NULL
+    column traceparent character varying(64) NULL
+    column request_id character varying(64) NULL
+    column client_ip character varying(45) NULL
+    column client_port integer NULL
+    UNIQUE index (auto) (id)
+    index auth_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+    index auth_events_recipient_idx (tenant_id, recipient_user_id, id)
+
 ## m0002_totp_failures
 ~ table auth_totp
     column tenant_id uuid NOT NULL
@@ -931,3 +959,33 @@
     index auth_user_realm_list_idx (tenant_id, realm, kind, id)
     index auth_user_search_text_text (search_text)
     index auth_user_tenant_list_idx (tenant_id, id)
+
+## m0013_scim_token_limits
+~ table auth_scim_tokens
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column name character varying(100) NOT NULL
+    column prefix character varying(32) NOT NULL
+    column token_hash character varying(64) NOT NULL
+    column created_by uuid NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column last_used_at timestamp with time zone NULL
+    column expires_at timestamp with time zone NULL
+    column allowed_ips text NULL
+    UNIQUE index (auto) (tenant_id, id)
+    UNIQUE index auth_scim_tokens_hash_unique (tenant_id, token_hash)
+
+## m0014_user_phone
++ table auth_user_phone
+    column tenant_id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column number text NULL
+    column verified_at timestamp with time zone NULL
+    column verified_by text NULL
+    column pending_number text NULL
+    column code_hash text NULL
+    column code_expires_at timestamp with time zone NULL
+    column updated_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (user_id)
+    index auth_user_phone_code_sweep_idx (code_expires_at)
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE

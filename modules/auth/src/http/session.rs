@@ -8,9 +8,10 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
     Headers, NoContent, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
-use autoxide_kernel::response::{Data, Problem, WithStatus};
+use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::response::WithStatus;
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -170,9 +171,10 @@ pub(crate) struct MeResponse {
     /// Preferred IANA time zone; `null`: not set.
     #[schema(example = "Asia/Ho_Chi_Minh")]
     time_zone: Option<String>,
-    /// `true` when a role of yours needs two-step sign-in and it is off: that role's permissions
-    /// are left out of `permissions` until you turn on an authenticator app
-    /// (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
+    /// `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
+    /// role's permissions are left out of `permissions` until you turn on an authenticator app
+    /// (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
+    /// delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
     mfa_required: bool,
     /// The tenant of this request. `permissions` and `all_permissions` are what you may do here.
     tenant_id: Uuid,
@@ -223,6 +225,19 @@ impl MeResponse {
             .ok_or_else(crate::token::invalid_token)?;
         let user = account.user;
         let pending = state.verifications.pending_change(&home, &user).await?;
+        // `mfa_required` nói về khách ĐANG VÀO, như `permissions`: ở khách nhà là role của chính khách đó; vào bằng uỷ
+        // quyền thì role được uỷ quyền, theo `auth.require_mfa` của khách nhà HAY khách đích; vào bằng hỗ trợ thì lần
+        // cấp đã mở được (bị giữ vì MFA thì đã không vào được).
+        let mfa_required = match principal.access() {
+            autoxide_kernel::access::AccessPath::Delegation(_) => {
+                let delegations =
+                    state.delegations.usable(&home, user.id, Some(tenant.id()), None).await?;
+                let roles: Vec<Uuid> = delegations.iter().map(|row| row.role_id).collect();
+                !state.delegations.withheld_by_mfa(&home, user.id, tenant, &roles).await?.is_empty()
+            }
+            autoxide_kernel::access::AccessPath::Support(_) => false,
+            _ => account.mfa_pending,
+        };
         Ok(MeResponse {
             id: user.id,
             email: user.email,
@@ -235,7 +250,7 @@ impl MeResponse {
             pending_email: pending.map(|(email, expires_at)| PendingEmail { email, expires_at }),
             locale: user.locale,
             time_zone: user.time_zone,
-            mfa_required: account.mfa_pending,
+            mfa_required,
             tenant_id: tenant.id().as_uuid(),
             access: principal.access().as_str().to_owned(),
             home_tenant_id: principal.operator_from().map(|home| home.as_uuid()),
@@ -262,7 +277,7 @@ impl MeResponse {
         (status = 200, description = "Signed in.", body = Data<TokenResponse>),
         (status = 202, description = "Password accepted; a code is needed. Continue with `POST /api/v1/auth/login/mfa`.", body = Data<MfaChallengeResponse>),
         (status = 401, description = "Wrong email or password, or the account is disabled (the same answer, so it does not tell whether the password was right); code `auth.invalid_credentials`.", body = Problem),
-        (status = 403, description = "The account holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`).", body = Problem),
+        (status = 403, description = "The account holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`), or: The tenant signs its staff in only through its sign-in provider (setting `auth.sso_only`) and the account is not an emergency account: code `auth.sso_required`.", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid.", body = Problem),
         (status = 429, description = "Too many failed sign-ins for this email from this address, or for this email overall; code `auth.login_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )
@@ -503,7 +518,7 @@ async fn update_me(
         (status = 400, description = "The current password is wrong; code `auth.wrong_password`. A user who forgot it resets it with `POST /api/v1/auth/password-reset`.", body = Problem),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Called with an API key (code `auth.session_required`), or the account is disabled (code `auth.user_disabled`).", body = Problem),
-        (status = 422, description = "The body is missing a field, or the new password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`) (see `errors`).", body = Problem),
+        (status = 422, description = "The body is missing a field, or the new password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and neither on the list of common or breached passwords nor contain the account email, account name, tenant name or service name (field code `common_password`) (see `errors`).", body = Problem),
         (status = 429, description = "Too many wrong passwords for this email; code `auth.login_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )
 )]

@@ -94,7 +94,7 @@ impl DataUpgrade for SignChainHeads {
                 )));
             }
             last.push((*tenant, head.sequence));
-            let verdict = chain::verify(&transaction, *tenant, keys).await?;
+            let verdict = chain::verify_without_origins(&transaction, *tenant, keys).await?;
             match chain::head_state(&head, *tenant, keys) {
                 // Lần lùi trước đã xong khách này (dấu "đã lùi" ký đúng): chỉ cần các dòng còn nguyên theo `v1`.
                 chain::HeadState::Downgraded
@@ -148,7 +148,7 @@ async fn rows_intact(
 ) -> Result<bool, Error> {
     let head = chain::lock_head(transaction, tenant).await?;
     Ok(matches!(
-        chain::verify(transaction, tenant, keys).await?,
+        chain::verify_without_origins(transaction, tenant, keys).await?,
         Verdict::Broken { sequence, id: None, reason: "the head of the chain is not signed" }
             if sequence == head.sequence + 1
     ))
@@ -198,7 +198,8 @@ async fn downgrade(
         let (Some(sequence), Some(payload)) = (row.sequence, row.payload_hash.as_deref()) else {
             continue;
         };
-        let hash = chain::chain_hash(&previous, &chain::Link::of_chained(&row, sequence, payload));
+        let hash =
+            chain::chain_hash(&previous, &chain::Link::of_chained(&row, sequence, payload, None));
         transaction
             .update::<ChainedEntry>()
             .set(ChainedEntry::CHAIN_HASH, Some(hash.clone()))

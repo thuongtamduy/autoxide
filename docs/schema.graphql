@@ -321,12 +321,21 @@ type Address {
 An address to check: codes only; names are filled in.
 """
 input AddressInputInput {
+	"""
+	Code of the commune, ward or special zone in that province (5 digits for Vietnam).
+	"""
 	commune_code: String!
+	"""
+	ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
+	"""
 	country: String!
 	"""
 	House number, street, village… (1 to 300 characters).
 	"""
 	line: String!
+	"""
+	Code of the province (2 digits for Vietnam).
+	"""
 	province_code: String!
 }
 
@@ -774,6 +783,7 @@ type AuditEntryResponse {
 	unit and the units below it.
 	"""
 	org_id: ID
+	origin: RequestOriginResponse
 	"""
 	When the audit log recorded it (shortly after).
 	"""
@@ -1089,6 +1099,14 @@ type BreachResponse {
 	authority_notified_at: String
 	authority_reference: String
 	closed_at: String
+	"""
+	Number or code of the report confirming the breach, drawn up by the controller.
+	"""
+	confirmation_reference: String
+	"""
+	When that report was drawn up; required before closing.
+	"""
+	confirmed_at: String
 	consequences: String
 	"""
 	Contact of the personal data protection staff.
@@ -1388,6 +1406,13 @@ input CloseRequestInput {
 	"""
 	outcome: String!
 	"""
+	For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in
+	`GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).
+	Required to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused
+	only on such a ground. Not allowed with `completed` or another kind.
+	"""
+	refusal_basis: String
+	"""
 	What was done, or why not; 1 to 5000 characters.
 	"""
 	resolution: String!
@@ -1478,6 +1503,16 @@ input ConditionsInput {
 	Only during these working hours.
 	"""
 	hours: ConditionsHoursInput
+}
+
+"""
+Why staff confirm the address left with a request for its owner.
+"""
+input ConfirmContactRequestInput {
+	"""
+	How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters.
+	"""
+	reason: String!
 }
 
 """
@@ -1721,6 +1756,26 @@ type ConsentStateResponseEdge {
 }
 
 """
+The token of a mail asking to confirm an email address left with a data subject request.
+"""
+input ContactConfirmBodyInput {
+	"""
+	The token from the mail.
+	"""
+	token: String!
+}
+
+"""
+A confirmed address.
+"""
+type ContactConfirmed {
+	"""
+	Id of the request the address will be told about.
+	"""
+	request_id: ID
+}
+
+"""
 The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the
 controller. It replaces the whole profile: an omitted text means "not given".
 """
@@ -1879,8 +1934,8 @@ input CreateEndpointRequestInput {
 	"""
 	description: String
 	"""
-	Event names to receive (see `GET /api/v1/webhooks/events`), or `["*"]` for every
-	event.
+	Event names to receive (see `GET /api/v1/webhooks/events`), `<module>.*` for every event of a module (e.g.
+	`auth.*`, including ones added later), or `["*"]` for every event.
 	"""
 	events: [String]!
 	"""
@@ -1940,6 +1995,15 @@ input CreateScimGroupMappingRequestInput {
 A new SCIM token.
 """
 input CreateScimTokenRequestInput {
+	"""
+	Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call
+	from elsewhere gets 401. Empty or left out: any address.
+	"""
+	allowed_ips: [String]
+	"""
+	Days until the token stops working, 1 to 365 (default 365). Rotate before then.
+	"""
+	expires_in_days: Int64
 	"""
 	1–100 characters, e.g. the identity provider it is for.
 	"""
@@ -2029,9 +2093,37 @@ input CreateShareLinkRequestInput {
 }
 
 """
+Postal address; the commune must be in force today and in the province. Needs the `address` module
+(`organizations.address_unsupported` otherwise).
+"""
+input CreateUnitRequestAddressInput {
+	"""
+	Code of the commune, ward or special zone in that province (5 digits for Vietnam).
+	"""
+	commune_code: String
+	"""
+	ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
+	"""
+	country: String
+	"""
+	House number, street, village… (1 to 300 characters).
+	"""
+	line: String
+	"""
+	Code of the province (2 digits for Vietnam).
+	"""
+	province_code: String
+}
+
+"""
 A new unit.
 """
 input CreateUnitRequestInput {
+	"""
+	Postal address; the commune must be in force today and in the province. Needs the `address` module
+	(`organizations.address_unsupported` otherwise).
+	"""
+	address: CreateUnitRequestAddressInput
 	"""
 	Internal code, 1 to 64 characters, unique in the tenant.
 	"""
@@ -2369,7 +2461,8 @@ type DeliveryResponse {
 	last_attempt_at: String
 	"""
 	Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
-	code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+	code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or
+	`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).
 	"""
 	last_error: String
 	"""
@@ -2509,6 +2602,16 @@ type DossierResponse {
 	"""
 	superseded_by: ID
 	title: String
+	"""
+	For a filed version still in force: the deadline to file an update after a change the law names (Decree
+	356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.
+	"""
+	update_due_at: String
+	"""
+	What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)
+	or `protection_contact` (the data protection unit or contact changed: 10 days).
+	"""
+	update_reason: String
 	updated_at: String
 	"""
 	Starts at 1; updating a completed dossier drafts the next version.
@@ -2674,7 +2777,7 @@ type EndpointResponse {
 	"""
 	disabled_at: String
 	"""
-	Event names it receives; `*` means every event.
+	Event names it receives; `<module>.*` means every event of that module, `*` every event.
 	"""
 	events: [String]
 	"""
@@ -2694,7 +2797,8 @@ type EndpointResponse {
 	send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
 	for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
 	`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-	is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
+	is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
+	receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
 	(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
 	the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
 	the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -3627,6 +3731,36 @@ type LastDelivery {
 }
 
 """
+A legal basis to process personal data for a purpose, or a ground to refuse a data subject request.
+"""
+type LegalBasis {
+	"""
+	The legal basis (Vietnamese citation).
+	"""
+	basis: String
+	"""
+	What it covers, in English.
+	"""
+	description: String
+	"""
+	Key to name it by (`legal_basis` of a purpose, `refusal_basis` of a closed request).
+	"""
+	key: String
+	"""
+	The basis as the legal text names it (Vietnamese).
+	"""
+	label: String
+	"""
+	`true`: a purpose may rest on it. Every basis but `consent` processes data without consent.
+	"""
+	purpose: Boolean
+	"""
+	The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none.
+	"""
+	refuses: [String]
+}
+
+"""
 Why a completed restriction or objection is lifted.
 """
 input LiftRequestInput {
@@ -3696,11 +3830,21 @@ One call in the log of the tenant.
 """
 type LoggedRequest {
 	"""
+	How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+	staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
+	"""
+	access: String
+	"""
+	The delegation or support grant the caller entered through; filter by it to see every call made under
+	one grant.
+	"""
+	access_id: ID
+	"""
 	`user`, `agent`, `service`, `system`, `support`, `app` or `scim`.
 	"""
 	actor_kind: String
 	"""
-	The API key used, when the call came with one.
+	The API key used, when the call came with one; for an OAuth client, its grant.
 	"""
 	api_key_id: ID
 	"""
@@ -3737,6 +3881,11 @@ type LoggedRequest {
 	"""
 	trace_id: String
 	user_id: ID
+	"""
+	The "view as" session the call was made in (`user_id` is then the person viewing); filter by it to see
+	every call of one session.
+	"""
+	view_session_id: ID
 }
 
 """
@@ -3857,7 +4006,8 @@ type MailMessageResponse {
 	created_at: String
 	"""
 	Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-	the sender may no longer view it); `null` otherwise.
+	the sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted
+	before the mail could be sent); `null` otherwise.
 	"""
 	failure: String
 	"""
@@ -3869,7 +4019,9 @@ type MailMessageResponse {
 	"""
 	provider_code: String
 	"""
-	The recipient, masked: the first letter and the domain.
+	The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private
+	(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches
+	an address, not even through the `email` filter.
 	"""
 	recipient: String
 	"""
@@ -3959,9 +4111,10 @@ type MeResponse {
 	"""
 	locale: String
 	"""
-	`true` when a role of yours needs two-step sign-in and it is off: that role's permissions
-	are left out of `permissions` until you turn on an authenticator app
-	(`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
+	`true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
+	role's permissions are left out of `permissions` until you turn on an authenticator app
+	(`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
+	delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
 	"""
 	mfa_required: Boolean
 	"""
@@ -4673,6 +4826,22 @@ type Mutation {
 		idempotency_key: String,		input: AddressInputInput!
 	): Address
 	"""
+	Start a check of the audit log.
+	
+	Requires `audit.verify` at the tenant's root unit (not through an API key for selected
+	records). Queues a check of the tenant's whole hash chain, which reads every entry and can take a
+	while on a large tenant; when one already waits, no second one is queued. Changes no entry. Read the
+	result with `GET /api/v1/audit/verification` once `pending` is `false`.
+	
+	REST: `POST /api/v1/audit/verification`. Permission: `audit.verify`.
+	"""
+	audit_verify_chain(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): VerificationResponse
+	"""
 	Accept an invitation with the token from its mail.
 	
 	No sign-in needed for a new account: it is created (its email counts as verified) and signed
@@ -4920,6 +5089,20 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: ResetConfirmationInput!
 	): Boolean
+	"""
+	Confirm your phone number with the code sent by SMS.
+	
+	Needs a session (not an API key or an app's token). The number waiting for the code becomes your verified number.
+	At most 10 tries per hour for an account.
+	
+	REST: `POST /api/v1/auth/me/phone/confirm`.
+	"""
+	auth_confirm_phone(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: PhoneCodeRequestInput!
+	): PhoneResponse
 	"""
 	Confirm two-step sign-in with the first code from the app.
 	
@@ -5709,6 +5892,20 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
+	Remove your phone number.
+	
+	Needs a session (not an API key or an app's token). Removes the verified number and any number waiting for its
+	code; no SMS goes to your account afterwards. Succeeds also when you have none.
+	
+	REST: `DELETE /api/v1/auth/me/phone`.
+	"""
+	auth_remove_phone(
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): Boolean
+	"""
 	Stop a role from being activated.
 	
 	Requires `auth.roles.manage`. Eligible memberships of the role can no longer be activated;
@@ -5773,6 +5970,29 @@ type Mutation {
 	REST: `DELETE /api/v1/auth/users/{id}/passkeys`. Permission: `auth.passkeys.manage`.
 	"""
 	auth_remove_user_passkeys(
+		"""
+		Id of the user.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
+	"""
+	Remove a user's phone number.
+	
+	Requires `auth.users.manage`, and every permission the user has. Removes the verified number and any number
+	waiting for its code. Succeeds also when the user has none. An AI agent's call waits for a person's approval (202,
+	see `x-approval`).
+	
+	REST: `DELETE /api/v1/auth/users/{id}/phone`. Permission: `auth.users.manage`.
+	"""
+	auth_remove_user_phone(
 		"""
 		Id of the user.
 		"""
@@ -6363,6 +6583,30 @@ type Mutation {
 		approval: ID,		input: SetPasswordRequestInput!
 	): Boolean
 	"""
+	Set a user's verified phone number.
+	
+	Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than
+	you). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,
+	with no code sent; a number waiting for a code is dropped. The user gets a security mail, and the
+	`auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `PUT /api/v1/auth/users/{id}/phone`. Permission: `auth.users.manage`.
+	"""
+	auth_set_user_phone(
+		"""
+		Id of the user.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: PhoneRequestInput!
+	): PhoneResponse
+	"""
 	Start linking a provider to your account.
 	
 	Needs a session (not an API key) and your current password or a `reauth_token`. Then open
@@ -6426,6 +6670,26 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: StartPasskeyRegistrationRequestInput!
 	): CeremonyResponse
+	"""
+	Add or change your phone number.
+	
+	Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of
+	your account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.
+	Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
+	most 5 codes per hour for an account, 5 per hour to one number in this tenant, and
+	`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server. When the SMS
+	provider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still
+	counts for the number unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
+	you.
+	
+	REST: `PUT /api/v1/auth/me/phone`.
+	"""
+	auth_start_phone_verification(
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: PhoneRequestInput!
+	): PhoneResponse
 	"""
 	Start turning on two-step sign-in with an authenticator app.
 	
@@ -6675,6 +6939,23 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
+	Scan every file in some virus scan states again.
+	
+	In the background, every file of the tenant (also in the trash) in one of `scan_status` goes back to
+	`pending_scan` (not downloadable meanwhile) and is scanned again, a batch at a time: for the files uploaded before
+	the scanner was set up, after failed scans, or to check `clean` files with newer virus signatures. Follow the
+	files with `GET /api/v1/files?scan_status=pending_scan`. Asking again while the same state still waits for its
+	turn adds nothing. Requires `files.manage`.
+	
+	REST: `POST /api/v1/files/scan`. Permission: `files.manage`.
+	"""
+	files_rescan_files(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: RescanFilesRequestInput!
+	): RescanFilesResponse
+	"""
 	Restore a file from the trash.
 	
 	The file and its content come back as they were. Requires `files.upload` for your own files,
@@ -6921,6 +7202,9 @@ type Mutation {
 	active, so none is created for a suspended tenant, even for platform staff: download with
 	`GET /tenants/{id}/exports/{export_id}/content` instead.
 	
+	An AI agent's call waits for a person's approval (202, see `x-approval`): the link hands out every record of the
+	tenant, personal data included.
+	
 	REST: `POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link`. Permission: `kernel.data.export` or `kernel.tenants.operate`.
 	"""
 	kernel_create_tenant_export_link(
@@ -6935,7 +7219,11 @@ type Mutation {
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
-		idempotency_key: String!
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
 	): TenantExportLink
 	"""
 	Create a sandbox of a tenant.
@@ -8185,6 +8473,28 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
+	Turn off one kind of notification email from the mail itself.
+	
+	The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry
+	`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
+	mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
+	recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
+	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+	scanner that GETs the address unsubscribes nobody.
+	
+	REST: `POST /api/v1/notifications/public/unsubscribe/{token}`.
+	"""
+	notifications_unsubscribe_from_email(
+		"""
+		The token from the mail's `List-Unsubscribe` header.
+		"""
+		token: String!,
+		"""
+		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
+		"""
+		idempotency_key: String
+	): Boolean
+	"""
 	Mark one of your notifications done, saved, read or unread.
 	
 	Any signed-in user, for their own notifications. Sending the same state again changes nothing.
@@ -8224,7 +8534,8 @@ type Mutation {
 	
 	Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
 	`active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
-	not active, nothing can be written to it or to any unit below it.
+	not active, nothing can be written to it or to any unit below it. A unit is archived only once
+	every child unit is archived (or moved away), and reactivated only under a parent that is not archived.
 	
 	REST: `POST /api/v1/organizations/units/{id}/status`. Permission: `organizations.units.manage`.
 	"""
@@ -8488,8 +8799,8 @@ type Mutation {
 	"""
 	Close a request as completed or rejected.
 	
-	Closing a completed `withdraw_consent` request with a `purpose_id` also records the withdrawal in the consent
-	history. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
+	Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
+	`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
 	closes the person's open requests by itself. A closed request cannot be reopened. Requires
 	`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
 	
@@ -8510,6 +8821,47 @@ type Mutation {
 		approval: ID,		input: CloseRequestInput!
 	): RequestResponse
 	"""
+	Confirm the email address left with a request, for its owner.
+	
+	For an address still `pending` (`contact_status`): staff who checked it belongs to the person who left it (a parent
+	who came in person, a call back) confirm it, with the reason. From then on it is as if its owner had confirmed it
+	from the mail: news of the request is mailed there, including an extension or closing told before. The address
+	itself is never returned. Calling it again once `confirmed` or `on_record` returns the request unchanged. Requires
+	`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
+	
+	REST: `POST /api/v1/privacy/requests/{id}/contact/confirm`. Permission: `privacy.requests.manage`.
+	"""
+	privacy_confirm_privacy_request_contact(
+		"""
+		Id of the request.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: ConfirmContactRequestInput!
+	): RequestResponse
+	"""
+	Confirm the email address you left with a data subject request, without an account.
+	
+	An address that is not the person's own address on record (a parent or guardian making the request, staff
+	recording it) gets only a mail asking to confirm it, with a token valid for 7 days. Until it is confirmed, no news
+	about the request (an extension, the outcome) is mailed there; an address not confirmed in time is deleted. When the
+	request already has news, it is mailed right after. Calling again after confirming answers the same.
+	
+	REST: `POST /api/v1/privacy/request-contacts/confirm`.
+	"""
+	privacy_confirm_request_contact(
+		"""
+		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
+		"""
+		idempotency_key: String,		input: ContactConfirmBodyInput!
+	): ContactConfirmed
+	"""
 	Start a dossier: the processing register or an impact assessment.
 	
 	Creates version 1 as a draft. The items each kind must contain come from the rules in force
@@ -8527,7 +8879,9 @@ type Mutation {
 	"""
 	Declare a processing purpose.
 	
-	Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1.
+	Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1. An AI
+	agent's call waits for a person's approval (202): a purpose not resting on consent lets processing go on for
+	everyone.
 	
 	REST: `POST /api/v1/privacy/purposes`. Permission: `privacy.purposes.manage`.
 	"""
@@ -8535,7 +8889,11 @@ type Mutation {
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
-		idempotency_key: String!,		input: PurposeRequestInput!
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: PurposeRequestInput!
 	): PurposeResponse
 	"""
 	Discard a draft dossier.
@@ -8654,7 +9012,8 @@ type Mutation {
 	Needs no account: the token of the link names the person (the same token as for
 	`POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).
 	Lists every request about that person, newest first unless `order=asc`: kind, status, date received, legal
-	deadlines, date closed. The details of a request and who made it are never shown here.
+	deadlines, date closed, and what staff wrote for the person about an extension or the outcome. The details of a
+	request and who made it are never shown here.
 	
 	REST: `POST /api/v1/privacy/subject-requests/status`.
 	"""
@@ -8707,7 +9066,9 @@ type Mutation {
 	"""
 	Publish a new version of the notice of a purpose.
 	
-	Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless
+	Requires `privacy.purposes.manage` for the whole tenant; an AI agent's call waits for a person's approval (202): a
+	change of `legal_basis` decides whether everyone's data may be processed. New consents must be given to the new
+	version. Unless
 	`reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)
 	until the person consents again.
 	
@@ -8721,7 +9082,11 @@ type Mutation {
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
-		idempotency_key: String!,		input: NoticeRequestInput!
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: NoticeRequestInput!
 	): PurposeResponse
 	"""
 	Record a personal data breach.
@@ -8929,6 +9294,21 @@ type Mutation {
 		idempotency_key: String,		input: ConsentRequestInput!
 	): ConsentStateResponse
 	"""
+	Give your own birth date.
+	
+	For an app that asks your age (for example at sign-up): from then on, while you are a child, your consent counts
+	only with a parent's or guardian's. Given once: giving the same date again changes nothing; a different one is
+	refused, and the staff handling personal data correct it. Any signed-in user, for themselves.
+	
+	REST: `PUT /api/v1/privacy/me/birth-date`.
+	"""
+	privacy_set_own_birth_date(
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: OwnBirthDateRequestInput!
+	): SubjectResponse
+	"""
 	Record or clear the birth date of a data subject.
 	
 	From then on a child (by age, with the thresholds in force) needs the consent of a parent or guardian, and from the
@@ -8989,8 +9369,8 @@ type Mutation {
 	
 	Needs no account: the token of the link names the person. The server records when it was received and the legal
 	deadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link
-	was sent to. At most 5 open requests per person through links. `Location` names the request in the staff API
-	(`GET /api/v1/privacy/requests/{id}`), which the person cannot read.
+	was sent to. At most 5 open requests per person through links. `Location` names where the person sees it with the
+	same token: `POST /api/v1/privacy/subject-requests/status`.
 	
 	REST: `POST /api/v1/privacy/subject-requests`.
 	"""
@@ -9089,7 +9469,8 @@ type Mutation {
 	Create a webhook endpoint.
 	
 	The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
-	past it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.
+	past it the answer is `403 webhooks.endpoint_limit_exceeded`. Every tenant also stops at the server's cap
+	(`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, default 1000): `403 webhooks.endpoint_cap_reached`. Delete one to free a slot.
 	
 	Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
 	and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
@@ -9099,7 +9480,9 @@ type Mutation {
 	`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
 	`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
 	(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-	Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
+	Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts); a 429 or
+	503 with `Retry-After` holds every delivery to the endpoint that long (at most one hour), and a 410 Gone turns the
+	endpoint off (`paused_reason` `endpoint_gone`) without retrying. The response
 	carries the signing secret, shown only once.
 	
 	REST: `POST /api/v1/webhooks`. Permission: `webhooks.manage`.
@@ -9360,6 +9743,12 @@ type MyTenantResponse {
 	Send it in the header `Autoxide-Tenant` to work there.
 	"""
 	id: ID
+	"""
+	`true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
+	passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
+	(`support`, which cannot be entered until then) are held back.
+	"""
+	mfa_required: Boolean
 	name: String
 	slug: String
 }
@@ -9532,13 +9921,21 @@ input NewTenantInput {
 A new version of the notice of a purpose.
 """
 input NoticeRequestInput {
+	"""
+	See `basis_detail` of `POST /api/v1/privacy/purposes`; omitted: kept from the notice in use when the basis stays.
+	"""
+	basis_detail: String
 	data_kinds: [String]
+	"""
+	See `legal_basis` of `POST /api/v1/privacy/purposes`; omitted: the basis of the notice in use.
+	"""
+	legal_basis: String
 	"""
 	`true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
 	consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
 	consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
 	`true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-	merged tenant.
+	merged tenant, or changes `legal_basis`.
 	"""
 	reconsent: Boolean
 	sensitive: Boolean
@@ -9552,12 +9949,21 @@ input NoticeRequestInput {
 One version of the notice of a purpose: what the person reads before consenting.
 """
 type NoticeResponse {
+	"""
+	For a basis other than `consent`: the agreement, the law or the reason.
+	"""
+	basis_detail: String
 	created_at: String
 	"""
 	Kinds of personal data processed, e.g. `email`, `phone`.
 	"""
 	data_kinds: [String]
 	id: ID
+	"""
+	What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in
+	`GET /api/v1/privacy/rules`).
+	"""
+	legal_basis: String
 	purpose_id: ID
 	"""
 	This version changed what the person must know (data, purpose, controller or rights): consents to earlier
@@ -10057,7 +10463,9 @@ One message of the send log (one notification on one channel).
 """
 type NotificationMessage {
 	"""
-	Email or phone number; `null` for push and in-app, and after the retention time.
+	Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
+	`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
+	or a guardian.
 	"""
 	address: String
 	"""
@@ -10739,6 +11147,16 @@ type OpsBacklog {
 }
 
 """
+Your own birth date.
+"""
+input OwnBirthDateRequestInput {
+	"""
+	`YYYY-MM-DD`; not in the future, not before 1900.
+	"""
+	birth_date: String!
+}
+
+"""
 Where a page ends. Lists page forward only: `hasPreviousPage` is always false.
 """
 type PageInfo {
@@ -10873,6 +11291,55 @@ type PermissionResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+The code sent by SMS.
+"""
+input PhoneCodeRequestInput {
+	"""
+	The 6-digit code.
+	"""
+	code: String!
+}
+
+"""
+A phone number for an account.
+"""
+input PhoneRequestInput {
+	"""
+	The number: international (`+84912345678`, `0084912345678`), or national (`0912345678`) when the server sets
+	a default country (`AUTOXIDE_AUTH_PHONE_COUNTRY_CODE`). Spaces, dots, dashes and brackets are ignored.
+	"""
+	phone: String!
+}
+
+"""
+The phone number of an account.
+"""
+type PhoneResponse {
+	"""
+	When the code sent to `pending_phone` expires.
+	"""
+	code_expires_at: String
+	"""
+	The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once
+	confirmed with `POST /api/v1/auth/me/phone/confirm`.
+	"""
+	pending_phone: String
+	"""
+	The verified number, E.164; `null` when the account has none. SMS to the account go to this number.
+	"""
+	phone: String
+	"""
+	When `phone` was verified; `null` when there is none.
+	"""
+	verified_at: String
+	"""
+	How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an
+	administrator); `null` when there is none.
+	"""
+	verified_by: String
 }
 
 """
@@ -11271,6 +11738,11 @@ The notice of a purpose, to read before consenting.
 """
 type PublicNoticeResponse {
 	"""
+	What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for
+	information (consent is refused with `409 privacy.consent_not_basis`).
+	"""
+	legal_basis: String
+	"""
 	Key of the purpose.
 	"""
 	purpose: String
@@ -11336,6 +11808,10 @@ A new processing purpose and the first version of its notice.
 """
 input PurposeRequestInput {
 	"""
+	Required for a basis other than `consent`, 1 to 1000 characters: the agreement, the law or the reason.
+	"""
+	basis_detail: String
+	"""
 	Kinds of personal data processed (up to 30), e.g. `email`.
 	"""
 	data_kinds: [String]
@@ -11347,6 +11823,12 @@ input PurposeRequestInput {
 	Stable key, unique in the tenant: 1 to 100 lowercase letters, digits, `_` or `.`.
 	"""
 	key: String!
+	"""
+	What the processing rests on: `consent` (the default), or a case where the law needs no consent (`contract`,
+	`legal_obligation`…; the list is `legal_bases` with `purpose: true` in `GET /api/v1/privacy/rules`). A purpose
+	not resting on consent takes no consent, and `has_consent` answers whether processing may go on.
+	"""
+	legal_basis: String
 	"""
 	1 to 200 characters.
 	"""
@@ -11644,6 +12126,17 @@ type Query {
 		id: ID!
 	): AuditEntryResponse
 	"""
+	Get the result of the latest audit log check.
+	
+	Requires `audit.verify` at the tenant's root unit (not through an API key for selected
+	records). A check recomputes the tenant's whole hash chain and compares it with the latest
+	checkpoint kept outside the database (when one is configured): `intact` means no entry was
+	changed, removed or inserted after it was written. Start one with `POST /api/v1/audit/verification`.
+	
+	REST: `GET /api/v1/audit/verification`. Permission: `audit.verify`.
+	"""
+	audit_get_verification: VerificationResponse
+	"""
 	List recent activity.
 	
 	Any signed-in user. Readable sentences ("Ada published …") for the events modules mark as
@@ -11713,6 +12206,10 @@ type Query {
 		"""
 		to: String,
 		"""
+		Only changes made by this request (its `x-request-id`), to match an entry with the server's request log.
+		"""
+		request_id: String,
+		"""
 		`actor`: add `actor_name`, the display name of who made each change, in the same answer.
 		"""
 		include: String,
@@ -11733,18 +12230,6 @@ type Query {
 		"""
 		count: Boolean
 	): AuditEntryResponseConnection
-	"""
-	Check the audit log.
-	
-	Requires `audit.verify` at the tenant's root unit (not through an API key for selected
-	records). Recomputes the tenant's whole hash chain and compares it with the
-	latest checkpoint kept outside the database (when one is configured): `intact` means no entry
-	was changed, removed or inserted after it was written. Reads the whole log, so it can take a
-	while on a large tenant; changes nothing.
-	
-	REST: `GET /api/v1/audit/verification`. Permission: `audit.verify`.
-	"""
-	audit_verify_chain: VerificationResponse
 	"""
 	See the guardrails that limit this tenant.
 	
@@ -11909,6 +12394,14 @@ type Query {
 		id: ID!
 	): ProviderResponse
 	"""
+	Your phone number.
+	
+	Any signed-in user, for their own account: the verified number and the one waiting for its code.
+	
+	REST: `GET /api/v1/auth/me/phone`.
+	"""
+	auth_get_phone: PhoneResponse
+	"""
 	Get a role.
 	
 	Requires `auth.roles.read`.
@@ -12025,6 +12518,19 @@ type Query {
 		"""
 		count: Boolean
 	): MembershipResponseConnection
+	"""
+	A user's phone number.
+	
+	Requires `auth.users.read` and `auth.read_personal` (a phone number is personal data).
+	
+	REST: `GET /api/v1/auth/users/{id}/phone`. Permission: `auth.users.read`.
+	"""
+	auth_get_user_phone(
+		"""
+		Id of the user.
+		"""
+		id: ID!
+	): PhoneResponse
 	"""
 	List the roles of a user.
 	
@@ -13837,9 +14343,10 @@ type Query {
 	List the calls made in this tenant.
 	
 	Requires `kernel.devtools.read`. Signed-in REST calls and MCP tool calls (path `mcp:<tool>`),
-	newest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). Paths are route templates
-	without real ids; bodies, tokens and query strings are never logged. Calls are written a
-	moment after they finish.
+	newest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). `access_id` lists every
+	call made under one support grant or delegation, `view_session_id` every call of one "view as"
+	session. Paths are route templates without real ids; bodies, tokens and query strings are
+	never logged. Calls are written a moment after they finish.
 	
 	REST: `GET /api/v1/kernel/devtools/requests`. Permission: `kernel.devtools.read`.
 	"""
@@ -13868,6 +14375,14 @@ type Query {
 		Only calls made with this API key.
 		"""
 		api_key_id: ID,
+		"""
+		Only calls made under this delegation or support grant.
+		"""
+		access_id: ID,
+		"""
+		Only calls made in this "view as" session.
+		"""
+		view_session_id: ID,
 		"""
 		Only calls to exactly this route template or tool, e.g. `mcp:notes.create_note`.
 		"""
@@ -14499,7 +15014,8 @@ type Query {
 		"""
 		until: String,
 		"""
-		Only mail to this address (any case; `Name <address>` is accepted).
+		Only mail to this address (any case; `Name <address>` is accepted). Never matches a mail whose recipient is
+		private.
 		"""
 		email: String,
 		"""
@@ -15105,6 +15621,10 @@ type Query {
 		"""
 		parent_id: ID,
 		"""
+		Only the units anywhere below this unit (every depth, not the unit itself), e.g. every store under a region.
+		"""
+		under: ID,
+		"""
 		Only units of this type (code).
 		"""
 		type: String,
@@ -15227,7 +15747,8 @@ type Query {
 	Read the notice of a purpose without signing in.
 	
 	What a person reads before consenting, including people without an account (a form, a link in a mail): the text,
-	its version (to send with the consent) and whether sensitive data is processed. Nothing else about the purpose.
+	its version (to send with the consent), whether sensitive data is processed, and the legal basis (ask for consent
+	only under `consent`). Nothing else about the purpose.
 	
 	REST: `GET /api/v1/privacy/notices/{key}`.
 	"""
@@ -15250,6 +15771,23 @@ type Query {
 		"""
 		id: ID!
 	): PurposeResponse
+	"""
+	Get one version of the notice of a purpose.
+	
+	What that version said, as proof of what a person consented to. Any signed-in user.
+	
+	REST: `GET /api/v1/privacy/purposes/{id}/notices/{version}`.
+	"""
+	privacy_get_purpose_notice(
+		"""
+		Id of the purpose.
+		"""
+		id: ID!,
+		"""
+		Version of the notice, from 1.
+		"""
+		version: Int!
+	): NoticeResponse
 	"""
 	Get a data subject.
 	
@@ -15444,8 +15982,9 @@ type Query {
 	"""
 	List the data subject requests.
 	
-	Requires `privacy.requests.read` for the whole tenant. Newest first unless `order=asc`; filter by `status` or
-	`user_id`.
+	Requires `privacy.requests.read` for the whole tenant. Newest first by default; `sort=due` puts the soonest
+	deadline first. Filter by `status`, `user_id`, `kind`, `assignee_id`, or `due_before` (open requests due before a
+	moment: overdue, or soon due).
 	
 	REST: `GET /api/v1/privacy/requests`. Permission: `privacy.requests.read`.
 	"""
@@ -15459,7 +15998,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		`asc` or `desc`. Default: follows `sort` — `desc` (newest first) for a time, `asc` (A→Z, smallest first) for a name, position, code or size; the endpoint's `sort` says which. Text is ordered by the database's collation. Keep the same order and `sort` while following `next_cursor`: a cursor sent with another `order` or `sort` is refused (`422`, `cursor`).
 		"""
 		order: String,
 		"""
@@ -15473,7 +16012,25 @@ type Query {
 		"""
 		Only the requests of this data subject.
 		"""
-		user_id: ID
+		user_id: ID,
+		"""
+		Only requests of this kind; see `kind` of `POST /api/v1/privacy/me/requests`.
+		"""
+		kind: String,
+		"""
+		Only the requests assigned to this staff member.
+		"""
+		assignee_id: ID,
+		"""
+		Only open requests whose deadline to carry them out (`due_at`) is before this moment: now for overdue
+		requests, a few days ahead for those soon due.
+		"""
+		due_before: String,
+		"""
+		`received` (the default: newest first unless `order=asc`) or `due` (by `due_at`, soonest first unless
+		`order=desc`).
+		"""
+		sort: String
 	): RequestResponseConnection
 	"""
 	List the legal deadlines this server applies.
@@ -15955,6 +16512,14 @@ input RecordRequestBodyInput {
 	`paper`, `call`, `sms`, `email` or `other`.
 	"""
 	channel: String!
+	"""
+	Email address to tell how the request stands, for a person without an account or the parent or guardian who
+	made it (ignored for a user without `guardian`). Unless it is the subject's own address on record (and no
+	`guardian`), its owner must confirm it first through a mail (link valid 7 days, see
+	`POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+	after the request closes, or when not confirmed in time.
+	"""
+	contact_email: String
 	details: String
 	guardian: GuardianInputInput
 	"""
@@ -16340,6 +16905,10 @@ How long before a deadline the reminder event is sent.
 """
 type Reminders {
 	breach_hours_before: Int64
+	"""
+	Before the deadline to update a filed dossier.
+	"""
+	dossier_hours_before: Int64
 	request_hours_before: Int64
 }
 
@@ -16366,6 +16935,24 @@ input RequestLinkBodyInput {
 }
 
 """
+The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months).
+"""
+type RequestOriginResponse {
+	"""
+	The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit.
+	"""
+	client_ip: String
+	"""
+	The client's source port; `null` when unknown or without `audit.read_origin`.
+	"""
+	client_port: Int
+	"""
+	The request id (`x-request-id`), as in the server's request log.
+	"""
+	request_id: String
+}
+
+"""
 A data subject request and its legal deadlines.
 """
 type RequestResponse {
@@ -16376,6 +16963,31 @@ type RequestResponse {
 	"""
 	channel: String
 	closed_at: String
+	"""
+	For a `pending` address: when it is removed unless confirmed.
+	"""
+	contact_confirm_by: String
+	"""
+	Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).
+	"""
+	contact_confirm_reason: String
+	"""
+	When the address was confirmed.
+	"""
+	contact_confirmed_at: String
+	"""
+	The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own
+	requests (`/api/v1/privacy/me/requests`).
+	"""
+	contact_confirmed_by: ID
+	"""
+	The email address left to tell how the request stands; the address itself is never returned. `pending`: its
+	owner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs
+	can confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its
+	owner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none
+	kept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).
+	"""
+	contact_status: String
 	details: String
 	"""
 	Deadline to carry out the request, extension included.
@@ -16421,6 +17033,11 @@ type RequestResponse {
 	lifted_by: ID
 	purpose_id: ID
 	received_at: String
+	"""
+	For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
+	`GET /api/v1/privacy/rules`).
+	"""
+	refusal_basis: String
 	resolution: String
 	"""
 	Deadline for the first answer to the subject.
@@ -16498,6 +17115,27 @@ type RequeuedJob {
 	id: ID
 	kind: String
 	module: String
+}
+
+"""
+Which files to scan again.
+"""
+input RescanFilesRequestInput {
+	"""
+	Every file with one of these virus scan states is scanned again: `unscanned` (uploaded before a scanner was
+	set up), `scan_failed`, `clean` (to check with newer virus signatures) or `infected`.
+	"""
+	scan_status: [String]!
+}
+
+"""
+The scan states whose files are being scanned again.
+"""
+type RescanFilesResponse {
+	"""
+	The states taken on, sorted, without duplicates.
+	"""
+	scan_status: [String]
 }
 
 """
@@ -16786,6 +17424,11 @@ type RuleVersion {
 	First day (Vietnam time, `YYYY-MM-DD`) this version applies to.
 	"""
 	effective_from: String
+	"""
+	The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse
+	a request.
+	"""
+	legal_bases: [LegalBasis]
 	reminders: Reminders
 	"""
 	Deadlines by request kind.
@@ -17039,6 +17682,10 @@ type ScimSyncFailure {
 A SCIM token of the tenant, without its secret.
 """
 type ScimTokenResponse {
+	"""
+	Addresses or ranges the identity provider may call from; empty: any.
+	"""
+	allowed_ips: [String]
 	created_at: String
 	"""
 	The user who created it.
@@ -17052,6 +17699,11 @@ type ScimTokenResponse {
 	creator still holds every role your group mappings give.
 	"""
 	creator_status: String
+	"""
+	When the token stops working; the identity provider then gets 401 until it holds a new
+	token.
+	"""
+	expires_at: String
 	id: ID
 	"""
 	Last time the identity provider used it (to within 5 minutes); `null`: never.
@@ -17612,6 +18264,14 @@ A data subject request made through a request link, without an account.
 """
 input SubjectRequestBodyInput {
 	"""
+	Email address to tell how the request stands (an extension, the outcome), for the person or the parent or
+	guardian who made it. Without `guardian` it must be the address the link was sent to (otherwise 422 on
+	`contact_email`). With `guardian`, its owner must confirm it first through a mail (link valid 7 days, see
+	`POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+	after the request closes, or when not confirmed in time. Without it, check the status with the token.
+	"""
+	contact_email: String
+	"""
 	What you ask, up to 5000 characters.
 	"""
 	details: String
@@ -17655,7 +18315,7 @@ type SubjectRequestReceipt {
 }
 
 """
-Where one of your requests stands: its kind, status and dates, nothing more.
+Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome.
 """
 type SubjectRequestStatus {
 	"""
@@ -17667,10 +18327,26 @@ type SubjectRequestStatus {
 	"""
 	due_at: String
 	"""
+	Days added by the one extension the law allows (0: none).
+	"""
+	extension_days: Int
+	"""
+	Why it was extended, as written for the person.
+	"""
+	extension_reason: String
+	"""
 	See `kind` of `POST /api/v1/privacy/me/requests`.
 	"""
 	kind: String
 	received_at: String
+	"""
+	For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`).
+	"""
+	refusal_basis: String
+	"""
+	What was done, or why it was refused, as written for the person when it was closed.
+	"""
+	resolution: String
 	"""
 	Legal deadline for the first answer.
 	"""
@@ -17755,6 +18431,13 @@ type SubjectResponse {
 A data subject request.
 """
 input SubmitRequestInput {
+	"""
+	Email address to tell how the request stands, kept only when `guardian` is given (a signed-in person is told in
+	the app and by their account mail). Its owner must confirm it first through a mail (link valid 7 days, see
+	`POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Deleted a day after the request
+	closes, or when not confirmed in time.
+	"""
+	contact_email: String
 	"""
 	What you ask, up to 5000 characters.
 	"""
@@ -18327,7 +19010,8 @@ type TenantErasure {
 	rows: Int64
 	slug: String
 	"""
-	Rows deleted, per table (tables with none are left out).
+	Rows deleted, per table, as the deletion counted them (tables with none are left out; retained tables and
+	the data keys kept for them are not counted).
 	"""
 	tables: [TenantTableRows]
 	tenant_id: ID
@@ -18621,7 +19305,8 @@ type TenantRelocation {
 	"""
 	state: String
 	"""
-	Rows written to the target per table (after `copied`).
+	Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
+	resumed after a stop.
 	"""
 	tables: [TenantTableRows]
 	target_tenant_id: ID
@@ -18942,6 +19627,7 @@ type UnitMappingEdge {
 A unit of the organization tree of the tenant (head office, region, store, warehouse…).
 """
 type UnitResponse {
+	address: Address
 	"""
 	Internal code, unique in the tenant when set.
 	"""
@@ -19088,6 +19774,15 @@ type UnitTypeResponseEdge {
 Changes to an open breach record; omitted fields stay as they are.
 """
 input UpdateBreachBodyInput {
+	"""
+	Number or code of the report confirming the breach, which the controller must draw up (Law 91/2025/QH15
+	Article 23 clause 2); 1 to 200 characters, given with `confirmed_at`.
+	"""
+	confirmation_reference: String
+	"""
+	When that report was drawn up; not in the future, not before `detected_at`.
+	"""
+	confirmed_at: String
 	consequences: String
 	contact: String
 	data_kinds: [String]
@@ -19098,7 +19793,8 @@ input UpdateBreachBodyInput {
 	severity: String
 	special_data: Boolean
 	"""
-	`open`, `contained` or `closed`. Closing needs every required notification recorded first.
+	`open`, `contained` or `closed`. Closing needs every required notification and the confirmation report
+	recorded first.
 	"""
 	status: String
 	subjects_affected: Int64
@@ -19253,9 +19949,35 @@ input UpdateServiceAccountRequestInput {
 }
 
 """
+New postal address (checked as on create).
+"""
+input UpdateUnitRequestAddressInput {
+	"""
+	Code of the commune, ward or special zone in that province (5 digits for Vietnam).
+	"""
+	commune_code: String
+	"""
+	ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
+	"""
+	country: String
+	"""
+	House number, street, village… (1 to 300 characters).
+	"""
+	line: String
+	"""
+	Code of the province (2 digits for Vietnam).
+	"""
+	province_code: String
+}
+
+"""
 Changes to a unit; omitted fields stay as they are.
 """
 input UpdateUnitRequestInput {
+	"""
+	New postal address (checked as on create).
+	"""
+	address: UpdateUnitRequestAddressInput
 	"""
 	New internal code, 1 to 64 characters; an empty string removes the code.
 	"""
@@ -19264,6 +19986,10 @@ input UpdateUnitRequestInput {
 	New name, 1 to 200 characters.
 	"""
 	name: String
+	"""
+	`true` removes the address; not together with `address`.
+	"""
+	remove_address: Boolean
 	"""
 	New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
 	Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
@@ -19625,7 +20351,7 @@ input VerificationConfirmationInput {
 }
 
 """
-Result of checking the audit log.
+Result of the latest check of the audit log, and whether a check waits or runs.
 """
 type VerificationResponse {
 	"""
@@ -19637,7 +20363,7 @@ type VerificationResponse {
 	"""
 	broken_sequence: Int64
 	"""
-	When the check ran.
+	When the latest check finished; `null` when `unchecked`.
 	"""
 	checked_at: String
 	"""
@@ -19651,6 +20377,10 @@ type VerificationResponse {
 	"""
 	entries: Int64
 	"""
+	`true` while a requested check waits or runs: read this again later for its result.
+	"""
+	pending: Boolean
+	"""
 	Why it is `broken`, in English, e.g. `its data was changed`.
 	"""
 	reason: String
@@ -19661,7 +20391,12 @@ type VerificationResponse {
 	"""
 	removed_before: Int64
 	"""
-	`intact` (nothing was changed, removed or inserted) or `broken`.
+	When the check that waits or runs was requested.
+	"""
+	requested_at: String
+	"""
+	Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
+	`unchecked` (no check ran yet).
 	"""
 	status: String
 }

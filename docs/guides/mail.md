@@ -5,9 +5,20 @@ complaints back.
 
 ## Rules
 
-- **Transport:** every module sends through `mail`: queued, sent in the background, retried on temporary errors. SMTP
-  with `AUTOXIDE_MAIL_SMTP_URL` (sender `AUTOXIDE_MAIL_FROM`); without it, `.eml` files in `AUTOXIDE_MAIL_FILE_DIR`
-  (development). Per tenant: settings `mail.connection.smtp.url`, `mail.connection.smtp.from`.
+- **Transport:** every module sends through `mail`: queued, sent in the background. SMTP with `AUTOXIDE_MAIL_SMTP_URL`
+  (sender `AUTOXIDE_MAIL_FROM`); without it, `.eml` files in `AUTOXIDE_MAIL_FILE_DIR` (development). Every mail carries
+  `Auto-Submitted: auto-generated` (RFC 3834), so vacation replies and list servers do not answer it.
+- **Retries:** a temporary error (SMTP `4xx`, server unreachable, any `5xx` that is not about the recipient) is retried
+  for about 2 to 4.5 days (120 attempts: 2, 4, 8… seconds, then about once an hour), then the mail is `failed` and its
+  `mail.send` job is in the dead-letter queue. A refusal of the recipient (`5.1.x`, `5.2.x`) is not retried.
+- **Envelope sender (bounces):** mail through `AUTOXIDE_MAIL_SMTP_URL` uses `AUTOXIDE_MAIL_RETURN_PATH` as the SMTP
+  `MAIL FROM` (the `Return-Path` the receiver records), or the address of `AUTOXIDE_MAIL_FROM` when unset. Point it at a
+  mailbox your bounce connector reads: delivery reports (RFC 3464) quote the mail's `Message-ID`, which names the
+  tenant and the mail (see **Provider feedback**).
+- **A tenant's own SMTP server:** settings `mail.connection.smtp.url` and `mail.connection.smtp.from`, set together.
+  With the URL and no sender, the tenant's mail fails at once (`failure` `mail.sender_missing` in the mail log; the
+  connection test says so): the server's own sender is never used through a tenant's server (it would fail SPF / DMARC
+  and impersonate the operator's domain). The tenant's sender is also its envelope sender.
 - **Test mail** (`POST /api/v1/mail/test`, `mail.test`): checks queue + SMTP + mailbox (`POST
   /api/v1/kernel/settings/{name}/test` only opens the connection). Fixed subject and text, so it cannot send your own
   content. 10 per hour per tenant (`429 mail.test_throttled`). Not arriving? See the setting's last SMTP error, the
@@ -15,8 +26,17 @@ complaints back.
 - **Sending limits per tenant:** `AUTOXIDE_MAIL_TENANT_PER_MINUTE` / `_PER_HOUR` (`0` = off). Over the limit, mail
   waits (status `waiting`), is not dropped and not a failed attempt. Servers share the count (in the tenant's
   database). Plan limits `mail.rate_per_minute` / `mail.rate_per_hour` override the server level (`0` holds all
-  mail); tenant settings `mail.rate.per_minute` / `mail.rate.per_hour` can only lower it. The queue is FIFO: a big
-  batch delays later mail, password resets included. Metric: `mail_rate_limited_total`.
+  mail); tenant settings `mail.rate.per_minute` / `mail.rate.per_hour` can only lower it. Metric:
+  `mail_rate_limited_total`.
+- **Account mail has its own budget:** mail a module marks `MailPriority::Account` (email verification, password reset,
+  sign-in link) counts against `AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE` / `_PER_HOUR` instead, so a big batch of other mail
+  does not hold it back past the expiry of its link. Within each budget the queue is FIFO.
+- **Copies and attachments:** `Mail` takes `cc` and `bcc`; each recipient is a job of its own (sent, retried, counted,
+  logged and suppressed on its own), and a `bcc` address is only ever in its own job's envelope. At most
+  `AUTOXIDE_MAIL_MAX_RECIPIENTS` addresses together. Attachments are file IDs of the `files` module, read with the
+  rights of `Mail::on_behalf_of` when queued and again when sent; at most `AUTOXIDE_MAIL_MAX_ATTACHMENTS` files and
+  `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` together. A file that cannot be read any more fails the mail
+  (`mail.attachment_unavailable`, `access_revoked`, `credential_revoked`) without retries.
 - **Mail log** (`GET /api/v1/mail/messages`, `mail.messages.read`): one row per mail, recipient masked, template key,
   status (`queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`), times, server code. Subject and
   body are never kept. Filter `email` matches a keyed hash (HMAC under a tenant key from `AUTOXIDE_SECRET_KEY`), so
@@ -28,6 +48,8 @@ complaints back.
   - an administrator suppressed it → `"manual"`.
 - Sending to a suppressed address answers as usual (no leak of which addresses are suppressed); the mail is dropped
   and counted (`skipped`, `last_skipped_source`). Event `mail.address_suppressed` with `reason`.
+- **Event `mail.delivery_failed`** (a recipient refused for good) carries `message_id` (the mail log row), `user_id`
+  (when the mail went to an account) and the SMTP codes, never the address.
 - `GET /api/v1/mail/bounces?email=…` answers "why no mail?"; `POST …/bounces/{id}/release` resets strikes;
   `DELETE …/bounces/{id}` erases what is kept (data subject request). Records expire
   `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` after their last event, except `complaint` / `manual` suppressions, kept until
@@ -44,7 +66,8 @@ complaints back.
   `smtp://host:port`.
 - **Unsubscribe headers:** non-essential mail should carry `List-Unsubscribe` and `List-Unsubscribe-Post:
   List-Unsubscribe=One-Click` (RFC 8058), set with `Mail::header`; only `List-Unsubscribe`, `List-Unsubscribe-Post`,
-  `List-Id` and `Auto-Submitted` are allowed. The core sends only security and transaction mail.
+  `List-Id` and `Auto-Submitted` are allowed. The core sends only security and transaction mail; `notifications` adds
+  these headers to email of kinds people may turn off ([NOTIFICATIONS.md](../NOTIFICATIONS.md#turning-email-off-from-the-mail)).
 - Permissions: `mail.bounces.read` (list, stats), `mail.bounces.manage` (suppress, release, delete). MCP tools:
   `mail.*` in [`mcp-tools.json`](../mcp-tools.json).
 

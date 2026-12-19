@@ -47,8 +47,11 @@ pub(crate) async fn admin_token(runtime: &Runtime, email: &str) -> String {
     admin_session(runtime, email).await.0
 }
 
-/// Như [`admin_token`], kèm secret TOTP của quản trị viên (đăng nhập lại: `kit::totp_sign_in`).
-pub(crate) async fn admin_session(runtime: &Runtime, email: &str) -> (String, String) {
+/// Như [`admin_token`], kèm TOTP của quản trị viên (đăng nhập lại: `kit::totp_sign_in`).
+pub(crate) async fn admin_session(
+    runtime: &Runtime,
+    email: &str,
+) -> (String, super::usable::kit::Totp) {
     let accounts = runtime.modules.api::<dyn Accounts>().unwrap();
     let account = NewAccount::new(email.to_owned(), "Admin".to_owned())
         .password(Some(ADMIN_PASSWORD.to_owned()))

@@ -8,7 +8,6 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::Mail;
-use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::push::{
     DeviceToken, PushContent, PushDelivery, WebPushSubscription,
 };
@@ -19,7 +18,7 @@ use uuid::Uuid;
 use crate::api::{Channel, NotificationKind, SkipReason};
 use crate::entity::{DeviceToken as DeviceRow, Inbox, Message, PushSubscription};
 use crate::mail_extras::EmailContent;
-use crate::service::{DEFAULT_COUNTRY_CODE, NotificationsService, now};
+use crate::service::{NotificationsService, now};
 use crate::templates::Rendered;
 
 /// Mục đích mã hoá secret `auth` của đăng ký web push.
@@ -132,6 +131,11 @@ impl NotificationsService {
             tracing::info!(message_id = %row.id, kind = row.kind.as_str(), "notification skipped at sending: the account's email is not usable");
             return self.finish(tenant, &row, Sent::Skipped(SkipReason::NoAddress)).await;
         }
+        // SMS theo tài khoản: như email — số chụp lúc xếp hàng có thể đã bị gỡ / thay, tài khoản có thể bị khoá.
+        if channel == Channel::Sms && !self.account_phone_usable(tenant, &row).await? {
+            tracing::info!(message_id = %row.id, kind = row.kind.as_str(), "notification skipped at sending: the account's phone number is not usable");
+            return self.finish(tenant, &row, Sent::Skipped(SkipReason::NoAddress)).await;
+        }
         // Email gửi tay: nội dung đã chụp lúc nhận yêu cầu, không dựng lại từ mẫu (`crate::manual_email`).
         let result = if channel == Channel::Email && row.mail_extras.is_some() {
             self.send_manual_email(tenant, &row).await
@@ -141,7 +145,7 @@ impl NotificationsService {
                 self.mark_fallback(tenant, row.id).await?;
             }
             match channel {
-                Channel::Email => self.send_email(tenant, &row, &rendered).await,
+                Channel::Email => self.send_email(tenant, &kind, &row, &rendered).await,
                 Channel::Sms => self.send_sms(&row, &rendered, tenant).await,
                 Channel::WebPush => self.send_web_push(tenant, &row, &rendered).await,
                 Channel::MobilePush => self.send_mobile_push(tenant, &row, &rendered).await,
@@ -190,12 +194,30 @@ impl NotificationsService {
         }))
     }
 
+    /// Tin SMS tới tài khoản: số đã chụp vẫn là số đã xác minh hiện tại của tài khoản còn hoạt động. Tin tới số thô
+    /// (`Recipient::Phone`): luôn được.
+    async fn account_phone_usable(
+        &self,
+        tenant: &TenantContext,
+        row: &Message,
+    ) -> Result<bool, Error> {
+        let (Some(user), Some(address)) = (row.user_id, &row.address) else {
+            return Ok(true);
+        };
+        let active = match &self.users {
+            Some(users) => users.find(tenant, user).await?.is_some_and(|found| found.is_active()),
+            None => false,
+        };
+        Ok(self.account_phone(tenant, user, active).await?.as_deref() == Some(address.as_str()))
+    }
+
     /// Tiêu đề, chữ thuần (kèm link) và HTML (trong khung thương hiệu của khách) của email từ nội dung đã dựng.
     pub(crate) async fn email_content(
         &self,
         tenant: &TenantContext,
         rendered: &Rendered,
         link: Option<&str>,
+        locale: &str,
     ) -> Result<EmailContent, Error> {
         let subject = rendered.title.clone();
         let mut text = rendered.body.clone();
@@ -211,13 +233,14 @@ impl NotificationsService {
             }
         }
         let brand = self.brand(tenant).await?;
-        let html = crate::layout::mail_html(&brand, &subject, &body_html)?;
+        let html = crate::layout::mail_html(&brand, &subject, &body_html, locale)?;
         Ok(EmailContent { subject, text, html })
     }
 
     async fn send_email(
         &self,
         tenant: &TenantContext,
+        kind: &NotificationKind,
         row: &Message,
         rendered: &Rendered,
     ) -> Result<Sent, Error> {
@@ -227,10 +250,13 @@ impl NotificationsService {
         let Some(address) = &row.address else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
-        let content = self.email_content(tenant, rendered, row.link.as_deref()).await?;
+        let content =
+            self.email_content(tenant, rendered, row.link.as_deref(), &row.locale).await?;
         let mail = Mail::new(address.clone(), content.subject, content.text)
             .html(content.html)
             .dedupe_key(format!("notifications:{}", row.id));
+        // Loại tin tắt được: link huỷ nhận một chạm (`crate::unsubscribe`), chỉ cho tin tới tài khoản.
+        let mail = self.with_unsubscribe(tenant, kind, row.user_id, mail).await?;
         mailer.send(tenant, recipient_account(mail, row)).await?;
         Ok(Sent::Done(None))
     }
@@ -244,8 +270,9 @@ impl NotificationsService {
         let Some(sender) = &self.sms else {
             return Ok(Sent::Skipped(SkipReason::ChannelDisabled));
         };
+        // Địa chỉ đã lưu ở dạng E.164 (chuẩn hoá lúc nhận tin).
         let Some(phone) =
-            row.address.as_deref().and_then(|raw| PhoneNumber::parse(raw, DEFAULT_COUNTRY_CODE))
+            row.address.as_deref().and_then(|raw| crate::recipients::parse_phone(raw, None))
         else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
@@ -293,7 +320,10 @@ impl NotificationsService {
             .read_latest()
             .find::<PushSubscription>()
             .filter(PushSubscription::USER_ID.eq(user))
-            .limit(20)
+            // Đăng ký mới đã giữ số dòng mỗi người trong trần (`crate::devices`): đọc hết. Dòng có từ trước khi có trần
+            // thì phần mới nhất nhận.
+            .order_desc(PushSubscription::CREATED_AT)
+            .limit(crate::devices::MAX_DEVICES)
             .all()
             .await?;
         let content = self.push_content(tenant, row, rendered).await?;
@@ -414,7 +444,8 @@ impl NotificationsService {
             .read_latest()
             .find::<DeviceRow>()
             .filter(DeviceRow::USER_ID.eq(user))
-            .limit(20)
+            .order_desc(DeviceRow::CREATED_AT)
+            .limit(crate::devices::MAX_DEVICES)
             .all()
             .await?;
         let content = self.push_content(tenant, row, rendered).await?;
@@ -575,6 +606,63 @@ impl JobHandler for DeliverJob {
 pub(crate) fn recipient_account(mail: Mail, row: &Message) -> Mail {
     match row.user_id {
         Some(user) => mail.to_user(user),
+        // Địa chỉ thô của người không tài khoản / người giám hộ (tin về yêu cầu dữ liệu cá nhân): nhật ký của `mail`
+        // không hiện, không lọc ra được người nhận.
+        None if crate::registry::is_private_address_kind(&row.kind) => mail.private_recipient(),
         None => mail,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::db::TenantKey;
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+
+    use super::*;
+
+    fn row(kind: &str, user_id: Option<Uuid>) -> Message {
+        Message {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(DEFAULT_TENANT),
+            kind: kind.to_owned(),
+            category: "security".to_owned(),
+            reason: "security".to_owned(),
+            channel: "email".to_owned(),
+            user_id,
+            address: Some("someone@example.com".to_owned()),
+            locale: "en".to_owned(),
+            params: "{}".to_owned(),
+            link: None,
+            status: "queued".to_owned(),
+            skip_reason: String::new(),
+            attempts: 0,
+            provider_reference: None,
+            error_code: None,
+            dedupe_key: String::new(),
+            recipient_key: String::new(),
+            created_at: crate::service::now(),
+            sent_at: None,
+            deliver_after: None,
+            mail_extras: None,
+        }
+    }
+
+    /// Mọi thư `privacy` tới địa chỉ thô: người nhận riêng tư ở nhật ký của `mail`; thư theo tài khoản gắn tài khoản;
+    /// thư khác tới địa chỉ thô (gửi tay): như thường.
+    #[test]
+    fn thu_privacy_toi_dia_chi_tho_la_nguoi_nhan_rieng_tu() {
+        let mail = || Mail::new("someone@example.com", "Subject", "Text");
+        for kind in crate::registry::PRIVATE_ADDRESS_KINDS {
+            let sent = recipient_account(mail(), &row(kind.key(), None));
+            assert!(sent.private_recipient, "{}", kind.key());
+        }
+        let user = Uuid::now_v7();
+        let sent = recipient_account(
+            mail(),
+            &row(crate::registry::PRIVACY_REQUEST_LINK.key(), Some(user)),
+        );
+        assert_eq!((sent.to_user, sent.private_recipient), (Some(user), false));
+        let sent = recipient_account(mail(), &row("shop.invoice", None));
+        assert!(!sent.private_recipient);
     }
 }

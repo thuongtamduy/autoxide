@@ -185,6 +185,35 @@ async fn co_smtp_thi_gui_qua_smtp() {
     .unwrap();
 }
 
+/// `AUTOXIDE_MAIL_RETURN_PATH`: envelope sender (nơi thư báo dội về) tách khỏi `From`.
+#[tokio::test]
+async fn return_path_la_envelope_sender() {
+    TestDatabase::run(async |test| {
+        let (port, received) = fake_smtp().await;
+        let url = format!("smtp://127.0.0.1:{port}");
+        let (mailer, worker, tenant) = setup(
+            test,
+            &[
+                ("AUTOXIDE_MAIL_SMTP_URL", url.as_str()),
+                ("AUTOXIDE_MAIL_FROM", "Shop <no-reply@shop.example>"),
+                ("AUTOXIDE_MAIL_RETURN_PATH", "bounces@mail.shop.example"),
+            ],
+        )
+        .await;
+        mailer.send(&tenant, welcome("ada@example.com")).await.unwrap();
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+        let lines = received.lock().unwrap().clone();
+        assert!(
+            lines.iter().any(|line| line == "MAIL FROM:<bounces@mail.shop.example>"),
+            "{lines:?}"
+        );
+        assert!(lines.iter().any(|line| line == "From: Shop <no-reply@shop.example>"), "{lines:?}");
+        assert!(lines.iter().any(|line| line == "Auto-Submitted: auto-generated"), "{lines:?}");
+    })
+    .await
+    .unwrap();
+}
+
 /// `Reply-To` và header riêng đi theo mail; header lạ hay có ký tự xuống dòng bị từ chối khi
 /// xếp hàng; mail cùng `dedupe_key` chỉ gửi một lần.
 #[tokio::test]
@@ -262,9 +291,14 @@ async fn tu_choi_han_thi_phat_event_tu_choi_tam_thi_thu_lai() {
         assert_eq!(events.len(), 1);
         let payload: serde_json::Value = serde_json::from_str(&events[0]).unwrap();
         assert_eq!(
-            (payload["to"].as_str(), payload["dedupe_key"].as_str(), payload["code"].as_str()),
-            (Some("ghost@example.com"), Some("delivery-9"), Some("550"))
+            (payload["dedupe_key"].as_str(), payload["code"].as_str(), payload["copy"].as_str()),
+            (Some("delivery-9"), Some("550"), Some("to"))
         );
+        // Không mang địa chỉ thô: tra thư (đã che người nhận) theo `message_id` = ID của job.
+        assert!(payload.get("to").is_none(), "{payload}");
+        assert!(!events[0].contains("ghost"), "{payload}");
+        assert_eq!(payload["message_id"], serde_json::json!(done[0].id));
+        assert!(payload["user_id"].is_null(), "{payload}");
     })
     .await
     .unwrap();
@@ -287,6 +321,16 @@ async fn tu_choi_han_thi_phat_event_tu_choi_tam_thi_thu_lai() {
         let done: Vec<_> =
             done.into_iter().filter(|job| job.kind == crate::service::SEND).collect();
         assert!(done.is_empty(), "will be retried");
+        // Lỗi tạm thử lại nhiều ngày (relay ngừng vài giờ không làm mất thư), không 10 lần mặc định của kernel.
+        let pending =
+            worker.list("mail", autoxide_kernel::job::JobStatus::Pending, 10).await.unwrap();
+        let pending: Vec<_> =
+            pending.into_iter().filter(|job| job.kind == crate::service::SEND).collect();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(
+            (pending[0].attempts, pending[0].max_attempts),
+            (1, crate::service::SEND_ATTEMPTS)
+        );
         assert!(failures(&database).await.is_empty());
     })
     .await
@@ -440,6 +484,73 @@ async fn nguoi_gui_rieng_chi_di_qua_smtp_rieng_cua_khach() {
         let lines = received.lock().unwrap().clone();
         assert!(lines.iter().any(|line| line.starts_with("MAIL FROM:")), "{lines:?}");
         assert!(!lines.iter().any(|line| line.contains("operator.example")), "{lines:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách đặt máy chủ SMTP riêng mà chưa đặt người gửi: thư không mượn `From` của máy chủ (hỏng SPF / DMARC, mạo tên
+/// miền người vận hành), không thử lại tới hết lượt — `failed` ngay với mã `mail.sender_missing`; nút thử kết nối và
+/// trạng thái kết nối nói rõ phải đặt gì.
+#[tokio::test]
+async fn smtp_rieng_thieu_nguoi_gui_thi_that_bai_ngay() {
+    TestDatabase::run(async |test| {
+        use autoxide_testkit::http::{Method, StatusCode};
+        let (port, received) = fake_smtp().await;
+        let app = autoxide_testkit::TestApp::builder(test)
+            .setting("AUTOXIDE_MAIL_ALLOW_PRIVATE_NETWORKS", "true")
+            .tenant("shop")
+            .user_in("shop", "owner", 1, &["kernel.settings.manage", "mail.messages.read"])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let answer = app
+            .request(Method::PUT, "/api/v1/kernel/settings/mail.connection.smtp.url")
+            .token("owner")
+            .json(serde_json::json!({"value": format!("smtp://127.0.0.1:{port}")}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        let mailer = app.modules().api::<dyn Mailer>().unwrap();
+        let shop = app.tenant("shop").await.unwrap();
+        mailer.send(&shop, welcome("ada@example.com")).await.unwrap();
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+
+        let lines = received.lock().unwrap().clone();
+        assert!(!lines.iter().any(|line| line.starts_with("MAIL FROM")), "{lines:?}");
+        let pending =
+            worker.list("mail", autoxide_kernel::job::JobStatus::Pending, 10).await.unwrap();
+        assert!(pending.iter().all(|job| job.kind != crate::service::SEND), "not retried");
+        let log = app
+            .get("/api/v1/mail/messages")
+            .token("owner")
+            .header("autoxide-tenant", "shop")
+            .send()
+            .await
+            .unwrap()
+            .json();
+        assert_eq!(
+            (&log["data"][0]["status"], &log["data"][0]["failure"]),
+            (&serde_json::json!("failed"), &serde_json::json!("mail.sender_missing")),
+            "{log}"
+        );
+        let tested = app
+            .post("/api/v1/kernel/settings/mail.connection.smtp.url/test")
+            .token("owner")
+            .header("autoxide-tenant", "shop")
+            .unchecked()
+            .send()
+            .await
+            .unwrap();
+        let tested = tested.json();
+        assert_eq!(tested["data"]["ok"], false, "{tested}");
+        assert!(
+            tested["data"]["error"].as_str().unwrap().contains("mail.connection.smtp.from"),
+            "{tested}"
+        );
     })
     .await
     .unwrap();

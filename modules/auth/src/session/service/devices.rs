@@ -85,6 +85,10 @@ impl SessionService {
     /// Ghi quốc gia gần đúng `country` (đã kiểm: hai chữ hoa ISO 3166-1) cho phiên `session_id`
     /// vừa mở. Chỉ ghi khi phiên chưa có: phiên không đổi quốc gia giữa chừng. Thông tin
     /// để người dùng nhận ra phiên, không dùng để quyết định gì — lỗi ghi thì bỏ qua ở bên gọi.
+    ///
+    /// Người dùng đã có phiên (còn lưu) mở từ quốc gia khác mà CHƯA phiên nào từ quốc gia này: ghi event
+    /// `auth.new_country_sign_in` cùng transaction (thư cảnh báo nghe nó). Lần đăng nhập đầu, hay chưa phiên nào có quốc
+    /// gia, thì không — không có gì để so.
     pub(crate) async fn note_country(
         &self,
         tenant: &TenantContext,
@@ -92,13 +96,47 @@ impl SessionService {
         country: &str,
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
-        transaction
+        let noted = transaction
             .update::<RefreshTokenRow>()
             .set(RefreshTokenRow::COUNTRY, Some(country.to_owned()))
             .filter(RefreshTokenRow::FAMILY_ID.eq(session_id))
             .filter(RefreshTokenRow::COUNTRY.is_null())
             .exec()
             .await?;
+        let owner = if noted > 0 {
+            transaction
+                .find::<RefreshTokenRow>()
+                .filter(RefreshTokenRow::FAMILY_ID.eq(session_id))
+                .one()
+                .await?
+                .map(|row| row.user_id)
+        } else {
+            None
+        };
+        if let Some(user_id) = owner {
+            // Các phiên khác (còn lưu) của người đó: đi index (`tenant_id`, `user_id`, `family_id`).
+            let others = || {
+                transaction
+                    .find::<RefreshTokenRow>()
+                    .filter(RefreshTokenRow::USER_ID.eq(user_id))
+                    .filter(RefreshTokenRow::FAMILY_ID.ne(session_id))
+                    .filter(RefreshTokenRow::COUNTRY.is_not_null())
+            };
+            let known = others().exists().await?;
+            let seen = others()
+                .filter(RefreshTokenRow::COUNTRY.eq(Some(country.to_owned())))
+                .exists()
+                .await?;
+            if known && !seen {
+                let event = events::NewCountrySignIn {
+                    after: events::NewCountry { session_id, country: country.to_owned() },
+                };
+                let subject = events::user_subject(user_id);
+                self.outbox
+                    .record(&transaction, tenant, Actor::user(user_id), subject, &event)
+                    .await?;
+            }
+        }
         transaction.commit().await?;
         Ok(())
     }

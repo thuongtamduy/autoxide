@@ -20,6 +20,9 @@ mod headers;
 mod health;
 mod http;
 mod load;
+mod merge_cap;
+#[cfg(test)]
+mod merge_cap_tests;
 mod migration;
 mod network;
 mod payload;
@@ -152,6 +155,7 @@ impl Module for WebhooksModule {
             )
             .with_translations(context.translations().clone())
             .with_keep_bodies_days(config.keep_bodies_days)
+            .with_max_endpoints(config.max_endpoints)
             .with_entitlements(context.kernel()?),
         );
         context.usage_counter(
@@ -190,6 +194,10 @@ impl Module for WebhooksModule {
         context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
             processors::WebhookProcessors,
         ))?;
+        // Gộp khách: kiểm trần endpoint của khách nhận trước khi kernel chép gì.
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
+            merge_cap::MergeCap { max: config.max_endpoints, entitlements: context.kernel()? },
+        ))?;
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
             context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
@@ -206,6 +214,11 @@ impl Module for WebhooksModule {
         // Lịch sử gửi (thân event, có thể chứa dữ liệu cá nhân) quá hạn giữ vẫn được xoá khi module tắt, theo lịch
         // `webhooks.cleanup`, chỉ ở database có bảng của `webhooks`. Việc gửi webhook không chạy.
         let config = self.config.clone().unwrap_or_default();
+        // Endpoint vẫn đi theo khi gộp khách lúc module tắt: trần của khách nhận vẫn phải giữ.
+        context.relocation_check(Arc::new(merge_cap::MergeCap {
+            max: config.max_endpoints,
+            entitlements: context.entitlements(),
+        }));
         context.retention_job(JobRegistration::new(
             CLEANUP_KIND,
             Arc::new(Cleanup {

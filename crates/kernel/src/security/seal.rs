@@ -26,6 +26,41 @@ use zeroize::Zeroizing;
 use crate::error::Error;
 use crate::tenancy::TenantId;
 
+/// A value opened by [`Sealer::open`]. Its bytes are wiped from memory when it is dropped; read them through `Deref`
+/// (`&plaintext` is a `&[u8]`) or [`as_bytes`](Self::as_bytes). `Debug` never shows them.
+//
+// Kiểu của kernel thay cho `zeroize::Zeroizing<Vec<u8>>` trong chữ ký ổn định: module không phải biết tới thư viện
+// `zeroize` (đổi bản lớn của nó không phá hợp đồng). Bên trong vẫn là `Zeroizing`: khi giá trị bị bỏ (drop), các byte
+// bị ghi đè bằng 0 trước khi trả bộ nhớ.
+pub struct Plaintext(Zeroizing<Vec<u8>>);
+
+impl Plaintext {
+    /// The opened bytes.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl std::ops::Deref for Plaintext {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl AsRef<[u8]> for Plaintext {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Plaintext {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Plaintext({} bytes)", self.0.len())
+    }
+}
+
 /// Label for deriving the encryption key from the root key.
 pub(crate) const PURPOSE: &str = "autoxide/kernel/seal/v1";
 
@@ -102,7 +137,7 @@ impl Sealer {
         purpose: &str,
         row: &str,
         sealed: &str,
-    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+    ) -> Result<Plaintext, Error> {
         // Chữ trơn không dấu `sealed:` bị từ chối: trước đây trả nguyên văn (chuyển tiếp từ bản cũ), nên ai ghi được cột
         // là cài được secret bỏ qua ràng buộc AAD (khách, mục đích, dòng). Dữ liệu cũ đã được upgrade `u0001_seal_*`
         // của module mã hoá trước khi bản mới phục vụ.
@@ -133,7 +168,14 @@ impl Sealer {
             .map_err(|_| unreadable(purpose))?
             .len();
         data.truncate(length);
-        Ok(data)
+        Ok(Plaintext(data))
+    }
+
+    /// Whether the key that sealed `sealed` (its `key_id`) is one of this sealer's keys.
+    pub(crate) fn has_key_of(&self, sealed: &str) -> bool {
+        let id =
+            sealed.strip_prefix(PREFIX).and_then(|rest| rest.split_once(':')).map(|(id, _)| id);
+        id.is_some_and(|id| self.keys.iter().any(|(known, _)| known == id))
     }
 
     /// A value that needs re-encrypting with the current key: old plaintext, or encrypted with an old key.
@@ -190,7 +232,7 @@ mod tests {
             sealer.seal(DEFAULT_TENANT, "demo.secret", "row-1", b"hunter2").unwrap()
         );
         let opened = sealer.open(DEFAULT_TENANT, "demo.secret", "row-1", &sealed).unwrap();
-        assert_eq!(opened.as_slice(), b"hunter2");
+        assert_eq!(opened.as_bytes(), b"hunter2");
         let other = TenantId::from_uuid(uuid::Uuid::now_v7());
         assert!(sealer.open(other, "demo.secret", "row-1", &sealed).is_err(), "other tenant");
         assert!(sealer.open(DEFAULT_TENANT, "demo.secret", "row-2", &sealed).is_err());
@@ -213,7 +255,7 @@ mod tests {
         let old = Sealer::new(key(1), Vec::new()).unwrap();
         let sealed = old.seal(DEFAULT_TENANT, "p", "r", b"x").unwrap();
         let rotated = Sealer::new(key(2), vec![key(1)]).unwrap();
-        assert_eq!(rotated.open(DEFAULT_TENANT, "p", "r", &sealed).unwrap().as_slice(), b"x");
+        assert_eq!(rotated.open(DEFAULT_TENANT, "p", "r", &sealed).unwrap().as_bytes(), b"x");
         assert!(rotated.needs_reseal(&sealed));
         let resealed = rotated.seal(DEFAULT_TENANT, "p", "r", b"x").unwrap();
         assert!(!rotated.needs_reseal(&resealed));

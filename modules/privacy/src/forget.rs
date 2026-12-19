@@ -92,6 +92,13 @@ async fn close_gone(
         .set(Request::RESOLUTION, Some(gone.resolution.to_owned()))
         .set(Request::LIFT_REASON, None::<String>)
         .set(Request::GUARDIAN_NAME, None::<String>)
+        .set(Request::CONTACT_EMAIL, None::<String>)
+        .set(Request::CONTACT_LOCALE, None::<String>)
+        .set(Request::CONTACT_CONFIRM_BY, None::<autoxide_kernel::time::Timestamp>)
+        .set(Request::CONTACT_CONFIRMED_AT, None::<autoxide_kernel::time::Timestamp>)
+        .set(Request::CONTACT_CONFIRMED_BY, None::<Uuid>)
+        .set(Request::CONTACT_CONFIRM_REASON, None::<String>)
+        .set(Request::CONTACT_COUNTED_AT, None::<autoxide_kernel::time::Timestamp>)
         .filter(Request::USER_ID.eq(user_id))
         .exec()
         .await?;
@@ -113,6 +120,14 @@ async fn close_gone(
         }
         after.closed_at = Some(at);
         after.responded_at = after.responded_at.or(Some(at));
+        // Như dòng vừa ghi: địa chỉ và việc xác nhận nó đã xoá (event không được nói địa chỉ còn giữ).
+        after.contact_email = None;
+        after.contact_locale = None;
+        after.contact_confirm_by = None;
+        after.contact_confirmed_at = None;
+        after.contact_confirmed_by = None;
+        after.contact_confirm_reason = None;
+        after.contact_counted_at = None;
         after.remind_at = None;
         after.updated_at = at;
         transaction

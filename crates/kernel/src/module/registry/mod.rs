@@ -415,6 +415,8 @@ impl Modules {
         crate::db::register_live_tenant_tables(database).await.map_err(ModuleError)?;
         // Sổ bảng job / event đã có cột `traceparent`: chỉ những bảng đó mang trace từ request sang lần chạy.
         crate::telemetry::register_live_trace_tables(database).await.map_err(ModuleError)?;
+        // Sổ bảng event đã có cột nguồn request (`h0002`): chỉ những bảng đó ghi / đọc id, IP, cổng của request.
+        crate::event::origin::register_live_origin_tables(database).await.map_err(ModuleError)?;
         let mut problems = Vec::new();
         // Module đang tắt không qua bước dựng `Modules`: kiểm tiền tố bảng control-plane của nó ở đây.
         for module in &self.dormant {
@@ -465,6 +467,15 @@ impl Modules {
     /// The database registry used at startup; `None` before [`start`](Self::start).
     pub fn tenancy(&self) -> Option<crate::tenancy::DatabaseRegistry> {
         self.tenancy.clone()
+    }
+
+    /// Every sealed column the modules declare ([`Relocation::sealed`](crate::tenancy::Relocation::sealed), the
+    /// kernel's included): what `autoxide secrets reseal` encrypts again. Call after [`start`](Self::start).
+    pub fn sealed_columns(
+        &self,
+    ) -> Result<Vec<crate::tenancy::relocate::SealedColumn>, ModuleError> {
+        let policies = self.moves.policies().map_err(|error| ModuleError(error.message()))?;
+        Ok(policies.sealed_columns().to_vec())
     }
 
     /// The database registry, available after [`start`](Self::start).

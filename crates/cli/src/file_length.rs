@@ -2,9 +2,8 @@
 //! giẫm nhau. Quá [`WARN_LINES`] dòng chỉ là cảnh báo nên `cargo xtask check` in ra, còn lệnh này (module ngoài repo)
 //! không in.
 //!
-//! Hai nơi dùng chung hằng số và câu báo: `cargo xtask check` (`xtask/src/lengths.rs`, có danh sách file cũ chờ tách
-//! `xtask/file-length-baseline.txt`) và `cargo autoxide check` (module ngoài repo chưa từng có file dài từ trước nên
-//! không có danh sách miễn: file nào quá giới hạn là vi phạm).
+//! Hai nơi dùng chung hằng số và câu báo: `cargo xtask check` (`xtask/src/lengths.rs`) và `cargo autoxide check`
+//! (module ngoài repo). Không nơi nào có danh sách miễn: file nào quá giới hạn là vi phạm.
 
 use crate::boundaries::{Violation, rust_files};
 use crate::workspace::Workspace;

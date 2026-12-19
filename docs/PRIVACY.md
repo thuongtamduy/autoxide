@@ -16,7 +16,7 @@ texts. A request or breach keeps the version in force on the day it was received
    know the new content (Article 9, clause 2). `reconsent: false` is for wording fixes only, refused when the version
    adds data kinds, adds sensitive data, or the notice in use came from a merged tenant.
 2. Anyone can read the notice in use without signing in: `GET /notices/{key}` (the tenant of the request) returns only
-   `purpose`, `version`, `text` and `sensitive`; a purpose that is off, unknown, or whose notice cannot take consent
+   `purpose`, `version`, `text`, `sensitive` and `legal_basis`; a purpose that is off, unknown, or whose notice cannot take consent
    (published by a merged tenant, or its key changed since) is `404 privacy.purpose_not_found`.
    Other modules read it with `SubjectConsents::current_notice` before recording a consent with its version.
 3. A person answers for themselves: `PUT /me/consents/{purpose_id}` with `granted` and the `notice_version` read.
@@ -35,6 +35,9 @@ texts. A request or breach keeps the version in force on the day it was received
    if consents.has_consent(&tenant, user_id, "marketing.email").await? { /* send */ }
    ```
 
+   Before a run over many people (a mailing, an export), `has_consent_many(&tenant, &user_ids, key)` answers the same
+   rule for all of them with a few queries per thousand ids, returning the ids whose consent counts.
+
    `has_consent` answers exactly `effective` above, which is also `false` while a `restrict` / `object` request is in
    force for the purpose (see [Restriction and objection](#restriction-and-objection)). Processing that does not rest
    on consent asks `is_restricted(&tenant, user_id, key)` instead.
@@ -42,7 +45,18 @@ texts. A request or breach keeps the version in force on the day it was received
    Ongoing processing subscribes to `privacy.consent_recorded` and stops when
    `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose; it also subscribes to
    `privacy.processing_restricted` / `privacy.processing_resumed` (`autoxide_privacy::api::restriction(&event)`).
-6. Consent must come freely from the person themselves (Law 91/2025, Article 9, clauses 1–2). When the account is
+6. **Legal basis.** Each notice version states what the processing rests on (`legal_basis`): `consent` (the
+   default), or a case where the law needs no consent — `vital_interest`, `emergency`, `state_function`, `contract`,
+   `legal_obligation` (Law 91/2025, Article 19, clause 1, points a–đ; the list, with citations, is `legal_bases` in
+   `GET /rules`; `GET /notices/{key}` and `current_notice` show it, so a form asks for consent only under `consent`) — with a required `basis_detail` naming the agreement, the law or the reason (the controller must be
+   able to show it). A purpose not resting on consent takes no consent (`409 privacy.consent_not_basis`), and
+   `has_consent` answers whether processing may go on: the purpose is in force and no `restrict` / `object` request is
+   in force for it. A new version changing the basis must require consent again. An AI agent declaring a purpose or
+   publishing a notice waits for a person's approval (202), since a basis other than `consent` lets processing go on
+   for everyone. The monitoring the law asks for
+   processing without consent (Article 19, clause 2: procedures, risk review, periodic checks, a channel for
+   complaints) is the tenant's own organisation; the processing impact dossier is prefilled with each purpose's basis.
+7. Consent must come freely from the person themselves (Law 91/2025, Article 9, clauses 1–2). When the account is
    locked out because someone else may have held it (`auth.access_revoked` with reason `locked_out`: the mailbox owner
    claimed an account a stranger registered with their address, reported "this was not me", or SCIM changed the
    email), every consent in force that was recorded before that moment is **voided**: the history gains a withdrawal
@@ -97,8 +111,11 @@ consent as well. Both thresholds are rules with an effective date: see `children
 2026 a child is under 16, and from 7 both consents are needed. Sources: Law on Children 102/2016/QH13, Article 1; Law
 91/2025, Article 24; Decree 330/2026/ND-CP, Article 60, clause 1.
 
-- Record the birth date when a person may be a child: `PUT /subjects/{id}/birth-date` (`privacy.consents.record`).
-  For a user, resolve `{"kind": "user", "value": "<user id>"}` first. **Without a birth date a person counts as an
+- Record the birth date when a person may be a child: `PUT /subjects/{id}/birth-date` (`privacy.consents.record`;
+  for a user, resolve `{"kind": "user", "value": "<user id>"}` first), `SubjectConsents::record_birth_date` from
+  another module (a sign-up form that checked the age), or `PUT /me/birth-date` by the user themselves — once: the
+  same date again changes nothing, another one is `409 privacy.birth_date_recorded` (staff correct it, so a child
+  cannot make themselves an adult). **Without a birth date a person counts as an
   adult**: checking a person's age before processing their data is the tenant's duty (Decree 330/2026, Article 60,
   clause 1, point a, fines skipping it); the module only applies the birth date it is given.
 - A parent or guardian answers with `guardian: {"relation": "parent" | "guardian" | "court_appointed", "name": "…"}`
@@ -147,8 +164,10 @@ deadlines and reminders:
   `400 privacy.invalid_request_token` (`privacy.request_token_expired` once expired), so nobody can probe which
   subjects exist. At most 5 open link requests per subject (`429 privacy.too_many_open_requests`).
   - **Status:** the same token, sent to the public `POST /subject-requests/status` (in the body, paged like any list),
-    lists every request about that person with only `kind`, `status`, `received_at`, `respond_by`, `due_at` and
-    `closed_at` — never the details or who made it. Same errors as above.
+    lists every request about that person with only `kind`, `status`, `received_at`, `respond_by`, `due_at`,
+    `closed_at`, and what staff wrote for the person: `extension_days` / `extension_reason`, `resolution` and
+    `refusal_basis` — never the details or who made it. Same errors as above. The `Location` of
+    `POST /subject-requests` names this endpoint.
   - **New link by email:** the public `POST /subject-requests/links` `{"email"}` always answers `202` with no body.
     The address is looked up later by the job `privacy.send_request_link` (its payload holds only the id of the ask),
     so neither the answer nor its timing tells whether it is known; an address that matches no subject is deleted
@@ -174,8 +193,22 @@ Two deadlines per request (Decree 356/2025, Article 5):
 Working days skip Saturday and Sunday (Vietnam time); public holidays are unknown, so a computed deadline can only be
 earlier than the real one. With `privacy.requests.manage`, staff record the first answer, assignee or third-party
 involvement (`PATCH /requests/{id}`), extend once with a reason before the deadline (`POST /requests/{id}/extend`) and
-close as `completed` / `rejected` (`POST /requests/{id}/close`; a completed `withdraw_consent` with a purpose records
-the withdrawal). `access` / `provide` are answered with the person's own export (`POST /requests/{id}/export`,
+close as `completed` / `rejected` (`POST /requests/{id}/close`; a completed `withdraw_consent` records the withdrawal
+for its purpose, or for every purpose the person still consents to when it names none). Refusing a `delete`,
+`withdraw_consent`, `restrict` or `object` request needs a `refusal_basis`: one of `legal_bases` whose `refuses` lists
+the kind (the cases of Article 19; for `delete` also `others_rights`: carrying it out would harm others' rights,
+Article 4, clause 3) — the law allows refusing those only then (Law 91/2025, Article 10, clause 1; Article 14, clause
+2). Other kinds take no `refusal_basis`.
+
+The person must be told when a request is extended (with the reason, Decree 356/2025, Article 5) or cannot be carried
+out (Law 91/2025, Article 13, clause 3; Article 14, clause 5): extending and closing record
+`privacy.request_outcome` (`outcome`: `extended`, `completed` or `rejected`; ids and dates only) for the module that
+sends notifications; the person reads the reason with the request (`GET /me/requests/{id}`, or the status page of
+their link).
+
+Staff find their work with filters on `GET /requests` (and MCP `list_requests`): `status`, `user_id`, `kind`,
+`assignee_id`, `due_before` (open requests due before a moment: now for overdue ones), and `sort=due` (soonest
+deadline first). `access` / `provide` are answered with the person's own export (`POST /requests/{id}/export`,
 `privacy.requests.export`, audited; an AI agent's call waits for a person's approval).
 
 `delete` is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}` or `DELETE /api/v1/auth/me`): the
@@ -232,8 +265,14 @@ can be reached in time, and each person must still be notified as soon as possib
 clause 3): record that with a later `individual` notification (`subjects_individually_notified_at`); the first notice
 (`subjects_notified_at`, `subjects_notice_method`) stays. A breach closes only once the required notifications are
 recorded, including that follow-up after a public notice — also when the subjects were notified publicly without
-being required to. Breach records survive tenant deletion (Article 29: five years after the incident is
-resolved).
+being required to — and the report confirming the breach that the controller must draw up (Law 91/2025, Article 23,
+clause 2): `confirmation_reference` and `confirmed_at` on `PATCH /breaches/{id}`, else
+`409 privacy.breach_confirmation_missing`.
+
+Breach records survive tenant deletion and are deleted by the hourly job five years after the breach was closed
+(retention `privacy.breaches`; `keep_years_after_closed` in the rules). The law sets that period for breaches of
+location or biometric data (Decree 356/2025, Article 29, clause 1, point c, counted from when the breach was remedied);
+the module keeps every breach the same way.
 
 ## Dossiers
 
@@ -252,9 +291,13 @@ and whether each is required. Each version of a dossier goes `draft` (editable, 
 Updating a completed dossier drafts the next version (`POST /dossiers/{id}/revisions`); once that one is completed,
 the previous version gets `superseded_by`, so the filed version stays as filed. A draft can be discarded
 (`DELETE /dossiers/{id}`); a completed version never. An AI agent's call to complete, record the filing or discard
-waits for a person's approval (202), over REST and MCP alike. The law asks for an update every six
-months after a new purpose or a new party, and within 10 days after a reorganisation or a change of business lines
-(Decree 356/2025, Article 20). Filing and updates go to the personal data protection authority of the Ministry of
+waits for a person's approval (202), over REST and MCP alike. A filed impact assessment must be updated every six
+months from its first filing when a new purpose or a new party appears, and within 10 days after a reorganisation, an
+end of activity, dissolution or bankruptcy, a change of the party providing data protection services, or of the
+business lines (Law 91/2025, Article 22; Decree 356/2025, Article 20; `update_months` / `update_days` in the rules).
+The server sets `update_due_at` (with `update_reason`) on the filed version in force when it sees such a change itself:
+a purpose declared (the next six-month mark) or the protection unit or contact of the legal-entity profile changed
+(10 days); the other changes are for staff to follow. Completing the next version ends it. Filing and updates go to the personal data protection authority of the Ministry of
 Public Security; since 15 November 2026 the processing assessment and every update go through the National Public
 Service Portal, in person or by post, and the authority answers within 11 working days (Decree 392/2026, Articles
 43–45; dossiers received earlier follow the old procedure, Article 49).
@@ -301,10 +344,26 @@ version of a dossier copies the previous version, not the profile.
 
 ## Reminders
 
-Hourly job `privacy.remind` records `privacy.request_deadline` / `privacy.breach_deadline` events before a deadline
-(48 hours for requests, 24 for breaches) and when it passes (`overdue: true`); they reach the audit log, webhooks and
-other listeners, and `notifications` sends them to the holders of `privacy.requests.manage` / `privacy.breaches.manage`, or to
-tenant admins when nobody holds them ([built-in notifications](NOTIFICATIONS.md#built-in-notifications)).
+Hourly job `privacy.remind` records `privacy.request_deadline` / `privacy.breach_deadline` / `privacy.dossier_deadline`
+events before a deadline (48 hours for requests, 24 for breaches, 72 for dossier updates) and when it passes
+(`overdue: true`); they reach the audit log, webhooks and
+other listeners, and `notifications` sends the request and breach ones to the holders of `privacy.requests.manage` /
+`privacy.breaches.manage`, or to tenant admins when nobody holds them
+([built-in notifications](NOTIFICATIONS.md#built-in-notifications)). `privacy.dossier_deadline` goes to the holders of `privacy.dossiers.manage`, or to tenant admins when nobody holds it.
+`privacy.request_outcome` (a request extended or closed) goes
+to the data subject (account), and to the address left with the request (`contact_email`) for a person without an
+account or a parent or guardian: see [Contact address](#contact-address).
+
+### Contact address
+
+A request may carry `contact_email` (REST `POST /me/requests`, `POST /subject-requests`, `POST /requests`, and the MCP
+tools `submit_my_request`, `record_privacy_request`) so the person, or the parent or guardian who made it, is told of an
+extension and the outcome. Through a request link without `guardian`, it must be the email address of the person the
+link was sent to (otherwise `422` on `contact_email`). It is kept only for someone who needs it (a request with `guardian`, or for a subject without
+an account; a signed-in person is told through the account and the address is dropped), never returned by the API or put
+in an event, and deleted 24 hours after the request closes, or when the subject is erased. A module that sends mail
+asks `OutcomeRecipients` (`autoxide_privacy::api`) for it when it sends, and reads the event with
+`api::request_outcome`.
 
 ## Permissions
 
