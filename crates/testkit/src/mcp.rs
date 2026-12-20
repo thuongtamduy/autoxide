@@ -1,6 +1,6 @@
 //! MCP client for tests (replaces the `rmcp` client): sends JSON-RPC requests straight
 //! to the app's router (no TCP port is opened), using either the new MCP spec (`2026-07-28`, the default) or
-//! the old one (`initialize`, [`McpClient::legacy`]).
+//! the old one (`initialize`, `McpClient::legacy`).
 //!
 //! Function and field names match the `rmcp` client that tests are used to (`call_tool`, `list_all_tools`,
 //! `structured_content`, `is_error`…), so switching libraries needs no changes to module tests. The client

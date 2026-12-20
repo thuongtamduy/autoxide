@@ -171,3 +171,62 @@ async fn don_mot_cau_moi_database_khong_theo_tung_khach() {
     .await
     .unwrap();
 }
+
+// Hàng đầy: dòng thường bị bỏ ngay (request không chờ); dòng có dấu vết (uỷ quyền, hỗ trợ, "xem như") chờ chỗ trống ở
+// nền — có chỗ trong hạn thì vào hàng, hàng đầy suốt hạn thì mới bỏ (không treo mãi).
+#[tokio::test]
+async fn hang_day_dong_co_dau_vet_cho_co_han() {
+    let tenant = TenantContext::default_on(Database::detached());
+    let call = |log: &RequestLog, principal: Principal| {
+        let slot = CallerSlot::default();
+        slot.note_principal(&principal);
+        slot.note_tenant(&tenant);
+        let finished = Finished {
+            method: "POST".to_owned(),
+            path: "/api/v1/notes".to_owned(),
+            status: 201,
+            code: None,
+            duration: StdDuration::from_millis(1),
+            idempotency_key: None,
+            approval_id: None,
+            request_id: None,
+            trace_id: None,
+        };
+        log.record(&slot, finished);
+    };
+    let log_with = |wait: StdDuration| {
+        let (sender, receiver) = mpsc::channel(1);
+        let log = RequestLog {
+            sender,
+            reads: RequestLogReads::All,
+            main_backend: crate::config::DatabaseBackend::Sqlite,
+            traced_wait: wait,
+            waiters: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+        };
+        (log, receiver)
+    };
+    let direct = || Principal::new(Uuid::now_v7(), Vec::<String>::new());
+    let support = || direct().with_access(AccessPath::Support(Uuid::from_u128(7)));
+
+    // Hạn chờ dài: người ghi lấy một dòng thì dòng có dấu vết vào chỗ trống; dòng thường thứ hai đã mất.
+    let (log, mut receiver) = log_with(StdDuration::from_secs(60));
+    call(&log, direct()); // lấp hàng (sức chứa 1)
+    call(&log, direct()); // hàng đầy: bỏ ngay
+    call(&log, support()); // hàng đầy: chờ ở nền
+    call(&log, support()); // hết chỗ chờ (trần 1): bỏ ngay
+    assert_eq!(receiver.recv().await.unwrap().access, AccessPath::Direct);
+    let waited = receiver.recv().await.unwrap();
+    assert_eq!(waited.access, AccessPath::Support(Uuid::from_u128(7)));
+    // Task chờ trả chỗ chờ khi xong: lấy được chỗ là nó đã kết thúc (không đo giờ).
+    drop(log.waiters.acquire().await.unwrap());
+    assert!(receiver.try_recv().is_err(), "the plain row and the second traced row were dropped");
+
+    // Hạn chờ ngắn, hàng đầy suốt hạn: dòng có dấu vết ("xem như") bị bỏ, task chờ kết thúc.
+    let (log, mut receiver) = log_with(StdDuration::from_millis(20));
+    call(&log, direct());
+    call(&log, direct().viewed_by(Uuid::now_v7()));
+    // Task chờ trả chỗ chờ khi bỏ cuộc: lấy được chỗ là nó đã kết thúc, lúc hàng vẫn đầy (chưa ai lấy dòng nào).
+    drop(log.waiters.acquire().await.unwrap());
+    assert_eq!(receiver.recv().await.unwrap().access, AccessPath::Direct);
+    assert!(receiver.try_recv().is_err(), "the traced row gave up after the wait");
+}

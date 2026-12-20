@@ -464,7 +464,7 @@ to writes); a foundation module returns `true` from `Manifest::always_enabled`. 
 ## Offline sync
 
 Declare a `SyncResource` in `Manifest::unstable(|u| u.sync_resources([…]))`, create its table with
-`unstable::sync::create_table(plan, "<module>")`, and in every write transaction call
+`unstable::sync::create_table(plan, "<module>")` then `unstable::sync::create_record_index(plan, "<module>")`, and in every write transaction call
 `sync.changed(&transaction, tenant, &RESOURCE, id, target)` / `sync.deleted(…)` (`SyncLog` handle). Serve
 `GET <path>/changes` with `sync.changes(…)`; on a stale `If-Match` answer `version::changed_with(&view, updated_at)`.
 Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. Example: `modules/notes`.

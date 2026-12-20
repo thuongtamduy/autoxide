@@ -131,6 +131,8 @@ pub(super) struct Tree {
     catalog: OnceLock<OrgSettingCatalog>,
     store: OnceLock<Arc<dyn OrgSettingStore>>,
     rules: RwLock<Vec<Arc<SettingRule>>>,
+    /// Checks with the tenant's data, by per-tenant setting name ([`super::SettingGuard`]).
+    guards: RwLock<HashMap<&'static str, Vec<Arc<dyn super::SettingGuard>>>>,
     // `Mutex` chuẩn: chỉ giữ trong vài phép tính, không qua `.await`.
     cache: Mutex<HashMap<TenantId, (Instant, Arc<TreeEntry>)>>,
 }
@@ -149,6 +151,11 @@ impl Tree {
     fn rules_for(&self, key: &str) -> Vec<Arc<SettingRule>> {
         let rules = self.rules.read().unwrap_or_else(PoisonError::into_inner);
         rules.iter().filter(|rule| rule.keys.contains(&key)).cloned().collect()
+    }
+
+    fn guards_for(&self, name: &str) -> Vec<Arc<dyn super::SettingGuard>> {
+        let guards = self.guards.read().unwrap_or_else(PoisonError::into_inner);
+        guards.get(name).cloned().unwrap_or_default()
     }
 
     fn catalog(&self) -> OrgSettingCatalog {
@@ -207,6 +214,22 @@ impl SettingSystem {
         Ok(())
     }
 
+    /// Registers `guard` for per-tenant setting `name` (in `start`): see [`SettingGuard`](super::SettingGuard).
+    /// `name` must be a declared per-tenant setting (`Manifest::tenant_settings`), normally the calling module's own;
+    /// several guards of one setting all run, in registration order.
+    pub fn guard(
+        &self,
+        name: &'static str,
+        guard: Arc<dyn super::SettingGuard>,
+    ) -> Result<(), Error> {
+        self.0.catalog.find(name).map_err(|_| {
+            Error::internal(format!("setting guard for `{name}`, which no module declares"))
+        })?;
+        let mut guards = self.0.tree.guards.write().unwrap_or_else(PoisonError::into_inner);
+        guards.entry(name).or_default().push(guard);
+        Ok(())
+    }
+
     /// Whether saving `key` runs a cross-check (then the saver calls [`lock`](Self::lock) and
     /// [`check_org_change`](Self::check_org_change)).
     pub fn has_rules(&self, key: &str) -> bool {
@@ -214,8 +237,10 @@ impl SettingSystem {
     }
 
     /// Takes the per-tenant settings lock until `transaction` ends: a saver of a cross-checked per-node setting
-    /// calls it first in its write transaction, before reading the values it passes to
-    /// [`check_org_change`](Self::check_org_change).
+    /// calls it in its write transaction before reading the values it passes to
+    /// [`check_org_change`](Self::check_org_change). Lock order: the unit tree (`OrgTree::lock`, and the row locks
+    /// of a permission check at a unit such as `require_write_at`) comes BEFORE this lock, never after — a unit move
+    /// locks the tree then the settings, so the other order deadlocks on Postgres.
     pub async fn lock(
         &self,
         transaction: &impl crate::db::Executor,
@@ -271,6 +296,30 @@ impl SettingSystem {
             return Ok(None);
         }
         Ok(self.resolve(tenant, node, Some(key)).await?.into_iter().next())
+    }
+
+    /// The effective value of per-node setting `key` at node `node` as `transaction` sees it: `stored` is every
+    /// per-node value of the tenant read in `transaction` after [`lock`](Self::lock), and the node's ancestors are
+    /// read in `transaction` too. For a decision a write depends on (no cache, no replica); `None` when no module
+    /// declares `key`.
+    pub async fn effective_in(
+        &self,
+        transaction: &impl crate::db::Executor,
+        tenant: &TenantContext,
+        node: OrgId,
+        key: &str,
+        stored: &[StoredOrgSetting],
+    ) -> Result<Option<EffectiveOrgSetting>, Error> {
+        let catalog = self.0.tree.catalog();
+        if catalog.get(key).is_none() {
+            return Ok(None);
+        }
+        let lineage = if node == root_of(tenant.id()) {
+            vec![node]
+        } else {
+            OrgTree::ancestors(transaction, tenant.id(), node).await?
+        };
+        Ok(resolve(&catalog, stored, &lineage, node, Some(key)).into_iter().next())
     }
 
     /// The effective value of every per-node setting at node `node`, in key order.
@@ -447,10 +496,18 @@ impl SettingsService {
         value: Option<&str>,
     ) -> Result<(), Error> {
         let rules = self.tree.rules_for(setting.name);
-        if rules.is_empty() {
+        let guards = self.tree.guards_for(setting.name);
+        if rules.is_empty() && guards.is_empty() {
             return Ok(());
         }
         crate::rows::lock_key(&crate::db::Via::of(transaction), &lock_name(tenant.id())).await?;
+        // Bộ kiểm của module (đọc dữ liệu của khách) chạy sau khoá, trong cùng transaction ghi.
+        for guard in guards {
+            guard.check(transaction, tenant, value).await?;
+        }
+        if rules.is_empty() {
+            return Ok(());
+        }
         let mut values = plain_values(&crate::db::Via::of(transaction), tenant).await?;
         match value {
             Some(value) => values.insert(setting.name.to_owned(), value.to_owned()),

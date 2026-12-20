@@ -296,6 +296,14 @@ async fn nguoi_vao_tu_khach_khac_bi_tu_choi_luc_tao_ro_ly_do() {
             .tenant("acme")
             .user_in("acme", "ada", ADA, &["lab.write"])
             .principal_in("acme", "staff", staff)
+            // Vào qua lần cấp quyền hỗ trợ (bản thật: module `auth`): job cũng không kiểm lại được lần cấp đó.
+            .principal_in(
+                "acme",
+                "support",
+                Principal::new(Uuid::from_u128(ADA + 1), ["lab.write".to_owned()]).with_access(
+                    autoxide_kernel::access::AccessPath::Support(Uuid::from_u128(0x5)),
+                ),
+            )
             .publish_users()
             .build()
             .await
@@ -311,26 +319,28 @@ async fn nguoi_vao_tu_khach_khac_bi_tu_choi_luc_tao_ro_ly_do() {
         .unwrap();
         all.commit().await.unwrap();
 
-        let answer = app
-            .request(Method::POST, &format!("{BASE}?importer=lab.items"))
-            .token("staff")
-            .header("content-type", "text/csv")
-            .bytes("name\nx\n")
-            .unchecked()
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{}", answer.text());
-        assert_eq!(answer.json()["code"], "actor_revoked");
-        assert!(answer.json()["detail"].as_str().unwrap().contains("entered from another tenant"));
-        let mcp = app.mcp("staff").await.unwrap();
-        let arguments = serde_json::json!({"importer": "lab.items", "content": "name\nx\n"});
-        let refused = mcp
-            .call_tool(autoxide_testkit::tool("kernel.create_import", arguments))
-            .await
-            .unwrap();
-        assert_eq!(refused.is_error, Some(true), "{refused:?}");
-        assert_eq!(refused.structured_content.unwrap()["code"], "actor_revoked");
+        for who in ["staff", "support"] {
+            let answer = app
+                .request(Method::POST, &format!("{BASE}?importer=lab.items"))
+                .token(who)
+                .header("content-type", "text/csv")
+                .bytes("name\nx\n")
+                .unchecked()
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{who}: {}", answer.text());
+            assert_eq!(answer.json()["code"], "actor_revoked");
+            assert!(answer.json()["detail"].as_str().unwrap().contains("entered from another tenant"));
+            let mcp = app.mcp(who).await.unwrap();
+            let arguments = serde_json::json!({"importer": "lab.items", "content": "name\nx\n"});
+            let refused = mcp
+                .call_tool(autoxide_testkit::tool("kernel.create_import", arguments))
+                .await
+                .unwrap();
+            assert_eq!(refused.is_error, Some(true), "{who}: {refused:?}");
+            assert_eq!(refused.structured_content.unwrap()["code"], "actor_revoked");
+        }
         drain(&app).await;
         assert_eq!(count(&app).await, 0, "nothing written");
 

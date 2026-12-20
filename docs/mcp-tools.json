@@ -18646,7 +18646,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Create a download link for a `ready` data export of a tenant: it works without signing in for 24 hours, and a new link replaces the previous one. This is how to get the file's content. An AI agent's call waits for a person's approval.",
+      "description": "Create a download link for a `ready` data export of a tenant: it works without signing in for 24 hours, and a new link replaces the previous one. This is how to get the file's content. An AI agent's call waits for a person's approval; any other API key or OAuth client is refused (`step_up_not_delegable`).",
       "input_schema": {
         "additionalProperties": false,
         "maxProperties": 1000,
@@ -19472,7 +19472,7 @@
         "status_tool": "kernel.get_tenant_export"
       },
       "deprecation": null,
-      "description": "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with `kernel.get_tenant_export` until it is `ready`, then get a download link with `kernel.create_tenant_export_link`.",
+      "description": "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with `kernel.get_tenant_export` until it is `ready`, then get a download link with `kernel.create_tenant_export_link`. Needs a person who signed in a moment ago: an API key or OAuth client is always refused (`step_up_not_delegable`).",
       "input_schema": {
         "additionalProperties": false,
         "maxProperties": 1000,
@@ -21519,7 +21519,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -21538,7 +21538,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -21777,7 +21777,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it.",
+      "description": "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it. Tables your tenant's data export leaves out are left out here too.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which split / merge, or which request of your tenant.",
@@ -21890,7 +21890,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -21909,7 +21909,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -27499,7 +27499,7 @@
                 ]
               },
               "granted_by": {
-                "description": "Who shared it.",
+                "description": "Who shared it; the nil UUID once the sharer's account is deleted.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -29454,7 +29454,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -29473,7 +29473,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -30531,7 +30531,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -30550,7 +30550,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -31917,7 +31917,7 @@
                 ]
               },
               "granted_by": {
-                "description": "Who shared it.",
+                "description": "Who shared it; the nil UUID once the sharer's account is deleted.",
                 "format": "uuid",
                 "type": "string"
               },

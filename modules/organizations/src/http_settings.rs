@@ -173,8 +173,8 @@ pub(crate) async fn unit_settings_page(
     request_body = SettingValueRequest,
     responses(
         (status = 200, description = "The setting at this unit after the change.", body = Data<UnitSettingResponse>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), or the unit is not active (`org_frozen`).", body = Problem),
+        (status = 401, description = "Not signed in, or the setting needs a recent sign-in (`step_up_required`); see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), the unit is not active (`org_frozen`), or the setting needs a recent sign-in that an API key or OAuth client cannot give (`step_up_not_delegable`) or an automation rule cannot give (`step_up_not_automatable`).", body = Problem),
         (status = 404, description = "No such unit in your scope (`organizations.unit_not_found`), or no such setting (`organizations.setting_unknown`).", body = Problem),
         (status = 422, description = "The value is not accepted by the setting; code `organizations.setting_invalid`.", body = Problem),
     )
@@ -206,8 +206,8 @@ async fn set_unit_setting(
     params(("id" = Uuid, Path, description = "Id of the unit."), ("key" = String, Path, description = "Key of the setting.")),
     responses(
         (status = 200, description = "The setting at this unit, now inherited.", body = Data<UnitSettingResponse>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), or the unit is not active (`org_frozen`).", body = Problem),
+        (status = 401, description = "Not signed in, or the setting needs a recent sign-in (`step_up_required`); see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), the unit is not active (`org_frozen`), or the setting needs a recent sign-in that an API key or OAuth client cannot give (`step_up_not_delegable`) or an automation rule cannot give (`step_up_not_automatable`).", body = Problem),
         (status = 404, description = "No such unit in your scope (`organizations.unit_not_found`), or no such setting (`organizations.setting_unknown`).", body = Problem),
     )
 )]

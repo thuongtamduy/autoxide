@@ -493,7 +493,12 @@ impl RoleService {
             transaction.rollback().await?;
             return Ok(row);
         }
-        let row = self.end_one(&transaction, tenant, Actor::from(principal), row, now).await?;
+        let actor = Actor::from(principal);
+        let running = row.status == ACTIVE;
+        let row = self.end_one(&transaction, tenant, actor, row, now).await?;
+        if running {
+            withdraw(self.shares(), &transaction, tenant, actor, &[row.user_id]).await?;
+        }
         transaction.commit().await?;
         Ok(row)
     }
@@ -531,7 +536,8 @@ impl RoleService {
         if let Some(user_id) = user_id {
             select = select.filter(ActivationRow::USER_ID.eq(user_id));
         }
-        for row in select.for_update().all().await? {
+        let mut running = Vec::new();
+        for row in select.order_asc(ActivationRow::ID).for_update().all().await? {
             if row.status == ACTIVE && row.expires_at.is_none_or(|at| at <= now) {
                 continue;
             }
@@ -540,10 +546,14 @@ impl RoleService {
                     .await?
                     .contains(&row.role_id);
             if !backed {
+                if row.status == ACTIVE && !running.contains(&row.user_id) {
+                    running.push(row.user_id);
+                }
                 self.end_one(transaction, tenant, actor, row, now).await?;
             }
         }
-        Ok(())
+        // Một lần cho mọi người vừa mất quyền tạm.
+        withdraw(self.shares(), transaction, tenant, actor, &running).await
     }
 }
 
@@ -557,7 +567,8 @@ pub(super) fn own_eligible_role() -> Error {
 }
 
 // Kết thúc một lần kích hoạt còn sống (đang chờ duyệt → `cancelled`, đang chạy → `ended`) trong `transaction`: rút
-// yêu cầu duyệt còn chờ của kernel (không ai duyệt được nữa), ghi event `auth.role_activation_ended`.
+// yêu cầu duyệt còn chờ của kernel (không ai duyệt được nữa), ghi event `auth.role_activation_ended`. Lần đang chạy thì
+// bên gọi còn rút chia sẻ người đó làm lúc giữ quyền tạm (`withdraw`, một lần cho cả transaction).
 async fn end_one(
     transaction: &autoxide_kernel::db::TenantTx,
     tenant: &TenantContext,
@@ -591,6 +602,7 @@ pub(crate) async fn end_all_of_user(
     transaction: &autoxide_kernel::db::TenantTx,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,
+    shares: Option<&autoxide_kernel::unstable::access::Shares>,
     actor: Actor,
     user_id: Uuid,
 ) -> Result<(), Error> {
@@ -599,11 +611,31 @@ pub(crate) async fn end_all_of_user(
         .find::<ActivationRow>()
         .filter(ActivationRow::USER_ID.eq(user_id))
         .filter(ActivationRow::STATUS.is_in([PENDING.to_owned(), ACTIVE.to_owned()]))
+        .order_asc(ActivationRow::ID)
         .for_update()
         .all()
         .await?;
+    let running = rows.iter().any(|row| row.status == ACTIVE);
     for row in rows {
         end_one(transaction, tenant, outbox, actor, row, now).await?;
+    }
+    if running {
+        withdraw(shares, transaction, tenant, actor, &[user_id]).await?;
+    }
+    Ok(())
+}
+
+// Rút trong `transaction` chia sẻ những người `users` làm lúc giữ quyền tạm (quyền tạm của họ vừa kết thúc sớm): chúng
+// vốn hết cùng hạn quyền tạm, kết thúc sớm thì cũng hết ngay. Gọi MỘT lần cho mọi người transaction kết thúc quyền tạm.
+async fn withdraw(
+    shares: Option<&autoxide_kernel::unstable::access::Shares>,
+    transaction: &autoxide_kernel::db::TenantTx,
+    tenant: &TenantContext,
+    actor: Actor,
+    users: &[Uuid],
+) -> Result<(), Error> {
+    if let Some(shares) = shares {
+        shares.withdraw_temporary(transaction, tenant, actor, users).await?;
     }
     Ok(())
 }

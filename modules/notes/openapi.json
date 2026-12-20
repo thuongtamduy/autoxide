@@ -823,7 +823,7 @@
     },
     "/api/v1/notes/changes": {
       "get": {
-        "description": "For offline apps (see `GET /api/v1/kernel/sync/resources`): each item is the note as it is\nnow, or `deleted` when it was deleted or left your scope. Keep the `cursor` of the last item you\napplied and send it next time; an old cursor answers `410` (`sync_cursor_expired`): load the\nlist again. Requires `notes.read`; its scope decides which notes you get.",
+        "description": "For offline apps (see `GET /api/v1/kernel/sync/resources`): each item is the note as it is\nnow, or `deleted` when it was deleted, left your scope, or a share that gave it to you ended. Keep\nthe `cursor` of the last item you applied and send it next time; an old cursor answers `410`\n(`sync_cursor_expired`): load the list again. Requires `notes.read`: you get the notes its scope\ncovers and the notes shared with you (an API key for selected records: only those).",
         "operationId": "notes_list_note_changes",
         "parameters": [
           {
@@ -836,7 +836,7 @@
             }
           },
           {
-            "description": "Changes per page, 1 to 500 (default 100).",
+            "description": "Changes per page, 1 to 500 (default 100). A page may hold more: the records whose share to you\nended come first, on top of `limit`.",
             "in": "query",
             "name": "limit",
             "required": false,

@@ -43,5 +43,6 @@
   "text:Set and clear the settings of the organization units in your scope (time zone, currency, language…); units below inherit them unless they set their own.": "Đặt và bỏ cài đặt của các nút tổ chức trong phạm vi của bạn (múi giờ, tiền tệ, ngôn ngữ…); các nút bên dưới kế thừa, trừ khi tự đặt.",
   "text:Units were added to or removed from a unit group (`added`, `removed`).": "Có nút được thêm vào hay bỏ khỏi một nhóm nút (`added`, `removed`).",
   "field:cannot be checked: this server has no list of administrative units (module `address`)": "chưa kiểm được: máy chủ này không có danh mục đơn vị hành chính (module `address`)",
-  "field:cannot be `true` together with `address`": "không được là `true` cùng lúc với `address`"
+  "field:cannot be `true` together with `address`": "không được là `true` cùng lúc với `address`",
+  "field:the limit must not be above the cap": "mức không được vượt trần"
 }

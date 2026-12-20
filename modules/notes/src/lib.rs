@@ -36,6 +36,8 @@ mod personal_tests;
 #[cfg(test)]
 mod share_plan_tests;
 #[cfg(test)]
+mod share_sync_tests;
+#[cfg(test)]
 mod share_tests;
 #[cfg(test)]
 mod sync_tests;

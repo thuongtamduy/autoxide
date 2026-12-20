@@ -1,0 +1,1 @@
+- Notes: deleting an account clears the deleted person's id from the change feed of offline sync (`notes_changes`).

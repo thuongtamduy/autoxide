@@ -17,7 +17,12 @@
 //!         (status = 404, description = "No note with this id; code `notes.note_not_found`.", body = Problem),
 //!     )
 //! )]
-//! async fn get_note(State(service): State<Arc<NoteService>>, Path(id): Path<Uuid>) -> Result<…, Error> { … }
+//! async fn get_note(
+//!     State(service): State<Arc<NoteService>>,
+//!     Path(id): Path<Uuid>,
+//! ) -> Result<Data<NoteResponse>, Error> {
+//!     service.get(id).await.map(Data)
+//! }
 //!
 //! fn routes(service: Arc<NoteService>) -> Routes {
 //!     routes![get_note].with_state(service)

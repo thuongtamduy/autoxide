@@ -12,7 +12,7 @@ use super::format;
 /// A calendar date (`2026-11-21`). Replaces `chrono::NaiveDate`.
 ///
 /// JSON and database column (`schema::date`): `YYYY-MM-DD`, as before. Calendar arithmetic (add days,
-/// weekday, start of month…) goes through [`Date::to_jiff`] and wraps back with `From`.
+/// weekday, start of month…) goes through `Date::to_jiff` and wraps back with `From`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Date(civil::Date);
 

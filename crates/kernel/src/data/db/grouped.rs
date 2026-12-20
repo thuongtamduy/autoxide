@@ -323,7 +323,7 @@ impl GroupKey for Uuid {
     }
 }
 
-/// A condition on the aggregates of a group, for [`Grouped::having`] (`sum(R::AMOUNT).gt(0)`). Combines like
+/// A condition on the aggregates of a group, for `Grouped::having` (`sum(R::AMOUNT).gt(0)`). Combines like
 /// [`Cond`](super::Cond): [`all`](Self::all), [`any`](Self::any), [`with`](Self::with) and `!`. A separate type
 /// from `Cond`, so an aggregate never lands in `WHERE`.
 pub struct Having<R> {
