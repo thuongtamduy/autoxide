@@ -43,10 +43,9 @@ pub(crate) mod entity {
         #[record(primary_key)]
         pub id: Uuid,
         pub tenant_id: TenantKey,
-        /// Người nhận đã che bớt, vd `a***@example.com`; rỗng: người nhận riêng tư (`crate::private`).
+        /// Người nhận đã che bớt, vd `a***@example.com`. Thư riêng tư không có dòng ở bảng này (`crate::private`).
         pub recipient: String,
-        /// HMAC-SHA256 (hex) của địa chỉ đã chuẩn hoá, khoá riêng của khách; người nhận riêng tư: của mã thư và địa
-        /// chỉ, khoá khác ([`MessageLog::private_hash`](super::MessageLog::private_hash)).
+        /// HMAC-SHA256 (hex) của địa chỉ đã chuẩn hoá, khoá riêng của khách.
         pub recipient_hash: String,
         pub template: Option<String>,
         pub status: String,
@@ -116,7 +115,7 @@ impl Status {
     }
 
     /// Trạng thái job còn đổi được: thư chưa xong, và thư `failed` (người vận hành chạy lại job từ dead-letter queue).
-    const OPEN: [Status; 3] = [Status::Queued, Status::Waiting, Status::Failed];
+    pub(crate) const OPEN: [Status; 3] = [Status::Queued, Status::Waiting, Status::Failed];
 }
 
 /// Lọc danh sách.
@@ -146,6 +145,15 @@ const RECIPIENT_KEY: &str = "autoxide/mail/recipient/v1";
 
 /// Mục đích của khoá băm người nhận riêng tư: khoá khác hẳn [`RECIPIENT_KEY`], nên không địa chỉ nào lọc ra được nó.
 const PRIVATE_RECIPIENT_KEY: &str = "autoxide/mail/recipient-private/v1";
+
+/// Mục đích của khoá dựng ID dấu chặn thư riêng tư (`crate::private::block`): khác hai khoá trên.
+const PRIVATE_BLOCK_KEY: &str = "autoxide/mail/private-block/v1";
+
+/// Mục đích của khoá băm khoá chống trùng của thư riêng tư (`unique_key` của job): khác các khoá trên.
+const PRIVATE_DEDUPE_KEY: &str = "autoxide/mail/private-dedupe/v1";
+
+/// Mục đích của khoá băm địa chỉ trong khoá chống trùng của bản cc / bcc (`unique_key` của job): khác các khoá trên.
+const DEDUPE_RECIPIENT_KEY: &str = "autoxide/mail/dedupe-recipient/v1";
 
 /// Mỗi lô xoá của lịch dọn.
 const CLEANUP_BATCH: u64 = 500;
@@ -204,6 +212,17 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
+/// ID dấu chặn của `address` theo khoá `key`: 16 byte đầu của HMAC.
+fn block_with(key: &[u8; 32], address: &str) -> Result<Uuid, Error> {
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key)
+        .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
+    mac.update(address.as_bytes());
+    let digest = mac.finalize().into_bytes();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    Ok(Uuid::from_bytes(bytes))
+}
+
 /// HMAC-SHA256 (hex) của `address` (đã chuẩn hoá) bằng khoá `key` ([`MessageLog::recipient_key`]).
 pub(crate) fn hash_with(key: &[u8; 32], address: &str) -> Result<String, Error> {
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key)
@@ -247,6 +266,85 @@ impl MessageLog {
         hash_with(&key, &format!("{message_id}\n{address}"))
     }
 
+    /// ID dấu chặn thư riêng tư của `address` theo khoá hiện tại (như phần tử đầu của
+    /// [`private_blocks`](Self::private_blocks)); chỉ test dùng.
+    #[cfg(test)]
+    pub(crate) async fn private_block(
+        &self,
+        tenant: &TenantContext,
+        address: &str,
+    ) -> Result<Uuid, Error> {
+        block_with(&self.secrets.derive_for(tenant.id(), PRIVATE_BLOCK_KEY).await?, address)
+    }
+
+    // Tra theo mã băm (đọc, không ghi) dùng MỌI khoá còn kiểm được (`verification_keys_for`: khoá hiện tại trước, rồi
+    // khoá dẫn xuất từ các khoá gốc cũ): sau khi xoay khoá gốc, dòng ghi bằng khoá cũ vẫn tìm ra tới khi khoá cũ bị gỡ.
+    // Ghi luôn bằng khoá hiện tại. Người vận hành giữ khoá cũ ít nhất bằng hạn lưu nhật ký / sổ dội (docs/OPERATIONS.md).
+
+    /// Mọi mã băm của `address` (đã chuẩn hoá) ở khách `tenant`, theo mọi khoá còn kiểm được: tra nhật ký.
+    pub(crate) async fn recipient_hashes(
+        &self,
+        tenant: &TenantContext,
+        address: &str,
+    ) -> Result<Vec<String>, Error> {
+        let keys = self.secrets.verification_keys_for(tenant.id(), RECIPIENT_KEY).await?;
+        keys.iter().map(|key| hash_with(key, address)).collect()
+    }
+
+    /// Như [`private_hash`](Self::private_hash), theo mọi khoá còn kiểm được.
+    pub(crate) async fn private_hashes(
+        &self,
+        tenant: &TenantContext,
+        message_id: Uuid,
+        address: &str,
+    ) -> Result<Vec<String>, Error> {
+        let keys = self.secrets.verification_keys_for(tenant.id(), PRIVATE_RECIPIENT_KEY).await?;
+        let value = format!("{message_id}\n{address}");
+        keys.iter().map(|key| hash_with(key, &value)).collect()
+    }
+
+    /// ID dấu chặn thư riêng tư của `address` (đã chuẩn hoá) ở khách `tenant` (`crate::private::block`) theo mọi khoá
+    /// còn kiểm được, khoá hiện tại trước: 16 byte đầu của HMAC theo khoá riêng — không đảo ngược được ra địa chỉ, cùng
+    /// địa chỉ luôn cùng ID với một khoá (ghi lại không thêm dòng). Dấu chặn ghi trước khi xoay khoá vẫn chặn, và gỡ
+    /// chặn gỡ hết.
+    pub(crate) async fn private_blocks(
+        &self,
+        tenant: &TenantContext,
+        address: &str,
+    ) -> Result<Vec<Uuid>, Error> {
+        let keys = self.secrets.verification_keys_for(tenant.id(), PRIVATE_BLOCK_KEY).await?;
+        keys.iter().map(|key| block_with(key, address)).collect()
+    }
+
+    /// Khoá chống trùng `key` của bên gửi cho thư riêng tư, dạng HMAC theo khoá riêng của khách: bảng job giữ nó 7 ngày
+    /// sau khi xong; băm trần thì ai đoán được khoá (vd `privacy:<mã yêu cầu>`) thử là ra.
+    ///
+    /// Theo mọi khoá còn kiểm được, khoá hiện tại trước: job ghi bằng phần tử đầu, các phần tử sau là khoá của cùng thư
+    /// làm trước khi xoay khoá gốc (`EnqueueOptions::unique_aliases`) — job còn trong hàng / còn giữ khoá vẫn chặn trùng.
+    pub(crate) async fn private_dedupes(
+        &self,
+        tenant: &TenantContext,
+        key: &str,
+    ) -> Result<Vec<String>, Error> {
+        let keys = self.secrets.verification_keys_for(tenant.id(), PRIVATE_DEDUPE_KEY).await?;
+        keys.iter().map(|secret| Ok(format!("#p{}", hash_with(secret, key)?))).collect()
+    }
+
+    /// Mã của địa chỉ `address` (đã chuẩn hoá) trong khoá chống trùng của bản cc / bcc: 12 byte đầu (hex) của HMAC theo
+    /// khoá riêng của khách — `unique_key` của job (giữ 7 ngày sau khi xong, khi payload đã xoá) không chứa địa chỉ đọc
+    /// được hay băm trần (ai đoán được địa chỉ thử là ra). Theo mọi
+    /// khoá còn kiểm được, khoá hiện tại trước, như [`private_dedupes`](Self::private_dedupes).
+    pub(crate) async fn dedupe_recipients(
+        &self,
+        tenant: &TenantContext,
+        address: &str,
+    ) -> Result<Vec<String>, Error> {
+        let keys = self.secrets.verification_keys_for(tenant.id(), DEDUPE_RECIPIENT_KEY).await?;
+        keys.iter()
+            .map(|secret| Ok(hash_with(secret, address)?.chars().take(24).collect()))
+            .collect()
+    }
+
     /// Khoá băm người nhận của khách `tenant` (dẫn xuất từ khoá gốc): lệnh sinh dữ liệu đo băm hàng triệu dòng bằng
     /// một khoá dẫn xuất một lần.
     pub(crate) async fn recipient_key(&self, tenant: &TenantContext) -> Result<[u8; 32], Error> {
@@ -255,7 +353,6 @@ impl MessageLog {
 
     /// Dòng mới cho thư `message_id` (phần UUID của `Message-ID`) tới `to` (chưa chuẩn hoá), trạng thái `status`, chưa ghi. Tính TRƯỚC khi mở transaction ghi:
     /// mã băm cần khoá của khách, đọc từ database (SQLite chỉ một bên ghi — đọc trong transaction ghi thì tự khoá).
-    /// `private`: người nhận riêng tư (`crate::private`) — dòng không có người nhận, mã băm theo [`private_hash`](Self::private_hash).
     // Chín tham số: mỗi cái là một trường của dòng, gom vào struct chỉ để né lint thì khó đọc hơn.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn entry(
@@ -267,14 +364,10 @@ impl MessageLog {
         copy: crate::service::Role,
         user_id: Option<Uuid>,
         message_id: Uuid,
-        private: bool,
     ) -> Result<Entry, Error> {
         let address = crate::bounces::address_of(to).unwrap_or_else(|| to.trim().to_lowercase());
-        let (recipient, recipient_hash) = if private {
-            (String::new(), self.private_hash(tenant, message_id, &address).await?)
-        } else {
-            (mask(&address), self.recipient_hash(tenant, &address).await?)
-        };
+        let (recipient, recipient_hash) =
+            (mask(&address), self.recipient_hash(tenant, &address).await?);
         Ok(Entry {
             copy,
             recipient,
@@ -317,8 +410,6 @@ impl MessageLog {
     }
 
     /// Thư bị bỏ vì địa chỉ đang chặn: một dòng `skipped` (transaction riêng — thư không vào hàng).
-    // Bảy tham số: như [`entry`](Self::entry).
-    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn skipped(
         &self,
         tenant: &TenantContext,
@@ -327,11 +418,10 @@ impl MessageLog {
         copy: crate::service::Role,
         user_id: Option<Uuid>,
         message_id: Uuid,
-        private: bool,
     ) -> Result<(), Error> {
-        let entry = self
-            .entry(tenant, to, dedupe_key, Status::Skipped, copy, user_id, message_id, private)
-            .await?;
+        // Thư riêng tư bị bỏ không có dòng (`MailService`).
+        let entry =
+            self.entry(tenant, to, dedupe_key, Status::Skipped, copy, user_id, message_id).await?;
         let transaction = tenant.db().begin_write().await?;
         self.record(&transaction, tenant, Uuid::now_v7(), entry).await?;
         transaction.commit().await
@@ -395,13 +485,13 @@ impl MessageLog {
         transaction.commit().await
     }
 
-    /// Nhà cung cấp báo về sau (dội, khiếu nại) cho địa chỉ có mã băm `hash` ([`recipient_hash`](Self::recipient_hash),
-    /// tính trước khi mở transaction): thư đã gửi gần nhất tới địa chỉ đó đổi sang `status`, trong `transaction` của
+    /// Nhà cung cấp báo về sau (dội, khiếu nại) cho địa chỉ có một trong các mã băm `hashes`
+    /// ([`recipient_hashes`](Self::recipient_hashes), tính trước khi mở transaction): thư đã gửi gần nhất tới địa chỉ đó đổi sang `status`, trong `transaction` của
     /// sổ dội. Trả tài khoản nhận của thư đó (nếu có), để sổ dội gắn với tài khoản.
     pub(crate) async fn reported(
         &self,
         transaction: &TenantTx,
-        hash: String,
+        hashes: Vec<String>,
         status: Status,
         code: Option<&str>,
     ) -> Result<Option<Uuid>, Error> {
@@ -410,7 +500,7 @@ impl MessageLog {
         let delivered = [Status::Sent, Status::Bounced, Status::Complained];
         let latest = transaction
             .find::<Row>()
-            .filter(Row::RECIPIENT_HASH.eq(hash))
+            .filter(Row::RECIPIENT_HASH.is_in(hashes))
             .filter(Row::STATUS.is_in(delivered.map(|status| status.as_str().to_owned())))
             .order_desc(Row::ID)
             .limit(1)
@@ -430,20 +520,18 @@ impl MessageLog {
         Ok(message.user_id)
     }
 
-    /// Bản ĐÃ RỜI máy chủ (`sent`, `bounced`, `complained`) của thư `message_id` (phần UUID của `Message-ID`) tới
-    /// `address` (đã chuẩn hoá), ở khách `tenant`: ID dòng. Khớp cả dòng thường lẫn dòng người nhận riêng tư (mã băm
-    /// gồm mã thư). Bản chưa gửi (`queued`, `skipped`…) không nhận phản hồi. Đọc `read_latest()` (dẫn tới một lần ghi
-    /// vào sổ dội). Thư của khách khác không có dòng ở đây: không thấy.
+    /// Bản của thư `message_id` (phần UUID của `Message-ID`) tới `address` (đã chuẩn hoá), ở khách `tenant`. Nhật ký
+    /// chung: chỉ bản ĐÃ RỜI máy chủ (`sent`, `bounced`, `complained`) — bản chưa gửi không nhận phản hồi. Không có thì
+    /// nhật ký riêng của thư riêng tư (`crate::private::find`, mọi trạng thái: phản hồi về thư riêng tư không bao giờ rơi
+    /// vào sổ dội công khai). Đọc `read_latest()` (dẫn tới một lần ghi vào sổ dội). Thư của khách khác không có dòng ở
+    /// đây: không thấy. Trả ID dòng, và `true` khi đó là thư riêng tư.
     pub(crate) async fn find_copy(
         &self,
         tenant: &TenantContext,
         message_id: Uuid,
         address: &str,
-    ) -> Result<Option<Uuid>, Error> {
-        let hashes = [
-            self.recipient_hash(tenant, address).await?,
-            self.private_hash(tenant, message_id, address).await?,
-        ];
+    ) -> Result<Option<(Uuid, bool)>, Error> {
+        let hashes = self.recipient_hashes(tenant, address).await?;
         let row = tenant
             .db()
             .read_latest()
@@ -457,7 +545,11 @@ impl MessageLog {
             .limit(1)
             .all()
             .await?;
-        Ok(row.into_iter().next().map(|row| row.id))
+        if let Some(row) = row.into_iter().next() {
+            return Ok(Some((row.id, false)));
+        }
+        let hashes = self.private_hashes(tenant, message_id, address).await?;
+        Ok(crate::private::find(tenant, message_id, hashes).await?.map(|id| (id, true)))
     }
 
     /// Như [`reported`](Self::reported), cho đúng dòng `id` đã tìm bằng [`find_copy`](Self::find_copy): đổi sang `status`
@@ -539,13 +631,14 @@ impl MessageLog {
             return Err(Error::validation(problems));
         }
         let read = tenant.db().read();
+        // Thư có người nhận riêng tư không có dòng ở đây (`crate::private`).
         let mut query = read.find::<Row>();
         if let Some(status) = status {
             query = query.filter(Row::STATUS.eq(status.as_str().to_owned()));
         }
         if let Some(address) = address {
-            query =
-                query.filter(Row::RECIPIENT_HASH.eq(self.recipient_hash(tenant, &address).await?));
+            let hashes = self.recipient_hashes(tenant, &address).await?;
+            query = query.filter(Row::RECIPIENT_HASH.is_in(hashes));
         }
         if let Some(since) = filter.since {
             query = query.filter(Row::ID.gte(v7_bound(since, false)));
@@ -610,20 +703,22 @@ pub(crate) const CLEANUP: &str = "mail.messages_cleanup";
 pub(crate) const SWEEP_RETENTION: autoxide_kernel::tenancy::CrossTenant =
     autoxide_kernel::tenancy::CrossTenant::new(
         "mail.messages_retention",
-        "Delete the mail log rows (masked recipients), and the raw addresses of mail with a private recipient, of \
-         every tenant past their keep time.",
+        "Delete the mail log rows (masked recipients), the left-over mail with a private recipient and its expired \
+         address blocks, of every tenant past their keep time.",
     );
 
-/// Job dọn nhật ký thư theo hạn giữ — lúc module bật, và lúc tắt (chỉ cần số ngày giữ).
-pub(crate) struct Cleanup(pub u32);
+/// Job dọn nhật ký thư theo hạn giữ — lúc module bật, và lúc tắt (chỉ cần số ngày giữ): ngày giữ nhật ký, ngày giữ
+/// sổ dội (cho dấu chặn thư riêng tư).
+pub(crate) struct Cleanup(pub u32, pub u32);
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
-        // Địa chỉ thô của thư riêng tư mà job không kịp xoá (job kẹt): cùng lịch dọn, chạy cả khi phần nhật ký lỗi.
+        // Thư riêng tư mà job không kịp xoá, dấu chặn quá hạn: cùng lịch dọn, chạy cả khi phần nhật ký lỗi.
         let forgotten =
-            crate::private::sweep(job.sweep_all_tenants(&SWEEP_RETENTION)?, now()).await;
+            crate::private::sweep(job.sweep_all_tenants(&SWEEP_RETENTION)?, now(), self.0, self.1)
+                .await;
         let deleted = cleanup(self.0, sweep, now()).await;
         let (forgotten, deleted) = (forgotten?, deleted?);
         tracing::info!(

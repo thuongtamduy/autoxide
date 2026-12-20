@@ -33,7 +33,7 @@ pub(crate) const KINDS: [&str; 4] = [USER, EMAIL, PHONE, CONTACT];
 const REPRESENTATIVE_CHANGED: &str = "legal representative changed";
 
 /// Mục đích của khoá băm (dẫn xuất riêng cho từng khách từ khoá gốc).
-const LOOKUP_KEY: &str = "autoxide/privacy/subject/v1";
+pub(crate) const LOOKUP_KEY: &str = "autoxide/privacy/subject/v1";
 
 /// Một chủ thể đã chuẩn hoá, chưa tra.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,7 +49,13 @@ impl Identifier {
     /// Kiểm và chuẩn hoá loại + giá trị do người gọi gửi; lỗi gom ở trường `kind` / `value`.
     pub(crate) fn parse(kind: &str, value: &str) -> Result<Self, Error> {
         let identifier = match kind {
-            EMAIL => normalize_email(value).map(|email| Identifier::text(EMAIL, email)),
+            // Luật email chung của kernel: lỗi nói rõ phải sửa gì (`email`, `email_mixed_scripts`, `email_confusable`).
+            EMAIL => {
+                let mut problems = Vec::new();
+                return autoxide_kernel::unstable::email::checked(value, "value", &mut problems)
+                    .map(|email| Identifier::text(EMAIL, email))
+                    .ok_or_else(|| Error::validation(problems));
+            }
             PHONE => normalize_phone(value).map(|phone| Identifier::text(PHONE, phone)),
             USER | CONTACT => value.trim().parse::<Uuid>().ok().map(|id| Identifier {
                 kind: if kind == USER { USER } else { CONTACT },
@@ -65,7 +71,6 @@ impl Identifier {
         };
         identifier.ok_or_else(|| {
             let problem = match kind {
-                EMAIL => FieldError::new("value", "format", "must be an email address"),
                 PHONE => FieldError::new(
                     "value",
                     "format",
@@ -87,7 +92,7 @@ impl Identifier {
         }
     }
 
-    fn text(kind: &'static str, normalized: String) -> Self {
+    pub(crate) fn text(kind: &'static str, normalized: String) -> Self {
         Identifier { kind, normalized, id: None }
     }
 
@@ -95,21 +100,6 @@ impl Identifier {
     pub(crate) fn user_id(&self) -> Option<Uuid> {
         (self.kind == USER).then_some(self.id).flatten()
     }
-}
-
-/// Email đã chuẩn hoá: bỏ khoảng trắng hai đầu, chữ thường; một `@`, phần trước và tên miền có dấu chấm không rỗng,
-/// không khoảng trắng, tối đa 254 ký tự. `None`: không phải email.
-pub(crate) fn normalize_email(value: &str) -> Option<String> {
-    let email = value.trim().to_lowercase();
-    let (local, domain) = email.split_once('@')?;
-    let labels_ok =
-        domain.split('.').count() >= 2 && domain.split('.').all(|label| !label.is_empty());
-    let valid = !local.is_empty()
-        && labels_ok
-        && !domain.contains('@')
-        && email.chars().count() <= 254
-        && !email.chars().any(char::is_whitespace);
-    valid.then_some(email)
 }
 
 /// Số điện thoại đã chuẩn hoá theo E.164: bỏ khoảng trắng, `.`, `-`, `(`, `)`; `00` đầu thành `+`; phải là `+` rồi 8
@@ -126,7 +116,7 @@ pub(crate) fn normalize_phone(value: &str) -> Option<String> {
 }
 
 /// Mã băm của chủ thể với một khoá.
-fn hash_with(key: &[u8; 32], identifier: &Identifier) -> String {
+pub(crate) fn hash_with(key: &[u8; 32], identifier: &Identifier) -> String {
     let input = format!("{}\n{}", identifier.kind, identifier.normalized);
     hex(&hmac_sha256(key, input.as_bytes()))
 }
@@ -146,6 +136,27 @@ pub(crate) fn subject_not_found(id: Uuid) -> Error {
         "There is no data subject `{id}`. Find or register it with `POST /api/v1/privacy/subjects/resolve`.",
     )
     .with_param("id", id)
+}
+
+/// Ghi mã băm `current` cho dòng `subject` nếu dòng vẫn mang mã băm cũ (`subject.lookup_hash`); trả số dòng đã đổi (0:
+/// bên khác vừa băm lại, hay chủ thể vừa bị xoá). `updated_at` không đổi: mã băm là chi tiết nội bộ.
+pub(crate) async fn renew_hash(
+    tenant: &TenantContext,
+    subject: &Subject,
+    current: &str,
+) -> Result<u64, Error> {
+    let transaction = tenant.db().begin_write().await?;
+    let changed = transaction
+        .update::<Subject>()
+        .set(Subject::LOOKUP_HASH, current.to_owned())
+        .filter(Subject::ID.eq(subject.id))
+        .filter(Subject::LOOKUP_HASH.eq(subject.lookup_hash.clone()))
+        // Phòng thủ: lệnh xoá hiện đổi mã băm thành `erased:…`, nhưng dòng đã xoá thì không bao giờ được ghi mã tra được.
+        .filter(Subject::ERASED_AT.is_null())
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    Ok(changed)
 }
 
 impl PrivacyService {
@@ -177,10 +188,58 @@ impl PrivacyService {
             }
             None => {
                 let hashes = self.hashes(tenant, identifier).await?;
-                read.find::<Subject>().filter(Subject::LOOKUP_HASH.is_in(hashes)).all().await?
+                let mut found = read
+                    .find::<Subject>()
+                    .filter(Subject::LOOKUP_HASH.is_in(hashes.clone()))
+                    .all()
+                    .await?;
+                // Dòng theo khoá hiện tại trước (thứ tự của `hashes`): xoay khoá mà quên đặt khoá cũ thì có thể có hai
+                // dòng của cùng một người — dòng mới là dòng đang dùng.
+                found.sort_by_key(|subject| {
+                    hashes.iter().position(|hash| *hash == subject.lookup_hash)
+                });
+                found
             }
         };
         Ok(found.into_iter().find(|subject| subject.erased_at.is_none()))
+    }
+
+    /// Chủ thể `subject` tìm ra bằng mã băm theo khoá gốc cũ (`AUTOXIDE_SECRET_KEY_PREVIOUS`): ghi lại mã băm theo khoá
+    /// hiện tại `current`, để vẫn tra được sau khi khoá cũ bị gỡ (giá trị gốc không được lưu, chỉ lúc tra trúng mới băm
+    /// lại được). Có điều kiện (mã băm chưa đổi): hai lần cùng lúc chỉ một lần ghi; chủ thể vừa bị xoá (mã băm đã thành
+    /// `erased:…`) thì không đổi. Không chạm dòng nào thì đọc lại: trả dòng bên kia vừa băm lại, hay `None` khi chủ thể vừa
+    /// bị xoá. Lỗi ghi chỉ ghi log: lần tra vẫn trả chủ thể, lần sau thử lại.
+    async fn rehash(
+        &self,
+        tenant: &TenantContext,
+        identifier: &Identifier,
+        subject: Subject,
+        current: &str,
+    ) -> Result<Option<Subject>, Error> {
+        match renew_hash(tenant, &subject, current).await {
+            Ok(0) => self.find_subject(tenant, identifier).await,
+            Ok(_) => Ok(Some(Subject { lookup_hash: current.to_owned(), ..subject })),
+            Err(error) => {
+                tracing::warn!(subject_id = %subject.subject_id, error = %error, "data subject hash not renewed");
+                Ok(Some(subject))
+            }
+        }
+    }
+
+    /// Chủ thể `subject` (của `identifier`) vừa quay lại qua một đường có ghi (vd job xin link): mã băm theo khoá cũ thì
+    /// băm lại theo khoá hiện tại, như [`resolve`](Self::resolve). Gọi ngoài transaction khác (đọc khoá trước khi ghi).
+    pub(crate) async fn renew_if_stale(
+        &self,
+        tenant: &TenantContext,
+        identifier: &Identifier,
+        subject: Subject,
+    ) -> Result<(), Error> {
+        let hashes = self.hashes(tenant, identifier).await?;
+        let Some(current) = hashes.first() else { return Ok(()) };
+        if subject.kind != USER && subject.lookup_hash != *current {
+            self.rehash(tenant, identifier, subject, current).await?;
+        }
+        Ok(())
     }
 
     /// Chủ thể của `identifier`, đăng ký lần đầu (cùng một ID mọi lần sau). Hai lệnh cùng lúc cho cùng một giá trị:
@@ -191,12 +250,20 @@ impl PrivacyService {
         actor: Actor,
         identifier: &Identifier,
     ) -> Result<Subject, Error> {
-        if let Some(found) = self.find_subject(tenant, identifier).await? {
-            return Ok(found);
-        }
         let hashes = self.hashes(tenant, identifier).await?;
         let hash =
             hashes.first().cloned().ok_or_else(|| Error::internal("privacy: no lookup key"))?;
+        // Chủ thể quay lại (đăng ký / tra của nhân sự hay module): mã băm theo khoá cũ thì băm lại. Chỉ ở đây — các lần tra
+        // chỉ đọc (`has_subject_consent`, kiểm địa chỉ của chính chủ thể) không mở transaction ghi.
+        let found = match self.find_subject(tenant, identifier).await? {
+            Some(found) if found.kind != USER && found.lookup_hash != hash => {
+                self.rehash(tenant, identifier, found, &hash).await?
+            }
+            found => found,
+        };
+        if let Some(found) = found {
+            return Ok(found);
+        }
         let at = now();
         let subject = Subject {
             id: Uuid::now_v7(),
@@ -646,24 +713,26 @@ fn parse_birth_date(text: &str) -> Result<Date, Error> {
 mod tests {
     use super::*;
 
+    /// Email theo luật chung của kernel: chuẩn hoá chữ thường, bỏ khoảng trắng; địa chỉ kernel từ chối (sai dạng, tên
+    /// miền một nhãn, trộn hệ chữ, chữ trông như Latin như `КОТ`) là lỗi kiểm với mã nói rõ phải sửa gì.
     #[test]
-    fn email_chuan_hoa_hoa_thuong_khoang_trang() {
-        assert_eq!(
-            normalize_email("  Ada.Lovelace@Example.COM \n").unwrap(),
-            "ada.lovelace@example.com"
-        );
-        assert_eq!(normalize_email("a@b.co").unwrap(), "a@b.co");
-        for bad in [
-            "",
-            "ada",
-            "ada@",
-            "@example.com",
-            "ada@example",
-            "a da@example.com",
-            "a@b@c.com",
-            "a@.com",
+    fn email_theo_luat_chung_cua_kernel() {
+        let parsed = Identifier::parse(EMAIL, "  Ada.Lovelace@Example.COM \n").unwrap();
+        assert_eq!(parsed.normalized, "ada.lovelace@example.com");
+        for (bad, code) in [
+            ("", "email"),
+            ("ada", "email"),
+            ("ada@", "email"),
+            ("@example.com", "email"),
+            ("ada@example", "email"),
+            ("a da@example.com", "email"),
+            ("a@b@c.com", "email"),
+            ("a@.com", "email"),
+            ("\u{41a}\u{41e}\u{422}@example.com", "email_confusable"),
         ] {
-            assert!(normalize_email(bad).is_none(), "{bad}");
+            let error = Identifier::parse(EMAIL, bad).unwrap_err();
+            let codes: Vec<&str> = error.fields().iter().map(|field| field.code.as_str()).collect();
+            assert_eq!(codes, [code], "{bad}");
         }
     }
 

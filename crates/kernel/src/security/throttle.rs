@@ -11,7 +11,7 @@
 //!   (`AUTOXIDE_SECRET_KEY`) for the tenant: emails, IPs or phone numbers are not stored verbatim, and a copy of the
 //!   table without the server key cannot be reversed by trying every IPv4 address or phone number. A context built by
 //!   hand (tests, tools — not from the database registry) falls back to plain SHA-256.
-//! - Windows are at most one day ([`MAX_WINDOW`]): the job worker's hourly clean-up deletes, in
+//! - Windows are at most one day (`MAX_WINDOW`): the job worker's hourly clean-up deletes, in
 //!   every `<module>_throttle` table of every database, the rows whose window started more than 25 hours ago and
 //!   that are not blocked — no module has to remember to purge. A module may still call [`Throttle::purge`] in its
 //!   own clean-up to keep rows for a shorter time.
@@ -97,7 +97,7 @@ impl std::fmt::Debug for Throttle {
 }
 
 impl Throttle {
-    /// Allows `limit` hits per `window` (at most [`MAX_WINDOW`]) on the table `<module>_throttle`.
+    /// Allows `limit` hits per `window` (at most `MAX_WINDOW`) on the table `<module>_throttle`.
     pub fn new(module: &str, limit: u32, window: Duration) -> Result<Self, Error> {
         if window > MAX_WINDOW {
             return Err(Error::internal(format!(

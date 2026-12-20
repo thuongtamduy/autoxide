@@ -673,3 +673,39 @@ async fn tao_key_dong_thoi_khong_vuot_tran() {
     .await
     .unwrap();
 }
+
+/// Xoá tài khoản (thu hồi từng key của người đó) và thu hồi một key của chính người đó chạy cùng lúc: cả hai khoá dòng
+/// người dùng trước dòng key và khoá ghi chia sẻ, nên không khoá chéo trên Postgres (không lỗi nội bộ); thu hồi hoặc
+/// qua, hoặc thấy key đã mất (404).
+#[tokio::test]
+async fn xoa_tai_khoan_va_thu_hoi_key_cung_luc() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let mut keys = Vec::new();
+        for _ in 0..3 {
+            let created = services
+                .api_keys
+                .create(&tenant, &ada, new_key(&["auth.users.read"]))
+                .await
+                .unwrap();
+            keys.push(created.key.id);
+        }
+        let (deleted, revoked) = tokio::join!(
+            services.users.delete(&tenant, Actor::system(), ada.user_id()),
+            services.api_keys.revoke(&tenant, &ada, keys[2]),
+        );
+        deleted.unwrap();
+        if let Err(error) = revoked {
+            assert_eq!(error.code(), "auth.api_key_not_found", "{error:?}");
+        }
+        let page = services
+            .api_keys
+            .list(&tenant, ada.user_id(), &PageRequest::first(10, Order::Desc))
+            .await
+            .unwrap();
+        assert!(page.data.is_empty());
+    })
+    .await
+    .unwrap();
+}

@@ -78,9 +78,11 @@ impl Bounces {
             return Err(bad_email());
         };
         // Phản hồi nêu thư: chỉ áp khi token của thư nêu đúng khách này (thư của khách khác, dạng lạ → 404, không ghi gì).
-        // Thư của khách này mà nhật ký không còn dòng (đã dọn theo hạn giữ, hay thư xếp hàng trước khi có cột
-        // `message_id`): vẫn ghi theo địa chỉ như phản hồi không nêu thư — khiếu nại là lời từ chối nhận, phải chặn ngay
-        // (NĐ 91/2020 Điều 13 khoản 4); chỉ chạm sổ của chính khách gọi.
+        // Thư của khách này mà nhật ký không còn dòng (đã dọn theo hạn giữ, tài khoản nhận đã xoá, hay thư xếp hàng
+        // trước khi có cột `message_id`): khiếu nại vẫn vào sổ dội theo địa chỉ — lời từ chối nhận, phải chặn ngay (NĐ
+        // 91/2020 Điều 13 khoản 4); chỉ chạm sổ của chính khách gọi. Không đổi trạng thái thư nào: thư được nêu không
+        // còn, gắn vào "thư gần nhất tới địa chỉ" là sai thư (có thể là thư riêng tư đã dọn, giờ do người khiếu nại chọn). Dội cứng thì bỏ qua: có thể là
+        // thư riêng tư mà dòng riêng đã dọn, ghi vào sổ dội công khai là lộ người nhận (như `record_routed`).
         let copy = match feedback.message_id.as_deref() {
             None => None,
             Some(raw) => {
@@ -91,10 +93,16 @@ impl Bounces {
                         (link_token(tenant, part) == local).then_some(id)
                     })
                     .ok_or_else(|| no_message(raw))?;
-                self.copy_of(tenant, message, &address).await?
+                let copy = self.copy_of(tenant, message, &address).await?;
+                if copy.is_none() && matches!(feedback.kind, FeedbackKind::HardBounce) {
+                    // Trả như lần dội cứng đầu của một địa chỉ: không nói dòng đã dọn hay chưa.
+                    return Ok(FeedbackOutcome { suppressed: self.hard_limit <= 1 });
+                }
+                copy
             }
         };
-        self.apply(tenant, &address, &feedback, copy).await
+        let named = feedback.message_id.is_some();
+        self.apply(tenant, &address, &feedback, copy, named).await
     }
 
     /// Như [`record_feedback`](Self::record_feedback), khách lấy từ `Message-ID` (`MailFeedback::record_for_message`).
@@ -138,16 +146,16 @@ impl Bounces {
         let Some(copy) = self.copy_of(&tenant, message, &address).await? else {
             return Ok(None);
         };
-        self.apply(&tenant, &address, &feedback, Some(copy)).await.map(Some)
+        self.apply(&tenant, &address, &feedback, Some(copy), true).await.map(Some)
     }
 
-    /// Dòng nhật ký của bản thư `message` gửi tới `address` ở `tenant`.
+    /// Dòng nhật ký của bản thư `message` gửi tới `address` ở `tenant`, và có phải thư riêng tư không.
     async fn copy_of(
         &self,
         tenant: &TenantContext,
         message: Uuid,
         address: &str,
-    ) -> Result<Option<Uuid>, Error> {
+    ) -> Result<Option<(Uuid, bool)>, Error> {
         let messages = self
             .messages
             .as_ref()
@@ -155,39 +163,66 @@ impl Bounces {
         messages.find_copy(tenant, message, address).await
     }
 
-    /// Ghi phản hồi đã gán vào `tenant`: sổ dội của `address`, và trạng thái thư — dòng `copy` khi phản hồi nêu thư, không
-    /// thì thư đã gửi gần nhất tới địa chỉ.
+    /// Ghi phản hồi đã gán vào `tenant`: sổ dội của `address`, và trạng thái thư — dòng `copy` khi phản hồi nêu thư, thư
+    /// đã gửi gần nhất tới địa chỉ khi phản hồi không nêu thư (`named` sai), không thư nào khi nêu thư mà không thấy.
     async fn apply(
         &self,
         tenant: &TenantContext,
         address: &str,
         feedback: &Feedback,
-        copy: Option<Uuid>,
+        copy: Option<(Uuid, bool)>,
+        named: bool,
     ) -> Result<FeedbackOutcome, Error> {
         let at = now();
         // Mã băm người nhận của nhật ký thư: tính trước khi mở transaction (đọc khoá của khách).
-        let hash = match (&self.messages, copy) {
-            (Some(messages), None) => Some(messages.recipient_hash(tenant, address).await?),
+        let hash = match (&self.messages, copy, named) {
+            (Some(messages), None, false) => {
+                Some(messages.recipient_hashes(tenant, address).await?)
+            }
             _ => None,
         };
-        let transaction = tenant.db().begin_write().await?;
         let code = feedback.code.as_deref().map(str::trim).filter(|code| !code.is_empty());
-        let (suppressed, status) = match feedback.kind {
+        let status = match feedback.kind {
+            FeedbackKind::HardBounce => crate::messages::Status::Bounced,
+            FeedbackKind::Complaint => crate::messages::Status::Complained,
+        };
+        // Dội cứng của thư riêng tư: dấu chặn theo HMAC thay cho sổ dội (dội báo về ít phút sau khi gửi, giờ ghi trên sổ
+        // khớp giờ một yêu cầu qua API công khai là lộ địa chỉ); dòng nhật ký (API không trả) vẫn đổi trạng thái.
+        // Khiếu nại thì vào sổ dội như mọi khiếu nại (bên dưới): phải chặn mọi thư, kể cả quảng cáo (NĐ 91/2020/NĐ-CP
+        // Điều 13 khoản 4); giờ khiếu nại do chủ địa chỉ quyết, và khiếu nại cũng đến với thư thường.
+        if let (Some(messages), Some((id, true)), FeedbackKind::HardBounce) =
+            (&self.messages, copy, &feedback.kind)
+        {
+            let blocks = messages.private_blocks(tenant, address).await?;
+            let transaction = tenant.db().begin_write().await?;
+            crate::private::block(&transaction, tenant, &blocks, at).await?;
+            crate::private::reported(&transaction, id, status).await?;
+            transaction.commit().await?;
+            // Như lần dội cứng đầu của một địa chỉ mới ở thư thường (`record_hard_at`): không nói địa chỉ đã từng dội
+            // thư riêng tư hay chưa, cũng không khác thư thường.
+            return Ok(FeedbackOutcome { suppressed: self.hard_limit <= 1 });
+        }
+        let private = copy.is_some_and(|(_, private)| private);
+        let copy = copy.map(|(id, _)| id);
+        let transaction = tenant.db().begin_write().await?;
+        let suppressed = match feedback.kind {
             FeedbackKind::HardBounce => {
                 let label = code.unwrap_or("provider");
-                let suppressed =
-                    self.record_hard_at(&transaction, tenant, address, label, at).await?;
-                (suppressed, crate::messages::Status::Bounced)
+                self.record_hard_at(&transaction, tenant, address, label, at).await?
             }
             FeedbackKind::Complaint => {
-                let suppressed = self.record_complaint(&transaction, tenant, address, at).await?;
-                (suppressed, crate::messages::Status::Complained)
+                self.record_complaint(&transaction, tenant, address, at).await?
             }
         };
         // Nhật ký thư: thư được báo đổi trạng thái, cùng transaction với sổ dội; sổ dội gắn với tài khoản nhận của thư
         // đó (nếu có).
         if let Some(messages) = &self.messages {
             let user = match (copy, hash) {
+                // Khiếu nại về thư riêng tư: dòng ở nhật ký riêng; sổ dội không gắn tài khoản nào.
+                (Some(id), _) if private => {
+                    crate::private::reported(&transaction, id, status).await?;
+                    None
+                }
                 (Some(id), _) => messages.reported_copy(&transaction, id, status, code).await?,
                 (None, Some(hash)) => messages.reported(&transaction, hash, status, code).await?,
                 (None, None) => None,

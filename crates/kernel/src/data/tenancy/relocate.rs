@@ -12,7 +12,8 @@
 //!   `copied` → `verified` → `switched` → `cleaned` → `done` (or `failed`); each step is re-runnable
 //!   (`autoxide tenant split --resume <id>`, job `kernel.relocate`). There is no transaction across the two
 //!   databases: copying is ONE transaction at the target, switching is one transaction at the control
-//!   database, and cleaning deletes at the source only rows that already exist at the target.
+//!   database, and cleaning deletes at the source the rows that went (on a merge, the rows of the merged tenant
+//!   except tables retained by law, its keys and its queues).
 //! - Source and target must be two different databases (to move within the same database, use
 //!   `autoxide tenant move` first). On a split, the new tenant has an ID equal to the ID of the branch root
 //!   node (a tenant's root node has an ID equal to the tenant ID), so merging back returns every row
@@ -29,6 +30,7 @@ mod kernel_tables;
 mod plan;
 mod policy;
 mod prepare;
+mod remap;
 mod run;
 mod steps;
 mod store;
@@ -55,6 +57,7 @@ pub use custom::{RelocateTable, RelocationCheck, RelocationContext, TableReport}
 pub(crate) use http::{RelocationRequestsWork, routes, tools};
 pub(crate) use kernel_tables::kernel_relocation;
 pub(crate) use policy::Policies;
+pub use remap::MergeRemap;
 pub(crate) use run::Wiring;
 pub use run::{RelocationInput, TenantRelocations};
 pub(crate) use store::UNFINISHED as RELOCATION_UNFINISHED;
@@ -221,6 +224,7 @@ pub struct Relocation {
     tables: Vec<(&'static str, TablePolicy)>,
     sealed: Vec<SealedColumn>,
     access: Vec<&'static str>,
+    remaps: Vec<remap::RemapDeclaration>,
 }
 
 /// A split / merge run that is switching (the `switch` step).
@@ -337,6 +341,25 @@ impl Relocation {
     pub fn access_scoped(mut self, tables: &[&'static str]) -> Self {
         self.access.extend_from_slice(tables);
         self
+    }
+
+    /// On a merge, `hook` maps rows of `table` (by column `id`) of the merged tenant onto rows the receiving tenant
+    /// already has, e.g. the built-in `admin` role both tenants hold under the same unique name. A mapped row is not
+    /// copied, nor are the rows that follow it, and the `references` (`(table, column)` pairs of this module that point
+    /// to `table.id`) are rewritten to the receiving tenant's row; see [`MergeRemap`]. A `Referenced` table on `table`
+    /// is rewritten without being listed. Splits ignore it.
+    pub fn merge_remap(
+        mut self,
+        table: &'static str,
+        references: &[(&'static str, &'static str)],
+        hook: Arc<dyn MergeRemap>,
+    ) -> Self {
+        self.remaps.push(remap::RemapDeclaration { table, references: references.to_vec(), hook });
+        self
+    }
+
+    pub(crate) fn merge_remaps(&self) -> &[remap::RemapDeclaration] {
+        &self.remaps
     }
 
     /// Table `table` is handled by the module itself.
@@ -486,12 +509,15 @@ pub struct RelocationPlan {
     /// Placement (database) of the target.
     #[schema(example = "acme-north-db")]
     pub placement: String,
-    /// `true` when nothing blocks and there is no conflict.
+    /// `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+    /// blocking reasons about tables its data export leaves out are replaced by one blocker
+    /// `tenancy.relocation_withheld` (no count; `ready` stays as it was).
     pub ready: bool,
     pub blocking: Vec<RelocationBlocker>,
     pub conflicts: Vec<RelocationConflict>,
     pub warnings: Vec<RelocationWarning>,
-    /// Every tenant-level table, in copy order.
+    /// Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+    /// out, and `rows` then counts without them).
     pub tables: Vec<RelocationTable>,
     /// Rows that move or are copied.
     pub rows: u64,
@@ -527,6 +553,16 @@ pub struct TenantRelocation {
 /// Error of the split / merge part (stable code, translation in `crates/kernel/locales/vi.json`).
 pub(crate) mod errors {
     use crate::error::Error;
+
+    /// The freeze step of a merge found conflicts the plan did not have: a tenant wrote rows after the plan.
+    pub fn conflict_after_plan(count: usize) -> Error {
+        Error::conflict(
+            "tenancy.relocation_conflict_after_plan",
+            "The merge stopped before copying anything: {count} conflicts appeared after the plan (rows either tenant \
+             wrote since). Ask for a dry run to see them, resolve them, then start the merge again.",
+        )
+        .with_param("count", count)
+    }
 
     pub fn conflict(count: usize, id: &str) -> Error {
         Error::conflict(

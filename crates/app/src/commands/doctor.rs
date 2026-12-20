@@ -435,6 +435,16 @@ fn probe_rate_limit_store(config: &autoxide_kernel::unstable::config::Config) ->
 }
 
 async fn probe_secret_key(key: Option<&SecretKey>) -> Finding {
+    // Khoá gốc hiện tại đã bị `secrets reseal` cho nghỉ: mọi việc cần khoá đều lỗi, `serve` từ chối khởi động.
+    if let Some(key) = key
+        && let Err(error) = key.check_current().await
+        && error.code() == "kernel.secret_key_retired"
+    {
+        return Finding::failed(error.message()).with_hint(
+            "Set AUTOXIDE_SECRET_KEY to the current root key, on every server; or, to return to this key on \
+             purpose, run `autoxide secrets reinstate-key` then `autoxide secrets reseal`.",
+        );
+    }
     match key {
         // Khoá tự sinh đã bị gỡ sau khi đặt biến môi trường, rồi biến môi trường lại mất: mọi việc cần khoá đều lỗi.
         Some(key) if !key.is_configured() && key.stored_key_removed().await.unwrap_or(false) => {
@@ -609,6 +619,27 @@ mod tests {
             let unset = SecretKey::new(database.clone(), None);
             let finding = probe_secret_key(Some(&unset)).await;
             assert_eq!(finding.status, Status::Failed, "{}", finding.message);
+
+            // Khoá gốc đã bị `secrets reseal` cho nghỉ: lỗi, gợi ý đặt khoá hiện tại hay quay lại có chủ đích.
+            let old = b"an-old-root-key-that-is-long-enough-0123456".to_vec();
+            let mut modules = Modules::new(Vec::new()).unwrap();
+            modules.start(&database).unwrap();
+            configured
+                .clone()
+                .with_previous(vec![old.clone()])
+                .reseal_stored(&modules.tenancy().unwrap(), &[])
+                .await
+                .unwrap();
+            let finding =
+                probe_secret_key(Some(&SecretKey::new(database.clone(), Some(old)))).await;
+            assert_eq!(finding.status, Status::Failed, "{}", finding.message);
+            assert!(finding.message.contains("retired"), "{}", finding.message);
+            assert!(
+                finding.hint.as_deref().is_some_and(|hint| hint.contains("reinstate-key")),
+                "{:?}",
+                finding.hint
+            );
+            assert_eq!(probe_secret_key(Some(&configured)).await.status, Status::Ok);
             database.close().await.unwrap();
         })
         .await

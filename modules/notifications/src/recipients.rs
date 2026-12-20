@@ -1,7 +1,11 @@
-//! Người nhận chuẩn hoá: số điện thoại E.164, khoá người nhận (`recipient_key`, chỉ bản băm của địa chỉ thô) và khoá
+//! Người nhận chuẩn hoá: số điện thoại E.164, khoá người nhận (`recipient_key`, chỉ bản băm có khoá của địa chỉ thô) và khoá
 //! đếm giới hạn mỗi giờ.
 
+use autoxide_kernel::error::Error;
+use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::phone::PhoneNumber;
+use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
 use uuid::Uuid;
 
 use crate::api::Recipient;
@@ -26,25 +30,60 @@ pub(crate) fn user_key(user: Uuid) -> String {
     format!("user:{user}")
 }
 
-/// Khoá người nhận của địa chỉ thô đã chuẩn hoá: chỉ giữ bản băm (SHA-256), không giữ địa chỉ đọc thẳng được; quá hạn
-/// lưu job dọn (`crate::purge`) thay bản băm bằng `purged:<id>` (băm số điện thoại dò ngược được).
-pub(crate) fn address_key(scheme: &str, normalized: &str) -> String {
-    format!("{scheme}:{}", autoxide_kernel::secret::sha256(normalized))
+/// Mục đích của khoá băm địa chỉ thô (khoá con theo khách của khoá gốc máy chủ, `SecretKey::derive_for`).
+const ADDRESS_PURPOSE: &str = "notifications.recipient";
+
+/// Khoá người nhận của địa chỉ thô đã chuẩn hoá: HMAC-SHA256 theo khoá của khách (192 bit đầu, hex), không giữ địa chỉ
+/// đọc thẳng được. Không dùng SHA-256 trần: người đọc được cột (bản xuất của khách, nhật ký gửi) băm thử một địa chỉ đoán
+/// trước là biết người đó đã nhận tin; có khoá thì không băm thử được, và khoá khác nhau giữa các khách nên cùng địa chỉ
+/// ở hai khách không ghép được. Quá hạn lưu job dọn (`crate::purge`) thay bằng `purged:<id>`.
+///
+/// `secret` rỗng (không có khoá gốc của máy chủ — kernel luôn cấp, nên chỉ khi dựng sai) là lỗi: không có đường băm trần.
+/// Đổi khoá gốc thì khoá này đổi: tin cũ hơn không còn khớp chống trùng (một lần giao lại event cũ có thể gửi thêm).
+pub(crate) async fn address_key(
+    secret: Option<&SecretKey>,
+    tenant: &TenantContext,
+    scheme: &str,
+    normalized: &str,
+) -> Result<String, Error> {
+    let Some(secret) = secret else {
+        return Err(Error::internal(
+            "notifications: no server secret key to hash a raw recipient address",
+        ));
+    };
+    let key = secret.derive_for(tenant.id(), ADDRESS_PURPOSE).await?;
+    let mut mac = hex(&hmac_sha256(&key, normalized.as_bytes()));
+    // Cột `recipient_key` dài 64 ký tự: tiền tố (6) + 48 hex.
+    mac.truncate(48);
+    Ok(format!("{scheme}:{mac}"))
 }
 
-/// Khoá người nhận đã chuẩn hoá của một người nhận đơn (email viết thường, số E.164; địa chỉ chỉ giữ bản băm); `None`
-/// khi địa chỉ sai dạng hay là nhóm người nhận (nhóm được mở thành từng người trước khi ghi).
-pub(crate) fn recipient_key(recipient: &Recipient, country: Option<&str>) -> Option<String> {
+/// `raw` (người gọi viết) chuẩn hoá để lưu và tra, khi luật email của kernel nhận cả dạng gốc lẫn dạng chữ thường
+/// (`email::accepts`, cùng luật với auth); `None` khi sai dạng. Mọi chỗ nhận địa chỉ email của module dùng hàm này.
+pub(crate) fn accepted_email(raw: &str) -> Option<String> {
+    autoxide_kernel::unstable::email::accepts(raw)
+        .then(|| autoxide_kernel::unstable::email::normalize(raw))
+}
+
+/// Khoá người nhận đã chuẩn hoá của một người nhận đơn (email viết thường, số E.164; địa chỉ chỉ giữ bản băm có khoá);
+/// `None` khi địa chỉ sai dạng hay là nhóm người nhận (nhóm được mở thành từng người trước khi ghi).
+pub(crate) async fn recipient_key(
+    secret: Option<&SecretKey>,
+    tenant: &TenantContext,
+    recipient: &Recipient,
+    country: Option<&str>,
+) -> Result<Option<String>, Error> {
     match recipient {
-        Recipient::User(id) => Some(user_key(*id)),
-        Recipient::Email(raw) => {
-            let email = raw.trim().to_lowercase();
-            autoxide_kernel::unstable::email::is_valid(&email).then(|| address_key("email", &email))
-        }
-        Recipient::Phone(raw) => {
-            parse_phone(raw, country).map(|phone| address_key("phone", phone.as_str()))
-        }
-        Recipient::TenantAdmins | Recipient::Holders(_) => None,
+        Recipient::User(id) => Ok(Some(user_key(*id))),
+        Recipient::Email(raw) => match accepted_email(raw) {
+            Some(email) => address_key(secret, tenant, "email", &email).await.map(Some),
+            None => Ok(None),
+        },
+        Recipient::Phone(raw) => match parse_phone(raw, country) {
+            Some(phone) => address_key(secret, tenant, "phone", phone.as_str()).await.map(Some),
+            None => Ok(None),
+        },
+        Recipient::TenantAdmins | Recipient::Holders(_) => Ok(None),
     }
 }
 
@@ -55,5 +94,19 @@ pub(crate) fn throttle_key(dedupe_key: &str, recipient_key: &str) -> String {
     match dedupe_key.strip_prefix('~').and_then(|rest| rest.split_once(':')) {
         Some((selection, _)) => format!("~{selection}|{recipient_key}"),
         None => recipient_key.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accepted_email;
+
+    // `КОТ` chỉ giống chữ Latin khi viết hoa: từ chối như auth, dù dạng chữ thường (`кот`) hợp lệ.
+    #[test]
+    fn email_kiem_ca_dang_goc() {
+        assert_eq!(accepted_email(" Ada@Example.com ").as_deref(), Some("ada@example.com"));
+        assert_eq!(accepted_email("\u{41A}\u{41E}\u{422}@example.com"), None);
+        assert_eq!(accepted_email("\u{212A}ot@example.com"), None);
+        assert_eq!(accepted_email("nope"), None);
     }
 }

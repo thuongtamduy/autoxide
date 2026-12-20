@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::subject_requests::service;
 use super::{ALL, app, rest};
-use crate::api::RequestLinks;
+use crate::api::{RequestLinkNoRecords, RequestLinkReply, RequestLinks};
 use crate::entity::RequestLink;
 
 /// Chạy mọi job tới khi hết (cả job nhắc hạn theo lịch).
@@ -215,8 +215,9 @@ async fn trang_thai_token_khong_hop_le_cung_mot_loi() {
     .unwrap();
 }
 
-/// Xin link: luôn 202 rỗng, không tra trong request; job khớp mã băm thì ghi lần xin và event chỉ mang ID; thư lấy
-/// qua `RequestLinks` mang token dùng được; không khớp thì không ghi gì.
+/// Xin link: luôn 202 rỗng, không tra trong request; job khớp mã băm thì gắn chủ thể vào lần xin; thư lấy qua
+/// `RequestLinks` mang token dùng được. Event có cho MỌI lần xin, giống hệt nhau (chỉ `link_id`, không chủ đề): audit
+/// log / webhook không phân biệt địa chỉ khớp hay không.
 #[tokio::test]
 async fn xin_link_bang_email_khong_do_duoc_ai_co_trong_so() {
     TestDatabase::run(async |test| {
@@ -253,42 +254,70 @@ async fn xin_link_bang_email_khong_do_duoc_ai_co_trong_so() {
         let names = texts(&app, "SELECT name FROM privacy_events").await;
         assert!(!names.iter().any(|name| name == "privacy.request_link_requested"), "{names:?}");
         run_jobs(&app).await;
-        // Không khớp (lạ, đã xoá): dòng xoá ngay; khớp: gắn chủ thể.
-        let found = asks(&app).await;
+        // Khớp hay không (lạ, đã xoá): ba dòng đều đã tra, ở lại tới hạn; chỉ dòng khớp gắn chủ thể.
+        let all = asks(&app).await;
+        assert_eq!(all.len(), 3, "{all:?}");
+        assert!(all.iter().all(|ask| ask.resolved_at.is_some()), "{all:?}");
+        let found: Vec<RequestLink> =
+            all.iter().filter(|ask| ask.subject_id.is_some()).cloned().collect();
         assert_eq!(found.len(), 1, "chỉ email khớp: {found:?}");
         assert_eq!(found[0].email, "walk.in@example.com");
         assert_eq!(found[0].subject_id.map(|id| id.to_string()), Some(id.clone()));
+        let ghost = all.iter().find(|ask| ask.email == "ghost@example.com").unwrap().id;
         let payloads = texts(&app, "SELECT payload FROM privacy_events").await;
-        let asked: Vec<&String> =
-            payloads.iter().filter(|payload| payload.contains("link_id")).collect();
-        assert_eq!(asked.len(), 1, "{payloads:?}");
         for payload in &payloads {
             assert!(!payload.to_lowercase().contains("walk.in"), "{payload}");
             assert!(!payload.contains("r1."), "{payload}");
         }
-        let link_id: Uuid = serde_json::from_str::<Value>(asked[0]).unwrap()["link_id"]
-            .as_str()
-            .unwrap()
-            .parse()
-            .unwrap();
+        let asked: Vec<(String, Option<String>, Option<String>)> =
+            autoxide_testkit::all_tenants(app.database())
+                .read_latest()
+                .sql(
+                    "SELECT payload, subject, actor_kind FROM privacy_events \
+                 WHERE name = 'privacy.request_link_requested'",
+                )
+                .all()
+                .await
+                .unwrap();
+        assert_eq!(asked.len(), 3, "mọi lần xin, khớp hay không: {asked:?}");
+        for (payload, subject, actor) in &asked {
+            let payload: Value = serde_json::from_str(payload).unwrap();
+            let keys: Vec<&String> = payload.as_object().unwrap().keys().collect();
+            assert_eq!(keys, ["link_id"], "{payload}");
+            assert_eq!(subject, &None);
+            assert_eq!(actor, &asked[0].2);
+        }
+        let link_id = found[0].id;
 
         // Bên gửi thư lấy địa chỉ và token mới; token dùng được ở trang trạng thái.
         let links = app.api::<dyn RequestLinks>().unwrap();
         let tenant = app.default_tenant();
-        let mail = links.request_link_mail(&tenant, link_id).await.unwrap().unwrap();
+        let Some(RequestLinkReply::Link(mail)) =
+            links.request_link_mail(&tenant, link_id).await.unwrap()
+        else {
+            panic!("a link for the matched address")
+        };
         assert_eq!(
             (mail.email.as_str(), mail.locale.as_str(), mail.link.as_deref()),
             ("walk.in@example.com", "en", None)
         );
         assert_eq!(status_of(&app, None, &mail.token).await.0, StatusCode::OK);
+        // Địa chỉ không khớp: thư "không có hồ sơ" tới đúng địa chỉ đó.
+        assert_eq!(
+            links.request_link_mail(&tenant, ghost).await.unwrap(),
+            Some(RequestLinkReply::NoRecords(RequestLinkNoRecords::new("ghost@example.com", "en")))
+        );
         // ID không có: không có gì để gửi.
         assert!(links.request_link_mail(&tenant, Uuid::now_v7()).await.unwrap().is_none());
 
-        // Chủ thể bị xoá sau lúc xin: không gửi.
+        // Chủ thể bị xoá sau lúc xin: lệnh xoá dọn email thô của các lần xin đã gắn — không còn gì để gửi.
         let (status, _) = rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert!(links.request_link_mail(&tenant, link_id).await.unwrap().is_none());
-        assert!(asks(&app).await.is_empty(), "xoá chủ thể xoá cả email thô của lần xin");
+        assert!(
+            asks(&app).await.iter().all(|ask| ask.id != link_id),
+            "xoá chủ thể xoá cả email thô của lần xin"
+        );
     })
     .await
     .unwrap();
@@ -320,21 +349,40 @@ async fn email_tho_bi_xoa_sau_mot_ngay() {
             asked.iter().filter(|name| *name == "privacy.request_link_requested").count(),
             1
         );
-        assert!(service.request_link_mail(&tenant, link_id).await.unwrap().is_some());
+        assert!(matches!(
+            service.request_link_mail(&tenant, link_id).await.unwrap(),
+            Some(RequestLinkReply::Link(_))
+        ));
+
+        // Địa chỉ không khớp ai, job chạy cùng lúc nhiều lần: đúng một event nữa, dòng ở lại (đã tra), thư "không có
+        // hồ sơ".
+        service.ask_request_link(&tenant, "nobody@example.com", None, Language::Vi).await.unwrap();
+        let stranger = asks(&app).await.into_iter().find(|ask| ask.id != link_id).unwrap().id;
+        let job = crate::request_links::RequestLinkJob { link_id: stranger };
+        let runs = (0..6).map(|_| service.send_request_link(&tenant, &job));
+        for result in futures_util::future::join_all(runs).await {
+            result.unwrap();
+        }
+        service.send_request_link(&tenant, &job).await.unwrap();
+        let asked = texts(&app, "SELECT name FROM privacy_events").await;
+        assert_eq!(
+            asked.iter().filter(|name| *name == "privacy.request_link_requested").count(),
+            2
+        );
+        assert!(matches!(
+            service.request_link_mail(&tenant, stranger).await.unwrap(),
+            Some(RequestLinkReply::NoRecords(_))
+        ));
+        assert_eq!(asks(&app).await.len(), 2);
 
         // Lùi lúc xin về 25 giờ trước.
         let old = autoxide_kernel::time::Timestamp::now()
             - autoxide_kernel::time::Duration::from_hours(25);
         let transaction = tenant.db().begin_write().await.unwrap();
-        transaction
-            .update::<RequestLink>()
-            .set(RequestLink::CREATED_AT, old)
-            .filter(RequestLink::ID.eq(link_id))
-            .exec()
-            .await
-            .unwrap();
+        transaction.update::<RequestLink>().set(RequestLink::CREATED_AT, old).exec().await.unwrap();
         transaction.commit().await.unwrap();
         assert!(service.request_link_mail(&tenant, link_id).await.unwrap().is_none());
+        assert!(service.request_link_mail(&tenant, stranger).await.unwrap().is_none());
         // Lượt đầu của worker xếp và chạy job nhắc hạn theo lịch: nó dọn dòng quá hạn.
         run_jobs(&app).await;
         assert!(asks(&app).await.is_empty());
@@ -377,6 +425,37 @@ async fn gioi_han_theo_email_va_dia_chi_mang_ke_ca_dong_thoi() {
             .ask_request_link(&tenant, "person10@example.com", Some(other), Language::En)
             .await
             .unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Trần cả khách: tối đa `PER_TENANT_PER_HOUR` lần xin mỗi giờ (mỗi lần xin gửi một thư, khớp hay không), kể cả từ
+/// nhiều địa chỉ mạng và nhiều email khác nhau; quá trần thì 429 `privacy.request_link_busy` có số giây chờ, như nhau
+/// với mọi email, không ghi lần xin, không job.
+#[tokio::test]
+async fn tran_moi_gio_cho_ca_khach() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let service = service(&app);
+        let tenant = app.default_tenant();
+        let cap = crate::request_links::PER_TENANT_PER_HOUR;
+        let ip = |n: u32| std::net::IpAddr::from([198, 51, 100, u8::try_from(n % 250).unwrap()]);
+        for n in 0..cap {
+            let email = format!("stranger{n}@example.com");
+            service.ask_request_link(&tenant, &email, Some(ip(n)), Language::En).await.unwrap();
+        }
+        resolve(&app, "dpo", EMAIL).await;
+        for email in ["late@example.com", EMAIL] {
+            let busy = service
+                .ask_request_link(&tenant, email, Some(ip(cap)), Language::En)
+                .await
+                .unwrap_err();
+            assert_eq!(busy.code(), "privacy.request_link_busy", "{email}");
+            assert!(busy.retry_after().is_some_and(|seconds| seconds > 0));
+        }
+        assert_eq!(asks(&app).await.len(), usize::try_from(cap).unwrap());
+        assert_eq!(link_jobs(&app).await, usize::try_from(cap).unwrap());
     })
     .await
     .unwrap();

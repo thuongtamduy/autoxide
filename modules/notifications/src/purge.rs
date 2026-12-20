@@ -45,9 +45,6 @@ impl NotificationsService {
     }
 }
 
-/// Số ngày giữ địa chỉ (và tham số) của tin `privacy` gửi tới địa chỉ thô của người không tài khoản (xem [`purge`]).
-const PRIVATE_ADDRESS_DAYS: i64 = 2;
-
 /// Dọn theo hạn lưu trên cả database (mọi khách). `sweep` là handle quét mọi khách
 /// (`JobContext::sweep_all_tenants`): việc nền chủ ý không lọc khách, chỉ so cột thời gian của từng dòng. Dùng chung cho
 /// module bật (service) và tắt ([`DormantPurgeJob`]).
@@ -67,26 +64,6 @@ async fn purge(
             // khác (xoá tài khoản) xoá cả cột trong cùng câu lệnh.
             .set(Message::MAIL_EXTRAS, None)
             .filter(Message::CREATED_AT.lt(at - Duration::from_days(config.retention_days)))
-            .filter(Message::ADDRESS.is_not_null())
-            .exec()
-            .await?;
-        // Địa chỉ người không tài khoản / người giám hộ trong tin `privacy` (kết quả yêu cầu, link yêu cầu, xác nhận địa
-        // chỉ): `privacy` chỉ giữ địa chỉ đó một ngày sau khi xong việc, nên bản trong nhật ký gửi cũng không nằm lâu hơn
-        // [`PRIVATE_ADDRESS_DAYS`] ngày (tin đã xong); tham số (token) đi cùng.
-        let outcome_kinds: Vec<String> = crate::registry::PRIVATE_ADDRESS_KINDS
-            .iter()
-            .map(|kind| kind.key().to_owned())
-            .collect();
-        let finished: Vec<String> =
-            ["sent", "failed", "skipped", "canceled"].map(str::to_owned).into();
-        transaction
-            .update::<Message>()
-            .set(Message::ADDRESS, None)
-            .set(Message::PARAMS, "{}".to_owned())
-            .filter(Message::KIND.is_in(outcome_kinds))
-            .filter(Message::USER_ID.is_null())
-            .filter(Message::STATUS.is_in(finished))
-            .filter(Message::CREATED_AT.lt(at - Duration::from_days(PRIVATE_ADDRESS_DAYS)))
             .filter(Message::ADDRESS.is_not_null())
             .exec()
             .await?;
@@ -110,8 +87,8 @@ async fn purge(
     }
 }
 
-/// Khoá người nhận của địa chỉ thô (bản băm email / số điện thoại — băm số điện thoại dò ngược được) cũng là dữ liệu
-/// cá nhân: quá hạn thì thay bằng `purged:<id tin>` (duy nhất từng dòng, nên không đụng khoá unique
+/// Khoá người nhận của địa chỉ thô (HMAC theo khách của email / số điện thoại) vẫn là dữ liệu cá nhân, không giữ quá
+/// hạn lưu: quá hạn thì thay bằng `purged:<id tin>` (duy nhất từng dòng, nên không đụng khoá unique
 /// `(tenant_id, kind, dedupe_key, recipient_key, channel)`; chuỗi rỗng chung thì hai dòng cùng khoá sẽ trùng). Lọc theo
 /// tiền tố, không theo `address`: dòng kênh bị bỏ qua không có địa chỉ nhưng vẫn mang khoá. Mỗi lô một transaction
 /// ngắn (không giữ khoá ghi của cả database suốt lượt dọn), đi tiếp theo `id` (keyset); dừng giữa chừng thì lượt sau làm

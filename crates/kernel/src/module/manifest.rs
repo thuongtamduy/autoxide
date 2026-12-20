@@ -61,6 +61,7 @@ pub struct Manifest {
     pub(crate) retained_tables: Vec<&'static str>,
     pub(crate) retained_keys: Vec<&'static str>,
     pub(crate) secret_columns: Vec<(&'static str, &'static str)>,
+    pub(crate) unexported_tables: Vec<&'static str>,
     pub(crate) retention: Vec<crate::privacy::RetentionPolicy>,
     pub(crate) control_plane_tables: Vec<&'static str>,
     pub(crate) cross_tenant: Vec<crate::tenancy::CrossTenant>,
@@ -105,6 +106,7 @@ impl Manifest {
             retained_tables: Vec::new(),
             retained_keys: Vec::new(),
             secret_columns: Vec::new(),
+            unexported_tables: Vec::new(),
             retention: Vec::new(),
             control_plane_tables: Vec::new(),
             cross_tenant: Vec::new(),
@@ -337,6 +339,18 @@ impl Manifest {
         self
     }
 
+    /// Tables left out of a tenant's data export entirely (no rows, no row count): data the tenant's own
+    /// administrators must not read, such as mail whose sender hid the recipient from them. Each table must be one
+    /// the module's own [`relocation`](Self::relocation) policy declares, or the modules do not start. Splitting and
+    /// merging tenants still follow that policy; the plan platform staff see lists every table with its row count,
+    /// while the tenant's own view of its request leaves these tables out (no row count, conflict or warning). A
+    /// table that follows one of them (`follow`, `referenced` by it) still shows its own row count: keep such tables
+    /// unexported too.
+    pub fn unexported_tables(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
+        self.unexported_tables.extend(tables);
+        self
+    }
+
     /// The kinds of personal data the module holds and how long each is kept. The manifest is
     /// read again after `configure`, so periods may come from the module's configuration.
     pub fn retention(
@@ -550,7 +564,7 @@ pub struct UnstableManifest {
 #[cfg(feature = "unstable")]
 impl UnstableManifest {
     /// Record kinds an offline app can sync: the module creates its `<module>_changes` table
-    /// (`sync::create_table`) in its migration and records changes with the `SyncLog` in the write transaction.
+    /// (`sync::create_table`, `sync::create_record_index`) in its migration and records changes with the `SyncLog` in the write transaction.
     pub fn sync_resources(
         mut self,
         resources: impl IntoIterator<Item = crate::sync::SyncResource>,

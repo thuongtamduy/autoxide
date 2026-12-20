@@ -134,3 +134,54 @@ async fn dang_nhap_tu_quoc_gia_moi_mot_thu() {
     .await
     .unwrap();
 }
+
+/// Người chưa chọn ngôn ngữ nhận thư theo ngôn ngữ của khách (`organizations.language` ở nút gốc); người đã chọn thì
+/// theo lựa chọn của mình; khách chưa đặt thì tiếng Anh.
+#[tokio::test]
+async fn chua_chon_ngon_ngu_thi_theo_ngon_ngu_cua_khach() {
+    TestDatabase::run(async |test| {
+        let (_app, services) = app(test).await;
+        let user = ada(&services).await;
+        let orgs = Arc::new(crate::registration_tests::OrgValues::default());
+        let handler = |orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>| {
+            crate::security_mail::SecurityMail {
+                users: services.users.clone(),
+                mailer: services.mails.clone(),
+                translations: services.verifications.translations.clone(),
+                orgs,
+            }
+        };
+        let event = |_: u32| {
+            Delivered::new(
+                services.tenant.clone(),
+                "auth",
+                "auth.recovery_codes_replaced",
+                json!({}),
+            )
+            .actor(Actor::user(user))
+            .subject(crate::events::user_subject(user))
+        };
+        services.mails.clear();
+        // Khách chưa đặt: tiếng Anh.
+        handler(Some(orgs.clone())).handle(&event(1)).await.unwrap();
+        assert_eq!(take(&services)[0].subject, "New recovery codes were made");
+        // Khách đặt `vi`: tiếng Việt.
+        orgs.set(services.tenant.id(), "organizations.language", json!("vi"));
+        handler(Some(orgs.clone())).handle(&event(2)).await.unwrap();
+        assert_eq!(take(&services)[0].subject, "Mã dự phòng mới đã được tạo");
+        // Người đã chọn `en`: theo lựa chọn của mình.
+        let write = services.tenant.db().begin_write().await.unwrap();
+        write
+            .update::<crate::user::entity::UserRow>()
+            .set(crate::user::entity::UserRow::LOCALE, Some("en".to_owned()))
+            .filter(crate::user::entity::UserRow::ID.eq(user))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        handler(Some(orgs)).handle(&event(3)).await.unwrap();
+        assert_eq!(take(&services)[0].subject, "New recovery codes were made");
+    })
+    .await
+    .unwrap();
+}

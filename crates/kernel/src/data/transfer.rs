@@ -471,7 +471,7 @@ impl TablePlan {
 /// - Leaves out `<module>_migrations` tables and control-plane tables (only the control database holds data).
 /// - Every other table must have a `tenant_id` column (the tenant-level table rule); if missing it
 ///   is an error instead of copying the whole table.
-/// - The tenant's rows are read through a connection that always sees the latest data ([`fresh`]): the read pool
+/// - The tenant's rows are read through a connection that always sees the latest data (`fresh`): the read pool
 ///   (on SQLite it does not hold the single write connection; on Postgres without a read replica it reaches the
 ///   main database without taking a write connection), or — when the read pool is a Postgres read replica that may
 ///   lag — a separate read-only pool on the main database.
@@ -622,8 +622,9 @@ pub fn is_secret_column(name: &str) -> bool {
 
 impl TenantTables {
     /// Exports every row of tenant `tenant` at `source` as JSON Lines (`{"table": …, "row": {…}}` per
-    /// line), sending ~64 KiB chunks through `sink`. Leaves out job queues / outboxes and secret columns
-    /// ([`is_secret_column`]), and writes `null` for every sealed value. Bytes are written as base64, times as RFC 3339 UTC, dates as `YYYY-MM-DD`.
+    /// line), sending ~64 KiB chunks through `sink`. Leaves out job queues / outboxes, the tables in `unexported`
+    /// (`Manifest::unexported_tables`), secret columns ([`is_secret_column`] and `hidden`), and writes `null` for
+    /// every sealed value. Bytes are written as base64, times as RFC 3339 UTC, dates as `YYYY-MM-DD`.
     /// Returns the row count per table.
     pub async fn export(
         &self,
@@ -631,6 +632,7 @@ impl TenantTables {
         tenant: TenantId,
         sink: &tokio::sync::mpsc::Sender<Result<bytes::Bytes, crate::error::Error>>,
         hidden: &[(&str, &str)],
+        unexported: &[&str],
     ) -> Result<Vec<CopiedTable>, TransferError> {
         use base64::Engine as _;
         const CHUNK: usize = 64 * 1024;
@@ -642,7 +644,10 @@ impl TenantTables {
         let closed =
             || TransferError("the export was stopped while it was being written".to_owned());
         let mut counted = Vec::new();
-        for table in self.tables.iter().filter(|table| table.kind() == TableKind::Data) {
+        let exported = |table: &&TablePlan| {
+            table.kind() == TableKind::Data && !unexported.contains(&table.name.as_str())
+        };
+        for table in self.tables.iter().filter(exported) {
             let columns: Vec<&Column> = table
                 .from
                 .iter()

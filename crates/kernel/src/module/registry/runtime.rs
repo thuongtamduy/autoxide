@@ -338,7 +338,7 @@ impl Modules {
             return Err(ModuleError(problems.join("; ")));
         }
         Ok(Worker::new(databases, modules, handlers, schedules, concurrency)
-            .with_sync(crate::sync::logs(&self.modules, self.sync_keep))
+            .with_sync(crate::sync::logs(&self.modules, self.sync_keep), self.sync_keep)
             .with_timeouts(timeouts)
             .with_sweeps(sweeps)
             .with_dormant(dormant)

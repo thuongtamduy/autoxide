@@ -90,7 +90,8 @@ pub trait WebPushSender: Send + Sync {
     /// address: connect only to public IPs, resolving the host right before connecting
     /// ([`crate::net::resolve_target`] or an HTTP client built with [`crate::net::PublicOnly`]) — never
     /// to a private, loopback or link-local address (cloud metadata). `notifications` already refuses
-    /// such endpoints when saving, but a domain name can point anywhere later.
+    /// such endpoints when saving, but a domain name can point anywhere later. Do not follow redirects:
+    /// `notifications` only checks the endpoint's own host against its push service allow-list.
     async fn send(
         &self,
         tenant: TenantId,

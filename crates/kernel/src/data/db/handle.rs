@@ -377,7 +377,7 @@ impl<'a> TenantDb<'a> {
         }
     }
 
-    /// Reads of this tenant that see every committed change, without a write transaction ([`Latest`]).
+    /// Reads of this tenant that see every committed change, without a write transaction (`Latest`).
     pub fn read_latest(&self) -> TenantLatest<'a> {
         Latest {
             connection: self.database.fresh_connection(),
@@ -394,7 +394,7 @@ impl<'a> TenantDb<'a> {
         })
     }
 
-    /// Opens a [`Snapshot`] of this tenant (read connection).
+    /// Opens a `Snapshot` of this tenant (read connection).
     pub async fn begin_snapshot(&self) -> Result<TenantSnapshot, Error> {
         Ok(Snapshot {
             transaction: self.database.begin_snapshot().await?,
@@ -477,7 +477,7 @@ impl ControlPlane {
         }
     }
 
-    /// Control-plane reads that see every committed change, without a write transaction ([`Latest`]).
+    /// Control-plane reads that see every committed change, without a write transaction (`Latest`).
     pub fn read_latest(&self) -> GlobalLatest<'_> {
         Latest {
             connection: self.database.fresh_connection(),
@@ -551,7 +551,7 @@ impl<'a> AllTenants<'a> {
         }
     }
 
-    /// Reads across every tenant that see every committed change, without a write transaction ([`Latest`]).
+    /// Reads across every tenant that see every committed change, without a write transaction (`Latest`).
     pub fn read_latest(&self) -> AllTenantsLatest<'a> {
         Latest {
             connection: self.database.fresh_connection(),
@@ -565,7 +565,7 @@ impl<'a> AllTenants<'a> {
         Ok(Tx { transaction: self.database.begin_write().await?, access: EveryTenant })
     }
 
-    /// A [`Snapshot`] across every tenant (read connection).
+    /// A `Snapshot` across every tenant (read connection).
     pub async fn begin_snapshot(&self) -> Result<AllTenantsSnapshot, Error> {
         Ok(Snapshot { transaction: self.database.begin_snapshot().await?, access: EveryTenant })
     }

@@ -27,7 +27,7 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::access::{ShareTarget, Shares};
 use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
 use autoxide_kernel::unstable::search::fold;
-use autoxide_kernel::unstable::sync::{ChangesQuery, SyncChange, SyncLog, SyncResource};
+use autoxide_kernel::unstable::sync::{SyncLog, SyncResource};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -36,6 +36,8 @@ use crate::config::BODY_CEILING;
 use crate::events::{self, NoteRef};
 use crate::permissions::{NOTE_SHARES, NOTES_READ, NOTES_WRITE};
 use crate::personal::{self, Viewed};
+
+mod sync;
 
 pub(crate) use crate::entity::Note;
 
@@ -119,8 +121,9 @@ pub(crate) const NOTES_SYNC: SyncResource = SyncResource::new(
     "notes",
     "",
     NOTES_READ.permission(),
-    "Your notes, in your scope of `notes.read`.",
-);
+    "Your notes, in your scope of `notes.read`, and the notes shared with you.",
+)
+.shared_as(crate::permissions::NOTE_SHARES);
 
 /// Hạn mức số ghi chú của một khách. Mẫu cho module khác: khai trong `Manifest::limits`,
 /// giữ chỗ trước transaction, xác nhận khi xong, trả lại khi lỗi hay khi xoá.
@@ -280,43 +283,6 @@ impl NoteService {
         &self,
     ) -> &autoxide_kernel::unstable::entitlement::EntitlementsHandle {
         &self.entitlements
-    }
-
-    /// Ghi chú đã đổi (hay bị xoá) sau con trỏ của `query`, trong phạm vi `notes.read` của người
-    /// gọi. Ghi chú nay ngoài phạm vi thành dấu xoá.
-    pub(crate) async fn changes(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        query: &ChangesQuery,
-    ) -> Result<Page<SyncChange<Note>>, Error> {
-        let scope = principal.scope_on(
-            tenant,
-            &NOTES_READ,
-            &NOTE_SHARES,
-            Note::ID,
-            Note::ORG_ID,
-            Some(Note::OWNER_ID),
-        )?;
-        let mut page = self
-            .sync
-            .changes(tenant, principal, &NOTES_SYNC, query, |ids| async move {
-                let notes = tenant
-                    .db()
-                    .read()
-                    .find::<Note>()
-                    .filter(Note::ID.is_in(ids))
-                    .filter(scope)
-                    .all()
-                    .await?;
-                Ok(notes.into_iter().map(|note| (note.id, note.updated_at, note)).collect())
-            })
-            .await?;
-        let mut notes: Vec<&mut Note> =
-            page.data.iter_mut().filter_map(|change| change.data.as_mut()).collect();
-        // Như `mask_all`: quyết che đọc bản vừa commit (chia sẻ vừa thu hồi không còn bỏ che).
-        personal::mask_unless_allowed(&tenant.db().read_latest(), principal, &mut notes).await?;
-        Ok(page)
     }
 
     /// Ghi chú `id`. Ngoài phạm vi `notes.read` (hay của khách khác) báo như không có.
@@ -529,7 +495,7 @@ impl NoteService {
         actor: Actor,
         note: &Note,
     ) -> Result<(), Error> {
-        Shares::forget_object(transaction, tenant, &NOTE_SHARES, note.id).await?;
+        Shares::forget_objects(transaction, tenant, &NOTE_SHARES, &[note.id]).await?;
         let event = events::NotePurged(Change::deleted(snapshot(note)));
         self.outbox.record(transaction, tenant, actor, events::note_subject(note.id), &event).await
     }
@@ -656,13 +622,17 @@ async fn forget_user(sync: &SyncLog, event: &Delivered) -> Result<Vec<Uuid>, Err
     let deleted = transaction.delete::<Note>().filter(Note::OWNER_ID.eq(user_id)).exec().await?;
     for note in &notes {
         // App ngoại tuyến của người khác (vd quản lý thấy ghi chú cả nút) nhận dấu xoá; ghi chú trong thùng rác đã
-        // có dấu xoá lúc vào thùng rác.
+        // có dấu xoá lúc vào thùng rác. Dấu xoá ghi theo nút, không mang id người đã xoá.
         if note.deleted_at.is_none() {
-            sync.deleted(&transaction, tenant, &NOTES_SYNC, note.id, target(note)).await?;
+            let at = OrgTarget::unowned(OrgId::from_uuid(note.org_id));
+            sync.deleted(&transaction, tenant, &NOTES_SYNC, note.id, at).await?;
         }
-        // Chia sẻ của ghi chú đi cùng ghi chú, như xoá vĩnh viễn.
-        Shares::forget_object(&transaction, tenant, &NOTE_SHARES, note.id).await?;
     }
+    // Chia sẻ của các ghi chú đi cùng ghi chú, như xoá vĩnh viễn: một lần cho mọi ghi chú.
+    let ids: Vec<Uuid> = notes.iter().map(|note| note.id).collect();
+    Shares::forget_objects(&transaction, tenant, &NOTE_SHARES, &ids).await?;
+    // Dòng thay đổi cũ của ghi chú họ (và dòng của ghi chú họ từng sở hữu) không giữ id người đã xoá.
+    sync.forget_owner(&transaction, tenant, user_id).await?;
     transaction.commit().await?;
     tracing::info!(user_id = %user_id, notes = deleted, "notes of a deleted user removed");
     Ok(notes.into_iter().map(|note| note.id).collect())
@@ -793,6 +763,6 @@ pub(crate) struct NoteCounter;
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::entitlement::UsageCounter for NoteCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
-        tenant.db().read().find::<Note>().with_deleted().count().await
+        tenant.db().read_latest().find::<Note>().with_deleted().count().await
     }
 }

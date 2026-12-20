@@ -18,6 +18,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 mod jobs_and_tools;
+mod step_up;
 
 async fn app(test: &TestDatabase) -> TestApp {
     app_with(test, Arc::new(MemoryStorage::new())).await

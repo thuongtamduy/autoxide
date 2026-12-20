@@ -91,6 +91,8 @@ pub struct Worker {
     bounces: Arc<super::execute::Bounces>,
     /// Modules' sync change streams: expired rows are cleaned up in the same pass as job cleanup.
     sync: Vec<crate::sync::SyncLog>,
+    /// How long ended record shares are kept (the sync retention period), for offline sync to tell devices.
+    share_keep: jiff::SignedDuration,
     /// Starting point that rotates between tenants; increments each slot-sharing round.
     turn: AtomicUsize,
     /// Per-tenant entitlements: jobs of a module that the tenant's plan lacks are postponed.
@@ -149,14 +151,21 @@ impl Worker {
             last_stranded: Mutex::new(None),
             bounces: Arc::default(),
             sync: Vec::new(),
+            share_keep: jiff::SignedDuration::from_hours(24 * 30),
             turn: AtomicUsize::new(0),
             gate: Gate::default(),
         }
     }
 
-    /// The sync change streams that need cleaning.
-    pub(crate) fn with_sync(mut self, sync: Vec<crate::sync::SyncLog>) -> Self {
+    /// The sync change streams that need cleaning, and the sync retention period `keep` (ended record shares are
+    /// kept that long).
+    pub(crate) fn with_sync(
+        mut self,
+        sync: Vec<crate::sync::SyncLog>,
+        keep: jiff::SignedDuration,
+    ) -> Self {
         self.sync = sync;
+        self.share_keep = keep;
         self
     }
 

@@ -126,10 +126,12 @@ pub(crate) struct MembershipRequest {
     /// Ids of the roles in this unit.
     role_ids: Vec<Uuid>,
     /// When the roles here take effect: only from some IP ranges and / or during working hours,
-    /// checked on every request. Leave out (or `null`) for always. Banned permissions of the roles
+    /// checked on every request. `null`: always. Left out: keep the conditions the user's
+    /// membership at this unit already has (none for a new unit). Banned permissions of the roles
     /// always apply.
-    #[serde(default)]
-    conditions: Option<Conditions>,
+    #[serde(default, deserialize_with = "crate::http::oidc::present")]
+    #[schema(value_type = Option<Conditions>, nullable)]
+    conditions: Option<Option<Conditions>>,
     /// Roles of `role_ids` the user is only eligible for: they take effect only while the user
     /// activates them (`POST /api/v1/auth/me/role-activations`), with a reason, for a limited time
     /// and, when the role says so, after another person approves. Each must have an activation
@@ -268,7 +270,7 @@ async fn replace_user_memberships(
         .map(|entry| crate::role::MembershipWrite {
             org_id: entry.org_id,
             role_ids: entry.role_ids,
-            conditions: entry.conditions.unwrap_or_default(),
+            conditions: entry.conditions.map(Option::unwrap_or_default),
             eligible: entry.eligible_role_ids,
         })
         .collect();

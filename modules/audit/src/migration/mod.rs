@@ -13,6 +13,7 @@ mod m0005_request_origin;
 mod m0006_entry_tenant_key;
 pub(crate) mod u0001_sign_chain_heads;
 mod u0002_origin_out_of_chain;
+pub(crate) mod u0003_unkeyed_hashes;
 
 use autoxide_kernel::migration::Migration;
 
@@ -28,10 +29,12 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
 }
 
 /// Data upgrades of the module: `u0001_sign_chain_heads` signs the head of the default tenant's chain right after
-/// `m0001_create_audit` (it needs the program key, which a schema migration does not have).
+/// `m0001_create_audit` (it needs the program key, which a schema migration does not have); `u0003_unkeyed_hashes`
+/// removes the data of entries an older recorder wrote with unkeyed hashes, keeping the chain checkable.
 pub(crate) fn upgrades() -> Vec<Box<dyn autoxide_kernel::migration::DataUpgrade>> {
     vec![
         Box::new(u0001_sign_chain_heads::SignChainHeads),
         Box::new(u0002_origin_out_of_chain::OriginOutOfChain),
+        Box::new(u0003_unkeyed_hashes::UnkeyedHashes),
     ]
 }

@@ -6092,7 +6092,7 @@
             "description": "What recording a report did.",
             "properties": {
               "suppressed": {
-                "description": "Whether this report made the address suppressed (it was not before).",
+                "description": "Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a\nprivate recipient, or one naming (by `message_id`) a mail of this tenant with no copy to `email` in the log\n(cleared, sent to another address, not marked sent yet), what a first hard bounce of an address answers.",
                 "type": "boolean"
               }
             },
@@ -6931,7 +6931,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -6953,12 +6953,9 @@
                 "x-autoxide-untrusted": true
               },
               "recipient": {
-                "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
+                "description": "The recipient, masked: the first letter and the domain.",
                 "example": "a***@example.com",
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "x-autoxide-untrusted": true
               },
               "sent_at": {
@@ -6992,6 +6989,7 @@
             },
             "required": [
               "id",
+              "recipient",
               "status",
               "copy",
               "created_at",
@@ -7908,7 +7906,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+                "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
                 "type": [
                   "string",
                   "null"
@@ -9367,7 +9365,7 @@
                 "x-autoxide-untrusted": true
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -9387,7 +9385,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/components/schemas/RelocationTable"
                 },
@@ -10048,7 +10046,7 @@
                 ]
               },
               "granted_by": {
-                "description": "Who shared it.",
+                "description": "Who shared it; the nil UUID once the sharer's account is deleted.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -13897,7 +13895,6 @@
         "type": "object"
       },
       "FeedbackKindInput": {
-        "description": "What a mail provider reported.",
         "enum": [
           "hard_bounce",
           "complaint"
@@ -13923,10 +13920,11 @@
             "x-autoxide-untrusted": true
           },
           "kind": {
-            "$ref": "#/components/schemas/FeedbackKindInput"
+            "$ref": "#/components/schemas/FeedbackKindInput",
+            "description": "`hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.\n`complaint`: the recipient reported a mail as spam."
           },
           "message_id": {
-            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or\nthe bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another\ntenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming\nthis tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail\ndelivered to `email`.",
+            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or\nthe bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another\ntenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming\nthis tenant but no mail to `email` sent under it still in the log: a complaint is recorded by address only, a hard\nbounce is ignored (answered as a first hard bounce). Unset: the most recent mail delivered to `email`.",
             "type": [
               "string",
               "null"
@@ -13944,7 +13942,7 @@
         "description": "What recording a report did.",
         "properties": {
           "suppressed": {
-            "description": "Whether this report made the address suppressed (it was not before).",
+            "description": "Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a\nprivate recipient, or one naming (by `message_id`) a mail of this tenant with no copy to `email` in the log\n(cleared, sent to another address, not marked sent yet), what a first hard bounce of an address answers.",
             "type": "boolean"
           }
         },
@@ -15552,7 +15550,7 @@
             "type": "string"
           },
           "failure": {
-            "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
+            "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
             "type": [
               "string",
               "null"
@@ -15574,12 +15572,9 @@
             "x-autoxide-untrusted": true
           },
           "recipient": {
-            "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
+            "description": "The recipient, masked: the first letter and the domain.",
             "example": "a***@example.com",
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "x-autoxide-untrusted": true
           },
           "sent_at": {
@@ -15613,6 +15608,7 @@
         },
         "required": [
           "id",
+          "recipient",
           "status",
           "copy",
           "created_at",
@@ -15812,7 +15808,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Conditions",
-                "description": "When the roles here take effect: only from some IP ranges and / or during working hours,\nchecked on every request. Leave out (or `null`) for always. Banned permissions of the roles\nalways apply."
+                "description": "When the roles here take effect: only from some IP ranges and / or during working hours,\nchecked on every request. `null`: always. Left out: keep the conditions the user's\nmembership at this unit already has (none for a new unit). Banned permissions of the roles\nalways apply."
               },
               {
                 "type": "null"
@@ -17977,7 +17973,7 @@
         "description": "One message of the send log (one notification on one channel).",
         "properties": {
           "address": {
-            "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+            "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
             "type": [
               "string",
               "null"
@@ -22507,7 +22503,7 @@
                   "type": "string"
                 },
                 "failure": {
-                  "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
+                  "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
                   "type": [
                     "string",
                     "null"
@@ -22529,12 +22525,9 @@
                   "x-autoxide-untrusted": true
                 },
                 "recipient": {
-                  "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
+                  "description": "The recipient, masked: the first letter and the domain.",
                   "example": "a***@example.com",
-                  "type": [
-                    "string",
-                    "null"
-                  ],
+                  "type": "string",
                   "x-autoxide-untrusted": true
                 },
                 "sent_at": {
@@ -22568,6 +22561,7 @@
               },
               "required": [
                 "id",
+                "recipient",
                 "status",
                 "copy",
                 "created_at",
@@ -23608,7 +23602,7 @@
               "description": "One message of the send log (one notification on one channel).",
               "properties": {
                 "address": {
-                  "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+                  "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
                   "type": [
                     "string",
                     "null"
@@ -25557,7 +25551,7 @@
                   ]
                 },
                 "granted_by": {
-                  "description": "Who shared it.",
+                  "description": "Who shared it; the nil UUID once the sharer's account is deleted.",
                   "format": "uuid",
                   "type": "string"
                 },
@@ -29024,7 +29018,7 @@
             "x-autoxide-untrusted": true
           },
           "ready": {
-            "description": "`true` when nothing blocks and there is no conflict.",
+            "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
             "type": "boolean"
           },
           "rows": {
@@ -29044,7 +29038,7 @@
             "type": "string"
           },
           "tables": {
-            "description": "Every tenant-level table, in copy order.",
+            "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
             "items": {
               "$ref": "#/components/schemas/RelocationTable"
             },
@@ -30948,7 +30942,7 @@
             ]
           },
           "granted_by": {
-            "description": "Who shared it.",
+            "description": "Who shared it; the nil UUID once the sharer's account is deleted.",
             "format": "uuid",
             "type": "string"
           },
@@ -43602,7 +43596,7 @@
         "x-permissions": []
       },
       "put": {
-        "description": "Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of\nyour account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.\nYour current verified number stays until then. Asking again sends a new code and the old one stops working. At\nmost 5 codes per hour for an account, 5 per hour to one number in this tenant, and\n`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server. When the SMS\nprovider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still\ncounts for the number unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells\nyou.",
+        "description": "Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of\nyour account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.\nYour current verified number stays until then. Asking again sends a new code and the old one stops working. At\nmost 5 codes per hour for an account, 5 per hour to one number in this tenant, and\n`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server; a tenant sends at most\n`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` (default 200) codes per hour in all. When the SMS\nprovider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still\ncounts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells\nyou.",
         "operationId": "auth_start_phone_verification",
         "parameters": [
           {
@@ -43710,7 +43704,7 @@
                 }
               }
             },
-            "description": "Too many codes for this account or to this number; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many codes for this account, to this number (in this tenant or across the server), or from this tenant; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -66811,7 +66805,7 @@
                 }
               }
             },
-            "description": "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken`, `tenant_placement_behind` or `tenant_too_deep` (the tenant tree would go past its deepest level). A dry run lists every reason."
+            "description": "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken`, `tenant_placement_behind`, `tenant_too_deep` (the tenant tree would go past its deepest level), `tenancy.relocation_remap_missing` or `tenancy.relocation_remap_invalid` (a module's merge remap). A dry run lists every reason."
           },
           "422": {
             "content": {
@@ -67556,7 +67550,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`)."
+            "description": "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422)."
           },
           "409": {
             "content": {
@@ -67690,7 +67684,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`)."
+            "description": "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422)."
           },
           "422": {
             "content": {
@@ -67987,7 +67981,7 @@
         "x-permissions": []
       },
       "post": {
-        "description": "Gives a person, everyone holding a role, or everyone whose membership is at an organization unit a relation\n(e.g. `viewer`) on one record, until `expires_at` or until revoked. Requires the kind's manage permission on\nthe record and every permission the relation gives (you cannot share access you lack). The receivers must\nstill hold those permissions somewhere: a share widens which records a permission reaches, it never adds a\npermission. Sharing again with the same subject and relation returns the share with `200` and its new expiry.\nOnly someone who reaches the record through their own scope can share it: a person who reaches it through a share\ncannot share it on, renew their own share, or revoke others'.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Gives a person, everyone holding a role, or everyone whose membership is at an organization unit a relation\n(e.g. `viewer`) on one record, until `expires_at` or until revoked. Requires the kind's manage permission on\nthe record and every permission the relation gives (you cannot share access you lack). The receivers must\nstill hold those permissions somewhere: a share widens which records a permission reaches, it never adds a\npermission. Sharing again with the same subject and relation returns the share with `200` and its new expiry.\nOnly someone who reaches the record through their own scope can share it: a person who reaches it through a share\ncannot share it on, renew their own share, or revoke others'.\n\nWhile you hold temporary access (an activated role), the share ends with it at the latest (`expires_at` is cut to\nits end) and is withdrawn if it ends early; sharing again then leaves a lasting share someone made as it is\n(`200`, unchanged). Sharing a relation that gives a sensitive permission needs a recent sign-in.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "kernel_create_share",
         "parameters": [
           {
@@ -68035,7 +68029,7 @@
                 }
               }
             },
-            "description": "Already shared with this subject and relation; the expiry is updated."
+            "description": "Already shared with this subject and relation; the expiry is updated (with temporary access, a lasting share is returned unchanged)."
           },
           "201": {
             "content": {
@@ -68073,7 +68067,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes. The relation gives a sensitive permission and the sign-in is not recent: `step_up_required`."
           },
           "403": {
             "content": {
@@ -68083,7 +68077,7 @@
                 }
               }
             },
-            "description": "You lack the kind's manage permission (`permission_denied`) a permission of the relation on this record (`kernel.share_escalation`), or, for a kind with a guard and a record that is not yours, the guard permission (`kernel.share_guard_missing`)."
+            "description": "You lack the kind's manage permission (`permission_denied`) a permission of the relation on this record (`kernel.share_escalation`), or, for a kind with a guard and a record that is not yours, the guard permission (`kernel.share_guard_missing`). Part of your permissions holds only from some addresses or at some hours and the subject is you, a role you hold or your unit (`kernel.share_self_temporary`). A relation that gives a sensitive permission cannot be shared with an API key or OAuth client (`step_up_not_delegable`)."
           },
           "404": {
             "content": {
@@ -68103,7 +68097,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+            "description": "Another request is sharing the same record with the same subject and relation right now; code `kernel.share_busy`. Send it again."
           },
           "422": {
             "content": {
@@ -68750,7 +68744,7 @@
     },
     "/api/v1/kernel/tenant/relocation-requests/{id}": {
       "get": {
-        "description": "Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it.",
+        "description": "Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your\ntenant's data export leaves out are left out here too (no row count, conflict or warning about them).",
         "operationId": "kernel_get_relocation_request",
         "parameters": [
           {
@@ -69757,7 +69751,7 @@
         ]
       },
       "post": {
-        "description": "An administrator of the tenant itself with `kernel.data.export`, or platform staff with\n`kernel.tenants.operate` who entered the tenant under a support access grant in force (header\n`Autoxide-Tenant`). The request and every download are recorded in the tenant's own audit\nevents (`kernel.tenant_export_requested`, `kernel.tenant_export_accessed`). The export runs in the background into one JSON Lines file (one line per\nrecord, `{\"table\": …, \"row\": {…}}`; password hashes and secrets left out; uploaded file contents\nare not included). Poll `GET …/exports/{export_id}` until it is `ready`. If an export is already\nrunning it is returned instead of starting another.",
+        "description": "An administrator of the tenant itself with `kernel.data.export`, or platform staff with\n`kernel.tenants.operate` who entered the tenant under a support access grant in force (header\n`Autoxide-Tenant`). Starting an export, downloading it and making a download link need a recent sign-in\n(`step_up_required`); an API key or OAuth client cannot do them. The request and every download are recorded in the tenant's own audit\nevents (`kernel.tenant_export_requested`, `kernel.tenant_export_accessed`). The export runs in the background into one JSON Lines file (one line per\nrecord, `{\"table\": …, \"row\": {…}}`; password hashes and secrets left out; uploaded file contents\nare not included). Poll `GET …/exports/{export_id}` until it is `ready`. If an export is already\nrunning it is returned instead of starting another.",
         "operationId": "kernel_request_tenant_export",
         "parameters": [
           {
@@ -69822,7 +69816,7 @@
                 }
               }
             },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -69832,7 +69826,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`). An API key or OAuth client cannot take a copy of the data: `step_up_not_delegable`."
           },
           "404": {
             "content": {
@@ -70184,7 +70178,7 @@
                 }
               }
             },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -70194,7 +70188,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`). An API key or OAuth client cannot take a copy of the data: `step_up_not_delegable`."
           },
           "404": {
             "content": {
@@ -70330,7 +70324,7 @@
                 }
               }
             },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -70340,7 +70334,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`). An API key or OAuth client cannot take a copy of the data: `step_up_not_delegable`."
           },
           "404": {
             "content": {
@@ -71576,7 +71570,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`)."
+            "description": "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422)."
           },
           "404": {
             "content": {
@@ -71729,7 +71723,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`)."
+            "description": "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422)."
           },
           "404": {
             "content": {
@@ -72781,7 +72775,7 @@
     },
     "/api/v1/mail/messages": {
       "get": {
-        "description": "Requires `mail.messages.read`. One row per mail: masked recipient, template, status and provider code — never\nthe subject or body. Answers \"did the password reset mail to ada@example.com go out\":\n`?email=ada@example.com`; `?status=waiting` shows mail held by the tenant's sending limit. Rows are kept for\n`AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` days. Newest first unless `order=asc`.",
+        "description": "Requires `mail.messages.read`. One row per mail: masked recipient, template, status and provider code — never\nthe subject or body. Answers \"did the password reset mail to ada@example.com go out\":\n`?email=ada@example.com`; `?status=waiting` shows mail held by the tenant's sending limit. Rows are kept for\n`AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` days. Newest first unless `order=asc`. A mail whose sender marked its\nrecipient private (`Mail::private_recipient`, e.g. the answer to a personal data request) is never listed.",
         "operationId": "mail_list_mail_messages",
         "parameters": [
           {
@@ -72814,7 +72808,7 @@
             }
           },
           {
-            "description": "Only mail to this address (any case; `Name <address>` is accepted). Never matches a mail whose recipient is\nprivate.",
+            "description": "Only mail to this address (any case; `Name <address>` is accepted).",
             "in": "query",
             "name": "email",
             "required": false,
@@ -75379,7 +75373,7 @@
     },
     "/api/v1/notifications/me/push-subscriptions": {
       "post": {
-        "description": "Any signed-in user. Registering the same browser again updates it.",
+        "description": "Any signed-in user. Registering the same browser again updates it. The endpoint must be on a push service the server\nallows (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`), else 422 `notifications.push_subscription_invalid`.",
         "operationId": "notifications_add_my_push_subscription",
         "parameters": [
           {
@@ -80411,7 +80405,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in, or the move changes the inherited value of a setting that needs a recent sign-in (`step_up_required`); see `GET /api/v1/auth/me` for the codes."
           },
           "403": {
             "content": {
@@ -80421,7 +80415,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), or the move would widen your own access (`organizations.move_widens_access`)."
+            "description": "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), the move would widen your own access (`organizations.move_widens_access`), or it changes such a setting with an API key or OAuth client (`step_up_not_delegable`) or from an automation rule (`step_up_not_automatable`)."
           },
           "404": {
             "content": {
@@ -80451,7 +80445,7 @@
                 }
               }
             },
-            "description": "The new parent is the unit itself or below it (`org_cycle`), or the tree would be too deep (`org_depth_exceeded`)."
+            "description": "The new parent is the unit itself or below it (`org_cycle`), the tree would be too deep (`org_depth_exceeded`), or the values the moved branch would inherit break a rule between settings (`validation_failed`, as when saving them)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -80705,7 +80699,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in, or the setting needs a recent sign-in (`step_up_required`); see `GET /api/v1/auth/me` for the codes."
           },
           "403": {
             "content": {
@@ -80715,7 +80709,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), or the unit is not active (`org_frozen`)."
+            "description": "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), the unit is not active (`org_frozen`), or the setting needs a recent sign-in that an API key or OAuth client cannot give (`step_up_not_delegable`) or an automation rule cannot give (`step_up_not_automatable`)."
           },
           "404": {
             "content": {
@@ -80859,7 +80853,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in, or the setting needs a recent sign-in (`step_up_required`); see `GET /api/v1/auth/me` for the codes."
           },
           "403": {
             "content": {
@@ -80869,7 +80863,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), or the unit is not active (`org_frozen`)."
+            "description": "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), the unit is not active (`org_frozen`), or the setting needs a recent sign-in that an API key or OAuth client cannot give (`step_up_not_delegable`) or an automation rule cannot give (`step_up_not_automatable`)."
           },
           "404": {
             "content": {
@@ -86525,7 +86519,7 @@
     },
     "/api/v1/privacy/subject-requests/links": {
       "post": {
-        "description": "Always answers `202` the same way, whether or not the address is known: the address is looked up and the mail\nsent by a background job a moment later, so neither the answer nor its timing reveals who is in the records.\nWhen the address belongs to a data subject without an account, a mail in the language of `Accept-Language` brings\na link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`) and see where\nthey stand (`POST /api/v1/privacy/subject-requests/status`). At most 3 asks per address per day; users sign in\ninstead.",
+        "description": "Always answers `202` the same way, whether or not the address is known: the address is looked up and the mail\nsent by a background job a moment later, so neither the answer nor its timing reveals who is in the records.\nEither way one mail in the language of `Accept-Language` goes to the address: when it belongs to a data subject\nwithout an account, a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`)\nand see where they stand (`POST /api/v1/privacy/subject-requests/status`); otherwise a mail saying the address cannot\nbe used to get one. At most 3 asks per address per day (more: still `202`, nothing sent), 10 per network and 60 for\nthe whole tenant per hour; users sign in instead.",
         "operationId": "privacy_request_subject_request_link",
         "parameters": [
           {
@@ -86553,7 +86547,7 @@
         },
         "responses": {
           "202": {
-            "description": "If the address belongs to a data subject without an account, a mail is on its way."
+            "description": "A mail is on its way to the address: a link if it belongs to a data subject without an account, otherwise a mail saying it cannot be used to get one."
           },
           "403": {
             "content": {
@@ -86583,7 +86577,7 @@
                 }
               }
             },
-            "description": "Too many asks from this network in the last hour (10); code `privacy.request_link_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many asks in the last hour from this network (10, code `privacy.request_link_rate_limited`) or for this tenant (60, code `privacy.request_link_busy`; the same for every address). Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"

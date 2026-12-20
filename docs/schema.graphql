@@ -2972,13 +2972,17 @@ input FeedbackRequestInput {
 	The recipient address.
 	"""
 	email: String!
+	"""
+	`hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.
+	`complaint`: the recipient reported a mail as spam.
+	"""
 	kind: String!
 	"""
 	The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
 	the bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another
 	tenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming
-	this tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail
-	delivered to `email`.
+	this tenant but no mail to `email` sent under it still in the log: a complaint is recorded by address only, a hard
+	bounce is ignored (answered as a first hard bounce). Unset: the most recent mail delivered to `email`.
 	"""
 	message_id: String
 }
@@ -2988,7 +2992,9 @@ What recording a report did.
 """
 type FeedbackResponse {
 	"""
-	Whether this report made the address suppressed (it was not before).
+	Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a
+	private recipient, or one naming (by `message_id`) a mail of this tenant with no copy to `email` in the log
+	(cleared, sent to another address, not marked sent yet), what a first hard bounce of an address answers.
 	"""
 	suppressed: Boolean
 }
@@ -4006,8 +4012,7 @@ type MailMessageResponse {
 	created_at: String
 	"""
 	Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-	the sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted
-	before the mail could be sent); `null` otherwise.
+	the sender may no longer view it); `null` otherwise.
 	"""
 	failure: String
 	"""
@@ -4019,9 +4024,7 @@ type MailMessageResponse {
 	"""
 	provider_code: String
 	"""
-	The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private
-	(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches
-	an address, not even through the `email` filter.
+	The recipient, masked: the first letter and the domain.
 	"""
 	recipient: String
 	"""
@@ -6677,9 +6680,10 @@ type Mutation {
 	your account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.
 	Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
 	most 5 codes per hour for an account, 5 per hour to one number in this tenant, and
-	`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server. When the SMS
+	`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server; a tenant sends at most
+	`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` (default 200) codes per hour in all. When the SMS
 	provider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still
-	counts for the number unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
+	counts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
 	you.
 	
 	REST: `PUT /api/v1/auth/me/phone`.
@@ -7165,6 +7169,10 @@ type Mutation {
 	Only someone who reaches the record through their own scope can share it: a person who reaches it through a share
 	cannot share it on, renew their own share, or revoke others'.
 	
+	While you hold temporary access (an activated role), the share ends with it at the latest (`expires_at` is cut to
+	its end) and is withdrawn if it ends early; sharing again then leaves a lasting share someone made as it is
+	(`200`, unchanged). Sharing a relation that gives a sensitive permission needs a recent sign-in.
+	
 	An AI agent's call waits for a person's approval (202, see `x-approval`).
 	
 	REST: `POST /api/v1/kernel/shares`.
@@ -7573,7 +7581,8 @@ type Mutation {
 	
 	An administrator of the tenant itself with `kernel.data.export`, or platform staff with
 	`kernel.tenants.operate` who entered the tenant under a support access grant in force (header
-	`Autoxide-Tenant`). The request and every download are recorded in the tenant's own audit
+	`Autoxide-Tenant`). Starting an export, downloading it and making a download link need a recent sign-in
+	(`step_up_required`); an API key or OAuth client cannot do them. The request and every download are recorded in the tenant's own audit
 	events (`kernel.tenant_export_requested`, `kernel.tenant_export_accessed`). The export runs in the background into one JSON Lines file (one line per
 	record, `{"table": …, "row": {…}}`; password hashes and secrets left out; uploaded file contents
 	are not included). Poll `GET …/exports/{export_id}` until it is `ready`. If an export is already
@@ -8067,7 +8076,8 @@ type Mutation {
 	"""
 	Register this browser for push notifications.
 	
-	Any signed-in user. Registering the same browser again updates it.
+	Any signed-in user. Registering the same browser again updates it. The endpoint must be on a push service the server
+	allows (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`), else 422 `notifications.push_subscription_invalid`.
 	
 	REST: `POST /api/v1/notifications/me/push-subscriptions`.
 	"""
@@ -9209,10 +9219,11 @@ type Mutation {
 	
 	Always answers `202` the same way, whether or not the address is known: the address is looked up and the mail
 	sent by a background job a moment later, so neither the answer nor its timing reveals who is in the records.
-	When the address belongs to a data subject without an account, a mail in the language of `Accept-Language` brings
-	a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`) and see where
-	they stand (`POST /api/v1/privacy/subject-requests/status`). At most 3 asks per address per day; users sign in
-	instead.
+	Either way one mail in the language of `Accept-Language` goes to the address: when it belongs to a data subject
+	without an account, a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`)
+	and see where they stand (`POST /api/v1/privacy/subject-requests/status`); otherwise a mail saying the address cannot
+	be used to get one. At most 3 asks per address per day (more: still `202`, nothing sent), 10 per network and 60 for
+	the whole tenant per hour; users sign in instead.
 	
 	REST: `POST /api/v1/privacy/subject-requests/links`.
 	"""
@@ -10463,9 +10474,9 @@ One message of the send log (one notification on one channel).
 """
 type NotificationMessage {
 	"""
-	Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
-	`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
-	or a guardian.
+	Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a
+	person without an account or a guardian (a data request's outcome, a request link, an address confirmation)
+	leave no row in the send log.
 	"""
 	address: String
 	"""
@@ -13990,7 +14001,8 @@ type Query {
 	"""
 	Get a request of your tenant.
 	
-	Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it.
+	Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your
+	tenant's data export leaves out are left out here too (no row count, conflict or warning about them).
 	
 	REST: `GET /api/v1/kernel/tenant/relocation-requests/{id}`. Permission: `kernel.relocations.request`.
 	"""
@@ -14996,7 +15008,8 @@ type Query {
 	Requires `mail.messages.read`. One row per mail: masked recipient, template, status and provider code — never
 	the subject or body. Answers "did the password reset mail to ada@example.com go out":
 	`?email=ada@example.com`; `?status=waiting` shows mail held by the tenant's sending limit. Rows are kept for
-	`AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` days. Newest first unless `order=asc`.
+	`AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` days. Newest first unless `order=asc`. A mail whose sender marked its
+	recipient private (`Mail::private_recipient`, e.g. the answer to a personal data request) is never listed.
 	
 	REST: `GET /api/v1/mail/messages`. Permission: `mail.messages.read`.
 	"""
@@ -15014,8 +15027,7 @@ type Query {
 		"""
 		until: String,
 		"""
-		Only mail to this address (any case; `Name <address>` is accepted). Never matches a mail whose recipient is
-		private.
+		Only mail to this address (any case; `Name <address>` is accepted).
 		"""
 		email: String,
 		"""
@@ -16783,7 +16795,9 @@ type RelocationPlan {
 	"""
 	placement: String
 	"""
-	`true` when nothing blocks and there is no conflict.
+	`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+	blocking reasons about tables its data export leaves out are replaced by one blocker
+	`tenancy.relocation_withheld` (no count; `ready` stays as it was).
 	"""
 	ready: Boolean
 	"""
@@ -16796,7 +16810,8 @@ type RelocationPlan {
 	"""
 	source_tenant_id: ID
 	"""
-	Every tenant-level table, in copy order.
+	Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+	out, and `rows` then counts without them).
 	"""
 	tables: [RelocationTable]
 	target: String
@@ -17935,7 +17950,7 @@ type Share {
 	"""
 	expires_at: String
 	"""
-	Who shared it.
+	Who shared it; the nil UUID once the sharer's account is deleted.
 	"""
 	granted_by: ID
 	id: ID

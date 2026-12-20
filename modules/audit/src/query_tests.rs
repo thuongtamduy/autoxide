@@ -445,6 +445,43 @@ async fn kiem_chuoi_qua_api() {
     .unwrap();
 }
 
+/// Khoá chuỗi bị sửa tay trong database (cho nghỉ mà không bọc lại): kết quả đã lưu và lần kiểm mới đều báo `broken` kèm
+/// lý do, không thành lỗi "không mở được khoá".
+#[tokio::test]
+async fn khoa_chuoi_bi_sua_tay_thi_kiem_bao_hong() {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("checker", 9, &["audit.verify"])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let now = Timestamp::now();
+        record(&app, Uuid::now_v7(), None, now, json!({"after": {"n": 1}})).await;
+        let intact = verified(&app, "checker").await;
+        assert_eq!(intact["data"]["status"], "intact", "{intact}");
+
+        let tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE kernel_data_keys SET retired_at = created_at WHERE retired_at IS NULL")
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let (status, stored) = get(&app, "/api/v1/audit/verification", "checker").await;
+        assert_eq!(status, StatusCode::OK, "{stored}");
+        assert_eq!(stored["data"]["status"], "broken", "{stored}");
+        assert_eq!(stored["data"]["reason"], crate::chain::KEY_TAMPERED, "{stored}");
+
+        let checked = verified(&app, "checker").await;
+        assert_eq!(checked["data"]["status"], "broken", "{checked}");
+        assert_eq!(checked["data"]["reason"], crate::chain::KEY_TAMPERED, "{checked}");
+    })
+    .await
+    .unwrap();
+}
+
 /// Trường mang bí mật trong payload không vào audit log, và dòng đã che vẫn nằm trong chuỗi kiểm được.
 #[tokio::test]
 async fn che_bi_mat_khi_ghi() {

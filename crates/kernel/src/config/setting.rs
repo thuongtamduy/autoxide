@@ -70,7 +70,7 @@ impl Setting {
     }
 
     /// A secret that declares its own `<NAME>_FILE` setting: no generic `_FILE` variable for it (see
-    /// [`ConfigSource::file_for`](super::ConfigSource::file_for)).
+    /// `ConfigSource::file_for`).
     pub const fn without_file(mut self) -> Self {
         self.file = false;
         self

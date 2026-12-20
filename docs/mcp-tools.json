@@ -12083,7 +12083,7 @@
               "maxProperties": 1000,
               "properties": {
                 "conditions": {
-                  "description": "When the roles here take effect (IP ranges, working hours); leave out for always.",
+                  "description": "When the roles here take effect (IP ranges, working hours); `null` for always; left out keeps\nwhat the membership at this unit has (none for a new unit).",
                   "maxItems": 1000,
                   "maxProperties": 1000,
                   "oneOf": [
@@ -12791,7 +12791,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Add or change your phone number: sends a 6-digit code by SMS to it, valid 10 minutes; then call `confirm_phone` with the code. Your current verified number stays until then. At most 5 codes per hour for an account and 5 per hour to one number (fewer across the server). If the SMS fails, nothing is kept and the try does not count for your account. Needs a password session.",
+      "description": "Add or change your phone number: sends a 6-digit code by SMS to it, valid 10 minutes; then call `confirm_phone` with the code. Your current verified number stays until then. At most 5 codes per hour for an account and 5 per hour to one number in the tenant; the server also caps codes per hour to one number across all tenants and per tenant in total (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`, `AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`). If the SMS fails, nothing is kept and the try does not count for your account. Needs a password session.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A phone number for your account, and the language of the SMS.",
@@ -18646,7 +18646,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Create a download link for a `ready` data export of a tenant: it works without signing in for 24 hours, and a new link replaces the previous one. This is how to get the file's content. An AI agent's call waits for a person's approval.",
+      "description": "Create a download link for a `ready` data export of a tenant: it works without signing in for 24 hours, and a new link replaces the previous one. This is how to get the file's content. An AI agent's call waits for a person's approval; any other API key or OAuth client is refused (`step_up_not_delegable`).",
       "input_schema": {
         "additionalProperties": false,
         "maxProperties": 1000,
@@ -19472,7 +19472,7 @@
         "status_tool": "kernel.get_tenant_export"
       },
       "deprecation": null,
-      "description": "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with `kernel.get_tenant_export` until it is `ready`, then get a download link with `kernel.create_tenant_export_link`.",
+      "description": "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with `kernel.get_tenant_export` until it is `ready`, then get a download link with `kernel.create_tenant_export_link`. Needs a person who signed in a moment ago: an API key or OAuth client is always refused (`step_up_not_delegable`).",
       "input_schema": {
         "additionalProperties": false,
         "maxProperties": 1000,
@@ -21519,7 +21519,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -21538,7 +21538,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -21777,7 +21777,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it.",
+      "description": "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it. Tables your tenant's data export leaves out are left out here too.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which split / merge, or which request of your tenant.",
@@ -21890,7 +21890,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -21909,7 +21909,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -27499,7 +27499,7 @@
                 ]
               },
               "granted_by": {
-                "description": "Who shared it.",
+                "description": "Who shared it; the nil UUID once the sharer's account is deleted.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -29454,7 +29454,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -29473,7 +29473,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -30531,7 +30531,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -30550,7 +30550,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -31917,7 +31917,7 @@
                 ]
               },
               "granted_by": {
-                "description": "Who shared it.",
+                "description": "Who shared it; the nil UUID once the sharer's account is deleted.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -33157,7 +33157,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -33177,12 +33177,9 @@
                 ]
               },
               "recipient": {
-                "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
+                "description": "The recipient, masked: the first letter and the domain.",
                 "example": "a***@example.com",
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string"
               },
               "sent_at": {
                 "description": "When the receiving server accepted the mail.",
@@ -33213,6 +33210,7 @@
             },
             "required": [
               "id",
+              "recipient",
               "status",
               "copy",
               "created_at",
@@ -33494,7 +33492,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List this tenant's outgoing mail, newest first: masked recipient, template, status (`queued`, `waiting` for the sending limit, `sent`, `failed`, `bounced`, `complained`, `skipped`) and provider code — never the subject or body; the recipient is `null` when the sender marked it private. Filter by `email` to answer \"did the mail to this person go out\". Follow `pagination.next_cursor` for more.",
+      "description": "List this tenant's outgoing mail, newest first: masked recipient, template, status (`queued`, `waiting` for the sending limit, `sent`, `failed`, `bounced`, `complained`, `skipped`) and provider code — never the subject or body; mail whose sender marked its recipient private is not listed. Filter by `email` to answer \"did the mail to this person go out\". Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Filters and paging of the mail log.",
@@ -33515,7 +33513,7 @@
             ]
           },
           "email": {
-            "description": "Only mail to this address (any case; `Name <address>` is accepted). Never matches a mail whose recipient is\nprivate.",
+            "description": "Only mail to this address (any case; `Name <address>` is accepted).",
             "type": [
               "string",
               "null"
@@ -33581,7 +33579,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -33601,12 +33599,9 @@
                 ]
               },
               "recipient": {
-                "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
+                "description": "The recipient, masked: the first letter and the domain.",
                 "example": "a***@example.com",
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string"
               },
               "sent_at": {
                 "description": "When the receiving server accepted the mail.",
@@ -33637,6 +33632,7 @@
             },
             "required": [
               "id",
+              "recipient",
               "status",
               "copy",
               "created_at",
@@ -33702,6 +33698,80 @@
       ],
       "stability": "official",
       "title": "List mail messages"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Record what a mail provider reported about one recipient address of this tenant: `hard_bounce` (the address was refused for good; suppressed after `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT` bounces at least 24 hours apart) or `complaint` (reported as spam; suppressed at once). Give `message_id` (the mail's `Message-ID`) when known: the report then reaches exactly that mail. Sending the same report again does not suppress twice (a hard bounce resent within 24 hours is not counted toward the limit) but adds to the address's report counts.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One report from a mail provider about one recipient address.",
+        "maxProperties": 1000,
+        "properties": {
+          "code": {
+            "description": "The status the provider gave, e.g. `550 5.1.1`; at most 20 characters are kept.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "description": "The recipient address.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.\n`complaint`: the recipient reported a mail as spam. No other value.",
+            "type": "string"
+          },
+          "message_id": {
+            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional). Set: the report applies\nto that mail of this tenant (another tenant's is `mail.message_not_found`, nothing recorded); one naming this\ntenant but no mail to `email` sent under it still in the log: a complaint is recorded by address only, a hard\nbounce is ignored (answered as a first hard bounce). Unset: the most recent mail delivered to `email`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "name": "mail.record_mail_feedback",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "What recording a report did.",
+            "properties": {
+              "suppressed": {
+                "description": "Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a\nprivate recipient, or one naming (by `message_id`) a mail of this tenant with no copy to `email` in the log\n(cleared, sent to another address, not marked sent yet), what a first hard bounce of an address answers.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "suppressed"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "mail.feedback.write"
+      ],
+      "stability": "official",
+      "title": "Record mail feedback"
     },
     {
       "annotations": {
@@ -34607,7 +34677,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+                "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
                 "type": [
                   "string",
                   "null"
@@ -35211,7 +35281,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+                "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
                 "type": [
                   "string",
                   "null"
@@ -36402,7 +36472,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+                "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
                 "type": [
                   "string",
                   "null"

@@ -34,6 +34,10 @@ use crate::events;
 use crate::session::entity::RefreshTokenRow;
 use crate::user::UserService;
 
+mod text;
+
+use text::{clip, one_line};
+
 // Câu cuối chung của mọi thư: "nếu không phải bạn thì làm gì". `macro_rules!` vì `concat!` chỉ nhận chữ viết sẵn.
 macro_rules! not_you {
     () => {
@@ -330,6 +334,8 @@ pub(crate) struct SecurityMail {
     pub users: Arc<UserService>,
     pub mailer: Arc<dyn Mailer>,
     pub translations: Translations,
+    /// Cài đặt theo nút (`organizations`, nếu có): ngôn ngữ của khách cho người chưa chọn ngôn ngữ.
+    pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
 }
 
 /// Mỗi event ở [`LISTENED`] một subscription, cùng một bên xử lý.
@@ -624,7 +630,10 @@ impl SecurityMail {
         if crate::pending_registration::is_pending_in(&read, user.id).await? {
             return Ok(());
         }
-        let language = user.locale.as_deref().and_then(Language::from_tag).unwrap_or(Language::En);
+        let language = match user.locale.as_deref().and_then(Language::from_tag) {
+            Some(language) => language,
+            None => self.tenant_language(tenant).await,
+        };
         let at = event.occurred_at.format("%Y-%m-%d %H:%M").to_string();
         let mut params: Vec<(&str, &str)> = vec![("email", user.email.as_str()), ("at", &at)];
         params.extend(alert.params.iter().map(|(key, value)| (*key, value.as_str())));
@@ -654,6 +663,27 @@ impl SecurityMail {
     }
 }
 
+impl SecurityMail {
+    /// Ngôn ngữ của khách (`organizations.language` ở nút gốc) cho người chưa chọn ngôn ngữ; chưa đặt, không có
+    /// `organizations` hay đọc lỗi thì tiếng Anh — thư cảnh báo không chờ cài đặt.
+    async fn tenant_language(&self, tenant: &TenantContext) -> Language {
+        let Some(orgs) = &self.orgs else { return Language::En };
+        let root = autoxide_kernel::tenancy::root_of(tenant.id());
+        match orgs.setting(tenant, root, "organizations.language").await {
+            Ok(found) => found
+                .and_then(|found| found.value)
+                .as_ref()
+                .and_then(Value::as_str)
+                .and_then(Language::from_tag)
+                .unwrap_or(Language::En),
+            Err(error) => {
+                tracing::warn!(error = %error, "could not read the tenant language for a security mail");
+                Language::En
+            }
+        }
+    }
+}
+
 /// Số E.164 trong payload ở dạng che (`+8491****678`); không đọc được thì `-`.
 fn masked_phone(value: &Value) -> String {
     value
@@ -672,80 +702,9 @@ fn subject_user(event: &Delivered) -> Option<Uuid> {
     event.subject.as_deref()?.strip_prefix("auth.user:")?.parse().ok()
 }
 
-/// Chữ người dùng tự đặt, trên một dòng (xuống dòng, ký tự điều khiển thành dấu cách) và tối đa [`NAME_MAX`] ký tự:
-/// không tách thành đoạn riêng trông như câu của hệ thống trong thư.
-fn one_line(value: &Value) -> String {
-    clip(value.as_str().unwrap_or_default(), NAME_MAX)
-}
-
-/// Một dòng, tối đa `max` ký tự, và không còn gì trình đọc thư tự biến thành link: tên do người đã chiếm phiên tự đặt
-/// không thành link lừa đảo bấm được trong thư bảo mật thật. Trình đọc thư nhận cả tên miền trần (`acct-help.com`),
-/// mọi kiểu hoa thường (`WWW.`), địa chỉ email: nên `.` thành `[.]`, `@` thành `[at]`, `://` bỏ. Ký tự định dạng
-/// (đảo chiều chữ U+202E, khoảng trắng không rộng…) bị bỏ: chúng làm chữ hiện khác với chữ thật.
-fn clip(raw: &str, max: usize) -> String {
-    let visible: String = raw.chars().filter(|c| !is_format(*c)).map(ascii_lookalike).collect();
-    let words: Vec<&str> = visible
-        .split(|c: char| c.is_whitespace() || c.is_control())
-        .filter(|word| !word.is_empty())
-        .collect();
-    // Thay trước rồi mới cắt: kết quả không bao giờ quá `max` ký tự.
-    let line = words.join(" ").replace("://", " ").replace('.', "[.]").replace('@', "[at]");
-    line.chars().take(max).collect()
-}
-
-/// Dấu chấm và `@` dạng Unicode mà chuẩn tên miền (UTS 46) hay trình đọc thư (NFKC) coi như `.` / `@`: đưa về ASCII
-/// để bước thay ở `clip` bắt được.
-fn ascii_lookalike(c: char) -> char {
-    match c {
-        '\u{3002}' | '\u{FF0E}' | '\u{FF61}' | '\u{2024}' | '\u{FE52}' => '.',
-        '\u{FF20}' | '\u{FE6B}' => '@',
-        '\u{FF1A}' => ':',
-        '\u{FF0F}' => '/',
-        other => other,
-    }
-}
-
-/// Ký tự vô hình (Unicode loại Cf, và ký tự trông như khoảng trống): gạch nối mềm, khoảng trắng / nối không rộng, dấu
-/// hướng chữ, BOM, tag characters. Dải U+200B–U+200F gồm cả ZWJ / ZWNJ: emoji ghép hay chữ Ấn / Ba Tư trong tên hiện
-/// kém đi, đổi lại chữ trong thư hiện đúng như chữ thật.
-fn is_format(c: char) -> bool {
-    matches!(
-        c,
-        '\u{AD}'
-            | '\u{61C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{2800}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{FFF9}'..='\u{FFFB}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
-
 /// Mốc RFC 3339 trong payload viết cho người đọc (`2026-12-10 08:00`); đọc không được thì để nguyên.
 fn readable(value: &Value) -> String {
     let raw = value.as_str().unwrap_or_default();
     autoxide_kernel::time::Timestamp::parse_rfc3339(raw)
         .map_or_else(|_| raw.to_owned(), |at| at.format("%Y-%m-%d %H:%M"))
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn chu_tu_dat_tren_mot_dong_va_cat_ngan() {
-        let value = serde_json::json!("Go\n\nhttps://e.co\tWWW.e.co x@e.com \u{202E}moc");
-        let wide = serde_json::json!("evil\u{3002}com x\u{FF20}e\u{FF0E}co");
-        assert_eq!(super::one_line(&wide), "evil[.]com x[at]e[.]co");
-        let ats = serde_json::json!("@".repeat(100));
-        assert_eq!(super::one_line(&ats).chars().count(), super::NAME_MAX, "thay rồi mới cắt");
-        assert_eq!(super::one_line(&value), "Go https e[.]co WWW[.]e[.]co x[at]e[.]com moc");
-        let long = serde_json::json!("x".repeat(500));
-        assert_eq!(super::one_line(&long).chars().count(), super::NAME_MAX);
-    }
 }

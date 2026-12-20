@@ -24,8 +24,8 @@
 //! nhận thêm một tin (thừa còn hơn mất hạn). Tối đa [`MAX_HOLDERS`] người (hay
 //! `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` nếu nhỏ hơn).
 //!
-//! Yêu cầu hỗ trợ (`auth.support_access_requested`) vẫn gửi mọi quản trị viên của khách: người duyệt được là người giữ
-//! role mang mọi permission.
+//! Yêu cầu hỗ trợ (`auth.support_access_requested`) gửi người giữ `auth.support_access.approve` ở gốc khách (người
+//! duyệt được), theo cùng đường người giữ quyền ở trên; không ai giữ thì về mọi quản trị viên của khách.
 
 use std::sync::Arc;
 
@@ -39,6 +39,7 @@ use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_kernel::unstable::access::{HolderKind, HolderQuery};
+use autoxide_privacy::api::RequestLinkReply;
 
 use crate::api::{Notification, NotificationKind, Reason, Recipient};
 use crate::group::PAGE;
@@ -148,9 +149,10 @@ impl EventHandler for PrivacyContactListener {
 }
 
 /// Chủ thể không tài khoản xin lại link yêu cầu (`privacy`): hỏi `privacy` địa chỉ và token NGAY LÚC GỬI qua
-/// `RequestLinks` (event chỉ mang ID, không địa chỉ, không token), rồi gửi thư tới đúng địa chỉ đó. `privacy` trả `None`
-/// (lần xin đã quá một ngày, chủ thể vừa bị xoá, module tắt) thì thôi. Giao lại event không gửi trùng: khoá tin theo
-/// `link_id` (token sinh lại ở lần giao sau không được dùng vì tin đã có).
+/// `RequestLinks` (event chỉ mang ID, không địa chỉ, không token), rồi gửi thư tới đúng địa chỉ đó — link khi địa chỉ
+/// khớp chủ thể, thư "không có hồ sơ" khi không. `privacy` trả `None` (lần xin đã quá một ngày hay đã dọn, module tắt)
+/// thì thôi. Giao lại event không gửi trùng: khoá tin theo
+/// `link_id` (token sinh lại ở lần giao sau không được dùng vì đã có dấu "đã gửi" — `crate::private_mail`).
 pub(crate) struct PrivacyRequestLinkListener {
     pub service: Arc<NotificationsService>,
     pub links: autoxide_kernel::module::Later<dyn autoxide_privacy::api::RequestLinks>,
@@ -165,26 +167,47 @@ impl EventHandler for PrivacyRequestLinkListener {
         let Some(links) = self.links.get()? else {
             return Ok(());
         };
-        let Some(mail) = links.request_link_mail(&event.tenant, link_id).await? else {
-            return Ok(());
-        };
-        let expires_at = mail.expires_at.format("%Y-%m-%d %H:%M");
-        let (kind, params) = match &mail.link {
-            Some(link) => {
-                (registry::PRIVACY_REQUEST_LINK, json!({"page": link, "expires_at": expires_at}))
+        // Lỗi khi hỏi `privacy` (chỉ nhánh khớp còn bước có thể lỗi: token, trang nhận link): chỉ ghi log trung tính, không
+        // để event giao lại — kết quả giao (lỗi, số lần thử, hàng chết) không được khác nhau theo địa chỉ có khớp hồ sơ
+        // không; thư mất thì người xin bấm xin lại.
+        let reply = match links.request_link_mail(&event.tenant, link_id).await {
+            Ok(Some(reply)) => reply,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                tracing::warn!(%link_id, code = error.code(), "privacy request link mail not prepared");
+                return Ok(());
             }
-            None => (
-                registry::PRIVACY_REQUEST_TOKEN,
-                json!({"token": mail.token, "expires_at": expires_at}),
-            ),
+        };
+        // Khớp hay không, đúng một thư riêng tư tới địa chỉ người xin gõ, cùng khoá chống trùng: hai trường hợp để lại cùng
+        // dấu vết (hàng đợi thư, dấu "đã gửi").
+        let (kind, params, email, locale) = match reply {
+            RequestLinkReply::Link(mail) => {
+                let expires_at = mail.expires_at.format("%Y-%m-%d %H:%M");
+                let (kind, params) = match &mail.link {
+                    Some(link) => (
+                        registry::PRIVACY_REQUEST_LINK,
+                        json!({"page": link, "expires_at": expires_at}),
+                    ),
+                    None => (
+                        registry::PRIVACY_REQUEST_TOKEN,
+                        json!({"token": mail.token, "expires_at": expires_at}),
+                    ),
+                };
+                (kind, params, mail.email, mail.locale)
+            }
+            RequestLinkReply::NoRecords(none) => {
+                (registry::PRIVACY_REQUEST_NONE, json!({}), none.email, none.locale)
+            }
+            // Loại trả lời mới của `privacy` mà bản này chưa biết: không gửi gì.
+            _ => return Ok(()),
         };
         let notification = Notification::new(
             kind.key(),
-            Recipient::Email(mail.email),
+            Recipient::Email(email),
             params,
             format!("{REQUEST_LINK_REQUESTED}:{link_id}"),
         )
-        .locale(mail.locale)
+        .locale(locale)
         .reason(Reason::Security);
         match self.service.notify(&event.tenant, notification).await {
             Ok(_) => Ok(()),
@@ -381,17 +404,17 @@ async fn to_holders(
     let Some(holders) = &service.holders else {
         return Ok(false);
     };
-    // Permission không còn khai (module `privacy` đổi tên mà quên sửa ở đây): không tra được → quản trị viên.
+    // Permission không còn khai (module nguồn đổi tên mà quên sửa ở đây): không tra được → quản trị viên.
     let Some(declared) = service.permissions.iter().find(|p| p.name() == permission).copied()
     else {
         tracing::warn!(
             permission,
-            "privacy deadline reminder: permission not declared, sent to tenant admins"
+            "notice for permission holders: permission not declared, sent to tenant admins"
         );
         return Ok(false);
     };
     // Gốc của khách (ID = ID khách), chỉ grant từ membership ở chính gốc (và role toàn quyền): đúng những người
-    // `require_at_root` của `privacy` cho qua. Không `not_inherited` thì permission không theo nút (như của `privacy`)
+    // `require_at_root` của `privacy` / `auth` cho qua. Không `not_inherited` thì permission không theo nút (như của `privacy`)
     // tính cả grant ở chi nhánh — người đó nhận nhắc mà mở yêu cầu thì bị 403.
     let query = HolderQuery::new(declared, root_of(tenant.id())).not_inherited();
     let max = service.config.group_max_recipients.min(MAX_HOLDERS);
@@ -412,7 +435,7 @@ async fn to_holders(
                 tracing::warn!(
                     permission,
                     code = error.code(),
-                    "privacy deadline reminder: holder lookup refused, sent to tenant admins"
+                    "notice for permission holders: holder lookup refused, sent to tenant admins"
                 );
                 return Ok(delivered);
             }
@@ -433,7 +456,7 @@ async fn to_holders(
                     tracing::warn!(
                         user_id = %holder.user_id,
                         code = error.code(),
-                        "privacy deadline reminder skipped a holder"
+                        "notice for permission holders skipped a holder"
                     );
                 }
                 Err(error) => return Err(error),
@@ -447,7 +470,7 @@ async fn to_holders(
             tracing::warn!(
                 permission,
                 max,
-                "privacy deadline reminder stopped at its most holders"
+                "notice for permission holders stopped at its most holders"
             );
             return Ok(delivered);
         }
@@ -455,7 +478,8 @@ async fn to_holders(
     }
 }
 
-/// Nhân sự nền tảng xin vào dữ liệu của khách: mỗi quản trị viên của khách (duyệt được) nhận một tin. Khoá chống trùng
+/// Nhân sự nền tảng xin vào dữ liệu của khách: mỗi người giữ `auth.support_access.approve` ở gốc của khách (đúng những
+/// người `auth` cho duyệt) nhận một tin; không có bên tra người giữ quyền hay không ai giữ thì quản trị viên. Khoá chống trùng
 /// theo ID yêu cầu, không theo ID event: `auth` có thể ghi event này hai lần cho cùng một yêu cầu (job mở yêu cầu duyệt
 /// chạy lại giữa hai transaction).
 pub(crate) struct SupportRequestListener(pub Arc<NotificationsService>);
@@ -492,7 +516,13 @@ impl EventHandler for SupportRequestListener {
             format!("support_access_requested:{key}"),
         )
         .reason(Reason::Role);
+        if to_holders(&self.0, &event.tenant, SUPPORT_ACCESS_APPROVE, &notification).await? {
+            return Ok(());
+        }
         self.0.notify(&event.tenant, notification).await?;
         Ok(())
     }
 }
+
+/// Permission duyệt yêu cầu hỗ trợ của `auth` (người duyệt cần nó ở gốc của khách).
+const SUPPORT_ACCESS_APPROVE: &str = "auth.support_access.approve";

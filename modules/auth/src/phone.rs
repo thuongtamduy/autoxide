@@ -11,7 +11,8 @@
 //! Hạn mức (đếm trong database, đúng khi chạy nhiều máy chủ — `Throttle` của kernel, khoá lưu dạng HMAC): mỗi tài
 //! khoản [`SENDS_PER_HOUR`] mã mỗi giờ, mỗi số [`SENDS_PER_NUMBER_PER_HOUR`] mã mỗi giờ trong khách và
 //! `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` mã mỗi giờ trên toàn máy chủ (không biến API thành công cụ nhắn tin hàng loạt
-//! tới số của người khác, kể cả bằng nhiều khách), mỗi tài khoản [`CONFIRMS_PER_HOUR`] lần thử mã mỗi giờ (dò 6 chữ số
+//! tới số của người khác, kể cả bằng nhiều khách), mỗi khách `AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` mã mỗi giờ tới mọi
+//! số (nhiều tài khoản, nhiều số không đẩy được hoá đơn SMS), mỗi tài khoản [`CONFIRMS_PER_HOUR`] lần thử mã mỗi giờ (dò 6 chữ số
 //! không được). Số điện thoại là dữ liệu cá nhân: không ghi log (chỉ dạng che), event chỉ lưu bản băm ở audit.
 
 use std::sync::Arc;
@@ -121,6 +122,8 @@ pub(crate) struct PhoneService {
     pub tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
     /// Số mã gửi tới một số mỗi giờ trên toàn máy chủ (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`).
     pub server_per_number: u32,
+    /// Số mã một khách gửi mỗi giờ tới mọi số (`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`).
+    pub tenant_per_hour: u32,
 }
 
 impl PhoneService {
@@ -156,48 +159,26 @@ impl PhoneService {
             return Err(already_verified());
         }
         let sender = self.sms.get()?.ok_or_else(sms_unavailable)?;
-        // Hạn mức trước khi ghi: tài khoản, rồi số trong khách, rồi số trên toàn máy chủ (mỗi bậc chỉ đếm khi bậc trước
-        // còn trong hạn mức). Lượt đã đếm được hoàn lại nếu gửi SMS lỗi.
-        let counted = self.count_send(tenant, user_id, &number).await?;
+        // Việc có thể lỗi mà không cần lượt (sinh mã, khoá băm, ngôn ngữ) làm TRƯỚC khi đếm: lỗi ở đây không tốn lượt.
         let code = crate::view_as::six_digits()?;
         let hash = self.code_hash(tenant, user_id, number.as_str(), &code).await?;
+        let language = self.users.mail_language(tenant, user.id, language).await?;
+        // Hạn mức trước khi ghi: tài khoản, số trong khách, khách, rồi số trên toàn máy chủ (mỗi bậc chỉ đếm khi bậc
+        // trước còn trong hạn mức). Không có trần tổng toàn máy chủ: lý do ở `docs/DECISIONS.md`.
+        let counted = self.count_send(tenant, user_id, &number).await?;
         let now = Timestamp::now();
         let expires = now + Duration::from_mins(CODE_MINUTES);
-        let transaction = tenant.db().begin_write().await?;
-        // Lần kiểm quyết định trong transaction: tài khoản vẫn còn và không phải tài khoản chờ xác minh email.
-        if !transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id)).exists().await? {
-            return Err(crate::user::user_not_found(user_id));
+        // Lỗi giữa lúc đếm và lúc gửi (database chập chờn, tài khoản vừa bị xoá…): chưa SMS nào đi, nên trả lượt mọi
+        // bậc — không thì một lần database lỗi làm hao trần của cả khách và trần chung của số.
+        if let Err(error) = self.store_code(tenant, user_id, &number, &hash, now, expires).await {
+            // Commit báo lỗi mà dữ liệu đã ghi: bỏ số chờ của mã không bao giờ được gửi (cố hết sức).
+            if let Err(cleanup) = self.forget_code(tenant, user_id, &hash).await {
+                tracing::warn!(%user_id, error = %cleanup, "pending phone code not cleared after a failed write");
+            }
+            refund(&counted).await;
+            return Err(error);
         }
-        if crate::pending_registration::is_pending_in(&transaction, user_id).await? {
-            return Err(crate::pending_registration::verify_email_first());
-        }
-        let row = PhoneRow {
-            user_id,
-            tenant_id: TenantKey::new(tenant.id()),
-            number: None,
-            verified_at: None,
-            verified_by: None,
-            pending_number: Some(number.as_str().to_owned()),
-            code_hash: Some(hash.clone()),
-            code_expires_at: Some(expires),
-            updated_at: now,
-        };
-        transaction
-            .insert(row)
-            .on_conflict_update(
-                [PhoneRow::USER_ID.key()],
-                [
-                    PhoneRow::PENDING_NUMBER.updated(),
-                    PhoneRow::CODE_HASH.updated(),
-                    PhoneRow::CODE_EXPIRES_AT.updated(),
-                    PhoneRow::UPDATED_AT.updated(),
-                ],
-            )
-            .exec()
-            .await?;
-        transaction.commit().await?;
 
-        let language = self.users.mail_language(tenant, user.id, language).await?;
         let minutes = CODE_MINUTES.to_string();
         let text = CODE_SMS
             .render(&self.translations, language, &[("code", &code), ("minutes", &minutes)])
@@ -226,6 +207,51 @@ impl PhoneService {
             code_expires_at: Some(expires),
             ..current
         })
+    }
+
+    /// Lưu số chờ `number` cùng mã băm `hash` của `user_id` (thay mã cũ). Kiểm quyết định trong transaction: tài khoản
+    /// vẫn còn và không phải tài khoản chờ xác minh email.
+    async fn store_code(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        number: &PhoneNumber,
+        hash: &str,
+        now: Timestamp,
+        expires: Timestamp,
+    ) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        if !transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id)).exists().await? {
+            return Err(crate::user::user_not_found(user_id));
+        }
+        if crate::pending_registration::is_pending_in(&transaction, user_id).await? {
+            return Err(crate::pending_registration::verify_email_first());
+        }
+        let row = PhoneRow {
+            user_id,
+            tenant_id: TenantKey::new(tenant.id()),
+            number: None,
+            verified_at: None,
+            verified_by: None,
+            pending_number: Some(number.as_str().to_owned()),
+            code_hash: Some(hash.to_owned()),
+            code_expires_at: Some(expires),
+            updated_at: now,
+        };
+        transaction
+            .insert(row)
+            .on_conflict_update(
+                [PhoneRow::USER_ID.key()],
+                [
+                    PhoneRow::PENDING_NUMBER.updated(),
+                    PhoneRow::CODE_HASH.updated(),
+                    PhoneRow::CODE_EXPIRES_AT.updated(),
+                    PhoneRow::UPDATED_AT.updated(),
+                ],
+            )
+            .exec()
+            .await?;
+        transaction.commit().await
     }
 
     /// Chủ tài khoản `user_id` gõ mã `code`: đúng thì số chờ thành số đã xác minh.
@@ -409,6 +435,9 @@ impl PhoneService {
                 tenant.clone(),
                 format!("phone-code:number:{}", number.as_str()),
             ),
+            // Trần tổng của khách: nhiều tài khoản xin mã cho nhiều số khác nhau (mỗi số, mỗi tài khoản đều chưa chạm
+            // trần) vẫn không đẩy được hoá đơn SMS của nhà vận hành lên quá mức này mỗi giờ.
+            (self.tenant_per_hour, tenant.clone(), "phone-code:tenant".to_owned()),
         ];
         if !tenant.is_sandbox() {
             let platform = self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM)?;
@@ -421,7 +450,15 @@ impl PhoneService {
         let mut counted = Vec::new();
         for (limit, counted_in, key) in levels {
             let throttle = Throttle::new("auth", limit, HOUR)?;
-            if let Outcome::Limited { retry_after } = throttle.hit(&counted_in, &key).await? {
+            // Bộ đếm lỗi (vd database của khách nền tảng hỏng): không SMS nào đi, nên trả lượt các bậc đã đếm.
+            let outcome = match throttle.hit(&counted_in, &key).await {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    refund(&counted).await;
+                    return Err(error);
+                }
+            };
+            if let Outcome::Limited { retry_after } = outcome {
                 // Bậc này từ chối: không gửi gì, nên trả lại lượt các bậc trước (người dùng của khách này không mất
                 // hạn mức tài khoản vì số đã hết trần chung do người khác).
                 refund(&counted).await;
@@ -592,8 +629,8 @@ async fn refund(counted: &[(Throttle, TenantContext, String)]) {
 fn send_throttled(retry_after: u64) -> Error {
     Error::too_many_requests(
         "auth.phone_code_throttled",
-        "Too many verification codes were sent for this account or to this number. Wait {seconds} seconds, then \
-         try again.",
+        "Too many verification codes were sent for this account, to this number, or by this tenant. Wait {seconds} \
+         seconds, then try again.",
     )
     .with_param("seconds", retry_after)
     .with_retry_after(retry_after)

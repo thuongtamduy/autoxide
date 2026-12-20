@@ -223,7 +223,7 @@ async fn nguoi_tao_co_dieu_kien_khong_tao_duoc_key() {
         let write = crate::role::MembershipWrite {
             org_id: tenant.id().as_uuid(),
             role_ids: vec![keeper],
-            conditions: office,
+            conditions: Some(office),
             eligible: Vec::new(),
         };
         services

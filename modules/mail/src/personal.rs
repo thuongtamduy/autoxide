@@ -9,6 +9,9 @@
 //!   tra nhật ký theo mã băm (index `(tenant_id, recipient_hash, id)`) chỉ từ lúc tài khoản được tạo — thư trước đó gửi
 //!   tới chủ cũ của địa chỉ; và dòng sổ dội của địa chỉ đó.
 //!
+//! Thư riêng tư (`crate::private`) không có dòng ở nhật ký chung nên không vào bản xuất: người đọc bản xuất (vd người
+//! quản trị xử lý yêu cầu "cung cấp") không được biết thư gửi tới ai, và thư đó đã tới chính người nhận.
+//!
 //! Đọc theo lô, không cắt. Giới hạn còn lại chỉ với thư không gắn tài khoản: địa chỉ cũ không còn tra được, địa chỉ đổi
 //! chủ sau ngày tạo tài khoản thì thư của chủ cũ lẫn vào. Xoá khi tài khoản bị xoá: `erasure.rs`.
 
@@ -90,12 +93,12 @@ impl PersonalData for MailPersonalData {
                 .await?;
         let mut bounce_condition = Cond::any().with(MailBounce::USER_ID.eq(Some(user_id)));
         if let Some((address, created_at)) = &current {
-            let hash = self.messages.recipient_hash(tenant, address).await?;
+            let hashes = self.messages.recipient_hashes(tenant, address).await?;
             // Thư không gắn tài khoản tới địa chỉ hiện tại, từ lúc tài khoản có mặt (trước đó: chủ cũ của địa chỉ).
             let unlinked = messages_where(tenant, || {
                 Cond::all()
                     .with(MailMessage::USER_ID.is_null())
-                    .with(MailMessage::RECIPIENT_HASH.eq(hash.clone()))
+                    .with(MailMessage::RECIPIENT_HASH.is_in(hashes.clone()))
                     .with(MailMessage::CREATED_AT.gte(*created_at))
             })
             .await?;
@@ -127,8 +130,7 @@ impl PersonalData for MailPersonalData {
             // Không có tiêu đề hay nội dung thư: nhật ký không bao giờ giữ chúng.
             "messages": messages.iter().map(|row| json!({
                 "id": row.id,
-                // Rỗng: người nhận riêng tư — không có gì để xuất.
-                "recipient": (!row.recipient.is_empty()).then_some(&row.recipient), "copy": row.copy, "template": row.template,
+                "recipient": row.recipient, "copy": row.copy, "template": row.template,
                 "status": row.status, "provider_code": row.provider_code, "failure": row.failure,
                 "created_at": row.created_at, "sent_at": row.sent_at,
             })).collect::<Vec<_>>(),

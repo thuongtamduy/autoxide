@@ -235,7 +235,8 @@ impl autoxide_kernel::module::Module for Controls {
 }
 
 /// Cài đặt khai `needs_step_up` (nới kiểm soát hai người): phiên cũ bị đòi xác nhận lại, luật tự động không đổi được,
-/// phiên mới và người gọi không gắn `StepUp` (API key) thì được; cài đặt thường không bị hỏi.
+/// phiên mới thì được; cài đặt thường không bị hỏi. Dời nhánh chỉ bị hỏi khi giá trị kế thừa thật sự đổi — API key dời
+/// được nhánh không chạm cài đặt như vậy, chạm thì bị từ chối.
 #[tokio::test]
 async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
     use autoxide_kernel::access::{AccessPath, Principal};
@@ -256,6 +257,11 @@ async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
                 .principal("stale", person(None))
                 .principal("fresh", person(Some(Timestamp::now())))
                 .principal("rule", rule)
+                .principal(
+                    "key",
+                    Principal::new(Uuid::from_u128(1), ALL.map(str::to_owned))
+                        .via_api_key(Uuid::now_v7()),
+                )
         })
         .await;
         let key = "controls.second_person";
@@ -278,14 +284,38 @@ async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
         assert_eq!(status, StatusCode::OK, "{body}");
         let (status, body) = put(&app, "admin", &root(), key, json!(false)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        // Dời nhánh đổi giá trị kế thừa của cài đặt nới kiểm soát: phiên cũ bị hỏi, người không gắn `StepUp` thì không.
         let tree = tree(&app).await;
         let uri = format!("/units/{}/move", tree.s1);
+        // Hai nút cha cùng giá trị: dời không đổi gì, phiên cũ và API key dời được (rồi dời về chỗ cũ).
+        let (status, body) =
+            call(&app, "POST", &uri, "key", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) =
+            call(&app, "POST", &uri, "stale", Some(json!({"parent_id": tree.r1}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // Dời nhánh đổi giá trị kế thừa của cài đặt nới kiểm soát: phiên cũ bị hỏi, API key bị từ chối.
+        let (status, body) = put(&app, "fresh", &tree.r2, key, json!(true)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) =
+            call(&app, "POST", &uri, "key", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("step_up_not_delegable")),
+            "{body}"
+        );
         let (status, body) =
             call(&app, "POST", &uri, "stale", Some(json!({"parent_id": tree.r2}))).await;
         assert_eq!(
             (status, body["code"].as_str()),
             (StatusCode::UNAUTHORIZED, Some("step_up_required")),
+            "{body}"
+        );
+        // Luật tự động không dời được nhánh như vậy (dời không làm được qua luật điều lưu thẳng không làm được).
+        let (status, body) =
+            call(&app, "POST", &uri, "rule", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("step_up_not_automatable")),
             "{body}"
         );
         let (status, body) =
@@ -295,6 +325,46 @@ async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
         let (status, body) =
             put(&app, "stale", &root(), "organizations.timezone", json!("Asia/Ho_Chi_Minh")).await;
         assert_eq!(status, StatusCode::OK, "{body}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Dời nút quyết step-up theo giá trị vừa commit (đọc trong transaction ghi sau khoá cài đặt), không theo bản sao đọc
+/// trễ hay cache: đặt cài đặt nới kiểm soát ở cha mới khi bản sao còn bản cũ thì API key vẫn bị từ chối dời.
+#[tokio::test]
+async fn doi_nut_xet_buoc_xac_nhan_theo_ban_vua_commit() {
+    use autoxide_kernel::access::Principal;
+
+    TestDatabase::run(async |test| {
+        let fresh = Principal::new(Uuid::from_u128(1), ALL.map(str::to_owned)).with_step_up(
+            autoxide_kernel::unstable::access::StepUp::new(
+                Some(Timestamp::now()),
+                autoxide_kernel::time::Duration::from_mins(15),
+            ),
+        );
+        let key =
+            Principal::new(Uuid::from_u128(1), ALL.map(str::to_owned)).via_api_key(Uuid::now_v7());
+        let app = build(test, |builder| {
+            builder.module(Controls).principal("fresh", fresh).principal("key", key)
+        })
+        .await;
+        let tree = tree(&app).await;
+        // Bản sao đọc đứng ở lúc chưa ai đặt cài đặt; cache của khách được nạp từ bản đó.
+        test.freeze_reads(app.database()).await.unwrap();
+        at(&app, &tree.r2).await;
+        let (status, body) =
+            put(&app, "fresh", &tree.r2, "controls.second_person", json!(true)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        at(&app, &tree.r2).await;
+        let uri = format!("/units/{}/move", tree.s1);
+        let (status, body) =
+            call(&app, "POST", &uri, "key", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("step_up_not_delegable")),
+            "{body}"
+        );
     })
     .await
     .unwrap();
@@ -374,6 +444,119 @@ async fn cai_dat_co_permission_canh_rieng() {
         assert_eq!(status, StatusCode::OK, "{body}");
         let (status, body) = call(&app, "POST", &uri, "editor", Some(back)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
+    })
+    .await
+    .unwrap();
+}
+
+const LIMIT: autoxide_kernel::unstable::tenancy::OrgSetting =
+    autoxide_kernel::unstable::tenancy::OrgSetting::new("capped.limit", "Items per order.")
+        .with_default("0")
+        .with_schema(r#"{"type":"integer"}"#);
+const CAP: autoxide_kernel::unstable::tenancy::OrgSetting =
+    autoxide_kernel::unstable::tenancy::OrgSetting::new("capped.cap", "Most items per order.")
+        .with_default("0")
+        .with_schema(r#"{"type":"integer"}"#);
+
+/// Module thử: hai cài đặt theo nút và luật chéo "mức tại nút không vượt trần hiệu lực tại nút đó".
+struct Capped;
+
+impl autoxide_kernel::module::Module for Capped {
+    fn manifest(&self) -> autoxide_kernel::module::Manifest {
+        autoxide_kernel::module::Manifest::new("capped", "").org_settings([LIMIT, CAP])
+    }
+
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        use autoxide_kernel::unstable::tenancy::{SettingRule, SettingSystem};
+        let system = context.require::<SettingSystem>()?;
+        system.rule(SettingRule::new(&[LIMIT.key(), CAP.key()], |view| {
+            let number = |key| view.value(key).and_then(Value::as_i64).unwrap_or(0);
+            if number(LIMIT.key()) <= number(CAP.key()) {
+                Ok(())
+            } else {
+                Err(autoxide_kernel::error::FieldError::new(
+                    "value",
+                    "invalid",
+                    "the limit must not be above the cap",
+                ))
+            }
+        }))
+    }
+}
+
+/// Dời nhánh chạy luật chéo của cài đặt theo nút như lưu thẳng: nhánh mang mức 5 không dời được sang dưới nút có trần 3
+/// (nút dời kế thừa trần mới); nút tự đặt trần của mình thì dời được.
+#[tokio::test]
+async fn doi_nut_chay_luat_cheo_cua_cai_dat() {
+    TestDatabase::run(async |test| {
+        let app = build(test, |builder| builder.module(Capped)).await;
+        let tree = tree(&app).await;
+        for (unit, key, value) in
+            [(&tree.r1, CAP.key(), 10), (&tree.r2, CAP.key(), 3), (&tree.s1, LIMIT.key(), 5)]
+        {
+            let (status, body) = put(&app, "admin", unit, key, json!(value)).await;
+            assert_eq!(status, StatusCode::OK, "{key} at {unit}: {body}");
+        }
+        let uri = format!("/units/{}/move", tree.s1);
+        let (status, body) =
+            call(&app, "POST", &uri, "admin", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        // Không dời gì: nút vẫn dưới cha cũ.
+        let unit =
+            expect(&app, "GET", &format!("/units/{}", tree.s1), "admin", None, StatusCode::OK)
+                .await;
+        assert_eq!(unit["data"]["parent_id"], json!(tree.r1), "{unit}");
+        // Nút tự đặt trần: dời được.
+        let (status, body) = put(&app, "admin", &tree.s1, CAP.key(), json!(5)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) =
+            call(&app, "POST", &uri, "admin", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Dời nút (khoá cây rồi khoá cài đặt) và lưu cài đặt theo nút (khoá theo cùng thứ tự) chạy cùng lúc, nhiều lượt: không
+/// lượt nào hỏng vì khoá chéo (Postgres huỷ một bên bằng lỗi deadlock → 500); bên dời quyết step-up theo giá trị đã
+/// commit nên chỉ có 200 hay 403 `step_up_not_delegable`.
+#[tokio::test]
+async fn doi_nut_va_luu_cai_dat_cung_luc_khong_khoa_cheo() {
+    use autoxide_kernel::access::Principal;
+    use autoxide_kernel::time::Duration;
+    use autoxide_kernel::unstable::access::StepUp;
+
+    TestDatabase::run(async |test| {
+        let fresh = Principal::new(Uuid::from_u128(1), ALL.map(str::to_owned))
+            .with_step_up(StepUp::new(Some(Timestamp::now()), Duration::from_mins(15)));
+        let key =
+            Principal::new(Uuid::from_u128(1), ALL.map(str::to_owned)).via_api_key(Uuid::now_v7());
+        let app = build(test, |builder| {
+            builder.module(Controls).principal("fresh", fresh).principal("key", key)
+        })
+        .await;
+        let tree = tree(&app).await;
+        let uri = format!("/units/{}/move", tree.s1);
+        for round in 0..6 {
+            let parent = if round % 2 == 0 { &tree.r2 } else { &tree.r1 };
+            let value = json!(round % 3 == 0);
+            let (moved, saved) = tokio::join!(
+                call(&app, "POST", &uri, "key", Some(json!({"parent_id": parent}))),
+                put(&app, "fresh", &tree.r2, "controls.second_person", value),
+            );
+            assert_eq!(saved.0, StatusCode::OK, "{}", saved.1);
+            assert!(
+                moved.0 == StatusCode::OK
+                    || (moved.0 == StatusCode::FORBIDDEN
+                        && moved.1["code"] == "step_up_not_delegable"),
+                "{}: {}",
+                moved.0,
+                moved.1
+            );
+        }
     })
     .await
     .unwrap();

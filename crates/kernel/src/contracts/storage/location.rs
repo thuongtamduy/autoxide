@@ -6,7 +6,7 @@ use crate::error::Error;
 
 /// The own file storage of one placement: a directory on the server or an S3 bucket (or an
 /// S3-compatible service). Stored encrypted in `kernel_placements.storage_sealed` (purpose
-/// [`PLACEMENT_STORAGE`](crate::tenancy::PLACEMENT_STORAGE)); no API returns the secret key back.
+/// `PLACEMENT_STORAGE`); no API returns the secret key back.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]

@@ -14,9 +14,10 @@ use crate::tenancy::{TenantContext, TenantHint};
 /// through [`PrincipalSnapshot::recheck`](super::PrincipalSnapshot::recheck), with
 /// [`acting_principal_of`](Self::acting_principal_of) / [`principal_of`](Self::principal_of) and
 /// [`credential_active`](Self::credential_active). An authenticator that keeps the default `principal_of` (`None`)
-/// refuses that work (`access_revoked`); one that issues revocable credentials must answer `credential_active` (default
-/// `true`), or a revoked key keeps such work running. A server where no module publishes this trait refuses that work
-/// too: nothing could check that the person may still act.
+/// refuses that work (`access_revoked`); so does one that keeps the default `credential_active` / `session_active`
+/// (`false`) for work started with an API key, an OAuth grant or a sign-in session: an authenticator that issues such
+/// credentials or keeps such sessions answers them, or nothing it started can run later. A server where no module
+/// publishes this trait refuses that work too: nothing could check that the person may still act.
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -89,15 +90,17 @@ pub trait Authenticator: Send + Sync {
     /// no longer allows that kind of credential. Something that later acts with the rights of the caller who set it up
     /// (an automation rule, a branch webhook) asks before each run and treats `false` as a revocation, so it takes
     /// effect even if its event never reached the module. A credential that merely expired still counts as active:
-    /// what it set up keeps the rights it was given (bounded by the snapshot taken then). Default: `true` (the
-    /// authenticator issues no credential that can be revoked).
+    /// what it set up keeps the rights it was given (bounded by the snapshot taken then). Default: `false` — an
+    /// authenticator that does not say it can check a credential has its work refused rather than kept running after
+    /// a revocation it cannot see.
     async fn credential_active(
         &self,
         tenant: &TenantContext,
         credential: Uuid,
     ) -> Result<bool, Error> {
+        // Mặc định đóng: bộ xác thực không trả lời được thì coi như đã thu hồi, không phải "chắc còn".
         let _ = (tenant, credential);
-        Ok(true)
+        Ok(false)
     }
 
     /// Whether the sign-in session `session` of user `user_id` in tenant `tenant` is still live: not ended by signing out or by a
@@ -106,7 +109,8 @@ pub trait Authenticator: Send + Sync {
     /// request that carried that session ([`PrincipalSnapshot::recheck`](super::PrincipalSnapshot::recheck) with
     /// `Rights::Acting`), asks before it starts and between its batches, and stops on `false`. Work
     /// started with an API key or an OAuth grant carries no session and asks [`credential_active`](Self::credential_active)
-    /// instead. Default: `true` (the authenticator keeps no sessions).
+    /// instead. Only asked for a snapshot that carries a session ([`Principal::with_session`]), which only an
+    /// authenticator that keeps sessions attaches. Default: `false` (closed, as for credentials).
     async fn session_active(
         &self,
         tenant: &TenantContext,
@@ -114,7 +118,7 @@ pub trait Authenticator: Send + Sync {
         session: Uuid,
     ) -> Result<bool, Error> {
         let _ = (tenant, user_id, session);
-        Ok(true)
+        Ok(false)
     }
 
     /// Whether `role` is a role of tenant `tenant` (not a made-up id, nor another tenant's role): checked before

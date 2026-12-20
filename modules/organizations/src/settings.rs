@@ -4,10 +4,10 @@
 //! tổ tiên (gồm chính nó) có đặt; không nút nào đặt → mặc định của cài đặt.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::{Queries, TenantKey};
+use autoxide_kernel::db::{Queries, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Change};
-use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::time::{TimeZone, Timestamp};
 use autoxide_kernel::unstable::tenancy::{
     OrgSetting, OrgSettingStore, SettingSystem, StoredOrgSetting,
@@ -118,20 +118,35 @@ impl OrgService {
             .collect())
     }
 
+    /// Khoá cài đặt theo nút của khách tới hết `transaction` rồi đọc mọi giá trị trong đó — cho quyết định một lần ghi
+    /// dựa vào (dời nút): không cache, không bản sao trễ, lần lưu cài đặt đồng thời phải chờ.
+    pub(crate) async fn locked_values(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+    ) -> Result<Vec<StoredOrgSetting>, Error> {
+        self.setting_system()?.lock(transaction, tenant).await?;
+        stored(transaction, &self.catalog).await
+    }
+
     /// Dời nút `unit` từ dưới `old_parent` sang dưới `new_parent` có đổi giá trị hiệu lực của cài đặt `key` ở nút (và
-    /// phần nhánh kế thừa từ nút) không: không khi nút tự đặt giá trị, hay hai nút cha cùng giá trị hiệu lực.
+    /// phần nhánh kế thừa từ nút) không: không khi nút tự đặt giá trị, hay hai nút cha cùng giá trị hiệu lực. Đọc trong
+    /// `transaction` (`values` từ `locked_values`), trước khi dời.
     pub(crate) async fn inherited_changes(
         &self,
+        transaction: &TenantTx,
         tenant: &TenantContext,
-        unit: Uuid,
-        old_parent: Option<Uuid>,
-        new_parent: Uuid,
+        values: &[StoredOrgSetting],
+        (unit, old_parent, new_parent): (Uuid, Option<Uuid>, Uuid),
         key: &str,
     ) -> Result<bool, Error> {
-        let value_at = async |org: Option<Uuid>| -> Result<Option<EffectiveSetting>, Error> {
+        let system = self.setting_system()?;
+        let value_at = async |org: Option<Uuid>| -> Result<_, Error> {
             match org {
                 Some(org) => {
-                    Ok(self.resolve_settings(tenant, OrgId::from_uuid(org), Some(key)).await?.pop())
+                    system
+                        .effective_in(transaction, tenant, OrgId::from_uuid(org), key, values)
+                        .await
                 }
                 None => Ok(None),
             }
@@ -143,6 +158,57 @@ impl OrgService {
         let before = value_at(old_parent).await?.and_then(|found| found.value);
         let after = value_at(Some(new_parent)).await?.and_then(|found| found.value);
         Ok(before != after)
+    }
+
+    /// Có cài đặt theo nút nào mang luật chéo (vd "lý do cần ảnh ⊆ lý do được phép") không: dời nút khi đó cũng
+    /// khoá cài đặt và chạy luật (`check_moved`).
+    pub(crate) fn has_cross_rules(&self) -> bool {
+        self.settings.as_ref().is_some_and(|system| {
+            self.catalog.iter().any(|setting| system.has_rules(setting.key()))
+        })
+    }
+
+    /// Sau khi dời nhánh của `unit` trong `transaction` (`values` từ `locked_values`, đọc trước khi dời): chạy luật chéo
+    /// của cài đặt theo nút như khi lưu thẳng — dời đổi giá trị kế thừa của cả nhánh, có thể làm nhánh trái luật mà lần
+    /// lưu sẽ từ chối. Xét nút dời và mọi nút trong nhánh tự đặt giá trị của khoá có luật: nút khác thấy y như nút cha
+    /// của nó, nên cha qua luật thì nó cũng qua. Tổ tiên đọc trong `transaction` (cây đã dời). Lỗi 422 như khi lưu.
+    pub(crate) async fn check_moved(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        values: &[StoredOrgSetting],
+        unit: Uuid,
+    ) -> Result<(), Error> {
+        let Some(system) = self.settings.as_ref() else { return Ok(()) };
+        let ruled: Vec<&str> = self
+            .catalog
+            .iter()
+            .map(|setting| setting.key())
+            .filter(|key| system.has_rules(key))
+            .collect();
+        if ruled.is_empty() {
+            return Ok(());
+        }
+        let unit = OrgId::from_uuid(unit);
+        let mut nodes = vec![unit];
+        for row in values {
+            if ruled.contains(&row.key.as_str())
+                && !nodes.contains(&row.org)
+                && OrgTree::is_within(transaction, tenant.id(), row.org, &[unit]).await?
+            {
+                nodes.push(row.org);
+            }
+        }
+        for node in nodes {
+            for key in &ruled {
+                let own = values.iter().find(|row| row.org == node && row.key == *key);
+                let own = own.map(|row| row.value.clone());
+                system
+                    .check_org_change(transaction, tenant, node, key, own.as_ref(), values.to_vec())
+                    .await?;
+            }
+        }
+        Ok(())
     }
 
     fn setting_system(&self) -> Result<&SettingSystem, Error> {
@@ -187,11 +253,12 @@ impl OrgService {
         if let Some(guard) = declared.guard() {
             principal.require_write_at(&transaction, guard, OrgTarget::unowned(org)).await?;
         }
-        // Luật chéo của kernel (vd lý do cần ảnh ⊆ lý do được phép): khoá theo khách rồi đọc giá trị trong
-        // transaction, nên hai lần lưu đồng thời không cùng lọt luật.
+        // Khoá theo khách trước khi ghi: luật chéo của kernel (vd lý do cần ảnh ⊆ lý do được phép) đọc giá trị trong
+        // transaction, nên hai lần lưu đồng thời không cùng lọt luật; dời nút đọc giá trị kế thừa dưới cùng khoá, nên
+        // không quyết theo giá trị cũ khi một lần lưu đang dở.
         let system = self.setting_system()?;
+        system.lock(&transaction, tenant).await?;
         if system.has_rules(key) {
-            system.lock(&transaction, tenant).await?;
             let stored = stored(&transaction, &self.catalog).await?;
             system
                 .check_org_change(&transaction, tenant, org, key, checked.as_ref(), stored)

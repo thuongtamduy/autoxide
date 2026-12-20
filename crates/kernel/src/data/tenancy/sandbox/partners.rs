@@ -137,8 +137,7 @@ fn address_of(to: &str) -> Option<String> {
         (None, None) => to,
         _ => return None,
     };
-    let email = crate::values::email::normalize(raw);
-    crate::values::email::is_valid(&email).then_some(email)
+    crate::values::email::accepts(raw).then(|| crate::values::email::normalize(raw))
 }
 
 /// Records a simulated partner call in the fake mailbox.
@@ -287,6 +286,30 @@ impl Mailer for GuardedMailer {
         }
         if allowed {
             return self.inner.send(tenant, mail).await;
+        }
+        // Người nhận riêng tư (`Mail::private_recipient`): người đọc hộp thư giả (`kernel.sandboxes.read`) không được biết
+        // thư gửi tới ai — kể cả việc có thư: một thư bị giữ ngay sau một yêu cầu qua API công khai là lộ người nhận.
+        // Bỏ hẳn, không gửi, không giữ; log không mang người nhận.
+        if mail.private_recipient {
+            // Như khách thật (`validation_failed`): thư riêng tư không có bản sao. Kiểm trước khi bỏ, để sandbox không
+            // nhận thứ khách thật từ chối. Chỉ kiểm phần này: các lỗi khác của thư (địa chỉ, header, giới hạn) do module
+            // gửi kiểm, sandbox không có bộ kiểm đó — thư sai mà bị bỏ ở đây thì không báo (ghi ở hợp đồng `Mail`).
+            let copies: Vec<crate::error::FieldError> = [("cc", &mail.cc), ("bcc", &mail.bcc)]
+                .into_iter()
+                .filter(|(_, list)| !list.is_empty())
+                .map(|(field, _)| {
+                    crate::error::FieldError::new(
+                        field,
+                        "private_recipient",
+                        "must be empty: the mail's recipient is private",
+                    )
+                })
+                .collect();
+            if !copies.is_empty() {
+                return Err(Error::validation(copies));
+            }
+            tracing::info!(tenant_id = %tenant.id(), "sandbox mail with a private recipient dropped");
+            return Ok(());
         }
         // Hộp thư giả ghi `to` và `cc` (người nhận đều thấy) nhưng chỉ ĐẾM `bcc`: địa chỉ bcc không lộ cho ai đọc hộp
         // thư giả, như nó không lộ trong thư thật.

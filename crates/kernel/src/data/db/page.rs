@@ -119,7 +119,7 @@ impl<H: Handle, R: Record> Find<'_, H, R> {
     /// an index on the filter columns + `(sort, id)`. Text is ordered by the database's collation: SQLite and
     /// Postgres may order names differently, but within one database paging neither repeats nor skips a row.
     ///
-    /// A nullable column does not compile (`Option<T>` is not a [`SortKey`]):
+    /// A nullable column does not compile (`Option<T>` is not a `SortKey`):
     ///
     /// ```compile_fail,E0277
     /// # use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantRead};

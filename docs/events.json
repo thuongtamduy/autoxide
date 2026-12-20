@@ -5397,6 +5397,212 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "Recorded in the platform tenant only: the platform lifted the notice hold on a `legal_request` grant (`after.withhold_notice` is `false`); the tenant it names then receives `auth.support_access_granted`.",
+      "hashed": [],
+      "module": "auth",
+      "name": "auth.support_access_disclosed",
+      "payload": {
+        "$defs": {
+          "Change_SupportGrantSnapshot": {
+            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
+            "properties": {
+              "after": {
+                "description": "A support access grant, as events tell it.",
+                "properties": {
+                  "basis": {
+                    "description": "`support` or `legal_request`.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "expires_at": {
+                    "description": "When access ends.",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "legal_reference": {
+                    "description": "The legal document asking for access; `null` when none.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
+                  "reason": {
+                    "description": "Why access was granted.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "request_id": {
+                    "description": "The approved request that led to the grant; `null` when granted directly.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "revoked_at": {
+                    "description": "When the grant was revoked; `null` while it stands.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "revoked_by_tenant": {
+                    "description": "Whether the tenant revoked it.",
+                    "type": "boolean"
+                  },
+                  "role_id": {
+                    "description": "The platform role the staff act with.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "scope": {
+                    "description": "`read` or `write`.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "staff_user_id": {
+                    "description": "The staff account.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "starts_at": {
+                    "description": "When access starts.",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "tenant_id": {
+                    "description": "The tenant the staff may enter.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "withhold_notice": {
+                    "description": "Whether the grant is kept from the tenant (`legal_request` only); the tenant receives events about the grant\nonly while this is `false`.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "tenant_id",
+                  "staff_user_id",
+                  "role_id",
+                  "basis",
+                  "reason",
+                  "starts_at",
+                  "expires_at",
+                  "revoked_by_tenant",
+                  "scope",
+                  "withhold_notice"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "A support access grant, as events tell it.",
+                "properties": {
+                  "basis": {
+                    "description": "`support` or `legal_request`.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "expires_at": {
+                    "description": "When access ends.",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "legal_reference": {
+                    "description": "The legal document asking for access; `null` when none.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
+                  "reason": {
+                    "description": "Why access was granted.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "request_id": {
+                    "description": "The approved request that led to the grant; `null` when granted directly.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "revoked_at": {
+                    "description": "When the grant was revoked; `null` while it stands.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "revoked_by_tenant": {
+                    "description": "Whether the tenant revoked it.",
+                    "type": "boolean"
+                  },
+                  "role_id": {
+                    "description": "The platform role the staff act with.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "scope": {
+                    "description": "`read` or `write`.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "staff_user_id": {
+                    "description": "The staff account.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "starts_at": {
+                    "description": "When access starts.",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "tenant_id": {
+                    "description": "The tenant the staff may enter.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "withhold_notice": {
+                    "description": "Whether the grant is kept from the tenant (`legal_request` only); the tenant receives events about the grant\nonly while this is `false`.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "tenant_id",
+                  "staff_user_id",
+                  "role_id",
+                  "basis",
+                  "reason",
+                  "starts_at",
+                  "expires_at",
+                  "revoked_by_tenant",
+                  "scope",
+                  "withhold_notice"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Change_SupportGrantSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.support_access_disclosed`: the grant before and after the notice hold was lifted.",
+        "title": "SupportAccessDisclosed"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A support access grant to this tenant ran out; the staff lost access at its end.",
       "hashed": [],
       "module": "auth",
@@ -5476,6 +5682,10 @@
                     "description": "The tenant the staff may enter.",
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "withhold_notice": {
+                    "description": "Whether the grant is kept from the tenant (`legal_request` only); the tenant receives events about the grant\nonly while this is `false`.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -5487,7 +5697,8 @@
                   "starts_at",
                   "expires_at",
                   "revoked_by_tenant",
-                  "scope"
+                  "scope",
+                  "withhold_notice"
                 ],
                 "type": "object"
               },
@@ -5561,6 +5772,10 @@
                     "description": "The tenant the staff may enter.",
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "withhold_notice": {
+                    "description": "Whether the grant is kept from the tenant (`legal_request` only); the tenant receives events about the grant\nonly while this is `false`.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -5572,7 +5787,8 @@
                   "starts_at",
                   "expires_at",
                   "revoked_by_tenant",
-                  "scope"
+                  "scope",
+                  "withhold_notice"
                 ],
                 "type": "object"
               }
@@ -5672,6 +5888,10 @@
                     "description": "The tenant the staff may enter.",
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "withhold_notice": {
+                    "description": "Whether the grant is kept from the tenant (`legal_request` only); the tenant receives events about the grant\nonly while this is `false`.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -5683,7 +5903,8 @@
                   "starts_at",
                   "expires_at",
                   "revoked_by_tenant",
-                  "scope"
+                  "scope",
+                  "withhold_notice"
                 ],
                 "type": "object"
               },
@@ -5757,6 +5978,10 @@
                     "description": "The tenant the staff may enter.",
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "withhold_notice": {
+                    "description": "Whether the grant is kept from the tenant (`legal_request` only); the tenant receives events about the grant\nonly while this is `false`.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -5768,7 +5993,8 @@
                   "starts_at",
                   "expires_at",
                   "revoked_by_tenant",
-                  "scope"
+                  "scope",
+                  "withhold_notice"
                 ],
                 "type": "object"
               }
@@ -6015,6 +6241,10 @@
                     "description": "The tenant the staff may enter.",
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "withhold_notice": {
+                    "description": "Whether the grant is kept from the tenant (`legal_request` only); the tenant receives events about the grant\nonly while this is `false`.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -6026,7 +6256,8 @@
                   "starts_at",
                   "expires_at",
                   "revoked_by_tenant",
-                  "scope"
+                  "scope",
+                  "withhold_notice"
                 ],
                 "type": "object"
               },
@@ -6100,6 +6331,10 @@
                     "description": "The tenant the staff may enter.",
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "withhold_notice": {
+                    "description": "Whether the grant is kept from the tenant (`legal_request` only); the tenant receives events about the grant\nonly while this is `false`.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -6111,7 +6346,8 @@
                   "starts_at",
                   "expires_at",
                   "revoked_by_tenant",
-                  "scope"
+                  "scope",
+                  "withhold_notice"
                 ],
                 "type": "object"
               }
@@ -6211,6 +6447,10 @@
                     "description": "The tenant the staff may enter.",
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "withhold_notice": {
+                    "description": "Whether the grant is kept from the tenant (`legal_request` only); the tenant receives events about the grant\nonly while this is `false`.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -6222,7 +6462,8 @@
                   "starts_at",
                   "expires_at",
                   "revoked_by_tenant",
-                  "scope"
+                  "scope",
+                  "withhold_notice"
                 ],
                 "type": "object"
               },
@@ -6296,6 +6537,10 @@
                     "description": "The tenant the staff may enter.",
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "withhold_notice": {
+                    "description": "Whether the grant is kept from the tenant (`legal_request` only); the tenant receives events about the grant\nonly while this is `false`.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -6307,7 +6552,8 @@
                   "starts_at",
                   "expires_at",
                   "revoked_by_tenant",
-                  "scope"
+                  "scope",
+                  "withhold_notice"
                 ],
                 "type": "object"
               }
@@ -13553,29 +13799,23 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A person without an account asked for a new request link by email and the address matched a data subject. Carries no address and no token: the mailing module gets both from `RequestLinks`.",
+      "description": "Someone asked for a new request link by email. Recorded for every ask, whether or not the address matched a data subject, so receivers cannot tell who is in the records. Carries only `link_id`: the mailing module gets the mail to send from `RequestLinks`: a link with a token, or a mail saying the address cannot be used to get one (`None` when the ask was cleaned up).",
       "hashed": [],
       "module": "privacy",
       "name": "privacy.request_link_requested",
       "payload": {
         "$defs": {
           "RequestLinkAsk": {
-            "description": "A person without an account asked for a new request link by email, and the address matched this subject.",
+            "description": "Someone asked for a new request link by email (whether or not the address matched a data subject).",
             "properties": {
               "link_id": {
-                "description": "Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "subject_id": {
-                "description": "The data subject the address belongs to.",
+                "description": "Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`, which answers a link or a\n\"cannot be used to get a link\" mail for the same address.",
                 "format": "uuid",
                 "type": "string"
               }
             },
             "required": [
-              "link_id",
-              "subject_id"
+              "link_id"
             ],
             "type": "object"
           }

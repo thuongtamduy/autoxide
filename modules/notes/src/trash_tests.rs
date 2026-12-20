@@ -260,3 +260,19 @@ async fn khoi_phuc_dong_thoi_va_xen_voi_job_don() {
     .await
     .unwrap();
 }
+
+/// Bộ đếm hạn mức đọc bản vừa commit: chạy ngay sau gộp khách, bản sao trễ sẽ đếm thiếu.
+#[tokio::test]
+async fn bo_dem_han_muc_doc_ban_vua_commit() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let tenant = app.default_tenant();
+        test.freeze_reads(app.database()).await.unwrap();
+        for title in ["one", "two"] {
+            rest(&app, "POST", "", "ada", Some(json!({"title": title}))).await;
+        }
+        assert_eq!(crate::service::NoteCounter.count(&tenant).await.unwrap(), 2);
+    })
+    .await
+    .unwrap();
+}

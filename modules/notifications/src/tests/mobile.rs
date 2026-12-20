@@ -282,7 +282,7 @@ async fn tran_so_thiet_bi_moi_nguoi() {
         let p256dh = "B".repeat(87);
         let mut browsers = Vec::new();
         for n in 0..=max {
-            let body = json!({"endpoint": format!("https://push.example/send/{n}"), "keys": {"p256dh": p256dh, "auth": "a".repeat(22)}});
+            let body = json!({"endpoint": format!("https://fcm.googleapis.com/send/{n}"), "keys": {"p256dh": p256dh, "auth": "a".repeat(22)}});
             let (status, created) =
                 call(&fx.app, "POST", "/me/push-subscriptions", "alice", Some(body)).await;
             assert_eq!(status, StatusCode::CREATED, "{created}");
@@ -325,7 +325,7 @@ async fn dang_ky_dong_thoi_khong_vuot_tran() {
         let max = usize::try_from(crate::devices::MAX_DEVICES).unwrap();
         let p256dh = "B".repeat(87);
         let body = |n: usize| {
-            json!({"endpoint": format!("https://push.example/send/{n}"), "keys": {"p256dh": p256dh, "auth": "a".repeat(22)}})
+            json!({"endpoint": format!("https://fcm.googleapis.com/send/{n}"), "keys": {"p256dh": p256dh, "auth": "a".repeat(22)}})
         };
         for n in 0..max {
             let (status, created) =

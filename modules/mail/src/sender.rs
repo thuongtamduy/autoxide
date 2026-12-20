@@ -124,17 +124,17 @@ impl Sender {
     }
 
     /// Đường gửi của `tenant`: của riêng khách khi đã đặt, không thì của máy chủ. Khách đặt máy chủ SMTP riêng mà
-    /// chưa đặt người gửi riêng: lỗi [`SENDER_MISSING`] (thử lại vô ích tới khi khách đặt).
-    async fn route_for(&self, tenant: &TenantContext) -> Result<Route, Error> {
+    /// chưa đặt người gửi riêng: lỗi [`SENDER_MISSING`] (thử lại vô ích tới khi khách đặt). `private`: thư riêng tư
+    /// (`crate::private`) đi máy chủ SMTP chung khi máy chủ có — người đặt `mail.connection.smtp.url` của khách là
+    /// người của khách, đọc được người nhận ở log máy chủ SMTP của họ.
+    async fn route_for(&self, tenant: &TenantContext, private: bool) -> Result<Route, Error> {
+        if self.shared_route(private) {
+            return Ok(self.server_route());
+        }
         // Người gửi riêng chỉ đi cùng máy chủ SMTP riêng của khách: qua máy chủ của người vận hành, một khách tự đặt
         // `From` thì gửi được thư mang địa chỉ bất kỳ — kể cả tên miền của người vận hành, mà máy chủ đó ký hợp lệ.
         let Some(url) = self.settings.get(tenant, &TENANT_SMTP_URL).await? else {
-            let envelope_from = self.return_path.clone().unwrap_or_else(|| self.from.email.clone());
-            return Ok(Route {
-                transport: self.transport.clone(),
-                from: self.from.clone(),
-                envelope_from,
-            });
+            return Ok(self.server_route());
         };
         // Không mượn `From` của máy chủ: tên miền của người vận hành qua máy chủ SMTP của khách thì hỏng SPF / DMARC (thư
         // bị từ chối, thử lại tới hết lượt), và là thư mạo tên miền người vận hành.
@@ -172,6 +172,17 @@ impl Sender {
         let envelope_from = from.email.clone();
         Ok(Route { transport, from, envelope_from })
     }
+
+    /// Thư riêng tư đi máy chủ SMTP chung (máy chủ có SMTP): không qua SMTP của khách, không tính hạn mức của khách.
+    fn shared_route(&self, private: bool) -> bool {
+        private && matches!(*self.transport, Transport::Smtp(_))
+    }
+
+    /// Đường gửi của máy chủ: kết nối, người gửi và envelope sender của người vận hành.
+    fn server_route(&self) -> Route {
+        let envelope_from = self.return_path.clone().unwrap_or_else(|| self.from.email.clone());
+        Route { transport: self.transport.clone(), from: self.from.clone(), envelope_from }
+    }
 }
 
 /// Thêm (hay thay) kết nối của `tenant` vào bộ đệm, gỡ mọi mục đã quá [`TENANT_TRANSPORT_TTL`]: bộ đệm chỉ giữ khách
@@ -192,16 +203,20 @@ fn sender_missing() -> Error {
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Sender {
-    /// Hết lần thử (hay worker dừng giữa lần cuối): thư `failed` trong nhật ký; địa chỉ riêng tư (nếu có) bị xoá.
+    /// Hết lần thử (hay worker dừng giữa lần cuối): thư `failed` trong nhật ký; thư riêng tư (nếu có) bị xoá.
     async fn gave_up(&self, job: &JobContext, _error: &str) {
         if let Some(tenant) = &job.tenant {
-            self.note(tenant, job.id, Status::Failed, None).await;
-            self.forget_private(tenant, job.id).await;
+            let private =
+                job.payload.get("private").and_then(serde_json::Value::as_bool) == Some(true);
+            self.note(tenant, job.id, private, Status::Failed, None).await;
+            if private {
+                self.forget_private(tenant, job.id).await;
+            }
         }
     }
 
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let mut mail: SendMail =
+        let mail: SendMail =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
         let tenant = job
             .tenant
@@ -210,16 +225,14 @@ impl JobHandler for Sender {
         if !mail.private {
             return self.deliver(job, tenant, mail).await;
         }
-        // Người nhận riêng tư: địa chỉ ở bảng riêng. Đã bị xoá (job kẹt quá hạn giữ): thất bại có mã, không gửi.
-        let Some(address) = crate::private::address(tenant, job.id).await? else {
+        // Người nhận riêng tư: cả thư ở bảng riêng. Đã bị xoá: thất bại có mã, không gửi.
+        let Some(mail) = crate::private::mail(tenant, job.id).await? else {
             tracing::warn!(job_id = %job.id, "mail not sent: its private recipient was already deleted");
-            self.fail(tenant, job.id, crate::private::FORGOTTEN).await;
+            self.fail(tenant, job.id, true, crate::private::FORGOTTEN).await;
             return Ok(());
         };
-        mail.to = address.clone();
-        mail.rcpt = Some(address);
         let done = self.deliver(job, tenant, mail).await;
-        // Job xong (gửi, dội, bỏ qua, lỗi vĩnh viễn): địa chỉ không còn cần. Lỗi (job thử lại) thì giữ.
+        // Job xong (gửi, dội, bỏ qua, lỗi vĩnh viễn): thư không còn cần. Lỗi (job thử lại) thì giữ.
         if done.is_ok() {
             self.forget_private(tenant, job.id).await;
         }
@@ -244,26 +257,34 @@ impl Sender {
             Error::internal(format!("the recipient address is invalid: {error}"))
         })?;
         // Kiểm chặn lại lúc gửi: địa chỉ có thể bị chặn sau khi thư vào hàng đợi (đợt gửi hàng loạt mà các thư đầu
-        // dội cứng; thư chờ thử lại). Một câu đọc theo index của sổ dội.
-        if let Some(address) = crate::bounces::address_of(&recipient)
-            && self
-                .bounces
-                .skip_if_suppressed(tenant, &address, mail.dedupe_key.as_deref(), mail.private)
-                .await?
-        {
-            self.note(tenant, job.id, Status::Skipped, None).await;
+        // dội cứng; thư chờ thử lại; khiếu nại / chặn tay sau khi xếp hàng — NĐ 91/2020/NĐ-CP Điều 13 khoản 4). Một câu
+        // đọc theo index của sổ dội. Thư riêng tư xét cả dấu chặn riêng, chỉ ĐỌC sổ dội (không ghi lần bỏ lên sổ); dòng
+        // của nó ở nhật ký riêng (`crate::private`, không API nào đọc) thành `skipped`: chặn tay rồi chờ không dò ra
+        // được người nhận.
+        let skip = match crate::bounces::address_of(&recipient) {
+            Some(address) => {
+                self.bounces
+                    .skip_if_suppressed(tenant, &address, mail.dedupe_key.as_deref(), mail.private)
+                    .await?
+            }
+            None => false,
+        };
+        if skip {
+            self.note(tenant, job.id, mail.private, Status::Skipped, None).await;
             return Ok(());
         }
-        let route = match self.route_for(tenant).await {
+        let route = match self.route_for(tenant, mail.private).await {
             Ok(route) => route,
             // Trước hạn mức: thư không gửi được thì không tốn lượt. Khách chưa đặt người gửi cho máy chủ SMTP riêng: thử lại vô ích; thư `failed` có mã, người quản trị thấy lỗi
             // ở trạng thái kết nối.
             Err(error) if error.code() == SENDER_MISSING => {
                 tracing::warn!(job_id = %job.id, "mail not sent: the tenant's own SMTP server has no sender set");
-                autoxide_kernel::unstable::connections::ConnectionStatus
-                    .record(tenant, CONNECTION, Some("`mail.connection.smtp.from` is not set"))
-                    .await;
-                self.fail(tenant, job.id, SENDER_MISSING).await;
+                if !mail.private {
+                    autoxide_kernel::unstable::connections::ConnectionStatus
+                        .record(tenant, CONNECTION, Some("`mail.connection.smtp.from` is not set"))
+                        .await;
+                }
+                self.fail(tenant, job.id, mail.private, SENDER_MISSING).await;
                 return Ok(());
             }
             Err(error) => return Err(error),
@@ -271,9 +292,18 @@ impl Sender {
         // Hạn mức của khách (sau bước chặn: thư bị bỏ không tốn lượt). Hết lượt: lỗi `Deferred`, worker đưa thư về
         // hàng đợi tới lúc cửa sổ đếm mở lại mà không tính lần thử. Lượt đã lấy vẫn tính khi gửi lỗi (máy chủ SMTP đã
         // nhận một lần thử) — đếm dư chỉ làm chậm hơn, không bao giờ vượt mức.
-        if let Err(error) = self.rate.take(tenant, mail.account).await {
+        // Thư riêng tư qua máy chủ SMTP chung không lấy lượt của khách: khách tự hạ được hạn mức của mình
+        // (`mail.rate.per_minute`), rồi xem thư thường của mình có phải chờ ngay sau một yêu cầu qua API công khai không
+        // là dò ra người nhận. Bên gửi phải tự giới hạn số thư riêng tư mà API công khai của nó gây ra (vd `privacy`:
+        // theo địa chỉ mạng, theo email và trần mỗi giờ cho cả khách).
+        let rated = if self.shared_route(mail.private) {
+            Ok(())
+        } else {
+            self.rate.take(tenant, mail.account).await
+        };
+        if let Err(error) = rated {
             if Deferred::of(&error).is_some() {
-                self.note(tenant, job.id, Status::Waiting, None).await;
+                self.note(tenant, job.id, mail.private, Status::Waiting, None).await;
             }
             return Err(error);
         }
@@ -282,7 +312,7 @@ impl Sender {
         let loaded = match self.load_attachments(tenant, &mail).await {
             Ok(loaded) => loaded,
             Err(LoadError::Temporary(error)) => {
-                self.note(tenant, job.id, Status::Queued, None).await;
+                self.note(tenant, job.id, mail.private, Status::Queued, None).await;
                 return Err(error);
             }
             Err(LoadError::Permanent(error)) => {
@@ -293,7 +323,7 @@ impl Sender {
                 } else {
                     crate::attachments::UNAVAILABLE
                 };
-                self.fail(tenant, job.id, failure).await;
+                self.fail(tenant, job.id, mail.private, failure).await;
                 metrics::counter!("mail_attachment_failures_total").increment(1);
                 return Ok(());
             }
@@ -304,42 +334,72 @@ impl Sender {
             .message_id
             .map(|id| autoxide_kernel::unstable::tenancy::link_token(tenant, &id.to_string()));
         let message = compose(&mail, token, (route.from, route.envelope_from), to, rcpt, loaded)?;
-        // Ghi lần dùng của kết nối SMTP: người quản trị thấy lỗi cuối mà không đọc log.
+        // Ghi lần dùng của kết nối SMTP: người quản trị thấy lỗi cuối mà không đọc log. Thư riêng tư không ghi: giờ dùng
+        // cuối của kết nối đổi ngay sau một yêu cầu qua API công khai thì lộ người nhận như một dòng nhật ký.
         let delivered = route.transport.deliver(message).await;
-        let error = delivered.as_ref().err().map(|failed| failed.public.clone());
-        autoxide_kernel::unstable::connections::ConnectionStatus
-            .record(tenant, CONNECTION, error.as_deref())
-            .await;
+        if !mail.private {
+            let error = delivered.as_ref().err().map(|failed| failed.public.clone());
+            autoxide_kernel::unstable::connections::ConnectionStatus
+                .record(tenant, CONNECTION, error.as_deref())
+                .await;
+        }
         let delivery = match delivered {
             Ok(delivery) => delivery,
             Err(failed) => {
                 // Lỗi tạm thời (job thử lại): thư từng chờ hạn mức thì không còn "đang chờ hạn mức" nữa.
-                self.note(tenant, job.id, Status::Queued, None).await;
+                self.note(tenant, job.id, mail.private, Status::Queued, None).await;
                 return Err(*failed.error);
             }
         };
         match delivery {
             Delivery::Sent => {
                 tracing::info!(job_id = %job.id, "mail sent");
-                self.note(tenant, job.id, Status::Sent, None).await;
+                self.note(tenant, job.id, mail.private, Status::Sent, None).await;
             }
             // Lỗi vĩnh viễn: thử lại vô ích. Báo cho module khác qua event, rồi xong job.
             Delivery::Rejected { code, enhanced } => {
                 tracing::warn!(job_id = %job.id, code = %code, "mail rejected for good by the receiving server");
                 let address = crate::bounces::address_of(&recipient);
+                // ID dấu chặn của thư riêng tư: đọc khoá của khách TRƯỚC khi mở transaction ghi (SQLite một bên ghi).
+                let block = match (&address, mail.private) {
+                    (Some(address), true) => {
+                        Some(self.messages.private_blocks(tenant, address).await?)
+                    }
+                    _ => None,
+                };
                 let transaction = tenant.db().begin_write().await?;
                 // Sổ dội cùng transaction với event: không bao giờ có cái này mà thiếu cái kia.
                 // Chỉ mã chắc chắn về NGƯỜI NHẬN mới vào sổ dội (lỗi của bên gửi không làm chặn oan người nhận).
                 let hard = crate::bounces::counts_as_hard(enhanced.as_deref());
                 // Tài khoản nhận của thư này (nếu bên gửi cho biết; chỉ bản `to`).
-                let user = self.messages.user_of(&transaction, job.id).await?;
+                // Thư riêng tư: không event, không sổ dội, nên không cần tài khoản nhận.
+                let user = if mail.private {
+                    None
+                } else {
+                    self.messages.user_of(&transaction, job.id).await?
+                };
                 if let Some(address) = &address
                     && hard
                 {
-                    let label = enhanced.as_deref().map_or(code.clone(), |e| format!("{code} {e}"));
-                    self.bounces.record_hard(&transaction, tenant, address, &label).await?;
-                    // Sổ dội gắn với tài khoản đó: xoá khi tài khoản bị xoá.
-                    self.bounces.link_user(&transaction, address, user).await?;
+                    if mail.private {
+                        // Thư riêng tư: dấu chặn theo HMAC, không vào sổ dội (giờ trên sổ trùng giờ dòng nhật ký đổi
+                        // sang `bounced` là lộ địa chỉ của dòng đó). Khoá tính sẵn ở trên, trước transaction.
+                        if let Some(blocks) = &block {
+                            crate::private::block(
+                                &transaction,
+                                tenant,
+                                blocks,
+                                autoxide_kernel::time::Timestamp::now(),
+                            )
+                            .await?;
+                        }
+                    } else {
+                        let label =
+                            enhanced.as_deref().map_or(code.clone(), |e| format!("{code} {e}"));
+                        self.bounces.record_hard(&transaction, tenant, address, &label).await?;
+                        // Sổ dội gắn với tài khoản đó: xoá khi tài khoản bị xoá.
+                        self.bounces.link_user(&transaction, address, user).await?;
+                    }
                 }
                 // Event không mang địa chỉ: bảng event và webhook không giữ email sau khi tài khoản bị xoá. Ai cần
                 // địa chỉ (đã che) đọc nhật ký thư theo `message_id`.
@@ -352,11 +412,19 @@ impl Sender {
                     enhanced,
                     hard,
                 };
-                self.outbox.record(&transaction, tenant, Actor::system(), None, &event).await?;
+                // Thư riêng tư không phát event: webhook của khách nhận nó ngay sau một yêu cầu qua API công khai là
+                // lộ người nhận như một dòng nhật ký. Không module nào chờ event này cho thư riêng tư.
+                if !mail.private {
+                    self.outbox.record(&transaction, tenant, Actor::system(), None, &event).await?;
+                }
                 // Nhật ký cùng transaction với sổ dội và event.
-                self.messages
-                    .mark_in(&transaction, job.id, Status::Bounced, Some(&label_of(&event)))
-                    .await?;
+                if mail.private {
+                    crate::private::mark_in(&transaction, job.id, Status::Bounced, None).await?;
+                } else {
+                    self.messages
+                        .mark_in(&transaction, job.id, Status::Bounced, Some(&label_of(&event)))
+                        .await?;
+                }
                 transaction.commit().await?;
                 metrics::counter!("mail_rejected_total").increment(1);
             }
@@ -391,7 +459,7 @@ impl Sender {
         self.attachments.load(tenant, snapshot, &mail.attachments).await
     }
 
-    /// Xoá địa chỉ riêng tư của job `id` (không có thì thôi). Lỗi chỉ ghi log: job đã gửi thư, chạy lại là gửi lần hai;
+    /// Xoá thư riêng tư của job `id` (không có thì thôi). Lỗi chỉ ghi log: job đã gửi thư, chạy lại là gửi lần hai;
     /// lịch dọn xoá dòng sót.
     async fn forget_private(&self, tenant: &TenantContext, id: uuid::Uuid) {
         let forgot = tokio::time::timeout(NOTE_LIMIT, crate::private::forget(tenant, id));
@@ -402,27 +470,38 @@ impl Sender {
     }
 
     /// Thư `id` thất bại vì phía mình (`failure`: mã lỗi), không thử lại. Lỗi ghi chỉ ghi log, như [`note`](Self::note).
-    async fn fail(&self, tenant: &TenantContext, id: uuid::Uuid, failure: &str) {
-        let marked = tokio::time::timeout(NOTE_LIMIT, self.messages.fail(tenant, id, failure));
-        if let Ok(Err(error)) | Err(error) = marked.await.map_err(|_| Error::internal("timed out"))
-        {
+    async fn fail(&self, tenant: &TenantContext, id: uuid::Uuid, private: bool, failure: &str) {
+        let marked = if private {
+            tokio::time::timeout(
+                NOTE_LIMIT,
+                crate::private::mark(tenant, id, Status::Failed, Some(failure)),
+            )
+            .await
+        } else {
+            tokio::time::timeout(NOTE_LIMIT, self.messages.fail(tenant, id, failure)).await
+        };
+        if let Ok(Err(error)) | Err(error) = marked.map_err(|_| Error::internal("timed out")) {
             tracing::warn!(job_id = %id, error = %error, "mail log not updated");
         }
     }
 
-    /// Ghi trạng thái mới của thư `id` vào nhật ký. Lỗi chỉ ghi log: thư đã gửi (hay đã hoãn) thì một lần ghi nhật ký
+    /// Ghi trạng thái mới của thư `id` vào nhật ký (thư riêng tư: nhật ký riêng, `crate::private`). Lỗi chỉ ghi log: thư đã gửi (hay đã hoãn) thì một lần ghi nhật ký
     /// hỏng không được làm job chạy lại — chạy lại là gửi thư lần hai.
     async fn note(
         &self,
         tenant: &TenantContext,
         id: uuid::Uuid,
+        private: bool,
         status: Status,
         code: Option<&str>,
     ) {
         // Có hạn: ghi chậm (SQLite chờ bên ghi khác) không được đẩy job quá thời hạn — job chạy lại là gửi lại thư.
-        let marked = tokio::time::timeout(NOTE_LIMIT, self.messages.mark(tenant, id, status, code));
-        if let Ok(Err(error)) | Err(error) = marked.await.map_err(|_| Error::internal("timed out"))
-        {
+        let marked = if private {
+            tokio::time::timeout(NOTE_LIMIT, crate::private::mark(tenant, id, status, None)).await
+        } else {
+            tokio::time::timeout(NOTE_LIMIT, self.messages.mark(tenant, id, status, code)).await
+        };
+        if let Ok(Err(error)) | Err(error) = marked.map_err(|_| Error::internal("timed out")) {
             tracing::warn!(job_id = %id, status = status.as_str(), error = %error, "mail log not updated");
         }
     }
@@ -441,7 +520,7 @@ impl autoxide_kernel::unstable::connections::ConnectionProbe for Sender {
     }
 
     async fn test(&self, tenant: &TenantContext) -> Result<(), Error> {
-        let route = self.route_for(tenant).await?;
+        let route = self.route_for(tenant, false).await?;
         match route.transport.as_ref() {
             crate::transport::Transport::File(_) => {
                 Err(smtp_unreachable("no SMTP server is set; mail is written to files".to_owned()))

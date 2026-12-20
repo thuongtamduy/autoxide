@@ -113,9 +113,10 @@ async fn get_phone(
 /// your account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.
 /// Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
 /// most 5 codes per hour for an account, 5 per hour to one number in this tenant, and
-/// `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server. When the SMS
+/// `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server; a tenant sends at most
+/// `AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` (default 200) codes per hour in all. When the SMS
 /// provider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still
-/// counts for the number unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
+/// counts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
 /// you.
 #[endpoint(
     put,
@@ -130,7 +131,7 @@ async fn get_phone(
         (status = 404, description = "You have no account in this tenant (you work here through a delegation or support access); code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "It is already your verified number (code `auth.phone_already_verified`), or the account is a service account (code `auth.not_a_person`).", body = Problem),
         (status = 422, description = "The number is not a phone number, or the SMS provider refused it; `errors` names the field `phone`.", body = Problem),
-        (status = 429, description = "Too many codes for this account or to this number; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
+        (status = 429, description = "Too many codes for this account, to this number (in this tenant or across the server), or from this tenant; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
         (status = 503, description = "The server cannot send SMS (no SMS provider installed; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later.", body = Problem),
     )
 )]

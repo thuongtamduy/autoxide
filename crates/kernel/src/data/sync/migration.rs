@@ -4,7 +4,7 @@ use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 
 /// Adds the steps that create the `<module>_changes` table to `plan`. A module that declares
-/// `sync_resources` calls it in the `up` of its migration, and [`drop_table`] in its `down`.
+/// `sync_resources` calls it in the `up` of its migration, then [`create_record_index`]; [`drop_table`] in its `down`.
 pub fn create_table(plan: &mut Plan, module: &str) {
     let table = super::table_name(module);
     plan.create_table(
@@ -28,6 +28,27 @@ pub fn create_table(plan: &mut Plan, module: &str) {
     ] {
         plan.create_index((Index::new(format!("{table}_{suffix}"))).on(&table, columns));
     }
+}
+
+/// Adds the step that creates the index of `<module>_changes` by record (`tenant_id`, `resource`, `record_id`) to
+/// `plan`: the change feed looks up the records whose share to the caller ended by their ids. Call it after
+/// [`create_table`] (a module whose table came before this index: in a later migration, with
+/// [`drop_record_index`] in its `down`).
+pub fn create_record_index(plan: &mut Plan, module: &str) {
+    let table = super::table_name(module);
+    plan.create_index(
+        Index::new(record_index_name(&table)).on(&table, ["tenant_id", "resource", "record_id"]),
+    );
+}
+
+/// Adds the step that drops the index [`create_record_index`] adds to `plan`.
+pub fn drop_record_index(plan: &mut Plan, module: &str) {
+    let table = super::table_name(module);
+    plan.drop_index(record_index_name(&table), &table);
+}
+
+fn record_index_name(table: &str) -> String {
+    format!("{table}_record_idx")
 }
 
 /// Adds the step that drops the `<module>_changes` table to `plan`.

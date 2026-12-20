@@ -561,3 +561,88 @@ async fn doctor_van_bao_dong_chua_neo_sau_khi_don() {
     .await
     .unwrap();
 }
+
+/// Đoạn sắp dọn có dòng đã bỏ dữ liệu theo bằng chứng riêng dòng (bản nâng cấp `u0003_unkeyed_hashes`): job dọn nhận
+/// dòng đó như dòng của tài khoản đã xoá, xoá đoạn, phần còn lại vẫn kiểm được.
+#[tokio::test]
+async fn don_doan_co_dong_bo_du_lieu_rieng_dong() {
+    use autoxide_kernel::migration::DataUpgrade as _;
+
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let legacy = happened(
+            &database,
+            "auth.phone_verified",
+            &format!("auth.user:{}", Uuid::now_v7()),
+            json!({"after": {"phone": format!("sha256:{}", autoxide_kernel::secret::sha256("+84901234567"))}}),
+        );
+        recorder(&database).handle(&legacy).await.unwrap();
+        record(&database, 1).await;
+        let cutoff = now_cutoff().await;
+        record(&database, 1).await;
+        let context = autoxide_kernel::migration::UpgradeContext::new(
+            database.clone(),
+            autoxide_kernel::secret::SecretKey::new(database.clone(), None),
+        )
+        .declared_by(&crate::chain::tests::manifest());
+        crate::migration::u0003_unkeyed_hashes::UnkeyedHashes.up(&context).await.unwrap();
+        assert_eq!(verdict(&database).await, Verdict::Intact(3));
+
+        // Một tài khoản đã xoá có bằng chứng ở `audit_forgotten`: job dọn không đụng tới nó.
+        let user = format!("auth.user:{}", Uuid::now_v7());
+        // Khoá lấy trước transaction ghi (SQLite: transaction giữ kết nối ghi duy nhất).
+        let key = crate::chain::active_key(&crate::chain::tests::tenant_keys(&database)).await.unwrap();
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        crate::forgotten::remember(&tx, TenantKey::new(DEFAULT_TENANT), &key, [user.clone()]).await.unwrap();
+        tx.commit().await.unwrap();
+        let subjects = async || -> Vec<String> {
+            let mut found: Vec<String> = all_tenants(&database)
+                .read_latest()
+                .find::<crate::entity::ForgottenSubject>()
+                .select((crate::entity::ForgottenSubject::SUBJECT,))
+                .all()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|(subject,)| subject)
+                .collect();
+            found.sort();
+            found
+        };
+        let mut both = vec![crate::forgotten::entry_proof(legacy.id), user.clone()];
+        both.sort();
+        assert_eq!(subjects().await, both);
+
+        assert_eq!(run(&database, cutoff, BATCH).await.unwrap(), 2);
+        assert_eq!(sequences(&database).await, [3]);
+        assert_eq!(verdict(&database).await, Verdict::Intact(3));
+        assert_eq!(subjects().await, [user], "the entry's proof goes with it; the account's stays");
+    })
+    .await
+    .unwrap();
+}
+
+/// Dòng xoá tài khoản mang subject có tiền tố bằng chứng dòng (`audit.entry:<id>`): khi dọn, job không ghi nó thành
+/// bằng chứng bỏ dữ liệu riêng dòng đã ký.
+#[tokio::test]
+async fn dong_xoa_tai_khoan_mang_tien_to_bang_chung_dong_khong_thanh_bang_chung() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let forged = format!("{}{}", crate::forgotten::ENTRY_PROOF, Uuid::now_v7());
+        let deleted = happened(&database, USER_DELETED, &forged, json!({"before": {"id": 1}}));
+        recorder(&database).handle(&deleted).await.unwrap();
+        let cutoff = now_cutoff().await;
+        record(&database, 1).await;
+        assert_eq!(run(&database, cutoff, BATCH).await.unwrap(), 1);
+        let proofs = all_tenants(&database)
+            .read_latest()
+            .find::<crate::entity::ForgottenSubject>()
+            .count()
+            .await
+            .unwrap();
+        assert_eq!(proofs, 0);
+        assert_eq!(verdict(&database).await, Verdict::Intact(2));
+    })
+    .await
+    .unwrap();
+}

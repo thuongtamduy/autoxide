@@ -108,7 +108,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         let container = Container(name);
         let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
         old_api.wait_ready(logs).await;
-        let (access, _) = old_api.login().await;
+        let (access, refresh) = old_api.login().await;
         let old_requires_mfa = old_requires_admin_mfa(old_version);
         if old_requires_mfa {
             old_api.turn_on_totp(&access).await;
@@ -148,10 +148,12 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         );
         let new_api = Api::new(new_port);
         new_api.wait_ready(|| "the current `serve` did not answer /health/ready".to_owned()).await;
-        // Bản mới nhận access token bản cũ cấp; quản trị viên chưa bật TOTP thì bật qua bản mới (như người thật sau khi
-        // nâng), rồi cả hai bản cùng nhận token đó.
+        // Bản mới nhận phiên bản cũ mở (access token cũ, hay cặp token đổi từ refresh token cũ: `tokens_after_upgrade`);
+        // quản trị viên chưa bật TOTP thì bật qua bản mới (như người thật sau khi nâng). Bản cũ vẫn dùng access token nó
+        // cấp: refresh giữ nguyên phiên, nên token đó chưa bị thu hồi.
         let old_access = access;
-        let access = super::access_after_upgrade(&new_api, &old_access).await;
+        let (access, new_refresh) =
+            tokens_after_upgrade(&new_api, old_version, &old_access, &refresh).await;
         if !old_requires_mfa {
             new_api.turn_on_totp(&access).await;
         }
@@ -206,6 +208,12 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         let id = from_new.body["data"]["id"].as_str().unwrap();
         let seen = old_api.get(&format!("/api/v1/auth/roles/{id}"), &old_access).await;
         assert_eq!(seen.status, 200, "the old release reads what the new one wrote: {}", seen.body);
+        // Cập nhật cuốn chiếu: request của người dùng đã sang bản mới có thể rơi lại vào bản cũ; phiên vẫn đi tiếp. Cặp
+        // token đổi ở bản mới (không đăng nhập: TOTP có thể đã bật ở bản cũ), để chắc là token bản mới cấp, kể cả khi
+        // `tokens_after_upgrade` trả lại cặp cũ.
+        let (new_access, new_refresh) =
+            tokens::refreshed(&new_api, &new_refresh, "on the new release").await;
+        assert_old_release_keeps_session(&old_api, old_version, &new_access, &new_refresh).await;
         drop(server);
         drop(container);
     })

@@ -222,7 +222,8 @@ impl SessionService {
 
     /// Ghi event `auth.revoked_refresh_token_used` cho token của phiên đã kết thúc (thư cảnh báo tới chủ tài khoản).
     /// Cố gắng: ghi lỗi (database bận) thì chỉ log, client vẫn nhận 401 như mọi token hết dùng được — không thì client
-    /// thấy lỗi tạm thời và thử lại thay vì đăng nhập lại.
+    /// thấy lỗi tạm thời và thử lại thay vì đăng nhập lại. Mỗi phiên tối đa một event mỗi giờ: client cũ (hay kẻ cầm
+    /// token) gửi lại liên tục không làm phình bảng event; thư cảnh báo cũng chỉ một thư mỗi giờ.
     async fn revoked_token_used(&self, tenant: &TenantContext, row: &RefreshTokenRow) {
         tracing::warn!(
             user_id = %row.user_id,
@@ -230,15 +231,32 @@ impl SessionService {
             "refresh token of an ended session was sent again"
         );
         let recorded = async {
-            let transaction = tenant.db().begin_write().await?;
-            let event = events::RevokedRefreshTokenUsed {
-                after: events::EndedSession { session_id: row.family_id },
-            };
-            let subject = events::user_subject(row.user_id);
-            self.outbox
-                .record(&transaction, tenant, Actor::user(row.user_id), subject, &event)
-                .await?;
-            transaction.commit().await
+            let limiter = autoxide_kernel::unstable::throttle::Throttle::new(
+                "auth",
+                1,
+                std::time::Duration::from_secs(3600),
+            )?;
+            let key = format!("revoked-use:{}", row.family_id);
+            if limiter.take(tenant, &key, 1).await?.granted == 0 {
+                return Ok(());
+            }
+            let written = async {
+                let transaction = tenant.db().begin_write().await?;
+                let event = events::RevokedRefreshTokenUsed {
+                    after: events::EndedSession { session_id: row.family_id },
+                };
+                let subject = events::user_subject(row.user_id);
+                self.outbox
+                    .record(&transaction, tenant, Actor::user(row.user_id), subject, &event)
+                    .await?;
+                transaction.commit().await
+            }
+            .await;
+            // Ghi lỗi thì trả suất: lần gửi lại sau vẫn ghi được event.
+            if written.is_err() {
+                limiter.clear(tenant, &key).await?;
+            }
+            written
         }
         .await;
         if let Err(error) = recorded {

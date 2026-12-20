@@ -2289,7 +2289,11 @@ export type Data_FeatureFlag = {
 export type Data_FeedbackResponse = {
   /** What recording a report did. */
   data: {
-    /** Whether this report made the address suppressed (it was not before). */
+    /**
+     * Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a
+     * private recipient, or one naming (by `message_id`) a mail of this tenant with no copy to `email` in the log
+     * (cleared, sent to another address, not marked sent yet), what a first hard bounce of an address answers.
+     */
     suppressed: boolean;
   };
 };
@@ -2582,20 +2586,15 @@ export type Data_MailMessageResponse = {
     created_at: string;
     /**
      * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-     * the sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted
-     * before the mail could be sent); `null` otherwise.
+     * the sender may no longer view it); `null` otherwise.
      */
     failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
     id: string;
     /** The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given. */
     provider_code?: string | null;
-    /**
-     * The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private
-     * (e.g. a mail about a personal data request to a person without an account): such a row never shows or matches
-     * an address, not even through the `email` filter.
-     */
-    recipient?: string | null;
+    /** The recipient, masked: the first letter and the domain. */
+    recipient: string;
     /** When the receiving server accepted the mail. */
     sent_at?: string | null;
     /**
@@ -2939,9 +2938,9 @@ export type Data_NotificationMessage = {
   /** One message of the send log (one notification on one channel). */
   data: {
     /**
-     * Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
-     * `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
-     * or a guardian.
+     * Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a
+     * person without an account or a guardian (a data request's outcome, a request link, an address confirmation)
+     * leave no row in the send log.
      */
     address?: string | null;
     /** Ids of the files attached to an email sent with `POST /messages/email`. */
@@ -3445,14 +3444,21 @@ export type Data_RelocationPlan = {
     org_id: string;
     /** Placement (database) of the target. */
     placement: string;
-    /** `true` when nothing blocks and there is no conflict. */
+    /**
+     * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+     * blocking reasons about tables its data export leaves out are replaced by one blocker
+     * `tenancy.relocation_withheld` (no count; `ready` stays as it was).
+     */
     ready: boolean;
     /** Rows that move or are copied. */
     rows: number;
     source: string;
     /** Tenant whose rows go. */
     source_tenant_id: string;
-    /** Every tenant-level table, in copy order. */
+    /**
+     * Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+     * out, and `rows` then counts without them).
+     */
     tables: RelocationTable[];
     target: string;
     /** Tenant that receives them (split: the new tenant, its id is the id of the branch unit). */
@@ -3690,7 +3696,7 @@ export type Data_Share = {
     created_at: string;
     /** When the share ends; `null`: until revoked. */
     expires_at?: string | null;
-    /** Who shared it. */
+    /** Who shared it; the nil UUID once the sharer's account is deleted. */
     granted_by: string;
     id: string;
     /** Id of the shared record. */
@@ -5098,7 +5104,6 @@ export type FeatureFlagRollout = {
   rollout_percent?: number | null;
 };
 
-/** What a mail provider reported. */
 export type FeedbackKindInput = "hard_bounce" | "complaint";
 
 /** One report from a mail provider about one recipient address. */
@@ -5107,20 +5112,28 @@ export type FeedbackRequest = {
   code?: string | null;
   /** The recipient address. */
   email: string;
+  /**
+   * `hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.
+   * `complaint`: the recipient reported a mail as spam.
+   */
   kind: FeedbackKindInput;
   /**
    * The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
    * the bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another
    * tenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming
-   * this tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail
-   * delivered to `email`.
+   * this tenant but no mail to `email` sent under it still in the log: a complaint is recorded by address only, a hard
+   * bounce is ignored (answered as a first hard bounce). Unset: the most recent mail delivered to `email`.
    */
   message_id?: string | null;
 };
 
 /** What recording a report did. */
 export type FeedbackResponse = {
-  /** Whether this report made the address suppressed (it was not before). */
+  /**
+   * Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a
+   * private recipient, or one naming (by `message_id`) a mail of this tenant with no copy to `email` in the log
+   * (cleared, sent to another address, not marked sent yet), what a first hard bounce of an address answers.
+   */
   suppressed: boolean;
 };
 
@@ -5694,20 +5707,15 @@ export type MailMessageResponse = {
   created_at: string;
   /**
    * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-   * the sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted
-   * before the mail could be sent); `null` otherwise.
+   * the sender may no longer view it); `null` otherwise.
    */
   failure?: string | null;
   /** Id of the mail (also the id of the job that sends it). */
   id: string;
   /** The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given. */
   provider_code?: string | null;
-  /**
-   * The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private
-   * (e.g. a mail about a personal data request to a person without an account): such a row never shows or matches
-   * an address, not even through the `email` filter.
-   */
-  recipient?: string | null;
+  /** The recipient, masked: the first letter and the domain. */
+  recipient: string;
   /** When the receiving server accepted the mail. */
   sent_at?: string | null;
   /**
@@ -6596,9 +6604,9 @@ export type NotificationKindSchema = {
 /** One message of the send log (one notification on one channel). */
 export type NotificationMessage = {
   /**
-   * Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
-   * `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
-   * or a guardian.
+   * Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a
+   * person without an account or a guardian (a data request's outcome, a request link, an address confirmation)
+   * leave no row in the send log.
    */
   address?: string | null;
   /** Ids of the files attached to an email sent with `POST /messages/email`. */
@@ -8075,20 +8083,15 @@ export type Page_MailMessageResponse = {
     created_at: string;
     /**
      * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-     * the sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted
-     * before the mail could be sent); `null` otherwise.
+     * the sender may no longer view it); `null` otherwise.
      */
     failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
     id: string;
     /** The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given. */
     provider_code?: string | null;
-    /**
-     * The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private
-     * (e.g. a mail about a personal data request to a person without an account): such a row never shows or matches
-     * an address, not even through the `email` filter.
-     */
-    recipient?: string | null;
+    /** The recipient, masked: the first letter and the domain. */
+    recipient: string;
     /** When the receiving server accepted the mail. */
     sent_at?: string | null;
     /**
@@ -8438,9 +8441,9 @@ export type Page_NotificationMessage = {
   /** The items of this page, in the requested order. */
   data: {
     /**
-     * Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
-     * `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
-     * or a guardian.
+     * Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a
+     * person without an account or a guardian (a data request's outcome, a request link, an address confirmation)
+     * leave no row in the send log.
      */
     address?: string | null;
     /** Ids of the files attached to an email sent with `POST /messages/email`. */
@@ -9087,7 +9090,7 @@ export type Page_Share = {
     created_at: string;
     /** When the share ends; `null`: until revoked. */
     expires_at?: string | null;
-    /** Who shared it. */
+    /** Who shared it; the nil UUID once the sharer's account is deleted. */
     granted_by: string;
     id: string;
     /** Id of the shared record. */
@@ -10314,14 +10317,21 @@ export type RelocationPlan = {
   org_id: string;
   /** Placement (database) of the target. */
   placement: string;
-  /** `true` when nothing blocks and there is no conflict. */
+  /**
+   * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+   * blocking reasons about tables its data export leaves out are replaced by one blocker
+   * `tenancy.relocation_withheld` (no count; `ready` stays as it was).
+   */
   ready: boolean;
   /** Rows that move or are copied. */
   rows: number;
   source: string;
   /** Tenant whose rows go. */
   source_tenant_id: string;
-  /** Every tenant-level table, in copy order. */
+  /**
+   * Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+   * out, and `rows` then counts without them).
+   */
   tables: RelocationTable[];
   target: string;
   /** Tenant that receives them (split: the new tenant, its id is the id of the branch unit). */
@@ -11062,7 +11072,7 @@ export type Share = {
   created_at: string;
   /** When the share ends; `null`: until revoked. */
   expires_at?: string | null;
-  /** Who shared it. */
+  /** Who shared it; the nil UUID once the sharer's account is deleted. */
   granted_by: string;
   id: string;
   /** Id of the shared record. */

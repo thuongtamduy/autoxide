@@ -63,22 +63,29 @@ impl Feedback {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FeedbackOutcome {
-    /// Whether this report made the address suppressed (it was not before).
+    /// Whether this report made the address suppressed (it was not before). A hard bounce that is not recorded in
+    /// the list — one naming a mail with a private recipient, or naming a mail no longer in the log (see
+    /// [`MailFeedback::record`]) — answers as a first hard bounce of an address would: `true` only when one hard bounce
+    /// suppresses.
     pub suppressed: bool,
 }
 
 /// Records what a mail provider reported (bounces, complaints) into the tenant's bounce and suppression list.
 ///
-/// Safe to call again with the same report: a resent complaint changes nothing more, and a resent hard bounce
-/// within 24 hours does not count towards suppression again.
+/// Safe to call again with the same report: a resent complaint suppresses nothing more, and a resent hard bounce
+/// within 24 hours does not count towards suppression again; each call recorded in the list still adds to the
+/// address's report counts.
 #[autoxide_kernel::async_trait]
 pub trait MailFeedback: Send + Sync {
     /// Records `feedback` for `tenant`. Errors with `validation_failed` (field `email`) when the address is
     /// malformed, with `validation_failed` (field `message_id`) when [`Feedback::message_id`] is not a `Message-ID`,
     /// and with `mail.message_not_found` when it names another tenant or is not of the form this server writes: nothing
-    /// is recorded then. When it names `tenant` but no mail of `tenant` to `email` delivered under it is in the log
-    /// (deleted after its retention, or sent to another address), the report is recorded by address, like one without
-    /// `message_id`.
+    /// is recorded then. When it names `tenant` but no mail of `tenant` to `email` sent under it is in the log
+    /// (deleted after its retention, sent to another address, or not marked sent yet): a complaint is recorded in the
+    /// bounce list by address, changing no mail's status; a hard bounce is ignored (it may be about a mail whose
+    /// recipient must not show), and the outcome is the one of a first hard bounce of an address. A hard bounce naming
+    /// a mail with a private recipient ([`Mail::private_recipient`](Mail::private_recipient)) is counted
+    /// on a hidden block instead of the list, with the same outcome; a complaint about one enters the list.
     async fn record(
         &self,
         tenant: &TenantContext,

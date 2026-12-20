@@ -615,6 +615,14 @@ async fn sua_tay_trang_thai_nghi_cua_khoa_chuoi_thi_khoa_khong_mo() {
         // nên không ai ký hay kiểm được bằng nó — sửa trạng thái khoá bị lộ, không thành "khoá nghỉ hợp lệ".
         edit("UPDATE kernel_data_keys SET retired_at = created_at WHERE retired_at IS NULL").await;
         assert!(keys_of(&tenant_keys(&database)).await.is_err());
+        // Bước kiểm của doctor báo chuỗi hỏng kèm lý do (khoá bị sửa), không thành lỗi "không mở được khoá".
+        assert_eq!(
+            crate::chain::keys_to_verify(&tenant_keys(&database)).await.unwrap().unwrap_err(),
+            crate::chain::KEY_TAMPERED
+        );
+        let finding = probe_with(&database, None).probe().await;
+        assert_eq!(finding.status, Status::Failed, "{finding:?}");
+        assert!(finding.message.contains(crate::chain::KEY_TAMPERED), "{}", finding.message);
     })
     .await
     .unwrap();
@@ -673,6 +681,91 @@ async fn lui_data_upgrade_bam_lai_v1_tu_choi_chuoi_bi_sua() {
         set_head(&database, "v2_from = NULL, key_id = NULL, mac = NULL").await;
         assert!(upgrade.down(&context).await.unwrap_err().to_string().contains("tampered"));
         assert!(upgrade.up(&context).await.unwrap_err().to_string().contains("tampered"));
+    })
+    .await
+    .unwrap();
+}
+
+/// Chỉ lỗi "khoá không mở được" thành lý do chuỗi hỏng; lỗi khác (database, kho khoá thiếu) vẫn là lỗi của bước kiểm.
+#[test]
+fn chi_khoa_khong_mo_duoc_moi_thanh_chuoi_hong() {
+    use autoxide_kernel::error::Error;
+    let unreadable = Error::unavailable(crate::chain::DATA_KEY_UNREADABLE, "x");
+    assert_eq!(
+        crate::chain::unless_tampered::<()>(Err(unreadable), crate::chain::KEY_TAMPERED).unwrap(),
+        Err(crate::chain::KEY_TAMPERED)
+    );
+    // Mã viết qua biến: chuỗi mã viết thẳng trong lời gọi `Error::…` bị bộ sinh `docs/error-codes.md` đọc như mã thật.
+    let code = "db.tenant_key_missing";
+    let missing = Error::unavailable(code, "x");
+    assert!(crate::chain::unless_tampered::<()>(Err(missing), crate::chain::KEY_TAMPERED).is_err());
+    assert!(
+        crate::chain::unless_tampered::<()>(Err(Error::internal("db")), crate::chain::KEY_TAMPERED)
+            .is_err()
+    );
+    assert_eq!(crate::chain::unless_tampered(Ok(1), crate::chain::KEY_TAMPERED).unwrap(), Ok(1));
+}
+
+/// Giá trị bọc của khoá chuỗi ĐANG hoạt động bị sửa tay, máy chủ chưa giữ khoá đó trong bộ nhớ đệm: job kiểm không ký
+/// được kết quả, nhưng vẫn lưu kết quả `broken` (không ký) thay vì lỗi và thử lại tới dead-letter; đọc kết quả báo
+/// `broken` kèm lý do.
+#[tokio::test]
+async fn khoa_chuoi_dang_dung_bi_sua_thi_job_van_luu_ket_qua_hong() {
+    use autoxide_kernel::db::Queries as _;
+
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        record(&database, 2).await;
+        // Thêm byte vào giá trị bọc: vẫn đúng dạng, nhưng không mở được (sai xác thực).
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql(
+            "UPDATE kernel_data_keys SET sealed_key = sealed_key || 'AAAA' \
+             WHERE kind = 'chain' AND retired_at IS NULL",
+        )
+        .execute()
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        // Bộ khoá mới: bộ nhớ đệm trống, như máy chủ vừa khởi động.
+        let service = crate::service::AuditService::new(Default::default()).with_chain(
+            crate::service::ChainAccess {
+                keys: keys(&database),
+                anchors: crate::anchor::Anchors { store: None },
+            },
+        );
+        let tenant = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+            .default_tenant();
+        service.record_check(&tenant).await.unwrap();
+        let stored = tenant
+            .db()
+            .read_latest()
+            .find::<crate::entity::Verification>()
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.status.as_deref(), Some("broken"));
+        assert_eq!(stored.reason.as_deref(), Some(KEY_TAMPERED));
+        assert!(stored.mac.is_none() && stored.key_id.is_none(), "stored unsigned");
+        let answer = service.answer(&tenant, stored.clone()).await.unwrap();
+        assert_eq!(answer.status, "broken");
+        assert_eq!(answer.reason.as_deref(), Some(KEY_TAMPERED));
+
+        // Khoá khôi phục từ bản sao lưu: kết quả không ký đã lưu vẫn báo hỏng, lý do trung tính (chờ một lần kiểm mới).
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql(
+            "UPDATE kernel_data_keys SET sealed_key = substr(sealed_key, 1, length(sealed_key) - 4) \
+             WHERE kind = 'chain' AND retired_at IS NULL",
+        )
+        .execute()
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert!(keys_of(&tenant_keys(&database)).await.is_ok());
+        let answer = service.answer(&tenant, stored).await.unwrap();
+        assert_eq!(answer.status, "broken");
+        assert_eq!(answer.reason.as_deref(), Some(UNSIGNED_RESULT));
     })
     .await
     .unwrap();

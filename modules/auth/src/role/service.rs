@@ -30,6 +30,8 @@ mod grants;
 mod holders;
 pub(crate) use holders::holders;
 mod member_limit;
+mod mfa_rules;
+pub(crate) use mfa_rules::*;
 mod members;
 pub(crate) use members::MembershipWrite;
 mod principal;
@@ -138,6 +140,19 @@ pub(crate) struct RoleService {
     entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// `auth.require_mfa` của khách: bắt mọi nhân sự bật MFA.
     mfa_policy: crate::mfa::MfaPolicy,
+    /// Chia sẻ bản ghi của kernel: kết thúc sớm quyền tạm thì rút chia sẻ làm lúc giữ nó.
+    shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
+    /// Hạn phiên theo khách (`auth.session_idle_minutes`, `auth.session_max_days`) và mức của máy chủ: "phiên còn sống"
+    /// mỗi request xét hạn HIỆN TẠI, khách siết thì có hiệu lực ngay. `None` (test dựng tay): chỉ xét hạn đã lưu.
+    session_limits: Option<SessionLimits>,
+}
+
+/// Hạn phiên: chính sách của khách và mức của máy chủ (hạn không hoạt động, hạn tuyệt đối).
+#[derive(Clone, Debug)]
+pub(crate) struct SessionLimits {
+    pub policy: crate::policy::TenantPolicy,
+    pub idle: autoxide_kernel::time::Duration,
+    pub max: autoxide_kernel::time::Duration,
 }
 
 impl RoleService {
@@ -148,7 +163,28 @@ impl RoleService {
             translations: Default::default(),
             entitlements: Default::default(),
             mfa_policy: Default::default(),
+            shares: None,
+            session_limits: None,
         }
+    }
+
+    /// Chia sẻ bản ghi của kernel (`None`: chương trình không có).
+    pub(crate) fn with_shares(
+        mut self,
+        shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
+    ) -> Self {
+        self.shares = shares;
+        self
+    }
+
+    pub(crate) fn shares(&self) -> Option<&autoxide_kernel::unstable::access::Shares> {
+        self.shares.as_deref()
+    }
+
+    /// Xét hạn phiên hiện tại của khách mỗi request (xem [`SessionLimits`]).
+    pub(crate) fn with_session_limits(mut self, limits: SessionLimits) -> Self {
+        self.session_limits = Some(limits);
+        self
     }
 
     /// Đọc `auth.require_mfa` của khách qua `policy` (mặc định: luôn tắt).
@@ -486,12 +522,13 @@ impl RoleService {
         // Luật ánh xạ nhóm SCIM trỏ tới role này và dấu "do SCIM cấp" của nó: không có
         // foreign key, xoá cùng transaction (membership xoá theo foreign key của `auth_user_role`).
         scim_grants::forget_role(&transaction, tenant, id).await?;
+        // Lần kích hoạt role này (đang chờ / đang chạy) kết thúc cùng role. Trước khi đụng dòng chia sẻ: như người tự kết
+        // thúc kích hoạt (khoá lần kích hoạt rồi mới tới khoá ghi chia sẻ của khách), không khoá chéo trên Postgres.
+        self.end_unbacked(&transaction, tenant, actor, Some(id), None, true).await?;
         // Chia sẻ bản ghi cho role này đi cùng role.
         let role = autoxide_kernel::unstable::access::ShareSubject::Role(id);
         autoxide_kernel::unstable::access::Shares::forget_subject(&transaction, tenant, role)
             .await?;
-        // Lần kích hoạt role này (đang chờ / đang chạy) kết thúc cùng role.
-        self.end_unbacked(&transaction, tenant, actor, Some(id), None, true).await?;
         let event = events::RoleDeleted(Change::deleted(before));
         self.outbox.record(&transaction, tenant, actor, role_subject(id), &event).await?;
         transaction.commit().await?;

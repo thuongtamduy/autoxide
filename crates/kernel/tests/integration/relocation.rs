@@ -24,6 +24,7 @@ mod depth;
 mod late_work;
 mod lifecycle;
 mod provision_target;
+mod remap;
 mod sealed;
 mod shop;
 mod tools;

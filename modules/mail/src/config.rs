@@ -70,7 +70,9 @@ pub(crate) const HARD_BOUNCE_LIMIT: Setting = Setting::new(
      counted: sender-side errors (5.1.7, 5.1.8), a disabled mailbox (5.2.1), full mailbox (5.2.2), \
      message too big (5.2.3), replies without an \
      enhanced status. A tenant's administrator lists and releases suppressed addresses at \
-     `/api/v1/mail/bounces`.",
+     `/api/v1/mail/bounces`. Hard bounces of mail with a private recipient count the same way \
+     on a hidden record that, at the limit, stops only such mail; releasing or deleting the \
+     address's record clears it.",
 )
 .with_default("3");
 
@@ -201,9 +203,8 @@ impl MailConfig {
             let address = raw.trim().parse::<lettre::Address>().map_err(|_| {
                 "must be a bare mail address, like `bounces@mail.example.com`".to_owned()
             })?;
-            // Cùng luật địa chỉ như người nhận (không local part trong nháy, không ký tự lạ).
-            let normalized = autoxide_kernel::unstable::email::normalize(address.as_ref());
-            if autoxide_kernel::unstable::email::is_valid(&normalized) {
+            // Cùng luật địa chỉ như người nhận (không local part trong nháy, không ký tự lạ, dạng gốc lẫn dạng chữ thường).
+            if autoxide_kernel::unstable::email::accepts(address.as_ref()) {
                 Ok(address)
             } else {
                 Err("must be a bare mail address, like `bounces@mail.example.com`".to_owned())
@@ -311,6 +312,13 @@ mod tests {
         assert!(!error.contains("s3cr3t"), "{error}");
         assert!(read(&[("AUTOXIDE_MAIL_SMTP_URL", "smtps://u:p@smtp.example.com")]).is_ok());
         let error = read(&[("AUTOXIDE_MAIL_RETURN_PATH", "Bounces <b@example.com>")]).unwrap_err();
+        assert!(
+            error.contains("AUTOXIDE_MAIL_RETURN_PATH: must be a bare mail address"),
+            "{error}"
+        );
+        // Chỉ giống chữ Latin khi viết hoa (`КОТ`): cùng luật với người nhận, từ chối.
+        let error = read(&[("AUTOXIDE_MAIL_RETURN_PATH", "\u{41A}\u{41E}\u{422}@example.com")])
+            .unwrap_err();
         assert!(
             error.contains("AUTOXIDE_MAIL_RETURN_PATH: must be a bare mail address"),
             "{error}"

@@ -283,7 +283,7 @@ impl TestApp {
     }
 
     /// The app's fake DNS resolver: a custom domain is verified by the TXT record set here
-    /// ([`FakeDns::set_challenge`]); the app never queries real DNS.
+    /// (`FakeDns::set_challenge`); the app never queries real DNS.
     pub fn dns(&self) -> &FakeDns {
         &self.dns
     }
@@ -365,7 +365,7 @@ impl TestApp {
     }
 
     /// An MCP client connected to the app's `/mcp`, authenticated with `token` (like [`TestRequest::token`]).
-    /// Speaks the new spec version (`2026-07-28`); for the old one (`initialize`) use [`McpClient::legacy`]
+    /// Speaks the new spec version (`2026-07-28`); for the old one (`initialize`) use `McpClient::legacy`
     /// with `TestApp::router` (feature `unstable`).
     pub async fn mcp(&self, token: &str) -> Result<McpClient, TestAppError> {
         self.mcp_at(token, "/mcp").await

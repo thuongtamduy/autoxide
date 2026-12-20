@@ -69,7 +69,7 @@ async fn tool_cua_chinh_minh_giong_rest() {
         assert_eq!(code, problem["code"].as_str().unwrap());
 
         // Trình duyệt: như thiết bị; khoá công khai như REST.
-        let subscription = json!({"endpoint": "https://push.example/send/mcp", "keys": {"p256dh": "B".repeat(87), "auth": "a".repeat(22)}});
+        let subscription = json!({"endpoint": "https://fcm.googleapis.com/send/mcp", "keys": {"p256dh": "B".repeat(87), "auth": "a".repeat(22)}});
         let added = ok(&alice, "notifications.add_my_push_subscription", subscription.clone()).await;
         let id = added["data"]["id"].as_str().unwrap().to_owned();
         let (_, again) = call(&fx.app, "POST", "/me/push-subscriptions", "alice", Some(subscription)).await;

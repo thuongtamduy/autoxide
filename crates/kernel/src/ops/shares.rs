@@ -4,7 +4,9 @@
 //!
 //! - `kernel_shares` (tenant level, every data database): `object_kind` + `object_id` (the record), `subject_kind`
 //!   (`user` / `role` / `org` / `api_key`) + `subject_id`, `relation`, `expires_at` (NULL: until revoked),
-//!   `granted_by`, `created_at`. Unique (`tenant_id`, `object_kind`, `object_id`, `subject_kind`, `subject_id`,
+//!   `granted_by` (the nil UUID once ended or once the sharer's account is deleted), `created_at`,
+//!   `temporary_until` (the end of the sharer's temporary access when they shared; NULL: standing permissions),
+//!   `ended_at` (revoked, withdrawn or its record deleted; kept for offline sync until the retention period). Unique (`tenant_id`, `object_kind`, `object_id`, `subject_kind`, `subject_id`,
 //!   `relation`); index (`tenant_id`, `subject_kind`, `subject_id`, `object_kind`, `object_id`) for the access
 //!   subquery, and (`tenant_id`, `object_kind`, `object_id`, `id`) for the paged list of a record's shares.
 //! - Granting never hands out access the granter lacks: they need the kind's manage permission on the record and
@@ -91,7 +93,7 @@ pub(crate) struct Share {
     pub relation: String,
     /// When the share ends; `null`: until revoked.
     pub expires_at: Option<Timestamp>,
-    /// Who shared it.
+    /// Who shared it; the nil UUID once the sharer's account is deleted.
     pub granted_by: Uuid,
     pub created_at: Timestamp,
 }
@@ -339,24 +341,25 @@ impl Shares {
         {
             principal.require_fresh(permission)?;
         }
-        // Quyền tạm (role đang kích hoạt, membership có điều kiện IP / giờ) không tự kéo dài bằng chia sẻ cho chính
-        // mình, role mình giữ hay nút của mình: hạn chia sẻ không vượt hạn kích hoạt; có điều kiện thì không chia.
+        // Quyền tạm (role đang kích hoạt) không kéo dài được bằng chia sẻ, cho chính mình hay cho NGƯỜI KHÁC: hạn chia sẻ
+        // không vượt hạn kích hoạt, và chia sẻ mang dấu `temporary_until` để rút ngay khi quyền tạm kết thúc sớm
+        // (`withdraw_temporary`). Không biết permission nào đến từ role tạm, nên mọi chia sẻ lúc đang giữ quyền tạm đều
+        // bị cắt (an toàn: chia lại sau khi hết quyền tạm thì không bị cắt). Membership có điều kiện IP / giờ: không chia
+        // cho chính mình, role mình giữ hay nút của mình.
         let mut expires_at = input.expires_at;
-        if principal.is_own_subject(&subject) {
-            match principal.self_share() {
-                crate::access::SelfShare::Free => {}
-                crate::access::SelfShare::Until(until) => {
-                    expires_at = Some(expires_at.map_or(until, |at| Ord::min(at, until)));
-                }
-                crate::access::SelfShare::Refused => {
-                    return Err(Error::forbidden(
-                        "kernel.share_self_temporary",
-                        "Part of your permissions holds only from some addresses or at some hours; you cannot \
-                         share a record with yourself, a role you hold or a unit of yours. Ask someone else \
-                         to share it.",
-                    ));
-                }
-            }
+        let temporary_until = principal.temporary_until();
+        if let Some(until) = temporary_until {
+            expires_at = Some(expires_at.map_or(until, |at| Ord::min(at, until)));
+        }
+        if principal.is_own_subject(&subject)
+            && matches!(principal.self_share(), crate::access::SelfShare::Refused)
+        {
+            return Err(Error::forbidden(
+                "kernel.share_self_temporary",
+                "Part of your permissions holds only from some addresses or at some hours; you cannot \
+                 share a record with yourself, a role you hold or a unit of yours. Ask someone else \
+                 to share it.",
+            ));
         }
         // Nút chỉ kiểm sau khi biết người gọi quản lý được bản ghi: không dò được nút nào có trong cây.
         // `read_latest()`: nút vừa tạo phải chia được ngay (bản sao đọc trễ chưa thấy nó).
@@ -370,17 +373,21 @@ impl Shares {
             )]));
         }
         let transaction = tenant.db().begin_write().await?;
-        let (share, created) = upsert(
+        let Upserted { share, created, changed: wrote } = upsert(
             &transaction,
             tenant,
             &kind,
             input.object_id,
             subject,
             relation.name(),
-            expires_at,
-            principal.user_id(),
+            Granting { expires_at, by: principal.user_id(), temporary_until },
         )
         .await?;
+        // Không đổi gì (chia sẻ lâu dài còn hiệu lực giữ nguyên): không event, không dòng thay đổi.
+        if !wrote {
+            transaction.rollback().await?;
+            return Ok((share, false));
+        }
         self.outbox
             .record(
                 &transaction,
@@ -390,6 +397,11 @@ impl Shares {
                 &Granted(changed(&share)),
             )
             .await?;
+        // Loại cũng đồng bộ ngoại tuyến: một dòng thay đổi để thiết bị của người vừa được chia nhận bản ghi ngay (luồng
+        // thay đổi theo bản ghi, không theo chia sẻ). Thiết bị khác đã có bản ghi nhận lại bản hiện tại — vô hại.
+        if let Some((log, resource)) = self.kinds.synced(kind.name()) {
+            log.changed(&transaction, tenant, &resource, input.object_id, target).await?;
+        }
         transaction.commit().await?;
         Ok((share, created))
     }
@@ -408,6 +420,7 @@ impl Shares {
             .read_latest()
             .find::<ShareRow>()
             .filter(ShareRow::ID.eq(id))
+            .filter(ShareRow::ENDED_AT.is_null())
             .one()
             .await?
             .ok_or_else(share_not_found)?;
@@ -416,8 +429,8 @@ impl Shares {
             .get(&row.object_kind)
             .map(|(kind, _, _)| kind)
             .ok_or_else(share_not_found)?;
-        match self.require_manage(tenant, principal, &kind, row.object_id).await {
-            Ok(_) => {}
+        let target = match self.require_manage(tenant, principal, &kind, row.object_id).await {
+            Ok(target) => target,
             Err(error)
                 if matches!(
                     error.kind(),
@@ -427,9 +440,18 @@ impl Shares {
                 return Err(share_not_found());
             }
             Err(error) => return Err(error),
-        }
+        };
         let transaction = tenant.db().begin_write().await?;
-        let deleted = transaction.delete::<ShareRow>().filter(ShareRow::ID.eq(id)).exec().await?;
+        // Kết thúc, không xoá: sync ngoại tuyến cần dòng để báo thiết bị của người từng được chia bỏ bản ghi
+        // (`SyncLog::changes`); worker dọn dòng sau hạn giữ của sync.
+        let deleted = transaction
+            .update::<ShareRow>()
+            .set(ShareRow::ENDED_AT, Some(Timestamp::now()))
+            .set(ShareRow::GRANTED_BY, Uuid::nil())
+            .filter(ShareRow::ID.eq(id))
+            .filter(ShareRow::ENDED_AT.is_null())
+            .exec()
+            .await?;
         if deleted == 0 {
             return Err(share_not_found());
         }
@@ -439,9 +461,15 @@ impl Shares {
                 tenant,
                 Actor::from(principal),
                 Some(format!("{}:{}", row.object_kind, row.object_id)),
-                &Revoked(changed(&Share::from(row))),
+                &Revoked(changed(&Share::from(row.clone()))),
             )
             .await?;
+        // Loại đồng bộ ngoại tuyến: một dòng thay đổi ở nút hiện tại của bản ghi, như lúc chia. Người được chia có rào nút
+        // chỉ nhận dấu xoá cho bản ghi có dòng thay đổi trong rào (không lộ id ngoài rào); dòng lúc chia có thể đã bị dọn
+        // sau hạn giữ của sync, nên chia sẻ lâu năm bị thu hồi vẫn tới được thiết bị họ.
+        if let Some((log, resource)) = self.kinds.synced(&row.object_kind) {
+            log.changed(&transaction, tenant, &resource, row.object_id, target).await?;
+        }
         transaction.commit().await?;
         Ok(())
     }
@@ -465,10 +493,19 @@ impl Shares {
             .find::<ShareRow>()
             .filter(ShareRow::OBJECT_KIND.eq(kind.to_owned()))
             .filter(ShareRow::OBJECT_ID.eq(id))
+            .filter(ShareRow::ENDED_AT.is_null())
             .page(ShareRow::ID, page)
             .await?;
         Ok(rows.map(Share::from))
     }
+}
+
+/// Two shares of the same record with the same subject at the same moment.
+fn share_busy() -> Error {
+    Error::conflict(
+        "kernel.share_busy",
+        "This record was being shared with the same subject at the same moment. Send the request again.",
+    )
 }
 
 fn changed(share: &Share) -> ShareChanged {
@@ -482,9 +519,26 @@ fn changed(share: &Share) -> ShareChanged {
     }
 }
 
-// Một dòng cho (bản ghi, chủ thể, quan hệ): chia lại thì chỉ đổi hạn và người chia. Đọc rồi ghi trong CÙNG transaction
-// ghi (SQLite: một bên ghi; Postgres: hai lệnh cùng lúc thì bên sau gặp khoá duy nhất và nhận 409, gửi lại là xong).
-#[allow(clippy::too_many_arguments)]
+/// Expiry, sharer and the temporary access the sharer holds, for one share.
+#[derive(Debug, Clone, Copy)]
+struct Granting {
+    expires_at: Option<Timestamp>,
+    by: Uuid,
+    /// End of the temporary access the sharer holds; `None`: shared with standing access.
+    temporary_until: Option<Timestamp>,
+}
+
+/// What `upsert` did: the share as it stands, whether it is new to the subject (a new row, or one that had ended or
+/// expired), and whether anything was written.
+struct Upserted {
+    share: Share,
+    created: bool,
+    changed: bool,
+}
+
+// Một dòng cho (bản ghi, chủ thể, quan hệ): chia lại thì chỉ đổi hạn, người chia và dấu quyền tạm. Đọc (khoá dòng) rồi
+// ghi trong CÙNG transaction ghi (SQLite: một bên ghi; Postgres: hai lệnh cùng lúc tạo dòng mới thì bên sau gặp khoá duy
+// nhất và nhận 409, gửi lại là xong).
 async fn upsert(
     transaction: &crate::db::TenantTx,
     tenant: &TenantContext,
@@ -492,9 +546,9 @@ async fn upsert(
     object: Uuid,
     subject: ShareSubject,
     relation: &str,
-    expires_at: Option<Timestamp>,
-    granted_by: Uuid,
-) -> Result<(Share, bool), Error> {
+    granting: Granting,
+) -> Result<Upserted, Error> {
+    let Granting { expires_at, by: granted_by, temporary_until } = granting;
     let existing = transaction
         .find::<ShareRow>()
         .filter(ShareRow::OBJECT_KIND.eq(kind.name().to_owned()))
@@ -502,19 +556,46 @@ async fn upsert(
         .filter(ShareRow::SUBJECT_KIND.eq(subject.kind().to_owned()))
         .filter(ShareRow::SUBJECT_ID.eq(subject.id()))
         .filter(ShareRow::RELATION.eq(relation.to_owned()))
+        // Khoá dòng: thu hồi cùng lúc (Postgres) chờ hay được chờ, không lọt giữa lúc đọc và lúc ghi — không thì lượt chia
+        // này đọc dòng còn sống, thu hồi kết thúc nó, rồi lượt chia ghi `ended_at = NULL`: chia sẻ vừa thu hồi sống lại
+        // mà báo là "không mới". Sau khoá, Postgres trả bản mới nhất của dòng.
+        .for_update()
         .one()
         .await?;
     if let Some(mut row) = existing {
-        transaction
+        // Chia sẻ lâu dài (người chia không dùng quyền tạm) đã có: lượt chia bằng quyền tạm không đè, không thì quyền tạm
+        // kết thúc sớm (`withdraw_temporary`) hay hết hạn sẽ lấy mất chia sẻ người khác đã cho.
+        // Đã kết thúc (thu hồi, chờ dọn) hay đã hết hạn: không còn cho quyền gì — chia lại là chia sẻ mới.
+        let ended =
+            row.ended_at.is_some() || row.expires_at.is_some_and(|at| at <= Timestamp::now());
+        if !ended && row.temporary_until.is_none() && temporary_until.is_some() {
+            return Ok(Upserted { share: Share::from(row), created: false, changed: false });
+        }
+        // Dòng đã kết thúc / hết hạn thì dùng lại như chia sẻ mới: id và lúc tạo mới.
+        let (id, created_at) =
+            if ended { (Uuid::now_v7(), Timestamp::now()) } else { (row.id, row.created_at) };
+        let touched = transaction
             .update::<ShareRow>()
+            .set(ShareRow::ID, id)
+            .set(ShareRow::CREATED_AT, created_at)
             .set(ShareRow::EXPIRES_AT, expires_at)
             .set(ShareRow::GRANTED_BY, granted_by)
+            .set(ShareRow::TEMPORARY_UNTIL, temporary_until)
+            .set(ShareRow::ENDED_AT, None::<Timestamp>)
             .filter(ShareRow::ID.eq(row.id))
             .exec()
             .await?;
+        // Dòng vừa bị worker dọn (Postgres, giữa lúc đọc và lúc ghi): như hai lượt chia cùng lúc.
+        if touched == 0 {
+            return Err(share_busy());
+        }
+        row.id = id;
+        row.created_at = created_at;
         row.expires_at = expires_at;
         row.granted_by = granted_by;
-        return Ok((Share::from(row), false));
+        row.temporary_until = temporary_until;
+        row.ended_at = None;
+        return Ok(Upserted { share: Share::from(row), created: ended, changed: true });
     }
     let row = ShareRow {
         id: Uuid::now_v7(),
@@ -527,16 +608,16 @@ async fn upsert(
         expires_at,
         granted_by,
         created_at: Timestamp::now(),
+        temporary_until,
+        ended_at: None,
     };
     // Hai lượt chia cùng lúc (Postgres; SQLite ghi tuần tự): lượt sau chạm unique index — trả `kernel.share_busy`
     // (409, gửi lại là xong) thay vì lỗi nội bộ.
     match transaction.insert(row.clone()).exec().await {
-        Ok(_) => Ok((Share::from(row), true)),
-        Err(error) if crate::db::is_unique_violation(&error) => Err(Error::conflict(
-            "kernel.share_busy",
-            "This record was being shared with the same subject at the same moment. Send the request again.",
-        )
-        .with_source(error)),
+        Ok(_) => Ok(Upserted { share: Share::from(row), created: true, changed: true }),
+        Err(error) if crate::db::is_unique_violation(&error) => {
+            Err(share_busy().with_source(error))
+        }
         Err(error) => Err(error),
     }
 }
