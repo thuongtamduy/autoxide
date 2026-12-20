@@ -455,7 +455,9 @@ pub trait SubjectConsents: Send + Sync {
     /// Whether the consent of `subject` to the purpose with key `purpose` counts NOW — the rule of
     /// [`Consents::has_consent`], plus, for a child (by the birth date recorded), the consent of a parent or guardian,
     /// and also the child's own from the age the law sets; for a person with a legal representative recorded, only the
-    /// representative's. A subject never registered has no consent: `false`.
+    /// representative's. A subject never registered has no consent: `false`. An email or phone number that is not
+    /// valid (the server's email rule, international phone format) is a validation error, even for a subject registered
+    /// before the rule refused it.
     async fn has_subject_consent(
         &self,
         tenant: &TenantContext,

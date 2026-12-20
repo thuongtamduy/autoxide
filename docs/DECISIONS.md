@@ -2802,7 +2802,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   giờ, quá thì 429 — không phụ thuộc email), cả khách (60 / giờ, quá thì 429 `privacy.request_link_busy` — không phụ thuộc
   email nên không lộ gì, người thật biết phải chờ; mỗi lần xin gửi một thư qua SMTP chung không tính hạn mức thư của
   khách, nhiều địa chỉ mạng không biến endpoint thành đường gửi thư hàng loạt; đánh đổi: kẻ có vài chục địa chỉ mạng
-  khoá được kênh này của khách từng giờ — người thật vẫn đăng nhập được, hay nhờ nhân sự cấp token) và theo
+  khoá được kênh này của khách từng giờ — người thật vẫn đăng nhập được, hay nhờ nhân sự cấp token; các trần đều theo
+  từng khách: máy chủ có N khách (khách chỉ do nền tảng tạo) nhận gấp N, chưa có trần chung toàn máy chủ) và theo
   email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
   `privacy_request_link` (email thô, ngôn ngữ, chưa biết chủ thể) và xếp job `privacy.send_request_link` mang ID của nó
   — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; khớp chủ thể loại `email` còn sống thì gắn
@@ -2812,7 +2813,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   thì địa chỉ + token sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request`
   của khách) hay `…_request_token` (chưa đặt trang); không khớp (hay chủ thể vừa bị xoá) thì thư
   `…_request_none` (câu trung tính "địa chỉ này không dùng được để xin link") tới cùng địa chỉ — hai trường hợp đều đúng một thư riêng tư, cùng dấu "đã gửi",
-  dòng lần xin ở lại tới hạn như nhau; khoá chống trùng theo `link_id`. `privacy` vẫn không phụ thuộc `mail` /
+  dòng lần xin ở lại tới hạn như nhau; khoá chống trùng theo `link_id`. Ngoại lệ đã biết: lỗi tạm thời ở bước chỉ nhánh
+  khớp có (cấp token, băm lại mã chủ thể) để lại một dòng log cảnh báo phía máy chủ (không địa chỉ); chỉ người vận hành
+  đọc được. `privacy` vẫn không phụ thuộc `mail` /
   `notifications`.
   Vì: email thô không được vào event (audit log, webhook nhận mọi event), payload job (job lỗi hẳn giữ payload 90 ngày
   ở hàng chết) hay log; bảng riêng giữ nó tối đa 1 ngày (job `privacy.remind` xoá; hạn lưu `privacy.request_links`).

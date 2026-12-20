@@ -185,8 +185,8 @@ deadlines and reminders:
     the mail goes through the tenant's own SMTP server, whose operator sees which of the two it is. Limits: 10 asks per
     hour per network (`429 privacy.request_link_rate_limited` with `Retry-After`), 3 asks per day per address (the 4th
     locks the address for 24 hours: still `202`, nothing sent), and 60 asks per hour for the whole tenant
-    (`429 privacy.request_link_busy` with `Retry-After`, the same for every address; the tenant's asks stay locked for
-    the rest of that hour). Asks dropped there can still be served by signing in, or by staff issuing a token
+    (`429 privacy.request_link_busy` with `Retry-After`, the same for every address; going over locks the tenant's asks
+    for one hour from that ask). These limits are per tenant: a server with many tenants takes that many times more. Asks dropped there can still be served by signing in, or by staff issuing a token
     (`GET /subjects/{id}/request-token`). The typed address is kept one day at most (`privacy_request_link`, retention
     `privacy.request_links`).
 - Staff record a request received in person, on paper, by phone or mail with `POST /requests` (`received_at` may be

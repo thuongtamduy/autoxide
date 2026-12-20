@@ -269,8 +269,8 @@ impl PrivacyService {
             )))
         };
         let Some(subject_id) = ask.subject_id else { return no_records(ask) };
-        // Chủ thể bị xoá sau lúc xin: như không khớp. Lỗi khác (database tạm hỏng) trả lên để event được giao lại — không
-        // báo "không có hồ sơ" cho một chủ thể có thật.
+        // Chủ thể bị xoá sau lúc xin: như không khớp. Lỗi khác (database tạm hỏng) trả lên — bên gửi thư bỏ lần này (chỉ
+        // ghi log), không báo "không dùng được" cho một chủ thể có thật; người xin bấm xin lại.
         let live = match self.live_subject(tenant, subject_id).await {
             Ok(subject) => Some(subject),
             Err(error) if error.kind() == autoxide_kernel::error::ErrorKind::NotFound => None,

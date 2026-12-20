@@ -104,6 +104,9 @@ use entity::{PrivateBlock as Block, PrivateRecipient as Row};
 /// lỗi: hơn thời gian thử lại tối đa của job gửi (~4,5 ngày).
 pub(crate) const STALE_DAYS: u32 = 7;
 
+/// Số ID mỗi câu xoá của lịch dọn dấu chặn.
+const SWEEP_BATCH: usize = 500;
+
 /// Mã lỗi khi job chạy mà thư đã bị xoá.
 pub(crate) const FORGOTTEN: &str = "mail.recipient_forgotten";
 
@@ -408,10 +411,11 @@ pub(crate) async fn sweep(
         .into_iter()
         .map(|row| row.id)
         .collect();
-    if !expired.is_empty() {
+    // Xoá theo lô: danh sách ID của cả database có thể dài hơn trần tham số của driver.
+    for batch in expired.chunks(SWEEP_BATCH) {
         changed += transaction
             .delete::<Block>()
-            .filter(Block::ID.is_in(expired))
+            .filter(Block::ID.is_in(batch.to_vec()))
             .filter(Block::CREATED_AT.lt(block_cutoff))
             .exec()
             .await?;
