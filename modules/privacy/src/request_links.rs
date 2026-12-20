@@ -7,13 +7,15 @@
 //! - `ask_request_link` (trong request): kiểm dạng email, đếm theo địa chỉ mạng (429 nếu quá — như nhau với mọi
 //!   email), đếm theo email (quá thì im lặng bỏ qua), rồi ghi lần xin vào `privacy_request_link` (email thô, chưa biết
 //!   chủ thể) và xếp job mang ID của nó, cùng transaction. KHÔNG tra chủ thể: trả 202 như nhau, cùng thời gian.
-//! - Job [`SEND_REQUEST_LINK`] (payload chỉ có ID): tra mã băm email; không khớp chủ thể email còn sống thì xoá dòng
-//!   ngay; khớp thì gắn `subject_id` vào dòng (cập nhật có điều kiện `subject_id IS NULL`). Cả hai trường hợp ghi event
-//!   [`crate::api::REQUEST_LINK_REQUESTED`] (chỉ `link_id`) trong CÙNG transaction: event chỉ khi khớp thì audit log /
-//!   webhook (nhận mọi event, có giờ) thấy "địa chỉ vừa gõ có trong sổ" ngay sau lần gọi công khai. Job chạy lại thấy
-//!   dòng đã xoá hay đã gắn chủ thể, không ghi event thứ hai.
-//! - Module gửi thư (`notifications`) nhận event, gọi [`crate::api::RequestLinks`]: token sinh lúc đó (không bao giờ nằm
-//!   trong event, job hay log). Giao lại event không gửi trùng: bên gửi chống trùng theo `link_id`.
+//! - Job [`SEND_REQUEST_LINK`] (payload chỉ có ID): tra mã băm email; khớp chủ thể email còn sống thì gắn `subject_id`
+//!   vào dòng. Khớp hay không đều cùng MỘT câu cập nhật có điều kiện (`resolved_at IS NULL` → giờ tra) và event
+//!   [`crate::api::REQUEST_LINK_REQUESTED`] (chỉ `link_id`) trong CÙNG transaction, cùng dòng log: audit log / webhook
+//!   (nhận mọi event, có giờ) không thấy "địa chỉ vừa gõ có trong sổ". Job chạy lại thấy dòng đã tra, không ghi event
+//!   thứ hai.
+//! - Module gửi thư (`notifications`) nhận event, gọi [`crate::api::RequestLinks`]: khớp thì link với token sinh lúc đó
+//!   (không bao giờ nằm trong event, job hay log), không khớp thì thư "không có hồ sơ" tới cùng địa chỉ — hai trường hợp
+//!   đều đúng một thư riêng tư (nhật ký thư, hàng đợi, dấu "đã gửi" như nhau). Giao lại event không gửi trùng: bên gửi
+//!   chống trùng theo `link_id`.
 //! - Email thô chỉ ở dòng `privacy_request_link` — job nhắc hạn xoá mọi dòng sau [`KEEP_HOURS`] giờ, kể cả khi job gửi
 //!   lỗi hẳn (payload job không mang email, nên hàng job chết không giữ nó) — và ở tin của bên gửi thư (hạn lưu của bên
 //!   đó). Khoá đếm lưu dạng HMAC (kernel dọn sau một ngày).
@@ -134,6 +136,7 @@ impl PrivacyService {
             email,
             locale: language.tag().to_owned(),
             created_at: now(),
+            resolved_at: None,
         };
         let job = RequestLinkJob { link_id: ask.id };
         let transaction = tenant.db().begin_write().await?;
@@ -142,8 +145,8 @@ impl PrivacyService {
         transaction.commit().await
     }
 
-    /// Job: email của lần xin khớp một chủ thể email còn sống thì gắn chủ thể và ghi event cùng transaction; không khớp
-    /// thì xoá lần xin (email thô không ở lại lâu hơn cần).
+    /// Job: tra email của lần xin; khớp một chủ thể email còn sống thì gắn chủ thể. Khớp hay không đều đánh dấu đã tra
+    /// (`resolved_at`, có điều kiện: job chạy lại không làm lần hai) và ghi event cùng transaction — mọi dấu vết như nhau.
     pub(crate) async fn send_request_link(
         &self,
         tenant: &TenantContext,
@@ -156,8 +159,8 @@ impl PrivacyService {
             .filter(RequestLink::ID.eq(job.link_id))
             .one()
             .await?;
-        // Đã dọn, hay đã xử lý ở lần chạy trước: không làm gì.
-        let Some(ask) = ask.filter(|ask| ask.subject_id.is_none()) else {
+        // Đã dọn, hay đã tra ở lần chạy trước: không làm gì.
+        let Some(ask) = ask.filter(|ask| ask.resolved_at.is_none()) else {
             return Ok(());
         };
         // Mã băm đã gồm loại: chỉ chủ thể loại `email` khớp (người dùng đăng nhập để gửi yêu cầu).
@@ -177,43 +180,29 @@ impl PrivacyService {
                 .filter(|subject| subject.erased_at.is_none()),
             None => None,
         };
-        let event = RequestLinkRequested(RequestLinkAsk { link_id: ask.id });
-        let Some(subject) = found else {
-            // Không khớp: vẫn ghi event như khi khớp (xem đầu file); bên gửi thư hỏi lại thì nhận `None`.
-            let deleted = transaction
-                .delete::<RequestLink>()
-                .filter(RequestLink::ID.eq(ask.id))
-                // Một lần chạy khác (giao lại) đã khớp và gắn chủ thể: không xoá dòng của nó, không event thứ hai.
-                .filter(RequestLink::SUBJECT_ID.is_null())
-                .exec()
-                .await?;
-            if deleted == 0 {
-                return transaction.rollback().await;
-            }
-            self.outbox.record(&transaction, tenant, Actor::public(), None, &event).await?;
-            transaction.commit().await?;
-            tracing::info!(link_id = %ask.id, "privacy request link asked for");
-            return Ok(());
-        };
-        // Có điều kiện: job chạy lại (giao ít nhất một lần) không ghi event thứ hai.
+        // Cùng một câu cho hai trường hợp, chỉ khác `subject_id` (không khớp: để trống). Có điều kiện: job chạy lại (giao
+        // ít nhất một lần) không ghi event thứ hai.
         let claimed = transaction
             .update::<RequestLink>()
-            .set(RequestLink::SUBJECT_ID, Some(subject.subject_id))
+            .set(RequestLink::SUBJECT_ID, found.as_ref().map(|subject| subject.subject_id))
+            .set(RequestLink::RESOLVED_AT, Some(now()))
             .filter(RequestLink::ID.eq(ask.id))
-            .filter(RequestLink::SUBJECT_ID.is_null())
+            .filter(RequestLink::RESOLVED_AT.is_null())
             .exec()
             .await?;
         if claimed == 0 {
             return transaction.rollback().await;
         }
         // Không nêu chủ thể (cũng không ở tên chủ đề event): event như nhau dù khớp hay không.
+        let event = RequestLinkRequested(RequestLinkAsk { link_id: ask.id });
         self.outbox.record(&transaction, tenant, Actor::public(), None, &event).await?;
         transaction.commit().await?;
         // Chủ thể không tài khoản quay lại chỉ bằng đường này thì cũng phải được băm lại theo khoá hiện tại, không thì gỡ
         // khoá gốc cũ là mất chủ thể. Job chạy nền: thời gian không lộ ra lần gọi công khai.
-        // Đã commit: lỗi ở đây không làm job chạy lại (lần chạy lại thấy dòng đã gắn chủ thể, không băm lại) — chỉ ghi log,
-        // lần tra / đăng ký sau thử lại.
-        if let (Some(identifier), Some(subject)) = (&identifier, looked_up)
+        // Đã commit: lỗi ở đây không làm job chạy lại (lần chạy lại thấy dòng đã tra, không băm lại) — chỉ ghi log, lần
+        // tra / đăng ký sau thử lại.
+        if found.is_some()
+            && let (Some(identifier), Some(subject)) = (&identifier, looked_up)
             && let Err(error) = self.renew_if_stale(tenant, identifier, subject).await
         {
             tracing::warn!(link_id = %ask.id, error = %error, "data subject hash not renewed");
@@ -223,12 +212,13 @@ impl PrivacyService {
         Ok(())
     }
 
-    /// Thư cho lần xin `link_id`, token sinh ngay lúc này; `None` khi không còn gì để gửi.
+    /// Thư cho lần xin `link_id`: link với token sinh ngay lúc này khi khớp một chủ thể còn sống, thư "không có hồ sơ"
+    /// khi không (cả khi chủ thể vừa bị xoá); `None` khi lần xin đã dọn, quá hạn hay chưa tra.
     pub(crate) async fn request_link_mail(
         &self,
         tenant: &TenantContext,
         link_id: Uuid,
-    ) -> Result<Option<crate::api::RequestLinkMail>, Error> {
+    ) -> Result<Option<crate::api::RequestLinkReply>, Error> {
         let ask = tenant
             .db()
             .read_latest()
@@ -237,26 +227,30 @@ impl PrivacyService {
             .one()
             .await?;
         let fresh = |ask: &RequestLink| ask.created_at > now() - Duration::from_hours(KEEP_HOURS);
-        let Some((ask, subject_id)) =
-            ask.filter(fresh).and_then(|ask| ask.subject_id.map(|id| (ask, id)))
-        else {
+        let Some(ask) = ask.filter(|ask| fresh(ask) && ask.resolved_at.is_some()) else {
             return Ok(None);
         };
-        // Chủ thể bị xoá sau lúc xin: không gửi.
+        let no_records = |ask: RequestLink| {
+            Ok(Some(crate::api::RequestLinkReply::NoRecords(
+                crate::api::RequestLinkNoRecords::new(ask.email, ask.locale),
+            )))
+        };
+        let Some(subject_id) = ask.subject_id else { return no_records(ask) };
+        // Chủ thể bị xoá sau lúc xin: như không khớp.
         let live = self.live_subject(tenant, subject_id).await.ok();
         if live.is_none_or(|subject| subject.kind != EMAIL) {
-            return Ok(None);
+            return no_records(ask);
         }
         let issued = self.request_token(tenant, subject_id).await?;
         let page = self.links.link(tenant, &REQUEST_LINK_PAGE, None).await?;
         let link = page.map(|page| page.replace("{token}", &issued.token));
-        Ok(Some(crate::api::RequestLinkMail {
+        Ok(Some(crate::api::RequestLinkReply::Link(crate::api::RequestLinkMail {
             email: ask.email,
             locale: ask.locale,
             token: issued.token,
             expires_at: issued.expires_at,
             link,
-        }))
+        })))
     }
 }
 
@@ -266,7 +260,7 @@ impl crate::api::RequestLinks for PrivacyService {
         &self,
         tenant: &TenantContext,
         link_id: Uuid,
-    ) -> Result<Option<crate::api::RequestLinkMail>, Error> {
+    ) -> Result<Option<crate::api::RequestLinkReply>, Error> {
         PrivacyService::request_link_mail(self, tenant, link_id).await
     }
 }

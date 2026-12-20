@@ -48,9 +48,13 @@ fn sent_key(kind: &NotificationKind, dedupe_key: &str) -> String {
 
 /// Lỗi của loại này chỉ ghi log (xem đầu file): link yêu cầu, nơi event không được khác nhau theo nhánh khớp địa chỉ.
 fn swallows_errors(kind: &NotificationKind) -> bool {
-    [crate::registry::PRIVACY_REQUEST_LINK, crate::registry::PRIVACY_REQUEST_TOKEN]
-        .iter()
-        .any(|link| link.key() == kind.key())
+    [
+        crate::registry::PRIVACY_REQUEST_LINK,
+        crate::registry::PRIVACY_REQUEST_TOKEN,
+        crate::registry::PRIVACY_REQUEST_NONE,
+    ]
+    .iter()
+    .any(|link| link.key() == kind.key())
 }
 
 /// Ghi log lỗi (không địa chỉ); trả `Ok` với loại nuốt lỗi, còn lại trả lỗi để event được giao lại.

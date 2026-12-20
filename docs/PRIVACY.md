@@ -173,12 +173,12 @@ deadlines and reminders:
     `POST /subject-requests` names this endpoint.
   - **New link by email:** the public `POST /subject-requests/links` `{"email"}` always answers `202` with no body.
     The address is looked up later by the job `privacy.send_request_link` (its payload holds only the id of the ask),
-    so neither the answer nor its timing tells whether it is known; an address that matches no subject is deleted
-    then. Every ask records the event `privacy.request_link_requested` (only `link_id`), matching or not, so the audit
-    log and webhooks cannot tell. The mailing module (`notifications`) then calls
-    `api::RequestLinks::request_link_mail`, which answers `None` unless the address matches a subject of kind `email`
-    (users sign in instead); on a match it gets the address and a fresh token, and mails the page the tenant set in
-    `privacy.link.subject_request` (`{token}` filled), or the token itself. Limits: 10 asks per hour per network
+    so neither the answer nor its timing tells whether it is known. Every ask records the event
+    `privacy.request_link_requested` (only `link_id`), matching or not, so the audit log and webhooks cannot tell. The
+    mailing module (`notifications`) then calls `api::RequestLinks::request_link_mail` and sends exactly one mail to the
+    typed address either way: when it matches a subject of kind `email` (users sign in instead), the page the tenant set
+    in `privacy.link.subject_request` (`{token}` filled, a fresh token) or the token itself; otherwise a mail saying
+    nothing is on record for that address (`notifications.privacy_request_none`). Limits: 10 asks per hour per network
     (`429 privacy.request_link_rate_limited` with `Retry-After`) and 3 asks per day per address (the 4th locks the
     address for 24 hours: still `202`, nothing sent). The typed address is kept one day at most (`privacy_request_link`, retention
     `privacy.request_links`).

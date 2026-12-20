@@ -2785,18 +2785,20 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   /privacy/subject-requests/links` `{email}` luôn `202` rỗng; request chỉ kiểm dạng email, đếm theo địa chỉ mạng (10 /
   giờ, quá thì 429 — không phụ thuộc email) và theo email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
   `privacy_request_link` (email thô, ngôn ngữ, chưa biết chủ thể) và xếp job `privacy.send_request_link` mang ID của nó
-  — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; không khớp chủ thể loại `email` còn sống thì xoá
-  dòng ngay, khớp thì gắn `subject_id` (cập nhật có điều kiện: job chạy lại không ghi lần hai); cả hai trường hợp ghi event
-  `privacy.request_link_requested` (chỉ `link_id`) cùng transaction — event chỉ khi khớp thì audit log / webhook (mọi
-  event, có giờ) thấy địa chỉ vừa gõ có trong sổ; bên gửi thư hỏi lại thì nhận `None` khi không khớp. `notifications` nghe event, gọi trait `api::RequestLinks` lấy địa chỉ + token
-  sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request` của khách) hay
-  `…_request_token` (chưa đặt trang); khoá chống trùng theo `link_id`. `privacy` vẫn không phụ thuộc `mail` /
+  — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; khớp chủ thể loại `email` còn sống thì gắn
+  `subject_id`; khớp hay không đều cùng một câu cập nhật có điều kiện (`resolved_at`: job chạy lại không ghi lần hai) và
+  event `privacy.request_link_requested` (chỉ `link_id`) cùng transaction — event chỉ khi khớp thì audit log / webhook
+  (mọi event, có giờ) thấy địa chỉ vừa gõ có trong sổ. `notifications` nghe event, gọi trait `api::RequestLinks`: khớp
+  thì địa chỉ + token sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request`
+  của khách) hay `…_request_token` (chưa đặt trang); không khớp (hay chủ thể vừa bị xoá) thì thư
+  `…_request_none` "không có hồ sơ" tới cùng địa chỉ — hai trường hợp đều đúng một thư riêng tư, cùng dấu "đã gửi",
+  dòng lần xin ở lại tới hạn như nhau; khoá chống trùng theo `link_id`. `privacy` vẫn không phụ thuộc `mail` /
   `notifications`.
   Vì: email thô không được vào event (audit log, webhook nhận mọi event), payload job (job lỗi hẳn giữ payload 90 ngày
   ở hàng chết) hay log; bảng riêng giữ nó tối đa 1 ngày (job `privacy.remind` xoá; hạn lưu `privacy.request_links`).
-  Bảng không vào bản xuất dữ liệu khách (`Manifest::unexported_tables`): dòng khớp ở lại kèm `subject_id`, dòng không
-  khớp bị xoá ngay — bản xuất chụp lúc đó là lộ địa chỉ có trong sổ.
-  Tin `notifications.privacy_request_link` / `…_request_token` (chỉ gửi khi khớp) không ghi dòng nhật ký gửi của
+  Bảng không vào bản xuất dữ liệu khách (`Manifest::unexported_tables`): dòng khớp có `subject_id`, dòng không khớp
+  thì không — bản xuất chụp lúc đó là lộ địa chỉ có trong sổ.
+  Tin `notifications.privacy_request_link` / `…_request_token` / `…_request_none` không ghi dòng nhật ký gửi của
   `notifications` và đi `mail` dạng người nhận riêng tư; dấu chống gửi trùng nằm ở bảng throttle (khoá HMAC theo khách).
   Căn cứ (do AI rà 16/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972 ngày 24/7/2025
   (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo

@@ -13809,7 +13809,7 @@
             "description": "Someone asked for a new request link by email (whether or not the address matched a data subject).",
             "properties": {
               "link_id": {
-                "description": "Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`, which answers `None` when the\naddress matched no data subject.",
+                "description": "Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`, which answers a link or a\n\"nothing on record\" mail for the same address.",
                 "format": "uuid",
                 "type": "string"
               }

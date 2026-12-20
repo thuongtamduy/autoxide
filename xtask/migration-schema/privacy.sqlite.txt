@@ -749,3 +749,15 @@
     index privacy_request_status_idx (tenant_id, status, id)
     index privacy_request_user_idx (tenant_id, user_id, id)
     index privacy_request_user_status_idx (tenant_id, user_id, status, id)
+
+## m0017_request_link_resolved
+~ table privacy_request_link
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column subject_id uuid_text NULL
+    column email varchar(254) NOT NULL
+    column locale varchar(10) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column resolved_at timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    index privacy_request_link_created_sweep_idx (created_at)

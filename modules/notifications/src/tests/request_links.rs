@@ -1,6 +1,6 @@
 //! Chủ thể không tài khoản xin lại link yêu cầu (`privacy.request_link_requested`, `privacy` giả): thư tới đúng địa
-//! chỉ `privacy` trả, mang link hay token, đúng ngôn ngữ; event giao lại không gửi thư thứ hai; `privacy` trả `None` hay
-//! địa chỉ bị từ chối thì không gửi gì. Chạy trên SQLite và Postgres.
+//! chỉ `privacy` trả, mang link hay token (hay thư "không có hồ sơ" khi địa chỉ không khớp), đúng ngôn ngữ; event giao lại
+//! không gửi thư thứ hai; `privacy` trả `None` hay địa chỉ bị từ chối thì không gửi gì. Chạy trên SQLite và Postgres.
 
 use super::*;
 
@@ -10,10 +10,15 @@ use std::sync::Mutex;
 use super::listeners::{Setup, mails_to, setup};
 use crate::listeners;
 use crate::service::NotificationsService;
+use autoxide_privacy::api::{RequestLinkMail, RequestLinkNoRecords, RequestLinkReply};
+
+fn link(mail: RequestLinkMail) -> RequestLinkReply {
+    RequestLinkReply::Link(mail)
+}
 
 /// `privacy` giả: thư cho từng `link_id` (`None`: không còn gì để gửi), và khách của mỗi lần hỏi.
 struct FakeRequestLinks {
-    mails: HashMap<Uuid, autoxide_privacy::api::RequestLinkMail>,
+    mails: HashMap<Uuid, RequestLinkReply>,
     asked: Mutex<Vec<TenantId>>,
 }
 
@@ -23,7 +28,7 @@ impl autoxide_privacy::api::RequestLinks for FakeRequestLinks {
         &self,
         tenant: &TenantContext,
         link_id: Uuid,
-    ) -> Result<Option<autoxide_privacy::api::RequestLinkMail>, Error> {
+    ) -> Result<Option<RequestLinkReply>, Error> {
         self.asked.lock().unwrap().push(tenant.id());
         Ok(self.mails.get(&link_id).cloned())
     }
@@ -39,39 +44,47 @@ async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
         let tenant = app.default_tenant();
         let expires = Timestamp::now();
         let (with_page, with_token, gone) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        let refused = Uuid::now_v7();
+        let (refused, nobody) = (Uuid::now_v7(), Uuid::now_v7());
         let fake = Arc::new(FakeRequestLinks {
             mails: HashMap::from([
+                // Địa chỉ không khớp chủ thể nào: thư "không có hồ sơ", cũng dạng riêng tư.
+                (
+                    nobody,
+                    RequestLinkReply::NoRecords(RequestLinkNoRecords::new(
+                        "nobody@example.com",
+                        "vi",
+                    )),
+                ),
                 (
                     with_page,
-                    autoxide_privacy::api::RequestLinkMail::new(
+                    link(RequestLinkMail::new(
                         "guest@example.com",
                         "en",
                         "r1.secret-a",
                         expires,
                         Some("https://app.example/rights?token=r1.secret-a".to_owned()),
-                    ),
+                    )),
                 ),
                 (
                     with_token,
-                    autoxide_privacy::api::RequestLinkMail::new(
+                    link(RequestLinkMail::new(
                         "khach@example.com",
                         "vi",
                         "r1.secret-b",
                         expires,
                         None,
-                    ),
+                    )),
                 ),
                 // Địa chỉ `privacy` nhận mà bên gửi thư không nhận: bỏ, không lỗi (event không thử lại mãi).
                 (
                     refused,
-                    autoxide_privacy::api::RequestLinkMail::new(
+                    link(RequestLinkMail::new(
                         "a..b@example.com",
                         "en",
                         "r1.secret-c",
                         expires,
                         None,
-                    ),
+                    )),
                 ),
             ]),
             asked: Mutex::new(Vec::new()),
@@ -97,6 +110,8 @@ async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
         listener.handle(&event(with_token)).await.unwrap();
         listener.handle(&event(gone)).await.unwrap();
         listener.handle(&event(refused)).await.unwrap();
+        listener.handle(&event(nobody)).await.unwrap();
+        listener.handle(&event(nobody)).await.unwrap();
         // Event khác tên hay sai dạng: bỏ qua, không hỏi `privacy`.
         let other =
             Delivered::new(tenant.clone(), "privacy", "privacy.request_deadline", json!({}));
@@ -122,7 +137,11 @@ async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
         assert_eq!(sent.len(), 1, "{:?}", mails.sent());
         assert_eq!(sent[0].subject, "Mã để gửi yêu cầu về dữ liệu cá nhân của bạn");
         assert!(sent[0].text.contains("r1.secret-b"), "{}", sent[0].text);
-        assert_eq!(mails.sent().len(), 2, "nothing for `gone`: {:?}", mails.sent());
+        let sent = mails_to(&mails, "nobody@example.com");
+        assert_eq!(sent.len(), 1, "{:?}", mails.sent());
+        assert_eq!(sent[0].subject, "Về link yêu cầu dữ liệu cá nhân của bạn");
+        assert!(!sent[0].text.contains("r1."), "{}", sent[0].text);
+        assert_eq!(mails.sent().len(), 3, "nothing for `gone`: {:?}", mails.sent());
         // Thư đi dạng người nhận riêng tư (nhật ký của `mail` không hiện), khoá `mail` không mang ID lần xin.
         for mail in mails.sent() {
             assert!(mail.private_recipient, "{mail:?}");
@@ -148,7 +167,7 @@ async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
         assert_eq!(answer.structured_content.unwrap()["data"], json!([]));
         // Mỗi lần hỏi đúng khách của event.
         let asked = fake.asked.lock().unwrap().clone();
-        assert_eq!(asked.len(), 5, "{asked:?}");
+        assert_eq!(asked.len(), 7, "{asked:?}");
         assert!(asked.iter().all(|id| *id == tenant.id()));
     })
     .await
@@ -185,9 +204,9 @@ async fn visible_rows(app: &TestApp) -> Vec<(&'static str, i64)> {
     counts
 }
 
-/// Xin link với địa chỉ khớp chủ thể (có thư) và không khớp (`privacy` trả `None`): `notifications` để lại đúng cùng số
-/// dòng trên mọi bảng thấy được (nhật ký gửi, hộp thư, outbox, job…) và cùng kết quả API đọc nhật ký — người đọc không
-/// phân biệt được hai lần xin.
+/// Xin link với địa chỉ khớp chủ thể (thư mang link) và không khớp (thư "không có hồ sơ"): `notifications` để lại cùng
+/// số dòng trên mọi bảng thấy được (nhật ký gửi, hộp thư, outbox, job…), cùng số dấu "đã gửi" ở bảng throttle, cùng một
+/// thư riêng tư cho `mail`, và cùng kết quả API đọc nhật ký — không phân biệt được hai lần xin.
 #[tokio::test]
 async fn xin_link_khop_va_khong_khop_de_lai_nhu_nhau() {
     use autoxide_kernel::event::EventHandler;
@@ -196,16 +215,25 @@ async fn xin_link_khop_va_khong_khop_de_lai_nhu_nhau() {
         let tenant = app.default_tenant();
         let (matched, unknown) = (Uuid::now_v7(), Uuid::now_v7());
         let fake = Arc::new(FakeRequestLinks {
-            mails: HashMap::from([(
-                matched,
-                autoxide_privacy::api::RequestLinkMail::new(
-                    "guest@example.com",
-                    "en",
-                    "r1.secret-a",
-                    Timestamp::now(),
-                    None,
+            mails: HashMap::from([
+                (
+                    matched,
+                    link(RequestLinkMail::new(
+                        "guest@example.com",
+                        "en",
+                        "r1.secret-a",
+                        Timestamp::now(),
+                        None,
+                    )),
                 ),
-            )]),
+                (
+                    unknown,
+                    RequestLinkReply::NoRecords(RequestLinkNoRecords::new(
+                        "ghost@example.com",
+                        "en",
+                    )),
+                ),
+            ]),
             asked: Mutex::new(Vec::new()),
         });
         let links: Arc<dyn autoxide_privacy::api::RequestLinks> = fake;
@@ -227,20 +255,38 @@ async fn xin_link_khop_va_khong_khop_de_lai_nhu_nhau() {
             assert_eq!(status, StatusCode::OK, "{page}");
             page["data"].clone()
         };
+        let marks = || async {
+            use autoxide_kernel::unstable::db::SqlQueries as _;
+            all_tenants(app.database())
+                .read_latest()
+                .sql("SELECT COUNT(*) FROM notifications_throttle")
+                .all::<(i64,)>()
+                .await
+                .unwrap()[0]
+                .0
+        };
         run_jobs(&app).await;
         let before = (visible_rows(&app).await, messages().await);
+        let marks_before = marks().await;
 
         listener.handle(&ask(matched)).await.unwrap();
         run_jobs(&app).await;
         assert_eq!(mails_to(&mails, "guest@example.com").len(), 1, "{:?}", mails.sent());
         let after_match = (visible_rows(&app).await, messages().await);
+        let marks_match = marks().await;
 
         listener.handle(&ask(unknown)).await.unwrap();
         run_jobs(&app).await;
+        assert_eq!(mails_to(&mails, "ghost@example.com").len(), 1, "{:?}", mails.sent());
         let after_unknown = (visible_rows(&app).await, messages().await);
+        let marks_unknown = marks().await;
 
         assert_eq!(before, after_match);
         assert_eq!(after_match, after_unknown);
+        // Mỗi lần xin đúng một dấu "đã gửi", một thư riêng tư.
+        assert_eq!(marks_match - marks_before, marks_unknown - marks_match);
+        assert_eq!(mails.sent().len(), 2);
+        assert!(mails.sent().iter().all(|mail| mail.private_recipient));
     })
     .await
     .unwrap();

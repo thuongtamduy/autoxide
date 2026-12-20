@@ -136,6 +136,22 @@ pub(crate) const PRIVACY_REQUEST_TOKEN: NotificationKind = NotificationKind::new
     ),
 ).server_only();
 
+/// Lần xin link yêu cầu bằng email (module `privacy`) mà địa chỉ không khớp chủ thể nào (hay chủ thể vừa bị xoá): thư
+/// "không có hồ sơ" tới đúng địa chỉ người đó gõ. Gửi để lần xin khớp và không khớp để lại cùng dấu vết (một thư riêng
+/// tư, một dấu "đã gửi"): không ai dò được địa chỉ nào có trong sổ. Nhóm bảo mật như thư mang link.
+pub(crate) const PRIVACY_REQUEST_NONE: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_request_none",
+        "About your personal data request link",
+        "You asked for a link to make requests about your personal data. We hold no records on which a request \
+         can be made for this address, so there is no link to send. If you think we do, contact us using another \
+         address you gave us. If you did not ask, ignore this mail.",
+        "Personal data request link",
+    ),
+).server_only();
+
 /// Ai đó để lại địa chỉ này cùng một yêu cầu về dữ liệu cá nhân (người giám hộ gửi thay, nhân sự ghi thay — module
 /// `privacy`): thư xin người nhận xác nhận địa chỉ, mang link (trang của khách, đã điền token). Chưa xác nhận thì không
 /// thư kết quả nào tới đây. Nhóm bảo mật, không tắt được; `privacy` giới hạn số thư mỗi địa chỉ mỗi ngày. Thư chỉ nêu ID
@@ -334,12 +350,13 @@ pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
 
 /// Loại tin `privacy` gửi tới địa chỉ thô của người không tài khoản / người giám hộ (kết quả yêu cầu, link yêu cầu, xác
 /// nhận địa chỉ): không ghi dòng nhật ký gửi, đi thẳng sang `mail` dạng người nhận riêng tư (`crate::private_mail`).
-pub(crate) const PRIVATE_ADDRESS_KINDS: [NotificationKind; 7] = [
+pub(crate) const PRIVATE_ADDRESS_KINDS: [NotificationKind; 8] = [
     PRIVACY_OUTCOME_EXTENDED,
     PRIVACY_OUTCOME_COMPLETED,
     PRIVACY_OUTCOME_REJECTED,
     PRIVACY_REQUEST_LINK,
     PRIVACY_REQUEST_TOKEN,
+    PRIVACY_REQUEST_NONE,
     PRIVACY_CONTACT_CONFIRM,
     PRIVACY_CONTACT_CONFIRM_TOKEN,
 ];
@@ -352,7 +369,7 @@ pub(crate) fn is_private_address_kind(kind: &str) -> bool {
 /// Mọi loại `notifications` tự khai (`Module::start` khai đúng danh sách này). Mọi loại đều chỉ máy chủ gửi
 /// (`server_only`): câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa đổi…", lời nền tảng), nên người giữ
 /// `notifications.send` gửi tay được thì giả được tin hệ thống kèm link lừa đảo tới bất kỳ ai.
-pub(crate) const BUILT_IN: [NotificationKind; 23] = [
+pub(crate) const BUILT_IN: [NotificationKind; 24] = [
     PLATFORM_NOTICE,
     PLATFORM_SECURITY_NOTICE,
     JOB_FINISHED,
@@ -370,6 +387,7 @@ pub(crate) const BUILT_IN: [NotificationKind; 23] = [
     PRIVACY_OUTCOME_REJECTED,
     PRIVACY_REQUEST_LINK,
     PRIVACY_REQUEST_TOKEN,
+    PRIVACY_REQUEST_NONE,
     PRIVACY_CONTACT_CONFIRM,
     PRIVACY_CONTACT_CONFIRM_TOKEN,
     SUPPORT_ACCESS_REQUESTED,

@@ -315,8 +315,8 @@ pub(crate) struct Deadline {
 /// Someone asked for a new request link by email (whether or not the address matched a data subject).
 #[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct RequestLinkAsk {
-    /// Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`, which answers `None` when the
-    /// address matched no data subject.
+    /// Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`, which answers a link or a
+    /// "nothing on record" mail for the same address.
     pub link_id: Uuid,
 }
 
