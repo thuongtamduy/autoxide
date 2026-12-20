@@ -1,26 +1,20 @@
-//! Khách tắt hỗ trợ cùng lúc với thu hồi từng lần cấp, cả SQLite và Postgres: không khoá chéo, lần cấp bị thu hồi đúng
-//! một lần và khách nền tảng ghi đúng một event `auth.support_access_revoked` cho nó.
+//! Khách tắt hỗ trợ cùng lúc với việc khác, cả SQLite và Postgres: với thu hồi từng lần cấp (không khoá chéo, đúng một
+//! event `auth.support_access_revoked` ở khách nền tảng), với job mở việc chờ duyệt (yêu cầu bị huỷ), với kết quả duyệt
+//! (không còn lần cấp sống).
 
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 
-use crate::support_tests::{call, set_mode, settle, setup_in};
+use crate::support_tests::{call, grant_body, set_mode, settle, setup_in};
 
 #[tokio::test]
 async fn tat_ho_tro_dong_thoi_voi_thu_hoi_chi_mot_event() {
     TestDatabase::run(async |test| {
         let (setup, _) = setup_in(test).await;
         set_mode(&setup, "standing").await;
-        let grant = json!({
-            "tenant_id": setup.shop.id().as_uuid(),
-            "staff_user_id": setup.agent_id,
-            "role_id": setup.role_id,
-            "basis": "support",
-            "reason": "Customer asked for help with their accounts",
-            "hours": 2,
-        });
+        let grant = grant_body(&setup, "support", 2);
         let (status, granted) =
             call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(grant)).await;
         assert_eq!(status, StatusCode::CREATED, "{granted}");
@@ -106,6 +100,75 @@ async fn job_mo_viec_cho_duyet_sau_khi_tat_thi_huy_yeu_cau() {
             .await
             .unwrap();
         assert!(approvals.is_empty(), "{approvals:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách duyệt yêu cầu vào (kết quả duyệt tới `decided`) cùng lúc với tắt hỗ trợ: dù bên nào khoá trước, không còn lần
+/// cấp nào của yêu cầu đó còn hiệu lực (cấp rồi bị thu hồi, hay không cấp).
+#[tokio::test]
+async fn duyet_dong_thoi_voi_tat_khong_con_lan_cap_song() {
+    TestDatabase::run(async |test| {
+        let (setup, services) = setup_in(test).await;
+        let body = json!({
+            "tenant_id": setup.shop.id().as_uuid(),
+            "role_id": setup.role_id,
+            "scope": "read",
+            "hours": 1,
+            "reason": "Customer cannot see their orders",
+        });
+        let (status, created) =
+            call(&setup, "POST", "/support-requests", &setup.platform_admin, None, Some(body))
+                .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        settle(&setup.app).await;
+        // Bấm duyệt thật (kernel giữ quyền người duyệt lúc bấm), chưa giao kết quả: giao bằng tay cùng lúc với tắt.
+        let response = setup
+            .app
+            .post(&format!("/api/v1/kernel/approvals/{id}/approve"))
+            .token(&setup.shop_admin)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status_code(), StatusCode::OK);
+        let (_, me) = call(&setup, "GET", "/me", &setup.shop_admin, None, None).await;
+        let owner = me["data"]["id"].as_str().unwrap().to_owned();
+        let support = crate::support::SupportService {
+            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
+            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+            max_hours: 8,
+            catalog: services.roles.catalog().clone(),
+            jobs: autoxide_kernel::job::JobQueue::new("auth"),
+            mfa_policy: Default::default(),
+        };
+        let decision: autoxide_kernel::unstable::approvals::ApprovalDecided =
+            serde_json::from_value(json!({
+                "approval_id": id,
+                "status": "approved",
+                "requested_by": uuid::Uuid::now_v7(),
+                "kind": "auth.support_access",
+                "reference": id,
+                "decided_by": owner,
+            }))
+            .unwrap();
+        let disabled = json!({"mode": "disabled"});
+        let (decided, (status, off)) = tokio::join!(
+            support.decided(&setup.shop, &decision),
+            call(&setup, "PUT", "/support-access/mode", &setup.shop_admin, None, Some(disabled)),
+        );
+        decided.unwrap();
+        assert_eq!(status, StatusCode::OK, "{off}");
+
+        let live = autoxide_testkit::all_tenants(setup.app.database())
+            .read()
+            .sql("SELECT id FROM auth_support_grant WHERE request_id = :id AND revoked_at IS NULL")
+            .bind("id", uuid::Uuid::parse_str(&id).unwrap())
+            .all::<(uuid::Uuid,)>()
+            .await
+            .unwrap();
+        assert!(live.is_empty(), "{live:?}");
     })
     .await
     .unwrap();

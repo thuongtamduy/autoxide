@@ -193,13 +193,15 @@ impl SupportService {
             .await?;
         // Khách đã tắt hỗ trợ sau khi yêu cầu qua bước kiểm chế độ (và lần dọn của `close_all_support` đã chạy): huỷ yêu
         // cầu, không mở việc chờ duyệt ở khách (duyệt cũng không cấp được gì).
-        if self.mode(&target).await? == super::policy::Mode::Disabled {
+        if self.mode(&target).await? == Mode::Disabled {
             let write = platform.db().begin_write().await?;
             write
                 .update::<SupportRequestRow>()
                 .set(SupportRequestRow::STATUS, CANCELLED.to_owned())
                 .filter(SupportRequestRow::ID.eq(row.id))
                 .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
+                // Đã quá hạn: để lượt quét đánh dấu `expired`.
+                .filter(SupportRequestRow::EXPIRES_AT.gt(now()))
                 .exec()
                 .await?;
             write.commit().await?;
@@ -497,8 +499,11 @@ impl SupportService {
         let transaction = platform.db().begin_write().await?;
         // Khoá yêu cầu đang chờ TRƯỚC lần cấp (cùng thứ tự với `decided`: khoá yêu cầu rồi mới tạo lần cấp), theo `id`:
         // `decided` đang giữ yêu cầu thì ở đây chờ nó commit, rồi thấy cả lần cấp nó vừa tạo. Huỷ đúng các yêu cầu đọc
-        // được, để bước rút việc chờ duyệt sau commit rút đủ chúng. Yêu cầu đã quá hạn để lượt quét đánh dấu (không khoá
-        // chéo với câu `UPDATE` của lượt quét; `decided` cũng bỏ qua chúng, việc chờ duyệt của chúng tự hết hạn).
+        // được, để bước rút việc chờ duyệt sau commit rút đủ chúng. Yêu cầu đã quá hạn để lượt quét đánh dấu (`decided` cũng
+        // bỏ qua chúng, việc chờ duyệt của chúng tự hết hạn); lượt quét khoá cùng thứ tự `id` nên hai bên không khoá chéo.
+        // Mỗi bên tự lấy `now`: yêu cầu quá hạn đúng trong khe vài mili giây có thể được `decided` cấp mà ở đây không
+        // thu hồi — lần cấp đó không dùng được (`Policy::admits` từ chối khi `disabled`, và lần cấp bắt đầu trước lần đổi
+        // chế độ thì không dùng được cả khi bật lại).
         let pending: Vec<Uuid> = transaction
             .find::<SupportRequestRow>()
             .filter(SupportRequestRow::TARGET_TENANT_ID.eq(target.id().as_uuid()))
@@ -584,13 +589,28 @@ impl SupportService {
         let platform = self.platform()?;
         let now = now();
         let transaction = platform.db().begin_write().await?;
-        transaction
-            .update::<SupportRequestRow>()
-            .set(SupportRequestRow::STATUS, EXPIRED.to_owned())
+        // Khoá theo `id` trước khi đổi (cùng thứ tự với `close_all_support`): hai bên chồng nhau ở yêu cầu vừa quá hạn thì
+        // một bên chờ bên kia, không khoá chéo.
+        let expired: Vec<Uuid> = transaction
+            .find::<SupportRequestRow>()
             .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
             .filter(SupportRequestRow::EXPIRES_AT.lte(now))
-            .exec()
-            .await?;
+            .for_update()
+            .order_asc(SupportRequestRow::ID)
+            .all()
+            .await?
+            .into_iter()
+            .map(|request| request.id)
+            .collect();
+        if !expired.is_empty() {
+            transaction
+                .update::<SupportRequestRow>()
+                .set(SupportRequestRow::STATUS, EXPIRED.to_owned())
+                .filter(SupportRequestRow::ID.is_in(expired))
+                .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
+                .exec()
+                .await?;
+        }
         transaction.commit().await?;
         let ended = platform
             .db()
