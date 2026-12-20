@@ -212,10 +212,14 @@ async fn phan_hoi_qua_smtp_chung_gan_dung_khach_va_thu() {
             seen(&app, "connector-a", "ada@example.com").await.0,
             ["sent".to_owned(), "bounced".to_owned()]
         );
-        // Mã thư của B ghép tiền tố của A: A không có thư đó → chỉ ghi theo địa chỉ trong sổ của chính A (như thư đã dọn
-        // khỏi nhật ký); B không đổi gì.
+        // Mã thư của B ghép tiền tố của A: A không có thư đó → dội cứng bị bỏ qua (như thư đã dọn khỏi nhật ký), trả
+        // 200 như lần dội đầu; A và B đều không đổi gì.
         let answer = post(&format!("<t{a_hex}.{b_raw}>")).await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(
+            seen(&app, "connector-a", "ada@example.com").await,
+            (vec!["sent".to_owned(), "bounced".to_owned()], false)
+        );
         assert_eq!(
             seen(&app, "reader-b", "ada@example.com").await,
             (vec!["sent".to_owned(), "complained".to_owned()], true)

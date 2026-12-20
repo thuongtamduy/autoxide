@@ -28,9 +28,9 @@
 //!   nhau ít nhất 24 giờ): một lần dội do hộp thư cấu hình sai tạm thời không chặn im lặng thư trả lời chủ thể. Đủ
 //!   ngưỡng thì thư riêng tư sau tới địa chỉ đó bị bỏ; thư thường không bị ảnh hưởng. Hết sau
 //!   `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` tính từ lần dội cuối. Gỡ chặn / xoá dòng sổ dội của địa chỉ gỡ cả dấu chặn.
-//!   Xoay khoá gốc: dấu chưa đủ ngưỡng được lần dội kế chuyển sang khoá hiện tại, giữ số lần đã tính; dấu đã đủ ngưỡng
-//!   thì thư riêng tư bị bỏ trước khi gửi nên không có lần dội kế — nó ở khoá cũ tới hết hạn (giữ khoá cũ trọn hạn sổ
-//!   dội, `docs/OPERATIONS.md`).
+//!   Xoay khoá gốc: lần dội kế ghi dấu theo khoá hiện tại mang số lần lớn nhất của dấu theo khoá cũ; dấu cũ ở lại tới
+//!   hết hạn của nó. Dấu cũ đã đủ ngưỡng thì thư riêng tư bị bỏ trước khi gửi nên không có lần dội kế — giữ khoá cũ trọn
+//!   hạn sổ dội (`docs/OPERATIONS.md`).
 //! - **Khiếu nại** về thư riêng tư (phản hồi nêu `Message-ID`) vào sổ dội như mọi khiếu nại: chặn mọi thư tới địa chỉ
 //!   đó, kể cả quảng cáo (NĐ 91/2020/NĐ-CP Điều 13 khoản 4). Giờ khiếu nại do chính chủ địa chỉ quyết, không theo giờ
 //!   một yêu cầu, và khiếu nại như vậy cũng đến với thư thường — sổ dội không nói được nó về thư nào.
@@ -241,9 +241,10 @@ pub(crate) async fn reported(
 /// Ghi một lần dội cứng vào dấu chặn của một địa chỉ, trong `transaction` của lần dội. `blocks`: ID dấu chặn của địa chỉ
 /// theo mọi khoá ([`MessageLog::private_blocks`](crate::messages::MessageLog::private_blocks)), khoá hiện tại trước.
 /// Cùng luật với sổ dội (`Bounces::record_hard_at`): một lần tính khi lần tính trước đã cách ít nhất
-/// [`STRIKE_GAP_HOURS`](crate::bounces::STRIKE_GAP_HOURS) giờ; mọi lần dội làm mới giờ hết hạn. Dấu theo khoá gốc cũ
-/// (trước khi xoay khoá) được chuyển sang ID theo khoá hiện tại cùng số lần đã tính rồi xoá: xoay khoá không đếm lại từ
-/// đầu, và gỡ khoá cũ sau đó không mất dấu.
+/// [`STRIKE_GAP_HOURS`](crate::bounces::STRIKE_GAP_HOURS) giờ; mọi lần dội làm mới giờ hết hạn. Chỉ ghi dấu theo khoá
+/// hiện tại; dấu theo khoá gốc cũ (trước khi xoay khoá) không bị sửa hay xoá — dấu hiện tại nhận số lần lớn nhất của
+/// chúng trước khi cộng: xoay khoá không đếm lại từ đầu, gỡ khoá cũ sau đó không mất số lần, và hai máy cấu hình khoá
+/// khác nhau (lúc khởi động lại cuốn chiếu) không xoá dấu của nhau. Dấu cũ hết theo hạn của chính nó.
 pub(crate) async fn block(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -254,24 +255,21 @@ pub(crate) async fn block(
         return Err(Error::internal("mail: no key for a private block"));
     };
     // `AUTOXIDE_SECRET_KEY_PREVIOUS` có thể chứa đúng khoá hiện tại (xoay khoá hai bước khi triển khai cuốn chiếu): ID
-    // trùng `current` không phải dấu cũ — bỏ, không thì bước xoá dấu cũ bên dưới xoá luôn dấu vừa ghi.
-    let mut older: Vec<Uuid> = older.iter().copied().filter(|id| *id != current).collect();
-    older.sort_unstable();
-    older.dedup();
-    let gap = at - Duration::from_hours(crate::bounces::STRIKE_GAP_HOURS);
-    // Khoá trước mọi dấu của địa chỉ đang có, theo thứ tự ID (như `unblock`): gỡ chặn, lần dội ở máy còn khoá cũ và lần
-    // này không chờ vòng nhau (deadlock), và số lần mang sang đọc từ bản mới nhất — gỡ chặn commit trước thì dấu cũ đã
-    // mất, lần này đếm lại từ đầu thay vì hồi lại dấu vừa gỡ; máy khoá cũ vừa cộng thì lần này thấy số đã cộng.
-    let mut every = older.clone();
+    // trùng `current` không phải dấu cũ.
+    let mut every: Vec<Uuid> = older.iter().copied().filter(|id| *id != current).collect();
     every.push(current);
     every.sort_unstable();
+    every.dedup();
+    let gap = at - Duration::from_hours(crate::bounces::STRIKE_GAP_HOURS);
+    // Khoá trước mọi dấu của địa chỉ đang có, theo thứ tự ID (như `unblock`): gỡ chặn và lần dội không chờ vòng nhau, và
+    // gỡ chặn commit trước thì dấu đã mất — lần này đếm lại từ đầu thay vì hồi lại số lần của dấu vừa gỡ.
     let carried = lock(transaction, every)
         .await?
         .into_iter()
         .filter(|row| row.id != current)
         .max_by_key(|row| (row.strikes, row.last_strike_at));
-    // Dòng mới mang số lần đã tính (0, hay của dấu theo khoá cũ); câu cộng có điều kiện bên dưới tính lần này. Lần tính
-    // "trước" của dòng chưa từng tính lùi hơn khoảng cách để lần này được tính.
+    // Dòng mới mang số lần đã tính (0, hay lớn nhất của dấu theo khoá cũ); câu cộng có điều kiện bên dưới tính lần này.
+    // Lần tính "trước" của dòng chưa từng tính lùi hơn khoảng cách để lần này được tính.
     let row = Block {
         id: current,
         tenant_id: TenantKey::new(tenant.id()),
@@ -284,15 +282,18 @@ pub(crate) async fn block(
     // Hai lần dội cùng lúc: một bên chèn, bên kia không làm gì (Postgres: chờ bên chèn commit). Cả hai chạy câu cộng có
     // điều kiện; bên sau thấy lần tính bên trước vừa ghi nên không cộng — một đợt dội chỉ tính một lần.
     transaction.insert(row).on_conflict_do_nothing([Block::ID.key()]).exec().await?;
-    // Dấu theo khoá hiện tại đã có (máy còn khoá cũ vừa ghi lại dấu cũ, hay khoá cũ được đặt lại sau khi gỡ): giữ số lần
-    // lớn hơn của hai dấu, không đếm thiếu.
-    if let Some(carried) = &carried {
+    // Dấu hiện tại đã có mà ít lần hơn dấu cũ (máy còn khoá cũ vừa cộng vào dấu cũ, hay khoá cũ được đặt lại): nhận số lần
+    // lớn hơn, giữ lần tính mới hơn của hai dấu (không tính dư trong 24 giờ). Đọc lại bằng câu khoá mới (thấy cả dòng bên
+    // khác vừa chèn).
+    if let Some(carried) = &carried
+        && let Some(mine) = lock(transaction, vec![current]).await?.into_iter().next()
+        && mine.strikes < carried.strikes
+    {
         transaction
             .update::<Block>()
             .set(Block::STRIKES, carried.strikes)
-            .set(Block::LAST_STRIKE_AT, carried.last_strike_at)
+            .set(Block::LAST_STRIKE_AT, mine.last_strike_at.max(carried.last_strike_at))
             .filter(Block::ID.eq(current))
-            .filter(Block::STRIKES.lt(carried.strikes))
             .exec()
             .await?;
     }
@@ -310,9 +311,6 @@ pub(crate) async fn block(
         .filter(Block::ID.eq(current))
         .exec()
         .await?;
-    if !older.is_empty() {
-        transaction.delete::<Block>().filter(Block::ID.is_in(older)).exec().await?;
-    }
     metrics::counter!("mail_private_blocks_total").increment(1);
     Ok(())
 }

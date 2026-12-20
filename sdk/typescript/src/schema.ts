@@ -2291,8 +2291,8 @@ export type Data_FeedbackResponse = {
   data: {
     /**
      * Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a
-     * private recipient, or one naming a mail of this tenant to `email` no longer in the log (by `message_id`), what a
-     * first hard bounce of an address answers.
+     * private recipient, or one naming (by `message_id`) a mail of this tenant with no copy to `email` in the log
+     * (cleared, sent to another address, not marked sent yet), what a first hard bounce of an address answers.
      */
     suppressed: boolean;
   };
@@ -5124,8 +5124,8 @@ export type FeedbackRequest = {
 export type FeedbackResponse = {
   /**
    * Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a
-   * private recipient, or one naming a mail of this tenant to `email` no longer in the log (by `message_id`), what a
-   * first hard bounce of an address answers.
+   * private recipient, or one naming (by `message_id`) a mail of this tenant with no copy to `email` in the log
+   * (cleared, sent to another address, not marked sent yet), what a first hard bounce of an address answers.
    */
   suppressed: boolean;
 };

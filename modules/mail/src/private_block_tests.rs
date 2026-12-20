@@ -84,40 +84,72 @@ async fn xoay_khoa_giu_so_lan_doi() {
         let after = rotated.private_block(&tenant, "ada@example.com").await.unwrap();
         assert_ne!(before, after);
         assert_eq!(strikes(&tenant, after).await, 3);
-        assert_eq!(blocks(&app).await, 1, "the old-key block is gone");
+        assert_eq!(blocks(&app).await, 2, "the old-key block stays until it expires");
+        assert_eq!(strikes(&tenant, before).await, 2, "and is not changed");
         let ids = removed.private_blocks(&tenant, "ada@example.com").await.unwrap();
         assert!(crate::private::blocked(&tenant, ids, 3).await.unwrap());
 
-        // Máy còn khoá cũ ghi lại dấu cũ (1 lần) trong khi dấu mới đã có 3: lần dội kế giữ số lớn hơn, không đếm thiếu.
+        // Máy còn khoá cũ cộng vào dấu cũ (lên 3) trong khi dấu mới cũng 3: lần dội kế giữ 3, không cộng dư.
         bounce(&old, 60).await;
+        assert_eq!(strikes(&tenant, before).await, 3);
         bounce(&rotated, 61).await;
         assert_eq!(strikes(&tenant, after).await, 3);
-        assert_eq!(blocks(&app).await, 1);
-        // Ngược lại: dấu cũ nhiều hơn dấu mới — lấy số của dấu cũ.
+        // Dấu mới ít lần hơn dấu cũ nhưng có lần tính mới hơn (giờ 85): nhận số của dấu cũ, giữ mốc 85 — lần dội ở giờ 91
+        // chưa đủ 24 giờ nên không tính thêm.
         let tx = tenant.db().begin_write().await.unwrap();
         tx.update::<PrivateBlock>()
             .set(PrivateBlock::STRIKES, 1)
+            .set(PrivateBlock::LAST_STRIKE_AT, start + Duration::from_hours(85))
             .filter(PrivateBlock::ID.eq(after))
             .exec()
             .await
             .unwrap();
         tx.commit().await.unwrap();
-        bounce(&old, 62).await;
-        bounce(&old, 90).await;
-        assert_eq!(strikes(&tenant, before).await, 2);
         bounce(&rotated, 91).await;
-        assert_eq!(
-            strikes(&tenant, after).await,
-            2,
-            "carried 2, within 24 hours of the last count"
-        );
-        assert_eq!(blocks(&app).await, 1);
+        assert_eq!(strikes(&tenant, after).await, 3);
     })
     .await
     .unwrap();
 }
 
-/// `AUTOXIDE_SECRET_KEY_PREVIOUS` chứa đúng khoá hiện tại (xoay khoá hai bước): dấu chặn không tự xoá mình, vẫn đếm.
+/// Hai máy cấu hình khoá ngược nhau (đang khởi động lại cuốn chiếu) cùng ghi một lần dội: không máy nào xoá dấu của máy
+/// kia, không mất số lần — địa chỉ đủ ngưỡng vẫn bị chặn dù tra theo khoá nào.
+#[tokio::test]
+async fn hai_may_khoa_nguoc_nhau() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let database = app.database().clone();
+        let log = |current: u8, previous: Vec<Vec<u8>>| {
+            MessageLog::new(Arc::new(
+                SecretKey::new(database.clone(), Some(vec![current; 32])).with_previous(previous),
+            ))
+        };
+        let (one, two) = (log(1, vec![vec![2; 32]]), log(2, vec![vec![1; 32]]));
+        let start = Timestamp::now() - Duration::from_hours(100);
+        let write = async |messages: &MessageLog, hours: i64| {
+            let ids = messages.private_blocks(&tenant, "ada@example.com").await.unwrap();
+            let tx = tenant.db().begin_write().await.unwrap();
+            crate::private::block(&tx, &tenant, &ids, start + Duration::from_hours(hours))
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        };
+        write(&one, 0).await;
+        write(&one, 25).await;
+        tokio::join!(write(&one, 50), write(&two, 50));
+        for messages in [&one, &two] {
+            let ids = messages.private_blocks(&tenant, "ada@example.com").await.unwrap();
+            assert!(crate::private::blocked(&tenant, ids.clone(), 3).await.unwrap());
+            assert!(!crate::private::blocked(&tenant, ids, 4).await.unwrap(), "counted once");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// `AUTOXIDE_SECRET_KEY_PREVIOUS` chứa đúng khoá hiện tại (xoay khoá hai bước): một dấu, vẫn đếm đúng.
 #[tokio::test]
 async fn khoa_cu_trung_khoa_hien_tai() {
     TestDatabase::run(async |test| {
@@ -206,7 +238,7 @@ async fn dau_chan_dem_lan_doi_theo_nguong() {
     .unwrap();
 }
 
-/// Xoay khoá: ba lần dội cùng lúc khi dấu theo khoá cũ đã có — chuyển sang khoá hiện tại một lần, cộng một lần; gỡ chặn
+/// Xoay khoá: ba lần dội cùng lúc khi dấu theo khoá cũ đã có — dấu theo khoá hiện tại nhận số lần một lần, cộng một lần; gỡ chặn
 /// chạy cùng lúc với một lần dội không hồi lại số lần của dấu vừa gỡ (không deadlock: hai đường khoá cùng thứ tự).
 #[tokio::test]
 async fn xoay_khoa_ghi_dong_thoi() {
@@ -234,7 +266,7 @@ async fn xoay_khoa_ghi_dong_thoi() {
         write(&before, 25).await;
         let ids = rotated.private_blocks(&tenant, "ada@example.com").await.unwrap();
         tokio::join!(write(&ids, 50), write(&ids, 50), write(&ids, 50));
-        assert_eq!(blocks(&app).await, 1);
+        assert_eq!(blocks(&app).await, 2);
         assert_eq!(strikes(&tenant, ids[0]).await, 3);
 
         // Dấu cũ có 3 lần; gỡ chặn và một lần dội (khoá mới) cùng lúc.
