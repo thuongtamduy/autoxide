@@ -1,22 +1,33 @@
-//! Root keys retired by `autoxide secrets reseal`: once every stored value is sealed with the current key, each old
-//! master key (`AUTOXIDE_SECRET_KEY_PREVIOUS`, a key generated earlier in the database) gets a mark in
-//! `kernel_secrets` — `root_key_retired:<id>`, the id a keyed hash of the key (never the key). A process whose
-//! current master key carries a mark refuses every use of it (`kernel.secret_key_retired`): a server restarted with
-//! the old `AUTOXIDE_SECRET_KEY` cannot seal new values with it again. A process already running before the mark keeps
-//! its key until it restarts (the mark is read once per process), so set the new key on every server, restart them,
-//! then reseal. A run of `autoxide secrets reseal` that succeeds with a retired key as `AUTOXIDE_SECRET_KEY` brings it
-//! back on purpose (a rollback); a run that fails changes no mark. Marks are read from a connection that sees every
-//! committed change (not a read replica that may lag).
+//! Root keys retired by `autoxide secrets reseal`: once every stored value of the declared columns is sealed with the
+//! current key, each old master key (`AUTOXIDE_SECRET_KEY_PREVIOUS`, a key generated earlier in the database) gets a
+//! mark in `kernel_secrets` of the control database — `root_key_retired:<id>`, the id a keyed hash of the key (never
+//! the key). A process whose current master key carries a mark refuses every use of it (`kernel.secret_key_retired`):
+//! a server restarted with the old `AUTOXIDE_SECRET_KEY` cannot seal new values with it again. An old key keeps
+//! opening and verifying what it made from `AUTOXIDE_SECRET_KEY_PREVIOUS`: the mark only stops it being the current
+//! key.
+//!
+//! The check runs once per process (`serve` runs it before it listens) and is shared by every `SecretKey` of the
+//! process: a server already running when the mark is set keeps its key until it restarts. Marks are read from a
+//! connection that sees every committed change (not a read replica that may lag).
+//!
+//! Returning to a retired key is an explicit step (`autoxide secrets reinstate-key` with it as
+//! `AUTOXIDE_SECRET_KEY`, then `autoxide secrets reseal`), never a side effect of a run with a stale environment.
+//! Every change of marks first takes one shared row (`root_key_retired`) in its write transaction, and `reseal` does
+//! not mark when its own current key was marked meanwhile: two runs with swapped keys never retire both keys.
 
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, OnConflict, Query};
 
-use super::{Sealer, SecretKey, derive_from, read_named};
+use super::{SecretKey, derive_from, read_key, read_named};
 use crate::database::Database;
 use crate::error::Error;
 use crate::time::Timestamp;
 
 const MARK_PREFIX: &str = "root_key_retired:";
+
+/// Row that every change of marks takes first, in its write transaction: on Postgres the row lock makes a second
+/// change wait for the first to commit, then see its marks (SQLite already runs one write transaction at a time).
+const MARKS_LOCK: &str = "root_key_retired";
 
 /// Name of the mark of `master`: a keyed hash (the master key itself never leaves the process).
 fn mark_of(master: &[u8]) -> Result<String, Error> {
@@ -29,72 +40,132 @@ fn mark_of(master: &[u8]) -> Result<String, Error> {
 /// `kernel.secret_key_retired` when `master` carries a mark.
 pub(super) async fn refuse_if_retired(database: &Database, master: &[u8]) -> Result<(), Error> {
     if read_named(database.fresh_connection(), &mark_of(master)?).await?.is_some() {
-        return Err(Error::unavailable(
-            "kernel.secret_key_retired",
-            "AUTOXIDE_SECRET_KEY is a root key that `autoxide secrets reseal` retired after encrypting every stored \
-             value with a newer one: set AUTOXIDE_SECRET_KEY to the current key (the old one may stay in \
-             AUTOXIDE_SECRET_KEY_PREVIOUS). To return to this key on purpose, run `autoxide secrets reseal` with it.",
-        ));
+        return Err(retired());
     }
+    Ok(())
+}
+
+/// The current master key was retired by `autoxide secrets reseal`.
+fn retired() -> Error {
+    Error::unavailable(
+        "kernel.secret_key_retired",
+        "The root key in use (AUTOXIDE_SECRET_KEY, or the key generated earlier in the database when it is unset) \
+         was retired by `autoxide secrets reseal` after it encrypted every stored value with a newer key: set \
+         AUTOXIDE_SECRET_KEY to the current key on every server (an old key may stay in \
+         AUTOXIDE_SECRET_KEY_PREVIOUS). To return to this key on purpose, run `autoxide secrets reinstate-key` with \
+         it, then `autoxide secrets reseal`.",
+    )
+}
+
+/// Takes the row every change of marks takes first (see [`MARKS_LOCK`]).
+async fn lock_marks<C: ConnectionTrait>(transaction: &C) -> Result<(), Error> {
+    let lock = Query::insert()
+        .into_table(Alias::new("kernel_secrets"))
+        .columns([Alias::new("name"), Alias::new("value"), Alias::new("created_at")])
+        .values([MARKS_LOCK.into(), String::new().into(), Timestamp::now().into()])
+        .map_err(|error| Error::internal(format!("retired root key lock: {error}")))?
+        .on_conflict(
+            OnConflict::column(Alias::new("name"))
+                .update_column(Alias::new("created_at"))
+                .to_owned(),
+        )
+        .to_owned();
+    transaction.execute(&lock).await?;
     Ok(())
 }
 
 impl SecretKey {
     /// `kernel.secret_key_retired` when the current master key was retired by `autoxide secrets reseal`: what every
     /// use of the key would fail with. For a server to refuse to start, and `autoxide doctor`. Generates nothing: an
-    /// installation without a key yet passes.
+    /// installation without a key yet passes. Passing settles the check for the whole process: a mark set later
+    /// does not stop it.
     #[autoxide_macros::unstable_pub]
     pub async fn check_current(&self) -> Result<(), Error> {
-        let master = match &self.configured {
-            Some(configured) => configured.to_vec(),
-            None => match super::read_key(self.database.fresh_connection()).await? {
-                Some(stored) => stored,
-                None => return Ok(()),
-            },
-        };
-        refuse_if_retired(&self.database, &master).await
-    }
-
-    /// The sealer of [`SecretKey::sealer`] without the retired-mark check: `reseal` with a retired key (a rollback)
-    /// works, and only lifts the mark once it succeeds.
-    pub(super) async fn sealer_unchecked(&self) -> Result<Sealer, Error> {
-        let purpose = crate::security::seal::PURPOSE;
-        let current = derive_from(self.master_unchecked().await?, purpose)?;
-        let mut previous = Vec::new();
-        for old in self.old_masters().await? {
-            previous.push(derive_from(old, purpose)?);
+        // Chưa có khoá (bản cài mới chưa dùng khoá lần nào): khoá sẽ sinh ra mới, không thể đã nghỉ.
+        if self.configured.is_none() && read_key(self.database.fresh_connection()).await?.is_none()
+        {
+            return Ok(());
         }
-        Sealer::new(current, previous)
+        self.master().await.map(|_| ())
     }
 
-    /// Removes the mark of the current master key (it is current again: a rollback).
-    pub(super) async fn unretire_current(&self) -> Result<(), Error> {
+    /// Lifts the retired mark of the current master key (`autoxide secrets reinstate-key`): returning to an old key
+    /// on purpose. Run `autoxide secrets reseal` with it next, so that every stored value is sealed with it and the
+    /// newer key gets marked in turn. `false` when the key carried no mark.
+    #[autoxide_macros::unstable_pub]
+    pub async fn reinstate_current(&self) -> Result<bool, Error> {
+        if self.configured.is_none() && read_key(self.database.fresh_connection()).await?.is_none()
+        {
+            return Ok(false);
+        }
         let name = mark_of(self.master_unchecked().await?)?;
-        let delete = Query::delete()
-            .from_table(Alias::new("kernel_secrets"))
-            .and_where(Expr::col(Alias::new("name")).eq(name))
-            .to_owned();
-        self.database.write().execute(&delete).await?;
-        Ok(())
+        let (database, name) = (&self.database, &name);
+        let removed = database
+            .write_with_retry(move || async move {
+                let transaction = database.begin_write().await?;
+                lock_marks(&transaction).await?;
+                let delete = Query::delete()
+                    .from_table(Alias::new("kernel_secrets"))
+                    .and_where(Expr::col(Alias::new("name")).eq(name.as_str()))
+                    .to_owned();
+                let removed = transaction.execute(&delete).await?.rows_affected() > 0;
+                transaction.commit().await?;
+                Ok(removed)
+            })
+            .await?;
+        if removed {
+            tracing::info!("lifted the retired mark of the current root key");
+        }
+        Ok(removed)
     }
 
-    /// Marks every old master key retired (the current one never: its mark would stop this installation).
+    /// Marks every old master key retired, in one write transaction. Never the current one (its mark would stop this
+    /// installation); refuses with `kernel.secret_key_retired`, marking nothing, when the current key itself was
+    /// marked since this process checked it (another `reseal` with the keys swapped finished first).
     pub(super) async fn retire_old_masters(&self) -> Result<(), Error> {
-        let current = mark_of(self.master_unchecked().await?)?;
-        for old in self.old_masters().await? {
-            let name = mark_of(old)?;
-            if name == current {
-                continue;
+        let current = mark_of(self.master().await?)?;
+        let mut old = Vec::new();
+        for key in self.old_masters().await? {
+            let name = mark_of(key)?;
+            if name != current && !old.contains(&name) {
+                old.push(name);
             }
-            let insert = Query::insert()
-                .into_table(Alias::new("kernel_secrets"))
-                .columns([Alias::new("name"), Alias::new("value"), Alias::new("created_at")])
-                .values([name.into(), String::new().into(), Timestamp::now().into()])
-                .map_err(|error| Error::internal(format!("retired root key mark: {error}")))?
-                .on_conflict(OnConflict::column(Alias::new("name")).do_nothing().to_owned())
-                .to_owned();
-            self.database.write().execute(&insert).await?;
         }
-        Ok(())
+        if old.is_empty() {
+            return Ok(());
+        }
+        let (database, current, old) = (&self.database, &current, &old);
+        database
+            .write_with_retry(move || async move {
+                let transaction = database.begin_write().await?;
+                lock_marks(&transaction).await?;
+                // Đọc trong transaction ghi, sau khi giữ dòng khoá: thấy dấu của lượt kia vừa commit.
+                if read_named(&transaction, current).await?.is_some() {
+                    return Err(retired());
+                }
+                for name in old {
+                    let insert = Query::insert()
+                        .into_table(Alias::new("kernel_secrets"))
+                        .columns([
+                            Alias::new("name"),
+                            Alias::new("value"),
+                            Alias::new("created_at"),
+                        ])
+                        .values([
+                            name.as_str().into(),
+                            String::new().into(),
+                            Timestamp::now().into(),
+                        ])
+                        .map_err(|error| {
+                            Error::internal(format!("retired root key mark: {error}"))
+                        })?
+                        .on_conflict(OnConflict::column(Alias::new("name")).do_nothing().to_owned())
+                        .to_owned();
+                    transaction.execute(&insert).await?;
+                }
+                transaction.commit().await?;
+                Ok(())
+            })
+            .await
     }
 }

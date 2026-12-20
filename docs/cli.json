@@ -487,6 +487,10 @@
     },
     {
       "arguments": [],
+      "path": "secrets reinstate-key"
+    },
+    {
+      "arguments": [],
       "path": "secrets remove-generated-key"
     },
     {

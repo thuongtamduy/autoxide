@@ -346,6 +346,44 @@ async fn so_do_khong_co_port_rieng_thi_tu_choi_khoi_dong() {
     .unwrap();
 }
 
+/// Khoá gốc đã bị `secrets reseal` cho nghỉ: từ chối khởi động (không mở port), lỗi nói cách sửa; khoá hiện tại thì
+/// khởi động bình thường. Trên cả hai database.
+#[tokio::test]
+async fn khoa_goc_da_nghi_thi_tu_choi_khoi_dong() {
+    const OLD: &str = "Zr4Kx9Wq2Lm7Pt5Vb8Nc3Hd6Gf1Js0Ya4Ue7Io2";
+    const NEW: &str = "q8Vt0m3nYc2Lw9Rk5Jx1Hb7Df4Gs6Pa0Ze2Ui8Oy";
+    TestDatabase::run(async |database| {
+        let with = |pairs: &[(&str, &str)]| {
+            let mut all =
+                vec![("DATABASE_URL", database.url()), ("AUTOXIDE_HTTP_ADDRESS", "127.0.0.1:0")];
+            all.extend_from_slice(pairs);
+            settings::read_with(&ConfigSource::from_pairs(all), vec![Box::new(Notes)]).unwrap()
+        };
+        let old = with(&[("AUTOXIDE_SECRET_KEY", OLD)]);
+        autoxide_testkit::prepare_from_template(
+            &old.config.database,
+            &old.modules.migrator().unwrap(),
+        )
+        .await;
+        // Xoay khoá: NEW hiện tại, OLD ở `_PREVIOUS`, niêm phong lại → OLD nghỉ.
+        let rotated = with(&[("AUTOXIDE_SECRET_KEY", NEW), ("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD)]);
+        let runtime = runtime::start(rotated, runtime::Migrations::RequireApplied).await.unwrap();
+        let key = runtime.modules.api::<autoxide_kernel::secret::SecretKey>().unwrap();
+        let registry = runtime.modules.tenancy().unwrap();
+        let columns = runtime.modules.sealed_columns().unwrap();
+        key.reseal_stored(&registry, &columns).await.unwrap();
+        runtime.close().await.unwrap();
+
+        let Err(message) = prepare(old).await else { panic!("phải từ chối khởi động") };
+        assert!(message.contains("retired by `autoxide secrets reseal`"), "{message}");
+        assert!(message.contains("autoxide secrets reinstate-key"), "{message}");
+        let (runtime, _listeners) = prepare(with(&[("AUTOXIDE_SECRET_KEY", NEW)])).await.unwrap();
+        runtime.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
 /// Trong khoảng rút: `/health/ready` trả 503 `shutting_down`, mà máy chủ vẫn nhận kết nối mới
 /// và vẫn sống; hết khoảng rút thì dừng êm.
 #[tokio::test]

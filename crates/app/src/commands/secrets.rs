@@ -7,6 +7,10 @@
 //! sinh trong database ([`retire_stored_key`]) — chỉ khi không còn giá trị mã hoá nào cần nó; còn thì báo chỗ. Lệnh
 //! riêng, người vận hành tự gọi: blind index, link huỷ nhận, URL webhook làm bằng khoá đó không đếm được, gỡ là chúng
 //! hết khớp — không tự gỡ ở cuối lệnh khác.
+//!
+//! Lệnh `autoxide secrets reinstate-key`: gỡ dấu "đã nghỉ" mà `reseal` đặt cho khoá gốc cũ, khi người vận hành cố ý
+//! quay lại khoá đó (đặt nó vào `AUTOXIDE_SECRET_KEY`, khoá mới hơn vào `_PREVIOUS`, rồi chạy `reseal`). Lệnh riêng,
+//! không phải tác dụng phụ của `reseal`: shell còn biến cũ chạy `reseal` thì bị từ chối, không lặng lẽ quay về khoá cũ.
 
 use std::process::ExitCode;
 
@@ -38,6 +42,12 @@ enum Action {
     /// rotate-kek` first). Keyed hashes, unsubscribe links and provider webhook URLs made with it
     /// stop matching: run it once those may.
     RemoveGeneratedKey,
+    /// Return to a root key that `reseal` retired, on purpose.
+    ///
+    /// Run it with that key as AUTOXIDE_SECRET_KEY (the newer key in AUTOXIDE_SECRET_KEY_PREVIOUS),
+    /// then `autoxide secrets reseal`: it encrypts every stored secret with this key again and
+    /// retires the newer one. Servers that start with a retired key refuse to start.
+    ReinstateKey,
 }
 
 pub fn run(arguments: &Arguments) -> ExitCode {
@@ -58,6 +68,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
                 })),
                 Err(error) => Err(error),
             },
+            Action::ReinstateKey => reinstate_key(&runtime.modules).await,
         };
         runtime.close_after(Ok(outcome)).await
     });
@@ -193,6 +204,19 @@ async fn retire_stored_key(modules: &Modules) -> Result<Option<String>, String> 
     }
 }
 
+/// Gỡ dấu "đã nghỉ" của khoá gốc hiện tại: câu báo cho người vận hành.
+async fn reinstate_key(modules: &Modules) -> Result<String, String> {
+    let key = modules.api::<SecretKey>().ok_or("the kernel did not start its secret key")?;
+    match key.reinstate_current().await {
+        Ok(true) => Ok("The current root key is no longer retired: servers may start with it again. Run \
+                        `autoxide secrets reseal` now (the newer key in AUTOXIDE_SECRET_KEY_PREVIOUS): it encrypts \
+                        every stored secret with this key and retires the newer one."
+            .to_owned()),
+        Ok(false) => Ok("The current root key is not retired: nothing to do.".to_owned()),
+        Err(error) => Err(error.message()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,6 +241,24 @@ mod tests {
                 "Every stored secret is already encrypted with the current key."
             );
             assert!(previous_keys(&modules).await.unwrap().is_empty());
+            assert_eq!(
+                reinstate_key(&modules).await.unwrap(),
+                "The current root key is not retired: nothing to do."
+            );
+
+            // Khoá tự sinh bị `reseal` (với khoá cấu hình) cho nghỉ: `reinstate-key` gỡ dấu, khoá dùng lại được.
+            let configured = autoxide_kernel::secret::SecretKey::new(
+                connected.clone(),
+                Some(b"a-configured-secret-that-is-long-enough-0123".to_vec()),
+            );
+            let registry = modules.tenancy().unwrap();
+            configured.reseal_stored(&registry, &[]).await.unwrap();
+            // Khoá của `modules` đã kiểm lúc `reseal` ở trên (tiến trình đang chạy giữ khoá): kiểm bằng tiến trình mới.
+            let restarted = || autoxide_kernel::secret::SecretKey::new(connected.clone(), None);
+            let error = restarted().check_current().await.unwrap_err();
+            assert_eq!(error.code(), "kernel.secret_key_retired");
+            assert!(reinstate_key(&modules).await.unwrap().contains("no longer retired"));
+            restarted().check_current().await.unwrap();
         })
         .await
         .unwrap();

@@ -1394,12 +1394,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khai (mọi module, cả cài đặt secret của khách) và URL placement, ở mọi database, lô 200 dòng chưa mang dấu khoá hiện
   tại, mỗi dòng chỉ ghi khi giá trị chưa đổi từ lúc đọc (chạy lại / chạy song song / chạy khi máy chủ phục vụ đều an
   toàn). Giá trị không khoá nào mở → dừng, `kernel.reseal_unknown_key` / `kernel.reseal_unreadable` nêu bảng.cột và dòng.
-  Xong thì đánh dấu nghỉ mọi khoá gốc cũ (`kernel_secrets` dòng `root_key_retired:<HMAC của khoá>`, không lưu khoá):
-  tiến trình nào có khoá gốc hiện tại mang dấu thì từ chối mọi việc dùng khoá (`kernel.secret_key_retired`, đọc một lần
-  mỗi tiến trình, từ kết nối thấy bản commit mới nhất; `serve` từ chối khởi động, `doctor` báo lỗi) — máy chủ khởi động
-  lại bằng khoá cũ không niêm phong lại được bằng nó; lượt `reseal` thành công với khoá đó là quay lại có chủ đích (gỡ
-  dấu), lượt hỏng không đổi dấu. Máy chủ đang chạy từ trước vẫn giữ khoá tới khi khởi động lại: trình tự là đổi khoá ở
-  mọi máy, khởi động lại, rồi mới `reseal`; giá trị lọt bằng khoá cũ thì báo cáo khoá cũ bắt được, chạy lại `reseal`.
+  Lượt quét trọn và thành công (không lỗi, không lượt dời khách nào chen vào) mới đánh dấu nghỉ mọi khoá gốc cũ
+  (`kernel_secrets` của database điều khiển, dòng `root_key_retired:<HMAC của khoá>`, không lưu khoá): khoá cũ vẫn mở /
+  kiểm được thứ nó làm từ `_PREVIOUS`, chỉ không được làm khoá hiện tại nữa — tiến trình có khoá hiện tại mang dấu từ
+  chối mọi việc dùng khoá (`kernel.secret_key_retired`; `serve` từ chối khởi động, `doctor` báo lỗi). Kiểm một lần mỗi
+  tiến trình, chung cho mọi `SecretKey` dựng từ cùng cấu hình, đọc từ kết nối thấy bản commit mới nhất: máy chủ đang
+  chạy từ trước giữ khoá tới khi khởi động lại (trình tự: đổi khoá ở mọi máy, khởi động lại, rồi `reseal`; giá trị lọt
+  bằng khoá cũ thì báo cáo khoá cũ bắt được, chạy lại `reseal`). Quay lại khoá đã nghỉ là bước riêng có chủ đích
+  (`autoxide secrets reinstate-key` gỡ dấu, rồi `reseal`), `reseal` với khoá hiện tại đã nghỉ bị từ chối trước khi ghi:
+  shell còn biến cũ không lặng lẽ niêm phong lại bằng khoá cũ. Mọi lần đổi dấu giữ trước một dòng chung
+  (`root_key_retired`) trong transaction ghi, `reseal` không đánh dấu khi khoá hiện tại của nó vừa bị đánh dấu: hai lượt
+  đổi chỗ khoá không bao giờ cho cả hai khoá nghỉ.
   Rồi báo từng khoá `_PREVIOUS` còn được cần ở đâu (`SecretKey::previous_key_uses`, cùng cách quét dấu `key_id` với việc
   gỡ khoá tự sinh); chỉ gỡ khoá cũ khi lệnh báo hết cần.
   Vì: module không phải viết task riêng (một cách làm; module ngoài repo khai cột là đủ), quét dấu bắt cả giá trị ngoài

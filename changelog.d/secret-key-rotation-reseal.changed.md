@@ -8,5 +8,6 @@
   signed links made with it may stop matching (the command lists them). `reseal` is refused while a tenant move, split
   or merge runs.
 - After `autoxide secrets reseal` succeeds, every old root key is marked retired: a server started with a retired key
-  as `AUTOXIDE_SECRET_KEY` refuses to use it (`kernel.secret_key_retired`). Run `reseal` with it to return to it on
-  purpose.
+  as `AUTOXIDE_SECRET_KEY` refuses to start, and other commands refuse to use it (`kernel.secret_key_retired`); old
+  keys in `AUTOXIDE_SECRET_KEY_PREVIOUS` still open what they encrypted. To return to a retired key on purpose, run
+  `autoxide secrets reinstate-key` with it, then `autoxide secrets reseal`.

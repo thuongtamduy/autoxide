@@ -73,12 +73,20 @@ requests) no longer match. A value no configured key opens stops the command wit
 Order matters: set the new `AUTOXIDE_SECRET_KEY` on every server and restart them all **before** running `reseal`.
 A server still running with only the old key keeps sealing new values with it; `reseal` refuses nothing for that,
 but its report of old keys (and `autoxide secrets remove-generated-key`) finds such values: run `reseal` again then.
-Once `reseal` succeeds, each old key is marked retired in the database: a server that starts with a retired key as
-`AUTOXIDE_SECRET_KEY` refuses to start (`kernel.secret_key_retired`, `autoxide doctor` reports it) instead of sealing
-with it again; servers already running keep their key until restarted. To return to an old key on purpose, run
-`reseal` with it as `AUTOXIDE_SECRET_KEY` (the newer key in `AUTOXIDE_SECRET_KEY_PREVIOUS`): its mark is lifted once
-that run succeeds; a run that fails changes no mark. Never run two `reseal` at once with the keys swapped: each would
-retire the other's key.
+
+Once a `reseal` run succeeds (every declared value encrypted with the current key; a run that stops on an error or on a
+tenant move marks nothing), each old key (`AUTOXIDE_SECRET_KEY_PREVIOUS`, a key generated earlier in the database) is
+marked retired in the database. An old key still opens and verifies what it made from `AUTOXIDE_SECRET_KEY_PREVIOUS`;
+it can no longer be the current key: a server that starts with a retired key as `AUTOXIDE_SECRET_KEY` (or with it unset,
+when the retired key is the generated one) refuses to start with `kernel.secret_key_retired`, `autoxide doctor` reports
+it, and every other command refuses to use it. A server already running when the mark is set keeps its key until it
+restarts. `reseal` itself refuses a retired current key (a shell that still holds the old value).
+
+To return to an old key on purpose: set it as `AUTOXIDE_SECRET_KEY` with the newer key in
+`AUTOXIDE_SECRET_KEY_PREVIOUS`, run `autoxide secrets reinstate-key` (lifts its mark), then `autoxide secrets reseal`
+(encrypts every stored secret with it and retires the newer key). Two `reseal` runs with the keys swapped never retire
+both keys: the one that finishes second fails with `kernel.secret_key_retired` and marks nothing; run `reseal` again with
+the key that won.
 
 ### Keys for encrypted data and the audit log
 

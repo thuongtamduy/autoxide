@@ -83,18 +83,20 @@ impl SecretKey {
     /// serve. Fails on a value no configured key opens, naming its table and column, and with
     /// `kernel.stored_root_key_busy` when a tenant move, split or merge runs before or during it (run it again once
     /// that ends); values already done stay done. A server still running with only the old key may seal a value
-    /// with it again after this pass: [`Self::previous_key_uses`] finds it. On success, marks every old master key
-    /// retired: a process started with one as its current key refuses to use it (`kernel.secret_key_retired`).
-    /// Running it with a retired key as the current one lifts that key's mark (a rollback).
+    /// with it again after this pass: [`Self::previous_key_uses`] finds it. Only once the pass succeeds, marks every
+    /// old master key retired: a process started with one as its current key refuses to use it
+    /// (`kernel.secret_key_retired`, also what this call fails with when its own current key is retired; lift the
+    /// mark first with [`Self::reinstate_current`] to return to it on purpose).
     #[autoxide_macros::unstable_pub]
     pub async fn reseal_stored(
         &self,
         registry: &DatabaseRegistry,
         columns: &[SealedColumn],
     ) -> Result<ResealReport, Error> {
-        // Chạy reseal với một khoá là chọn nó làm khoá hiện tại (kể cả quay lại khoá đã nghỉ): dùng khoá mà không xét
-        // dấu; dấu chỉ đổi khi lượt chạy thành công (lượt hỏng — vd shell còn khoá cũ — không gỡ dấu của khoá cũ).
-        let sealer = self.sealer_unchecked().await?;
+        // Khoá hiện tại đã nghỉ (vd shell còn biến cũ): từ chối trước khi ghi gì; quay lại khoá cũ là bước riêng. Đọc
+        // lại dấu (không dùng kết quả đã kiểm của tiến trình): một lượt khác vừa cho khoá này nghỉ thì dừng ngay.
+        let sealer = self.sealer().await?;
+        super::retired::refuse_if_retired(&self.database, self.master().await?).await?;
         let current = format!("sealed:v1:{}:", sealer.current_key_id());
         let mut places: Vec<Place> = columns
             .iter()
@@ -137,9 +139,9 @@ impl SecretKey {
             }
         }
         retire::refuse_if_moved_since(registry.control(), mark).await?;
-        // Mọi giá trị đã mang khoá hiện tại: đánh dấu nghỉ các khoá cũ, máy chủ khởi động lại bằng khoá cũ sẽ từ chối
-        // thay vì niêm phong lại bằng nó.
-        self.unretire_current().await?;
+        // Chỉ tới đây (lượt quét trọn, không lỗi, không lượt dời khách nào chen vào) mọi giá trị của cột đã khai mới
+        // mang khoá hiện tại: đánh dấu nghỉ các khoá cũ, máy chủ khởi động lại bằng khoá cũ sẽ từ chối thay vì niêm
+        // phong lại bằng nó.
         self.retire_old_masters().await?;
         if report.total() > 0 {
             tracing::info!(
