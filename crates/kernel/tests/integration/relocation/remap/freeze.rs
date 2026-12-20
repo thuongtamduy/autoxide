@@ -113,32 +113,51 @@ async fn dong_bang_kiem_lai_xung_dot_cua_moi_luot_gop() {
     .unwrap();
 }
 
-/// Dòng ở lại (`ephemeral`, không cascade) trỏ role được ánh xạ: role đó không sang mà bước dọn vẫn xoá nó ở khách bị
-/// gộp, nên kế hoạch báo xung đột `reference` như khi không có ánh xạ — không để bước dọn lỗi khoá ngoại mãi.
+/// Dòng ở lại trỏ role được ánh xạ (role đó không sang mà bước dọn vẫn xoá nó ở khách bị gộp): bảng không giữ
+/// (`ephemeral`) thì bước dọn xoá nó trước, kế hoạch không chặn và lượt xong; bảng luật bắt giữ thì dòng đó còn sau bước
+/// dọn, kế hoạch báo xung đột `reference` — không để bước dọn lỗi khoá ngoại mãi.
 #[tokio::test]
-async fn dong_o_lai_tro_dong_duoc_anh_xa_thi_ke_hoach_bao() {
-    TestDatabase::run(async |test| {
-        let app = crew_app(test, Crew::new(Some(ByName::roles()))).await;
-        let crews = crews(&app).await;
-        insert(
-            crews.beta.database(),
-            "crew_role_views",
-            &["id", "tenant_id", "role_id"],
-            vec![Uuid::now_v7().into(), crews.beta.id().as_uuid().into(), crews.beta_admin.into()],
-        )
-        .await;
-        let service = app.api::<TenantRelocations>().unwrap();
-        let plan = service.plan(&merge_beta(crews.alpha.id()), Language::En).await.unwrap();
-        assert!(!plan.ready, "{plan:?}");
-        assert!(
-            plan.conflicts
-                .iter()
-                .any(|conflict| conflict.table == "crew_role_views" && conflict.code == "reference"),
-            "{plan:?}"
-        );
-    })
-    .await
-    .unwrap();
+async fn dong_o_lai_tro_dong_duoc_anh_xa() {
+    for retained in [false, true] {
+        TestDatabase::run(async |test| {
+            let mut crew = Crew::new(Some(ByName::roles()));
+            if retained {
+                crew.retained.push("crew_role_views");
+            }
+            let app = crew_app(test, crew).await;
+            let crews = crews(&app).await;
+            insert(
+                crews.beta.database(),
+                "crew_role_views",
+                &["id", "tenant_id", "role_id"],
+                vec![
+                    Uuid::now_v7().into(),
+                    crews.beta.id().as_uuid().into(),
+                    crews.beta_admin.into(),
+                ],
+            )
+            .await;
+            let service = app.api::<TenantRelocations>().unwrap();
+            let merge = merge_beta(crews.alpha.id());
+            let plan = service.plan(&merge, Language::En).await.unwrap();
+            let flagged = plan.conflicts.iter().any(|conflict| {
+                conflict.table == "crew_role_views" && conflict.code == "reference"
+            });
+            assert_eq!(flagged, retained, "{plan:?}");
+            assert_eq!(plan.ready, !retained, "{plan:?}");
+            if !retained {
+                let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+                let done = service.run(started.id, "test").await.unwrap();
+                assert_eq!(done.state, "done", "{done:?}");
+                assert_eq!(
+                    count(crews.beta.database(), "crew_role_views", crews.beta.id()).await,
+                    0
+                );
+            }
+        })
+        .await
+        .unwrap();
+    }
 }
 
 /// Dòng ở lại (`ephemeral`, KHÔNG cascade) khách bị gộp tạo sau kế hoạch, trỏ role sắp đi: bước đóng băng không chặn,

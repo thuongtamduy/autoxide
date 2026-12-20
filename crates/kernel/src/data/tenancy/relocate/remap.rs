@@ -274,6 +274,49 @@ async fn check_rows(
 }
 
 impl Policies {
+    /// Columns the merge remaps would rewrite, checked once every module is collected: a column identifying the rows
+    /// of a sealed column, or a column rewritten for two remapped tables (one through a `referenced` table).
+    pub(super) fn remap_column_problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        let mut seen: HashMap<(&str, &str), &str> = HashMap::new();
+        for remap in &self.remaps {
+            let referenced = self.tables.iter().filter_map(|(by, policy)| match policy {
+                TablePolicy::Referenced { by_table, by_column, column }
+                    if *by == remap.table && *column == "id" =>
+                {
+                    Some((*by_table, *by_column))
+                }
+                _ => None,
+            });
+            let mut columns: Vec<(&str, &str)> = remap.references.clone();
+            columns.extend(referenced);
+            columns.sort_unstable();
+            columns.dedup();
+            for (table, column) in columns {
+                if self
+                    .sealed
+                    .iter()
+                    .any(|sealed| sealed.table == table && sealed.row_column == column)
+                {
+                    problems.push(format!(
+                        "the merge remap of `{}` rewrites `{table}.{column}`, which identifies the rows of a \
+                         sealed column",
+                        remap.table
+                    ));
+                }
+                if let Some(other) = seen.insert((table, column), remap.table)
+                    && other != remap.table
+                {
+                    problems.push(format!(
+                        "`{table}.{column}` is a reference of the merge remaps of both `{other}` and `{}`",
+                        remap.table
+                    ));
+                }
+            }
+        }
+        problems
+    }
+
     /// Whether a merge run has remaps to ask for.
     pub(crate) fn has_remaps(&self, kind: RelocationKind) -> bool {
         kind == RelocationKind::Merge && !self.remaps.is_empty()
@@ -516,9 +559,25 @@ mod tests {
         let shared = base()
             .copy_on_split(&["x_badges"])
             .merge_remap("x_roles", &[("x_members", "role_id")], hook.clone())
-            .merge_remap("x_badges", &[("x_members", "role_id")], hook);
+            .merge_remap("x_badges", &[("x_members", "role_id")], hook.clone());
         let found = problems(vec![("x", shared)]);
         assert!(found.iter().any(|problem| problem.contains("merge remaps of both")), "{found:?}");
+
+        // Cột của bảng `referenced` trên `x_badges` cũng là tham chiếu khai cho `x_roles`.
+        let through_referenced = Relocation::new()
+            .copy_on_split(&["x_roles"])
+            .referenced("x_badges", "x_members", "badge_id")
+            .by_org(&["x_members"])
+            .merge_remap("x_roles", &[("x_members", "badge_id")], hook.clone())
+            .merge_remap("x_badges", &[], hook.clone());
+        let found = problems(vec![("x", through_referenced)]);
+        assert!(found.iter().any(|problem| problem.contains("merge remaps of both")), "{found:?}");
+
+        let sealed = base()
+            .merge_remap("x_roles", &[("x_members", "role_id")], hook.clone())
+            .sealed("x_members", "secret", "x.member_secret", "role_id");
+        let found = problems(vec![("x", sealed)]);
+        assert!(found.iter().any(|problem| problem.contains("sealed column")), "{found:?}");
     }
 
     // Giá trị khoá của dòng nguồn qua bản đồ: cột viết lại thành dòng của khách nhận, cột khác và giá trị không có

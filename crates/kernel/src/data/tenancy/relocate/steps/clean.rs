@@ -3,8 +3,8 @@
 use super::*;
 
 impl TenantRelocations {
-    /// `switched` → `cleaned`: deletes at the source the rows that have gone (referenced tables first,
-    /// `Custom` tables last), on a split reopens the source tenant, then announces `kernel.relocation_finished` at the receiving tenant (moving the
+    /// `switched` → `cleaned`: deletes at the source the rows that have gone (tables that point to others first,
+    /// `Custom` tables last; on a merge every row the merged tenant does not keep), on a split reopens the source tenant, then announces `kernel.relocation_finished` at the receiving tenant (moving the
     /// reporting store…).
     pub(in crate::data::tenancy::relocate) async fn clean(
         &self,
@@ -15,24 +15,37 @@ impl TenantRelocations {
         let source = RelocationContext::begin_on(context.source()).await?;
         let transaction = &source.transaction;
         let mut deleted = 0;
+        let retained = self.setup.retained()?;
+        let merge = prepared.kind == RelocationKind::Merge;
+        // Một vòng ngược thứ tự tạo bảng (bảng trỏ tới bảng khác trước): lượt gộp xoá mọi dòng của khách bị gộp ở bảng
+        // không giữ (dòng ở lại có khoá ngoại không cascade không chặn), bảng giữ chỉ xoá dòng đã đi; lượt tách xoá dòng
+        // đã đi. Thứ tự này đúng cho khoá ngoại theo cả hai chiều giữa bảng giữ và bảng không giữ.
+        for table in resolved.iter().rev() {
+            let condition =
+                if merge && !super::super::plan::kept_on_merge(&tables, &retained, &table.table) {
+                    Some(tenant_is(context.source_tenant()))
+                } else if let Treatment::Select { mode: Mode::Move, condition } = &table.treatment {
+                    Some(condition.clone())
+                } else {
+                    None
+                };
+            if let Some(condition) = condition {
+                deleted += tables
+                    .delete_matching(transaction, &table.table, condition)
+                    .await
+                    .map_err(transfer)?;
+            }
+        }
         // Gộp: khách nguồn thôi tồn tại (`merged`, trạng thái cuối) — phần không đi theo (bảng `ephemeral`, `stay`,
         // hàng đợi) không ai dùng nữa, dọn như xoá hẳn khách, trừ bảng luật bắt giữ (`retained_tables`) và khoá của
         // khách (`kernel_tenant_keys`, `kernel_data_keys`): dòng còn giữ có thể được niêm phong bằng chúng, và huỷ khoá
         // (cả ở nhà cung cấp khoá) là việc của xoá hẳn khách.
-        if prepared.kind == RelocationKind::Merge {
-            let retained = self.setup.retained()?;
+        if merge {
             // Hàng đợi (job, event) giữ dòng (không xoá im lặng; xoá hẳn khách đã gộp mới xoá) nhưng việc chưa xong
             // thành dead-letter kèm lý do: nó không được chạy dưới khách đã gộp, khi dữ liệu của nó đã đi. Trừ event
             // của chính lượt gộp này (`kernel.relocation_started`): vẫn giao.
-            let keep = |table: &str| {
-                retained.contains(&table)
-                    || tables.kind(table) != crate::transfer::TableKind::Data
-                    || [
-                        crate::security::keys::schema::TENANT_KEYS,
-                        crate::security::keys::schema::DATA_KEYS,
-                    ]
-                    .contains(&table)
-            };
+            // Lưới an toàn: bảng của khách không nằm trong `resolved` (vòng trên đã xoá phần còn lại, thường 0 dòng).
+            let keep = |table: &str| super::super::plan::kept_on_merge(&tables, &retained, table);
             deleted += tables
                 .delete(transaction, context.source_tenant(), |table| !keep(table))
                 .await
@@ -79,17 +92,6 @@ impl TenantRelocations {
                     )
                     .to_owned();
                 sea_orm::ConnectionTrait::execute(transaction, &update).await?;
-            }
-        }
-        // Dòng đã đi (bảng `Select` chép theo lựa chọn). Lượt gộp xoá bảng không giữ ở trên TRƯỚC (theo thứ tự ngược
-        // thứ tự tạo bảng): dòng ở lại có khoá ngoại không cascade trỏ dòng đi (hay dòng `merge_remap` bỏ) không chặn
-        // lần xoá này; còn lại chỉ bảng luật bắt giữ.
-        for table in resolved.iter().rev() {
-            if let Treatment::Select { mode: Mode::Move, condition } = &table.treatment {
-                deleted += tables
-                    .delete_matching(transaction, &table.table, condition.clone())
-                    .await
-                    .map_err(transfer)?;
             }
         }
         // Tách: bản ghi rời khách nguồn, thiết bị của nó không bao giờ nhận dấu xoá — mốc "đồng bộ lại từ đầu" cho khách

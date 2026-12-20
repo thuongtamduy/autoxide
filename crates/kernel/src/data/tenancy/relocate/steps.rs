@@ -1,7 +1,8 @@
 //! The steps of one split / merge run. Each step is re-runnable; there is no transaction across the two
 //! databases: copying is ONE transaction at the target, switching is one transaction at the control database,
 //! and cleaning is one transaction at the source and deletes the rows that went (they already exist at the target);
-//! on a merge it deletes every row of the merged tenant, the rows a `merge_remap` left out included.
+//! on a merge it deletes every row of the merged tenant except tables retained by law, its keys and its queues (the
+//! rows a `merge_remap` left out included).
 
 use std::collections::HashSet;
 

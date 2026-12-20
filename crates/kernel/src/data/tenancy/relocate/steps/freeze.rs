@@ -110,7 +110,8 @@ impl TenantRelocations {
                 return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
             }
             if merge {
-                let conflicts = super::super::plan::conflicts(&both, &resolved, &context).await?;
+                let conflicts =
+                    super::super::plan::conflicts(&both, &resolved, &context, &retained).await?;
                 if !conflicts.is_empty() {
                     let at: Vec<&str> =
                         conflicts.iter().map(|conflict| conflict.table.as_str()).collect();

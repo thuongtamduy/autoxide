@@ -395,7 +395,7 @@ impl TenantRelocations {
                 None
             }
         };
-        let mut report = plan::report(&policies, &tables, &resolved, &context).await?;
+        let mut report = plan::report(&policies, &tables, &resolved, &context, &retained).await?;
         report.refusals = policies.refusals(&context).await?;
         if let Some(error) = refused {
             report.refusals.insert(0, error);

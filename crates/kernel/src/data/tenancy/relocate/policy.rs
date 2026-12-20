@@ -146,6 +146,7 @@ impl Policies {
                 policies.sealed.push(*sealed);
             }
         }
+        problems.extend(policies.remap_column_problems());
         if problems.is_empty() { Ok(policies) } else { Err(problems) }
     }
 

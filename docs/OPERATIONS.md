@@ -645,7 +645,9 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   (`relocation_merge_remap` warning in the plan); without it the plan lists a `unique` conflict.
 - The receiving tenant of a merge serves until the freeze step, which checks conflicts again (it reads the keys of every
   row going, while both tenants answer 503, so it takes longer on big tenants). A row written since the plan that collides
-  stops the run (`tenancy.relocation_conflict_after_plan`) and both tenants serve again: run a dry run to see it.
+  stops the run (`tenancy.relocation_conflict_after_plan`) and both tenants serve again: run a dry run to see it. Before
+  that check the freeze step also waits for work the receiving tenant's workers still hold (up to the job hold period,
+  then `tenant_move_busy`; run the step again).
 - Source and target must be different databases (move a tenant first if needed).
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300; those of turned-off modules are marked failed). Rows copy in one

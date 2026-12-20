@@ -8,7 +8,9 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use super::policy::{Mode, Policies, Resolved, Treatment};
-use super::{RelocationConflict, RelocationContext, RelocationTable, RelocationWarning};
+use super::{
+    RelocationConflict, RelocationContext, RelocationKind, RelocationTable, RelocationWarning,
+};
 use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::{OrgId, TenantId};
@@ -98,6 +100,16 @@ async fn warn_left_behind(
     Ok(())
 }
 
+/// Whether the clean step of a merge keeps the rows of `table` at the merged tenant: tables retained by law
+/// (`retained`), the tenant's keys (rows still kept may be sealed with them) and queues (unfinished work becomes dead
+/// letters). Every other row of the merged tenant is deleted.
+pub(crate) fn kept_on_merge(tables: &TenantTables, retained: &[&'static str], table: &str) -> bool {
+    retained.contains(&table)
+        || tables.kind(table) != TableKind::Data
+        || [crate::security::keys::schema::TENANT_KEYS, crate::security::keys::schema::DATA_KEYS]
+            .contains(&table)
+}
+
 /// The plan result for every table.
 pub(crate) struct Report {
     pub(crate) tables: Vec<RelocationTable>,
@@ -113,7 +125,12 @@ pub(crate) async fn report(
     tables: &TenantTables,
     resolved: &[Resolved],
     context: &RelocationContext,
+    retained: &[&'static str],
 ) -> Result<Report, Error> {
+    // Dòng ở lại mà cha đi chỉ là xung đột khi dòng đó còn sau bước dọn: lượt tách (khách nguồn còn), lượt gộp chỉ bảng
+    // bước dọn giữ (bảng không giữ bị xoá trước bảng đã đi, kể cả token có cascade).
+    let split = context.kind() == RelocationKind::Split;
+    let outlives = |table: &str| split || kept_on_merge(tables, retained, table);
     let (source, target) = (context.source(), context.target());
     let mut report = Report {
         tables: Vec::new(),
@@ -190,19 +207,23 @@ pub(crate) async fn report(
             rows,
             existing,
         });
-        report.conflicts.extend(reference_conflicts(tables, table, &by_name, context, true).await?);
+        report
+            .conflicts
+            .extend(reference_conflicts(tables, table, &by_name, context, &outlives).await?);
     }
     Ok(report)
 }
 
-/// Unique conflicts and rows going whose parent does not (as [`report`] lists them; tables of custom handlers aside):
+/// Unique and reference conflicts of a merge (as [`report`] lists them; tables of custom handlers aside):
 /// the freeze step checks them again once the receiving tenant of a merge stopped taking writes, since a row it wrote
 /// after the plan can collide with a row going, and the copy would then skip that row and the verify step never pass.
 pub(crate) async fn conflicts(
     tables: &TenantTables,
     resolved: &[Resolved],
     context: &RelocationContext,
+    retained: &[&'static str],
 ) -> Result<Vec<RelocationConflict>, Error> {
+    let outlives = |table: &str| kept_on_merge(tables, retained, table);
     let (source, target) = (context.source(), context.target());
     let by_name: HashMap<&str, &Resolved> =
         resolved.iter().map(|table| (table.table.as_str(), table)).collect();
@@ -213,9 +234,9 @@ pub(crate) async fn conflicts(
             let keys = Keys::read(tables, name, source, target, condition, context).await?;
             found.extend(keys.unique_conflicts(name));
         }
-        // Chỉ dòng đi mà cha không đi: bước chép sẽ lỗi khoá ngoại mãi. Dòng ở lại mà cha đi (token của bảng
-        // `ephemeral`…): bước dọn của lượt gộp xoá bảng không giữ trước bảng đã đi, không làm lượt kẹt.
-        found.extend(reference_conflicts(tables, table, &by_name, context, false).await?);
+        // Dòng đi mà cha không đi (bước chép sẽ lỗi khoá ngoại mãi), và dòng ở lại mà cha đi của bảng bước dọn giữ (lỗi
+        // khoá ngoại ở bước dọn, hay cascade xoá dòng luật bắt giữ). Bảng không giữ thì bước dọn xoá trước, không kẹt.
+        found.extend(reference_conflicts(tables, table, &by_name, context, &outlives).await?);
     }
     Ok(found)
 }
@@ -263,13 +284,13 @@ pub(crate) async fn source_only(
 }
 
 /// References that cross the boundary by `child`'s foreign key: a row going whose parent is not at the target,
-/// or (`stays_too`) a row staying whose parent is deleted at the source.
+/// or a row staying past the clean step (`outlives`) whose parent is deleted at the source.
 async fn reference_conflicts(
     tables: &TenantTables,
     child: &Resolved,
     by_name: &HashMap<&str, &Resolved>,
     context: &RelocationContext,
-    stays_too: bool,
+    outlives: &(dyn Fn(&str) -> bool + Sync),
 ) -> Result<Vec<RelocationConflict>, Error> {
     let source = context.source();
     let name = child.table.as_str();
@@ -326,8 +347,8 @@ async fn reference_conflicts(
                 ));
             }
         }
-        // Dòng ở lại mà cha bị xoá ở nguồn (`stays_too`).
-        if stays_too
+        // Dòng ở lại (còn sau bước dọn: `outlives`) mà cha bị xoá ở nguồn.
+        if outlives(name)
             && let Treatment::Select { mode: Mode::Move, condition: parent_condition } =
                 &parent.treatment
         {
