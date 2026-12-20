@@ -317,6 +317,7 @@ impl UserService {
         }
         if changes.disabled == Some(true) {
             SessionService::revoke_user(&transaction, id).await?;
+            self.end_temporary_access(&transaction, tenant, actor, id).await?;
             // Mọi thứ đang chờ (lượt chờ mã đã qua mật khẩu, link đăng nhập, token đặt lại…) cũng hết: mở khoá lại
             // không làm chúng dùng lại được.
             revoke_pending_in(&transaction, tenant, id).await?;

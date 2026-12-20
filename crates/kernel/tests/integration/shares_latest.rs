@@ -294,3 +294,16 @@ async fn nguon_quyen_doc_pham_vi_hay_chia_se() {
     .await
     .unwrap();
 }
+
+// Mặc định của `ShareTarget::targets`: hỏi `target` từng id, bỏ id không có.
+#[tokio::test]
+async fn nut_theo_lo_mac_dinh_hoi_tung_ban_ghi() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).module(Probe).build().await.unwrap();
+        let tenant = app.default_tenant();
+        let found = Items.targets(&tenant, &[Uuid::from_u128(2), ITEM]).await.unwrap();
+        assert_eq!(found, vec![(ITEM, OrgTarget::unowned(NODE))]);
+    })
+    .await
+    .unwrap();
+}

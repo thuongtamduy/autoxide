@@ -1,1 +1,0 @@
-- Kernel: `TenantDirectory::cache_ttl` returns `AUTOXIDE_TENANCY_CACHE_SECONDS`, for modules that cache tenant data.

@@ -1348,7 +1348,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chia sẻ lúc đang giữ quyền tạm** (role kích hoạt có hạn): MỌI chia sẻ (cho mình, người khác, key "chỉ bản ghi đã
   chọn") có hạn không vượt hạn quyền tạm và mang dấu `kernel_shares.temporary_until`; quyền tạm kết thúc sớm thì module
   xác thực gọi `Shares::withdraw_temporary` trong transaction kết thúc đó — người giữ tự kết thúc, gỡ membership / luật
-  kích hoạt, xoá role, xoá tài khoản (rút mọi chia sẻ có dấu của người đó, event `kernel.share_revoked`). Vì: không
+  kích hoạt, xoá role, xoá / tắt / khoá hết cửa vào tài khoản, SCIM cho nghỉ: rút mọi chia sẻ có dấu của người đó
+  (event `kernel.share_revoked`); bật lại tài khoản không làm quyền tạm sống lại. Vì: không
   biết permission nào đến từ role tạm — đóng thay vì mở. Chia bằng quyền tạm không đè chia sẻ lâu dài đã có (cùng bản
   ghi, người nhận, quan hệ): rút quyền tạm không được lấy mất chia sẻ người khác đã cho.
   Khoá: mọi lệnh ghi nhiều dòng chia sẻ (kết thúc theo bản ghi / người chia / chủ thể, rút ngắn hạn, bỏ người chia) lấy
@@ -1356,39 +1357,46 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   quyền tạm khoá lần kích hoạt trước: chúng chạy lần lượt trong một khách, không khoá chéo — kể cả transaction đụng dòng
   chia sẻ qua nhiều lượt (xoá role, xoá tài khoản). Chia lại khoá dòng chia sẻ trước khi quyết, nên thu hồi cùng lúc
   không bị "hồi sinh".
+  Kích hoạt kiểm dưới khoá dòng người dùng rằng tài khoản chưa bị tắt và phiên còn sống: lần tắt / khoá chen trước thì
+  không kích hoạt được (bật lại không làm quyền tạm sống lại).
   Thu hồi một key khoá dòng chủ key trước dòng key, như xoá / khoá tài khoản: thứ tự người dùng → key → khoá ghi chia
   sẻ ở mọi đường.
   Giới hạn: lệnh chia đang chạy đúng lúc quyền tạm kết thúc sớm (quyền đọc lúc xác thực) có thể ra chia sẻ sống tới hạn
   cũ của quyền tạm; lệnh chia chạy đúng lúc bản ghi bị xoá có thể để lại dòng chia sẻ còn sống của bản ghi không còn
-  (không ai đọc được gì qua nó); khoá / tắt tài khoản hay mất MFA không kết thúc lần kích hoạt nên không rút chia sẻ. Cả hai vẫn hết
-  theo hạn quyền tạm (trần `max_minutes` của luật kích hoạt).
+  (không ai đọc được gì qua nó); mất MFA không kết thúc lần kích hoạt nên không rút chia sẻ. Chia sẻ đó vẫn hết theo hạn
+  quyền tạm (trần `max_minutes` của luật kích hoạt).
   Giới hạn: tách / gộp khách thì chia sẻ ở lại khách nguồn.
 - **Sync ngoại tuyến xét chia sẻ** khi tài nguyên khai `SyncResource::shared_as(kind)`: luồng thay đổi lọc như
   `scope_on` (phạm vi HOẶC được chia, key "chỉ bản ghi đã chọn" chỉ thấy bản ghi chia cho key); chia sẻ ghi một dòng
   thay đổi để thiết bị người được chia nhận ngay.
 - **Chia sẻ kết thúc gửi dấu xoá theo người nhận:** thu hồi, rút quyền tạm, xoá bản ghi KẾT THÚC dòng
   (`kernel_shares.ended_at`, bỏ người chia `granted_by`) thay vì xoá; luồng thay đổi của người gọi thêm mục cho bản ghi
-  có chia sẻ tới họ kết thúc hay hết hạn sau con trỏ (tới dòng cuối trang, key "chỉ bản ghi đã chọn" chỉ theo chia sẻ
-  cho key, rào nút áp như mục thường) — module tải lại theo quyền hiện tại (`read_latest()`, bản sao trễ sẽ giữ bản
-  ghi trên thiết bị mãi; tải theo khúc 500 id), không đọc được nữa thì là dấu xoá; trang vì thế có thể dài hơn
-  `limit`. Các mục này đứng ĐẦU trang, mang con trỏ thiết bị gửi lên (trang không có dòng thay đổi thì mục cuối mang
-  con trỏ cuối trang): thiết bị lưu con trỏ sau từng mục rồi dừng giữa trang vẫn nhận lại chúng lần sau. Worker
-  dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn thế đã phải tải lại). Xoá chủ thể (người
-  dùng, API key, role) thì xoá thẳng mọi dòng của chủ thể đó (nút không bị xoá, chỉ đổi trạng thái). Xoá tài khoản
-  người chia: chia sẻ người đó làm ở lại (của bản ghi) nhưng bỏ id họ (`granted_by` = UUID rỗng).
+  có chia sẻ tới họ kết thúc (`ended_at`) hay hết hạn (`expires_at`, tính lúc đọc) sau con trỏ (key "chỉ bản ghi đã
+  chọn" chỉ theo chia sẻ cho key) — module tải lại theo quyền hiện tại (`read_latest()`, bản sao trễ sẽ giữ bản ghi
+  trên thiết bị mãi), không đọc được nữa thì là dấu xoá. Con trỏ gồm vị trí dòng thay đổi và vị trí keyset (lúc kết
+  thúc, id chia sẻ) như mọi danh sách khác (index `(tenant_id, ended_at, id)`, `(tenant_id, expires_at, id)`); một
+  trang không quá `limit` mục, mục chia sẻ kết thúc đi trước. Phần đã qua mốc ổn định (10 giây) phân trang keyset; phần
+  mới hơn chỉ gửi kèm chỗ còn trống, vị trí (cả `next`) không vượt mốc — lệnh kết thúc commit muộn vẫn tới, mục mới có
+  thể đến lại (vô hại); trang có dòng thay đổi mà còn mục mới chưa vừa thì báo còn trang sau, trang không còn chỗ thì
+  phần dư tới khi qua mốc. Rào nút: báo bản ghi có dòng thay đổi trong rào
+  hay đang ở nút trong rào (tra nút theo lô `ShareTarget::targets`, rào xét gộp), không lộ id ngoài rào. Worker dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn
+  thế đã phải tải lại). Xoá chủ thể (người dùng, API key, role) thì xoá thẳng mọi dòng của chủ thể đó (nút không bị
+  xoá, chỉ đổi trạng thái). Xoá tài khoản người chia: chia sẻ người đó làm ở lại (của bản ghi) nhưng bỏ id họ
+  (`granted_by` = UUID rỗng).
   Vì: dòng thay đổi cũ của bản ghi nằm ở nút của chủ, người hết được chia không còn thấy; đọc thẳng từ chia sẻ không
   cần ghi gì lúc hết hạn và không cần bảng mới (dòng chia sẻ đã có người nhận và bản ghi).
   Giới hạn: mất phạm vi (đổi nút, mất role, role / nút được chia bị xoá) không gửi dấu xoá — luồng thay đổi theo bản
   ghi, không giữ ai từng là thành viên role / nút; app tải lại danh sách để dọn. Theo role / nút HIỆN TẠI: người vừa
   vào role có thể nhận dấu xoá (chỉ id, cùng khách, qua rào nút) của bản ghi từng chia cho role mà họ chưa từng thấy.
-  Thu hồi ghi một dòng thay đổi ở nút hiện tại của bản ghi (như lúc chia): người có rào nút chỉ nhận dấu xoá cho bản
-  ghi có dòng thay đổi trong rào, và dòng lúc chia có thể đã bị dọn. Giới hạn: chia sẻ sống lâu hơn hạn giữ của sync
-  rồi tự HẾT HẠN (không ai ghi gì) không tới thiết bị người có rào nút nếu bản ghi không đổi trong hạn giữ.
-  Giới hạn: số mục chia sẻ đã kết thúc trong một trang không có trần (một lệnh kết thúc hàng loạt ghi cùng một mốc
-  `ended_at`, con trỏ là mốc mili giây nên không cắt được giữa các dòng trùng mốc); kết thúc rất nhiều chia sẻ của một
-  người cùng lúc thì trang đó lớn và chậm. Cần con trỏ có khoá phụ mới chia trang được.
   Key "chỉ bản ghi đã chọn" chỉ theo chia sẻ cho key: chủ key chỉ chọn được bản ghi mình quản lý bằng phạm vi của chính
   mình (không qua chia sẻ), nên key mất bản ghi theo chủ là mất phạm vi — cùng giới hạn trên.
+  Giới hạn: không con trỏ (vừa tải danh sách) thì vị trí chia sẻ kết thúc bắt đầu ở mốc ổn định — app gọi luồng thay
+  đổi ngay sau khi tải danh sách; chia sẻ kết thúc giữa lúc tải và lúc gọi, quá 10 giây, không tới. Lần gọi đầu không
+  ra mục nào thì không có con trỏ (`next_cursor` chỉ báo còn trang): thiết bị gọi tiếp không con trỏ, chia sẻ kết thúc
+  trong lúc đó không tới tới khi có mục đầu tiên hay app tải lại danh sách.
+  Giới hạn: index theo khách, không theo người nhận — mỗi lần đồng bộ quét các chia sẻ đã kết thúc của khách sau con trỏ
+  rồi lọc người nhận; transaction kết thúc chia sẻ chạy lâu hơn mốc ổn định (10 giây) có thể lọt thiết bị đồng bộ giữa
+  chừng (như dòng thay đổi).
 - **Ai giữ permission X ở nút Y** (`unstable::access::PermissionHolders`, `auth` cung cấp; module dùng khai
   `Manifest::optional`): trang keyset theo user id, chỉ tài khoản của khách. Người có trong kết quả khi và chỉ khi
   `require_at(X, OrgTarget::unowned(Y))` (X không theo nút: `require`) qua với quyền chạy nền của họ (X phải có trong
@@ -2062,8 +2070,6 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `start`; chạy ở mọi đường đặt / gỡ (REST, nhân sự nền tảng, MCP), sau quyền và step-up, trong transaction ghi sau khoá
   cài đặt của khách; lỗi của module tới người gọi nguyên vẹn. Vì: giá trị đúng dạng vẫn có thể nguy hiểm cho khách
   này lúc này (`auth.sso_only` khi chưa có tài khoản khẩn cấp). Module vẫn tự kiểm chiều ngược (gỡ thứ cài đặt cần).
-- **Module cache dữ liệu theo khách dùng chung nhịp `AUTOXIDE_TENANCY_CACHE_SECONDS`** (`TenantDirectory::cache_ttl`),
-  không viết cứng: một biến cho mọi thứ "máy chủ khác thấy thay đổi sau bao lâu".
 - **Hạn mức số nút giữ chỗ theo từng lần tính** (`organizations`): tạo nút dùng mã `organizations.unit:<id>`, bỏ lưu
   trữ / đổi loại mỗi lần một mã mới `organizations.unit:<id>:<slot>`; dòng nút nhớ mã đang tính (`quota_slot` chung,
   `type_slot` theo loại), lưu trữ / đổi loại trả đúng mã đọc trong transaction đã khoá.

@@ -315,13 +315,6 @@ impl TenantDirectory {
         self.registry.mode()
     }
 
-    /// How long a server keeps what it read about a tenant before reading it again (`AUTOXIDE_TENANCY_CACHE_SECONDS`):
-    /// a module that caches per-tenant data shared by every server (limits a parent tenant sets, a policy) keeps it
-    /// for this long, so a change reaches every server within the time the operator chose for tenants.
-    pub fn cache_ttl(&self) -> std::time::Duration {
-        self.registry.cache_ttl()
-    }
-
     /// The ancestor tenants of tenant `id`, parent first (IDs only, no data).
     pub async fn tenant_ancestors(&self, id: TenantId) -> Result<Vec<TenantId>, Error> {
         self.registry.tenant_ancestors(id).await
@@ -408,8 +401,6 @@ mod tests {
         assert!(format!("{refused:?}").contains("does not declare"), "{refused:?}");
         // Lý do đã khai: được (sổ một khách trả khách mặc định, không chạm database).
         assert!(directory.platform_tenant(&GOOD).unwrap().is_platform());
-        // Hạn cache theo `AUTOXIDE_TENANCY_CACHE_SECONDS` (mặc định 10 giây) để module cache theo cùng nhịp.
-        assert_eq!(directory.cache_ttl(), std::time::Duration::from_secs(10));
         assert!(directory.every_database(&other).await.is_err());
         let platform = directory.platform_tenant(&GOOD).unwrap();
         assert!(directory.sweep_database_of(&platform, &other).is_err());
