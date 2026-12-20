@@ -192,7 +192,8 @@ impl SupportService {
             )
             .await?;
         // Khách đã tắt hỗ trợ sau khi yêu cầu qua bước kiểm chế độ (và lần dọn của `close_all_support` đã chạy): huỷ yêu
-        // cầu — kể cả vừa quá hạn, như `close_all_support` — không mở việc chờ duyệt ở khách.
+        // cầu — kể cả vừa quá hạn, như `close_all_support` — không mở việc chờ duyệt ở khách, và rút việc chờ duyệt một
+        // lần chạy trước có thể đã mở (chết trước khi ghi `approval_id`; rút lại không hại).
         if self.mode(&target).await? == Mode::Disabled {
             let write = platform.db().begin_write().await?;
             write
@@ -202,6 +203,9 @@ impl SupportService {
                 .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
                 .exec()
                 .await?;
+            write.commit().await?;
+            let write = target.db().begin_write().await?;
+            autoxide_kernel::unstable::approvals::withdraw(&write, &target, row.id).await?;
             write.commit().await?;
             return Ok(());
         }

@@ -63,55 +63,33 @@ async fn tat_ho_tro_dong_thoi_voi_thu_hoi_chi_mot_event() {
     .unwrap();
 }
 
-/// Yêu cầu vào đã qua bước kiểm chế độ nhưng job mở việc chờ duyệt chạy sau khi khách tắt hỗ trợ: job huỷ yêu cầu,
-/// không mở việc chờ duyệt ở khách.
+/// Yêu cầu vào đã qua bước kiểm chế độ nhưng job mở việc chờ duyệt chạy (qua worker) sau khi khách tắt hỗ trợ: job huỷ
+/// yêu cầu, không mở việc chờ duyệt ở khách.
 #[tokio::test]
 async fn job_mo_viec_cho_duyet_sau_khi_tat_thi_huy_yeu_cau() {
     TestDatabase::run(async |test| {
         let (setup, _) = setup_in(test).await;
-        let body = json!({
-            "tenant_id": setup.shop.id().as_uuid(),
-            "role_id": setup.role_id,
-            "scope": "read",
-            "hours": 1,
-            "reason": "Customer cannot see their orders",
-        });
-        let (status, created) =
-            call(&setup, "POST", "/support-requests", &setup.platform_admin, None, Some(body))
-                .await;
-        assert_eq!(status, StatusCode::CREATED, "{created}");
-        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        let id = ask(&setup).await;
         // Khách chuyển `disabled` mà lần dọn chưa thấy yêu cầu này (như yêu cầu commit sau lần dọn): ghi thẳng chế độ.
-        let write = setup.shop.db().begin_write().await.unwrap();
-        write
-            .sql(
-                "INSERT INTO auth_support_policy (tenant_id, id, mode, updated_by, updated_at) \
-                 VALUES (:tenant, :id, 'disabled', NULL, :at)",
-            )
-            .bind("id", uuid::Uuid::now_v7())
-            .bind("at", autoxide_kernel::time::Timestamp::now())
-            .execute()
-            .await
-            .unwrap();
-        write.commit().await.unwrap();
-
+        write_disabled(&setup).await;
         settle(&setup.app).await;
-        let path = format!("/support-requests/{id}");
-        let (_, request) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
-        assert_eq!(request["data"]["status"], "cancelled", "{request}");
-        assert!(request["data"]["approval_id"].is_null(), "{request}");
-        let approvals: Vec<(uuid::Uuid,)> = setup
-            .shop
-            .db()
-            .read()
-            .sql("SELECT id FROM kernel_approval_requests WHERE tenant_id = :tenant")
-            .all()
-            .await
-            .unwrap();
-        assert!(approvals.is_empty(), "{approvals:?}");
+        assert_eq!(stored_status(&setup, id).await, "cancelled");
+        assert!(approvals_of(&setup).await.is_empty());
     })
     .await
     .unwrap();
+}
+
+/// Mọi việc chờ duyệt ở khách `shop` (id, trạng thái đã lưu).
+async fn approvals_of(setup: &crate::support_tests::Setup) -> Vec<(Uuid, String)> {
+    setup
+        .shop
+        .db()
+        .read_latest()
+        .sql("SELECT id, status FROM kernel_approval_requests WHERE tenant_id = :tenant")
+        .all::<(Uuid, String)>()
+        .await
+        .unwrap()
 }
 
 /// Nhân sự nền tảng xin vào `shop` (chưa chạy job mở việc chờ duyệt). Trả id yêu cầu.
@@ -154,7 +132,8 @@ async fn until_waiting(database: &autoxide_kernel::database::Database, waiting: 
             .read_latest()
             .sql(
                 "SELECT COUNT(*) FROM pg_stat_activity \
-                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                 WHERE datname = current_database() AND wait_event_type = 'Lock' \
+                 AND wait_event IN ('transactionid', 'tuple')",
             )
             .all::<(i64,)>()
             .await
@@ -324,46 +303,74 @@ async fn tat_khoa_truoc_duyet_thi_khong_cap() {
     .unwrap();
 }
 
-/// Lượt quét và lần dọn khi tắt hỗ trợ cùng khoá các yêu cầu đã quá hạn (Postgres: ép tranh khoá thật bằng cách giữ
-/// khoá yêu cầu có `id` nhỏ nhất rồi thả): cả hai xong không lỗi (cùng thứ tự khoá theo `id`, không khoá chéo), mỗi
-/// yêu cầu `expired` hay `cancelled`.
+/// Lượt quét và lần dọn khi tắt hỗ trợ cùng khoá ba yêu cầu đã quá hạn, theo thứ tự `sweep_first` (Postgres: giữ khoá
+/// yêu cầu có `id` nhỏ nhất, đợi bên thứ nhất rồi bên thứ hai tới chỗ khoá, rồi thả): cả hai xong không lỗi (cùng thứ
+/// tự khoá theo `id`, không khoá chéo) và bên khoá trước đánh dấu cả ba (`expired` hay `cancelled`).
+async fn sweep_and_close(test: &TestDatabase, sweep_first: bool) {
+    let (setup, services) = setup_in(test).await;
+    let mut ids = vec![ask(&setup).await, ask(&setup).await, ask(&setup).await];
+    ids.sort();
+    settle(&setup.app).await;
+    expire(&setup, None).await;
+    write_disabled(&setup).await;
+    let (_, me) = call(&setup, "GET", "/me", &setup.shop_admin, None, None).await;
+    let owner = Uuid::parse_str(me["data"]["id"].as_str().unwrap()).unwrap();
+    let principal = Principal::with_all_permissions(owner).in_tenant(setup.shop.id());
+    let support = Arc::new(service(&setup, &services));
+    type Step = std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<(), autoxide_kernel::error::Error>> + Send>,
+    >;
+    let sweep: Step = {
+        let support = support.clone();
+        Box::pin(async move { support.sweep().await })
+    };
+    let close: Step = {
+        let (support, shop) = (support.clone(), setup.shop.clone());
+        Box::pin(async move { support.close_all_support(&shop, &principal).await })
+    };
+    let (first, second) = if sweep_first { (sweep, close) } else { (close, sweep) };
+    match hold(test, &setup, ids[0]).await {
+        Some(holder) => {
+            let first = tokio::spawn(first);
+            until_waiting(setup.app.database(), 1).await;
+            let second = tokio::spawn(second);
+            until_waiting(setup.app.database(), 2).await;
+            release(holder).await;
+            first.await.unwrap().unwrap();
+            second.await.unwrap().unwrap();
+        }
+        None => {
+            first.await.unwrap();
+            second.await.unwrap();
+        }
+    }
+    let expected = if sweep_first { "expired" } else { "cancelled" };
+    for id in ids {
+        assert_eq!(stored_status(&setup, id).await, expected);
+    }
+}
+
 #[tokio::test]
-async fn luot_quet_dong_thoi_voi_tat_khong_khoa_cheo() {
+async fn luot_quet_khoa_truoc_tat_thi_het_han_ca_ba() {
+    TestDatabase::run(async |test| sweep_and_close(test, true).await).await.unwrap();
+}
+
+#[tokio::test]
+async fn tat_khoa_truoc_luot_quet_thi_huy_ca_ba() {
+    TestDatabase::run(async |test| sweep_and_close(test, false).await).await.unwrap();
+}
+
+/// Khách còn bật hỗ trợ, yêu cầu đã quá hạn khi job chạy (gọi thẳng): không mở việc chờ duyệt, yêu cầu để lượt quét
+/// đánh dấu.
+#[tokio::test]
+async fn job_khong_mo_viec_cho_duyet_cho_yeu_cau_qua_han() {
     TestDatabase::run(async |test| {
         let (setup, services) = setup_in(test).await;
-        let mut ids = vec![ask(&setup).await, ask(&setup).await, ask(&setup).await];
-        ids.sort();
-        settle(&setup.app).await;
-        expire(&setup, None).await;
-        write_disabled(&setup).await;
-        let (_, me) = call(&setup, "GET", "/me", &setup.shop_admin, None, None).await;
-        let owner = Uuid::parse_str(me["data"]["id"].as_str().unwrap()).unwrap();
-        let principal = Principal::with_all_permissions(owner).in_tenant(setup.shop.id());
-        let support = Arc::new(service(&setup, &services));
-        match hold(test, &setup, ids[0]).await {
-            Some(holder) => {
-                let swept = {
-                    let support = support.clone();
-                    tokio::spawn(async move { support.sweep().await })
-                };
-                let closed = {
-                    let (support, shop) = (support.clone(), setup.shop.clone());
-                    tokio::spawn(async move { support.close_all_support(&shop, &principal).await })
-                };
-                until_waiting(setup.app.database(), 2).await;
-                release(holder).await;
-                swept.await.unwrap().unwrap();
-                closed.await.unwrap().unwrap();
-            }
-            None => {
-                support.sweep().await.unwrap();
-                support.close_all_support(&setup.shop, &principal).await.unwrap();
-            }
-        }
-        for id in ids {
-            let status = stored_status(&setup, id).await;
-            assert!(["expired", "cancelled"].contains(&status.as_str()), "{status}");
-        }
+        let id = ask(&setup).await;
+        expire(&setup, Some(id)).await;
+        service(&setup, &services).open_approval(id).await.unwrap();
+        assert_eq!(stored_status(&setup, id).await, "pending");
+        assert!(approvals_of(&setup).await.is_empty());
     })
     .await
     .unwrap();
@@ -407,16 +414,7 @@ async fn tat_huy_ca_yeu_cau_vua_qua_han() {
         service(&setup, &services).close_all_support(&setup.shop, &principal).await.unwrap();
         assert_eq!(stored_status(&setup, id).await, "cancelled");
         // Việc chờ duyệt đã rút (kernel lưu `expired`), không chỉ quá hạn khi đọc.
-        let approvals = setup
-            .shop
-            .db()
-            .read_latest()
-            .sql("SELECT status FROM kernel_approval_requests WHERE tenant_id = :tenant AND id = :id")
-            .bind("id", id)
-            .all::<(String,)>()
-            .await
-            .unwrap();
-        assert_eq!(approvals, [("expired".to_owned(),)]);
+        assert_eq!(approvals_of(&setup).await, [(id, "expired".to_owned())]);
     })
     .await
     .unwrap();
@@ -433,15 +431,7 @@ async fn job_sau_khi_tat_huy_ca_yeu_cau_qua_han() {
         write_disabled(&setup).await;
         service(&setup, &services).open_approval(id).await.unwrap();
         assert_eq!(stored_status(&setup, id).await, "cancelled");
-        let approvals = setup
-            .shop
-            .db()
-            .read_latest()
-            .sql("SELECT id FROM kernel_approval_requests WHERE tenant_id = :tenant")
-            .all::<(Uuid,)>()
-            .await
-            .unwrap();
-        assert!(approvals.is_empty(), "{approvals:?}");
+        assert!(approvals_of(&setup).await.is_empty());
     })
     .await
     .unwrap();
