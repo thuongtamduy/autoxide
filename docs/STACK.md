@@ -69,6 +69,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Access token | JWT HS256 tự viết trên `hmac` + `sha2` + `base64` | 0.13 / 0.11 / 0.23 | Sống ngắn, refresh token xoay vòng lưu database; không `jsonwebtoken` |
 | Số ngẫu nhiên | `getrandom` | 0.4 | |
 | Mã hoá khi lưu | `ring` (AES-256-GCM) + `zeroize` | 0.17 / 1 | `Sealer`: secret cần đọc lại lưu mã hoá; đã có trong cây |
+| TLS gọi ra | `rustls` (`ring`) + `rustls-webpki` | 0.23 / 0.103 | Kernel tự ghép provider `ring` (`security/tls.rs`) làm mặc định của tiến trình cho `reqwest` (S3, OIDC, webhook, OTLP); `lettre` dùng nó hay tự lấy `ring` (cùng cấu hình), `sqlx` luôn tự lấy `ring`; `rustls-webpki` đúng bản rustls dùng (luật `single-copy`); đã có trong cây |
 | MFA | `totp-rs` | 6.0 | TOTP + recovery code |
 | Passkey | `webauthn_rp` | 0.3 | Thuần Rust, không OpenSSL; test dùng `p256` làm authenticator phần mềm |
 | OIDC / OAuth 2.0 (bên dùng) | Tự viết trên `ring` (RS256), `p256` (ES256), `reqwest` | 0.17 / 0.13 / 0.13 | PKCE, `state` / `nonce`, kiểm `id_token` qua JWKS ~250 dòng; không `openidconnect` / `jsonwebtoken` / `rsa` (`ring`, `p256` đã có trong cây); gọi ra qua bộ lọc SSRF của kernel (`security/net.rs`) |

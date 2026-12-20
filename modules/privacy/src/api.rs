@@ -455,7 +455,9 @@ pub trait SubjectConsents: Send + Sync {
     /// Whether the consent of `subject` to the purpose with key `purpose` counts NOW — the rule of
     /// [`Consents::has_consent`], plus, for a child (by the birth date recorded), the consent of a parent or guardian,
     /// and also the child's own from the age the law sets; for a person with a legal representative recorded, only the
-    /// representative's. A subject never registered has no consent: `false`.
+    /// representative's. A subject never registered has no consent: `false`. An email or phone number that is not
+    /// valid (the server's email rule, international phone format) is a validation error, even for a subject registered
+    /// before the rule refused it.
     async fn has_subject_consent(
         &self,
         tenant: &TenantContext,
@@ -518,7 +520,8 @@ pub trait SubjectConsents: Send + Sync {
 /// (`POST /api/v1/privacy/subject-requests/links`), for every ask whether or not the address matched a data subject:
 /// the audit log and webhooks cannot tell who is in the records. `payload` has `link_id` only: never the address, a
 /// subject or a token. The module that sends mails subscribes to it, calls [`RequestLinks::request_link_mail`] with
-/// [`request_link_id`], and sends the mail it returns (`None`: nothing to send), once per `link_id`.
+/// [`request_link_id`], and sends the mail it returns (`None`: nothing to send), once per `link_id`, the same way for
+/// both kinds of [`RequestLinkReply`].
 pub const REQUEST_LINK_REQUESTED: &str = "privacy.request_link_requested";
 
 /// `link_id` of a [`REQUEST_LINK_REQUESTED`] event; `None` for another event or a wrong shape.
@@ -529,8 +532,43 @@ pub fn request_link_id(event: &Delivered) -> Option<Uuid> {
     event.payload["link_id"].as_str()?.parse().ok()
 }
 
-/// The mail to send for one [`REQUEST_LINK_REQUESTED`] event. Its `Debug` output hides the address, the token and the
-/// link, so logging it leaks nothing.
+/// What to mail for one [`REQUEST_LINK_REQUESTED`] event: exactly one mail to the address the person typed, whether or
+/// not it matched a data subject, so the two cases leave the same traces (mail log, job queue, sent marks).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RequestLinkReply {
+    /// The address matched a data subject: a link with a fresh token.
+    Link(RequestLinkMail),
+    /// The address matched no data subject: tell the person this address cannot be used to get a link (not that nothing
+    /// is held about them: the tenant may hold data elsewhere).
+    NoRecords(RequestLinkNoRecords),
+}
+
+/// The "this address cannot be used to get a link" mail of a [`RequestLinkReply`]. Its `Debug` output hides the address.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RequestLinkNoRecords {
+    /// The address the person typed, normalized. Send only there.
+    pub email: String,
+    /// Language of the mail: `vi` or `en`.
+    pub locale: String,
+}
+
+impl std::fmt::Debug for RequestLinkNoRecords {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RequestLinkNoRecords").field("locale", &self.locale).finish_non_exhaustive()
+    }
+}
+
+impl RequestLinkNoRecords {
+    /// A mail to `email` in `locale`.
+    pub fn new(email: impl Into<String>, locale: impl Into<String>) -> Self {
+        RequestLinkNoRecords { email: email.into(), locale: locale.into() }
+    }
+}
+
+/// The link mail of a [`RequestLinkReply`]. Its `Debug` output hides the address, the token and the link, so logging it
+/// leaks nothing.
 #[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RequestLinkMail {
@@ -581,12 +619,12 @@ impl RequestLinkMail {
 /// Mails with request links for people without an account. The module providing [`Consents`] provides this too.
 #[autoxide_kernel::async_trait]
 pub trait RequestLinks: Send + Sync {
-    /// The mail for the ask `link_id` of a [`REQUEST_LINK_REQUESTED`] event, with a token issued now. `None` when there
-    /// is nothing to send: the address matched no data subject, the ask is older than a day or was cleaned up, or the
-    /// subject was erased since.
+    /// The mail for the ask `link_id` of a [`REQUEST_LINK_REQUESTED`] event: a link with a token issued now, or the
+    /// "cannot be used to get a link" mail when the address matched no data subject. Send it, whichever it is. `None`
+    /// when the ask is older than a day or was cleaned up (erasing the matched subject cleans up its asks).
     async fn request_link_mail(
         &self,
         tenant: &TenantContext,
         link_id: Uuid,
-    ) -> Result<Option<RequestLinkMail>, Error>;
+    ) -> Result<Option<RequestLinkReply>, Error>;
 }

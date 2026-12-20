@@ -224,7 +224,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "single-copy",
-        "Use the same version as the library that pins it (for `matchit`: the one axum uses); align it in [workspace.dependencies] so Cargo.lock keeps one copy.",
+        "Use the same version as the library that pins it (for `matchit`: the one axum uses; for `rustls-webpki`: the one rustls uses); align it in [workspace.dependencies] so Cargo.lock keeps one copy.",
     ),
     (
         "site-links",

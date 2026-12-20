@@ -2878,7 +2878,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   khác, `user`), bảng `privacy_subject`; `subject_id` (duy nhất TRONG khách: khách khác nêu cùng ID người dùng không
   chiếm được) nằm ở cột `user_id` của sổ đồng ý như ID người dùng, nên quy tắc đồng ý / hạn chế / lịch sử dùng chung một
   đường. Xoá chủ thể để lại dòng đánh dấu `erased_at` (không mã băm, không ngày sinh): ID trần không nhận đồng ý nữa,
-  loại của nó vẫn biết. Email / số điện thoại chuẩn hoá rồi chỉ lưu
+  loại của nó vẫn biết. Email theo luật email chung của kernel (`email::checked`, như auth / mail / notifications); chủ
+  thể đã lưu với địa chỉ luật đó nay từ chối giữ ID, không tra / đăng ký theo địa chỉ đó nữa — lỗi kiểm chỉ theo chuỗi
+  gõ vào, nên form xin link công khai không lộ ai có hồ sơ. Email / số điện thoại chuẩn hoá rồi chỉ lưu
   HMAC-SHA256 với khoá dẫn xuất theo khách (`SecretKey::derive_for`, tra bằng `verification_keys_for`: sau khi đổi
   khoá gốc, chủ thể được đăng ký / tra lại (`resolve`) hay xin link bằng email thì băm lại theo khoá mới; chủ thể không
   quay lại trước khi gỡ khoá cũ thì mất — chủ thể không có hạn lưu nên giữ khoá cũ chừng nào họ còn có thể quay
@@ -2925,20 +2927,29 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   gồm loại, trạng thái, ngày nhận, hai hạn luật định, ngày đóng — không nội dung tự do, không người gửi thay; token sai /
   khách khác / chủ thể chưa có, đã xoá, là người dùng: cùng lỗi `privacy.invalid_request_token`. Xin link: `POST
   /privacy/subject-requests/links` `{email}` luôn `202` rỗng; request chỉ kiểm dạng email, đếm theo địa chỉ mạng (10 /
-  giờ, quá thì 429 — không phụ thuộc email) và theo email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
+  giờ, quá thì 429 — không phụ thuộc email), cả khách (60 / giờ, quá thì 429 `privacy.request_link_busy` — không phụ thuộc
+  email nên không lộ gì, người thật biết phải chờ; mỗi lần xin gửi một thư qua SMTP chung không tính hạn mức thư của
+  khách, nhiều địa chỉ mạng không biến endpoint thành đường gửi thư hàng loạt; đánh đổi: kẻ có vài chục địa chỉ mạng
+  khoá được kênh này của khách từng giờ — người thật vẫn đăng nhập được, hay nhờ nhân sự cấp token; các trần đều theo
+  từng khách: máy chủ có N khách (khách chỉ do nền tảng tạo) nhận gấp N, chưa có trần chung toàn máy chủ) và theo
+  email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
   `privacy_request_link` (email thô, ngôn ngữ, chưa biết chủ thể) và xếp job `privacy.send_request_link` mang ID của nó
-  — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; không khớp chủ thể loại `email` còn sống thì xoá
-  dòng ngay, khớp thì gắn `subject_id` (cập nhật có điều kiện: job chạy lại không ghi lần hai); cả hai trường hợp ghi event
-  `privacy.request_link_requested` (chỉ `link_id`) cùng transaction — event chỉ khi khớp thì audit log / webhook (mọi
-  event, có giờ) thấy địa chỉ vừa gõ có trong sổ; bên gửi thư hỏi lại thì nhận `None` khi không khớp. `notifications` nghe event, gọi trait `api::RequestLinks` lấy địa chỉ + token
-  sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request` của khách) hay
-  `…_request_token` (chưa đặt trang); khoá chống trùng theo `link_id`. `privacy` vẫn không phụ thuộc `mail` /
+  — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; khớp chủ thể loại `email` còn sống thì gắn
+  `subject_id`; khớp hay không đều cùng một câu cập nhật có điều kiện (`resolved_at`: job chạy lại không ghi lần hai) và
+  event `privacy.request_link_requested` (chỉ `link_id`) cùng transaction — event chỉ khi khớp thì audit log / webhook
+  (mọi event, có giờ) thấy địa chỉ vừa gõ có trong sổ. `notifications` nghe event, gọi trait `api::RequestLinks`: khớp
+  thì địa chỉ + token sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request`
+  của khách) hay `…_request_token` (chưa đặt trang); không khớp (hay chủ thể vừa bị xoá) thì thư
+  `…_request_none` (câu trung tính "địa chỉ này không dùng được để xin link") tới cùng địa chỉ — hai trường hợp đều đúng một thư riêng tư, cùng dấu "đã gửi",
+  dòng lần xin ở lại tới hạn như nhau; khoá chống trùng theo `link_id`. Ngoại lệ đã biết: lỗi tạm thời ở bước chỉ nhánh
+  khớp có (cấp token, băm lại mã chủ thể) để lại một dòng log cảnh báo phía máy chủ (không địa chỉ); chỉ người vận hành
+  đọc được. `privacy` vẫn không phụ thuộc `mail` /
   `notifications`.
   Vì: email thô không được vào event (audit log, webhook nhận mọi event), payload job (job lỗi hẳn giữ payload 90 ngày
   ở hàng chết) hay log; bảng riêng giữ nó tối đa 1 ngày (job `privacy.remind` xoá; hạn lưu `privacy.request_links`).
-  Bảng không vào bản xuất dữ liệu khách (`Manifest::unexported_tables`): dòng khớp ở lại kèm `subject_id`, dòng không
-  khớp bị xoá ngay — bản xuất chụp lúc đó là lộ địa chỉ có trong sổ.
-  Tin `notifications.privacy_request_link` / `…_request_token` (chỉ gửi khi khớp) không ghi dòng nhật ký gửi của
+  Bảng không vào bản xuất dữ liệu khách (`Manifest::unexported_tables`): dòng khớp có `subject_id`, dòng không khớp
+  thì không — bản xuất chụp lúc đó là lộ địa chỉ có trong sổ.
+  Tin `notifications.privacy_request_link` / `…_request_token` / `…_request_none` không ghi dòng nhật ký gửi của
   `notifications` và đi `mail` dạng người nhận riêng tư; dấu chống gửi trùng nằm ở bảng throttle (khoá HMAC theo khách).
   Căn cứ (do AI rà 16/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972 ngày 24/7/2025
   (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo
@@ -3242,6 +3253,12 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Khi chuyển (một bước riêng, trước 1.x): feature `aws-lc-rs` cho `rustls`, `sqlx`, `lettre`, `reqwest`; `deny.toml`
   thêm license `OpenSSL`; `Dockerfile` có thể cần `cmake`, Windows MSVC cần NASM; kiểm musl, `aarch64`, cỡ binary, thời
   gian build (`native-binaries.yml`). `ring` dùng trực tiếp (`Sealer`, RS256 của OIDC) giữ nguyên.
+  Trong lúc còn `ring`: không còn hàm công khai nào dựng sẵn provider `ring` mà không deprecated (`ring::default_provider`
+  từ rustls 0.23.48, `ClientConfig::builder` từ 0.23.49), nên kernel tự ghép provider đó (`security/tls.rs`, thuật toán
+  chữ ký từ `rustls-webpki`, luật `single-copy` giữ đúng bản rustls dùng), chép đúng `default_provider()`; chuyển
+  `aws-lc-rs` thì gỡ.
+  Giới hạn: test không so được với `default_provider()` (deprecated), nên rustls đổi provider `ring` ở bản vá sau thì
+  không test nào đỏ — nâng rustls (kể cả PR Dependabot) phải đối chiếu tay `src/crypto/ring/mod.rs` với `security/tls.rs`.
 - **Trace OTLP chỉ qua `http://`** (cần TLS thì chạy collector cạnh máy chủ), vì TLS kéo `aws-lc-rs` xung đột `ring`.
 - **Metrics và log qua OTLP** mặc định tắt; metrics qua cầu nối tự viết (không thêm crate), log qua
   `opentelemetry-appender-tracing`.
