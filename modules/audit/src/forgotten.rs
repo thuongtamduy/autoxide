@@ -227,34 +227,20 @@ pub(crate) enum Step {
     Done,
 }
 
-/// Một lô bàn giao trong `transaction`, với `head` vừa khoá: ký lại bằng `key` (khoá đang hoạt động; `known` có nó và
-/// mọi khoá khác của khách) tối đa `limit` bằng chứng ký đúng bằng một khoá chờ bàn giao, subject sau `after`. Hết bằng
-/// chứng thì nối dòng [`KEY_CHANGED`] ký bằng `key` và dời đầu chuỗi tới nó (qua mốc nghỉ của mọi khoá chờ bàn giao).
-/// Trả số bằng chứng đã ký lại. Đầu chuỗi không ký đúng thì từ chối (không ký lại gì: ký lại là "rửa" chuỗi đã bị sửa).
-pub(crate) async fn hand_over_step<A: Access>(
+/// Ký lại bằng `key` tối đa `limit` bằng chứng của khách `tenant` ký đúng bằng một khoá trong `handing`, subject sau
+/// `after`: (số đã ký lại, subject cuối của lô, còn dòng sau lô không).
+async fn resign_page<A: Access>(
     transaction: &Tx<A>,
     tenant: TenantKey,
-    head: &ChainHead,
     key: &DataKey,
     known: &ChainKeys,
+    handing: &HashSet<Uuid>,
     after: Option<&str>,
     limit: u64,
-) -> Result<(u64, Step), Error>
+) -> Result<(u64, Option<String>, bool), Error>
 where
     Tenant: AcceptedBy<A>,
 {
-    let state = chain::head_state(head, tenant, known);
-    let HeadState::Signed(_) = state else { return Err(chain::head_refused(state)) };
-    let handing = handing_over(head, tenant, known);
-    if handing.is_empty() {
-        return Ok((0, Step::Done));
-    }
-    // Chỉ bàn giao cho khoá đang hoạt động (bản nhớ đệm cũ có thể là khoá vừa nghỉ: ký lại bằng nó là hỏng chuỗi).
-    if known.get(&key.id()).is_none_or(DataKey::is_retired) {
-        return Err(Error::internal(
-            "the audit chain key changed while it was being rotated; run the rotation again",
-        ));
-    }
     let mut query = transaction
         .find::<ForgottenSubject>()
         .filter(ForgottenSubject::TENANT_ID.eq(tenant))
@@ -288,10 +274,71 @@ where
             .exec()
             .await?;
     }
-    if let Some(last) = proofs.last()
+    Ok((resigned, proofs.last().map(|proof| proof.subject.clone()), more))
+}
+
+/// Một lô bàn giao trong `transaction`, với `head` vừa khoá: ký lại bằng `key` (khoá đang hoạt động; `known` có nó và
+/// mọi khoá khác của khách) tối đa `limit` bằng chứng ký đúng bằng một khoá chờ bàn giao, subject sau `after`. Hết bằng
+/// chứng thì nối dòng [`KEY_CHANGED`] ký bằng `key` và dời đầu chuỗi tới nó (qua mốc nghỉ của mọi khoá chờ bàn giao).
+/// Trả số bằng chứng đã ký lại. Đầu chuỗi không ký đúng thì từ chối (không ký lại gì: ký lại là "rửa" chuỗi đã bị sửa).
+pub(crate) async fn hand_over_step<A: Access>(
+    transaction: &Tx<A>,
+    tenant: TenantKey,
+    head: &ChainHead,
+    key: &DataKey,
+    known: &ChainKeys,
+    after: Option<&str>,
+    limit: u64,
+) -> Result<(u64, Step), Error>
+where
+    Tenant: AcceptedBy<A>,
+{
+    let state = chain::head_state(head, tenant, known);
+    let HeadState::Signed(_) = state else { return Err(chain::head_refused(state)) };
+    let handing = handing_over(head, tenant, known);
+    if handing.is_empty() {
+        return Ok((0, Step::Done));
+    }
+    // Chỉ bàn giao cho khoá đang hoạt động (bản nhớ đệm cũ có thể là khoá vừa nghỉ: ký lại bằng nó là hỏng chuỗi).
+    if known.get(&key.id()).is_none_or(DataKey::is_retired) {
+        return Err(Error::internal(
+            "the audit chain key changed while it was being rotated; run the rotation again",
+        ));
+    }
+    let (mut resigned, last, more) =
+        resign_page(transaction, tenant, key, known, &handing, after, limit).await?;
+    if let Some(last) = last
         && more
     {
-        return Ok((resigned, Step::More(last.subject.clone())));
+        return Ok((resigned, Step::More(last)));
+    }
+    // Lô cuối, giữ khoá đầu chuỗi: kiểm lại từ đầu. Bằng chứng ghi trong lúc bàn giao (bỏ dữ liệu dòng băm kiểu cũ —
+    // `audit.clear_unkeyed_hashes` — đã đọc khoá trước lượt xoay, ký bằng khoá cũ) có subject trước con trỏ thì các lô
+    // trước đã đi qua: nối dòng bàn giao lúc này là bỏ chúng lại với khoá đã nghỉ, kiểm chuỗi không nhận nữa. Bằng chứng
+    // đã ký lại mang khoá mới nên lượt quét này thường rỗng; dòng ký sai thì bỏ qua (con trỏ vẫn tiến). Ký lại đủ một lô
+    // mà còn dòng thì trả lô kế (transaction ghi ngắn: không ký lại hàng nghìn bằng chứng trong một transaction); lần sau
+    // đi tiếp từ đó rồi lại kiểm từ đầu (dòng đã ký lại mang khoá mới, không đọc lại).
+    if after.is_some() {
+        let mut cursor: Option<String> = None;
+        let mut redone = 0;
+        loop {
+            let (count, last, more) =
+                resign_page(transaction, tenant, key, known, &handing, cursor.as_deref(), limit)
+                    .await?;
+            resigned += count;
+            redone += count;
+            match last {
+                Some(last) if more => {
+                    if redone >= limit {
+                        return Ok((resigned, Step::More(last)));
+                    }
+                    cursor = Some(last);
+                }
+                _ => break,
+            }
+        }
+        // Lượt kiểm đi hết trong transaction này, giữ khoá đầu chuỗi (bên ghi bằng chứng cũng giữ nó): không dòng nào
+        // chen vào được trước khi nối dòng bàn giao.
     }
     let mut previous: Vec<Uuid> = handing.into_iter().collect();
     previous.sort_unstable();
