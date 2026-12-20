@@ -497,7 +497,9 @@ mod tests {
 
     #[test]
     fn dia_chi_la_bi_tu_choi_kem_cach_sua() {
-        for endpoint in ["collector:4318", "http://", "https://", "ftp://collector", "https://cộng.vn"] {
+        for endpoint in
+            ["collector:4318", "http://", "https://", "ftp://collector", "https://cộng.vn"]
+        {
             let message = read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)]).unwrap_err();
             assert!(
                 message.contains(
