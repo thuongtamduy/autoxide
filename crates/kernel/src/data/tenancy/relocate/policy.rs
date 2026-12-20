@@ -51,8 +51,10 @@ pub(crate) struct Resolved {
 /// The policies of every module, by table.
 #[derive(Clone, Default)]
 pub(crate) struct Policies {
-    tables: HashMap<&'static str, TablePolicy>,
-    sealed: Vec<SealedColumn>,
+    pub(super) tables: HashMap<&'static str, TablePolicy>,
+    /// Merge remaps ([`Relocation::merge_remap`]).
+    pub(super) remaps: Vec<super::remap::RemapDeclaration>,
+    pub(super) sealed: Vec<SealedColumn>,
     switch_hooks: Vec<std::sync::Arc<dyn super::SwitchHook>>,
     /// Checks of the whole run ([`super::RelocationCheck`]): contributed in `start`, or registered by turned-off
     /// modules in `dormant`.
@@ -92,6 +94,47 @@ impl Policies {
                 }
                 policies.access.insert(table);
             }
+            for remap in relocation.merge_remaps() {
+                let tables = std::iter::once(remap.table)
+                    .chain(remap.references.iter().map(|(table, _)| *table));
+                for table in tables.filter(|table| !table.starts_with(&format!("{module}_"))) {
+                    problems.push(format!(
+                        "module `{module}` declares a merge remap over `{table}`, which is not one of its tables \
+                         (`{module}_…`)"
+                    ));
+                }
+                // Cột `follow` của bảng con vừa là tham chiếu viết lại: dòng con bị bỏ cùng dòng được ánh xạ thay vì
+                // được viết lại (thành viên mất role mà kế hoạch không báo). Hai khai báo mâu thuẫn, từ chối.
+                for (table, column) in &remap.references {
+                    if let Some(TablePolicy::FollowParent { column: follows, .. }) =
+                        policies.tables.get(table)
+                        && follows == column
+                    {
+                        problems.push(format!(
+                            "module `{module}` lists `{table}.{column}` as a reference of the merge remap of `{}`, \
+                             but `{table}` follows its parent by that column: a following row is dropped with its \
+                             parent, not rewritten",
+                            remap.table
+                        ));
+                    }
+                }
+                // Một cột chỉ trỏ một bảng có ánh xạ: hai ánh xạ viết lại cùng cột thì một bên bị bỏ im lặng.
+                for (table, column) in &remap.references {
+                    let other = policies.remaps.iter().find(|other| {
+                        other.table != remap.table && other.references.contains(&(*table, *column))
+                    });
+                    if let Some(other) = other {
+                        problems.push(format!(
+                            "`{table}.{column}` is a reference of the merge remaps of both `{}` and `{}`",
+                            other.table, remap.table
+                        ));
+                    }
+                }
+                if policies.remaps.iter().any(|other| other.table == remap.table) {
+                    problems.push(format!("table `{}` has two merge remaps", remap.table));
+                }
+                policies.remaps.push(remap.clone());
+            }
             for sealed in relocation.sealed_columns() {
                 if !sealed.table.starts_with(&format!("{module}_")) {
                     problems.push(format!(
@@ -103,6 +146,7 @@ impl Policies {
                 policies.sealed.push(*sealed);
             }
         }
+        problems.extend(policies.remap_column_problems());
         if problems.is_empty() { Ok(policies) } else { Err(problems) }
     }
 

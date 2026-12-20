@@ -8,8 +8,8 @@
 //! **Khoá ký:** `AUTOXIDE_AUTH_TOKEN_SECRET` nếu đặt; không thì `SecretKey::derive("auth.access_token")` của
 //! kernel — cùng khoá trên mọi máy chủ dùng chung khoá gốc, không đổi khi khởi động lại.
 //!
-//! **Khoá ký theo khách:** khách mặc định ký bằng đúng khoá ký ở trên; khách
-//! khác ký bằng khoá dẫn xuất `HMAC-SHA256(khoá ký, "auth.access_token\0tenant\0<id>")`,
+//! **Khoá ký theo khách:** mọi khách, kể cả khách mặc định, ký bằng khoá dẫn xuất
+//! `HMAC-SHA256(khoá ký, "auth.access_token\0tenant\0<id>")` (khoá ký không bao giờ ký trực tiếp),
 //! cùng cách nhãn với `SecretKey::derive_for` của kernel. Đổi `tid` của token sang khách khác mà giữ chữ ký thì chữ ký không khớp
 //! khoá của khách kia: token bị từ chối.
 //!
@@ -35,7 +35,7 @@ use uuid::Uuid;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantDirectory};
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 /// Giá trị `iss` của mọi token Autoxide cấp.
 const ISSUER: &str = "autoxide";
@@ -342,14 +342,11 @@ fn signer(
 }
 
 fn mac(key: &[u8], tenant: TenantId, signing_input: &str) -> Result<HmacSha256, Error> {
-    let mut mac = if tenant == DEFAULT_TENANT {
-        hmac(key)?
-    } else {
-        // Byte 0 ngăn cách: không ghép (mục đích, khách) khác nhau thành cùng một nhãn.
-        let mut derive = hmac(key)?;
-        derive.update(format!("{PURPOSE}\0tenant\0{tenant}").as_bytes());
-        hmac(&derive.finalize().into_bytes())?
-    };
+    // Byte 0 ngăn cách: không ghép (mục đích, khách) khác nhau thành cùng một nhãn. Khách mặc định cũng dẫn xuất: khoá
+    // ký không ký trực tiếp thứ gì, nên không có khách nào giữ "khoá gốc" của các khách khác.
+    let mut derive = hmac(key)?;
+    derive.update(format!("{PURPOSE}\0tenant\0{tenant}").as_bytes());
+    let mut mac = hmac(&derive.finalize().into_bytes())?;
     mac.update(signing_input.as_bytes());
     Ok(mac)
 }

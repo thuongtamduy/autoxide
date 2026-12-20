@@ -23,10 +23,11 @@ pub(crate) struct MembershipInput {
     pub(super) org_id: Uuid,
     /// Ids of the roles in this unit.
     pub(super) role_ids: Vec<Uuid>,
-    /// When the roles here take effect (IP ranges, working hours); leave out for always.
-    #[serde(default)]
-    #[schema(inline)]
-    pub(super) conditions: Option<crate::role::conditions::Conditions>,
+    /// When the roles here take effect (IP ranges, working hours); `null` for always; left out keeps
+    /// what the membership at this unit has (none for a new unit).
+    #[serde(default, deserialize_with = "crate::http::oidc::present")]
+    #[schema(inline, value_type = Option<crate::role::conditions::Conditions>, nullable)]
+    pub(super) conditions: Option<Option<crate::role::conditions::Conditions>>,
     /// Roles of `role_ids` the user is only eligible for (activated when needed).
     #[serde(default)]
     pub(super) eligible_role_ids: Vec<Uuid>,

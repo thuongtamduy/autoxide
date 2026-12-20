@@ -334,7 +334,8 @@ impl From<PushSubscription> for PushSubscriptionResponse {
 
 /// Register this browser for push notifications.
 ///
-/// Any signed-in user. Registering the same browser again updates it.
+/// Any signed-in user. Registering the same browser again updates it. The endpoint must be on a push service the server
+/// allows (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`), else 422 `notifications.push_subscription_invalid`.
 #[endpoint(
     post,
     path = "/me/push-subscriptions",

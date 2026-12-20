@@ -67,6 +67,28 @@ pub(crate) async fn redeem(
     Ok(used == 1)
 }
 
+/// `code` là một mã dự phòng chưa dùng của `user_id` (đọc bản vừa commit, không mở transaction ghi). Lọc trước
+/// [`redeem`]: mã sai — kể cả đoán liên tục lúc ô TOTP đang khoá, nơi lần sai không bị đếm — không chiếm quyền ghi
+/// (trên SQLite là quyền ghi của cả database). [`redeem`] vẫn là lần kiểm quyết định (hai lần dùng đồng thời: một thắng).
+pub(crate) async fn is_unused(
+    tenant: &autoxide_kernel::tenancy::TenantContext,
+    user_id: Uuid,
+    code: &str,
+) -> Result<bool, Error> {
+    let Some(normalized) = normalize(code) else {
+        return Ok(false);
+    };
+    tenant
+        .db()
+        .read_latest()
+        .find::<RecoveryCodeRow>()
+        .filter(RecoveryCodeRow::USER_ID.eq(user_id))
+        .filter(RecoveryCodeRow::CODE_HASH.eq(hash(&normalized)))
+        .filter(RecoveryCodeRow::USED_AT.is_null())
+        .exists()
+        .await
+}
+
 /// Số mã chưa dùng của `user_id`.
 pub(crate) async fn remaining(transaction: &TenantTx, user_id: Uuid) -> Result<u64, Error> {
     let count = transaction

@@ -210,3 +210,55 @@ async fn doan_dong_thoi_khong_vuot_tran() {
     .await
     .unwrap();
 }
+
+/// Người chỉ biết mật khẩu khoá ô mã TOTP; chủ tài khoản vẫn vào bằng recovery code (không chịu khoá, đúng thì bộ đếm về
+/// 0). Recovery code sai lúc khoá vẫn trả lỗi khoá (không lộ đúng / sai); TOTP đúng lúc khoá vẫn bị từ chối.
+#[tokio::test]
+async fn dang_khoa_van_nhan_recovery_code() {
+    TestDatabase::run(async |test| {
+        let (services, ada, secret, codes) = setup(test).await;
+        let tenant = &services.tenant;
+        let mfa = &services.mfa;
+        for _ in 0..5 {
+            assert!(!mfa.check_second_factor(tenant, ada, "000000", true).await.unwrap());
+        }
+        let right = code_at(&secret, unix_now() + 30);
+        let locked = mfa.check_second_factor(tenant, ada, &right, true).await.unwrap_err();
+        assert_eq!(locked.code(), "auth.mfa_locked");
+        let wrong = mfa.check_second_factor(tenant, ada, "aaaa-aaaa-aaaa-aaaa", true).await;
+        assert_eq!(wrong.unwrap_err().code(), "auth.mfa_locked");
+        // Đường không nhận recovery code (xác nhận lại bằng TOTP): vẫn khoá.
+        let refused = mfa.check_second_factor(tenant, ada, &codes[1], false).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.mfa_locked");
+
+        // Bước hai của đăng nhập bằng recovery code: vào được.
+        let fresh = challenge(&services).await;
+        services.sessions.complete_mfa(Some(tenant), &fresh, &codes[0], None).await.unwrap();
+        // Mã đã dùng không dùng lại; bộ đếm về 0: lại đủ năm lần trước khi khoá.
+        for _ in 0..4 {
+            assert!(!mfa.check_second_factor(tenant, ada, "000000", true).await.unwrap());
+        }
+        assert!(mfa.check_second_factor(tenant, ada, &right, false).await.unwrap());
+    })
+    .await
+    .unwrap();
+}
+
+/// Mã dự phòng được lọc trước bằng bản vừa commit (`read_latest`, không mở transaction ghi cho mã sai): bản đọc trễ
+/// (`freeze_reads`) không thấy bộ mã vừa tạo lại, nhưng mã mới vẫn dùng được, mã cũ và mã đã dùng thì không.
+#[tokio::test]
+async fn ma_du_phong_vua_tao_lai_dung_duoc_khi_ban_doc_tre() {
+    TestDatabase::run(async |test| {
+        let (services, ada, secret, old) = setup(test).await;
+        let tenant = &services.tenant;
+        let mfa = &services.mfa;
+        test.freeze_reads(&services.database).await.unwrap();
+        let right = code_at(&secret, unix_now() + 30);
+        let fresh = mfa.regenerate_recovery_codes(tenant, ada, &right).await.unwrap();
+        assert!(!mfa.check_second_factor(tenant, ada, &old[0], true).await.unwrap());
+        assert!(mfa.check_second_factor(tenant, ada, &fresh[0], true).await.unwrap());
+        assert!(!mfa.check_second_factor(tenant, ada, &fresh[0], true).await.unwrap());
+    })
+    .await
+    .unwrap();
+}

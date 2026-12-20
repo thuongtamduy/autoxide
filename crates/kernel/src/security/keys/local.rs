@@ -195,10 +195,7 @@ impl KeyProvider for LocalKeyProvider {
                 "a data key was wrapped with an installation key that is not configured: put the \
                  old AUTOXIDE_SECRET_KEY in AUTOXIDE_SECRET_KEY_PREVIOUS",
             )),
-            Err(()) => Err(Error::internal(
-                "a stored data key cannot be opened: it was changed, copied from another tenant or \
-                 wrapped with another key",
-            )),
+            Err(()) => Err(super::errors::data_key_unreadable()),
         }
     }
 

@@ -12,7 +12,9 @@ use crate::role::conditions::{
 pub(crate) struct MembershipWrite {
     pub org_id: Uuid,
     pub role_ids: Vec<Uuid>,
-    pub conditions: crate::role::conditions::Conditions,
+    /// `None`: giữ điều kiện membership đang có ở nút này (không có thì không điều kiện) — client gửi lại danh sách mà
+    /// quên trường này không lặng lẽ gỡ rào. `Some(Conditions::default())`: gỡ.
+    pub conditions: Option<crate::role::conditions::Conditions>,
     /// Tập con của `role_ids`; role phải có luật kích hoạt.
     pub eligible: Vec<Uuid>,
 }
@@ -22,7 +24,7 @@ impl From<(Uuid, Vec<Uuid>)> for MembershipWrite {
         MembershipWrite {
             org_id,
             role_ids,
-            conditions: crate::role::conditions::Conditions::default(),
+            conditions: Some(crate::role::conditions::Conditions::default()),
             eligible: Vec::new(),
         }
     }
@@ -325,12 +327,20 @@ impl RoleService {
         let mut wanted: Vec<(Uuid, BTreeSet<Uuid>)> = Vec::new();
         let mut conditions_of: Vec<Option<String>> = Vec::new();
         let mut eligible_of: Vec<BTreeSet<Uuid>> = Vec::new();
+        let mut keep: Vec<usize> = Vec::new();
         for (index, entry) in memberships.into_iter().enumerate() {
             let MembershipWrite { org_id, role_ids, conditions, eligible } = entry;
             eligible_of.push(eligible.into_iter().collect());
-            match conditions.checked(&format!("memberships[{index}].conditions.")) {
-                Ok(conditions) => conditions_of.push(conditions.stored()),
-                Err(found) => {
+            match conditions
+                .map(|given| given.checked(&format!("memberships[{index}].conditions.")))
+            {
+                // Giữ như đang có: điền sau khi đọc membership đang giữ (dưới khoá dòng người dùng).
+                None => {
+                    keep.push(index);
+                    conditions_of.push(None);
+                }
+                Some(Ok(conditions)) => conditions_of.push(conditions.stored()),
+                Some(Err(found)) => {
                     problems.extend(found);
                     conditions_of.push(None);
                 }
@@ -384,6 +394,14 @@ impl RoleService {
             .filter(UserRoleRow::USER_ID.eq(user_id))
             .all()
             .await?;
+        // Mọi dòng của một nút cùng điều kiện: lấy của dòng đầu.
+        for index in keep {
+            let org = wanted[index].0;
+            conditions_of[index] = held
+                .iter()
+                .find(|row| row.org_id.unwrap_or_else(|| root_of(tenant.id()).as_uuid()) == org)
+                .and_then(|row| row.conditions.clone());
+        }
         let take: Vec<(Uuid, Uuid)> = held
             .iter()
             .filter_map(|row| {

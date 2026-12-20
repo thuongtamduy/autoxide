@@ -45,6 +45,7 @@ mod migration;
 mod permissions;
 mod platform;
 mod privacy;
+mod private_mail;
 mod provider;
 mod purge;
 mod recipients;
@@ -122,6 +123,9 @@ impl Module for NotificationsModule {
         .migrations(migration::all)
         .records(entity::all())
         .retention(self.retention())
+        // Bảng throttle chỉ giữ bộ đếm ngắn hạn (≤ 25 giờ, khoá HMAC) — không phải dữ liệu của khách — và dấu "đã gửi"
+        // của tin riêng tư (`crate::private_mail`) chỉ có khi `privacy` gửi thư (địa chỉ khớp): không vào bản xuất khách.
+        .unexported_tables(["notifications_throttle"])
         .permissions(permissions::all())
         // Gửi theo nhóm người giữ quyền: có `auth` thì dùng, không thì gửi theo nhóm báo lỗi.
         .optional::<dyn autoxide_kernel::unstable::access::PermissionHolders>()
@@ -197,6 +201,9 @@ impl Module for NotificationsModule {
                 TEST_SENDS_PER_HOUR,
                 Duration::from_secs(3_600),
             )?,
+            // Tin riêng tư đã đưa sang `mail` (chống gửi trùng khi event giao lại; `crate::private_mail`): trần 0 nên
+            // một lần `record` là khoá đủ một ngày.
+            private_sent: Throttle::new("notifications", 0, Duration::from_secs(86_400))?,
         });
         context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
             privacy::NotificationsPersonalData,

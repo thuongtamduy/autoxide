@@ -398,7 +398,7 @@ async fn dieu_kien_ip_tren_membership() {
         }]});
         let (status, _, saved) = call(&app, "PUT", &path, Some(&admin), Some(fenced)).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
-        let open = json!({"memberships": [{"org_id": unit, "role_ids": [manager["data"]["id"]]}]});
+        let open = json!({"memberships": [{"org_id": unit, "role_ids": [manager["data"]["id"]], "conditions": null}]});
         let headers = [("authorization", bearer.as_str()), ("x-forwarded-for", "203.0.113.9")];
         let (status, _, refused) = crate::http::test_support::call_with(
             &app, "PUT", &path, &headers, Some(open),
@@ -446,6 +446,18 @@ async fn dieu_kien_ip_tren_membership() {
         assert_eq!(from("198.51.100.1").await, StatusCode::FORBIDDEN);
         let (_, _, listed) = call(&app, "GET", &path, Some(&admin), None).await;
         assert_eq!(listed["data"][0]["conditions"]["allowed_ips"], json!(["203.0.113.0/24"]));
+
+        // `PUT` thiếu `conditions`: giữ điều kiện đang có (không lặng lẽ gỡ rào); `null` mới gỡ.
+        let omitted = json!({"memberships": [{"org_id": unit, "role_ids": [role["data"]["id"]]}]});
+        let (status, _, saved) = call(&app, "PUT", &path, Some(&admin), Some(omitted)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["data"][0]["conditions"]["allowed_ips"], json!(["203.0.113.0/24"]));
+        assert_eq!(from("198.51.100.1").await, StatusCode::FORBIDDEN);
+        let cleared = json!({"memberships": [{"org_id": unit, "role_ids": [role["data"]["id"]], "conditions": null}]});
+        let (status, _, saved) = call(&app, "PUT", &path, Some(&admin), Some(cleared)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["data"][0]["conditions"], Value::Null, "{saved}");
+        assert_eq!(from("198.51.100.1").await, StatusCode::OK);
     })
     .await
     .unwrap();

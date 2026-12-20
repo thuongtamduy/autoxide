@@ -1,6 +1,7 @@
 //! Thử phá access token: khoá sinh ngẫu nhiên lúc chạy.
 
 use super::*;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use proptest::prelude::*;
 
 fn tenant() -> impl Strategy<Value = TenantId> {

@@ -143,7 +143,7 @@ pub(crate) async fn consume(
 }
 
 /// Bật yếu tố thứ hai ĐẦU TIÊN của người dùng `user_id` cần chứng minh giữ hộp thư: tài khoản đang bị giữ quyền vì role
-/// đòi MFA (`mfa_required` của `GET /me`) và email đã xác minh. Vì: người chỉ biết mật khẩu của quản trị viên chưa bật
+/// đòi MFA (`mfa_required` của `GET /me`, hay role của uỷ quyền xuống khách con) và email đã xác minh. Vì: người chỉ biết mật khẩu của quản trị viên chưa bật
 /// MFA không được tự bật TOTP / passkey của mình rồi giữ toàn quyền. Email chưa xác minh (tài khoản người vận hành tạo,
 /// máy chủ có thể chưa có SMTP) thì không đòi: đòi thì khoá chết quản trị viên đầu tiên.
 async fn mailbox_required(
@@ -152,8 +152,21 @@ async fn mailbox_required(
     user_id: Uuid,
 ) -> Result<bool, Error> {
     let account = sessions.users().own_account(tenant, user_id).await?;
-    Ok(account
-        .is_some_and(|account| account.mfa_pending && account.user.email_verified_at.is_some()))
+    let Some(account) = account.filter(|account| account.user.email_verified_at.is_some()) else {
+        return Ok(false);
+    };
+    // Role được uỷ quyền xuống khách con cũng tính: người chỉ biết mật khẩu không được tự bật MFA rồi dùng uỷ quyền.
+    if account.mfa_pending {
+        return Ok(true);
+    }
+    let users = sessions.users();
+    crate::delegation::delegated_mfa_pending(
+        sessions.tenants(),
+        users.mfa_policy(),
+        tenant,
+        user_id,
+    )
+    .await
 }
 
 /// Lỗi khi bật yếu tố thứ hai đầu tiên mà chưa chứng minh giữ hộp thư.

@@ -64,7 +64,9 @@ pub trait KeyProvider: Send + Sync + 'static {
     /// Wraps `key` (a data key) with `with`, bound to `aad`.
     async fn wrap(&self, with: WrapKey, aad: &[u8], key: &[u8]) -> Result<String, Error>;
 
-    /// Opens a value made by [`wrap`](Self::wrap) with the same `with` and `aad`.
+    /// Opens a value made by [`wrap`](Self::wrap) with the same `with` and `aad`. A value that does not open with them
+    /// (changed, or bound to another AAD) is an error with code `kernel.data_key_unreadable`: callers that check
+    /// integrity (the audit chain) report it as tampering rather than as a failure of their own.
     async fn unwrap(
         &self,
         with: WrapKey,

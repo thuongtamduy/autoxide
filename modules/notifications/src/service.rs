@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use autoxide_auth::api::{TenantAdmins, Users};
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
-use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
@@ -32,6 +32,12 @@ use crate::entity::{DeviceToken, Message, Preference, PushSubscription};
 use crate::manual_email::ManualEmail;
 use crate::recipients::{address_key, parse_phone, recipient_key, throttle_key, user_key};
 use crate::registry::Kinds;
+
+mod errors;
+pub(crate) use errors::{
+    check_notification, kind_unknown, message_not_found, notification_problems, parse_skip_reason,
+    recipient_unknown,
+};
 
 pub(crate) fn now() -> Timestamp {
     Timestamp::now()
@@ -109,93 +115,12 @@ pub(crate) struct NotificationsService {
     pub templates: autoxide_kernel::unstable::template::TemplateEngine,
     /// Giới hạn gửi thử mẫu mỗi người mỗi giờ.
     pub test_throttle: Throttle,
+    /// Khoá "đã đưa sang `mail`" của tin riêng tư (`crate::private_mail`), một ngày.
+    pub private_sent: Throttle,
     /// Kiểm link người gọi đưa vào; đổi link tương đối thành link đầy đủ cho kênh ngoài.
     pub links: crate::link::Links,
     /// Gói của khách: link huỷ nhận (khách lấy từ token) không ghi vào khách chỉ đọc.
     pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
-}
-
-// ---- Lỗi -----------------------------------------------------------------------------------------
-
-pub(crate) fn kind_unknown(kind: &str) -> Error {
-    Error::new(
-        ErrorKind::Validation,
-        "notifications.kind_unknown",
-        "There is no notification kind `{kind}`; see `GET /api/v1/notifications/kinds`.",
-    )
-    .with_param("kind", kind)
-}
-
-pub(crate) fn recipient_unknown() -> Error {
-    Error::new(
-        ErrorKind::Validation,
-        "notifications.recipient_unknown",
-        "There is no user with this id in the tenant.",
-    )
-}
-
-pub(crate) fn message_not_found() -> Error {
-    Error::not_found("notifications.message_not_found", "There is no such message.")
-}
-
-/// Thông báo có giá trị hợp lệ: khoá chống trùng, link, tham số.
-pub(crate) fn check_notification(
-    links: &crate::link::Links,
-    notification: &Notification,
-) -> Result<(), Error> {
-    let problems = notification_problems(links, notification);
-    if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
-}
-
-/// Lỗi giá trị của thông báo (khoá chống trùng, link, tham số), để bên gọi gom với lỗi khác.
-pub(crate) fn notification_problems(
-    links: &crate::link::Links,
-    notification: &Notification,
-) -> Vec<FieldError> {
-    let mut problems = Vec::new();
-    if notification.dedupe_key.trim().is_empty() || notification.dedupe_key.len() > 160 {
-        problems.push(FieldError::new("dedupe_key", "length", "must be 1 to 160 characters"));
-    }
-    // `~…`: khoá máy chủ tự dựng (tin từng người của lần gửi theo nhóm), người gọi không được đặt.
-    if notification.dedupe_key.starts_with('~') {
-        problems.push(FieldError::new(
-            "dedupe_key",
-            "reserved",
-            "must not start with `~` (kept for keys the server makes)",
-        ));
-    }
-    if let Some(link) = &notification.link
-        && !links.valid(link)
-    {
-        problems.push(FieldError::new(
-            "link",
-            "invalid",
-            "must be a path starting with `/`, or an https URL on this site's host or a host in AUTOXIDE_NOTIFICATIONS_LINK_HOSTS, at most 2000 characters",
-        ));
-    }
-    if !(notification.params.is_object() || notification.params.is_null())
-        || notification.params.to_string().len() > 10_000
-    {
-        problems.push(FieldError::new(
-            "params",
-            "invalid",
-            "must be an object of at most 10000 bytes",
-        ));
-    }
-    problems
-}
-
-/// Lý do bỏ qua từ cột `skip_reason`.
-pub(crate) fn parse_skip_reason(raw: &str) -> Option<SkipReason> {
-    [
-        SkipReason::PreferenceOff,
-        SkipReason::NoAddress,
-        SkipReason::ChannelDisabled,
-        SkipReason::Throttled,
-        SkipReason::NoConsent,
-    ]
-    .into_iter()
-    .find(|reason| reason.as_str() == raw)
 }
 
 /// Kết quả từ các dòng tin của một thông báo.
@@ -383,7 +308,8 @@ impl NotificationsService {
                 }
                 Resolved {
                     user_id: None,
-                    recipient_key: address_key("email", &email),
+                    recipient_key: address_key(self.secret.as_ref(), tenant, "email", &email)
+                        .await?,
                     email: Some(email),
                     phone: None,
                     active: false,
@@ -403,7 +329,8 @@ impl NotificationsService {
                 let phone = phone.as_str().to_owned();
                 Resolved {
                     user_id: None,
-                    recipient_key: address_key("phone", &phone),
+                    recipient_key: address_key(self.secret.as_ref(), tenant, "phone", &phone)
+                        .await?,
                     email: None,
                     phone: Some(phone),
                     active: false,
@@ -517,10 +444,19 @@ impl NotificationsService {
         notification: Notification,
         manual: Option<&ManualEmail>,
     ) -> Result<Outcome, Error> {
+        // Tin `privacy` tới địa chỉ thô: không ghi nhật ký gửi (`crate::private_mail`).
+        if manual.is_none() && crate::private_mail::is_private(kind, &notification.recipient) {
+            return self.notify_private(tenant, kind, notification).await;
+        }
         // Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước. Chỉ tin tới CHÍNH người nhận
         // này: địa chỉ sai dạng (không có khoá) thì để `prepare` báo lỗi.
-        if let Some(recipient_key) =
-            recipient_key(&notification.recipient, self.config.phone_country_code.as_deref())
+        if let Some(recipient_key) = recipient_key(
+            self.secret.as_ref(),
+            tenant,
+            &notification.recipient,
+            self.config.phone_country_code.as_deref(),
+        )
+        .await?
         {
             let transaction = tenant.db().begin_write().await?;
             let rows =

@@ -649,11 +649,19 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   subjects that go: about 1 s per million entries on SQLite, 0.5 s on PostgreSQL. A merge's dry run counts with one
   query. A merge that would leave the receiving tenant above `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` webhook endpoints is
   blocked (`webhooks.merge_endpoint_cap`, or `webhooks.merge_endpoint_limit` for its plan, with how many to delete);
-  checked again at the end of the freeze step — an endpoint created after the plan ends the run as `failed` before
-  anything is copied, and both tenants are served again. The check holds while `webhooks` is turned off too. The plan usage
-  (`GET /api/v1/kernel/tenants/{id}/plan`) is counted again from the records: the receiving tenant's right after the
-  switch, a split's source tenant once its moved rows are cleaned. Limits of a turned-off module keep their old usage
-  until the first upkeep after it is turned back on.
+  so is one that would leave it above 50 service accounts (`auth.merge_service_account_cap`). Both are checked again at
+  the end of the freeze step — an endpoint or service account created after the plan ends the run as `failed` before
+  anything is copied, and both tenants are served again. The webhook check holds while `webhooks` is turned off too.
+  The plan usage (`GET /api/v1/kernel/tenants/{id}/plan`) is counted again from the records: the receiving tenant's
+  right after the switch, a split's source tenant once its moved rows are cleaned. Limits of a turned-off module keep
+  their old usage until the first upkeep after it is turned back on.
+- A merge of two tenants that both hold a module's built-in row (same unique name) needs that module to map the row
+  (`relocation_merge_remap` warning in the plan); without it the plan lists a `unique` conflict.
+- The receiving tenant of a merge serves until the freeze step, which checks conflicts again (it reads the keys of every
+  row going, while both tenants answer 503, so it takes longer on big tenants). A row written since the plan that collides
+  stops the run (`tenancy.relocation_conflict_after_plan`) and both tenants serve again: run a dry run to see it. Before
+  that check the freeze step also waits for work the receiving tenant's workers still hold (up to the job hold period,
+  then `tenant_move_busy`; run the step again).
 - Source and target must be different databases (move a tenant first if needed).
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300; those of turned-off modules are marked failed). Rows copy in one

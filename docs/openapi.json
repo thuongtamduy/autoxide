@@ -7906,7 +7906,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+                "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
                 "type": [
                   "string",
                   "null"
@@ -15808,7 +15808,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Conditions",
-                "description": "When the roles here take effect: only from some IP ranges and / or during working hours,\nchecked on every request. Leave out (or `null`) for always. Banned permissions of the roles\nalways apply."
+                "description": "When the roles here take effect: only from some IP ranges and / or during working hours,\nchecked on every request. `null`: always. Left out: keep the conditions the user's\nmembership at this unit already has (none for a new unit). Banned permissions of the roles\nalways apply."
               },
               {
                 "type": "null"
@@ -17973,7 +17973,7 @@
         "description": "One message of the send log (one notification on one channel).",
         "properties": {
           "address": {
-            "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+            "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
             "type": [
               "string",
               "null"
@@ -23602,7 +23602,7 @@
               "description": "One message of the send log (one notification on one channel).",
               "properties": {
                 "address": {
-                  "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+                  "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
                   "type": [
                     "string",
                     "null"
@@ -43596,7 +43596,7 @@
         "x-permissions": []
       },
       "put": {
-        "description": "Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of\nyour account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.\nYour current verified number stays until then. Asking again sends a new code and the old one stops working. At\nmost 5 codes per hour for an account, 5 per hour to one number in this tenant, and\n`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server. When the SMS\nprovider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still\ncounts for the number unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells\nyou.",
+        "description": "Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of\nyour account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.\nYour current verified number stays until then. Asking again sends a new code and the old one stops working. At\nmost 5 codes per hour for an account, 5 per hour to one number in this tenant, and\n`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server; a tenant sends at most\n`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` (default 200) codes per hour in all. When the SMS\nprovider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still\ncounts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells\nyou.",
         "operationId": "auth_start_phone_verification",
         "parameters": [
           {
@@ -43704,7 +43704,7 @@
                 }
               }
             },
-            "description": "Too many codes for this account or to this number; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many codes for this account, to this number (in this tenant or across the server), or from this tenant; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -66805,7 +66805,7 @@
                 }
               }
             },
-            "description": "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken`, `tenant_placement_behind` or `tenant_too_deep` (the tenant tree would go past its deepest level). A dry run lists every reason."
+            "description": "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken`, `tenant_placement_behind`, `tenant_too_deep` (the tenant tree would go past its deepest level), `tenancy.relocation_remap_missing` or `tenancy.relocation_remap_invalid` (a module's merge remap). A dry run lists every reason."
           },
           "422": {
             "content": {
@@ -75373,7 +75373,7 @@
     },
     "/api/v1/notifications/me/push-subscriptions": {
       "post": {
-        "description": "Any signed-in user. Registering the same browser again updates it.",
+        "description": "Any signed-in user. Registering the same browser again updates it. The endpoint must be on a push service the server\nallows (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`), else 422 `notifications.push_subscription_invalid`.",
         "operationId": "notifications_add_my_push_subscription",
         "parameters": [
           {

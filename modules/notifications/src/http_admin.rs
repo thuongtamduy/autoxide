@@ -252,9 +252,9 @@ pub(crate) struct MessageResponse {
     reason: String,
     channel: String,
     user_id: Option<Uuid>,
-    /// Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
-    /// `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
-    /// or a guardian.
+    /// Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a
+    /// person without an account or a guardian (a data request's outcome, a request link, an address confirmation)
+    /// leave no row in the send log.
     address: Option<String>,
     locale: String,
     /// `queued`, `batched` (an email held for the recipient's digest), `sent`, `failed`, `skipped` or
@@ -283,15 +283,8 @@ impl From<Message> for MessageResponse {
     fn from(row: Message) -> Self {
         // Chỉ cc và ID file; bcc và bản chụp quyền người gọi không bao giờ ra ngoài.
         let (cc, attachments) = MailExtras::visible(row.mail_extras.as_deref());
-        // Địa chỉ người không tài khoản / người giám hộ (thư `privacy`: kết quả yêu cầu, link yêu cầu, xác nhận địa chỉ)
-        // chỉ để báo cho chính họ: người đọc nhật ký gửi (`notifications.messages.read`) không cần và không được thấy —
-        // kể cả trong 2 ngày trước khi job dọn xoá cột. REST và tool MCP cùng đi qua đây.
-        let address =
-            if row.user_id.is_none() && crate::registry::is_private_address_kind(&row.kind) {
-                None
-            } else {
-                row.address
-            };
+        // Thư `privacy` tới địa chỉ thô không có dòng nhật ký (`crate::private_mail`): không có địa chỉ nào cần che ở đây.
+        let address = row.address;
         MessageResponse {
             id: row.id,
             kind: row.kind,

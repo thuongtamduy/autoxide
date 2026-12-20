@@ -326,7 +326,8 @@ async fn xac_nhan_lai_khong_keo_dai_phien() {
         let exp = access_exp(&confirmed["data"]);
         assert!(exp <= (started + Duration::from_days(30)).as_unix_seconds(), "{confirmed}");
 
-        // Phiên mở 2 ngày (token còn hạn 28 ngày), rồi khách siết còn 1 ngày.
+        // Phiên mở 2 ngày (token còn hạn 28 ngày), rồi khách siết còn 1 ngày: phiên dừng ngay ở request kế (kể cả xác
+        // nhận lại); lần refresh kế kết thúc hẳn họ (`auth.session_expired`).
         let tokens = login(&app).await;
         let session = tokens["session_id"].as_str().unwrap().to_owned();
         start_session_at(&tenant, &session, Some(days_ago(2))).await;
@@ -334,13 +335,19 @@ async fn xac_nhan_lai_khong_keo_dai_phien() {
         let (status, refused) = reauth(&app, &tokens).await;
         assert_eq!(
             (status, refused["code"].as_str()),
-            (StatusCode::UNAUTHORIZED, Some("auth.session_expired")),
+            (StatusCode::UNAUTHORIZED, Some("auth.session_ended")),
             "{refused}"
         );
         let (status, ended) = me(&app, &tokens).await;
         assert_eq!(
             (status, ended["code"].as_str()),
             (StatusCode::UNAUTHORIZED, Some("auth.session_ended"))
+        );
+        let (status, expired) = refresh(&app, &tokens).await;
+        assert_eq!(
+            (status, expired["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("auth.session_expired")),
+            "{expired}"
         );
     })
     .await
@@ -494,6 +501,50 @@ async fn refresh_dong_thoi_sat_moc_khong_cap_qua_moc() {
         assert_eq!(first.0, StatusCode::UNAUTHORIZED, "{first:?}");
         assert_eq!(second.0, StatusCode::UNAUTHORIZED, "{second:?}");
         assert!(live_rows(family).await.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách siết hạn giữa chừng: "phiên còn sống" mỗi request xét hạn HIỆN TẠI, nên access token cấp trước (và mọi thứ dựa
+/// trên phiên) dừng ngay ở request kế, không chờ token hết hạn đã lưu — cả hạn tuyệt đối lẫn hạn không hoạt động.
+#[tokio::test]
+async fn khach_siet_han_giua_chung_co_hieu_luc_ngay() {
+    TestDatabase::run(async |test| {
+        let (app, tenant, orgs) = setup(test).await;
+        let ended = |answer: (StatusCode, Value)| {
+            assert_eq!(
+                (answer.0, answer.1["code"].as_str()),
+                (StatusCode::UNAUTHORIZED, Some("auth.session_ended")),
+                "{}",
+                answer.1
+            );
+        };
+
+        // Hạn tuyệt đối: phiên mở 2 ngày trước, khách siết còn 1 ngày.
+        let tokens = login(&app).await;
+        let session = tokens["session_id"].as_str().unwrap().to_owned();
+        start_session_at(&tenant, &session, Some(days_ago(2))).await;
+        assert_eq!(me(&app, &tokens).await.0, StatusCode::OK, "30 ngày của máy chủ: còn sống");
+        orgs.set(tenant.id(), "auth.session_max_days", json!(1));
+        ended(me(&app, &tokens).await);
+        orgs.set(tenant.id(), "auth.session_max_days", json!(30));
+
+        // Hạn không hoạt động: token cuối tạo 10 phút trước, khách siết còn 5 phút.
+        let tokens = login(&app).await;
+        let session: uuid::Uuid = tokens["session_id"].as_str().unwrap().parse().unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<RefreshTokenRow>()
+            .set(RefreshTokenRow::CREATED_AT, Timestamp::now() - Duration::from_mins(10))
+            .filter(RefreshTokenRow::FAMILY_ID.eq(session))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        assert_eq!(me(&app, &tokens).await.0, StatusCode::OK);
+        orgs.set(tenant.id(), "auth.session_idle_minutes", json!(5));
+        ended(me(&app, &tokens).await);
     })
     .await
     .unwrap();

@@ -1,6 +1,7 @@
 //! Job dọn theo hạn lưu (`notifications.purge`, chạy theo lịch, một job cho cả database): quét MỌI khách của
 //! database — tin quá hạn lưu của khách nào cũng bị xoá địa chỉ và tham số, hộp thư quá hạn bị xoá — còn dòng
-//! chưa quá hạn thì giữ nguyên. Cả SQLite và Postgres.
+//! chưa quá hạn thì giữ nguyên; migration `m0008_rekey_plain_recipient_keys` (khoá người nhận băm trần → `purged:<id>`, như
+//! job dọn làm khi quá hạn). Cả SQLite và Postgres.
 
 use super::*;
 use crate::entity::{Inbox, Message};
@@ -177,47 +178,51 @@ async fn module_tat_van_don_theo_han() {
     .unwrap();
 }
 
-/// Tin kết quả yêu cầu tới địa chỉ thô (người không tài khoản / người giám hộ): địa chỉ và tham số bị xoá sau 2 ngày (không
-/// đợi hạn 90 ngày của nhật ký), vì `privacy` chỉ giữ địa chỉ một ngày sau khi yêu cầu đóng. Tin gửi tới tài khoản, tin
-/// còn chờ gửi và tin loại khác không bị đụng.
+/// `m0008_rekey_plain_recipient_keys`: khoá người nhận dạng cũ (SHA-256 không khoá của địa chỉ thô) thành `purged:<id>`
+/// lúc nâng cấp; khoá dạng mới (HMAC theo khách) và khoá tài khoản giữ nguyên.
 #[tokio::test]
-async fn tin_ket_qua_yeu_cau_bi_xoa_dia_chi_sau_hai_ngay() {
+async fn migration_bo_khoa_nguoi_nhan_bam_tran() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
         let now = Timestamp::now();
         let tenant = DEFAULT_TENANT.as_uuid();
-        let outcome = |key: &str, age_days: i64| {
-            let mut row = message(tenant, key, now - Span::from_days(age_days));
-            row.kind = crate::registry::PRIVACY_OUTCOME_COMPLETED.key().to_owned();
+        let keyed = |key: &str, recipient_key: String| {
+            let mut row = message(tenant, key, now);
+            row.recipient_key = recipient_key;
             row
         };
+        let plain_email = keyed(
+            "plain-email",
+            format!("email:{}", autoxide_kernel::secret::sha256("a@example.com")),
+        );
+        let plain_phone = keyed(
+            "plain-phone",
+            format!("phone:{}", autoxide_kernel::secret::sha256("+84912345678")),
+        );
+        let fresh = keyed("fresh", format!("email:{}", "a".repeat(48)));
+        let account = keyed("account", format!("user:{}", Uuid::from_u128(2)));
         let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
-        transaction.insert(outcome("old", 3)).exec().await.unwrap();
-        transaction.insert(outcome("recent", 1)).exec().await.unwrap();
-        let mut pending = outcome("pending", 3);
-        pending.status = "queued".to_owned();
-        transaction.insert(pending).exec().await.unwrap();
-        let mut account = outcome("account", 3);
-        account.user_id = Some(Uuid::from_u128(2));
-        transaction.insert(account).exec().await.unwrap();
-        transaction
-            .insert(message(tenant, "other-kind", now - Span::from_days(3)))
-            .exec()
-            .await
-            .unwrap();
+        for row in [&plain_email, &plain_phone, &fresh, &account] {
+            transaction.insert(row.clone()).exec().await.unwrap();
+        }
         transaction.commit().await.unwrap();
 
-        run_jobs(&fx.app).await;
+        let migrator = autoxide_kernel::unstable::migration::Migrator::new(vec![
+            autoxide_kernel::migration::ModuleMigrations::new(
+                "notifications",
+                crate::migration::all(),
+            ),
+        ])
+        .unwrap();
+        migrator.down(fx.app.database(), "notifications", 1).await.unwrap();
+        migrator.up(fx.app.database()).await.unwrap();
 
-        let read = all_tenants(fx.app.database()).read();
-        let rows = read.find::<Message>().all().await.unwrap();
-        let address =
-            |key: &str| rows.iter().find(|row| row.dedupe_key == key).unwrap().address.is_some();
-        assert!(!address("old"), "address blanked after two days");
-        assert!(address("recent"));
-        assert!(address("pending"), "a message still to send keeps its address");
-        assert!(address("account"));
-        assert!(address("other-kind"), "other kinds follow the normal retention");
+        let rows = all_tenants(fx.app.database()).read().find::<Message>().all().await.unwrap();
+        let key = |id: Uuid| rows.iter().find(|row| row.id == id).unwrap().recipient_key.clone();
+        assert_eq!(key(plain_email.id), format!("purged:{}", plain_email.id));
+        assert_eq!(key(plain_phone.id), format!("purged:{}", plain_phone.id));
+        assert_eq!(key(fresh.id), fresh.recipient_key);
+        assert_eq!(key(account.id), account.recipient_key);
     })
     .await
     .unwrap();

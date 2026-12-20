@@ -22,6 +22,9 @@ use crate::role::RoleService;
 use crate::user::entity::{self, SERVICE, UserRow};
 use crate::user::{UserChanges, UserService};
 
+pub(crate) mod merge_cap;
+#[cfg(test)]
+mod merge_cap_tests;
 #[cfg(test)]
 mod tests;
 
