@@ -169,6 +169,10 @@ url = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
 # Để kernel cài provider `ring` cho rustls (reqwest không tự chọn khi không kèm provider).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+# Thuật toán kiểm chữ ký chứng chỉ bằng `ring` để kernel tự ghép provider `ring` (rustls 0.23.49 deprecated mọi hàm
+# công khai còn dựng sẵn provider đó). Phải đúng bản rustls dùng (luật `single-copy` của `xtask check`), nên không thêm
+# crate nào để biên dịch.
+rustls-webpki = { version = "0.103.14", default-features = false, features = ["alloc", "ring"] }
 # Gửi mail qua SMTP. Bỏ bộ feature mặc định (native-tls kéo OpenSSL); TLS dùng rustls với
 # `ring` — cùng thư viện mật mã sqlx đang dùng, tránh xung đột.
 lettre = { version = "0.11", default-features = false, features = [
