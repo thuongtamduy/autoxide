@@ -19,7 +19,7 @@ const ITEMS: ShareKind =
     ShareKind::new("probe.item", WRITE, &[ShareRelation::new("viewer", &[READ])]);
 
 /// Bản ghi thử ở nút gốc của khách.
-struct Items;
+pub(super) struct Items;
 
 #[autoxide_kernel::async_trait]
 impl ShareTarget for Items {
@@ -29,7 +29,7 @@ impl ShareTarget for Items {
 }
 
 /// Module thử: khai `probe.read` / `probe.write` và loại bản ghi chia sẻ được `probe.item`.
-struct Probe;
+pub(super) struct Probe;
 
 impl Module for Probe {
     fn manifest(&self) -> Manifest {
@@ -42,7 +42,7 @@ impl Module for Probe {
 }
 
 /// Gọi `/api/v1/kernel/shares…`; trả trạng thái và thân JSON.
-async fn shares(
+pub(super) async fn shares(
     app: &TestApp,
     method: &str,
     path: &str,
@@ -386,6 +386,17 @@ async fn scim_cho_nghi(change_email: bool) {
             .await
             .unwrap();
         assert_eq!(ended.len(), 1, "{ended:?}");
+        // Một event thu hồi quyền lâu dài, kể cả khi cùng lệnh vừa đổi email vừa cho nghỉ.
+        let revoked: Vec<(String,)> = tenant
+            .db()
+            .read_latest()
+            .sql("SELECT payload FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.access_revoked'")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(revoked.len(), 1, "{revoked:?}");
+        let reason = serde_json::from_str::<Value>(&revoked[0].0).unwrap()["after"]["reason"].clone();
+        assert_eq!(reason, if change_email { "locked_out" } else { "disabled" });
     })
     .await
     .unwrap();

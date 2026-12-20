@@ -38,7 +38,7 @@ pub(crate) async fn roles_blocked_by_mfa(
 }
 
 /// Người dùng `user_id` là nhân sự, tài khoản người (đối tượng của `auth.require_mfa`).
-async fn is_staff_person<H: Handle<Access = InTenant>>(
+pub(crate) async fn is_staff_person<H: Handle<Access = InTenant>>(
     read: &H,
     user_id: Uuid,
 ) -> Result<bool, Error> {
@@ -171,4 +171,25 @@ pub(crate) fn has_second_factor_condition<H: Handle<Access = InTenant>>(
         .filter(TotpRow::CONFIRMED_AT.is_not_null());
     let passkey = handle.sub(PasskeyRow::USER_ID).filter(PasskeyRow::USER_ID.eq(user_id));
     Cond::any().with(UserRow::ID.in_sub(totp)).with(UserRow::ID.in_sub(passkey))
+}
+
+/// Kích hoạt role `role` cần MFA với người dùng `user_id`: role đòi MFA, hay khách bắt mọi nhân sự bật MFA (`all_staff`)
+/// mà người đó là nhân sự — cùng luật với [`roles_blocked_by_mfa`], đọc trên `read` (transaction của bên gọi).
+pub(crate) async fn activation_needs_mfa<H: Handle<Access = InTenant>>(
+    read: &H,
+    role: &RoleRow,
+    user_id: Uuid,
+    all_staff: bool,
+) -> Result<bool, Error> {
+    Ok(role.requires_mfa || (all_staff && is_staff_person(read, user_id).await?))
+}
+
+/// Lỗi khi kích hoạt role cần MFA mà tài khoản chưa có yếu tố thứ hai nào.
+pub(crate) fn role_requires_mfa() -> Error {
+    Error::forbidden(
+        "auth.role_requires_mfa",
+        "This role requires two-step sign-in and your account has none: turn it on with \
+         `POST /api/v1/auth/me/mfa/totp` or add a passkey with `POST /api/v1/auth/me/passkeys/registration`, \
+         then activate the role again.",
+    )
 }

@@ -14,7 +14,7 @@ const MAX_KEYS: usize = 1000;
 /// (`SQLITE_MAX_COMPOUND_SELECT`); both databases get the same chunks so they behave alike.
 const BRANCHES_PER_STATEMENT: usize = 400;
 /// Most bound values in one statement: under SQLite's 32 766 and Postgres's 65 535.
-const BINDS_PER_STATEMENT: usize = 30_000;
+pub(crate) const BINDS_PER_STATEMENT: usize = 30_000;
 
 impl<H: Handle, R: Record> Find<'_, H, R> {
     /// For each of `keys`, the matching row with the greatest `newest`; among rows tied on `newest`, the one with

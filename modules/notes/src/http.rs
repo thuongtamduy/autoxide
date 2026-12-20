@@ -183,9 +183,10 @@ async fn list_notes(
 ///
 /// For offline apps (see `GET /api/v1/kernel/sync/resources`): each item is the note as it is
 /// now, or `deleted` when it was deleted, left your scope, or a share that gave it to you ended. Keep
-/// the `cursor` of the last item you applied and send it next time; an old cursor answers `410`
-/// (`sync_cursor_expired`): load the list again. Requires `notes.read`: you get the notes its scope
-/// covers and the notes shared with you (an API key for selected records: only those).
+/// `pagination.resume_cursor` of the last page (or the `cursor` of the last item you applied) and send
+/// it next time; an old cursor answers `410` (`sync_cursor_expired`): load the list again. Requires
+/// `notes.read`: you get the notes its scope covers and the notes shared with you (an API key for
+/// selected records: only those).
 #[endpoint(
     get,
     path = "/changes",

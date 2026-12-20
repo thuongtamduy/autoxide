@@ -74,7 +74,11 @@ pub(crate) enum SelfShare {
 impl Principal {
     /// The roles the caller holds, so shares to a role apply (the authenticator sets them).
     pub fn with_roles(mut self, roles: impl IntoIterator<Item = Uuid>) -> Self {
-        self.sharing.roles = roles.into_iter().collect();
+        // Mỗi role một lần: role trùng thành người nhận trùng (nhánh trùng ở luồng đồng bộ, cùng chia sẻ trả hai lần).
+        let mut roles: Vec<Uuid> = roles.into_iter().collect();
+        roles.sort_unstable();
+        roles.dedup();
+        self.sharing.roles = roles;
         self
     }
 

@@ -27,6 +27,27 @@ impl UserService {
         .await
     }
 
+    /// Như [`end_temporary_access`](Self::end_temporary_access) khi tài khoản `id` vừa mất yếu tố thứ hai cuối cùng
+    /// (bên gọi đã khoá dòng người dùng rồi gỡ passkey / TOTP trong `transaction`); còn yếu tố khác thì không làm gì.
+    pub(crate) async fn end_temporary_access_if_no_second_factor(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        actor: Actor,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        let shares = self.shares.as_deref();
+        crate::role::activation::end_if_second_factor_lost(
+            transaction,
+            tenant,
+            &self.outbox,
+            shares,
+            actor,
+            id,
+        )
+        .await
+    }
+
     /// Khoá tài khoản `id` trong `transaction` khi chủ của nó báo "không phải tôi" sau một lần
     /// đổi email (`email_report.rs`): kẻ chiếm đã biết mật khẩu (đổi email cần nó) và có thể đã
     /// gắn MFA hay passkey của nó. Bỏ mật khẩu (không đăng nhập bằng mật khẩu được nữa; chủ

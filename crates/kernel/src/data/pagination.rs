@@ -422,18 +422,29 @@ pub struct Pagination {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(example = 1234)]
     pub total: Option<u64>,
+    /// Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to
+    /// continue after everything read so far; set on every page, also an empty one. Left out on other lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_cursor: Option<String>,
 }
 
 impl Pagination {
     /// The applied limit and the cursor of the next page (`None` on the last page).
     pub const fn new(limit: u32, next_cursor: Option<String>) -> Self {
-        Pagination { limit, next_cursor, total: None }
+        Pagination { limit, next_cursor, total: None, resume_cursor: None }
     }
 
     /// Also carries the total number of rows matching the filters.
     #[must_use]
     pub const fn with_total(mut self, total: Option<u64>) -> Self {
         self.total = total;
+        self
+    }
+
+    /// Also carries where this page ends, for a change feed ([`resume_cursor`](Self::resume_cursor)).
+    #[must_use]
+    pub fn with_resume_cursor(mut self, cursor: Option<String>) -> Self {
+        self.resume_cursor = cursor;
         self
     }
 }

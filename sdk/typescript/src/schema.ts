@@ -9644,6 +9644,11 @@ export type Pagination = {
    */
   next_cursor?: string | null;
   /**
+   * Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to
+   * continue after everything read so far; set on every page, also an empty one. Left out on other lists.
+   */
+  resume_cursor?: string | null;
+  /**
    * Number of items matching the filters, over all pages. Only on the first page of a request
    * with `count=true`; left out otherwise.
    */
