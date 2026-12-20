@@ -162,6 +162,9 @@ async fn plan(
             "21".to_owned()
         } else if before.contains("tenant_id\" = ") {
             format!("'{tenant}'::uuid")
+        } else if before.contains("hidden\" = ") {
+            // Lọc job ẩn (`hidden` NULL hay FALSE).
+            "false".to_owned()
         } else {
             "'x'".to_owned()
         };

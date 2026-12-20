@@ -174,19 +174,20 @@ pub(crate) fn for_tenant(
     relocation.tables.retain(|table| !hidden(&table.table));
     // Lỗi lưu dạng `code: câu` (`moves::describe`): câu nhắc tên bảng ẩn, lỗi nội bộ (câu thô của database có thể nêu
     // bảng / constraint), số xung đột xuất hiện sau kế hoạch (đếm cả bảng ẩn) — khách thấy câu chung.
-    if let Some(error) = &relocation.error
-        && (names(error)
-            || [
-                "internal_error:",
-                "tenancy.relocation_conflict_after_plan:",
-                // Số việc chờ trong hàng đợi (gồm job ẩn).
-                "tenancy.relocation_drain_timeout:",
-                "tenant_move_busy:",
-            ]
+    if let Some(error) = &relocation.error {
+        // Số việc chờ trong hàng đợi (gồm job ẩn): câu chung nói đúng điều khách cần biết — chạy lại sau.
+        if ["tenancy.relocation_drain_timeout:", "tenant_move_busy:"]
             .iter()
-            .any(|code| error.starts_with(code)))
-    {
-        relocation.error = Some(WITHHELD.to_owned());
+            .any(|code| error.starts_with(code))
+        {
+            relocation.error = Some(QUEUE_WITHHELD.to_owned());
+        } else if names(error)
+            || ["internal_error:", "tenancy.relocation_conflict_after_plan:"]
+                .iter()
+                .any(|code| error.starts_with(code))
+        {
+            relocation.error = Some(WITHHELD.to_owned());
+        }
     }
     if let Some(plan) = &mut relocation.plan {
         plan.tables.retain(|table| !hidden(&table.table));
@@ -214,6 +215,10 @@ pub(crate) fn for_tenant(
     }
     relocation
 }
+
+/// The sentence a tenant sees in place of an error that counts the work waiting in its queues.
+const QUEUE_WITHHELD: &str = "Work queued for the tenants did not finish in time, so the run stopped and the tenants \
+     work again; try again later.";
 
 /// The policy name of a queue table (`TablePolicy::MustBeEmpty`) in a plan.
 const QUEUE_POLICY: &str = "must_be_empty";
@@ -438,11 +443,11 @@ mod tests {
         );
         assert!(plan.warnings.is_empty());
         assert!(plan.blocking.is_empty(), "nothing blocks: no withheld reason");
-        assert_eq!(seen.error.as_deref(), Some(WITHHELD));
+        assert_eq!(seen.error.as_deref(), Some(QUEUE_WITHHELD));
         let busy = TenantRelocation {
             error: Some("tenant_move_busy: 2 job(s) or event(s)".to_owned()),
             ..relocation
         };
-        assert_eq!(for_tenant(busy, &[]).error.as_deref(), Some(WITHHELD));
+        assert_eq!(for_tenant(busy, &[]).error.as_deref(), Some(QUEUE_WITHHELD));
     }
 }

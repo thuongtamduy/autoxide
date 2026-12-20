@@ -336,6 +336,7 @@ async fn giao_event_hong_han_liet_ke_va_chay_lai_trong_khach() {
 /// không có; job thường cạnh nó vẫn thấy.
 #[tokio::test]
 async fn job_an_khong_hien_o_dead_letter_cua_khach() {
+    use sea_orm::sea_query::ExprTrait as _;
     TestDatabase::run(async |test| {
         let (app, jobs) = app(test).await;
         let tenant = app.default_tenant();
@@ -354,6 +355,15 @@ async fn job_an_khong_hien_o_dead_letter_cua_khach() {
         transaction.commit().await.unwrap();
         let worker = app.modules().worker(1).unwrap();
         while worker.run_once().await.unwrap() > 0 {}
+        // Cả hai đã hỏng hẳn thật (người vận hành thấy cả hai: `autoxide jobs failed`).
+        let failed: Vec<Uuid> = worker
+            .list("demo", autoxide_kernel::job::JobStatus::Failed, 10)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|job| job.id)
+            .collect();
+        assert!(failed.contains(&shown) && failed.contains(&hidden), "{failed:?}");
 
         let list = app.get("/api/v1/kernel/dead-letter/jobs?module=demo").token("ops").send().await;
         let list = list.unwrap().json();
@@ -369,6 +379,124 @@ async fn job_an_khong_hien_o_dead_letter_cua_khach() {
             .await
             .unwrap();
         assert_eq!(retry.status_code(), StatusCode::NOT_FOUND, "{}", retry.json());
+
+        // Người vận hành chạy lại qua CLI (`autoxide jobs retry`): job thường ghi `kernel.job_retried` vào outbox của
+        // khách, job ẩn thì không (audit / webhook của khách không thấy dấu vết của nó).
+        worker.retry("demo", shown).await.unwrap();
+        worker.retry("demo", hidden).await.unwrap();
+        let retried = |id: Uuid| {
+            let app = &app;
+            async move {
+                let select = Query::select()
+                    .expr(sea_orm::sea_query::Expr::cust("COUNT(*)"))
+                    .from(Alias::new("kernel_events"))
+                    .and_where(
+                        sea_orm::sea_query::Expr::col(Alias::new("name")).eq("kernel.job_retried"),
+                    )
+                    .and_where(
+                        sea_orm::sea_query::Expr::col(Alias::new("subject"))
+                            .eq(format!("kernel.job:{id}")),
+                    )
+                    .to_owned();
+                let row = app.database().write().query_one(&select).await.unwrap().unwrap();
+                row.try_get_by_index::<i64>(0).unwrap()
+            }
+        };
+        assert_eq!(retried(shown).await, 1);
+        assert_eq!(retried(hidden).await, 0);
+    })
+    .await
+    .unwrap();
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Redone;
+
+impl Job for Redone {
+    const KIND: &'static str = "redo.work";
+}
+
+/// Module bỏ rồi tạo lại bảng job ở migration sau (cách làm hợp lệ): bước bảng phụ `h0003_jobs_hidden` chỉ chạy sau lần
+/// tạo đầu, bảng mới không có cột `hidden`.
+struct Redo(Arc<Mutex<Option<JobQueue>>>);
+
+impl Module for Redo {
+    fn manifest(&self) -> Manifest {
+        let jobs = || [autoxide_kernel::migration::HelperTable::Jobs];
+        Manifest::new("redo", "").migrations(move || {
+            vec![
+                autoxide_testkit::migration(
+                    "m0001_create_jobs",
+                    move |plan| autoxide_kernel::migration::helper_tables(plan, "redo", &jobs()),
+                    move |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(plan, "redo", &jobs())
+                    },
+                ),
+                autoxide_testkit::migration(
+                    "m0002_drop_jobs",
+                    move |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(plan, "redo", &jobs())
+                    },
+                    move |plan| autoxide_kernel::migration::helper_tables(plan, "redo", &jobs()),
+                ),
+                autoxide_testkit::migration(
+                    "m0003_create_jobs_again",
+                    move |plan| autoxide_kernel::migration::helper_tables(plan, "redo", &jobs()),
+                    move |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(plan, "redo", &jobs())
+                    },
+                ),
+            ]
+        })
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        *self.0.lock().unwrap() = Some(context.kernel::<JobQueue>()?);
+        context.job(JobRegistration::new(Redone::KIND, Arc::new(Explodes)))?;
+        Ok(())
+    }
+}
+
+/// Bảng job không có cột `hidden` (tạo lại sau bước bảng phụ): job thường vẫn xếp, hỏng, liệt kê và chạy lại được như
+/// trước; job ẩn bị từ chối (không lặng lẽ thành job khách thấy được).
+#[tokio::test]
+async fn bang_job_tao_lai_khong_co_cot_an_van_chay() {
+    TestDatabase::run(async |test| {
+        let queue = Arc::new(Mutex::new(None));
+        let app = TestApp::builder(test)
+            .user("ops", 1, &["kernel.jobs.read", "kernel.jobs.manage"])
+            .module(Redo(queue.clone()))
+            .build()
+            .await
+            .unwrap();
+        let jobs = queue.lock().unwrap().clone().unwrap();
+        let tenant = app.default_tenant();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let shown = jobs
+            .enqueue(&transaction, &tenant, &Redone, EnqueueOptions::default().max_attempts(1))
+            .await
+            .unwrap()
+            .unwrap();
+        let refused = jobs
+            .enqueue(&transaction, &tenant, &Redone, EnqueueOptions::default().hidden())
+            .await
+            .unwrap_err();
+        assert!(format!("{refused:?}").contains("hidden"), "{refused:?}");
+        transaction.commit().await.unwrap();
+        let worker = app.modules().worker(1).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+
+        let list = app.get("/api/v1/kernel/dead-letter/jobs?module=redo").token("ops").send().await;
+        let list = list.unwrap();
+        assert_eq!(list.status_code(), StatusCode::OK, "{}", list.json());
+        assert_eq!(ids(&list.json()), [shown.to_string()]);
+        let retry = app
+            .post(&format!("/api/v1/kernel/dead-letter/jobs/redo/{shown}/retry"))
+            .token("ops")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(retry.status_code(), StatusCode::OK, "{}", retry.json());
     })
     .await
     .unwrap();

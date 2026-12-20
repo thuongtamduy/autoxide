@@ -208,7 +208,6 @@ impl JobQueue {
             Alias::new("max_attempts"),
             Alias::new("unique_key"),
             Alias::new("created_at"),
-            Alias::new(super::migration::HIDDEN),
         ];
         let mut values: Vec<sea_orm::sea_query::SimpleExpr> = vec![
             tenant.as_uuid().into(),
@@ -220,9 +219,21 @@ impl JobQueue {
             options.max_attempts.unwrap_or(super::DEFAULT_MAX_ATTEMPTS).into(),
             options.unique_key.into(),
             now.into(),
-            // `NULL` = thấy được (cột thêm sau, dòng cũ là `NULL`); chỉ ghi `TRUE` cho job ẩn.
-            options.hidden.then_some(true).into(),
         ];
+        // Job ẩn khỏi nhân sự của khách: cột `hidden` (`NULL` = thấy được; chỉ ghi `TRUE` cho job ẩn). Bảng chưa có cột
+        // (module bỏ rồi tạo lại bảng job): job thường vẫn xếp được, job ẩn thì không — không để nó thành job khách thấy.
+        let hides = super::migration::carries_hidden(&self.table);
+        if hides {
+            columns.push(Alias::new(super::migration::HIDDEN));
+            values.push(options.hidden.then_some(true).into());
+        } else if options.hidden {
+            return Err(Error::internal(format!(
+                "job `{kind}`: table `{}` has no `{}` column (it was created again after the kernel added it), so \
+                 a job hidden from the tenant's staff cannot be queued there",
+                self.table,
+                super::migration::HIDDEN
+            )));
+        }
         // Trace của request đang xếp job: lần chạy nối span vào đó. Bảng chưa có cột: bỏ qua. Ghi cả khi không có
         // trace (`NULL`), để job dựng lại từ dòng đã xong (`unique_while_pending`) không mang trace cũ.
         let traced = crate::telemetry::carries_trace(&self.table);
@@ -244,16 +255,11 @@ impl JobQueue {
             // Job cũ đã xong / vào dead-letter: dòng đó thành job mới (id mới, chạy lại từ đầu) — cùng một câu nên
             // hai lần đưa vào đồng thời vẫn chỉ ra một job. Job cũ còn chờ / đang chạy: `WHERE` sai, không đổi gì.
             let table = Alias::new(&self.table);
-            let mut reset = vec![
-                "id",
-                "kind",
-                "payload",
-                "run_at",
-                "attempts",
-                "max_attempts",
-                "created_at",
-                super::migration::HIDDEN,
-            ];
+            let mut reset =
+                vec!["id", "kind", "payload", "run_at", "attempts", "max_attempts", "created_at"];
+            if hides {
+                reset.push(super::migration::HIDDEN);
+            }
             if traced {
                 reset.push(crate::telemetry::TRACEPARENT);
             }

@@ -307,6 +307,22 @@ async fn tach_that_bai_ghi_loi_va_khach_chay_lai() {
         let error = ended.error.clone().unwrap_or_default();
         assert!(error.contains("relocation_drain_timeout"), "{ended:?}");
         assert_eq!(tenant(&app, "a").await.status().as_str(), "active");
+        // Khách không thấy số việc chờ (gồm job ẩn khỏi nhân sự của khách) hay bảng hàng đợi nào; câu chung bảo chạy
+        // lại sau. Nhân sự nền tảng thấy đủ.
+        let own = service.get_own(&a, started.id).await.unwrap();
+        let own_error = own.error.clone().unwrap_or_default();
+        assert!(!own_error.contains("relocation_drain_timeout"), "{own:?}");
+        assert!(own_error.contains("try again later"), "{own:?}");
+        let queues = |relocation: &autoxide_kernel::unstable::tenancy::TenantRelocation| {
+            relocation
+                .plan
+                .as_ref()
+                .unwrap()
+                .tables
+                .iter()
+                .any(|table| table.policy == "must_be_empty")
+        };
+        assert!(queues(&ended) && !queues(&own), "{own:?}");
     })
     .await
     .unwrap();

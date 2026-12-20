@@ -580,17 +580,26 @@ impl Worker {
             }
             // tenant-scope: lệnh vận hành `autoxide jobs retry` tìm job theo id trên mọi khách của mọi database, rồi
             // chạy lại trong đúng khách của job (lệnh ghi bên dưới lọc theo khách đó).
-            let select = Query::select()
+            let table = super::table_name(module);
+            let mut select = Query::select()
                 .columns([Alias::new("tenant_id"), Alias::new("kind")])
-                .from(Alias::new(super::table_name(module)))
+                .from(Alias::new(&table))
                 .and_where(Expr::col(Alias::new("id")).eq(id))
                 .and_where(Expr::col(Alias::new("failed_at")).is_not_null())
                 .to_owned();
+            let hides = super::migration::carries_hidden(&table);
+            if hides {
+                select.column(Alias::new(super::migration::HIDDEN));
+            }
             let Some(row) = database.write().query_one(&select).await? else {
                 continue;
             };
             let tenant_id = TenantId::from_uuid(row.try_get("", "tenant_id")?);
             let kind: String = row.try_get("", "kind")?;
+            // Job ẩn khỏi nhân sự của khách: không ghi event `kernel.job_retried` vào outbox của khách (audit, webhook,
+            // luồng event của khách sẽ lộ có job đó) — chỉ log vận hành.
+            let hidden =
+                hides && row.try_get::<Option<bool>>("", super::migration::HIDDEN)? == Some(true);
             let tenant = self.databases.tenant(tenant_id).await?;
             let transaction = tenant.db().begin_write().await?;
             if !super::runs::requeue(&transaction, &tenant, module, id).await? {
@@ -598,18 +607,20 @@ impl Worker {
                 transaction.rollback().await?;
                 continue;
             }
-            super::runs::JobRuns::new(crate::event::Outbox::of_kernel())
-                .record_retried(
-                    &transaction,
-                    &tenant,
-                    crate::event::Actor::system(),
-                    id,
-                    module.to_owned(),
-                    kind,
-                )
-                .await?;
+            if !hidden {
+                super::runs::JobRuns::new(crate::event::Outbox::of_kernel())
+                    .record_retried(
+                        &transaction,
+                        &tenant,
+                        crate::event::Actor::system(),
+                        id,
+                        module.to_owned(),
+                        kind,
+                    )
+                    .await?;
+            }
             transaction.commit().await?;
-            tracing::info!(module, job_id = %id, "failed job queued again");
+            tracing::info!(module, job_id = %id, hidden, "failed job queued again");
             return Ok(());
         }
         Err(Error::not_found(

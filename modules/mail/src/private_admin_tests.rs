@@ -195,8 +195,8 @@ async fn khoa_chong_trung_rieng_tu_theo_khach() {
     .unwrap();
 }
 
-/// Job của thư riêng tư ẩn khỏi nhân sự của khách (`EnqueueOptions::hidden`): không vào danh sách dead-letter của người
-/// giữ `kernel.jobs.read`, không đếm trong hàng đợi khách thấy khi tách / gộp. Thư thường thì không ẩn.
+/// Job của thư riêng tư mang dấu ẩn khỏi nhân sự của khách (`EnqueueOptions::hidden`, cột `hidden`); thư thường thì
+/// không. Kernel không liệt kê / chạy lại job mang dấu đó cho khách (test `dead_letter.rs` của kernel).
 #[tokio::test]
 async fn job_thu_rieng_tu_an_khoi_khach() {
     TestDatabase::run(async |test| {

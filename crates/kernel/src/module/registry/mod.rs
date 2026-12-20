@@ -417,6 +417,8 @@ impl Modules {
         crate::telemetry::register_live_trace_tables(database).await.map_err(ModuleError)?;
         // Sổ bảng event đã có cột nguồn request (`h0002`): chỉ những bảng đó ghi / đọc id, IP, cổng của request.
         crate::event::origin::register_live_origin_tables(database).await.map_err(ModuleError)?;
+        // Sổ bảng job đã có cột `hidden` (`h0003`): chỉ những bảng đó ghi / lọc job ẩn khỏi nhân sự của khách.
+        crate::job::migration::register_live_hidden_tables(database).await.map_err(ModuleError)?;
         let mut problems = Vec::new();
         // Module đang tắt không qua bước dựng `Modules`: kiểm tiền tố bảng control-plane của nó ở đây.
         for module in &self.dormant {

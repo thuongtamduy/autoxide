@@ -81,6 +81,65 @@ pub(crate) fn dead_letter_index(table: &str) -> String {
     format!("{table}_dead_letter_idx")
 }
 
+// Sổ bảng job có cột `hidden`, đọc từ schema thật ở `Modules::check_records` (sau migration); chỉ thêm. Bước `h0003`
+// thêm cột ngay sau lần tạo bảng ĐẦU TIÊN; module (có thể ở repo khác) bỏ rồi tạo lại bảng job ở migration sau thì bảng
+// mới không có cột — kernel khi đó không ghi, không lọc theo cột (như cột nguồn của event), và từ chối xếp job ẩn vào
+// bảng đó (không lặng lẽ xếp thành job khách thấy được).
+static HIDDEN_TABLES: std::sync::OnceLock<std::sync::RwLock<std::collections::BTreeSet<String>>> =
+    std::sync::OnceLock::new();
+
+fn hidden_tables() -> &'static std::sync::RwLock<std::collections::BTreeSet<String>> {
+    HIDDEN_TABLES.get_or_init(Default::default)
+}
+
+/// Whether the job table `table` has the [`HIDDEN`] column (per the live schema read at startup).
+pub(crate) fn carries_hidden(table: &str) -> bool {
+    hidden_tables().read().unwrap_or_else(std::sync::PoisonError::into_inner).contains(table)
+}
+
+/// Registers every job table of the live schema of `database` that has the [`HIDDEN`] column. Called by
+/// `Modules::check_records`, after the migrations.
+pub(crate) async fn register_live_hidden_tables(
+    database: &crate::database::Database,
+) -> Result<(), String> {
+    use sea_orm::ConnectionTrait as _;
+    let connection = database.read();
+    let backend = connection.get_database_backend();
+    let sql = match backend {
+        sea_orm::DbBackend::Postgres => {
+            "SELECT table_name::text AS name FROM information_schema.columns \
+             WHERE table_schema = current_schema() AND column_name = 'hidden'"
+        }
+        _ => {
+            "SELECT m.name AS name FROM sqlite_master m JOIN pragma_table_info(m.name) p \
+             WHERE m.type = 'table' AND p.name = 'hidden'"
+        }
+    };
+    let rows = connection
+        .query_all_raw(crate::database::statement(backend, sql, Vec::<sea_orm::Value>::new()))
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut tables = hidden_tables().write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    for row in &rows {
+        let name: String = row.try_get("", "name").map_err(|error| error.to_string())?;
+        if name.ends_with("_jobs") {
+            tables.insert(name);
+        }
+    }
+    Ok(())
+}
+
+/// The condition "the job is not hidden" on a job table with the [`HIDDEN`] column: `NULL` or `FALSE` (only `TRUE`
+/// hides); `None` for a table without it (no job there is hidden).
+pub(crate) fn visible(table: &str) -> Option<sea_orm::sea_query::Condition> {
+    use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _};
+    carries_hidden(table).then(|| {
+        Condition::any()
+            .add(Expr::col(Alias::new(HIDDEN)).is_null())
+            .add(Expr::col(Alias::new(HIDDEN)).eq(false))
+    })
+}
+
 /// Helper upgrade `h0003_jobs_hidden`: the [`HIDDEN`] column (nullable: rows of a running older version stay visible).
 pub(crate) fn add_hidden_column(plan: &mut Plan, module: &str) {
     plan.data(HiddenColumn { table: super::table_name(module), add: true });

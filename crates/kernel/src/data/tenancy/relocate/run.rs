@@ -443,7 +443,7 @@ impl TenantRelocations {
         };
         model.insert(self.control().write()).await?;
         tracing::info!(relocation_id = %id, tenant_id = %tenant.id(), "tenant relocation requested");
-        Ok(store::for_tenant(self.get(id).await?, &self.setup.unexported_tables()?))
+        Ok(store::for_tenant(self.get(id).await?, &self.setup.withheld_tables()?))
     }
 
     /// Request / run `id` of tenant `tenant` (the source tenant); one of another tenant → not found. Tables the
@@ -457,7 +457,7 @@ impl TenantRelocations {
         if row.source_tenant_id != tenant.id().as_uuid() {
             return Err(errors::not_found(&id.to_string()));
         }
-        Ok(store::for_tenant(self.get(id).await?, &self.setup.unexported_tables()?))
+        Ok(store::for_tenant(self.get(id).await?, &self.setup.withheld_tables()?))
     }
 
     /// Requests waiting for platform staff, oldest first.
