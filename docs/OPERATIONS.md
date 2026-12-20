@@ -77,8 +77,8 @@ when it is resolved again (staff or a module registering it, `POST /subjects/res
 email; read-only lookups (consent checks) do not renew it, and subjects not renewed meanwhile are lost with the key.
 Subjects without an account have no retention period and nothing counts how many still use the old key, so while
 `privacy` keeps such subjects, keep the old key in `AUTOXIDE_SECRET_KEY_PREVIOUS` for as long as they may come back.
-Not covered: the dedupe key of a mail with a private recipient is keyed with the current key only, so a sender that
-sends the same mail again right after a rotation can send it twice. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
+Mail dedupe keys (a copy's address, a mail with a private recipient) made with an old key still stop the same mail
+queued again while the old key is configured. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
 `kernel.reseal_unreadable`, naming the table, column and row.
 
 ### Keys for encrypted data and the audit log

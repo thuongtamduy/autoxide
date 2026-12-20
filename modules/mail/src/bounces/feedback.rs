@@ -34,7 +34,8 @@ pub(crate) const FEEDBACK_WRITE: Permission = Permission::new(
 pub(crate) const FEEDBACK_ROUTING: CrossTenant = CrossTenant::new(
     "mail.feedback_routing",
     "A bounce or spam complaint about a mail sent through the server's shared SMTP server is recorded in the tenant \
-     named in that mail's Message-ID, and only when that tenant sent that mail to the reported address.",
+     named in that mail's Message-ID: a bounce only when that tenant's log still has that mail to the reported \
+     address, a complaint (a refusal the law says must stop mail at once) also when it no longer does.",
 );
 
 /// Phần trước `@` của `Message-ID` (`<token@tên miền>`, ngoặc nhọn không bắt buộc), chữ thường (token máy chủ dựng chỉ
@@ -141,12 +142,16 @@ impl Bounces {
             }
             return Err(error);
         }
-        // Dòng nhật ký đã dọn (không kiểm được địa chỉ thuộc thư đó): bỏ qua, như không gán được.
         let Ok(message) = Uuid::try_parse(part) else { return Ok(None) };
-        let Some(copy) = self.copy_of(&tenant, message, &address).await? else {
+        let copy = self.copy_of(&tenant, message, &address).await?;
+        // Không còn bản thư tới địa chỉ đó (dòng đã dọn, thư chuyển tiếp tới địa chỉ khác): như đường REST của khách
+        // (`record_feedback`) — khiếu nại vẫn vào sổ dội theo địa chỉ, không đổi trạng thái thư nào (lời từ chối nhận
+        // phải chặn ngay, NĐ 91/2020/NĐ-CP Điều 13 khoản 4; thư riêng tư luôn đi đường này); dội cứng bỏ qua (có thể
+        // là thư riêng tư đã dọn, ghi vào sổ là lộ người nhận).
+        if copy.is_none() && matches!(feedback.kind, FeedbackKind::HardBounce) {
             return Ok(None);
-        };
-        self.apply(&tenant, &address, &feedback, Some(copy), true).await.map(Some)
+        }
+        self.apply(&tenant, &address, &feedback, copy, true).await.map(Some)
     }
 
     /// Dòng nhật ký của bản thư `message` gửi tới `address` ở `tenant`, và có phải thư riêng tư không.

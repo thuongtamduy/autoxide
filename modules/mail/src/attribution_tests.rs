@@ -244,17 +244,27 @@ async fn khach_mac_dinh_va_thu_da_don_khoi_nhat_ky() {
         let report = Feedback::new("cy@example.com", FeedbackKind::Complaint).message_id(plain);
         assert!(feedback.record_for_message(report).await.unwrap().expect("attributed").suppressed);
 
-        // Thư của A không còn dòng nhật ký (dọn theo hạn giữ): đường không biết khách bỏ qua; REST của chính A vẫn ghi
-        // theo địa chỉ — khiếu nại phải chặn ngay.
+        // Thư của A không còn dòng nhật ký (dọn theo hạn giữ): cả đường SMTP chung lẫn REST của chính A ghi khiếu nại
+        // theo địa chỉ — lời từ chối phải chặn ngay; dội cứng thì cả hai bỏ qua.
         let a = app.tenant("a").await.unwrap();
         let gone = send(&app, &outbox, &a, "dan@example.com").await;
         let transaction = a.db().begin_write().await.unwrap();
         transaction.delete::<Row>().exec().await.unwrap();
         transaction.commit().await.unwrap();
-        let report =
-            Feedback::new("dan@example.com", FeedbackKind::Complaint).message_id(gone.clone());
-        assert_eq!(feedback.record_for_message(report).await.unwrap(), None);
+        let bounce =
+            Feedback::new("dan@example.com", FeedbackKind::HardBounce).message_id(gone.clone());
+        assert_eq!(feedback.record_for_message(bounce).await.unwrap(), None);
         assert_eq!(seen(&app, "connector-a", "dan@example.com").await, (vec![], false));
+        let routed = send(&app, &outbox, &a, "eli@example.com").await;
+        let transaction = a.db().begin_write().await.unwrap();
+        transaction.delete::<Row>().exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        let report =
+            Feedback::new("eli@example.com", FeedbackKind::Complaint).message_id(routed.clone());
+        assert!(feedback.record_for_message(report).await.unwrap().expect("attributed").suppressed);
+        assert_eq!(seen(&app, "connector-a", "eli@example.com").await, (vec![], true));
+        // Khách khác không bị chạm.
+        assert_eq!(seen(&app, "reader-b", "eli@example.com").await, (vec![], false));
         let post = |message_id: &str| {
             app.post("/api/v1/mail/feedback")
                 .token("connector-a")

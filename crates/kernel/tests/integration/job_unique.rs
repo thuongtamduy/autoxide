@@ -302,3 +302,76 @@ async fn job_xong_va_dead_letter_qua_han_bi_don() {
     .await
     .unwrap();
 }
+
+/// `unique_aliases`: job mang một khoá cũ (vd HMAC theo khoá gốc trước khi xoay) chặn như khoá chính — cả khi đã xong
+/// với `unique_key`, chỉ khi còn chờ với `unique_while_pending`; chỉ khoá chính được ghi; khoá của khách khác không
+/// chặn.
+#[tokio::test]
+async fn khoa_cu_van_chan_trung() {
+    TestDatabase::run(async |test| {
+        let (database, modules, _) = setup(test, Vec::new()).await;
+        enqueue(&database, "old", EnqueueOptions::default().unique_key("mail:k:old"))
+            .await
+            .unwrap();
+        let rotated = || {
+            EnqueueOptions::default()
+                .unique_key("mail:k:new")
+                .unique_aliases(["mail:k:old".to_owned(), "mail:k:new".to_owned()])
+        };
+        assert_eq!(enqueue(&database, "again", rotated()).await, None);
+        modules.worker(4).unwrap().run_once().await.unwrap();
+        assert_eq!(enqueue(&database, "after", rotated()).await, None, "done still blocks");
+        assert_eq!(rows(&database).await, 1);
+
+        // Khoá cũ không có: ghi khoá chính; lần sau chính khoá đó chặn.
+        let fresh = || {
+            EnqueueOptions::default()
+                .unique_key("mail:j:new")
+                .unique_aliases(["mail:j:old".to_owned()])
+        };
+        assert!(enqueue(&database, "fresh", fresh()).await.is_some());
+        assert_eq!(enqueue(&database, "fresh again", fresh()).await, None);
+        let keys: Vec<Option<String>> = database
+            .read()
+            .query_all(
+                &Query::select()
+                    .column(Alias::new("unique_key"))
+                    .from(Alias::new("reports_jobs"))
+                    .to_owned(),
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| row.try_get("", "unique_key").unwrap())
+            .collect();
+        assert!(keys.contains(&Some("mail:j:new".to_owned())), "{keys:?}");
+        assert!(!keys.contains(&Some("mail:j:old".to_owned())), "{keys:?}");
+
+        // `unique_while_pending`: khoá cũ của job đã xong không chặn.
+        let pending = || {
+            EnqueueOptions::default()
+                .unique_while_pending("avif:new")
+                .unique_aliases(["mail:k:old".to_owned()])
+        };
+        assert!(enqueue(&database, "redo", pending()).await.is_some());
+
+        // Khách khác: khoá cũ của khách mặc định không chặn.
+        let other = TenantContext::new(
+            autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
+            "other",
+            "Other",
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
+            database.clone(),
+        );
+        let tx = other.db().begin_write().await.unwrap();
+        let id = JobQueue::new("reports")
+            .enqueue(&tx, &other, &Render { to: "other".to_owned() }, rotated())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert!(id.is_some());
+    })
+    .await
+    .unwrap();
+}
