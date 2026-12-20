@@ -378,8 +378,8 @@ async fn khong_con_tro_bo_dong_sat_het_han_giu() {
         let note = create(&app, "south", "south plan", tree.b).await;
         let note: Uuid = note.parse().unwrap();
         let write = app.default_tenant().db().begin_write().await.unwrap();
-        for minutes in [10, 20, 30] {
-            // Quá hạn giữ mặc định (30 ngày) vài phút.
+        // Quá hạn giữ mặc định (30 ngày) vài phút (chưa tới lượt dọn), và trong giờ đầu của hạn giữ (sát mép).
+        for minutes in [-30, -20, -10, 10, 20, 30] {
             let at = Timestamp::now() - Duration::from_hours(24 * 30) - Duration::from_mins(minutes);
             let seconds = u64::try_from(at.as_unix_seconds()).unwrap();
             let id = Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, seconds, 0));
@@ -401,8 +401,18 @@ async fn khong_con_tro_bo_dong_sat_het_han_giu() {
         write.commit().await.unwrap();
         let (items, cursors) = walk(&app, "south", None, 1).await;
         assert!(items.iter().any(|item| item["id"] == json!(note.to_string())), "{items:?}");
-        for cursor in cursors {
-            page(&app, "south", Some(&cursor), 1).await;
+        // Mọi vị trí trong con trỏ đều sau giờ đầu của hạn giữ (trừ vài giây cho thời gian chạy test): không con trỏ nào
+        // hết hạn trước khi thiết bị hỏi trang sau.
+        let edge = Timestamp::now() - Duration::from_hours(24 * 30) + Duration::from_mins(59);
+        for cursor in &cursors {
+            let change: Uuid = cursor.split('.').next().unwrap().parse().unwrap();
+            if !change.is_nil() {
+                let (seconds, _) = change.get_timestamp().unwrap().to_unix();
+                assert!(i64::try_from(seconds).unwrap() >= edge.as_unix_seconds(), "{cursor}");
+            }
+            let nanos: i128 = cursor.split('.').nth(1).unwrap().parse().unwrap();
+            assert!(nanos.div_euclid(1_000_000_000) >= i128::from(edge.as_unix_seconds()), "{cursor}");
+            page(&app, "south", Some(cursor), 1).await;
         }
     })
     .await

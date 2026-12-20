@@ -28,13 +28,16 @@ async fn plan(database: &Database, sql: &str) -> Vec<String> {
         let rows = connection.query_all_raw(explain).await.unwrap();
         return rows.iter().map(|row| row.try_get::<String>("", "detail").unwrap()).collect();
     }
-    // Ít dòng thì Postgres chọn quét tuần tự dù có index: tắt quét tuần tự trong transaction này để thấy index nào
-    // dùng được cho câu (khẳng định index khớp câu, không khẳng định chi phí).
+    // Ít dòng thì Postgres chọn quét tuần tự / bitmap rồi sắp dù có index: tắt chúng (và bước sắp) trong transaction này
+    // để thấy index nào dùng được cho câu và nó có cho sẵn thứ tự không — còn `Sort` nghĩa là index không cho thứ tự
+    // (khẳng định index khớp câu, không khẳng định chi phí).
     let transaction = connection.begin().await.unwrap();
-    transaction
-        .execute_raw(Statement::from_string(backend, "SET LOCAL enable_seqscan = off"))
-        .await
-        .unwrap();
+    for setting in ["enable_seqscan", "enable_bitmapscan", "enable_sort"] {
+        transaction
+            .execute_raw(Statement::from_string(backend, format!("SET LOCAL {setting} = off")))
+            .await
+            .unwrap();
+    }
     let explain = Statement::from_string(backend, format!("EXPLAIN {sql}"));
     let rows = transaction.query_all_raw(explain).await.unwrap();
     transaction.rollback().await.unwrap();
@@ -94,7 +97,12 @@ async fn chia_se_ket_thuc_doc_theo_index_nguoi_nhan() {
         let after = (now - crate::time::Duration::from_hours(1), Uuid::nil());
         let statements =
             principal.shares_ended_after(tenant.id(), &READ, &NOTES, after, now, 101).unwrap();
-        assert!(statements.len() >= 6, "người, hai role: {}", statements.len());
+        assert_eq!(
+            statements.len(),
+            2 * principal.share_subjects().len(),
+            "một cặp câu mỗi người nhận"
+        );
+        assert!(principal.share_subjects().len() >= 3, "người, hai role");
         let indexes = ["kernel_shares_ended_idx", "kernel_shares_expires_idx"];
         for (statement, index) in statements.into_iter().zip(indexes.into_iter().cycle()) {
             let sql = if database.backend() == DatabaseBackend::Sqlite {
@@ -113,6 +121,11 @@ async fn chia_se_ket_thuc_doc_theo_index_nguoi_nhan() {
                     .any(|line| line.contains("SCAN kernel_shares") && !line.contains("INDEX")
                         || line.contains("Seq Scan")),
                 "quét cả bảng: {plan:#?}"
+            );
+            // Khoảng index đã đúng thứ tự `(end, id)`: không bước sắp, dừng sau `limit` dòng.
+            assert!(
+                !plan.iter().any(|line| line.contains("TEMP B-TREE") || line.contains("Sort")),
+                "phải sắp lại: {plan:#?}"
             );
         }
     })

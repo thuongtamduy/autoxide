@@ -1407,6 +1407,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mình (không qua chia sẻ), nên key mất bản ghi theo chủ là mất phạm vi — cùng giới hạn trên.
   Giới hạn: transaction kết thúc chia sẻ chạy lâu hơn mốc ổn định (10 giây) có thể lọt thiết bị đồng bộ giữa chừng
   (như dòng thay đổi) — bản chất của mốc ổn định.
+  Giới hạn: mỗi người nhận một cặp câu — người gọi có nhiều role / nút thì nhiều lượt hỏi database mỗi trang (đổi lấy
+  khoảng index đúng thứ tự, không đọc hết rồi sắp). Con trỏ chưa qua dòng thay đổi nào (trang đầu chỉ có chia sẻ kết
+  thúc) tính lại mép "đầu hạn giữ trừ giờ đầu" ở lần gọi sau: dòng thay đổi trong khoảng mép dịch đi (cũ gần hết hạn
+  giữ, danh sách vừa tải đã có) không gửi.
   Giới hạn: người có rào nút — một lần gọi đọc tiếp qua mọi chia sẻ kết thúc bị rào lọc tới khi đủ mục (chi phí theo số
   chia sẻ kết thúc tới chính họ trong hạn giữ), đổi lấy con trỏ không nêu chia sẻ bị lọc.
   Giới hạn: vị trí chia sẻ kết thúc cũ hơn hạn giữ trả 410 như dòng thay đổi (dòng kết thúc sau nó có thể đã bị dọn):
