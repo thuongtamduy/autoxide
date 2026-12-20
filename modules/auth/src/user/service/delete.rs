@@ -93,15 +93,7 @@ impl UserService {
         // Lần kích hoạt role: không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ và chia sẻ làm bằng quyền tạm.
         // Trước mọi lệnh đụng dòng chia sẻ (thu hồi key bên dưới): như người tự kết thúc kích hoạt (khoá lần kích hoạt
         // rồi mới tới khoá ghi chia sẻ của khách), không khoá chéo trên Postgres.
-        crate::role::activation::end_all_of_user(
-            &transaction,
-            tenant,
-            &self.outbox,
-            self.shares.as_deref(),
-            actor,
-            id,
-        )
-        .await?;
+        self.end_temporary_access(&transaction, tenant, actor, id).await?;
         // Thu hồi từng key trước khi xoá dòng (foreign key cũng xoá, nhưng không để lại event, và chia sẻ cho key — dòng
         // của kernel — ở lại mang id key): audit log ghi rõ key nào chết cùng tài khoản.
         crate::api_key::revoke_all_in(&transaction, tenant, &self.outbox, actor, id).await?;

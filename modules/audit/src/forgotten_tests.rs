@@ -542,3 +542,141 @@ async fn xoay_khoa_ky_lai_bang_chung_rieng_dong() {
     .await
     .unwrap();
 }
+
+/// Bỏ dữ liệu dòng băm kiểu cũ (`audit.clear_unkeyed_hashes`) chạy chen giữa các lô bàn giao, ký bằng khoá đã đọc trước
+/// lượt xoay (khoá vừa nghỉ), subject đứng trước con trỏ của bàn giao: lô bàn giao cuối kiểm lại từ đầu và ký lại chúng,
+/// mỗi transaction một lô có giới hạn — chuỗi nguyên vẹn, không bằng chứng nào bị bỏ lại với khoá đã nghỉ.
+#[tokio::test]
+async fn ban_giao_ky_lai_bang_chung_ghi_chen_truoc_con_tro() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        forgotten_users(&database, 4).await;
+        let mut entries = Vec::new();
+        for _ in 0..5 {
+            let entry = happened(&database, "auth.user_updated", &user());
+            recorder(&database).handle(&entry).await.unwrap();
+            entries.push(entry.id);
+        }
+        let (old, fresh, _) = rotate_only(&database).await;
+        let known = chain::keys_of(&tenant_keys(&database)).await.unwrap();
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        let locked = chain::lock_head(&tx, id()).await.unwrap();
+        let step =
+            hand_over_step(&tx, id(), &locked, &known[&fresh], &known, None, 2).await.unwrap();
+        let (2, Step::More(mut cursor)) = step else { panic!("{step:?}") };
+        tx.commit().await.unwrap();
+
+        // Như `clear_unkeyed_hashes` giữ khoá đầu chuỗi: bỏ dữ liệu dòng, bằng chứng riêng dòng ký bằng khoá cũ.
+        let retired = key(&database, old).await;
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        chain::lock_head(&tx, id()).await.unwrap();
+        for entry in &entries {
+            tx.sql(
+                "UPDATE audit_entry SET before = NULL, after = NULL, details = NULL WHERE id = :id",
+            )
+            .bind("id", *entry)
+            .execute()
+            .await
+            .unwrap();
+        }
+        remember(&tx, id(), &retired, entries.iter().copied().map(entry_proof)).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(entry_proof(entries[0]).as_str() < "auth.", "the proofs sort before the cursor");
+
+        // Lượt bàn giao đi tiếp từ con trỏ của nó (như trong `hand_over`), không quay lại từ đầu.
+        loop {
+            let tx = all_tenants(&database).begin_write().await.unwrap();
+            let locked = chain::lock_head(&tx, id()).await.unwrap();
+            let step = hand_over_step(&tx, id(), &locked, &known[&fresh], &known, Some(&cursor), 2)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            // Transaction ghi ngắn: mỗi lô ký lại tối đa hai lần `limit` (lô của con trỏ, rồi một lô kiểm từ đầu) — không
+            // ký lại cả năm bằng chứng chen vào trong một lô.
+            assert!(step.0 <= 4, "{step:?}");
+            match step.1 {
+                Step::More(next) => cursor = next,
+                Step::Done => break,
+            }
+        }
+        let proofs = proofs(&database).await;
+        assert_eq!(proofs.len(), 9);
+        assert!(proofs.iter().all(|proof| proof.key_id == fresh), "{proofs:?}");
+        assert!(matches!(verdict(&database).await, Verdict::Intact(_)));
+    })
+    .await
+    .unwrap();
+}
+
+/// Xoay khoá chuỗi (bàn giao theo lô nhỏ) và bỏ dữ liệu dòng băm kiểu cũ chạy song song thật (hai task, nhiều thread):
+/// xong cả hai thì không còn dòng bản cũ, không khách nào bị để nguyên, mọi bằng chứng ký bằng khoá đang hoạt động,
+/// chuỗi nguyên vẹn. Thứ tự xen kẽ tuỳ lượt chạy; hai thứ tự khó nhất có test tất định riêng
+/// (`ban_giao_ky_lai_bang_chung_ghi_chen_truoc_con_tro`, `u0003…::khoa_doi_giua_chung_thi_doc_lai_va_lam_lai`).
+#[tokio::test(flavor = "multi_thread")]
+async fn xoay_khoa_dong_thoi_voi_bo_du_lieu_dong_bam_khong_khoa() {
+    use autoxide_kernel::migration::UpgradeContext;
+
+    fn upgrade_context(database: &Database) -> UpgradeContext {
+        UpgradeContext::new(
+            database.clone(),
+            autoxide_kernel::secret::SecretKey::new(database.clone(), None),
+        )
+        .declared_by(&crate::chain::tests::manifest())
+    }
+
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        forgotten_users(&database, 6).await;
+        for _ in 0..6 {
+            let phone = format!("sha256:{}", autoxide_kernel::secret::sha256(&user()));
+            let legacy = Delivered::new(
+                tenant(&database),
+                "auth",
+                "auth.phone_verified".to_owned(),
+                json!({"after": {"phone": phone}}),
+            )
+            .actor(Actor::user(Uuid::now_v7()))
+            .subject(Some(user()))
+            .occurred_at(Timestamp::now());
+            recorder(&database).handle(&legacy).await.unwrap();
+        }
+        let clearing = {
+            let database = database.clone();
+            tokio::spawn(async move {
+                let context = upgrade_context(&database);
+                let sweep =
+                    context.sweep_all_tenants(&crate::cross_tenant::SIGN_CHAIN_HEADS).unwrap();
+                crate::migration::u0003_unkeyed_hashes::clear(&sweep, &context.data_keys(), 2)
+                    .await
+                    .unwrap()
+            })
+        };
+        let rotating = {
+            let database = database.clone();
+            tokio::spawn(async move {
+                rotate_only(&database).await;
+                let tenant = tenant(&database);
+                hand_over(&tenant, &keys(&database).for_tenant(&tenant), 2).await.unwrap()
+            })
+        };
+        let cleared = clearing.await.unwrap();
+        rotating.await.unwrap();
+        assert!(cleared.skipped.is_empty(), "{cleared:?}");
+        let context = upgrade_context(&database);
+        let sweep = context.sweep_all_tenants(&crate::cross_tenant::SIGN_CHAIN_HEADS).unwrap();
+        assert_eq!(crate::migration::u0003_unkeyed_hashes::remaining(&sweep, 2).await.unwrap(), 0);
+        let active = chain::keys_of(&tenant_keys(&database))
+            .await
+            .unwrap()
+            .into_values()
+            .find(|key| !key.is_retired())
+            .unwrap()
+            .id();
+        let proofs = proofs(&database).await;
+        assert_eq!(proofs.len(), 12);
+        assert!(proofs.iter().all(|proof| proof.key_id == active), "{proofs:?}");
+        assert!(matches!(verdict(&database).await, Verdict::Intact(_)));
+    })
+    .await
+    .unwrap();
+}

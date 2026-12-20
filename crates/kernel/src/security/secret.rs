@@ -420,7 +420,9 @@ async fn read_named<C: ConnectionTrait>(
 
 /// `AUTOXIDE_SECRET_KEY` is unset on an installation whose generated key was removed after it was set.
 fn retired_key_required() -> Error {
-    Error::unavailable(
+    // Lỗi cấu hình người vận hành phải sửa, gọi lại không tự khỏi: 500 (như lỗi thiếu khoá của `security::keys`).
+    Error::new(
+        crate::error::ErrorKind::Internal,
         "kernel.secret_key_required",
         "AUTOXIDE_SECRET_KEY is not set, and the key generated earlier was removed from the database after \
          AUTOXIDE_SECRET_KEY replaced it: set AUTOXIDE_SECRET_KEY to the key this installation uses.",

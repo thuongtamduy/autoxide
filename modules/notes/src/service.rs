@@ -647,6 +647,22 @@ impl ShareTarget for NoteService {
         let note = tenant.db().read_latest().find::<Note>().filter(Note::ID.eq(id)).one().await?;
         Ok(note.map(|note| target(&note)))
     }
+
+    // Một câu cho cả lô (luồng đồng bộ hỏi nút của cả trang bản ghi một lần), thay vì mặc định hỏi từng ghi chú.
+    async fn targets(
+        &self,
+        tenant: &TenantContext,
+        ids: &[Uuid],
+    ) -> Result<Vec<(Uuid, OrgTarget)>, Error> {
+        let notes = tenant
+            .db()
+            .read_latest()
+            .find::<Note>()
+            .filter(Note::ID.is_in(ids.iter().copied()))
+            .all()
+            .await?;
+        Ok(notes.iter().map(|note| (note.id, target(note))).collect())
+    }
 }
 
 #[autoxide_kernel::async_trait]

@@ -9,16 +9,16 @@ use autoxide_kernel::unstable::task::{TaskArgs, TaskArgument, TaskRun, refused};
 use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use crate::cross_tenant::{SIGN_CHAIN_HEADS, VERIFY_CHAINS};
-use crate::migration::u0003_unkeyed_hashes::{clear, remaining};
+use crate::migration::u0003_unkeyed_hashes::{BATCH, clear, remaining};
 
 /// Tên task (kernel thêm tiền tố `audit.`).
 pub(crate) const TASK: &str = "clear_unkeyed_hashes";
 
 pub(crate) const DESCRIPTION: &str = "Remove the data of audit entries an older version wrote with SHA-256 hashes \
      (as the data upgrade `u0003_unkeyed_hashes` does), for tenants whose audit chain did not verify when it ran and \
-     has been repaired since. A tenant whose chain still does not verify is left as it is. Stop every server first \
-     and do not run it with `audit.rotate_chain_key`: it checks each such tenant's whole chain while holding its chain \
-     head (on SQLite, every write waits). Changes data.";
+     has been repaired since. A tenant whose chain still does not verify is left as it is. Stop every server first: \
+     it checks each such tenant's whole chain while holding its chain head (on SQLite, every write waits, so do not \
+     run `audit.rotate_chain_key` at the same time there). Changes data.";
 
 pub(crate) fn arguments() -> [TaskArgument; 1] {
     [TaskArgument::required(
@@ -43,7 +43,7 @@ impl TaskRun for ClearUnkeyedHashes {
         }
         let (mut rows, mut skipped) = (0, Vec::new());
         for sweep in self.tenants.every_database(&SIGN_CHAIN_HEADS).await? {
-            let cleared = clear(&sweep.all_tenants(), &self.keys).await?;
+            let cleared = clear(&sweep.all_tenants(), &self.keys, BATCH).await?;
             rows += cleared.rows;
             skipped.extend(
                 cleared
@@ -77,7 +77,7 @@ impl Probe for UnkeyedProbe {
         };
         let mut total = 0;
         for sweep in databases {
-            match remaining(&sweep.all_tenants()).await {
+            match remaining(&sweep.all_tenants(), BATCH).await {
                 Ok(count) => total += count,
                 Err(error) => {
                     return Finding::failed(format!(

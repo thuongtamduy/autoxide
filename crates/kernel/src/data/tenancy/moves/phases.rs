@@ -29,7 +29,7 @@ impl TenantMoves {
             return Err(problem);
         }
         let tables = self.tables(&source, &target).await?;
-        wait_claims(&source, &tables, tenant).await?;
+        wait_claims(&source, &tables, tenant, super::CLAIM_WAIT).await?;
         // File trước dòng: chép file hỏng thì đích chưa có gì đổi; chạy lại chép lại từ đầu.
         let files = match self.file_stores(&from, &to).await? {
             Some((from_store, to_store)) => {

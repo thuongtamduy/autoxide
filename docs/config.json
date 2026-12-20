@@ -1847,7 +1847,7 @@
     },
     {
       "default": null,
-      "description": "Send traces (and, when turned on, metrics and logs) to this OpenTelemetry collector over OTLP/HTTP, for example `http://localhost:4318`. When unset, nothing is exported (no traces, metrics or logs). Only `http://` is supported: run a collector next to the server and let it forward over TLS.",
+      "description": "Send traces (and, when turned on, metrics and logs) to this OpenTelemetry collector over OTLP/HTTP, for example `http://localhost:4318` or `https://otel.example.com`. When unset, nothing is exported (no traces, metrics or logs). `https://` checks the collector's certificate against the operating system's trust store.",
       "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
       "old_names": [],
       "required": false,

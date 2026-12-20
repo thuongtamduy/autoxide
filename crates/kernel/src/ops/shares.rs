@@ -36,7 +36,7 @@ mod registry;
 
 pub(crate) use http::{routes, tools};
 pub use keys::KeyShares;
-pub(crate) use registry::Shareables;
+pub(crate) use registry::{Shareables, WeakShareables};
 
 /// Event: a record was shared (or an existing share got a new expiry).
 pub(crate) const SHARE_GRANTED: EventInfo =
@@ -429,8 +429,8 @@ impl Shares {
             .get(&row.object_kind)
             .map(|(kind, _, _)| kind)
             .ok_or_else(share_not_found)?;
-        let target = match self.require_manage(tenant, principal, &kind, row.object_id).await {
-            Ok(target) => target,
+        match self.require_manage(tenant, principal, &kind, row.object_id).await {
+            Ok(_) => {}
             Err(error)
                 if matches!(
                     error.kind(),
@@ -440,7 +440,7 @@ impl Shares {
                 return Err(share_not_found());
             }
             Err(error) => return Err(error),
-        };
+        }
         let transaction = tenant.db().begin_write().await?;
         // Kết thúc, không xoá: sync ngoại tuyến cần dòng để báo thiết bị của người từng được chia bỏ bản ghi
         // (`SyncLog::changes`); worker dọn dòng sau hạn giữ của sync.
@@ -461,15 +461,9 @@ impl Shares {
                 tenant,
                 Actor::from(principal),
                 Some(format!("{}:{}", row.object_kind, row.object_id)),
-                &Revoked(changed(&Share::from(row.clone()))),
+                &Revoked(changed(&Share::from(row))),
             )
             .await?;
-        // Loại đồng bộ ngoại tuyến: một dòng thay đổi ở nút hiện tại của bản ghi, như lúc chia. Người được chia có rào nút
-        // chỉ nhận dấu xoá cho bản ghi có dòng thay đổi trong rào (không lộ id ngoài rào); dòng lúc chia có thể đã bị dọn
-        // sau hạn giữ của sync, nên chia sẻ lâu năm bị thu hồi vẫn tới được thiết bị họ.
-        if let Some((log, resource)) = self.kinds.synced(&row.object_kind) {
-            log.changed(&transaction, tenant, &resource, row.object_id, target).await?;
-        }
         transaction.commit().await?;
         Ok(())
     }

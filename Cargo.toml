@@ -88,10 +88,11 @@ tower-http = { version = "0.7", features = [
 # `with-chrono`, `with-rust_decimal` và `with-time`: tiền là số nguyên, thời gian dùng `autoxide_kernel::time`
 # (CLAUDE.md, "Luật dữ liệu"). Migration do kernel tự chạy, không qua
 # `sea-orm-migration` — thư viện đó bật lại bộ feature mặc định của sea-orm (kéo `chrono`, `time`,
-# `rust_decimal`). TLS dùng rustls để binary không phụ thuộc OpenSSL của hệ điều hành.
+# `rust_decimal`). `runtime-tokio` không kèm TLS: `runtime-tokio-rustls` của SeaORM bật TLS của sqlx bằng `ring`, nên
+# TLS của sqlx bật riêng ở dòng `sqlx` dưới (provider `aws-lc-rs`).
 sea-orm = { version = "2.0", default-features = false, features = [
   "macros",
-  "runtime-tokio-rustls",
+  "runtime-tokio",
   "sqlite-use-returning-for-3_35",
   "sqlx-postgres",
   "sqlx-sqlite",
@@ -99,6 +100,10 @@ sea-orm = { version = "2.0", default-features = false, features = [
   "with-json",
   "with-uuid",
 ] }
+# Driver database dưới SeaORM (cùng bản). Kernel khai chỉ để chọn TLS: rustls với provider `aws-lc-rs` (sqlx tự chọn
+# provider theo feature, không theo provider cài cho tiến trình), chứng chỉ gốc của Mozilla (`webpki-roots`) như trước;
+# binary không phụ thuộc OpenSSL của hệ điều hành.
+sqlx = { version = "0.9", default-features = false, features = ["tls-rustls-aws-lc-rs"] }
 # Cầu giá trị sea-query → sqlx mà SeaORM dùng bên trong (cùng bản): kernel chạy thẳng trên sqlx các câu đọc một
 # câu — `read_latest()` trong `BEGIN READ ONLY` (SeaORM gửi thêm `SET TRANSACTION` riêng), đọc có trần thời gian.
 # Feature khai đủ kiểu giá trị kernel gắn (uuid, JSON), không dựa vào feature SeaORM bật hộ.
@@ -158,29 +163,28 @@ zip = { version = "9.9", default-features = false, features = ["deflate"] }
 # (`search::fold` của kernel). Đã có sẵn trong cây phụ thuộc (qua `webauthn_rp`).
 unicode-normalization = "0.1"
 # S3 / dịch vụ tương thích S3 của module `files`: chỉ dựng và ký request (AWS SigV4),
-# gửi bằng `reqwest` sẵn có. `rustcrypto`: ký bằng `hmac` / `sha2` đã có (không kéo aws-lc-rs); `full`: đọc
+# gửi bằng `reqwest` sẵn có. `rustcrypto`: ký bằng `hmac` / `sha2` đã có (không thêm thư viện mật mã); `full`: đọc
 # XML trả về (danh sách, multipart) và credential của IAM role (IMDS).
 rusty-s3 = { version = "0.12", default-features = false, features = ["rustcrypto", "full"] }
 # Địa chỉ cho `rusty-s3` (đã có trong cây phụ thuộc qua `reqwest`).
 url = "2"
-# HTTP client (S3 của `files`, OIDC, AI…). rustls không kèm provider: dùng provider `ring` sẵn có trong
-# chương trình (feature `rustls` của reqwest kéo aws-lc-rs). `stream`: đọc thân response thành luồng (tải
+# HTTP client (S3 của `files`, OIDC, webhook, OTLP…). `rustls`: TLS bằng rustls với provider `aws-lc-rs`, kiểm chứng
+# chỉ bằng kho chứng chỉ của hệ điều hành (`rustls-platform-verifier`). `stream`: đọc thân response thành luồng (tải
 # file lớn từ S3 không giữ cả file trong bộ nhớ).
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
-# Để kernel cài provider `ring` cho rustls (reqwest không tự chọn khi không kèm provider).
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
-# Thuật toán kiểm chữ ký chứng chỉ bằng `ring` để kernel tự ghép provider `ring` (rustls 0.23.49 deprecated mọi hàm
-# công khai còn dựng sẵn provider đó). Phải đúng bản rustls dùng (luật `single-copy` của `xtask check`), nên không thêm
-# crate nào để biên dịch.
-rustls-webpki = { version = "0.103.14", default-features = false, features = ["alloc", "ring"] }
-# Gửi mail qua SMTP. Bỏ bộ feature mặc định (native-tls kéo OpenSSL); TLS dùng rustls với
-# `ring` — cùng thư viện mật mã sqlx đang dùng, tránh xung đột.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+# TLS của cả chương trình: một provider duy nhất là `aws-lc-rs` (có trao đổi khoá hậu lượng tử X25519MLKEM768; provider
+# `ring` của rustls đã deprecated). Kernel cài nó làm provider mặc định của tiến trình (`security/tls.rs`).
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }
+# Gửi mail qua SMTP. Bỏ bộ feature mặc định (native-tls kéo OpenSSL); TLS dùng rustls với provider `aws-lc-rs` như mọi
+# chỗ khác, chứng chỉ gốc của Mozilla (`webpki-roots`) như trước.
 lettre = { version = "0.11", default-features = false, features = [
+  "aws-lc-rs",
   "builder",
   "hostname",
   "pool",
   "smtp-transport",
-  "tokio1-rustls-tls",
+  "tokio1-rustls",
+  "webpki-roots",
 ] }
 # Đọc file `.env` (chỉ đọc thành cặp tên/giá trị, không sửa môi trường tiến trình).
 dotenvy = "0.15"
@@ -207,8 +211,8 @@ quote = "1.0.47"
 syn = { version = "3.0.10", features = ["full"] }
 base64 = "0.23"
 getrandom = "0.4"
-# Mã hoá secret khi lưu (AES-256-GCM). Cả hai đã có trong cây phụ thuộc (`ring` qua
-# rustls, `zeroize` qua RustCrypto): không thêm crate nào để biên dịch.
+# Mã hoá secret khi lưu (AES-256-GCM), khoá Ed25519 của kernel và kiểm chữ ký RS256 của OIDC: `ring` dùng thẳng (nhỏ,
+# API gọn); TLS không dùng nó (rustls chạy trên `aws-lc-rs`). `zeroize` đã có trong cây phụ thuộc qua RustCrypto.
 ring = "0.17"
 zeroize = "1"
 # TOTP (RFC 6238). Chỉ bật `std` và `otpauth` (đường dẫn `otpauth://` cho ứng dụng

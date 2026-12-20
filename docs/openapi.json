@@ -28942,7 +28942,7 @@
         "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
         "properties": {
           "code": {
-            "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant already has the value) or a code of the module.",
+            "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant, or for a value unique across tenants any row of the target database, already has the value),\n`taken` (another tenant of the target database holds the primary key) or a code of the module.",
             "example": "unique",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -44194,7 +44194,7 @@
                 }
               }
             },
-            "description": "Not signed in, or no recent confirmation (code `step_up_required`: confirm with `POST /api/v1/auth/me/reauth` and retry)."
+            "description": "Not signed in, no recent confirmation (code `step_up_required`: confirm with `POST /api/v1/auth/me/reauth` and retry), or the session ended meanwhile (`auth.session_ended`)."
           },
           "403": {
             "content": {
@@ -44204,7 +44204,7 @@
                 }
               }
             },
-            "description": "Called with an API key (`auth.session_required`), or you are not eligible for this role in this unit (`auth.role_not_eligible`)."
+            "description": "Called with an API key or a token given to an app (`auth.session_required`), you are not eligible for this role in this unit (`auth.role_not_eligible`), or the account is disabled (`auth.user_disabled`)."
           },
           "409": {
             "content": {
@@ -66805,7 +66805,7 @@
                 }
               }
             },
-            "description": "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken`, `tenant_placement_behind`, `tenant_too_deep` (the tenant tree would go past its deepest level), `tenancy.relocation_remap_missing` or `tenancy.relocation_remap_invalid` (a module's merge remap). A dry run lists every reason."
+            "description": "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken`, `tenant_placement_behind`, `tenant_too_deep` (the tenant tree would go past its deepest level), or a `tenancy.relocation_remap_*` code (a module's merge remap breaks its contract). A dry run lists every reason."
           },
           "422": {
             "content": {

@@ -307,7 +307,8 @@ impl McpServer {
     fn protocol_error(&self, what: &str, error: &Error, caller: &Caller) -> RpcError {
         self.note_failure(caller, error);
         let language = caller.language;
-        if error.kind() == ErrorKind::Internal {
+        // Lỗi máy chủ có mã ổn định riêng (thiếu khoá…) trả mã và câu như REST; chỉ lỗi nội bộ không mã bị che.
+        if error.is_unexplained() {
             tracing::error!(what, error = ?error, "MCP resource or prompt failed");
             return RpcError::internal();
         }

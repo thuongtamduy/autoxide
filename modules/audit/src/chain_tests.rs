@@ -690,14 +690,15 @@ async fn lui_data_upgrade_bam_lai_v1_tu_choi_chuoi_bi_sua() {
 #[test]
 fn chi_khoa_khong_mo_duoc_moi_thanh_chuoi_hong() {
     use autoxide_kernel::error::Error;
-    let unreadable = Error::unavailable(crate::chain::DATA_KEY_UNREADABLE, "x");
+    let server = autoxide_kernel::error::ErrorKind::Internal;
+    let unreadable = Error::new(server, crate::chain::DATA_KEY_UNREADABLE, "x");
     assert_eq!(
         crate::chain::unless_tampered::<()>(Err(unreadable), crate::chain::KEY_TAMPERED).unwrap(),
         Err(crate::chain::KEY_TAMPERED)
     );
     // Mã viết qua biến: chuỗi mã viết thẳng trong lời gọi `Error::…` bị bộ sinh `docs/error-codes.md` đọc như mã thật.
     let code = "db.tenant_key_missing";
-    let missing = Error::unavailable(code, "x");
+    let missing = Error::new(server, code, "x");
     assert!(crate::chain::unless_tampered::<()>(Err(missing), crate::chain::KEY_TAMPERED).is_err());
     assert!(
         crate::chain::unless_tampered::<()>(Err(Error::internal("db")), crate::chain::KEY_TAMPERED)

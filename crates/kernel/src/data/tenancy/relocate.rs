@@ -430,7 +430,8 @@ pub struct RelocationConflict {
     #[schema(example = "content_entries")]
     pub table: String,
     /// `reference` (a row that stays points to a row that goes, or the other way), `unique` (the
-    /// target tenant already has the value) or a code of the module.
+    /// target tenant, or for a value unique across tenants any row of the target database, already has the value),
+    /// `taken` (another tenant of the target database holds the primary key) or a code of the module.
     #[schema(example = "unique")]
     pub code: String,
     pub message: String,
@@ -654,6 +655,18 @@ pub(crate) mod errors {
             "{rows} queued events or due jobs of the tenant did not run in time; the tenant works \
              again. Try later, or raise AUTOXIDE_RELOCATION_DRAIN_SECONDS.",
         )
+        .with_param("rows", rows)
+    }
+
+    /// Rows going that the target database refuses: another tenant holds their key or unique value there.
+    pub fn rows_refused(table: &str, rows: u64) -> Error {
+        Error::conflict(
+            "tenancy.relocation_rows_refused",
+            "Table `{table}`: {rows} rows cannot be written at the target, because another tenant of that database \
+             holds their key or unique value. The run fails and the tenants serve again; change those rows on one \
+             side (a dry run lists them), then start a new run.",
+        )
+        .with_param("table", table)
         .with_param("rows", rows)
     }
 

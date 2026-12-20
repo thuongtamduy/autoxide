@@ -504,7 +504,9 @@ impl ScimService {
             // Hệ thống danh tính nắm email từ nay: tài khoản không còn là đăng ký tự làm chờ xác minh.
             crate::pending_registration::clear_pending_in(transaction, id).await?;
         }
-        if email_changed && link_before.is_some() {
+        // Đổi email của tài khoản đã liên kết: khoá mọi cửa vào (gồm kết thúc quyền tạm).
+        let locked_out = email_changed && link_before.is_some();
+        if locked_out {
             // Email đổi qua SCIM: mọi cách vào tài khoản gắn với email cũ đóng lại trong CÙNG
             // transaction — mật khẩu, phiên, refresh token, API key, passkey, TOTP, link đăng nhập /
             // đặt lại đang chờ, liên kết đăng nhập ngoài. Không thì người đã giữ tài khoản dưới email
@@ -515,8 +517,13 @@ impl ScimService {
             tracing::info!(user_id = %id, "SCIM email change: sign-in credentials revoked");
         }
         if was_active && !input.active {
-            // Nhân viên nghỉ: mọi đường vào đóng ngay, cùng transaction với việc khoá.
+            // Nhân viên nghỉ: mọi đường vào đóng ngay, cùng transaction với việc khoá; quyền tạm đang chạy cũng hết.
             crate::session::SessionService::revoke_user(transaction, id).await?;
+            // `lock_out_in` ở trên đã kết thúc quyền tạm; gọi lại sau khi giữ khoá chia sẻ là ngược thứ tự khoá (dòng
+            // kích hoạt trước khoá chia sẻ).
+            if !locked_out {
+                self.users.end_temporary_access(transaction, tenant, actor, id).await?;
+            }
             crate::user::revoke_pending_in(transaction, tenant, id).await?;
             crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, id).await?;
             // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập của nhân viên nghỉ: thu hồi như

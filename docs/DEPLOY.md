@@ -215,8 +215,10 @@ sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
 ```
 
 Build inside this repository: its `.cargo/config.toml` sets `LIBSQLITE3_FLAGS="-DSQLITE_ENABLE_QPSG"` (SQLite reuses
-compiled statements: about half the CPU per request). A binary built elsewhere (your own workspace, `cargo install`)
-needs the same: copy that file or set the variable. `autoxide doctor` warns when it is missing.
+compiled statements: about half the CPU per request) and `AWS_LC_SYS_USE_SYSTEM=0` (the TLS crypto library is built from
+the bundled source, never linked from a copy installed on the machine). A binary built elsewhere (your own workspace,
+`cargo install`) should use the same: copy that file or set the variables. `autoxide doctor` warns when the SQLite flag is
+missing.
 
 ### 2. Prepare a directory
 
@@ -360,9 +362,9 @@ First run: README, [Try it with Docker](../README.md#try-it-with-docker-no-build
 
 ## Building from source
 
-- [Rust](https://rustup.rs) (`rustup` installs the toolchain pinned in `rust-toolchain.toml`) and a C compiler (SQLite
-  and libwebp are bundled; Debian/Ubuntu: `sudo apt install build-essential`). Working on the code, tests and the gate:
-  [`CONTRIBUTING.md`](../.github/CONTRIBUTING.md).
+- [Rust](https://rustup.rs) (`rustup` installs the toolchain pinned in `rust-toolchain.toml`) and a C compiler (SQLite,
+  libwebp and AWS-LC, the TLS crypto library, are bundled; Debian/Ubuntu: `sudo apt install build-essential`). Working
+  on the code, tests and the gate: [`CONTRIBUTING.md`](../.github/CONTRIBUTING.md).
 - The first build (`cargo build --release` or `docker build`) takes 20 minutes to over an hour and needs at least 4 GB
   of memory (8 GB comfortable; raise Docker Desktop's limit if the build is killed).
 - Behind a company proxy: `cargo` and `rustup` read `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`; `docker build` does not

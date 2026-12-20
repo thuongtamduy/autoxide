@@ -453,7 +453,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Bản nâng cấp chỉ xét đúng các trường bản đã phát hành từng băm (danh sách viết cứng trong `u0003`), để nguyên khách
   có chuỗi / khoá chuỗi không kiểm được (có log; doctor `audit.unkeyed_hashes` báo số dòng còn lại, task
   `audit.clear_unkeyed_hashes` làm lại sau khi sửa chuỗi), và từ chối lùi khi đã bỏ dữ liệu dòng nào. Job dọn xoá bằng
-  chứng riêng dòng cùng dòng.
+  chứng riêng dòng cùng dòng. Đọc theo lô keyset 500 dòng theo `id` (không nạp hết dòng của khách); kiểm và sửa
+  vẫn một transaction mỗi khách (kiểm phải giữ khoá đầu chuỗi). Chạy chen với task xoay khoá chuỗi không bỏ sót bằng
+  chứng: lô bàn giao cuối (giữ khoá đầu chuỗi) kiểm lại bằng chứng từ đầu và ký lại bằng chứng còn mang khoá chờ bàn
+  giao, mỗi transaction tối đa một lô rồi trả lô kế; bước bỏ dữ liệu thấy chuỗi "hỏng" mà danh sách khoá đã đổi thì đọc
+  lại khoá và làm lại một lần. Trên SQLite nên chạy lần lượt (một kết nối ghi: bên xoay khoá chờ, có thể hết giờ).
   Vì: băm lại cần giá trị gốc (không còn); đổi dữ liệu dòng làm mã băm dòng gãy; băm lại cả chuỗi làm checkpoint đã
   neo ra ngoài không khớp. Giới hạn: xoay khoá gốc thì mã mới khác mã cũ của cùng giá trị (không so khớp qua mốc xoay);
   dòng bị bỏ dữ liệu mất cả `access` trong `details` (như dòng của tài khoản đã xoá); dòng chép sang khách khác khi
@@ -1344,7 +1348,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chia sẻ lúc đang giữ quyền tạm** (role kích hoạt có hạn): MỌI chia sẻ (cho mình, người khác, key "chỉ bản ghi đã
   chọn") có hạn không vượt hạn quyền tạm và mang dấu `kernel_shares.temporary_until`; quyền tạm kết thúc sớm thì module
   xác thực gọi `Shares::withdraw_temporary` trong transaction kết thúc đó — người giữ tự kết thúc, gỡ membership / luật
-  kích hoạt, xoá role, xoá tài khoản (rút mọi chia sẻ có dấu của người đó, event `kernel.share_revoked`). Vì: không
+  kích hoạt, xoá role, xoá / tắt / khoá hết cửa vào tài khoản, SCIM cho nghỉ: rút mọi chia sẻ có dấu của người đó
+  (event `kernel.share_revoked`); bật lại tài khoản không làm quyền tạm sống lại. Vì: không
   biết permission nào đến từ role tạm — đóng thay vì mở. Chia bằng quyền tạm không đè chia sẻ lâu dài đã có (cùng bản
   ghi, người nhận, quan hệ): rút quyền tạm không được lấy mất chia sẻ người khác đã cho.
   Khoá: mọi lệnh ghi nhiều dòng chia sẻ (kết thúc theo bản ghi / người chia / chủ thể, rút ngắn hạn, bỏ người chia) lấy
@@ -1352,39 +1357,46 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   quyền tạm khoá lần kích hoạt trước: chúng chạy lần lượt trong một khách, không khoá chéo — kể cả transaction đụng dòng
   chia sẻ qua nhiều lượt (xoá role, xoá tài khoản). Chia lại khoá dòng chia sẻ trước khi quyết, nên thu hồi cùng lúc
   không bị "hồi sinh".
+  Kích hoạt kiểm dưới khoá dòng người dùng rằng tài khoản chưa bị tắt và phiên còn sống: lần tắt / khoá chen trước thì
+  không kích hoạt được (bật lại không làm quyền tạm sống lại).
   Thu hồi một key khoá dòng chủ key trước dòng key, như xoá / khoá tài khoản: thứ tự người dùng → key → khoá ghi chia
   sẻ ở mọi đường.
   Giới hạn: lệnh chia đang chạy đúng lúc quyền tạm kết thúc sớm (quyền đọc lúc xác thực) có thể ra chia sẻ sống tới hạn
   cũ của quyền tạm; lệnh chia chạy đúng lúc bản ghi bị xoá có thể để lại dòng chia sẻ còn sống của bản ghi không còn
-  (không ai đọc được gì qua nó); khoá / tắt tài khoản hay mất MFA không kết thúc lần kích hoạt nên không rút chia sẻ. Cả hai vẫn hết
-  theo hạn quyền tạm (trần `max_minutes` của luật kích hoạt).
+  (không ai đọc được gì qua nó); mất MFA không kết thúc lần kích hoạt nên không rút chia sẻ. Chia sẻ đó vẫn hết theo hạn
+  quyền tạm (trần `max_minutes` của luật kích hoạt).
   Giới hạn: tách / gộp khách thì chia sẻ ở lại khách nguồn.
 - **Sync ngoại tuyến xét chia sẻ** khi tài nguyên khai `SyncResource::shared_as(kind)`: luồng thay đổi lọc như
   `scope_on` (phạm vi HOẶC được chia, key "chỉ bản ghi đã chọn" chỉ thấy bản ghi chia cho key); chia sẻ ghi một dòng
   thay đổi để thiết bị người được chia nhận ngay.
 - **Chia sẻ kết thúc gửi dấu xoá theo người nhận:** thu hồi, rút quyền tạm, xoá bản ghi KẾT THÚC dòng
   (`kernel_shares.ended_at`, bỏ người chia `granted_by`) thay vì xoá; luồng thay đổi của người gọi thêm mục cho bản ghi
-  có chia sẻ tới họ kết thúc hay hết hạn sau con trỏ (tới dòng cuối trang, key "chỉ bản ghi đã chọn" chỉ theo chia sẻ
-  cho key, rào nút áp như mục thường) — module tải lại theo quyền hiện tại (`read_latest()`, bản sao trễ sẽ giữ bản
-  ghi trên thiết bị mãi; tải theo khúc 500 id), không đọc được nữa thì là dấu xoá; trang vì thế có thể dài hơn
-  `limit`. Các mục này đứng ĐẦU trang, mang con trỏ thiết bị gửi lên (trang không có dòng thay đổi thì mục cuối mang
-  con trỏ cuối trang): thiết bị lưu con trỏ sau từng mục rồi dừng giữa trang vẫn nhận lại chúng lần sau. Worker
-  dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn thế đã phải tải lại). Xoá chủ thể (người
-  dùng, API key, role) thì xoá thẳng mọi dòng của chủ thể đó (nút không bị xoá, chỉ đổi trạng thái). Xoá tài khoản
-  người chia: chia sẻ người đó làm ở lại (của bản ghi) nhưng bỏ id họ (`granted_by` = UUID rỗng).
+  có chia sẻ tới họ kết thúc (`ended_at`) hay hết hạn (`expires_at`, tính lúc đọc) sau con trỏ (key "chỉ bản ghi đã
+  chọn" chỉ theo chia sẻ cho key) — module tải lại theo quyền hiện tại (`read_latest()`, bản sao trễ sẽ giữ bản ghi
+  trên thiết bị mãi), không đọc được nữa thì là dấu xoá. Con trỏ gồm vị trí dòng thay đổi và vị trí keyset (lúc kết
+  thúc, id chia sẻ) như mọi danh sách khác (index `(tenant_id, ended_at, id)`, `(tenant_id, expires_at, id)`); một
+  trang không quá `limit` mục, mục chia sẻ kết thúc đi trước. Phần đã qua mốc ổn định (10 giây) phân trang keyset; phần
+  mới hơn chỉ gửi kèm chỗ còn trống, vị trí (cả `next`) không vượt mốc — lệnh kết thúc commit muộn vẫn tới, mục mới có
+  thể đến lại (vô hại); trang có dòng thay đổi mà còn mục mới chưa vừa thì báo còn trang sau, trang không còn chỗ thì
+  phần dư tới khi qua mốc. Rào nút: báo bản ghi có dòng thay đổi trong rào
+  hay đang ở nút trong rào (tra nút theo lô `ShareTarget::targets`, rào xét gộp), không lộ id ngoài rào. Worker dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn
+  thế đã phải tải lại). Xoá chủ thể (người dùng, API key, role) thì xoá thẳng mọi dòng của chủ thể đó (nút không bị
+  xoá, chỉ đổi trạng thái). Xoá tài khoản người chia: chia sẻ người đó làm ở lại (của bản ghi) nhưng bỏ id họ
+  (`granted_by` = UUID rỗng).
   Vì: dòng thay đổi cũ của bản ghi nằm ở nút của chủ, người hết được chia không còn thấy; đọc thẳng từ chia sẻ không
   cần ghi gì lúc hết hạn và không cần bảng mới (dòng chia sẻ đã có người nhận và bản ghi).
   Giới hạn: mất phạm vi (đổi nút, mất role, role / nút được chia bị xoá) không gửi dấu xoá — luồng thay đổi theo bản
   ghi, không giữ ai từng là thành viên role / nút; app tải lại danh sách để dọn. Theo role / nút HIỆN TẠI: người vừa
   vào role có thể nhận dấu xoá (chỉ id, cùng khách, qua rào nút) của bản ghi từng chia cho role mà họ chưa từng thấy.
-  Thu hồi ghi một dòng thay đổi ở nút hiện tại của bản ghi (như lúc chia): người có rào nút chỉ nhận dấu xoá cho bản
-  ghi có dòng thay đổi trong rào, và dòng lúc chia có thể đã bị dọn. Giới hạn: chia sẻ sống lâu hơn hạn giữ của sync
-  rồi tự HẾT HẠN (không ai ghi gì) không tới thiết bị người có rào nút nếu bản ghi không đổi trong hạn giữ.
-  Giới hạn: số mục chia sẻ đã kết thúc trong một trang không có trần (một lệnh kết thúc hàng loạt ghi cùng một mốc
-  `ended_at`, con trỏ là mốc mili giây nên không cắt được giữa các dòng trùng mốc); kết thúc rất nhiều chia sẻ của một
-  người cùng lúc thì trang đó lớn và chậm. Cần con trỏ có khoá phụ mới chia trang được.
   Key "chỉ bản ghi đã chọn" chỉ theo chia sẻ cho key: chủ key chỉ chọn được bản ghi mình quản lý bằng phạm vi của chính
   mình (không qua chia sẻ), nên key mất bản ghi theo chủ là mất phạm vi — cùng giới hạn trên.
+  Giới hạn: không con trỏ (vừa tải danh sách) thì vị trí chia sẻ kết thúc bắt đầu ở mốc ổn định — app gọi luồng thay
+  đổi ngay sau khi tải danh sách; chia sẻ kết thúc giữa lúc tải và lúc gọi, quá 10 giây, không tới. Lần gọi đầu không
+  ra mục nào thì không có con trỏ (`next_cursor` chỉ báo còn trang): thiết bị gọi tiếp không con trỏ, chia sẻ kết thúc
+  trong lúc đó không tới tới khi có mục đầu tiên hay app tải lại danh sách.
+  Giới hạn: index theo khách, không theo người nhận — mỗi lần đồng bộ quét các chia sẻ đã kết thúc của khách sau con trỏ
+  rồi lọc người nhận; transaction kết thúc chia sẻ chạy lâu hơn mốc ổn định (10 giây) có thể lọt thiết bị đồng bộ giữa
+  chừng (như dòng thay đổi).
 - **Ai giữ permission X ở nút Y** (`unstable::access::PermissionHolders`, `auth` cung cấp; module dùng khai
   `Manifest::optional`): trang keyset theo user id, chỉ tài khoản của khách. Người có trong kết quả khi và chỉ khi
   `require_at(X, OrgTarget::unowned(Y))` (X không theo nút: `require`) qua với quyền chạy nền của họ (X phải có trong
@@ -1567,8 +1579,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Khoá nghỉ** bọc với AAD gồm việc nghỉ + `retired_sequence`; chỉ mở bằng đúng AAD các cột của dòng nêu (sửa tay
   `retired_at` / `retired_sequence` thì khoá không mở, mã `kernel.data_key_unreadable`). Kiểm chuỗi audit (doctor, job,
   API) coi khoá chuỗi / khoá ký checkpoint không mở được là chuỗi `broken` kèm lý do, không phải lỗi; job không ký được
-  kết quả thì lưu kết quả không ký (đọc lại vẫn báo `broken`). Mã 503 như `db.tenant_key_missing`: người vận hành khôi
-  phục dòng / kho khoá; cách bọc lạ (`wrapped_with`) vẫn là lỗi nội bộ (bản mới hơn có thể thêm cách bọc). Chuỗi audit từ chối chữ ký khoá nghỉ sau mốc. Xoay khoá
+  kết quả thì lưu kết quả không ký (đọc lại vẫn báo `broken`). Thiếu kho khoá, khoá khách chưa khởi tạo,
+  `db.tenant_key_missing`, `kernel.data_key_unreadable`, `kernel.secret_key_required` / `_retired` trả 500 có mã ổn định
+  (REST và MCP trả nguyên mã, chỉ lỗi nội bộ không mã bị che), không phải 503: lỗi cấu hình / dữ liệu phía
+  máy chủ, gọi lại không tự khỏi (503 chỉ cho lỗi tạm thời, RFC 9110 mục 15.6.4); người vận hành khôi phục dòng / kho khoá; cách bọc lạ (`wrapped_with`) vẫn là lỗi nội bộ (bản mới hơn có thể thêm cách bọc). Chuỗi audit từ chối chữ ký khoá nghỉ sau mốc. Xoay khoá
   chuỗi chỉ bằng `audit.rotate_chain_key` khi không máy chủ nào ghi (`ACTIVE_TTL` = 60 s).
   Giới hạn (chỉ checkpoint neo ra ngoài bắt được): kẻ có khoá nghỉ bị lộ + quyền ghi database cắt chuỗi về ≤ mốc,
   băm lại `v1`, ký đầu chuỗi với `v2_from` mới.
@@ -1972,9 +1986,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khách nhận là xung đột `unique` của kế hoạch, không phải dòng bị bỏ im lặng. Hook hỏi ở kế hoạch và cuối bước đóng
   băng (như `RelocationCheck`); câu trả lời lúc đó lưu vào lượt (`options.remaps`), bước chép và kiểm dùng bản đã lưu
   (cùng một bản đồ dù hook không tất định); bước dọn của lượt gộp xoá hết dòng của khách bị gộp, không cần bản đồ.
-  Cuối bước đóng băng của MỌI lượt gộp tính lại xung đột unique / tham chiếu (khách nhận ghi được tới lúc đó; dòng mới
-  trùng thì bước chép bỏ dòng, bước kiểm lệch mãi): có thì dừng lượt. Từ chối: dòng đích thiếu
-  (`tenancy.relocation_remap_missing`), sai hợp đồng (`tenancy.relocation_remap_invalid`: nhiều-một, một dòng sang hai,
+  Cuối bước đóng băng của MỌI lượt gộp tính lại xung đột unique / tham chiếu (khách nhận ghi được tới lúc đó): có thì
+  dừng lượt. Dòng mà khách KHÁC của database đích giữ khoá chính (`taken`, bản sao giữ lại khi tách; tra theo lô bằng
+  cột UUID đầu của khoá) hay giá trị unique toàn cục: kế hoạch báo; bước chép (tách lẫn gộp) kiểm lại trước khi ghi gì,
+  rồi lượt gộp kiểm lần nữa trong transaction chép (`ON CONFLICT DO NOTHING` bỏ im lặng dòng ghi chen) — có thì
+  rollback, lượt `failed` (`tenancy.relocation_rows_refused`), các khách phục vụ lại. Vì: chép lại không bao giờ qua, và
+  không được giữ hai khách đóng băng chờ người gỡ dòng của một khách không liên quan. Từ chối: dòng đích thiếu
+  (`tenancy.relocation_remap_missing`), sai hợp đồng (mỗi luật một mã `tenancy.relocation_remap_*`, câu dịch trọn,
+  không chèn câu tiếng Anh làm tham số: nhiều-một, một dòng sang hai,
   dòng nguồn không có, cột không phải UUID hay là cột khoá AAD của cột niêm phong, một cột trỏ hai bảng có ánh xạ, bảng
   kernel không chép, bảng `referenced` theo cột khác `id`, bảng luật bắt giữ ở mọi tầng `follow`); khai cột `follow` làm
   tham chiếu thì báo lúc khởi động. Lỗi của hook (database) là lỗi của bước, chạy lại được. Bước dọn của lượt gộp xoá
@@ -2051,8 +2070,6 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `start`; chạy ở mọi đường đặt / gỡ (REST, nhân sự nền tảng, MCP), sau quyền và step-up, trong transaction ghi sau khoá
   cài đặt của khách; lỗi của module tới người gọi nguyên vẹn. Vì: giá trị đúng dạng vẫn có thể nguy hiểm cho khách
   này lúc này (`auth.sso_only` khi chưa có tài khoản khẩn cấp). Module vẫn tự kiểm chiều ngược (gỡ thứ cài đặt cần).
-- **Module cache dữ liệu theo khách dùng chung nhịp `AUTOXIDE_TENANCY_CACHE_SECONDS`** (`TenantDirectory::cache_ttl`),
-  không viết cứng: một biến cho mọi thứ "máy chủ khác thấy thay đổi sau bao lâu".
 - **Hạn mức số nút giữ chỗ theo từng lần tính** (`organizations`): tạo nút dùng mã `organizations.unit:<id>`, bỏ lưu
   trữ / đổi loại mỗi lần một mã mới `organizations.unit:<id>:<slot>`; dòng nút nhớ mã đang tính (`quota_slot` chung,
   `type_slot` theo loại), lưu trữ / đổi loại trả đúng mã đọc trong transaction đã khoá.
@@ -2154,7 +2171,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `summary` khi `public = false`.
 
 ### mail
-- **Gửi qua job.** `Mailer::send` chỉ kiểm rồi xếp job `mail.send` trên database của khách; `lettre` (rustls / `ring`)
+- **Gửi qua job.** `Mailer::send` chỉ kiểm rồi xếp job `mail.send` trên database của khách; `lettre` (rustls / `aws-lc-rs`)
   khi có `AUTOXIDE_MAIL_SMTP_URL`, không thì ghi `.eml`. Khách dùng SMTP riêng qua `mail.connection.smtp.*`. Không gửi
   mật khẩu qua mail.
 - **Lỗi người nhận** chỉ là SMTP 5xx mã `5.1.x` / `5.2.x` (không retry, phát `mail.delivery_failed`); 5xx khác retry.
@@ -3240,19 +3257,18 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **`/metrics` chỉ phục vụ trên `AUTOXIDE_HTTP_METRICS_ADDRESS`** (port riêng), không bao giờ trên port API, vì không có
   xác thực: bật `AUTOXIDE_HTTP_METRICS` mà thiếu địa chỉ thì `serve` và `doctor` từ chối. Nhãn số đo
   không dùng ID khách / tổ chức / người (gate `metric-labels`).
-- **TLS: rustls với `ring`, đích là `aws-lc-rs`** (rà 07/12/2026): `ring` không có trao đổi khoá hậu lượng tử, hàm
-  provider của nó deprecated; `aws-lc-rs` là mặc định của rustls, có FIPS. Chưa chuyển vì đổi gọn trong một phiên thì
-  không kiểm được các nền tảng chỉ chạy thật trên CI.
-  Khi chuyển (một bước riêng, trước 1.x): feature `aws-lc-rs` cho `rustls`, `sqlx`, `lettre`, `reqwest`; `deny.toml`
-  thêm license `OpenSSL`; `Dockerfile` có thể cần `cmake`, Windows MSVC cần NASM; kiểm musl, `aarch64`, cỡ binary, thời
-  gian build (`native-binaries.yml`). `ring` dùng trực tiếp (`Sealer`, RS256 của OIDC) giữ nguyên.
-  Trong lúc còn `ring`: không còn hàm công khai nào dựng sẵn provider `ring` mà không deprecated (`ring::default_provider`
-  từ rustls 0.23.48, `ClientConfig::builder` từ 0.23.49), nên kernel tự ghép provider đó (`security/tls.rs`, thuật toán
-  chữ ký từ `rustls-webpki`, luật `single-copy` giữ đúng bản rustls dùng), chép đúng `default_provider()`; chuyển
-  `aws-lc-rs` thì gỡ.
-  Giới hạn: test không so được với `default_provider()` (deprecated), nên rustls đổi provider `ring` ở bản vá sau thì
-  không test nào đỏ — nâng rustls (kể cả PR Dependabot) phải đối chiếu tay `src/crypto/ring/mod.rs` với `security/tls.rs`.
-- **Trace OTLP chỉ qua `http://`** (cần TLS thì chạy collector cạnh máy chủ), vì TLS kéo `aws-lc-rs` xung đột `ring`.
+- **TLS: rustls với provider `aws-lc-rs`, một provider duy nhất** (rà 20/12/2026): mọi thư viện TLS bật `aws-lc-rs`;
+  `deny.toml` cấm feature `ring` của rustls; `AWS_LC_SYS_USE_SYSTEM=0` (`.cargo/config.toml`) không link AWS-LC hệ thống.
+  Vì: provider `ring` của rustls deprecated (không có trao đổi khoá hậu lượng tử); `aws-lc-rs` là mặc định của rustls,
+  đặt X25519MLKEM768 đầu; trên các target phát hành dựng bằng `cc`, không cần CMake hay NASM. Crate `ring` vẫn dùng thẳng.
+  Giới hạn: không bật FIPS — feature `fips` thêm `aws-lc-fips-sys` (CMake + Go); test `security::tls` khẳng định
+  `fips()` là `false`.
+- **Trace OTLP qua `http://` hay `https://`**: kiểm chứng chỉ bằng kho của hệ điều hành; client của bộ xuất không theo
+  redirect, để header OTLP (thường mang API key) chỉ tới đúng collector.
+  Giới hạn: mỗi lần gửi tối đa 10 giây tới khi nhận header phản hồi (mặc định của OpenTelemetry), quá 10 giây từ lần
+  gửi đầu thì không retry nữa (một lô ~20 giây); đặt bằng code nên `OTEL_EXPORTER_OTLP_TIMEOUT` không có tác dụng.
+  Chưa có test bắt tay TLS thật tới collector (repo không sinh chứng chỉ test, kho của hệ điều hành không thay được
+  trong test).
 - **Metrics và log qua OTLP** mặc định tắt; metrics qua cầu nối tự viết (không thêm crate), log qua
   `opentelemetry-appender-tracing`.
 - **Nhật ký request theo khách** (`kernel_request_log`): không thân / header xác thực / query. Mặc định bỏ lần đọc thành
