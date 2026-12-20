@@ -2,7 +2,8 @@
 //! bên gửi nêu qua `Mail::to_user`). Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (quyền xoá dữ liệu của chủ thể); event
 //! không mang email, nên không có địa chỉ thô nào nằm lại trong outbox, webhook hay nhật ký kiểm toán.
 //!
-//! - Nhật ký thư: xoá mọi dòng `user_id` = tài khoản.
+//! - Nhật ký thư: xoá mọi dòng `user_id` = tài khoản; thư riêng tư đang chờ tới tài khoản đó (`crate::private`, theo
+//!   cột `user_id` của chính bảng thư — kể cả khi dòng nhật ký đã dọn theo hạn) cũng xoá, job của nó không gửi.
 //! - Sổ dội: xoá dòng gắn tài khoản; TRỪ dòng đang chặn vì khiếu nại spam hay chặn tay — đó là lời từ chối nhận thư của
 //!   chính chủ địa chỉ, xoá thì thư lại đi tới họ (như lịch dọn theo hạn, `bounces/mod.rs`). Dòng ấy chỉ bỏ liên kết với
 //!   tài khoản (`user_id` rỗng) và hết hạn theo luật của sổ dội; xoá hẳn theo yêu cầu qua `DELETE /mail/bounces/{id}`.
@@ -21,6 +22,7 @@ use uuid::Uuid;
 use crate::bounces::Reason;
 use crate::bounces::entity::MailBounce;
 use crate::messages::entity::MailMessage;
+use crate::private::entity::PrivateRecipient;
 
 /// Nghe `auth.user_deleted`, lúc module bật cũng như tắt (chỉ cần database).
 pub(crate) struct ForgetUser;
@@ -36,6 +38,12 @@ impl EventHandler for ForgetUser {
 /// Xoá dữ liệu mail của tài khoản `user_id` ở khách `tenant` trong một transaction ngắn (theo index `user_id`).
 pub(crate) async fn forget(tenant: &TenantContext, user_id: Uuid) -> Result<(), Error> {
     let transaction = tenant.db().begin_write().await?;
+    // Thư riêng tư đang chờ tới tài khoản này: job chạy sau đó thất bại `mail.recipient_forgotten`, không gửi.
+    transaction
+        .delete::<PrivateRecipient>()
+        .filter(PrivateRecipient::USER_ID.eq(Some(user_id)))
+        .exec()
+        .await?;
     let messages = transaction
         .delete::<MailMessage>()
         .filter(MailMessage::USER_ID.eq(Some(user_id)))

@@ -1,0 +1,207 @@
+//! Xoay khoá gốc: chủ thể đăng ký trước khi xoay (mã băm theo khoá cũ) vẫn tra ra khi khoá cũ còn ở
+//! `AUTOXIDE_SECRET_KEY_PREVIOUS`; lần đăng ký / tra lại (`resolve`) ghi lại mã băm theo khoá mới — gỡ khoá cũ sau đó
+//! không mất chủ thể. Lần tra chỉ đọc không ghi gì. Chạy trên database gate đang chọn (SQLite và Postgres).
+
+use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::{Method, StatusCode};
+use autoxide_testkit::{TestApp, TestDatabase};
+use serde_json::json;
+use uuid::Uuid;
+
+use super::{ALL, rest};
+use crate::api::{Subject as ApiSubject, SubjectConsents};
+use crate::entity::Subject;
+use crate::subjects::{EMAIL, Identifier, LOOKUP_KEY, hash_with, renew_hash};
+
+const OLD: &str = "old-root-key-for-the-rotation-test-0123456789";
+const NEW: &str = "new-root-key-for-the-rotation-test-0123456789";
+
+/// Mã băm của email `value` theo khoá gốc `master`.
+async fn hash_under(app: &TestApp, tenant: &TenantContext, master: &str, value: &str) -> String {
+    let key = SecretKey::new(app.database().clone(), Some(master.as_bytes().to_vec()))
+        .derive_for(tenant.id(), LOOKUP_KEY)
+        .await
+        .unwrap();
+    hash_with(&key, &Identifier::parse(EMAIL, value).unwrap())
+}
+
+/// Ghi thẳng một chủ thể email có mã băm `hash`, giờ `at`; trả ID chủ thể.
+async fn insert(tenant: &TenantContext, hash: String, at: Timestamp) -> Uuid {
+    let subject_id = Uuid::now_v7();
+    let tx = tenant.db().begin_write().await.unwrap();
+    tx.insert(Subject {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        subject_id,
+        kind: EMAIL.to_owned(),
+        lookup_hash: hash,
+        contact_id: None,
+        birth_date: None,
+        representative_basis: None,
+        erased_at: None,
+        created_at: at,
+        updated_at: at,
+    })
+    .exec()
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    subject_id
+}
+
+async fn row(tenant: &TenantContext, subject_id: Uuid) -> Subject {
+    tenant
+        .db()
+        .read_latest()
+        .find::<Subject>()
+        .filter(Subject::SUBJECT_ID.eq(subject_id))
+        .one()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+async fn resolve(app: &TestApp, value: &str) -> String {
+    let body = json!({"kind": "email", "value": value});
+    let (status, found) = rest(app, "POST", "/subjects/resolve", "dpo", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    found["data"]["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn chu_the_ghi_bang_khoa_cu_duoc_bam_lai_khi_tra_lai() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_SECRET_KEY", NEW)
+            .setting("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD)
+            .user("dpo", 0xd90, &ALL)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.default_tenant();
+        let at = Timestamp::now() - autoxide_kernel::time::Duration::from_hours(24);
+        let old = hash_under(&app, &tenant, OLD, "guest@example.com").await;
+        let new = hash_under(&app, &tenant, NEW, "guest@example.com").await;
+        assert_ne!(old, new);
+        let guest = insert(&tenant, old.clone(), at).await;
+
+        // Tra chỉ đọc (module khác hỏi đồng ý): tìm ra bằng khoá cũ, không ghi gì.
+        let consents = app.api::<dyn SubjectConsents>().unwrap();
+        let subject = ApiSubject::Email("guest@example.com".to_owned());
+        assert!(
+            !consents
+                .has_subject_consent(&tenant, &subject, "newsletter")
+                .await
+                .is_ok_and(|yes| yes)
+        );
+        assert_eq!(row(&tenant, guest).await.lookup_hash, old);
+
+        // Hai lần đăng ký / tra lại cùng lúc: cùng chủ thể (không chủ thể mới), mã băm ghi lại theo khoá mới một lần,
+        // `updated_at` không đổi.
+        let (a, b) =
+            tokio::join!(resolve(&app, "Guest@Example.com"), resolve(&app, "guest@example.com"));
+        assert_eq!(
+            (a.as_str(), b.as_str()),
+            (guest.to_string().as_str(), guest.to_string().as_str())
+        );
+        let renewed = row(&tenant, guest).await;
+        assert_eq!(renewed.lookup_hash, new, "the hash now follows the current key");
+        assert_eq!(renewed.updated_at, at);
+        let count = tenant.db().read_latest().find::<Subject>().count().await.unwrap();
+        assert_eq!(count, 1);
+
+        // Xoay khoá mà quên đặt khoá cũ: cùng người có hai dòng. Dòng theo khoá hiện tại thắng, dòng cũ giữ nguyên.
+        let stale =
+            insert(&tenant, hash_under(&app, &tenant, OLD, "twin@example.com").await, at).await;
+        let current =
+            insert(&tenant, hash_under(&app, &tenant, NEW, "twin@example.com").await, at).await;
+        assert_eq!(resolve(&app, "twin@example.com").await, current.to_string());
+        let twin = hash_under(&app, &tenant, OLD, "twin@example.com").await;
+        assert_eq!(row(&tenant, stale).await.lookup_hash, twin);
+    })
+    .await
+    .unwrap();
+}
+
+/// Băm lại có điều kiện (`renew_hash`): dòng đã đổi mã băm (bên khác vừa băm lại, hay chủ thể vừa bị xoá thành
+/// `erased:…`) thì không chạm — chủ thể đã xoá không sống lại, lần băm lại trễ không ghi đè lần mới hơn.
+#[tokio::test]
+async fn bam_lai_khong_ghi_de_dong_da_doi() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_SECRET_KEY", NEW)
+            .setting("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD)
+            .user("dpo", 0xd90, &ALL)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.default_tenant();
+        let at = Timestamp::now();
+        let old = hash_under(&app, &tenant, OLD, "late@example.com").await;
+        let new = hash_under(&app, &tenant, NEW, "late@example.com").await;
+        let late = insert(&tenant, old, at).await;
+        let stale = row(&tenant, late).await;
+
+        assert_eq!(renew_hash(&tenant, &stale, &new).await.unwrap(), 1);
+        // Lần thứ hai với bản đọc cũ: dòng đã mang mã mới, không đổi gì.
+        assert_eq!(renew_hash(&tenant, &stale, &new).await.unwrap(), 0);
+        assert_eq!(row(&tenant, late).await.lookup_hash, new);
+
+        // Chủ thể bị xoá sau lần đọc: không ghi mã băm tra được lên dòng đã xoá.
+        let erased = format!("erased:{}", stale.id.simple());
+        let tx = tenant.db().begin_write().await.unwrap();
+        tx.update::<Subject>()
+            .set(Subject::LOOKUP_HASH, erased.clone())
+            .filter(Subject::ID.eq(stale.id))
+            .exec()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let fresh = Subject { lookup_hash: new.clone(), ..stale };
+        assert_eq!(renew_hash(&tenant, &fresh, "another").await.unwrap(), 0);
+        assert_eq!(row(&tenant, late).await.lookup_hash, erased);
+    })
+    .await
+    .unwrap();
+}
+
+/// Chủ thể không tài khoản ghi bằng khoá cũ chỉ quay lại bằng cách xin link qua email: job gửi link băm lại mã theo khoá
+/// hiện tại (mã theo khoá mới là thứ còn tra được sau khi gỡ khoá cũ), `updated_at` không đổi.
+#[tokio::test]
+async fn xin_link_bam_lai_chu_the_khoa_cu() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_SECRET_KEY", NEW)
+            .setting("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD)
+            .user("dpo", 0xd90, &ALL)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.default_tenant();
+        let at = Timestamp::now() - autoxide_kernel::time::Duration::from_hours(24);
+        let old = hash_under(&app, &tenant, OLD, "walker@example.com").await;
+        let new = hash_under(&app, &tenant, NEW, "walker@example.com").await;
+        let walker = insert(&tenant, old, at).await;
+
+        let answer = app
+            .request(Method::POST, "/api/v1/privacy/subject-requests/links")
+            .json(json!({"email": "Walker@Example.com"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::ACCEPTED, "{}", answer.text());
+        while app.run_jobs().await.unwrap() > 0 {}
+
+        let renewed = row(&tenant, walker).await;
+        assert_eq!(renewed.lookup_hash, new, "the hash now follows the current key");
+        assert_eq!(renewed.updated_at, at);
+    })
+    .await
+    .unwrap();
+}

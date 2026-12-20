@@ -38,6 +38,7 @@
   "field:must be 1 to 64 lower-case letters, digits, `_` and `-`": "phải gồm 1 đến 64 chữ thường, chữ số, `_` và `-`",
   "field:must be `csv` or `xlsx`": "phải là `csv` hoặc `xlsx`",
   "field:must be `split` or `merge`": "phải là `split` hoặc `merge`",
+  "field:must be empty: the mail's recipient is private": "phải để trống: người nhận của thư là riêng tư",
   "field:must be a JSON object of text, e.g. {\"Title\": \"title\"}": "phải là một object JSON gồm chữ, vd {\"Tiêu đề\": \"title\"}",
   "field:must be a UUID": "phải là một UUID",
   "field:must be a date, `YYYY-MM-DD`": "phải là ngày, dạng `YYYY-MM-DD`",

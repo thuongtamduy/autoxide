@@ -51,6 +51,13 @@ async fn ban_xuat_co_so_doi_va_nhat_ky_thu_cua_chu_the() {
             mailer.send(&tenant, Mail::new("ada@example.com", "Hi", "Hello")).await.unwrap();
         }
         mailer.send(&tenant, Mail::new("bob@example.com", "Hi", "Hello")).await.unwrap();
+        // Thư riêng tư tới Bob (gắn tài khoản, và theo địa chỉ): không vào bản xuất — người đọc bản xuất không được biết.
+        for mail in [
+            Mail::new("bob@example.com", "Secret", "Hello").private_recipient().to_user(bob),
+            Mail::new("bob@example.com", "Secret", "Hello").private_recipient(),
+        ] {
+            mailer.send(&tenant, mail).await.unwrap();
+        }
         mailer.send(&tenant, Mail::new("cy@example.com", "Hi", "Hello")).await.unwrap();
         let suppress = app
             .post("/api/v1/mail/bounces/suppress")
@@ -75,7 +82,7 @@ async fn ban_xuat_co_so_doi_va_nhat_ky_thu_cua_chu_the() {
 
         let data = app.modules().personal_data().export(&tenant, bob).await.unwrap();
         assert_eq!(data["mail"]["bounces"], json!([]));
-        assert_eq!(data["mail"]["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(data["mail"]["messages"].as_array().unwrap().len(), 1, "{data:?}");
         // Địa chỉ đổi chủ: thư trước khi tài khoản của Cy có mặt không thuộc Cy.
         let data = app.modules().personal_data().export(&tenant, cy).await.unwrap();
         assert_eq!(data["mail"]["messages"], json!([]));

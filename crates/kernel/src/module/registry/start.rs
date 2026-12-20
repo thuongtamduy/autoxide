@@ -233,6 +233,23 @@ impl Modules {
                 secret_columns.push((table, column));
             }
         }
+        // Bảng không xuất: chỉ bảng chính module khai chính sách tách / gộp. Kiểm tiền tố `<module>_` thôi thì module `a`
+        // giấu được bảng `a_b_x` của module `a_b`, và gõ sai tên thì bảng vẫn bị xuất mà không ai biết; chính sách tách /
+        // gộp thì phải phủ đúng mọi bảng thật của khách (test của binary chặn bảng thiếu), nên tên ở đó là tên thật.
+        let mut unexported_tables = Vec::new();
+        for module in every() {
+            let manifest = module.manifest();
+            for table in manifest.unexported_tables {
+                if !manifest.relocation.tables().iter().any(|(own, _)| *own == table) {
+                    return Err(ModuleError(format!(
+                        "module `{}` leaves table `{table}` out of exports, but it is not one of the tables its \
+                         relocation policy declares",
+                        module.name()
+                    )));
+                }
+                unexported_tables.push(table);
+            }
+        }
         let mut control_plane = self.control_plane_tables();
         control_plane
             .extend(self.dormant.iter().flat_map(|module| module.manifest().control_plane_tables));
@@ -281,6 +298,7 @@ impl Modules {
             retained,
             retained_keys,
             secret_columns,
+            unexported_tables,
             policies,
             dormant,
             erase_hooks,

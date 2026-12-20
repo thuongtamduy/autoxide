@@ -68,8 +68,8 @@ pub(crate) struct SendMail {
     /// Thư tài khoản (`MailPriority::Account`): ngân sách gửi riêng.
     #[serde(default)]
     pub(crate) account: bool,
-    /// Người nhận riêng tư (`crate::private`): `to` rỗng, `rcpt` không có — địa chỉ ở bảng `mail_private_recipients`
-    /// theo ID job, bộ chạy điền vào lúc gửi.
+    /// Người nhận riêng tư (`crate::private`): payload job chỉ có cờ này ([`SendMail::placeholder`]) — cả thư ở bảng
+    /// `mail_private_recipients` theo ID job, bộ chạy đọc lúc gửi.
     #[serde(default)]
     pub(crate) private: bool,
 }
@@ -79,6 +79,27 @@ impl Job for SendMail {
 }
 
 impl SendMail {
+    /// Payload job của thư có người nhận riêng tư: không người nhận, tiêu đề, thân hay header — chỉ cờ `private`.
+    pub(crate) fn placeholder() -> Self {
+        SendMail {
+            to: String::new(),
+            cc: Vec::new(),
+            rcpt: None,
+            copy: None,
+            attachments: Vec::new(),
+            on_behalf_of: None,
+            message_id: None,
+            subject: String::new(),
+            text: String::new(),
+            html: None,
+            reply_to: None,
+            headers: Vec::new(),
+            dedupe_key: None,
+            account: false,
+            private: true,
+        }
+    }
+
     /// Người nhận của job này.
     pub(crate) fn recipient(&self) -> &str {
         self.rcpt.as_deref().unwrap_or(&self.to)
@@ -144,10 +165,36 @@ fn mailbox_ok(raw: &str) -> bool {
     }
     // Địa chỉ `lettre` đọc ra phải là địa chỉ thường theo luật email của kernel (không local part trong nháy, không ký
     // tự đặc biệt): lớp cách ly sandbox và sổ dội tách địa chỉ theo cùng luật đó, nên mọi lớp hiểu MỘT địa chỉ như nhau.
+    // Kiểm cả dạng gốc: header `To` mang đúng chữ bên gửi viết, mà viết thường có thể biến chữ bị cấm thành chữ hợp lệ
+    // (dấu Kelvin `K` U+212A thành `k` ASCII).
     raw.parse::<Mailbox>().is_ok_and(|mailbox| {
-        let email = autoxide_kernel::unstable::email::normalize(mailbox.email.as_ref());
+        let written = mailbox.email.as_ref();
+        let email = autoxide_kernel::unstable::email::normalize(written);
         autoxide_kernel::unstable::email::is_valid(&email)
+            && autoxide_kernel::unstable::email::is_valid(written.trim())
     })
+}
+
+#[cfg(test)]
+mod mailbox_tests {
+    use super::mailbox_ok;
+
+    #[test]
+    fn dia_chi_kiem_ca_dang_goc() {
+        for good in ["Ada <Ada@Example.com>", "КОТ@ПРИМЕР.РФ", "Grace.Hopper@Example.com"]
+        {
+            assert!(mailbox_ok(good), "{good}");
+        }
+        // Dấu Kelvin `K` (U+212A) viết thường thành `k` ASCII: chỉ dạng gốc bị từ chối (NFKC đổi nó).
+        assert!(autoxide_kernel::unstable::email::is_valid(
+            "\u{212A}ot@example.com".to_lowercase().as_str()
+        ));
+        for bad in
+            ["\u{212A}ot@example.com", "Kot <\u{212A}OT@example.com>", "a\r\nBcc: x@example.com"]
+        {
+            assert!(!mailbox_ok(bad), "{bad}");
+        }
+    }
 }
 
 /// Khoá chống trùng của job cho người nhận `address` (đã chuẩn hoá) của thư có khoá `key`: `to` giữ khoá cũ
@@ -310,18 +357,15 @@ impl Mailer for MailService {
                     .skip_if_suppressed(tenant, &address, dedupe, mail.private_recipient)
                     .await?
             {
+                // Thư riêng tư bị bỏ: không dòng nhật ký nào — dòng `skipped` không người nhận nói "người nhận nằm trong
+                // sổ chặn", mà sổ chặn đọc được (`mail.bounces.read`); khách ít địa chỉ bị chặn thì lộ thẳng địa chỉ.
+                if mail.private_recipient {
+                    continue;
+                }
                 // Lỗi chỉ ghi log: bên gọi không được nhận lỗi riêng cho địa chỉ bị chặn.
                 if let Err(error) = self
                     .messages
-                    .skipped(
-                        tenant,
-                        &recipient,
-                        dedupe,
-                        copy,
-                        mail.to_user,
-                        message_id,
-                        mail.private_recipient,
-                    )
+                    .skipped(tenant, &recipient, dedupe, copy, mail.to_user, message_id)
                     .await
                 {
                     tracing::warn!(error = %error, "mail log not updated for a skipped mail");
@@ -332,32 +376,47 @@ impl Mailer for MailService {
             let mut options = EnqueueOptions::default().max_attempts(SEND_ATTEMPTS);
             if let Some(key) = dedupe {
                 let address = crate::bounces::address_of(&recipient).unwrap_or_default();
-                options = options.unique_key(unique_key(key, copy, &address));
+                // Thư riêng tư: khoá của bên gửi (vd mã yêu cầu) chỉ còn dạng HMAC theo khoá của khách trong bảng job
+                // (giữ 7 ngày sau khi xong) — cùng khoá vẫn ra cùng mã, chống trùng như thường.
+                let key = if mail.private_recipient {
+                    self.messages.private_dedupe(tenant, key).await?
+                } else {
+                    key.to_owned()
+                };
+                options = options.unique_key(unique_key(&key, copy, &address));
             }
-            // Dòng nhật ký tính trước khi mở transaction (mã băm người nhận đọc khoá của khách).
-            let entry = self
-                .messages
-                .entry(
-                    tenant,
-                    &recipient,
-                    dedupe,
-                    Status::Queued,
-                    copy,
-                    mail.to_user,
+            // Dòng nhật ký tính trước khi mở transaction (mã băm người nhận đọc khoá của khách). Thư riêng tư: chỉ dòng ở
+            // nhật ký riêng (`crate::private`), không dòng nào ở nhật ký chung.
+            let entry = if mail.private_recipient {
+                let address = crate::bounces::address_of(&recipient)
+                    .unwrap_or_else(|| recipient.trim().to_lowercase());
+                Log::Private(crate::private::Kept {
+                    user_id: mail.to_user,
                     message_id,
-                    mail.private_recipient,
-                )
-                .await?;
-            // Người nhận riêng tư: địa chỉ không vào payload (bảng job giữ 7 ngày sau khi xong), mà vào bảng riêng.
-            let (to, rcpt, private) = if mail.private_recipient {
-                (String::new(), None, Some(recipient))
+                    recipient_hash: self
+                        .messages
+                        .private_hash(tenant, message_id, &address)
+                        .await?,
+                })
             } else {
-                (mail.to.trim().to_owned(), Some(recipient), None)
+                Log::Public(
+                    self.messages
+                        .entry(
+                            tenant,
+                            &recipient,
+                            dedupe,
+                            Status::Queued,
+                            copy,
+                            mail.to_user,
+                            message_id,
+                        )
+                        .await?,
+                )
             };
             let job = SendMail {
-                to,
+                to: mail.to.trim().to_owned(),
                 cc: cc_header.clone(),
-                rcpt,
+                rcpt: Some(recipient),
                 copy: Some(copy.as_str().to_owned()),
                 subject: mail.subject.clone(),
                 text: mail.text.clone(),
@@ -379,7 +438,14 @@ impl Mailer for MailService {
                 on_behalf_of: on_behalf_of.clone(),
                 message_id: Some(message_id),
                 account: mail.priority == MailPriority::Account,
-                private: private.is_some(),
+                private: mail.private_recipient,
+            };
+            // Người nhận riêng tư: cả thư (người nhận, tiêu đề, thân) không vào payload (bảng job giữ 7 ngày sau khi
+            // xong), mà vào bảng riêng, xoá khi job xong; payload chỉ còn cờ `private`.
+            let (job, private) = if mail.private_recipient {
+                (SendMail::placeholder(), Some(job))
+            } else {
+                (job, None)
             };
             jobs.push((job, options, entry, private));
         }
@@ -393,10 +459,17 @@ impl Mailer for MailService {
             // Nhật ký: dòng của thư mang ID của job, cùng transaction (không có thư mà thiếu dòng, hay ngược lại). Khoá
             // chống trùng đã có thư: không job mới, không dòng mới.
             if let Some(id) = id {
-                if let Some(address) = &private {
-                    crate::private::keep(&transaction, tenant, id, address).await?;
+                match (entry, &private) {
+                    (Log::Private(kept), Some(mail)) => {
+                        crate::private::keep(&transaction, tenant, id, kept, mail).await?;
+                    }
+                    (Log::Public(entry), _) => {
+                        self.messages.record(&transaction, tenant, id, entry).await?
+                    }
+                    (Log::Private(_), None) => {
+                        return Err(Error::internal("a private mail without its content"));
+                    }
                 }
-                self.messages.record(&transaction, tenant, id, entry).await?;
                 ids.push(id);
             }
         }
@@ -405,6 +478,12 @@ impl Mailer for MailService {
         tracing::info!(job_ids = ?ids, "mail queued");
         Ok(())
     }
+}
+
+/// Dòng nhật ký của một bản thư: nhật ký chung, hay nhật ký riêng của thư riêng tư.
+enum Log {
+    Public(crate::messages::Entry),
+    Private(crate::private::Kept),
 }
 
 #[cfg(test)]
