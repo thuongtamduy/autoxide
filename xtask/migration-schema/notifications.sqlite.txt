@@ -397,3 +397,7 @@
     index notifications_messages_status_page_idx (tenant_id, status, id)
     index notifications_messages_user_idx (tenant_id, user_id, id)
     index notifications_messages_user_status_idx (tenant_id, user_id, status)
+
+## m0007_drop_private_address_messages (no schema change)
+
+## m0008_rekey_plain_recipient_keys (no schema change)
