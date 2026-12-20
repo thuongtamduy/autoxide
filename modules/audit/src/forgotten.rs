@@ -315,19 +315,30 @@ where
     // Lô cuối, giữ khoá đầu chuỗi: kiểm lại từ đầu. Bằng chứng ghi trong lúc bàn giao (bỏ dữ liệu dòng băm kiểu cũ —
     // `audit.clear_unkeyed_hashes` — đã đọc khoá trước lượt xoay, ký bằng khoá cũ) có subject trước con trỏ thì các lô
     // trước đã đi qua: nối dòng bàn giao lúc này là bỏ chúng lại với khoá đã nghỉ, kiểm chuỗi không nhận nữa. Bằng chứng
-    // đã ký lại mang khoá mới nên lượt quét này thường rỗng; dòng ký sai thì bỏ qua (con trỏ vẫn tiến).
+    // đã ký lại mang khoá mới nên lượt quét này thường rỗng; dòng ký sai thì bỏ qua (con trỏ vẫn tiến). Ký lại đủ một lô
+    // mà còn dòng thì trả lô kế (transaction ghi ngắn: không ký lại hàng nghìn bằng chứng trong một transaction); lần sau
+    // đi tiếp từ đó rồi lại kiểm từ đầu (dòng đã ký lại mang khoá mới, không đọc lại).
     if after.is_some() {
         let mut cursor: Option<String> = None;
+        let mut redone = 0;
         loop {
             let (count, last, more) =
                 resign_page(transaction, tenant, key, known, &handing, cursor.as_deref(), limit)
                     .await?;
             resigned += count;
+            redone += count;
             match last {
-                Some(last) if more => cursor = Some(last),
+                Some(last) if more => {
+                    if redone >= limit {
+                        return Ok((resigned, Step::More(last)));
+                    }
+                    cursor = Some(last);
+                }
                 _ => break,
             }
         }
+        // Lượt kiểm đi hết trong transaction này, giữ khoá đầu chuỗi (bên ghi bằng chứng cũng giữ nó): không dòng nào
+        // chen vào được trước khi nối dòng bàn giao.
     }
     let mut previous: Vec<Uuid> = handing.into_iter().collect();
     previous.sort_unstable();

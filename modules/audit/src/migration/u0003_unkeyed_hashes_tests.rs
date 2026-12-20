@@ -222,17 +222,17 @@ async fn chuoi_bi_sua_thi_de_nguyen() {
     .unwrap();
 }
 
-/// Theo lô keyset (`id`): lô 2 dòng ứng viên, 5 dòng bản cũ xen dòng ứng viên không phải bản cũ (có cả một lô không có
-/// dòng bản cũ nào): mọi dòng bản cũ được bỏ dữ liệu, không dừng ở lô đầu hay lô rỗng; đếm còn lại cũng theo lô.
+/// Theo lô keyset (`id`): lô 2 dòng ứng viên, 5 dòng bản cũ xen dòng ứng viên không phải bản cũ (lô đầu không có dòng
+/// bản cũ nào): mọi dòng bản cũ được bỏ dữ liệu, không dừng ở lô đầu hay lô rỗng; đếm còn lại cũng theo lô.
 #[tokio::test]
 async fn bo_du_lieu_theo_lo_vuot_mot_lo() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         let user = Uuid::now_v7();
         let mut legacy = Vec::new();
-        // Bản cũ (L) và ứng viên lọc thô nhưng không phải bản cũ (N, chuỗi cùng dạng ở trường khác):
-        // L L | N N | L N | L L.
-        for kind in ["L", "L", "N", "N", "L", "N", "L", "L"] {
+        // Bản cũ (L) và ứng viên lọc thô nhưng không phải bản cũ (N, chuỗi cùng dạng ở trường khác): lô đầu toàn N
+        // (lọc trước không dừng ở đó), có lô xen: N N | L L | N L | L L.
+        for kind in ["N", "N", "L", "L", "N", "L", "L", "L"] {
             let field = if kind == "L" { "phone" } else { "note" };
             let id = record(
                 &database,
@@ -256,6 +256,73 @@ async fn bo_du_lieu_theo_lo_vuot_mot_lo() {
         expected.sort();
         assert_eq!(proofs(&database).await, expected);
         assert_eq!(verdict(&database).await, Verdict::Intact(8));
+    })
+    .await
+    .unwrap();
+}
+
+/// Đọc khoá chuỗi cho test: `stale` cho `stale_reads` lần đọc đầu (bản đọc trước lượt xoay khoá), sau đó đọc kho.
+struct Reads<'a> {
+    stale: super::Keys,
+    stale_reads: usize,
+    store: &'a autoxide_kernel::unstable::security::DataKeysOn,
+    reads: usize,
+}
+
+#[autoxide_kernel::async_trait]
+impl super::ReadKeys for Reads<'_> {
+    async fn read(&mut self) -> Result<super::Keys, autoxide_kernel::error::Error> {
+        self.reads += 1;
+        if self.reads <= self.stale_reads {
+            return Ok(self.stale.clone());
+        }
+        super::chain_keys(self.store).await
+    }
+}
+
+/// Task xoay khoá chuỗi chạy trọn giữa lúc bước bỏ dữ liệu đọc khoá và lúc nó khoá đầu chuỗi: kiểm chuỗi bằng danh sách
+/// khoá cũ thấy dòng bàn giao ký bằng khoá lạ (như chuỗi hỏng); danh sách khoá đã đổi nên đọc lại và làm lại — xong,
+/// không để nguyên khách. Danh sách khoá không đổi (đọc lại vẫn bản cũ) thì là hỏng thật: dừng sau một lần, không lặp.
+#[tokio::test]
+async fn khoa_doi_giua_chung_thi_doc_lai_va_lam_lai() {
+    use autoxide_kernel::tenancy::TenantId;
+
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let user = Uuid::now_v7();
+        let legacy = record(
+            &database,
+            "auth.phone_verified",
+            user,
+            json!({"after": {"phone": unkeyed("+84901234567")}}),
+        )
+        .await;
+        let context = context(&database);
+        let sweep = context.sweep_all_tenants(&crate::cross_tenant::SIGN_CHAIN_HEADS).unwrap();
+        let data_keys = context.data_keys();
+        let keys = data_keys.in_sweep(&sweep, TenantId::from_uuid(DEFAULT_TENANT.as_uuid()));
+        let stale = super::chain_keys(&keys).await.unwrap();
+        let tenant = DatabaseRegistry::single(database.clone()).default_tenant();
+        crate::rotation::rotate(&tenant, &context.data_keys().for_tenant(&tenant), false)
+            .await
+            .unwrap();
+        let id = TenantKey::new(DEFAULT_TENANT);
+
+        // Đọc lại vẫn bản cũ: hỏng thật, không làm lại mãi.
+        let mut reads =
+            Reads { stale: stale.clone(), stale_reads: usize::MAX, store: &keys, reads: 0 };
+        let refused = super::clear_tenant_with(&sweep, id, 2, &mut reads).await.unwrap();
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(reads.reads, 2, "one read, one check that the keys changed");
+        assert!(row(&database, legacy).await.after.is_some());
+
+        // Lần đọc đầu là bản cũ, sau đó bản mới: làm lại và xong.
+        let mut reads = Reads { stale, stale_reads: 1, store: &keys, reads: 0 };
+        let done = super::clear_tenant_with(&sweep, id, 2, &mut reads).await.unwrap();
+        assert_eq!(done, Ok(1));
+        assert_eq!(reads.reads, 3, "stale read, check, read again");
+        assert_eq!(row(&database, legacy).await.after, None);
+        assert!(matches!(verdict(&database).await, Verdict::Intact(_)));
     })
     .await
     .unwrap();

@@ -16,11 +16,11 @@ use autoxide_kernel::db::{AcceptedBy, AllTenants, Cond, Handle, Queries as _, Te
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{DataUpgrade, UpgradeContext};
 use autoxide_kernel::tenancy::TenantId;
-use autoxide_kernel::unstable::security::DataKeys;
+use autoxide_kernel::unstable::security::{DataKey, DataKeys, DataKeysOn};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::chain::{self, Verdict};
+use crate::chain::{self, ChainKeys, Verdict};
 use crate::cross_tenant::SIGN_CHAIN_HEADS;
 use crate::entity::{AuditEntry, ChainHead};
 
@@ -123,23 +123,55 @@ async fn clear_tenant(
     batch: u64,
 ) -> Result<std::result::Result<u64, &'static str>, Error> {
     let keys = data_keys.in_sweep(sweep, TenantId::from_uuid(tenant.as_uuid()));
+    clear_tenant_with(sweep, tenant, batch, &mut FromStore(&keys)).await
+}
+
+/// Cách đọc khoá chuỗi của [`clear_tenant_with`]: kho khoá ([`FromStore`]), hay bản test chen lượt xoay khoá.
+#[autoxide_kernel::async_trait]
+pub(super) trait ReadKeys: Send {
+    async fn read(&mut self) -> Result<Keys, Error>;
+}
+
+/// Đọc khoá chuỗi từ kho khoá của khách.
+struct FromStore<'a>(&'a DataKeysOn);
+
+#[autoxide_kernel::async_trait]
+impl ReadKeys for FromStore<'_> {
+    async fn read(&mut self) -> Result<Keys, Error> {
+        chain_keys(self.0).await
+    }
+}
+
+/// Khoá chuỗi để kiểm và khoá ký của khách (`keys`), hay lý do khi khoá chuỗi bị sửa tay (không mở được: như chuỗi hỏng).
+pub(super) async fn chain_keys(keys: &DataKeysOn) -> Result<Keys, Error> {
+    let known = match chain::keys_to_verify(keys).await? {
+        Ok(known) => known,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let key = chain::unless_tampered(chain::signing_key(keys, &known).await, chain::KEY_TAMPERED)?;
+    Ok(key.map(|key| (known, key)))
+}
+
+/// Khoá chuỗi đã đọc (danh sách để kiểm, khoá ký), hay lý do không đọc được.
+pub(super) type Keys = std::result::Result<(ChainKeys, DataKey), &'static str>;
+
+/// Như [`clear_tenant`], khoá đọc bằng `read` (test chen lượt xoay khoá giữa lúc đọc khoá và lúc khoá đầu chuỗi).
+pub(super) async fn clear_tenant_with(
+    sweep: &AllTenants<'_>,
+    tenant: TenantKey,
+    batch: u64,
+    read: &mut dyn ReadKeys,
+) -> Result<std::result::Result<u64, &'static str>, Error> {
     // Hai lượt: task xoay khoá chuỗi (`audit.rotate_chain_key`) chạy chen có thể đổi khoá và bàn giao xong giữa lúc đọc
     // khoá và lúc khoá đầu chuỗi — kiểm chuỗi bằng danh sách khoá cũ thì dòng bàn giao (ký bằng khoá mới) như chuỗi hỏng.
-    // Danh sách khoá đã đổi thì đọc lại và làm lại; vẫn hỏng thì là hỏng thật.
+    // Danh sách khoá đã đổi thì đọc lại và làm lại; vẫn hỏng thì là hỏng thật (xoay khoá hai lần liên tiếp trong lúc
+    // này: khách bị để nguyên, chạy lại task là xong).
     let mut attempt = 0;
     loop {
         attempt += 1;
         // Khoá đọc trước transaction ghi (không gọi nhà cung cấp khoá khi giữ transaction; SQLite một kết nối ghi).
-        // Khoá chuỗi bị sửa tay (không mở được): như chuỗi hỏng.
-        let known = match chain::keys_to_verify(&keys).await? {
-            Ok(known) => known,
-            Err(reason) => return Ok(Err(reason)),
-        };
-        let key = match chain::unless_tampered(
-            chain::signing_key(&keys, &known).await,
-            chain::KEY_TAMPERED,
-        )? {
-            Ok(key) => key,
+        let (known, key) = match read.read().await? {
+            Ok(keys) => keys,
             Err(reason) => return Ok(Err(reason)),
         };
         // Kiểm cả chuỗi trong transaction ghi giữ khoá đầu chuỗi: chạy khi máy chủ đã dừng (bản nâng cấp) hay lúc ít
@@ -148,8 +180,8 @@ async fn clear_tenant(
         chain::lock_head(&transaction, tenant).await?;
         if let Verdict::Broken { reason, .. } = chain::verify(&transaction, tenant, &known).await? {
             transaction.rollback().await?;
-            let now = match chain::keys_to_verify(&keys).await? {
-                Ok(now) => now,
+            let (now, _) = match read.read().await? {
+                Ok(keys) => keys,
                 Err(reason) => return Ok(Err(reason)),
             };
             let same = now.len() == known.len() && now.keys().all(|id| known.contains_key(id));
