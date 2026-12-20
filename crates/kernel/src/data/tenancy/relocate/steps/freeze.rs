@@ -80,13 +80,48 @@ impl TenantRelocations {
         // Kiểm của module (trần của khách nhận…) lần cuối, khi các khách đã thôi nhận ghi: từ chối thì dừng lượt trước khi
         // chép gì, các khách phục vụ lại. Lúc lập kế hoạch đã kiểm, nhưng khách nhận của lượt gộp còn ghi được tới lúc đóng
         // băng.
-        if policies.has_checks(spec.kind) {
+        // Ánh xạ của lượt gộp (`merge_remap`) hỏi lại ở đây như kiểm của module: dòng đích bị xoá sau kế hoạch thì dừng.
+        // Câu trả lời lưu vào lượt: bước chép và kiểm dùng đúng bản đồ này. Xung đột (unique, tham chiếu) của lượt gộp
+        // tính lại: khách nhận ghi được tới lúc đóng băng, dòng nó ghi sau kế hoạch có thể trùng dòng sắp sang — bước
+        // chép sẽ bỏ dòng đó và bước kiểm không bao giờ qua.
+        let merge = spec.kind == RelocationKind::Merge;
+        if policies.has_checks(spec.kind) || merge {
             let (from, target) = databases(&prepared)?;
+            if merge {
+                // Việc của khách nhận đã nhận trước lúc `moving` (worker còn giữ) có thể ghi sau lần kiểm xung đột dưới
+                // đây: chờ nó xong, như việc của khách nguồn ở trên.
+                let (at_target, _) = self.resolve(&prepared, &target, &target, false).await?;
+                let receiving = TenantId::from_uuid(prepared.target_id);
+                crate::tenancy::moves::wait_claims(&target, &at_target, receiving).await?;
+            }
             // Chỉ đọc (như kế hoạch): bước này chưa đưa bảng của module tắt ở đích về cùng migration.
-            let (both, resolved) = self.resolve(&prepared, &from, &target, false).await?;
-            let context = self.context(row.id, &prepared, &from, &target, &both, &resolved).await?;
+            let (both, mut resolved) = self.resolve(&prepared, &from, &target, false).await?;
+            let mut context =
+                self.context(row.id, &prepared, &from, &target, &both, &resolved).await?;
+            // Ánh xạ bị từ chối (dòng đích thiếu, sai hợp đồng): dừng lượt. Không hỏi được (database…): lỗi, chạy lại bước.
+            let retained = self.setup.retained()?;
+            match policies.apply_remaps(&both, &mut resolved, &mut context, None, &retained).await {
+                Err(refusal) if super::super::remap::is_refusal(&refusal) => {
+                    return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+                }
+                other => other?,
+            }
             if let Some(refusal) = policies.refusals(&context).await?.into_iter().next() {
                 return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+            }
+            if merge {
+                let conflicts =
+                    super::super::plan::conflicts(&both, &resolved, &context, &retained).await?;
+                if !conflicts.is_empty() {
+                    let at: Vec<&str> =
+                        conflicts.iter().map(|conflict| conflict.table.as_str()).collect();
+                    tracing::warn!(relocation_id = %row.id, tables = ?at, "conflicts appeared after the plan; the merge stops");
+                    let error = errors::conflict_after_plan(conflicts.len());
+                    return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
+                }
+            }
+            if policies.has_remaps(spec.kind) {
+                options.remaps = Some(context.remaps().answers());
             }
         }
         // Việc của module tắt không bao giờ chạy (job cũ, event chưa giao): đánh dấu thất bại kèm lý do
@@ -108,7 +143,13 @@ impl TenantRelocations {
         // Ghi SAU khi hàng đợi đã rỗng lần cuối (event này không phải chờ chính nó): giao khi khách mở lại.
         let event = Started(RelocationEvent::of(row, spec.kind, &options));
         self.record(row.source_tenant_id, actor, row.id, &event).await?;
-        self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await
+        // Bản đồ của `merge_remap` ghi cùng lần chuyển trạng thái, khi bên này còn giữ lease: bên chạy cũ đã mất lease
+        // không ghi đè được bản đồ bên đang chạy đã dùng để chép.
+        let json = options.json()?;
+        self.set_state(self.control().write(), row, runner, store::FROZEN, |query| {
+            Ok(query.col_expr(Column::Options, Expr::value(json)))
+        })
+        .await
     }
 
     /// Stops the run before anything changes: the tenant is served again, the run is `failed`. Work of turned-off
