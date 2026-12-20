@@ -200,15 +200,17 @@ pub(crate) fn for_tenant(
     relocation
 }
 
-/// Câu khách thấy thay cho một câu về dữ liệu bị giấu.
+/// The sentence a tenant sees in place of one about data its export leaves out.
 const WITHHELD: &str =
     "This concerns data your tenant's export leaves out; ask the platform staff.";
 
-/// Mã lý do chặn khách thấy khi xung đột hay lý do chặn về dữ liệu bị giấu bị bỏ khỏi kế hoạch.
+/// Code of the blocker a tenant sees when conflicts or reasons about data its export leaves out were left out.
 pub(crate) const WITHHELD_CODE: &str = "tenancy.relocation_withheld";
 
-/// `text` nhắc tới bảng `table`: tên đứng riêng (không liền sau chữ, số hay `_`), dù sau đó là `` ` ``, `.`, `_pkey`
-/// hay hết câu — câu của kernel (`` `table` ``, `` `table.column` ``) và câu thô của database (`table.id`, `table_pkey`).
+/// Whether `text` names table `table`: the name not right after a letter, digit or `_`, whatever follows it.
+//
+// Câu của kernel (`table`, `table.column`) và câu thô của database (`table.id`, `table_pkey`) đều khớp; tên là phần
+// cuối của tên khác (`old_table`) thì không.
 fn names_table(text: &str, table: &str) -> bool {
     text.match_indices(table).any(|(at, _)| {
         !text[..at]
