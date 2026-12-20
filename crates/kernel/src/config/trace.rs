@@ -9,8 +9,8 @@ use super::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 pub const OTLP_ENDPOINT: Setting = Setting::new(
     "OTEL_EXPORTER_OTLP_ENDPOINT",
     "Send traces (and, when turned on, metrics and logs) to this OpenTelemetry collector over OTLP/HTTP, \
-     for example `http://localhost:4318`. When unset, nothing is exported (no traces, metrics or logs). Only `http://` is supported: \
-     run a collector next to the server and let it forward over TLS.",
+     for example `http://localhost:4318` or `https://otel.example.com`. When unset, nothing is exported (no traces, metrics \
+     or logs). `https://` checks the collector's certificate against the operating system's trust store.",
 ).stable()
 .with_example("http://localhost:4318");
 
@@ -287,14 +287,38 @@ impl TraceConfig {
     }
 
     pub fn read(reader: &mut ConfigReader) -> Result<Self, Invalid> {
+        // Bộ xuất tự nối các đường này vào địa chỉ collector.
+        const SIGNAL_PATHS: [&str; 3] = ["/v1/traces", "/v1/metrics", "/v1/logs"];
         let otlp_endpoint = reader.optional_with(&OTLP_ENDPOINT, |raw| {
-            let host = raw.strip_prefix("http://").unwrap_or_default();
-            if host.is_empty() || !raw.is_ascii() {
-                return Err("must be an `http://host:port` URL. `https://` is not supported: \
-                            point this at a local OpenTelemetry collector"
+            // `https://`: TLS bằng rustls + `aws-lc-rs` như mọi kết nối ra ngoài (`security/tls.rs`). Bộ xuất nối thêm
+            // `/v1/<tín hiệu>` vào chuỗi này, nên query / fragment làm request đi nhầm đường; user:password thì lọt vào
+            // thông báo lỗi của thư viện. `Url::parse` tự cắt khoảng trắng hai đầu, nên từ chối khoảng trắng trước.
+            let raw = raw.trim_end_matches('/');
+            // `Url::parse` còn sửa hộ `https:///host` và `\` thành địa chỉ hợp lệ, nhưng thư viện OTLP đọc nguyên chuỗi
+            // (host rỗng): yêu cầu host đứng ngay sau `://`.
+            let valid = raw.is_ascii()
+                && !raw.contains(|c: char| c.is_whitespace() || c == '\\')
+                && raw.split_once("://").is_some_and(|(_, rest)| !rest.starts_with('/'))
+                && url::Url::parse(raw).is_ok_and(|url| {
+                    matches!(url.scheme(), "http" | "https")
+                        && url.host_str().is_some_and(|host| !host.is_empty())
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                        && url.query().is_none()
+                        && url.fragment().is_none()
+                })
+                // Đúng phép kiểm thư viện OTLP sẽ chạy (`http::Uri` của địa chỉ đã nối đường dẫn tín hiệu): chuỗi `url`
+                // nhận mà `http` từ chối thì báo ngay ở đây, không đợi `serve` dừng lúc khởi động.
+                && format!("{raw}/v1/traces").parse::<axum::http::Uri>().is_ok()
+                // Địa chỉ của collector, không phải của một tín hiệu: bộ xuất tự nối `/v1/traces`, `/v1/metrics`…
+                && !SIGNAL_PATHS.iter().any(|signal| raw.ends_with(signal));
+            if !valid {
+                return Err("must be an `http://host[:port]` or `https://host[:port]` URL of an OpenTelemetry collector \
+                            (a path prefix is allowed, without `/v1/<signal>`; no user, query or fragment; \
+                            ASCII only: write an international domain name in its `xn--` form and percent-encode the path)"
                     .to_owned());
             }
-            Ok(raw.trim_end_matches('/').to_owned())
+            Ok(raw.to_owned())
         });
         let service_name = reader.get::<String>(&SERVICE_NAME);
         let mut export_metrics = reader.get_with(&OTLP_METRICS, parse_bool);
@@ -490,11 +514,52 @@ mod tests {
     }
 
     #[test]
-    fn https_va_dia_chi_la_bi_tu_choi_kem_cach_sua() {
-        for endpoint in ["https://otel.example.com", "collector:4318", "http://"] {
+    fn https_duoc_nhan() {
+        let config = read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "https://otel.example.com/")]).unwrap();
+        assert_eq!(config.otlp_endpoint.as_deref(), Some("https://otel.example.com"));
+        // Collector sau một đường dẫn tiền tố của reverse proxy.
+        let config =
+            read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "https://gw.example.com:8443/otlp/")]).unwrap();
+        assert_eq!(config.otlp_endpoint.as_deref(), Some("https://gw.example.com:8443/otlp"));
+        for endpoint in ["http://[::1]:4318", "HTTPS://otel.example.com", "http://127.0.0.1:4318"] {
+            let config = read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)]).unwrap();
+            assert_eq!(config.otlp_endpoint.as_deref(), Some(endpoint));
+        }
+    }
+
+    #[test]
+    fn dia_chi_la_bi_tu_choi_kem_cach_sua() {
+        for endpoint in [
+            "collector:4318",
+            "http://",
+            "https://",
+            "https:///",
+            "http:////",
+            "https:///collector",
+            "https:\\\\collector",
+            "https://:443",
+            "http://collector:abc",
+            "https://user:pw@collector",
+            "http://collector:4318?x=1",
+            "https://collector#frag",
+            "https://?",
+            "https://#",
+            "https://@",
+            "https://col lector",
+            "http://h/a<b>",
+            "http://%41.com",
+            "\u{1}http://h",
+            "http://h/a\u{1}b",
+            "http://collector:4318/v1/traces",
+            "https://collector/v1/metrics/",
+            "ftp://collector",
+            "https://cộng.vn",
+        ] {
             let message = read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)]).unwrap_err();
             assert!(
-                message.contains("OTEL_EXPORTER_OTLP_ENDPOINT: must be an `http://host:port` URL"),
+                message.contains(
+                    "OTEL_EXPORTER_OTLP_ENDPOINT: must be an `http://host[:port]` or `https://host[:port]` URL"
+                ),
                 "{endpoint}: {message}"
             );
         }

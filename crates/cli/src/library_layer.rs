@@ -482,9 +482,8 @@ fn private_uses(text: &str) -> Vec<(usize, String)> {
 }
 
 /// Thư viện mà kernel dùng ĐÚNG bản thư viện khác dùng, nên `Cargo.lock` chỉ được có một bản; cặp (thư viện, thư viện
-/// ghim nó). `matchit`: bộ khớp route của axum, kernel hỏi nó để báo route xung đột như axum sẽ thấy. `rustls-webpki`:
-/// thuật toán chữ ký của provider `ring` mà kernel tự ghép phải là bản rustls dùng.
-const SINGLE_COPY: &[(&str, &str)] = &[("matchit", "axum"), ("rustls-webpki", "rustls")];
+/// ghim nó). `matchit`: bộ khớp route của axum, kernel hỏi nó để báo route xung đột như axum sẽ thấy.
+const SINGLE_COPY: &[(&str, &str)] = &[("matchit", "axum")];
 
 /// `single-copy`: mỗi thư viện trong [`SINGLE_COPY`] có đúng một bản trong `Cargo.lock`.
 pub fn check_single_copies(root: &Path) -> Result<Vec<Violation>, String> {
@@ -535,9 +534,6 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert!(found[0].message.contains("2 times"));
         assert!(found[0].message.contains("as axum"));
-        let webpki = "[[package]]\nname = \"rustls-webpki\"\nversion = \"0.103.16\"\n";
-        let found = single_copy_problems(&format!("{webpki}\n{webpki}"));
-        assert!(found.len() == 1 && found[0].message.contains("as rustls"));
     }
 
     // Đường riêng của kernel: `__private`, hàm dựng ẩn của lớp HTTP, `impl Endpoint for` viết tay; chú thích thì bỏ qua.

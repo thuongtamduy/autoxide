@@ -2183,7 +2183,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `summary` khi `public = false`.
 
 ### mail
-- **Gửi qua job.** `Mailer::send` chỉ kiểm rồi xếp job `mail.send` trên database của khách; `lettre` (rustls / `ring`)
+- **Gửi qua job.** `Mailer::send` chỉ kiểm rồi xếp job `mail.send` trên database của khách; `lettre` (rustls / `aws-lc-rs`)
   khi có `AUTOXIDE_MAIL_SMTP_URL`, không thì ghi `.eml`. Khách dùng SMTP riêng qua `mail.connection.smtp.*`. Không gửi
   mật khẩu qua mail.
 - **Lỗi người nhận** chỉ là SMTP 5xx mã `5.1.x` / `5.2.x` (không retry, phát `mail.delivery_failed`); 5xx khác retry.
@@ -3269,19 +3269,18 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **`/metrics` chỉ phục vụ trên `AUTOXIDE_HTTP_METRICS_ADDRESS`** (port riêng), không bao giờ trên port API, vì không có
   xác thực: bật `AUTOXIDE_HTTP_METRICS` mà thiếu địa chỉ thì `serve` và `doctor` từ chối. Nhãn số đo
   không dùng ID khách / tổ chức / người (gate `metric-labels`).
-- **TLS: rustls với `ring`, đích là `aws-lc-rs`** (rà 07/12/2026): `ring` không có trao đổi khoá hậu lượng tử, hàm
-  provider của nó deprecated; `aws-lc-rs` là mặc định của rustls, có FIPS. Chưa chuyển vì đổi gọn trong một phiên thì
-  không kiểm được các nền tảng chỉ chạy thật trên CI.
-  Khi chuyển (một bước riêng, trước 1.x): feature `aws-lc-rs` cho `rustls`, `sqlx`, `lettre`, `reqwest`; `deny.toml`
-  thêm license `OpenSSL`; `Dockerfile` có thể cần `cmake`, Windows MSVC cần NASM; kiểm musl, `aarch64`, cỡ binary, thời
-  gian build (`native-binaries.yml`). `ring` dùng trực tiếp (`Sealer`, RS256 của OIDC) giữ nguyên.
-  Trong lúc còn `ring`: không còn hàm công khai nào dựng sẵn provider `ring` mà không deprecated (`ring::default_provider`
-  từ rustls 0.23.48, `ClientConfig::builder` từ 0.23.49), nên kernel tự ghép provider đó (`security/tls.rs`, thuật toán
-  chữ ký từ `rustls-webpki`, luật `single-copy` giữ đúng bản rustls dùng), chép đúng `default_provider()`; chuyển
-  `aws-lc-rs` thì gỡ.
-  Giới hạn: test không so được với `default_provider()` (deprecated), nên rustls đổi provider `ring` ở bản vá sau thì
-  không test nào đỏ — nâng rustls (kể cả PR Dependabot) phải đối chiếu tay `src/crypto/ring/mod.rs` với `security/tls.rs`.
-- **Trace OTLP chỉ qua `http://`** (cần TLS thì chạy collector cạnh máy chủ), vì TLS kéo `aws-lc-rs` xung đột `ring`.
+- **TLS: rustls với provider `aws-lc-rs`, một provider duy nhất** (rà 20/12/2026): mọi thư viện TLS bật `aws-lc-rs`;
+  `deny.toml` cấm feature `ring` của rustls; `AWS_LC_SYS_USE_SYSTEM=0` (`.cargo/config.toml`) không link AWS-LC hệ thống.
+  Vì: provider `ring` của rustls deprecated (không có trao đổi khoá hậu lượng tử); `aws-lc-rs` là mặc định của rustls,
+  đặt X25519MLKEM768 đầu; trên các target phát hành dựng bằng `cc`, không cần CMake hay NASM. Crate `ring` vẫn dùng thẳng.
+  Giới hạn: không bật FIPS — feature `fips` thêm `aws-lc-fips-sys` (CMake + Go); test `security::tls` khẳng định
+  `fips()` là `false`.
+- **Trace OTLP qua `http://` hay `https://`**: kiểm chứng chỉ bằng kho của hệ điều hành; client của bộ xuất không theo
+  redirect, để header OTLP (thường mang API key) chỉ tới đúng collector.
+  Giới hạn: mỗi lần gửi tối đa 10 giây tới khi nhận header phản hồi (mặc định của OpenTelemetry), quá 10 giây từ lần
+  gửi đầu thì không retry nữa (một lô ~20 giây); đặt bằng code nên `OTEL_EXPORTER_OTLP_TIMEOUT` không có tác dụng.
+  Chưa có test bắt tay TLS thật tới collector (repo không sinh chứng chỉ test, kho của hệ điều hành không thay được
+  trong test).
 - **Metrics và log qua OTLP** mặc định tắt; metrics qua cầu nối tự viết (không thêm crate), log qua
   `opentelemetry-appender-tracing`.
 - **Nhật ký request theo khách** (`kernel_request_log`): không thân / header xác thực / query. Mặc định bỏ lần đọc thành
