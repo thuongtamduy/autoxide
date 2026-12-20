@@ -10,7 +10,7 @@ use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 
 use crate::role::RoleInput;
-use crate::support_tests::{Setup, call, set_mode, settle, setup_in};
+use crate::support_tests::{Setup, call, service, set_mode, settle, setup_in};
 
 fn request_body(setup: &Setup, scope: &str, hours: u32) -> Value {
     json!({
@@ -392,14 +392,7 @@ async fn nhan_lai_ket_qua_duyet_dong_thoi_chi_cap_mot_lan() {
         assert_eq!(status, StatusCode::OK, "{approved}");
         let (_, me) = call(&setup, "GET", "/me", &setup.shop_admin, None, None).await;
         let owner = me["data"]["id"].as_str().unwrap().to_owned();
-        let support = crate::support::SupportService {
-            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            max_hours: 8,
-            catalog: services.roles.catalog().clone(),
-            jobs: autoxide_kernel::job::JobQueue::new("auth"),
-            mfa_policy: Default::default(),
-        };
+        let support = service(&setup, &services);
         let decision: autoxide_kernel::unstable::approvals::ApprovalDecided =
             serde_json::from_value(json!({
                 "approval_id": id,
@@ -465,14 +458,7 @@ async fn luot_quet_ghi_het_han() {
             .await
             .unwrap();
         write.commit().await.unwrap();
-        let support = crate::support::SupportService {
-            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            max_hours: 8,
-            catalog: services.roles.catalog().clone(),
-            jobs: autoxide_kernel::job::JobQueue::new("auth"),
-            mfa_policy: Default::default(),
-        };
+        let support = service(&setup, &services);
         support.sweep().await.unwrap();
         support.sweep().await.unwrap();
         let path = format!("/support-requests/{id}");
@@ -493,17 +479,6 @@ async fn luot_quet_ghi_het_han() {
 async fn me_id(setup: &Setup) -> String {
     let (_, me) = call(setup, "GET", "/me", &setup.platform_admin, None, None).await;
     me["data"]["id"].as_str().unwrap().to_owned()
-}
-
-fn service(setup: &Setup, services: &crate::testing::Services) -> crate::support::SupportService {
-    crate::support::SupportService {
-        tenants: setup.app.tenant_directory(&crate::testing::manifest()),
-        outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-        max_hours: 8,
-        catalog: services.roles.catalog().clone(),
-        jobs: autoxide_kernel::job::JobQueue::new("auth"),
-        mfa_policy: Default::default(),
-    }
 }
 
 /// Người xin không xin role vượt quyền của mình; người "duyệt" không phải người của khách có quyền ở gốc thì yêu cầu

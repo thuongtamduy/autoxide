@@ -86,6 +86,7 @@ pub(crate) struct NewSupportGrant {
 pub(crate) mod policy;
 pub(crate) mod relay;
 pub(crate) mod requests;
+pub(crate) mod sweep;
 
 pub(crate) const SUPPORT: &str = "support";
 /// Phạm vi lần cấp: chỉ permission `risk = read`.

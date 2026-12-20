@@ -227,7 +227,7 @@ impl Module for AuthModule {
         .schedules([
             cleanup::schedule(),
             role::activation::sweep_schedule(),
-            support::requests::sweep_schedule(),
+            support::sweep::sweep_schedule(),
         ])
         .body_limits(http::oauth::body_limits())
         .translation("vi", include_str!("../locales/vi.json"))
@@ -656,8 +656,8 @@ impl AuthModule {
             Arc::new(support::requests::ApprovalOpener(state.support.clone())),
         ))?;
         context.job(JobRegistration::new(
-            support::requests::SWEEP,
-            Arc::new(support::requests::SupportSweep(state.support.clone())),
+            support::sweep::SWEEP,
+            Arc::new(support::sweep::SupportSweep(state.support.clone())),
         ))?;
         for subscription in support::requests::subscriptions(state.support.clone()) {
             context.subscribe(subscription)?;

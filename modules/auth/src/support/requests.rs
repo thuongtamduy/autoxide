@@ -14,7 +14,7 @@ use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Subscription};
-use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, Schedule};
+use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::{Duration, Timestamp};
@@ -499,16 +499,13 @@ impl SupportService {
         let transaction = platform.db().begin_write().await?;
         // Khoá yêu cầu đang chờ TRƯỚC lần cấp (cùng thứ tự với `decided`: khoá yêu cầu rồi mới tạo lần cấp), theo `id`:
         // `decided` đang giữ yêu cầu thì ở đây chờ nó commit, rồi thấy cả lần cấp nó vừa tạo. Huỷ đúng các yêu cầu đọc
-        // được, để bước rút việc chờ duyệt sau commit rút đủ chúng. Yêu cầu đã quá hạn để lượt quét đánh dấu (`decided` cũng
-        // bỏ qua chúng, việc chờ duyệt của chúng tự hết hạn); lượt quét khoá cùng thứ tự `id` nên hai bên không khoá chéo.
-        // Mỗi bên tự lấy `now`: yêu cầu quá hạn đúng trong khe vài mili giây có thể được `decided` cấp mà ở đây không
-        // thu hồi — lần cấp đó không dùng được (`Policy::admits` từ chối khi `disabled`, và lần cấp bắt đầu trước lần đổi
-        // chế độ thì không dùng được cả khi bật lại).
+        // được, để bước rút việc chờ duyệt sau commit rút đủ chúng. Mọi yêu cầu còn `pending`, kể cả vừa quá hạn mà lượt
+        // quét chưa đánh dấu: lọc theo `now` của riêng bên này thì `decided` (lấy `now` sớm hơn vài mili giây) có thể cấp
+        // cho yêu cầu ở đây đã bỏ qua. Lượt quét khoá cùng thứ tự `id` nên hai bên không khoá chéo.
         let pending: Vec<Uuid> = transaction
             .find::<SupportRequestRow>()
             .filter(SupportRequestRow::TARGET_TENANT_ID.eq(target.id().as_uuid()))
             .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
-            .filter(SupportRequestRow::EXPIRES_AT.gt(now))
             .for_update()
             .order_asc(SupportRequestRow::ID)
             .all()
@@ -582,70 +579,7 @@ impl SupportService {
         }
         Ok(())
     }
-
-    /// Lượt quét: yêu cầu chờ quá hạn → `expired`; lần cấp vừa hết hạn → event `auth.support_access_expired` ở khách
-    /// (mốc kết thúc trong nhật ký của khách), một lần mỗi lần cấp.
-    pub(crate) async fn sweep(&self) -> Result<(), Error> {
-        let platform = self.platform()?;
-        let now = now();
-        let transaction = platform.db().begin_write().await?;
-        // Khoá theo `id` trước khi đổi (cùng thứ tự với `close_all_support`): hai bên chồng nhau ở yêu cầu vừa quá hạn thì
-        // một bên chờ bên kia, không khoá chéo.
-        let expired: Vec<Uuid> = transaction
-            .find::<SupportRequestRow>()
-            .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
-            .filter(SupportRequestRow::EXPIRES_AT.lte(now))
-            .for_update()
-            .order_asc(SupportRequestRow::ID)
-            .all()
-            .await?
-            .into_iter()
-            .map(|request| request.id)
-            .collect();
-        if !expired.is_empty() {
-            transaction
-                .update::<SupportRequestRow>()
-                .set(SupportRequestRow::STATUS, EXPIRED.to_owned())
-                .filter(SupportRequestRow::ID.is_in(expired))
-                .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
-                .exec()
-                .await?;
-        }
-        transaction.commit().await?;
-        let ended = platform
-            .db()
-            .read_latest()
-            .find::<SupportGrantRow>()
-            .filter(SupportGrantRow::EXPIRY_RECORDED.eq(false))
-            .filter(SupportGrantRow::EXPIRES_AT.lte(now))
-            .filter(SupportGrantRow::REVOKED_AT.is_null())
-            .limit(SWEEP_LIMIT)
-            .all()
-            .await?;
-        for grant in ended {
-            let claim = platform.db().begin_write().await?;
-            let claimed = claim
-                .update::<SupportGrantRow>()
-                .set(SupportGrantRow::EXPIRY_RECORDED, true)
-                .filter(SupportGrantRow::ID.eq(grant.id))
-                .filter(SupportGrantRow::EXPIRY_RECORDED.eq(false))
-                .exec()
-                .await?;
-            // Ghi ở khách nền tảng cùng transaction với dấu "đã ghi hết hạn"; `relay` chuyển sang khách.
-            if claimed == 1 {
-                let event = events::SupportAccessExpired(Change::created(describe(&grant)));
-                self.outbox
-                    .record(&claim, &platform, Actor::system(), subject(grant.id), &event)
-                    .await?;
-            }
-            claim.commit().await?;
-        }
-        Ok(())
-    }
 }
-
-/// Số lần cấp tối đa mỗi lượt quét; còn thì lượt sau.
-const SWEEP_LIMIT: u64 = 500;
 
 /// Role `role_id` của khách nền tảng có và nằm trong quyền của `principal` (người xin / người cấp): không trao quyền
 /// mình không có — nhân sự cấp thấp không xin hay cấp vào khách bằng role `admin`. Trả bộ permission của role (`*`:
@@ -783,22 +717,4 @@ impl EventHandler for SupportDecisions {
 
 pub(crate) fn subscriptions(support: Arc<SupportService>) -> Vec<Subscription> {
     vec![Subscription::new("kernel.approval_decided", Arc::new(SupportDecisions(support)))]
-}
-
-/// Loại job (cũng là tên lịch) của lượt quét.
-pub(crate) const SWEEP: &str = "auth.support_access_sweep";
-
-/// Chạy 5 phút một lần.
-pub(crate) fn sweep_schedule() -> Schedule {
-    Schedule::new(SWEEP, SWEEP, std::time::Duration::from_secs(300))
-}
-
-/// Job `auth.support_access_sweep`.
-pub(crate) struct SupportSweep(pub Arc<SupportService>);
-
-#[autoxide_kernel::async_trait]
-impl JobHandler for SupportSweep {
-    async fn run(&self, _job: &JobContext) -> Result<(), Error> {
-        self.0.sweep().await
-    }
 }

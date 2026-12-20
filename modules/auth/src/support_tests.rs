@@ -144,6 +144,21 @@ pub(crate) async fn call(
     (status, if response.body().is_empty() { Value::Null } else { response.json() })
 }
 
+/// `SupportService` dựng tay cho test gọi thẳng service (kết quả duyệt, lượt quét, tắt hỗ trợ).
+pub(crate) fn service(
+    setup: &Setup,
+    services: &crate::testing::Services,
+) -> crate::support::SupportService {
+    crate::support::SupportService {
+        tenants: setup.app.tenant_directory(&crate::testing::manifest()),
+        outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+        max_hours: 8,
+        catalog: services.roles.catalog().clone(),
+        jobs: autoxide_kernel::job::JobQueue::new("auth"),
+        mfa_policy: Default::default(),
+    }
+}
+
 pub(crate) fn grant_body(setup: &Setup, basis: &str, hours: u32) -> Value {
     json!({
         "tenant_id": setup.shop.id().as_uuid(),
@@ -308,14 +323,7 @@ async fn khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen() {
     TestDatabase::run(async |test| {
         let (setup, services) = setup(test).await;
         set_mode(&setup, "disabled").await;
-        let support = crate::support::SupportService {
-            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            max_hours: 8,
-            catalog: services.roles.catalog().clone(),
-            jobs: autoxide_kernel::job::JobQueue::new("auth"),
-            mfa_policy: Default::default(),
-        };
+        let support = service(&setup, &services);
         let boss = autoxide_kernel::access::Principal::with_all_permissions(uuid::Uuid::now_v7())
             .in_tenant(services.tenant.id());
         let input = |basis: &str| crate::support::NewSupportGrant {
@@ -425,14 +433,7 @@ async fn vao_ho_tro_theo_dieu_kien_membership_o_khach_nen_tang() {
         let (status, saved) =
             call(&setup, "PUT", &path, &setup.platform_admin, None, Some(memberships)).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
-        let support = crate::support::SupportService {
-            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            max_hours: 8,
-            catalog: services.roles.catalog().clone(),
-            jobs: autoxide_kernel::job::JobQueue::new("auth"),
-            mfa_policy: Default::default(),
-        };
+        let support = service(&setup, &services);
         let agent = autoxide_kernel::access::Principal::new(setup.agent_id, [])
             .in_tenant(services.tenant.id());
         let from = |ip: &str| RequestFacts::new(Some(ip.parse().unwrap()));
