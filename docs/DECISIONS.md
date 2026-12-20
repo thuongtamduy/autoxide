@@ -1573,8 +1573,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Khoá nghỉ** bọc với AAD gồm việc nghỉ + `retired_sequence`; chỉ mở bằng đúng AAD các cột của dòng nêu (sửa tay
   `retired_at` / `retired_sequence` thì khoá không mở, mã `kernel.data_key_unreadable`). Kiểm chuỗi audit (doctor, job,
   API) coi khoá chuỗi / khoá ký checkpoint không mở được là chuỗi `broken` kèm lý do, không phải lỗi; job không ký được
-  kết quả thì lưu kết quả không ký (đọc lại vẫn báo `broken`). Mã 503 như `db.tenant_key_missing`: người vận hành khôi
-  phục dòng / kho khoá; cách bọc lạ (`wrapped_with`) vẫn là lỗi nội bộ (bản mới hơn có thể thêm cách bọc). Chuỗi audit từ chối chữ ký khoá nghỉ sau mốc. Xoay khoá
+  kết quả thì lưu kết quả không ký (đọc lại vẫn báo `broken`). Thiếu kho khoá, khoá khách chưa khởi tạo,
+  `db.tenant_key_missing`, `kernel.data_key_unreadable`, `kernel.secret_key_required` / `_retired` trả 500 có mã ổn định
+  (REST và MCP trả nguyên mã, chỉ lỗi nội bộ không mã bị che), không phải 503: lỗi cấu hình / dữ liệu phía
+  máy chủ, gọi lại không tự khỏi (503 chỉ cho lỗi tạm thời, RFC 9110 mục 15.6.4); người vận hành khôi phục dòng / kho khoá; cách bọc lạ (`wrapped_with`) vẫn là lỗi nội bộ (bản mới hơn có thể thêm cách bọc). Chuỗi audit từ chối chữ ký khoá nghỉ sau mốc. Xoay khoá
   chuỗi chỉ bằng `audit.rotate_chain_key` khi không máy chủ nào ghi (`ACTIVE_TTL` = 60 s).
   Giới hạn (chỉ checkpoint neo ra ngoài bắt được): kẻ có khoá nghỉ bị lộ + quyền ghi database cắt chuỗi về ≤ mốc,
   băm lại `v1`, ký đầu chuỗi với `v2_from` mới.
@@ -1834,30 +1836,82 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   idempotency gồm khách; file dưới `tenants/<id>/`.
 
 ### Cách ly khách
-- **Lớp chính, cả hai database: `TenantDb` + chốt lúc chạy.** Record cấp khách chỉ qua `TenantDb` (`tenant_id` mà
-  `scope = global` là lỗi biên dịch); mọi câu qua handle khách phải có vế `<alias>.tenant_id = <tham số đúng khách>` cho
-  mỗi bảng cấp khách, `INSERT` đúng khách, câu không tham số bị từ chối → `internal_error`; SQL tay có `tenant_id = :tenant`.
-  Chốt đọc chữ câu (`data/db/guard.rs`, không phải bộ phân tích SQL): vế lọc chỉ tính trong `WHERE` / `ON` của đúng
-  khối (subquery, CTE, vế UNION là khối riêng), đứng một mình, không cạnh `OR` ngoài ngoặc, không dưới `NOT`; `ON` của
-  phép nối ngoài chỉ lọc bảng không được giữ dòng (LEFT JOIN: bảng nối; RIGHT JOIN: bảng duy nhất bên trái; FULL JOIN:
-  không bảng nào — lọc ở `WHERE`); `HAVING x.tenant_id = ?` chỉ tính khi khối `GROUP BY x.tenant_id`; upsert lọc dòng
-  đang có bằng `t.tenant_id = excluded.tenant_id` khi phần INSERT ghi đúng khách; vế ép kiểu khác `::uuid` không
-  tính (`::char` cắt uuid còn một ký tự); `ON` của `DISTINCT ON` không phải mệnh đề lọc; tên trong ngoặc kép giữ chữ
-  hoa / thường trên Postgres (hạ chữ trên SQLite, như database); chỉ được ghi đúng khách vào `tenant_id`; thứ không đọc chắc (RIGHT JOIN mà vế trái không phải một bảng, nối lồng không ngoặc, `schema.bảng`, chuỗi
-  ở chỗ tên, tham số có tên SQLite, nhiều lệnh, `REPLACE INTO`) bị từ chối — viết lại cho rõ. Qua chín lượt kiểm độc lập
-  (17/12/2026).
+- **Lớp chính, cả hai database: `TenantDb` + chốt lúc chạy.** Record cấp khách chỉ qua `TenantDb` (`tenant_id` mà `scope
+  = global` là lỗi biên dịch); mọi câu qua handle khách phải có vế `<alias>.tenant_id = <tham số đúng khách>` cho mỗi
+  bảng cấp khách, `INSERT` đúng khách, câu không tham số bị từ chối → `internal_error`; SQL tay có `tenant_id =
+  :tenant`.
+  Chốt đọc chữ câu (`data/db/guard.rs`, không phải bộ phân tích SQL): vế lọc chỉ tính trong `WHERE` / `ON` của đúng khối
+  (subquery, CTE, vế UNION là khối riêng; vế trong `ON` hay trong ngoặc mục `FROM` chỉ lọc bảng của chính phép nối /
+  ngoặc đó, từ đầu mục `FROM` tới `ON` — database không cho nó thấy bảng ngoài), đứng một mình: không cạnh `OR` ngoài
+  ngoặc, không dưới `NOT`, không trong `CASE … END` hay làm cận của `BETWEEN … AND`; `ON` của phép nối ngoài chỉ lọc
+  bảng không được giữ dòng (LEFT JOIN: bảng nối; RIGHT JOIN: bảng duy nhất bên trái; FULL JOIN: không bảng nào — lọc ở
+  `WHERE`), xác định theo vị trí của chính mục `FROM` đó, không theo tên (SQLite cho hai mục `FROM` trùng tên gắn: `FROM
+  t AS c LEFT JOIN (…) c ON c.tenant_id = ?` không lọc `t`); `HAVING x.tenant_id = ?` chỉ tính khi khối `GROUP BY
+  x.tenant_id`; upsert lọc dòng đang có bằng `t.tenant_id = excluded.tenant_id` khi phần INSERT ghi đúng khách; chỉ được
+  ghi đúng khách vào `tenant_id`. Đọc tên và số như database: tên trong ngoặc giữ chữ hoa / thường trên Postgres,
+  Postgres cắt tên còn 63 byte, số dừng ở chữ số (`0or` là `0 or`), từ khoá mà database cũng nhận làm tên (Postgres
+  `set`, `values`; SQLite `do`, `left`, `window`, `end`…) chỉ là từ khoá ở chỗ từ khoá đứng được (`guard/keywords.rs`).
+  Nhận các cách viết không khớp được khách khác: `($1)`, Postgres `CAST($1 AS uuid)` / `::uuid`, SQLite `==` và `COLLATE
+  BINARY | NOCASE | RTRIM`, `TABLESAMPLE`, `INDEXED BY`, `ONLY (t) n`, bảng trong ngoặc của mục `FROM` (có tên gắn sau
+  ngoặc thì chỉ vế lọc trong ngoặc tính), `INSERT … WITH … SELECT`, tên trích dẫn trùng từ khoá, phép tập hợp của các
+  khối trong ngoặc làm mục `FROM` (`((SELECT …) UNION (SELECT …)) u`), tên gắn `AS` trong danh sách chọn của `INSERT …
+  SELECT`, tên gắn trùng chính tên bảng (`FROM t t`), `excluded.tenant_id = t.tenant_id` (đảo hai vế). Lỗi nói rõ phải
+  sửa gì: câu có dạng chốt chặn không đọc (viết lại), hay bảng nào thiếu vế lọc đọc được. Kiểm độc lập nhiều lượt, lần
+  cuối 20/12/2026 (kèm fuzz đối chiếu dữ liệu thật trên database).
   Vì (không đổi sang bộ phân tích SQL, do AI đo 17/12/2026, bản release, cùng máy): chốt đọc chữ tốn 2,9–10,6 µs/câu
-  (UPDATE 148 ký tự … SELECT có JOIN + subquery 450 ký tự); riêng bước phân tích của `sqlparser` 0.64 (bản mới nhất)
-  đã 9,9–35,6 µs/câu, gấp 2,7–3,6 lần, chưa kể phần duyệt cây để tìm vế lọc (vẫn phải viết, cỡ như phần đọc chữ) —
-  thêm ngang một câu SELECT theo khoá trên SQLite vào mỗi câu. Thêm nữa: `sqlparser` còn 0.x (đổi cây cú pháp gần như mỗi
+  (UPDATE 148 ký tự … SELECT có JOIN + subquery 450 ký tự); riêng bước phân tích của `sqlparser` 0.64 (bản mới nhất) đã
+  9,9–35,6 µs/câu, gấp 2,7–3,6 lần, chưa kể phần duyệt cây để tìm vế lọc (vẫn phải viết, cỡ như phần đọc chữ) — thêm
+  ngang một câu SELECT theo khoá trên SQLite vào mỗi câu. Thêm nữa: `sqlparser` còn 0.x (đổi cây cú pháp gần như mỗi
   bản), và cách nó đọc lệch với SQLite thật (chuỗi ở chỗ tên, `[tên]`, `?NNN`) mở đường lách mà phần đọc chữ đã chặn.
-  Giới hạn: bắt câu viết nhầm, không chống code cố tình phá. Chưa đọc được (đã biết, chấp nhận): cột tên trùng từ khoá
-  mệnh đề không trích (`… AND set OR true`: `set` mở "mệnh đề" mới nên `OR` không bị thấy), số dính `or` (`0or`, chỉ
-  Postgres ≤ 14), tên bảng dài hơn 63 byte (Postgres cắt), `x BETWEEN a AND tenant_id = ?` (database báo lỗi / luôn
-  sai, không lộ), SQL ghép từ nhiều chuỗi lúc chạy; giả định Postgres `standard_conforming_strings = on`. Chặn nhầm
-  (viết lại câu): `INSERT … WITH … SELECT`, `CAST($1 AS uuid)`, `==`, `($1)`, `COLLATE` cạnh vế lọc, từ khoá lạ sau
-  bảng (`TABLESAMPLE`, SQLite `INDEXED BY`), bảng khách đứng ngay sau `(` (`FROM (bảng n) x`), tên trích dẫn trùng từ
-  khoá chốt chặn đọc (`"order"` cạnh bảng hay vế lọc).
+  Đo lại 18/12/2026 (bản release, cùng máy, giá trị nhỏ nhất của 5 lần chạy xen kẽ, 20 000 câu / lần): phần đọc từ khoá,
+  `CASE`, `BETWEEN`, ngoặc (`FROM`, Postgres `[…]`), `UNION` lạc ngoặc thêm 21–27% — UPDATE 2,27 → 2,89 µs, SELECT
+  keyset 5,34 → 6,48, upsert 4,32 → 5,37, SELECT JOIN + subquery + `CASE` 8,65 → 10,47, SELECT SQLite 2,16 → 2,63; vẫn
+  nhỏ hơn nhiều một lượt hỏi database.
+  Giới hạn: bắt câu viết nhầm, không chống code cố tình phá; không thấy SQL ghép lúc chạy (`'notes_' || 'note'`,
+  `format(…)`, hàm PL/pgSQL `EXECUTE`) — tên bảng chỉ có khi câu chạy, đọc chữ không thể biết. Từ chối thay vì đọc (viết
+  lại câu): RIGHT JOIN mà vế trái không phải một bảng và nối lồng không ngoặc (`ON` thuộc phép nối nào phụ thuộc cách
+  database gắn — đọc sai thì vế lọc của bảng được giữ dòng bị tính); `schema.bảng`; bảng khách trong ngoặc khác ngoặc
+  mục `FROM` (`count(bảng)`: tham chiếu cả dòng, không phải lần đọc bảng); chuỗi Postgres `'…'` có `\` (máy chủ đặt
+  `standard_conforming_strings = off` thì chuỗi kết thúc chỗ khác — viết `E'…'` hay dùng tham số); cột tên trùng từ khoá
+  đứng ở chỗ không phân định được (Postgres `set` ngoài `UPDATE … SET`: viết `"set"`); `ON conflict(…)` khi phép nối
+  đang chờ `ON` (hàm `conflict` hay `ON CONFLICT`); SQLite `CAST(? AS uuid)` (kiểu `uuid` mang affinity NUMERIC, đổi
+  chuỗi uuid thành số — khớp được khách khác); Postgres `COLLATE` (không hợp lệ trên cột `uuid`) và SQLite collation
+  module tự đăng ký (có thể coi mọi chuỗi bằng nhau); Postgres `MERGE` (`ON` chọn nhánh, không lọc dòng nguồn: nhánh
+  `NOT MATCHED` chép dòng khách khác); `UNION` / `INTERSECT` / `EXCEPT` trong ngoặc không mở khối (ngoặc mở khối:
+  subquery, thân CTE, ngoặc mà vế đầu là một khối trong ngoặc `((SELECT …) UNION …)`; ngoài ra vế sau không còn là khối
+  riêng); hai `DO UPDATE` trong một khối (SQLite nhận nhiều `ON CONFLICT`, mỗi nhánh cần vế lọc riêng); bảng khách sau
+  `IN` (SQLite `x IN bảng`: đọc bảng trong biểu thức); tên gắn `values (…)` của Postgres (danh sách cột đổi cả
+  `tenant_id`); từ nối không theo dạng chuẩn (SQLite nhận `LEFT OUTER OUTER`, `FULL LEFT` là FULL JOIN); tên gắn `fetch`
+  / `for` / `offset` của SQLite; upsert không `WHERE` dù đích xung đột có `tenant_id` (chốt chặn không biết index; bộ
+  dựng câu tự thêm `WHERE`); Postgres `SEARCH … SET` của CTE đệ quy (`set` không phân định được); tham số có tên SQLite,
+  `?NNN` trộn `?`, nhiều lệnh, `U&"…"`, `DO`, `REPLACE INTO`, NUL ở bất kỳ đâu (cả comment, chuỗi: SQLite dừng đọc câu ở
+  đó); cột `tenant_id` ghi hai lần trong `INSERT` (SQLite ghi giá trị đầu); `*` / `v.*` / `(v).*` trong danh sách chọn
+  của `INSERT … SELECT` hay một dòng `VALUES` (bung thành nhiều cột, lệch vị trí `tenant_id`); tên bảng khách sau `.`;
+  Postgres `table_to_xml` / `schema_to_xml` / `database_to_xml` (cả bản `*xmlschema`) và `pg_stats` / `pg_statistic`
+  trên handle khách (đọc dòng mọi khách mà câu không ghi tên bảng), cả khi ghi kèm schema (`pg_catalog.pg_stats`); hàm
+  Postgres chạy SQL nhận ở dạng chuỗi (`query_to_xml*`, `cursor_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`: chuỗi có
+  thể là tham số, chốt chặn không thấy giá trị); hai chuỗi Postgres liền nhau (database nối chúng khi cách bởi xuống
+  dòng: tên bảng ghép từ hai chuỗi); hàm Postgres đọc thẳng tệp / trang / WAL (`pg_read_file`, `get_raw_page`,
+  `bt_page_items` và họ `pageinspect`, `lo_import`, `pg_logical_slot_*_changes`, `pg_get_wal_*_info`); hàm module tự tạo
+  mang tên từ nối (Postgres `natural(…)`, `full(…)`: đọc là hàm, không mở phép nối; `join(` không đứng sau một mục
+  `FROM` thì không phân định được — từ chối); chỉ mục "contains" của SQLite (`<bảng>_<cột>_text`, FTS5 chung mọi khách;
+  bảng gốc đọc từ trigger `<chỉ mục>_insert` trong schema, không đoán theo tên — `notes_note_title_text` có thể là
+  `notes` + `note_title`) chỉ đọc đúng dạng kernel dựng — `SELECT` thuần, `FROM (SELECT rowid [AS rowid] FROM x WHERE x
+  MATCH <tham số | chuỗi>) [AS] m CROSS JOIN <bảng> [[AS] b] WHERE … b.rowid = m.rowid …`, không mục `FROM` nào khác, `m` chỉ ở vế nối,
+  không `rowid` trần ở khối ngoài (phép nối ngoài, tên gắn trùng, `UPDATE … FROM`, danh sách chọn khác, điều kiện trên
+  `m` đều lộ `rowid` khớp của khách khác) —, không bao giờ ghi tên trong chuỗi (`fts5vocab('x', …)`), bảng phụ của nó
+  không bao giờ; CTE mang tên bảng khách; bảng FTS5 không đọc được bảng gốc (thiếu trigger); Postgres `pg_class`, `pg_stat_get_*`, `pgstat*`,
+  `pg_stat_database`, `pg_*relation_size` / `pg_table_size` / `pg_indexes_size`, `pg_stat_*_tables`, `pg_statio_*`, `pg_stat_activity`,
+  `pg_stat_statements` (số dòng của mọi khách, chữ câu của phiên khác); vế lọc dạng khác `<tên>.tenant_id = <tham số>`
+  (`IN ($1)`, `IS`, `IS NOT DISTINCT FROM`, `(n.tenant_id) = $1`) không được đọc — viết dạng thường; tên bảng khách là
+  một từ trong chuỗi (`'about notes_note'`) — gắn chuỗi làm tham số; bảng SQLite giữ mẫu hay trang thô của mọi bảng
+  (`sqlite_stat1`…`sqlite_stat4` do `ANALYZE` / `PRAGMA optimize` ghi, `sqlite_dbpage`, `dbstat`); tên bảng khách dùng
+  làm tên gắn của thứ khác (cột chọn `count(*) notes_note`: đọc như một lần dùng bảng — đặt tên khác); lối thoát trong
+  `E'…'` được giải như Postgres (`\x5f`, `\137`, `\u005f`) trước khi tìm tên bảng, lối thoát không ra ký tự thì từ chối.
+  Sổ bảng khách giữ đúng chữ hoa / thường của tên trên Postgres, có cả view (và materialized view của Postgres) có cột
+  `tenant_id`. Mọi tên sau `.` là tên, không phải từ khoá (`v.end`, `v.and`, `g.where`, phần giữa của `s.end.cột`);
+  `WITHIN GROUP` (không mở `GROUP BY`) chỉ khi có `(` theo sau; tên bảng trong `FOR UPDATE | SHARE OF …` không phải một
+  lần đọc bảng. `[…]` của Postgres (`ARRAY[…]`, chỉ số) đọc như ngoặc.
 - **RLS Postgres tuỳ chọn, chưa làm**; không thể là lớp duy nhất vì SQLite không có.
 - **Database và kết nối thô chỉ cho binary / testkit** (feature `host`, không `unstable`).
 - **Control plane cấp khách**: bảng có `tenant_id` là record `scope = tenant`, đi qua `ControlPlane::tenant(id)`. Ghi
@@ -1907,6 +1961,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kiểm này, lý do ghi ID lượt; lượt `failed` ở bước đóng băng gỡ đúng dấu của lượt đó trước khi đổi trạng thái — tiến
   trình chết sau lúc đánh dấu mà lần chạy lại bị từ chối thì việc vẫn chờ module bật lại. `applies(kind)` bỏ hẳn check
   không liên quan (webhooks chỉ xét gộp) để bước đóng băng của lượt tách không đọc thêm gì.
+- **Khách xem yêu cầu của mình** (`GET /kernel/tenant/relocation-requests/{id}`, tool `kernel.get_relocation_request`,
+  kết quả `request`): bỏ hẳn các bảng module để ngoài bản xuất (`Manifest::unexported_tables`: hiện là
+  `mail_private_recipients`, `mail_private_blocks`, `privacy_request_link`, `notifications_throttle`) — không số dòng ở
+  kế hoạch hay lượt chạy, không xung đột / cảnh báo về chúng, tổng tính lại; câu nhắc tên chúng (kể cả câu thô của
+  database), lỗi nội bộ và số xung đột sau kế hoạch thay bằng câu chung; xung đột / lý do chặn bị che thay bằng đúng
+  một lý do chặn `tenancy.relocation_withheld` (không số; `ready` giữ nguyên). Nhân sự nền tảng thấy đủ (họ chạy lượt).
+  Giới hạn: bảng `follow` / `referenced` theo bảng ẩn vẫn hiện số dòng của chính nó (doc `unexported_tables` dặn để
+  ẩn cả nó); hàng đợi job / event vẫn hiện số việc chờ (gồm job thư riêng tư), như người có `kernel.jobs.read` vẫn
+  thấy; câu `tenancy.relocation_withheld` luôn tiếng Anh như phần còn lại của kế hoạch đã lưu.
 - **Gộp ánh xạ dòng dựng sẵn trùng nhau** (`Relocation::merge_remap(table, references, hook)`, trait `MergeRemap`):
   hai khách độc lập cùng có dòng dựng sẵn mang tên duy nhất (role `admin`), gộp thì trùng unique. Module trả cặp một-một
   (id ở khách bị gộp, id dòng sống ở khách nhận mà khách bị gộp không giữ) theo cột `id`, tối đa 1000; cặp `X → X`
@@ -1917,9 +1980,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khách nhận là xung đột `unique` của kế hoạch, không phải dòng bị bỏ im lặng. Hook hỏi ở kế hoạch và cuối bước đóng
   băng (như `RelocationCheck`); câu trả lời lúc đó lưu vào lượt (`options.remaps`), bước chép và kiểm dùng bản đã lưu
   (cùng một bản đồ dù hook không tất định); bước dọn của lượt gộp xoá hết dòng của khách bị gộp, không cần bản đồ.
-  Cuối bước đóng băng của MỌI lượt gộp tính lại xung đột unique / tham chiếu (khách nhận ghi được tới lúc đó; dòng mới
-  trùng thì bước chép bỏ dòng, bước kiểm lệch mãi): có thì dừng lượt. Từ chối: dòng đích thiếu
-  (`tenancy.relocation_remap_missing`), sai hợp đồng (`tenancy.relocation_remap_invalid`: nhiều-một, một dòng sang hai,
+  Cuối bước đóng băng của MỌI lượt gộp tính lại xung đột unique / tham chiếu (khách nhận ghi được tới lúc đó): có thì
+  dừng lượt. Dòng mà khách KHÁC của database đích giữ khoá chính (`taken`, bản sao giữ lại khi tách; tra theo lô bằng
+  cột UUID đầu của khoá) hay giá trị unique toàn cục: kế hoạch báo; bước chép (tách lẫn gộp) kiểm lại trước khi ghi gì,
+  rồi lượt gộp kiểm lần nữa trong transaction chép (`ON CONFLICT DO NOTHING` bỏ im lặng dòng ghi chen) — có thì
+  rollback, lượt `failed` (`tenancy.relocation_rows_refused`), các khách phục vụ lại. Vì: chép lại không bao giờ qua, và
+  không được giữ hai khách đóng băng chờ người gỡ dòng của một khách không liên quan. Từ chối: dòng đích thiếu
+  (`tenancy.relocation_remap_missing`), sai hợp đồng (mỗi luật một mã `tenancy.relocation_remap_*`, câu dịch trọn,
+  không chèn câu tiếng Anh làm tham số: nhiều-một, một dòng sang hai,
   dòng nguồn không có, cột không phải UUID hay là cột khoá AAD của cột niêm phong, một cột trỏ hai bảng có ánh xạ, bảng
   kernel không chép, bảng `referenced` theo cột khác `id`, bảng luật bắt giữ ở mọi tầng `follow`); khai cột `follow` làm
   tham chiếu thì báo lúc khởi động. Lỗi của hook (database) là lỗi của bước, chạy lại được. Bước dọn của lượt gộp xoá
@@ -2172,10 +2240,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ký nào: luật đòi chặn, giờ do chủ địa chỉ chọn. Job thư riêng tư hết lần thử (máy chủ SMTP hỏng nhiều ngày) nằm ở
   dead-letter của kernel (`kernel.jobs.read`) với giờ tạo như mọi job. Lịch dọn coi thư `queued` / `waiting` đứng yên
   quá 7 ngày là job đã xong: worker dừng quá 7 ngày thì thư riêng tư đang chờ bị bỏ (`mail.recipient_forgotten`).
-  Kế hoạch tách / gộp khách (`GET /kernel/tenant/relocation-requests/{id}`, quyền khách `kernel.relocations.request`)
-  vẫn ghi số dòng của mọi bảng, kể cả `mail_private_recipients` / `mail_private_blocks` / `privacy_request_link`: ảnh
-  chụp lúc nhân sự nền tảng chạy, không theo giờ một yêu cầu, nhưng lộ số thư riêng tư — che số dòng bảng không xuất là
-  việc của phần tách / gộp ở kernel, chưa đóng.
+  Kế hoạch tách / gộp khách mà khách thấy không lộ số dòng các bảng này: xem mục tách / gộp ("Khách xem yêu cầu của
+  mình").
 - **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
   `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
   header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤
@@ -2816,7 +2882,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   khác, `user`), bảng `privacy_subject`; `subject_id` (duy nhất TRONG khách: khách khác nêu cùng ID người dùng không
   chiếm được) nằm ở cột `user_id` của sổ đồng ý như ID người dùng, nên quy tắc đồng ý / hạn chế / lịch sử dùng chung một
   đường. Xoá chủ thể để lại dòng đánh dấu `erased_at` (không mã băm, không ngày sinh): ID trần không nhận đồng ý nữa,
-  loại của nó vẫn biết. Email / số điện thoại chuẩn hoá rồi chỉ lưu
+  loại của nó vẫn biết. Email theo luật email chung của kernel (`email::checked`, như auth / mail / notifications); chủ
+  thể đã lưu với địa chỉ luật đó nay từ chối giữ ID, không tra / đăng ký theo địa chỉ đó nữa — lỗi kiểm chỉ theo chuỗi
+  gõ vào, nên form xin link công khai không lộ ai có hồ sơ. Email / số điện thoại chuẩn hoá rồi chỉ lưu
   HMAC-SHA256 với khoá dẫn xuất theo khách (`SecretKey::derive_for`, tra bằng `verification_keys_for`: sau khi đổi
   khoá gốc, chủ thể được đăng ký / tra lại (`resolve`) hay xin link bằng email thì băm lại theo khoá mới; chủ thể không
   quay lại trước khi gỡ khoá cũ thì mất — chủ thể không có hạn lưu nên giữ khoá cũ chừng nào họ còn có thể quay
@@ -2863,20 +2931,29 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   gồm loại, trạng thái, ngày nhận, hai hạn luật định, ngày đóng — không nội dung tự do, không người gửi thay; token sai /
   khách khác / chủ thể chưa có, đã xoá, là người dùng: cùng lỗi `privacy.invalid_request_token`. Xin link: `POST
   /privacy/subject-requests/links` `{email}` luôn `202` rỗng; request chỉ kiểm dạng email, đếm theo địa chỉ mạng (10 /
-  giờ, quá thì 429 — không phụ thuộc email) và theo email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
+  giờ, quá thì 429 — không phụ thuộc email), cả khách (60 / giờ, quá thì 429 `privacy.request_link_busy` — không phụ thuộc
+  email nên không lộ gì, người thật biết phải chờ; mỗi lần xin gửi một thư qua SMTP chung không tính hạn mức thư của
+  khách, nhiều địa chỉ mạng không biến endpoint thành đường gửi thư hàng loạt; đánh đổi: kẻ có vài chục địa chỉ mạng
+  khoá được kênh này của khách từng giờ — người thật vẫn đăng nhập được, hay nhờ nhân sự cấp token; các trần đều theo
+  từng khách: máy chủ có N khách (khách chỉ do nền tảng tạo) nhận gấp N, chưa có trần chung toàn máy chủ) và theo
+  email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
   `privacy_request_link` (email thô, ngôn ngữ, chưa biết chủ thể) và xếp job `privacy.send_request_link` mang ID của nó
-  — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; không khớp chủ thể loại `email` còn sống thì xoá
-  dòng ngay, khớp thì gắn `subject_id` (cập nhật có điều kiện: job chạy lại không ghi lần hai); cả hai trường hợp ghi event
-  `privacy.request_link_requested` (chỉ `link_id`) cùng transaction — event chỉ khi khớp thì audit log / webhook (mọi
-  event, có giờ) thấy địa chỉ vừa gõ có trong sổ; bên gửi thư hỏi lại thì nhận `None` khi không khớp. `notifications` nghe event, gọi trait `api::RequestLinks` lấy địa chỉ + token
-  sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request` của khách) hay
-  `…_request_token` (chưa đặt trang); khoá chống trùng theo `link_id`. `privacy` vẫn không phụ thuộc `mail` /
+  — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; khớp chủ thể loại `email` còn sống thì gắn
+  `subject_id`; khớp hay không đều cùng một câu cập nhật có điều kiện (`resolved_at`: job chạy lại không ghi lần hai) và
+  event `privacy.request_link_requested` (chỉ `link_id`) cùng transaction — event chỉ khi khớp thì audit log / webhook
+  (mọi event, có giờ) thấy địa chỉ vừa gõ có trong sổ. `notifications` nghe event, gọi trait `api::RequestLinks`: khớp
+  thì địa chỉ + token sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request`
+  của khách) hay `…_request_token` (chưa đặt trang); không khớp (hay chủ thể vừa bị xoá) thì thư
+  `…_request_none` (câu trung tính "địa chỉ này không dùng được để xin link") tới cùng địa chỉ — hai trường hợp đều đúng một thư riêng tư, cùng dấu "đã gửi",
+  dòng lần xin ở lại tới hạn như nhau; khoá chống trùng theo `link_id`. Ngoại lệ đã biết: lỗi tạm thời ở bước chỉ nhánh
+  khớp có (cấp token, băm lại mã chủ thể) để lại một dòng log cảnh báo phía máy chủ (không địa chỉ); chỉ người vận hành
+  đọc được. `privacy` vẫn không phụ thuộc `mail` /
   `notifications`.
   Vì: email thô không được vào event (audit log, webhook nhận mọi event), payload job (job lỗi hẳn giữ payload 90 ngày
   ở hàng chết) hay log; bảng riêng giữ nó tối đa 1 ngày (job `privacy.remind` xoá; hạn lưu `privacy.request_links`).
-  Bảng không vào bản xuất dữ liệu khách (`Manifest::unexported_tables`): dòng khớp ở lại kèm `subject_id`, dòng không
-  khớp bị xoá ngay — bản xuất chụp lúc đó là lộ địa chỉ có trong sổ.
-  Tin `notifications.privacy_request_link` / `…_request_token` (chỉ gửi khi khớp) không ghi dòng nhật ký gửi của
+  Bảng không vào bản xuất dữ liệu khách (`Manifest::unexported_tables`): dòng khớp có `subject_id`, dòng không khớp
+  thì không — bản xuất chụp lúc đó là lộ địa chỉ có trong sổ.
+  Tin `notifications.privacy_request_link` / `…_request_token` / `…_request_none` không ghi dòng nhật ký gửi của
   `notifications` và đi `mail` dạng người nhận riêng tư; dấu chống gửi trùng nằm ở bảng throttle (khoá HMAC theo khách).
   Căn cứ (do AI rà 16/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972 ngày 24/7/2025
   (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo
@@ -3180,6 +3257,12 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Khi chuyển (một bước riêng, trước 1.x): feature `aws-lc-rs` cho `rustls`, `sqlx`, `lettre`, `reqwest`; `deny.toml`
   thêm license `OpenSSL`; `Dockerfile` có thể cần `cmake`, Windows MSVC cần NASM; kiểm musl, `aarch64`, cỡ binary, thời
   gian build (`native-binaries.yml`). `ring` dùng trực tiếp (`Sealer`, RS256 của OIDC) giữ nguyên.
+  Trong lúc còn `ring`: không còn hàm công khai nào dựng sẵn provider `ring` mà không deprecated (`ring::default_provider`
+  từ rustls 0.23.48, `ClientConfig::builder` từ 0.23.49), nên kernel tự ghép provider đó (`security/tls.rs`, thuật toán
+  chữ ký từ `rustls-webpki`, luật `single-copy` giữ đúng bản rustls dùng), chép đúng `default_provider()`; chuyển
+  `aws-lc-rs` thì gỡ.
+  Giới hạn: test không so được với `default_provider()` (deprecated), nên rustls đổi provider `ring` ở bản vá sau thì
+  không test nào đỏ — nâng rustls (kể cả PR Dependabot) phải đối chiếu tay `src/crypto/ring/mod.rs` với `security/tls.rs`.
 - **Trace OTLP chỉ qua `http://`** (cần TLS thì chạy collector cạnh máy chủ), vì TLS kéo `aws-lc-rs` xung đột `ring`.
 - **Metrics và log qua OTLP** mặc định tắt; metrics qua cầu nối tự viết (không thêm crate), log qua
   `opentelemetry-appender-tracing`.

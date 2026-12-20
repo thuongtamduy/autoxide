@@ -9365,7 +9365,7 @@
                 "x-autoxide-untrusted": true
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -9385,7 +9385,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/components/schemas/RelocationTable"
                 },
@@ -28942,7 +28942,7 @@
         "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
         "properties": {
           "code": {
-            "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant already has the value) or a code of the module.",
+            "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant, or for a value unique across tenants any row of the target database, already has the value),\n`taken` (another tenant of the target database holds the primary key) or a code of the module.",
             "example": "unique",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -29018,7 +29018,7 @@
             "x-autoxide-untrusted": true
           },
           "ready": {
-            "description": "`true` when nothing blocks and there is no conflict.",
+            "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
             "type": "boolean"
           },
           "rows": {
@@ -29038,7 +29038,7 @@
             "type": "string"
           },
           "tables": {
-            "description": "Every tenant-level table, in copy order.",
+            "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
             "items": {
               "$ref": "#/components/schemas/RelocationTable"
             },
@@ -66805,7 +66805,7 @@
                 }
               }
             },
-            "description": "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken`, `tenant_placement_behind`, `tenant_too_deep` (the tenant tree would go past its deepest level), `tenancy.relocation_remap_missing` or `tenancy.relocation_remap_invalid` (a module's merge remap). A dry run lists every reason."
+            "description": "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken`, `tenant_placement_behind`, `tenant_too_deep` (the tenant tree would go past its deepest level), or a `tenancy.relocation_remap_*` code (a module's merge remap breaks its contract). A dry run lists every reason."
           },
           "422": {
             "content": {
@@ -68744,7 +68744,7 @@
     },
     "/api/v1/kernel/tenant/relocation-requests/{id}": {
       "get": {
-        "description": "Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it.",
+        "description": "Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your\ntenant's data export leaves out are left out here too (no row count, conflict or warning about them).",
         "operationId": "kernel_get_relocation_request",
         "parameters": [
           {
@@ -86519,7 +86519,7 @@
     },
     "/api/v1/privacy/subject-requests/links": {
       "post": {
-        "description": "Always answers `202` the same way, whether or not the address is known: the address is looked up and the mail\nsent by a background job a moment later, so neither the answer nor its timing reveals who is in the records.\nWhen the address belongs to a data subject without an account, a mail in the language of `Accept-Language` brings\na link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`) and see where\nthey stand (`POST /api/v1/privacy/subject-requests/status`). At most 3 asks per address per day; users sign in\ninstead.",
+        "description": "Always answers `202` the same way, whether or not the address is known: the address is looked up and the mail\nsent by a background job a moment later, so neither the answer nor its timing reveals who is in the records.\nEither way one mail in the language of `Accept-Language` goes to the address: when it belongs to a data subject\nwithout an account, a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`)\nand see where they stand (`POST /api/v1/privacy/subject-requests/status`); otherwise a mail saying the address cannot\nbe used to get one. At most 3 asks per address per day (more: still `202`, nothing sent), 10 per network and 60 for\nthe whole tenant per hour; users sign in instead.",
         "operationId": "privacy_request_subject_request_link",
         "parameters": [
           {
@@ -86547,7 +86547,7 @@
         },
         "responses": {
           "202": {
-            "description": "If the address belongs to a data subject without an account, a mail is on its way."
+            "description": "A mail is on its way to the address: a link if it belongs to a data subject without an account, otherwise a mail saying it cannot be used to get one."
           },
           "403": {
             "content": {
@@ -86577,7 +86577,7 @@
                 }
               }
             },
-            "description": "Too many asks from this network in the last hour (10); code `privacy.request_link_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many asks in the last hour from this network (10, code `privacy.request_link_rate_limited`) or for this tenant (60, code `privacy.request_link_busy`; the same for every address). Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"

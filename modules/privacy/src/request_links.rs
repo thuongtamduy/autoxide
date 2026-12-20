@@ -5,15 +5,18 @@
 //! Không dò được ai có trong sổ, kể cả qua thời gian phản hồi:
 //!
 //! - `ask_request_link` (trong request): kiểm dạng email, đếm theo địa chỉ mạng (429 nếu quá — như nhau với mọi
-//!   email), đếm theo email (quá thì im lặng bỏ qua), rồi ghi lần xin vào `privacy_request_link` (email thô, chưa biết
+//!   email), đếm cả khách (60 mỗi giờ, quá thì 429 — như nhau với mọi email), đếm theo email (quá thì im lặng bỏ qua),
+//!   rồi ghi lần xin vào `privacy_request_link` (email thô, chưa biết
 //!   chủ thể) và xếp job mang ID của nó, cùng transaction. KHÔNG tra chủ thể: trả 202 như nhau, cùng thời gian.
-//! - Job [`SEND_REQUEST_LINK`] (payload chỉ có ID): tra mã băm email; không khớp chủ thể email còn sống thì xoá dòng
-//!   ngay; khớp thì gắn `subject_id` vào dòng (cập nhật có điều kiện `subject_id IS NULL`). Cả hai trường hợp ghi event
-//!   [`crate::api::REQUEST_LINK_REQUESTED`] (chỉ `link_id`) trong CÙNG transaction: event chỉ khi khớp thì audit log /
-//!   webhook (nhận mọi event, có giờ) thấy "địa chỉ vừa gõ có trong sổ" ngay sau lần gọi công khai. Job chạy lại thấy
-//!   dòng đã xoá hay đã gắn chủ thể, không ghi event thứ hai.
-//! - Module gửi thư (`notifications`) nhận event, gọi [`crate::api::RequestLinks`]: token sinh lúc đó (không bao giờ nằm
-//!   trong event, job hay log). Giao lại event không gửi trùng: bên gửi chống trùng theo `link_id`.
+//! - Job [`SEND_REQUEST_LINK`] (payload chỉ có ID): tra mã băm email; khớp chủ thể email còn sống thì gắn `subject_id`
+//!   vào dòng. Khớp hay không đều cùng MỘT câu cập nhật có điều kiện (`resolved_at IS NULL` → giờ tra) và event
+//!   [`crate::api::REQUEST_LINK_REQUESTED`] (chỉ `link_id`) trong CÙNG transaction, cùng dòng log: audit log / webhook
+//!   (nhận mọi event, có giờ) không thấy "địa chỉ vừa gõ có trong sổ". Job chạy lại thấy dòng đã tra, không ghi event
+//!   thứ hai.
+//! - Module gửi thư (`notifications`) nhận event, gọi [`crate::api::RequestLinks`]: khớp thì link với token sinh lúc đó
+//!   (không bao giờ nằm trong event, job hay log), không khớp thì thư "không có hồ sơ" tới cùng địa chỉ — hai trường hợp
+//!   đều đúng một thư riêng tư (nhật ký thư, hàng đợi, dấu "đã gửi" như nhau). Giao lại event không gửi trùng: bên gửi
+//!   chống trùng theo `link_id`.
 //! - Email thô chỉ ở dòng `privacy_request_link` — job nhắc hạn xoá mọi dòng sau [`KEEP_HOURS`] giờ, kể cả khi job gửi
 //!   lỗi hẳn (payload job không mang email, nên hàng job chết không giữ nó) — và ở tin của bên gửi thư (hạn lưu của bên
 //!   đó). Khoá đếm lưu dạng HMAC (kernel dọn sau một ngày).
@@ -22,7 +25,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
-use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
@@ -35,7 +38,7 @@ use uuid::Uuid;
 use crate::entity::RequestLink;
 use crate::events::{RequestLinkAsk, RequestLinkRequested};
 use crate::service::{PrivacyService, now};
-use crate::subjects::{EMAIL, Identifier, normalize_email};
+use crate::subjects::{EMAIL, Identifier};
 
 /// Loại job gửi link yêu cầu.
 pub(crate) const SEND_REQUEST_LINK: &str = "privacy.send_request_link";
@@ -44,6 +47,12 @@ pub(crate) const PER_ADDRESS_PER_HOUR: u32 = 10;
 /// Số lần xin tối đa mỗi ngày cho một email; quá thì không gửi (vẫn trả 202): chặn dùng endpoint để dội thư vào
 /// hộp thư người khác.
 pub(crate) const PER_EMAIL_PER_DAY: u32 = 3;
+/// Số lần xin tối đa mỗi giờ cho cả khách, đếm trước khi tra địa chỉ; quá thì 429 (`privacy.request_link_busy`,
+/// khoá trọn một giờ kể từ lần vượt — như mọi `Throttle`): mỗi lần xin gửi
+/// một thư (link hay "không có hồ sơ") qua SMTP chung không tính hạn mức thư của khách, nên nhiều địa chỉ mạng (mạng
+/// máy bị chiếm, khối IPv6) không biến endpoint thành đường gửi thư hàng loạt tới người lạ. Như nhau với mọi email:
+/// không lộ gì.
+pub(crate) const PER_TENANT_PER_HOUR: u32 = 60;
 /// Số giờ giữ dòng `privacy_request_link` (email thô): đủ cho bên gửi thư nhận event, kể cả giao lại sau sự cố.
 pub(crate) const KEEP_HOURS: i64 = 24;
 
@@ -91,8 +100,21 @@ fn rate_limited(seconds: u64) -> Error {
     .with_retry_after(seconds)
 }
 
+fn busy(seconds: u64) -> Error {
+    Error::too_many_requests(
+        "privacy.request_link_busy",
+        "Too many requests for a link for this organization in the last hour. Wait {seconds} seconds, then try again.",
+    )
+    .with_param("seconds", seconds)
+    .with_retry_after(seconds)
+}
+
 fn per_address() -> Result<Throttle, Error> {
     Throttle::new("privacy", PER_ADDRESS_PER_HOUR, std::time::Duration::from_secs(3600))
+}
+
+fn per_tenant() -> Result<Throttle, Error> {
+    Throttle::new("privacy", PER_TENANT_PER_HOUR, std::time::Duration::from_secs(3600))
 }
 
 fn per_email() -> Result<Throttle, Error> {
@@ -109,12 +131,11 @@ impl PrivacyService {
         client: Option<IpAddr>,
         language: Language,
     ) -> Result<(), Error> {
-        let Some(email) = normalize_email(email) else {
-            return Err(Error::validation(vec![FieldError::new(
-                "email",
-                "format",
-                "must be an email address",
-            )]));
+        // Luật email chung của kernel, chỉ theo chuỗi gõ vào (không tra gì): như nhau dù địa chỉ có trong sổ hay không.
+        let mut problems = Vec::new();
+        let Some(email) = autoxide_kernel::unstable::email::checked(email, "email", &mut problems)
+        else {
+            return Err(Error::validation(problems));
         };
         // Theo địa chỉ mạng: báo 429 (người thật cần biết phải chờ); không phụ thuộc email nên không lộ gì.
         if let Some(ip) = client
@@ -122,6 +143,16 @@ impl PrivacyService {
                 per_address()?.hit(tenant, &address_key("request-link", ip)).await?
         {
             return Err(rate_limited(retry_after));
+        }
+        // Cả khách: báo 429 (người thật biết phải chờ, không đợi một thư không đến); không phụ thuộc email nên không lộ gì.
+        if let Outcome::Limited { retry_after } =
+            per_tenant()?.hit(tenant, "request-link-tenant").await?
+        {
+            tracing::warn!(
+                retry_after,
+                "privacy request links: the tenant's hourly limit is reached"
+            );
+            return Err(busy(retry_after));
         }
         // Theo email: quá thì im lặng (vẫn 202) — báo 429 sẽ cho người lạ biết có ai vừa xin cho email này.
         if !per_email()?.hit(tenant, &format!("request-link-email:{email}")).await?.is_allowed() {
@@ -134,6 +165,7 @@ impl PrivacyService {
             email,
             locale: language.tag().to_owned(),
             created_at: now(),
+            resolved_at: None,
         };
         let job = RequestLinkJob { link_id: ask.id };
         let transaction = tenant.db().begin_write().await?;
@@ -142,8 +174,8 @@ impl PrivacyService {
         transaction.commit().await
     }
 
-    /// Job: email của lần xin khớp một chủ thể email còn sống thì gắn chủ thể và ghi event cùng transaction; không khớp
-    /// thì xoá lần xin (email thô không ở lại lâu hơn cần).
+    /// Job: tra email của lần xin; khớp một chủ thể email còn sống thì gắn chủ thể. Khớp hay không đều đánh dấu đã tra
+    /// (`resolved_at`, có điều kiện: job chạy lại không làm lần hai) và ghi event cùng transaction — mọi dấu vết như nhau.
     pub(crate) async fn send_request_link(
         &self,
         tenant: &TenantContext,
@@ -156,8 +188,8 @@ impl PrivacyService {
             .filter(RequestLink::ID.eq(job.link_id))
             .one()
             .await?;
-        // Đã dọn, hay đã xử lý ở lần chạy trước: không làm gì.
-        let Some(ask) = ask.filter(|ask| ask.subject_id.is_none()) else {
+        // Đã dọn, hay đã tra ở lần chạy trước: không làm gì.
+        let Some(ask) = ask.filter(|ask| ask.resolved_at.is_none()) else {
             return Ok(());
         };
         // Mã băm đã gồm loại: chỉ chủ thể loại `email` khớp (người dùng đăng nhập để gửi yêu cầu).
@@ -177,43 +209,29 @@ impl PrivacyService {
                 .filter(|subject| subject.erased_at.is_none()),
             None => None,
         };
-        let event = RequestLinkRequested(RequestLinkAsk { link_id: ask.id });
-        let Some(subject) = found else {
-            // Không khớp: vẫn ghi event như khi khớp (xem đầu file); bên gửi thư hỏi lại thì nhận `None`.
-            let deleted = transaction
-                .delete::<RequestLink>()
-                .filter(RequestLink::ID.eq(ask.id))
-                // Một lần chạy khác (giao lại) đã khớp và gắn chủ thể: không xoá dòng của nó, không event thứ hai.
-                .filter(RequestLink::SUBJECT_ID.is_null())
-                .exec()
-                .await?;
-            if deleted == 0 {
-                return transaction.rollback().await;
-            }
-            self.outbox.record(&transaction, tenant, Actor::public(), None, &event).await?;
-            transaction.commit().await?;
-            tracing::info!(link_id = %ask.id, "privacy request link asked for");
-            return Ok(());
-        };
-        // Có điều kiện: job chạy lại (giao ít nhất một lần) không ghi event thứ hai.
+        // Cùng một câu cho hai trường hợp, chỉ khác `subject_id` (không khớp: để trống). Có điều kiện: job chạy lại (giao
+        // ít nhất một lần) không ghi event thứ hai.
         let claimed = transaction
             .update::<RequestLink>()
-            .set(RequestLink::SUBJECT_ID, Some(subject.subject_id))
+            .set(RequestLink::SUBJECT_ID, found.as_ref().map(|subject| subject.subject_id))
+            .set(RequestLink::RESOLVED_AT, Some(now()))
             .filter(RequestLink::ID.eq(ask.id))
-            .filter(RequestLink::SUBJECT_ID.is_null())
+            .filter(RequestLink::RESOLVED_AT.is_null())
             .exec()
             .await?;
         if claimed == 0 {
             return transaction.rollback().await;
         }
         // Không nêu chủ thể (cũng không ở tên chủ đề event): event như nhau dù khớp hay không.
+        let event = RequestLinkRequested(RequestLinkAsk { link_id: ask.id });
         self.outbox.record(&transaction, tenant, Actor::public(), None, &event).await?;
         transaction.commit().await?;
         // Chủ thể không tài khoản quay lại chỉ bằng đường này thì cũng phải được băm lại theo khoá hiện tại, không thì gỡ
         // khoá gốc cũ là mất chủ thể. Job chạy nền: thời gian không lộ ra lần gọi công khai.
-        // Đã commit: lỗi ở đây không làm job chạy lại (lần chạy lại thấy dòng đã gắn chủ thể, không băm lại) — chỉ ghi log,
-        // lần tra / đăng ký sau thử lại.
-        if let (Some(identifier), Some(subject)) = (&identifier, looked_up)
+        // Đã commit: lỗi ở đây không làm job chạy lại (lần chạy lại thấy dòng đã tra, không băm lại) — chỉ ghi log, lần
+        // tra / đăng ký sau thử lại.
+        if found.is_some()
+            && let (Some(identifier), Some(subject)) = (&identifier, looked_up)
             && let Err(error) = self.renew_if_stale(tenant, identifier, subject).await
         {
             tracing::warn!(link_id = %ask.id, error = %error, "data subject hash not renewed");
@@ -223,12 +241,14 @@ impl PrivacyService {
         Ok(())
     }
 
-    /// Thư cho lần xin `link_id`, token sinh ngay lúc này; `None` khi không còn gì để gửi.
+    /// Thư cho lần xin `link_id`: link với token sinh ngay lúc này khi khớp một chủ thể còn sống, thư "địa chỉ không dùng
+    /// được" khi không; `None` khi lần xin đã dọn (kể cả khi chủ thể khớp bị xoá: lệnh xoá dọn lần xin), quá hạn hay chưa
+    /// tra.
     pub(crate) async fn request_link_mail(
         &self,
         tenant: &TenantContext,
         link_id: Uuid,
-    ) -> Result<Option<crate::api::RequestLinkMail>, Error> {
+    ) -> Result<Option<crate::api::RequestLinkReply>, Error> {
         let ask = tenant
             .db()
             .read_latest()
@@ -237,26 +257,37 @@ impl PrivacyService {
             .one()
             .await?;
         let fresh = |ask: &RequestLink| ask.created_at > now() - Duration::from_hours(KEEP_HOURS);
-        let Some((ask, subject_id)) =
-            ask.filter(fresh).and_then(|ask| ask.subject_id.map(|id| (ask, id)))
-        else {
+        let Some(ask) = ask.filter(|ask| fresh(ask) && ask.resolved_at.is_some()) else {
             return Ok(None);
         };
-        // Chủ thể bị xoá sau lúc xin: không gửi.
-        let live = self.live_subject(tenant, subject_id).await.ok();
+        // Trang nhận link của khách: đọc ở cả hai nhánh, để lỗi / log của bước này (cấu hình trang hỏng) không chỉ có khi
+        // địa chỉ khớp.
+        let page = self.links.link(tenant, &REQUEST_LINK_PAGE, None).await?;
+        let no_records = |ask: RequestLink| {
+            Ok(Some(crate::api::RequestLinkReply::NoRecords(
+                crate::api::RequestLinkNoRecords::new(ask.email, ask.locale),
+            )))
+        };
+        let Some(subject_id) = ask.subject_id else { return no_records(ask) };
+        // Chủ thể bị xoá sau lúc xin: như không khớp. Lỗi khác (database tạm hỏng) trả lên — bên gửi thư bỏ lần này (chỉ
+        // ghi log), không báo "không dùng được" cho một chủ thể có thật; người xin bấm xin lại.
+        let live = match self.live_subject(tenant, subject_id).await {
+            Ok(subject) => Some(subject),
+            Err(error) if error.kind() == autoxide_kernel::error::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
         if live.is_none_or(|subject| subject.kind != EMAIL) {
-            return Ok(None);
+            return no_records(ask);
         }
         let issued = self.request_token(tenant, subject_id).await?;
-        let page = self.links.link(tenant, &REQUEST_LINK_PAGE, None).await?;
         let link = page.map(|page| page.replace("{token}", &issued.token));
-        Ok(Some(crate::api::RequestLinkMail {
+        Ok(Some(crate::api::RequestLinkReply::Link(crate::api::RequestLinkMail {
             email: ask.email,
             locale: ask.locale,
             token: issued.token,
             expires_at: issued.expires_at,
             link,
-        }))
+        })))
     }
 }
 
@@ -266,7 +297,7 @@ impl crate::api::RequestLinks for PrivacyService {
         &self,
         tenant: &TenantContext,
         link_id: Uuid,
-    ) -> Result<Option<crate::api::RequestLinkMail>, Error> {
+    ) -> Result<Option<crate::api::RequestLinkReply>, Error> {
         PrivacyService::request_link_mail(self, tenant, link_id).await
     }
 }

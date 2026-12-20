@@ -15,15 +15,16 @@ use crate::transfer::{TableKind, TenantTables};
 /// Re-checks whether jobs / events are still held at the source after this long.
 const CLAIM_POLL: Duration = Duration::from_millis(500);
 /// Waits for jobs / events at the source to be released for at most this long (a job is held for at most 5 minutes).
-const CLAIM_WAIT: Duration = Duration::from_secs(330);
+pub(crate) const CLAIM_WAIT: Duration = Duration::from_secs(330);
 
 /// Waits until no job or event of tenant `tenant` at `source` is still held (by a worker or an event
 /// dispatcher running it). Workers and dispatchers accept no new work of a `moving` tenant, so only the part
-/// accepted earlier must be awaited, at most the job hold period.
+/// accepted earlier must be awaited, at most `wait` (normally [`CLAIM_WAIT`]).
 pub(crate) async fn wait_claims(
     source: &Database,
     tables: &TenantTables,
     tenant: TenantId,
+    wait: Duration,
 ) -> Result<(), Error> {
     let started = std::time::Instant::now();
     loop {
@@ -52,7 +53,7 @@ pub(crate) async fn wait_claims(
         if busy == 0 {
             return Ok(());
         }
-        if started.elapsed() > CLAIM_WAIT {
+        if started.elapsed() >= wait {
             return Err(errors::tenant_move_busy(busy));
         }
         tokio::time::sleep(CLAIM_POLL).await;

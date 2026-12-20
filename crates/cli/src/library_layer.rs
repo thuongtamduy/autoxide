@@ -481,9 +481,10 @@ fn private_uses(text: &str) -> Vec<(usize, String)> {
     found
 }
 
-/// Thư viện mà kernel dùng ĐÚNG bản thư viện khác dùng, nên `Cargo.lock` chỉ được có một bản: `matchit` (bộ khớp route
-/// của axum, kernel hỏi nó để báo route xung đột như axum sẽ thấy).
-const SINGLE_COPY: &[&str] = &["matchit"];
+/// Thư viện mà kernel dùng ĐÚNG bản thư viện khác dùng, nên `Cargo.lock` chỉ được có một bản; cặp (thư viện, thư viện
+/// ghim nó). `matchit`: bộ khớp route của axum, kernel hỏi nó để báo route xung đột như axum sẽ thấy. `rustls-webpki`:
+/// thuật toán chữ ký của provider `ring` mà kernel tự ghép phải là bản rustls dùng.
+const SINGLE_COPY: &[(&str, &str)] = &[("matchit", "axum"), ("rustls-webpki", "rustls")];
 
 /// `single-copy`: mỗi thư viện trong [`SINGLE_COPY`] có đúng một bản trong `Cargo.lock`.
 pub fn check_single_copies(root: &Path) -> Result<Vec<Violation>, String> {
@@ -495,15 +496,15 @@ pub fn check_single_copies(root: &Path) -> Result<Vec<Violation>, String> {
 fn single_copy_problems(lock: &str) -> Vec<Violation> {
     SINGLE_COPY
         .iter()
-        .filter_map(|name| {
+        .filter_map(|(name, pinned_by)| {
             let wanted = format!("name = \"{name}\"");
             let copies = lock.lines().filter(|line| line.trim() == wanted).count();
             (copies > 1).then(|| Violation {
                 rule: "single-copy",
                 location: "Cargo.lock".to_owned(),
                 message: format!(
-                    "`{name}` appears {copies} times: the kernel must use the same version as axum; align the \
-                     version in [workspace.dependencies]"
+                    "`{name}` appears {copies} times: the kernel must use the same version as {pinned_by}; align \
+                     the version in [workspace.dependencies]"
                 ),
             })
         })
@@ -526,13 +527,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn matchit_chi_mot_ban() {
+    fn thu_vien_ghim_chi_mot_ban() {
         let one = "[[package]]\nname = \"matchit\"\nversion = \"0.8.4\"\n";
         assert!(single_copy_problems(one).is_empty());
         let two = format!("{one}\n[[package]]\nname = \"matchit\"\nversion = \"0.9.0\"\n");
         let found = single_copy_problems(&two);
         assert_eq!(found.len(), 1);
         assert!(found[0].message.contains("2 times"));
+        assert!(found[0].message.contains("as axum"));
+        let webpki = "[[package]]\nname = \"rustls-webpki\"\nversion = \"0.103.16\"\n";
+        let found = single_copy_problems(&format!("{webpki}\n{webpki}"));
+        assert!(found.len() == 1 && found[0].message.contains("as rustls"));
     }
 
     // Đường riêng của kernel: `__private`, hàm dựng ẩn của lớp HTTP, `impl Endpoint for` viết tay; chú thích thì bỏ qua.

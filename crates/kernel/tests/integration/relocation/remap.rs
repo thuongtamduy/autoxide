@@ -62,11 +62,14 @@ impl autoxide_kernel::migration::Migration for CreateCrew {
             Table::new("crew_badges")
                 .column(schema::pk_uuid("id"))
                 .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("name", 50)),
+                .column(schema::string_len("name", 50))
+                .column(schema::string_len_null("code", 50)),
         );
         plan.create_index(
             Index::unique("crew_badges_name").on("crew_badges", ["tenant_id", "name"]),
         );
+        // Mã huy hiệu unique trên mọi khách (không gồm `tenant_id`): khách thứ ba giữ mã thì dòng đi không ghi được.
+        plan.create_index(Index::unique("crew_badges_code").on("crew_badges", ["code"]));
         plan.create_table(
             Table::new("crew_members")
                 .column(schema::pk_uuid("id"))
@@ -260,6 +263,8 @@ struct Crew {
     badges: Option<Arc<ByName>>,
     /// Bảng luật bắt giữ của module.
     retained: Vec<&'static str>,
+    /// Bảng module để ngoài bản xuất dữ liệu của khách.
+    unexported: Vec<&'static str>,
 }
 
 impl Crew {
@@ -269,6 +274,7 @@ impl Crew {
             references: vec![("crew_members", "role_id"), ("crew_member_roles", "role_id")],
             badges: Some(ByName::new("crew_badges", "gold")),
             retained: Vec::new(),
+            unexported: Vec::new(),
         }
     }
 }
@@ -292,21 +298,28 @@ impl Module for Crew {
             .migrations(|| vec![Box::new(CreateCrew)])
             .relocation(relocation)
             .retained_tables(self.retained.clone())
+            .unexported_tables(self.unexported.clone())
     }
 }
 
 async fn crew_app(test: &TestDatabase, crew: Crew) -> TestApp {
-    let app = TestApp::builder(test)
+    crew_app_with(test, crew, &[]).await
+}
+
+/// Như `crew_app`, thêm các khách `others` ở database chung (cùng database với khách nhận).
+async fn crew_app_with(test: &TestDatabase, crew: Crew, others: &[&str]) -> TestApp {
+    let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
         .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "5")
         .module(crew)
         .tenant(TARGET)
-        .tenant_dedicated(SOURCE)
-        .build()
-        .await
-        .unwrap();
+        .tenant_dedicated(SOURCE);
+    for slug in others {
+        builder = builder.tenant(slug);
+    }
+    let app = builder.build().await.unwrap();
     app.skip_relocation_wait().unwrap();
-    for slug in [TARGET, SOURCE] {
+    for slug in [TARGET, SOURCE].iter().chain(others) {
         let tenant = app.tenant(slug).await.unwrap();
         let write = autoxide_testkit::all_tenants(tenant.database()).begin_write().await.unwrap();
         let _ = OrgTree::insert_root(&write, tenant.id()).await;
@@ -625,11 +638,19 @@ async fn anh_xa_sang_dong_khong_co_thi_chan() {
     .unwrap();
 }
 
-/// Câu trả lời sai hợp đồng (nhiều-một, một dòng sang hai dòng, cột tham chiếu không có): kế hoạch chặn với mã
-/// `tenancy.relocation_remap_invalid`, lượt không bắt đầu.
+/// Câu trả lời sai hợp đồng (nhiều-một, một dòng sang hai dòng, cột tham chiếu không có…): kế hoạch chặn với mã riêng
+/// của từng lỗi, lượt không bắt đầu. Câu tiếng Việt dịch trọn (không chèn câu tiếng Anh làm tham số).
 #[tokio::test]
 async fn anh_xa_sai_hop_dong_bi_tu_choi() {
-    for case in ["many", "twice", "column", "onto_kept", "foreign", "flood", "retained"] {
+    for (case, code) in [
+        ("many", "tenancy.relocation_remap_not_one_to_one"),
+        ("twice", "tenancy.relocation_remap_not_one_to_one"),
+        ("column", "tenancy.relocation_remap_column_not_uuid"),
+        ("onto_kept", "tenancy.relocation_remap_onto_kept"),
+        ("foreign", "tenancy.relocation_remap_unknown_rows"),
+        ("flood", "tenancy.relocation_remap_too_many"),
+        ("retained", "tenancy.relocation_remap_retained"),
+    ] {
         TestDatabase::run(async |test| {
             let remap = ByName::roles();
             let mut crew = Crew::new(Some(remap.clone()));
@@ -659,11 +680,18 @@ async fn anh_xa_sai_hop_dong_bi_tu_choi() {
             assert!(!plan.ready, "{case}: {plan:?}");
             assert_eq!(
                 plan.blocking.first().map(|reason| reason.code.as_str()),
-                Some("tenancy.relocation_remap_invalid"),
+                Some(code),
                 "{case}: {plan:?}"
             );
+            let vi = service.plan(&merge, Language::Vi).await.unwrap();
+            let message = vi.blocking.first().map(|reason| reason.message.clone()).unwrap();
+            assert!(message.contains("Sửa cách ánh xạ"), "{case}: {message}");
+            assert!(
+                !message.contains("mapping") && !message.contains(" the "),
+                "{case}: {message}"
+            );
             let refused = service.start(Actor::system(), &merge, None, false).await.unwrap_err();
-            assert_eq!(refused.code(), "tenancy.relocation_remap_invalid", "{case}");
+            assert_eq!(refused.code(), code, "{case}");
         })
         .await
         .unwrap();
@@ -698,6 +726,44 @@ async fn anh_xa_dong_vao_chinh_no_khong_doi_gi() {
             Some(crews.viewer)
         );
         assert_eq!(count(alpha, "crew_role_perms", crews.alpha.id()).await, 3, "all, write, read");
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách xem yêu cầu / lượt của chính mình (`get_own`): bảng module để ngoài bản xuất (`crew_member_roles`) không có số
+/// dòng ở kế hoạch hay lượt chạy, tổng không tính nó; nhân sự nền tảng (`get`) thấy đủ.
+#[tokio::test]
+async fn khach_khong_thay_so_dong_bang_khong_xuat() {
+    TestDatabase::run(async |test| {
+        let mut crew = Crew::new(Some(ByName::roles()));
+        crew.unexported.push("crew_member_roles");
+        let app = crew_app(test, crew).await;
+        let crews = crews(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let merge = merge_beta(crews.alpha.id());
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        let has = |relocation: &autoxide_kernel::unstable::tenancy::TenantRelocation| {
+            let plan = relocation.plan.as_ref().unwrap();
+            (
+                plan.tables.iter().any(|table| table.table == "crew_member_roles"),
+                relocation.tables.iter().any(|table| table.table == "crew_member_roles"),
+                plan.rows,
+            )
+        };
+        let staff = service.get(started.id).await.unwrap();
+        let own = service.get_own(&crews.beta, started.id).await.unwrap();
+        let (staff_plan, _, staff_rows) = has(&staff);
+        let (own_plan, _, own_rows) = has(&own);
+        assert!(staff_plan && !own_plan, "{own:?}");
+        assert_eq!(own_rows, staff_rows - 2, "the two member roles are not counted for the tenant");
+
+        let done = service.run(started.id, "test").await.unwrap();
+        assert_eq!(done.state, "done", "{done:?}");
+        let staff = service.get(started.id).await.unwrap();
+        let own = service.get_own(&crews.beta, started.id).await.unwrap();
+        assert!(has(&staff).1, "{staff:?}");
+        assert!(!has(&own).1, "{own:?}");
     })
     .await
     .unwrap();

@@ -71,8 +71,11 @@ entered by staff.
 
 - A **subject** is a kind and a value: `email`, `phone` (international format, `+84…`), `contact` (id of a person
   record kept by another module) or `user` (a user id). `POST /subjects/resolve` returns its id, registering it the
-  first time. Emails are trimmed and lowercased; phone numbers lose spaces, dots, dashes and parentheses, and `00`
-  becomes `+`.
+  first time. Emails are trimmed and lowercased and must pass the server's one email rule (the same as accounts and
+  mail: `email`, `email_mixed_scripts`, `email_confusable` say what to fix, also on the public request-link form, where
+  the answer depends only on what was typed); phone numbers lose spaces, dots, dashes and parentheses, and `00` becomes
+  `+`. A subject registered earlier with an address that rule now refuses keeps its id, but can no longer be found or
+  registered by that address.
 - **No email or phone number is stored or returned**: only an HMAC-SHA256 hash keyed per tenant from the server's key
   (`AUTOXIDE_SECRET_KEY`), enough to find the subject again. The same address in two tenants gives two unrelated
   subjects. Lookups also try keys kept in `AUTOXIDE_SECRET_KEY_PREVIOUS`, and a subject resolved again with an old key gets
@@ -173,14 +176,18 @@ deadlines and reminders:
     `POST /subject-requests` names this endpoint.
   - **New link by email:** the public `POST /subject-requests/links` `{"email"}` always answers `202` with no body.
     The address is looked up later by the job `privacy.send_request_link` (its payload holds only the id of the ask),
-    so neither the answer nor its timing tells whether it is known; an address that matches no subject is deleted
-    then. Every ask records the event `privacy.request_link_requested` (only `link_id`), matching or not, so the audit
-    log and webhooks cannot tell. The mailing module (`notifications`) then calls
-    `api::RequestLinks::request_link_mail`, which answers `None` unless the address matches a subject of kind `email`
-    (users sign in instead); on a match it gets the address and a fresh token, and mails the page the tenant set in
-    `privacy.link.subject_request` (`{token}` filled), or the token itself. Limits: 10 asks per hour per network
-    (`429 privacy.request_link_rate_limited` with `Retry-After`) and 3 asks per day per address (the 4th locks the
-    address for 24 hours: still `202`, nothing sent). The typed address is kept one day at most (`privacy_request_link`, retention
+    so neither the answer nor its timing tells whether it is known. Every ask records the event
+    `privacy.request_link_requested` (only `link_id`), matching or not, so the audit log and webhooks cannot tell. The
+    mailing module (`notifications`) then calls `api::RequestLinks::request_link_mail` and sends exactly one mail to the
+    typed address either way: when it matches a subject of kind `email` (users sign in instead), the page the tenant set
+    in `privacy.link.subject_request` (`{token}` filled, a fresh token) or the token itself; otherwise a mail saying the
+    address cannot be used to get a link (`notifications.privacy_request_none`). On a server with no shared SMTP server
+    the mail goes through the tenant's own SMTP server, whose operator sees which of the two it is. Limits: 10 asks per
+    hour per network (`429 privacy.request_link_rate_limited` with `Retry-After`), 3 asks per day per address (the 4th
+    locks the address for 24 hours: still `202`, nothing sent), and 60 asks per hour for the whole tenant
+    (`429 privacy.request_link_busy` with `Retry-After`, the same for every address; going over locks the tenant's asks
+    for one hour from that ask). These limits are per tenant: a server with many tenants takes that many times more. Asks dropped there can still be served by signing in, or by staff issuing a token
+    (`GET /subjects/{id}/request-token`). The typed address is kept one day at most (`privacy_request_link`, retention
     `privacy.request_links`).
 - Staff record a request received in person, on paper, by phone or mail with `POST /requests` (`received_at` may be
   past), for a user id or the id of a subject without an account (`POST /subjects/resolve`).

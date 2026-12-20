@@ -21448,7 +21448,7 @@
             "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
             "properties": {
               "code": {
-                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant already has the value) or a code of the module.",
+                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant, or for a value unique across tenants any row of the target database, already has the value),\n`taken` (another tenant of the target database holds the primary key) or a code of the module.",
                 "example": "unique",
                 "type": "string"
               },
@@ -21519,7 +21519,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -21538,7 +21538,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -21777,7 +21777,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it.",
+      "description": "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it. Tables your tenant's data export leaves out are left out here too.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which split / merge, or which request of your tenant.",
@@ -21819,7 +21819,7 @@
             "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
             "properties": {
               "code": {
-                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant already has the value) or a code of the module.",
+                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant, or for a value unique across tenants any row of the target database, already has the value),\n`taken` (another tenant of the target database holds the primary key) or a code of the module.",
                 "example": "unique",
                 "type": "string"
               },
@@ -21890,7 +21890,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -21909,7 +21909,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -29383,7 +29383,7 @@
             "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
             "properties": {
               "code": {
-                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant already has the value) or a code of the module.",
+                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant, or for a value unique across tenants any row of the target database, already has the value),\n`taken` (another tenant of the target database holds the primary key) or a code of the module.",
                 "example": "unique",
                 "type": "string"
               },
@@ -29454,7 +29454,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -29473,7 +29473,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -30460,7 +30460,7 @@
             "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
             "properties": {
               "code": {
-                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant already has the value) or a code of the module.",
+                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant, or for a value unique across tenants any row of the target database, already has the value),\n`taken` (another tenant of the target database holds the primary key) or a code of the module.",
                 "example": "unique",
                 "type": "string"
               },
@@ -30531,7 +30531,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -30550,7 +30550,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },

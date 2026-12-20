@@ -497,11 +497,14 @@ mod tests {
         assert!(wrapped.starts_with("tk:v1:"));
         let opened = provider.unwrap(WrapKey::Tenant(a), b"aad", &wrapped).await.unwrap();
         assert_eq!(opened.as_slice(), b"dek");
-        assert!(provider.unwrap(WrapKey::Tenant(b), b"aad", &wrapped).await.is_err());
+        let unreadable = provider.unwrap(WrapKey::Tenant(b), b"aad", &wrapped).await.unwrap_err();
+        // Lỗi phía máy chủ người vận hành phải sửa: 500 có mã ổn định (không phải 503 "thử lại sau").
+        assert_eq!(unreadable.kind().status(), 500, "{unreadable:?}");
         assert!(provider.unwrap(WrapKey::Installation, b"aad", &wrapped).await.is_err());
         provider.destroy_tenant_key(a).await.unwrap();
         let error = provider.unwrap(WrapKey::Tenant(a), b"aad", &wrapped).await.unwrap_err();
         assert_eq!(error.code(), "db.tenant_key_missing");
+        assert_eq!(error.kind().status(), 500);
         // Huỷ lần nữa vô hại.
         provider.destroy_tenant_key(a).await.unwrap();
     }
@@ -511,6 +514,7 @@ mod tests {
         let provider = LocalKeyProvider::new(None, &[1; 32], &[]).unwrap();
         let error = provider.create_tenant_key(tenant()).await.unwrap_err();
         assert_eq!(error.code(), "kernel.key_store_not_configured");
+        assert_eq!(error.kind().status(), 500);
         provider.destroy_tenant_key(tenant()).await.unwrap();
         // KEK vẫn bọc được khoá của bản cài.
         let wrapped = provider.wrap(WrapKey::Installation, b"x", b"k").await.unwrap();

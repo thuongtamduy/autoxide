@@ -142,3 +142,229 @@ pub(crate) fn describe(row: Model, placement: Option<String>) -> Result<TenantRe
 pub(crate) fn new_id() -> Uuid {
     Uuid::now_v7()
 }
+
+/// What tenant `relocation`'s own administrators see of it (`get_own`, `request`): the tables a module leaves out of the
+/// tenant's data export (`Manifest::unexported_tables`, `unexported`) are left out here too — no row count in the plan
+/// or the run, no conflict or warning about them, the plan's total without them — and a sentence that names one is
+/// replaced. Platform staff see every table ([`describe`]).
+//
+// Số dòng của bảng không xuất (thư riêng tư mà người gửi giấu khỏi quản trị khách) là chính thứ bản xuất không cho khách
+// thấy: tổng cũng tính lại, không để "tổng trừ phần còn lại" lộ ra.
+pub(crate) fn for_tenant(
+    mut relocation: TenantRelocation,
+    unexported: &[&str],
+) -> TenantRelocation {
+    if unexported.is_empty() {
+        return relocation;
+    }
+    let hidden = |table: &str| unexported.contains(&table);
+    let names = |text: &str| unexported.iter().any(|table| names_table(text, table));
+    relocation.tables.retain(|table| !hidden(&table.table));
+    // Lỗi lưu dạng `code: câu` (`moves::describe`): câu nhắc tên bảng ẩn, lỗi nội bộ (câu thô của database có thể nêu
+    // bảng / constraint), số xung đột xuất hiện sau kế hoạch (đếm cả bảng ẩn) — khách thấy câu chung.
+    if let Some(error) = &relocation.error
+        && (names(error)
+            || ["internal_error:", "tenancy.relocation_conflict_after_plan:"]
+                .iter()
+                .any(|code| error.starts_with(code)))
+    {
+        relocation.error = Some(WITHHELD.to_owned());
+    }
+    if let Some(plan) = &mut relocation.plan {
+        plan.tables.retain(|table| !hidden(&table.table));
+        let conflicts = plan.conflicts.len();
+        plan.conflicts.retain(|conflict| !hidden(&conflict.table) && !names(&conflict.message));
+        plan.warnings.retain(|warning| !hidden(&warning.table) && !names(&warning.message));
+        let blockers = plan.blocking.len();
+        plan.blocking.retain(|blocker| !names(&blocker.message));
+        // Xung đột / lý do chặn bị che vẫn chặn lượt (`ready` giữ nguyên): khách thấy đúng một lý do chung, không số,
+        // thay vì một kế hoạch không sẵn sàng mà không có lý do nào.
+        if (plan.conflicts.len() != conflicts || plan.blocking.len() != blockers)
+            && !plan.blocking.iter().any(|blocker| blocker.code == WITHHELD_CODE)
+        {
+            plan.blocking.push(super::RelocationBlocker {
+                code: WITHHELD_CODE.to_owned(),
+                message: WITHHELD.to_owned(),
+            });
+        }
+        plan.rows = plan
+            .tables
+            .iter()
+            .filter(|table| table.action == "move" || table.action == "copy")
+            .map(|table| table.rows)
+            .sum();
+    }
+    relocation
+}
+
+/// The sentence a tenant sees in place of one about data its export leaves out.
+const WITHHELD: &str =
+    "This concerns data your tenant's export leaves out; ask the platform staff.";
+
+/// Code of the blocker a tenant sees when conflicts or reasons about data its export leaves out were left out.
+pub(crate) const WITHHELD_CODE: &str = "tenancy.relocation_withheld";
+
+/// Whether `text` names table `table`: the name not right after a letter, digit or `_`, whatever follows it.
+//
+// Câu của kernel (`table`, `table.column`) và câu thô của database (`table.id`, `table_pkey`) đều khớp; tên là phần
+// cuối của tên khác (`old_table`) thì không.
+fn names_table(text: &str, table: &str) -> bool {
+    text.match_indices(table).any(|(at, _)| {
+        !text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|before| before.is_ascii_alphanumeric() || before == '_')
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tenancy::relocate::{
+        RelocationBlocker, RelocationConflict, RelocationTable, RelocationWarning,
+    };
+
+    fn table(name: &str, action: &str, rows: u64) -> RelocationTable {
+        RelocationTable {
+            table: name.to_owned(),
+            policy: "by_org".to_owned(),
+            action: action.to_owned(),
+            rows,
+            existing: 0,
+        }
+    }
+
+    // Bảng không xuất biến mất khỏi mọi chỗ khách thấy (số dòng kế hoạch và lượt chạy, xung đột, cảnh báo); câu nhắc tên
+    // nó thay bằng câu chung; tổng tính lại; bảng khác giữ nguyên.
+    #[test]
+    fn khach_khong_thay_bang_khong_xuat() {
+        let plan = RelocationPlan {
+            kind: RelocationKind::Merge,
+            source_tenant_id: Uuid::nil(),
+            source: "beta".to_owned(),
+            target_tenant_id: Uuid::nil(),
+            target: "alpha".to_owned(),
+            org_id: Uuid::nil(),
+            placement: "main".to_owned(),
+            ready: false,
+            blocking: vec![
+                RelocationBlocker {
+                    code: "x.refused".to_owned(),
+                    message: "`mail_private` is full".to_owned(),
+                },
+                RelocationBlocker { code: "y.refused".to_owned(), message: "plain".to_owned() },
+            ],
+            conflicts: vec![
+                RelocationConflict::new(
+                    "mail_private",
+                    "unique",
+                    "taken".to_owned(),
+                    vec!["1".to_owned()],
+                ),
+                RelocationConflict::new(
+                    "notes",
+                    "reference",
+                    "points to `mail_private`".to_owned(),
+                    vec![],
+                ),
+                RelocationConflict::new(
+                    "notes",
+                    "unique",
+                    "taken".to_owned(),
+                    vec!["2".to_owned()],
+                ),
+            ],
+            warnings: vec![RelocationWarning {
+                table: "mail_private".to_owned(),
+                code: "custom".to_owned(),
+                message: "w".to_owned(),
+            }],
+            tables: vec![
+                table("mail_private", "move", 7),
+                table("notes", "move", 3),
+                table("logs", "stay", 9),
+            ],
+            rows: 10,
+        };
+        let relocation = TenantRelocation {
+            id: Uuid::nil(),
+            kind: RelocationKind::Merge,
+            state: "failed".to_owned(),
+            source_tenant_id: Uuid::nil(),
+            target_tenant_id: None,
+            org_id: None,
+            placement: None,
+            reason: String::new(),
+            plan: Some(plan),
+            tables: vec![
+                TenantTableRows { table: "mail_private".to_owned(), rows: 7 },
+                TenantTableRows { table: "notes".to_owned(), rows: 3 },
+            ],
+            error: Some("`mail_private`: expected 7 rows, found 6".to_owned()),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
+            finished_at: None,
+        };
+        let seen = for_tenant(relocation.clone(), &["mail_private"]);
+        let plan = seen.plan.unwrap();
+        assert_eq!(
+            plan.tables.iter().map(|table| table.table.as_str()).collect::<Vec<_>>(),
+            ["notes", "logs"]
+        );
+        assert_eq!(plan.rows, 3);
+        assert_eq!(plan.conflicts.len(), 1);
+        assert_eq!(plan.conflicts[0].table, "notes");
+        assert!(plan.warnings.is_empty());
+        let blocking: Vec<&str> =
+            plan.blocking.iter().map(|blocker| blocker.code.as_str()).collect();
+        assert_eq!(
+            blocking,
+            ["y.refused", WITHHELD_CODE],
+            "the blocker naming the table is replaced"
+        );
+        assert_eq!(seen.tables, [TenantTableRows { table: "notes".to_owned(), rows: 3 }]);
+        assert!(!seen.error.unwrap().contains("mail_private"));
+        // Xung đột bị che vẫn chặn: một lý do chung, không số; `ready` giữ nguyên.
+        assert!(!plan.ready);
+        assert_eq!(plan.blocking.iter().filter(|blocker| blocker.code == WITHHELD_CODE).count(), 1);
+        // Tên bảng trong câu thô của database, câu `table.column`; tên là phần của tên khác thì không.
+        assert!(names_table("UNIQUE constraint failed: mail_private.id", "mail_private"));
+        assert!(names_table("violates \"mail_private_pkey\"", "mail_private"));
+        assert!(names_table("column `mail_private.sent_at` is missing", "mail_private"));
+        assert!(!names_table("table `old_mail_private` is fine", "mail_private"));
+        assert!(
+            names_table("bảng đmail_private", "mail_private"),
+            "a non-ASCII letter before: still withheld"
+        );
+        // Chỉ một lý do chặn nhắc bảng ẩn, không xung đột nào: vẫn đúng một lý do chung.
+        let only_blocker = TenantRelocation {
+            plan: Some(RelocationPlan {
+                conflicts: Vec::new(),
+                blocking: vec![RelocationBlocker {
+                    code: "x.refused".to_owned(),
+                    message: "`mail_private` is full".to_owned(),
+                }],
+                ..relocation.plan.clone().unwrap()
+            }),
+            ..relocation.clone()
+        };
+        let seen = for_tenant(only_blocker, &["mail_private"]).plan.unwrap();
+        assert_eq!(seen.blocking.len(), 1);
+        assert_eq!(seen.blocking[0].code, WITHHELD_CODE);
+        // Lỗi nội bộ và số xung đột sau kế hoạch: câu chung.
+        let internal = TenantRelocation {
+            error: Some("internal_error: disk full".to_owned()),
+            ..relocation.clone()
+        };
+        assert_eq!(for_tenant(internal, &["mail_private"]).error.as_deref(), Some(WITHHELD));
+        let late = TenantRelocation {
+            error: Some(
+                "tenancy.relocation_conflict_after_plan: The merge stopped: 3 conflicts".to_owned(),
+            ),
+            ..relocation.clone()
+        };
+        assert_eq!(for_tenant(late, &["mail_private"]).error.as_deref(), Some(WITHHELD));
+        // Không bảng nào không xuất: như nhân sự nền tảng thấy.
+        assert_eq!(for_tenant(relocation.clone(), &[]), relocation);
+    }
+}

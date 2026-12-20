@@ -4,4 +4,4 @@
   references to it are pointed to the receiving tenant's row, and the plan warns `relocation_merge_remap` instead of
   listing a `unique` conflict; a rewritten reference that collides at the receiving tenant is a `unique` conflict. A
   mapping onto a row the receiving tenant does not have (`tenancy.relocation_remap_missing`) or one that breaks the
-  contract (`tenancy.relocation_remap_invalid`) refuses the run.
+  contract (a `tenancy.relocation_remap_*` code naming the broken rule) refuses the run.

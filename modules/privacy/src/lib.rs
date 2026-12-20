@@ -145,14 +145,14 @@ impl Module for PrivacyModule {
                     "privacy_throttle",
                 ]),
         )
-        // Lần xin link: dòng khớp chủ thể ở lại (email, `subject_id`), dòng không khớp bị xoá ngay — bản xuất dữ liệu
-        // khách chụp lúc đó là lộ địa chỉ có trong sổ. Không xuất.
+        // Lần xin link: dòng khớp chủ thể có `subject_id`, dòng không khớp thì không — bản xuất dữ liệu khách chụp lúc đó
+        // là lộ địa chỉ có trong sổ. Không xuất.
         .unexported_tables(["privacy_request_link"])
         .retention([
             RetentionPolicy::new(
                 "privacy.request_links",
-                "The email address a person without an account typed to get a new request link: deleted as soon as \
-                 it is found to match no data subject, otherwise after one day (the mail is sent by then).",
+                "The email address a person without an account typed to get a new request link, matched or not: \
+                 deleted after one day (the mail is sent by then), or when the data subject it matched is erased.",
                 DataCategory::Basic,
                 Keep::Days(1),
             ),

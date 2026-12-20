@@ -98,7 +98,7 @@ pub(crate) struct RelocationRequest {
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.relocate` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant, placement or request; code `tenant_not_found`, `tenant_placement_not_found` or `tenancy.relocation_not_found`.", body = Problem),
-        (status = 409, description = "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken`, `tenant_placement_behind`, `tenant_too_deep` (the tenant tree would go past its deepest level), `tenancy.relocation_remap_missing` or `tenancy.relocation_remap_invalid` (a module's merge remap). A dry run lists every reason.", body = Problem),
+        (status = 409, description = "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken`, `tenant_placement_behind`, `tenant_too_deep` (the tenant tree would go past its deepest level), or a `tenancy.relocation_remap_*` code (a module's merge remap breaks its contract). A dry run lists every reason.", body = Problem),
         (status = 422, description = "A value is invalid or missing; see `errors`.", body = Problem),
         (status = 503, description = "A database cannot be reached; code `tenant_move_unreachable`.", body = Problem),
     )
@@ -232,7 +232,8 @@ async fn request_relocation(
 
 /// Get a request of your tenant.
 ///
-/// Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it.
+/// Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your
+/// tenant's data export leaves out are left out here too (no row count, conflict or warning about them).
 #[utoipa::path(
     get,
     path = "/tenant/relocation-requests/{id}",
@@ -449,7 +450,8 @@ pub(crate) fn tools(service: Arc<TenantRelocations>) -> Vec<crate::mcp::Tool> {
         .requires(RELOCATIONS_REQUEST),
         Tool::new(
             "get_relocation_request",
-            "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it.",
+            "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it. \
+             Tables your tenant's data export leaves out are left out here too.",
             move |tenant: TenantContext, _principal: Principal, input: RelocationRef| {
                 let service = own.clone();
                 async move { service.get_own(&tenant, input.id).await }

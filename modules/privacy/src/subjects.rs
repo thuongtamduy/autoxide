@@ -49,7 +49,13 @@ impl Identifier {
     /// Kiểm và chuẩn hoá loại + giá trị do người gọi gửi; lỗi gom ở trường `kind` / `value`.
     pub(crate) fn parse(kind: &str, value: &str) -> Result<Self, Error> {
         let identifier = match kind {
-            EMAIL => normalize_email(value).map(|email| Identifier::text(EMAIL, email)),
+            // Luật email chung của kernel: lỗi nói rõ phải sửa gì (`email`, `email_mixed_scripts`, `email_confusable`).
+            EMAIL => {
+                let mut problems = Vec::new();
+                return autoxide_kernel::unstable::email::checked(value, "value", &mut problems)
+                    .map(|email| Identifier::text(EMAIL, email))
+                    .ok_or_else(|| Error::validation(problems));
+            }
             PHONE => normalize_phone(value).map(|phone| Identifier::text(PHONE, phone)),
             USER | CONTACT => value.trim().parse::<Uuid>().ok().map(|id| Identifier {
                 kind: if kind == USER { USER } else { CONTACT },
@@ -65,7 +71,6 @@ impl Identifier {
         };
         identifier.ok_or_else(|| {
             let problem = match kind {
-                EMAIL => FieldError::new("value", "format", "must be an email address"),
                 PHONE => FieldError::new(
                     "value",
                     "format",
@@ -87,7 +92,7 @@ impl Identifier {
         }
     }
 
-    fn text(kind: &'static str, normalized: String) -> Self {
+    pub(crate) fn text(kind: &'static str, normalized: String) -> Self {
         Identifier { kind, normalized, id: None }
     }
 
@@ -95,21 +100,6 @@ impl Identifier {
     pub(crate) fn user_id(&self) -> Option<Uuid> {
         (self.kind == USER).then_some(self.id).flatten()
     }
-}
-
-/// Email đã chuẩn hoá: bỏ khoảng trắng hai đầu, chữ thường; một `@`, phần trước và tên miền có dấu chấm không rỗng,
-/// không khoảng trắng, tối đa 254 ký tự. `None`: không phải email.
-pub(crate) fn normalize_email(value: &str) -> Option<String> {
-    let email = value.trim().to_lowercase();
-    let (local, domain) = email.split_once('@')?;
-    let labels_ok =
-        domain.split('.').count() >= 2 && domain.split('.').all(|label| !label.is_empty());
-    let valid = !local.is_empty()
-        && labels_ok
-        && !domain.contains('@')
-        && email.chars().count() <= 254
-        && !email.chars().any(char::is_whitespace);
-    valid.then_some(email)
 }
 
 /// Số điện thoại đã chuẩn hoá theo E.164: bỏ khoảng trắng, `.`, `-`, `(`, `)`; `00` đầu thành `+`; phải là `+` rồi 8
@@ -723,24 +713,26 @@ fn parse_birth_date(text: &str) -> Result<Date, Error> {
 mod tests {
     use super::*;
 
+    /// Email theo luật chung của kernel: chuẩn hoá chữ thường, bỏ khoảng trắng; địa chỉ kernel từ chối (sai dạng, tên
+    /// miền một nhãn, trộn hệ chữ, chữ trông như Latin như `КОТ`) là lỗi kiểm với mã nói rõ phải sửa gì.
     #[test]
-    fn email_chuan_hoa_hoa_thuong_khoang_trang() {
-        assert_eq!(
-            normalize_email("  Ada.Lovelace@Example.COM \n").unwrap(),
-            "ada.lovelace@example.com"
-        );
-        assert_eq!(normalize_email("a@b.co").unwrap(), "a@b.co");
-        for bad in [
-            "",
-            "ada",
-            "ada@",
-            "@example.com",
-            "ada@example",
-            "a da@example.com",
-            "a@b@c.com",
-            "a@.com",
+    fn email_theo_luat_chung_cua_kernel() {
+        let parsed = Identifier::parse(EMAIL, "  Ada.Lovelace@Example.COM \n").unwrap();
+        assert_eq!(parsed.normalized, "ada.lovelace@example.com");
+        for (bad, code) in [
+            ("", "email"),
+            ("ada", "email"),
+            ("ada@", "email"),
+            ("@example.com", "email"),
+            ("ada@example", "email"),
+            ("a da@example.com", "email"),
+            ("a@b@c.com", "email"),
+            ("a@.com", "email"),
+            ("\u{41a}\u{41e}\u{422}@example.com", "email_confusable"),
         ] {
-            assert!(normalize_email(bad).is_none(), "{bad}");
+            let error = Identifier::parse(EMAIL, bad).unwrap_err();
+            let codes: Vec<&str> = error.fields().iter().map(|field| field.code.as_str()).collect();
+            assert_eq!(codes, [code], "{bad}");
         }
     }
 

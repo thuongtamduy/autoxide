@@ -315,8 +315,8 @@ pub(crate) struct Deadline {
 /// Someone asked for a new request link by email (whether or not the address matched a data subject).
 #[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct RequestLinkAsk {
-    /// Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`, which answers `None` when the
-    /// address matched no data subject.
+    /// Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`, which answers a link or a
+    /// "cannot be used to get a link" mail for the same address.
     pub link_id: Uuid,
 }
 
@@ -397,7 +397,8 @@ pub(crate) fn all() -> Vec<EventInfo> {
         EventInfo::of::<RequestLinkRequested>(
             "Someone asked for a new request link by email. Recorded for every ask, whether or not the address \
              matched a data subject, so receivers cannot tell who is in the records. Carries only `link_id`: the \
-             mailing module gets the address and a token from `RequestLinks` (`None` when there is nothing to send).",
+             mailing module gets the mail to send from `RequestLinks`: a link with a token, or a mail saying the \
+             address cannot be used to get one (`None` when the ask was cleaned up).",
         )
         .about_tenant(),
         EventInfo::of::<RequestContactAdded>(

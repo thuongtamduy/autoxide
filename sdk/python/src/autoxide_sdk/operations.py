@@ -4484,7 +4484,8 @@ class Operations:
     ) -> TenantRelocation:
         """`GET /api/v1/kernel/tenant/relocation-requests/{id}`: Get a request of your tenant.
 
-        Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it.
+        Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your
+        tenant's data export leaves out are left out here too (no row count, conflict or warning about them).
         """
         return cast(
             'TenantRelocation',
@@ -7757,10 +7758,11 @@ class Operations:
 
         Always answers `202` the same way, whether or not the address is known: the address is looked up and the mail
         sent by a background job a moment later, so neither the answer nor its timing reveals who is in the records.
-        When the address belongs to a data subject without an account, a mail in the language of `Accept-Language` brings
-        a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`) and see where
-        they stand (`POST /api/v1/privacy/subject-requests/status`). At most 3 asks per address per day; users sign in
-        instead.
+        Either way one mail in the language of `Accept-Language` goes to the address: when it belongs to a data subject
+        without an account, a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`)
+        and see where they stand (`POST /api/v1/privacy/subject-requests/status`); otherwise a mail saying the address cannot
+        be used to get one. At most 3 asks per address per day (more: still `202`, nothing sent), 10 per network and 60 for
+        the whole tenant per hour; users sign in instead.
         """
         return cast(
             'None',

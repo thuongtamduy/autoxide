@@ -6988,7 +6988,8 @@ class RelocationConflict(TypedDict):
     """
 
     #: `reference` (a row that stays points to a row that goes, or the other way), `unique` (the
-    #: target tenant already has the value) or a code of the module.
+    #: target tenant, or for a value unique across tenants any row of the target database, already has the value),
+    #: `taken` (another tenant of the target database holds the primary key) or a code of the module.
     code: str
 
     #: Rows in conflict.
@@ -7022,7 +7023,9 @@ class RelocationPlan(TypedDict):
     #: Placement (database) of the target.
     placement: str
 
-    #: `true` when nothing blocks and there is no conflict.
+    #: `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+    #: blocking reasons about tables its data export leaves out are replaced by one blocker
+    #: `tenancy.relocation_withheld` (no count; `ready` stays as it was).
     ready: bool
 
     #: Rows that move or are copied.
@@ -7033,7 +7036,8 @@ class RelocationPlan(TypedDict):
     #: Tenant whose rows go.
     source_tenant_id: str
 
-    #: Every tenant-level table, in copy order.
+    #: Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+    #: out, and `rows` then counts without them).
     tables: list[RelocationTable]
 
     target: str

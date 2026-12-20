@@ -3444,14 +3444,21 @@ export type Data_RelocationPlan = {
     org_id: string;
     /** Placement (database) of the target. */
     placement: string;
-    /** `true` when nothing blocks and there is no conflict. */
+    /**
+     * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+     * blocking reasons about tables its data export leaves out are replaced by one blocker
+     * `tenancy.relocation_withheld` (no count; `ready` stays as it was).
+     */
     ready: boolean;
     /** Rows that move or are copied. */
     rows: number;
     source: string;
     /** Tenant whose rows go. */
     source_tenant_id: string;
-    /** Every tenant-level table, in copy order. */
+    /**
+     * Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+     * out, and `rows` then counts without them).
+     */
     tables: RelocationTable[];
     target: string;
     /** Tenant that receives them (split: the new tenant, its id is the id of the branch unit). */
@@ -10284,7 +10291,8 @@ export type RelocationBlocker = {
 export type RelocationConflict = {
   /**
    * `reference` (a row that stays points to a row that goes, or the other way), `unique` (the
-   * target tenant already has the value) or a code of the module.
+   * target tenant, or for a value unique across tenants any row of the target database, already has the value),
+   * `taken` (another tenant of the target database holds the primary key) or a code of the module.
    */
   code: string;
   /** Rows in conflict. */
@@ -10310,14 +10318,21 @@ export type RelocationPlan = {
   org_id: string;
   /** Placement (database) of the target. */
   placement: string;
-  /** `true` when nothing blocks and there is no conflict. */
+  /**
+   * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+   * blocking reasons about tables its data export leaves out are replaced by one blocker
+   * `tenancy.relocation_withheld` (no count; `ready` stays as it was).
+   */
   ready: boolean;
   /** Rows that move or are copied. */
   rows: number;
   source: string;
   /** Tenant whose rows go. */
   source_tenant_id: string;
-  /** Every tenant-level table, in copy order. */
+  /**
+   * Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+   * out, and `rows` then counts without them).
+   */
   tables: RelocationTable[];
   target: string;
   /** Tenant that receives them (split: the new tenant, its id is the id of the branch unit). */

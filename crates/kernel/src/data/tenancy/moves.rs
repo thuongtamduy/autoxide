@@ -64,7 +64,7 @@ use crate::migration::Migrator;
 use crate::storage::Storage;
 use crate::transfer::{CopiedTable, TableKind, TenantTables, TransferError, same_database};
 
-pub(super) use claims::wait_claims;
+pub(super) use claims::{CLAIM_WAIT, wait_claims};
 pub(crate) use finish::copy_gone;
 pub(crate) use http::{routes, tools};
 
