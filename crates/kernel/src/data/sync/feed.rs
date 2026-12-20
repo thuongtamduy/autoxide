@@ -327,22 +327,9 @@ impl SyncLog {
         take: u64,
     ) -> Result<Vec<(Uuid, (Timestamp, Uuid))>, Error> {
         let Some(kind) = resource.shares else { return Ok(Vec::new()) };
-        let Some(statements) =
-            principal.shares_ended_after(tenant.id(), &resource.read, &kind, after, until, take)
-        else {
-            return Ok(Vec::new());
-        };
-        let mut ended = Vec::new();
-        for statement in statements {
-            for row in connection.query_all(&statement).await? {
-                let record = row.try_get_by_index::<Uuid>(0)?;
-                let at = row.try_get_by_index::<Timestamp>(1)?;
-                ended.push((record, (at, row.try_get_by_index::<Uuid>(2)?)));
-            }
-        }
-        ended.sort_by_key(|(_, position)| *position);
-        ended.truncate(usize::try_from(take).unwrap_or(usize::MAX));
-        Ok(ended)
+        principal
+            .shares_ended(connection, (tenant.id(), &resource.read, &kind), (after, until), take)
+            .await
     }
 
     /// The entries of `batch` whose record the caller's unit fence lets the feed name ([`through_fence`](Self::through_fence)),

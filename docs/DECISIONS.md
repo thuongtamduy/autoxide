@@ -1381,8 +1381,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thúc, id chia sẻ) như mọi danh sách khác; mỗi người nhận (người, từng role, nút, key) hai nhánh trong
   MỘT câu `UNION ALL` (mỗi nhánh bọc `SELECT * FROM (…)`, như `db::split`): nhánh là khoảng index đã đúng thứ tự
   `(tenant_id, subject_kind, subject_id, object_kind, ended_at | expires_at, id)` có `LIMIT`, câu ngoài chỉ gộp top-k
-  (Postgres `Merge Append`; SQLite trộn phần ra của nhánh) — số câu không tăng theo số người nhận (trên 1 000 người nhận mới chia câu, theo trần tham số của SQLite; OR không chứa cột đầu
-  thì SQLite không dùng index; IN nhiều id thì phải đọc hết rồi sắp). Một trang không quá `limit` mục, mục chia sẻ kết
+  (Postgres `Merge Append`; SQLite trộn phần ra của nhánh) — số câu không tăng theo số người nhận, chỉ chia câu khi vượt
+  trần tham số của SQLite (khoảng 1 000 người nhận). Không dùng một điều kiện OR / IN: OR không chứa cột đầu thì SQLite
+  không dùng index; IN nhiều id thì phải đọc hết rồi sắp. Một trang không quá `limit` mục, mục chia sẻ kết
   thúc đi trước. Phần đã qua mốc ổn định (10 giây) phân trang keyset; phần mới hơn chỉ gửi kèm chỗ còn trống, vị trí
   (cả `next`) không vượt mốc — lệnh kết thúc commit muộn vẫn tới, mục mới có thể đến lại (vô hại); trang có dòng thay
   đổi mà còn mục mới chưa vừa thì báo còn trang sau, trang không còn chỗ thì phần dư tới khi qua mốc. Rào nút xét ngay
@@ -1408,7 +1409,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mình (không qua chia sẻ), nên key mất bản ghi theo chủ là mất phạm vi — cùng giới hạn trên.
   Giới hạn: transaction kết thúc chia sẻ chạy lâu hơn mốc ổn định (10 giây) có thể lọt thiết bị đồng bộ giữa chừng
   (như dòng thay đổi) — bản chất của mốc ổn định.
-  Con trỏ chưa qua dòng thay đổi nào (trang đầu chỉ có chia sẻ kết thúc) tính lại mép "đầu hạn giữ trừ giờ đầu" ở lần
+  Giới hạn: con trỏ chưa qua dòng thay đổi nào (trang đầu chỉ có chia sẻ kết thúc) tính lại mép "đầu hạn giữ trừ giờ đầu" ở lần
   gọi sau: dòng thay đổi trong khoảng mép dịch đi (cũ gần hết hạn giữ, danh sách vừa tải đã có) không gửi — chủ ý.
   Giới hạn: người có rào nút — một lần gọi đọc tiếp qua mọi chia sẻ kết thúc bị rào lọc tới khi đủ mục (chi phí theo số
   chia sẻ kết thúc tới chính họ trong hạn giữ), đổi lấy con trỏ không nêu chia sẻ bị lọc.

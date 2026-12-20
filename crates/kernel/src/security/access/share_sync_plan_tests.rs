@@ -91,63 +91,91 @@ async fn chia_se_ket_thuc_doc_theo_index_nguoi_nhan() {
             connection.execute_raw(analyze).await.unwrap();
         }
 
-        // Người gọi giữ hai role: mỗi người nhận (người, từng role, nút) hai nhánh của một câu, mỗi nhánh đi đúng index.
-        let principal = Principal::new(me, [READ.name().to_owned()])
+        // Người gọi giữ hai role; và người có 101 nút (hơn 200 nhánh: lồng thêm một tầng `UNION ALL`). Mỗi người nhận
+        // (người, từng role, nút) hai nhánh của một câu, mỗi nhánh đi đúng index.
+        let few = Principal::new(me, [READ.name().to_owned()])
             .with_roles([Uuid::now_v7(), Uuid::now_v7()]);
-        let after = (now - crate::time::Duration::from_hours(1), Uuid::nil());
-        let statements =
-            principal.shares_ended_after(tenant.id(), &READ, &NOTES, after, now, 101).unwrap();
-        assert!(principal.share_subjects().len() >= 3, "người, hai role");
-        assert_eq!(statements.len(), 1, "mọi người nhận một câu");
-        let statement = statements.into_iter().next().unwrap();
-        let sql = if database.backend() == DatabaseBackend::Sqlite {
-            statement.to_string(SqliteQueryBuilder)
-        } else {
-            statement.to_string(PostgresQueryBuilder)
-        };
-        let plan = plan(&database, &sql).await;
-        // MỌI nhánh (hai mỗi người nhận) dò index của người nhận theo `subject_id`, không quét cả bảng.
-        let branches = 2 * principal.share_subjects().len();
-        let ranged = plan
-            .iter()
-            .filter(|line| {
-                (line.contains("SEARCH kernel_shares USING INDEX kernel_shares_ended_idx")
-                    || line.contains("SEARCH kernel_shares USING INDEX kernel_shares_expires_idx"))
-                    && line.contains("subject_id=?")
-                    || line.contains("Index Scan using kernel_shares_ended_idx")
-                    || line.contains("Index Scan using kernel_shares_expires_idx")
+        let units: Vec<(String, crate::access::Grant)> = (0..101)
+            .map(|_| {
+                let unit = crate::tenancy::OrgId::from_uuid(Uuid::now_v7());
+                (
+                    READ.name().to_owned(),
+                    crate::access::Grant::new(unit, crate::access::Scope::Unit),
+                )
             })
-            .count();
-        assert_eq!(ranged, branches, "{plan:#?}\n{sql}");
-        assert!(
-            !plan.iter().any(|line| line.contains("SCAN kernel_shares") && !line.contains("INDEX")
-                || line.contains("Seq Scan")
-                || line.contains("Bitmap Heap Scan")),
-            "quét cả bảng: {plan:#?}"
-        );
-        // Không nhánh nào phải sắp: mỗi nhánh là khoảng index đã đúng thứ tự, dừng sau `limit` dòng. Phần gộp top-k:
-        // Postgres `Merge Append` (không bước Sort nào); SQLite sắp phần ra của từng nhánh (tối đa `limit` dòng) để trộn
-        // — sau `SCAN b…`, không trong câu con của nhánh.
-        if database.backend() == DatabaseBackend::Sqlite {
-            let mut inside = false;
-            for line in &plan {
-                if line.starts_with("CO-ROUTINE") {
-                    inside = true;
-                } else if line.starts_with("SCAN b") {
-                    inside = false;
-                } else if inside {
-                    assert!(!line.contains("TEMP B-TREE"), "nhánh phải sắp lại: {plan:#?}");
-                }
-            }
-        } else {
+            .collect();
+        let many = Principal::with_grants(me, units).in_tenant(tenant.id());
+        let after = (now - crate::time::Duration::from_hours(1), Uuid::nil());
+        for principal in [few, many] {
+            let statements =
+                principal.shares_ended_after(tenant.id(), &READ, &NOTES, after, now, 101).unwrap();
+            assert!(principal.share_subjects().len() >= 3, "người, hai role / các nút");
+            assert_eq!(statements.len(), 1, "mọi người nhận một câu");
+            let statement = statements.into_iter().next().unwrap();
+            let sql = if database.backend() == DatabaseBackend::Sqlite {
+                statement.to_string(SqliteQueryBuilder)
+            } else {
+                statement.to_string(PostgresQueryBuilder)
+            };
+            let plan = plan(&database, &sql).await;
+            // MỌI nhánh (hai mỗi người nhận) dò index của người nhận theo `subject_id`, không quét cả bảng.
+            let branches = 2 * principal.share_subjects().len();
+            let ranged = plan
+                .iter()
+                .filter(|line| {
+                    (line.contains("SEARCH kernel_shares USING INDEX kernel_shares_ended_idx")
+                        || line
+                            .contains("SEARCH kernel_shares USING INDEX kernel_shares_expires_idx"))
+                        && line.contains("subject_id=?")
+                        || line.contains("Index Scan using kernel_shares_ended_idx")
+                        || line.contains("Index Scan using kernel_shares_expires_idx")
+                })
+                .count();
+            assert_eq!(ranged, branches, "{plan:#?}\n{sql}");
             assert!(
-                !plan.iter().any(|line| line
-                    .trim_start()
-                    .trim_start_matches("->")
-                    .trim_start()
-                    .starts_with("Sort  (")),
-                "có bước Sort: {plan:#?}"
+                !plan
+                    .iter()
+                    .any(|line| line.contains("SCAN kernel_shares") && !line.contains("INDEX")
+                        || line.contains("Seq Scan")
+                        || line.contains("Bitmap Heap Scan")),
+                "quét cả bảng: {plan:#?}"
             );
+            // Không nhánh nào phải sắp: mỗi nhánh là khoảng index đã đúng thứ tự, dừng sau `limit` dòng. Phần gộp top-k:
+            // Postgres `Merge Append` (không bước Sort nào); SQLite sắp phần ra của từng nhánh (tối đa `limit` dòng) để trộn
+            // — sau `SCAN b…`, không trong câu con của nhánh.
+            if database.backend() == DatabaseBackend::Sqlite {
+                let subqueries = plan
+                    .iter()
+                    .filter(|line| {
+                        line.starts_with("CO-ROUTINE b0_") || line.starts_with("MATERIALIZE b0_")
+                    })
+                    .count();
+                assert_eq!(subqueries, branches, "mỗi nhánh một câu con: {plan:#?}");
+                let mut inside = false;
+                for line in &plan {
+                    if line.starts_with("CO-ROUTINE b0_") || line.starts_with("MATERIALIZE b0_") {
+                        inside = true;
+                    } else if line.starts_with("SCAN b0_") {
+                        inside = false;
+                    } else if inside {
+                        assert!(!line.contains("TEMP B-TREE"), "nhánh phải sắp lại: {plan:#?}");
+                    }
+                }
+            } else {
+                let by_subject = plan
+                    .iter()
+                    .filter(|line| line.contains("Index Cond:") && line.contains("subject_id ="))
+                    .count();
+                assert_eq!(by_subject, branches, "nhánh dò index theo subject_id: {plan:#?}");
+                assert!(
+                    !plan.iter().any(|line| line
+                        .trim_start()
+                        .trim_start_matches("->")
+                        .trim_start()
+                        .starts_with("Sort  (")),
+                    "có bước Sort: {plan:#?}"
+                );
+            }
         }
     })
     .await
@@ -176,16 +204,22 @@ async fn rat_nhieu_nguoi_nhan_dung_nhu_sap_tham_chieu() {
         let units: Vec<Uuid> = (0..1001).map(|_| Uuid::now_v7()).collect();
         let now = Timestamp::now();
         let after = (now - crate::time::Duration::from_hours(1), Uuid::nil());
-        // Chia sẻ tới 150 nút đầu, tới một nút ngoài (không phải người nhận), cả đã kết thúc lẫn hết hạn, vài cái ngoài
-        // khoảng thời gian.
-        let mut expected: Vec<(Timestamp, Uuid, Uuid)> = Vec::new();
+        // Chia sẻ tới 150 nút đầu, tới hai nút cuối (chỉ là người nhận khi có 1 001 nút — rơi vào câu thứ hai), tới nút
+        // ngoài (không phải người nhận); cả đã kết thúc lẫn hết hạn, nhiều cái trùng lúc kết thúc, vài cái ngoài khoảng.
+        let mut rows: Vec<(Timestamp, Uuid, Uuid, bool)> = Vec::new();
         let write = tenant.db().begin_write().await.unwrap();
         for index in 0..400u32 {
-            let subject =
-                if index % 10 == 9 { Uuid::now_v7() } else { units[(index as usize * 7) % 150] };
-            let end = now - crate::time::Duration::from_secs(i64::from(index % 37) * 60 + 30);
+            let (subject, late) = match index % 10 {
+                9 => (Uuid::now_v7(), false),
+                8 => (units[999 + (index as usize / 10) % 2], true),
+                _ => (units[(index as usize * 7) % 150], false),
+            };
             let outside = index % 13 == 0;
-            let end = if outside { now - crate::time::Duration::from_hours(3) } else { end };
+            let end = if outside {
+                now - crate::time::Duration::from_hours(3)
+            } else {
+                now - crate::time::Duration::from_secs(i64::from(index % 37) * 60 + 30)
+            };
             let ended = index % 2 == 0;
             let id = Uuid::now_v7();
             let object = Uuid::now_v7();
@@ -208,16 +242,26 @@ async fn rat_nhieu_nguoi_nhan_dung_nhu_sap_tham_chieu() {
                 .await
                 .unwrap();
             if index % 10 != 9 && !outside {
-                expected.push((end, id, object));
+                rows.push((end, id, object, late));
             }
         }
         write.commit().await.unwrap();
-        expected.sort_by_key(|(end, id, _)| (*end, *id));
+        rows.sort_by_key(|(end, id, _, _)| (*end, *id));
         let limit = 101u64;
-        let expected: Vec<(Uuid, Uuid)> =
-            expected.iter().take(101).map(|(_, id, object)| (*object, *id)).collect();
         let connection = database.fresh_connection();
         for (count, statements_wanted) in [(150usize, 1usize), (1001, 2)] {
+            let expected: Vec<(Uuid, Uuid)> = rows
+                .iter()
+                .filter(|(_, _, _, late)| count > 999 || !late)
+                .take(101)
+                .map(|(_, id, object, _)| (*object, *id))
+                .collect();
+            if count > 999 {
+                assert!(
+                    rows.iter().take(101).any(|(_, _, _, late)| *late),
+                    "câu thứ hai phải góp dòng vào top {limit}"
+                );
+            }
             let grants: Vec<(String, Grant)> = units[..count]
                 .iter()
                 .map(|unit| {
@@ -229,17 +273,13 @@ async fn rat_nhieu_nguoi_nhan_dung_nhu_sap_tham_chieu() {
                 .shares_ended_after(tenant.id(), &READ, &NOTES, after, now, limit)
                 .unwrap();
             assert_eq!(statements.len(), statements_wanted, "{count} nút");
-            let mut got: Vec<(Timestamp, Uuid, Uuid)> = Vec::new();
-            for statement in &statements {
-                for row in connection.query_all(statement).await.unwrap() {
-                    let object = row.try_get_by_index::<Uuid>(0).unwrap();
-                    let end = row.try_get_by_index::<Timestamp>(1).unwrap();
-                    got.push((end, row.try_get_by_index::<Uuid>(2).unwrap(), object));
-                }
-            }
-            got.sort_by_key(|(end, id, _)| (*end, *id));
-            got.truncate(101);
-            let got: Vec<(Uuid, Uuid)> = got.iter().map(|(_, id, object)| (*object, *id)).collect();
+            // Đúng đường của luồng đồng bộ: chạy mọi câu rồi gộp.
+            let got = principal
+                .shares_ended(connection, (tenant.id(), &READ, &NOTES), (after, now), limit)
+                .await
+                .unwrap();
+            let got: Vec<(Uuid, Uuid)> =
+                got.iter().map(|(object, (_, id))| (*object, *id)).collect();
             assert_eq!(got, expected, "{count} nút");
         }
     })

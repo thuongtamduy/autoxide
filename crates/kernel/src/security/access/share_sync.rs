@@ -82,6 +82,34 @@ impl Principal {
         self.fence().map(|fence| super::branch::condition_on(self.tenant_id(), &[fence], org))
     }
 
+    /// Runs [`shares_ended_after`](Self::shares_ended_after) on `connection` and merges its statements: at most `take`
+    /// shares as `(record, (end, share id))`, in keyset order. Empty when nothing can match.
+    pub(crate) async fn shares_ended<C: sea_orm::ConnectionTrait>(
+        &self,
+        connection: &C,
+        (tenant, permission, kind): (TenantId, &Permission, &ShareKind),
+        (after, until): ((Timestamp, uuid::Uuid), Timestamp),
+        take: u64,
+    ) -> Result<Vec<(uuid::Uuid, (Timestamp, uuid::Uuid))>, Error> {
+        let Some(statements) =
+            self.shares_ended_after(tenant, permission, kind, after, until, take)
+        else {
+            return Ok(Vec::new());
+        };
+        let mut ended = Vec::new();
+        for statement in statements {
+            for row in connection.query_all(&statement).await? {
+                let record = row.try_get_by_index::<uuid::Uuid>(0)?;
+                let at = row.try_get_by_index::<Timestamp>(1)?;
+                ended.push((record, (at, row.try_get_by_index::<uuid::Uuid>(2)?)));
+            }
+        }
+        // Nhiều câu (rất nhiều người nhận): mỗi câu đã là top `take` của phần nó; gộp lại rồi cắt.
+        ended.sort_by_key(|(_, position)| *position);
+        ended.truncate(usize::try_from(take).unwrap_or(usize::MAX));
+        Ok(ended)
+    }
+
     /// The shares of kind `kind` to the caller (giving `permission`) that ended or expired after position `after`
     /// (the end time and the share's id, keyset order) and before `until`, at most `limit` per statement: the change
     /// feed of offline sync re-checks their records, so the devices of a former subject drop a record that is no
@@ -143,8 +171,8 @@ impl Principal {
                 // ở trên không dùng làm điểm bắt đầu được.
                 .and_where(column(end).gte(sea_orm::Value::from(at)))
                 .and_where(column(end).lt(sea_orm::Value::from(until)))
-                .order_by_expr(column(end), sea_orm::sea_query::Order::Asc)
-                .order_by_expr(column("id"), sea_orm::sea_query::Order::Asc)
+                .order_by_expr(column(end), Order::Asc)
+                .order_by_expr(column("id"), Order::Asc)
                 .limit(limit)
                 .to_owned()
         };
@@ -171,7 +199,8 @@ impl Principal {
 
 // Tên cột lúc kết thúc (`ended_at` hay `expires_at`) trong câu gộp.
 const ENDS: &str = "ends_at";
-// Số vế tối đa của một câu `UNION ALL` (SQLite: 500); nhiều hơn thì lồng thêm một tầng.
+// Số vế tối đa của một câu `UNION ALL` (SQLite: 500); nhiều hơn thì lồng thêm một tầng (`db::newest` thì chia câu,
+// `BRANCHES_PER_STATEMENT`: ở đây một câu phải giữ được thứ tự gộp top-k).
 const BRANCHES: usize = 200;
 // Số người nhận tối đa của một câu, kể cả khi ít quan hệ (ít giá trị bind mỗi nhánh).
 const SUBJECTS_PER_STATEMENT: usize = 1000;
