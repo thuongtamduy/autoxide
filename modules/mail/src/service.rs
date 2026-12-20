@@ -167,12 +167,8 @@ fn mailbox_ok(raw: &str) -> bool {
     // tự đặc biệt): lớp cách ly sandbox và sổ dội tách địa chỉ theo cùng luật đó, nên mọi lớp hiểu MỘT địa chỉ như nhau.
     // Kiểm cả dạng gốc: header `To` mang đúng chữ bên gửi viết, mà viết thường có thể biến chữ bị cấm thành chữ hợp lệ
     // (dấu Kelvin `K` U+212A thành `k` ASCII).
-    raw.parse::<Mailbox>().is_ok_and(|mailbox| {
-        let written = mailbox.email.as_ref();
-        let email = autoxide_kernel::unstable::email::normalize(written);
-        autoxide_kernel::unstable::email::is_valid(&email)
-            && autoxide_kernel::unstable::email::is_valid(written.trim())
-    })
+    raw.parse::<Mailbox>()
+        .is_ok_and(|mailbox| autoxide_kernel::unstable::email::accepts(mailbox.email.as_ref()))
 }
 
 #[cfg(test)]
@@ -189,9 +185,14 @@ mod mailbox_tests {
         assert!(autoxide_kernel::unstable::email::is_valid(
             "\u{212A}ot@example.com".to_lowercase().as_str()
         ));
-        for bad in
-            ["\u{212A}ot@example.com", "Kot <\u{212A}OT@example.com>", "a\r\nBcc: x@example.com"]
-        {
+        // `КОТ` chỉ giống chữ Latin khi viết hoa (dưới đuôi không thuộc hệ chữ Cyrillic): từ chối như auth.
+        for bad in [
+            "\u{212A}ot@example.com",
+            "Kot <\u{212A}OT@example.com>",
+            "a\r\nBcc: x@example.com",
+            "\u{41A}\u{41E}\u{422}@example.com",
+            "Kot <\u{41A}\u{41E}\u{422}@example.com>",
+        ] {
             assert!(!mailbox_ok(bad), "{bad}");
         }
     }

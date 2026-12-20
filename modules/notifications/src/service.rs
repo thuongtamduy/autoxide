@@ -298,14 +298,13 @@ impl NotificationsService {
                 }
             }
             Recipient::Email(raw) => {
-                let email = raw.trim().to_lowercase();
-                if !autoxide_kernel::unstable::email::is_valid(&email) {
+                let Some(email) = crate::recipients::accepted_email(raw) else {
                     return Err(Error::validation(vec![FieldError::new(
                         "recipient.email",
                         "invalid",
                         "must be an email address",
                     )]));
-                }
+                };
                 Resolved {
                     user_id: None,
                     recipient_key: address_key(self.secret.as_ref(), tenant, "email", &email)
