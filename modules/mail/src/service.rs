@@ -197,10 +197,12 @@ mod mailbox_tests {
     }
 }
 
-/// Khoá chống trùng của job cho người nhận `address` (đã chuẩn hoá) của thư có khoá `key`: `to` giữ khoá cũ
-/// `mail:{key}`; người nhận khác thêm mã băm địa chỉ (không theo tên hiển thị, không đổi khi người đó chuyển giữa cc
-/// và bcc: gửi lại cùng thư không gửi lần hai; chuyển giữa `to` và cc / bcc thì là khoá khác). Khoá dài thì băm cả khoá, để không vượt 200 ký tự của job queue.
-fn unique_key(key: &str, role: Role, address: &str) -> String {
+/// Khoá chống trùng của job cho một người nhận của thư có khoá `key`: `to` giữ khoá cũ `mail:{key}`; người nhận khác
+/// thêm `recipient`, mã HMAC theo khách của địa chỉ ([`MessageLog::dedupe_recipients`](crate::messages::MessageLog::dedupe_recipients);
+/// không theo tên hiển thị, không đổi khi người đó chuyển giữa cc và bcc: gửi lại cùng thư không gửi lần hai; chuyển
+/// giữa `to` và cc / bcc thì là khoá khác). Khoá dài thì băm cả khoá (chỉ để vừa 200 ký tự của job queue; khoá là của
+/// bên gửi, không phải địa chỉ).
+pub(crate) fn unique_key(key: &str, role: Role, recipient: &str) -> String {
     use sha2::Digest as _;
     let short = |text: &str| -> String {
         sha2::Sha256::digest(text.as_bytes())
@@ -214,8 +216,26 @@ fn unique_key(key: &str, role: Role, address: &str) -> String {
         |limit: usize| if key.len() > limit { format!("#{}", short(key)) } else { key.to_owned() };
     match role {
         Role::To => format!("mail:{}", head(195)),
-        _ => format!("mail:{}:{}", head(150), short(address)),
+        _ => format!("mail:{}:{recipient}", head(150)),
     }
+}
+
+/// Khoá chống trùng của job (phần tử đầu, theo khoá gốc hiện tại) và các cách viết của cùng khoá theo khoá gốc cũ (cho
+/// `EnqueueOptions::unique_aliases`): mọi tổ hợp của `keys` (khoá của bên gửi, đã băm nếu thư riêng tư) và
+/// `recipients` (mã địa chỉ của bản cc / bcc), phần tử đầu của mỗi danh sách là theo khoá hiện tại.
+fn unique_keys(keys: &[String], role: Role, recipients: &[String]) -> Vec<String> {
+    let mut all = Vec::new();
+    for key in keys {
+        if role == Role::To {
+            all.push(unique_key(key, role, ""));
+        } else {
+            for recipient in recipients {
+                all.push(unique_key(key, role, recipient));
+            }
+        }
+    }
+    all.dedup();
+    all
 }
 
 fn not_an_address(field: String) -> FieldError {
@@ -378,12 +398,22 @@ impl Mailer for MailService {
                 let address = crate::bounces::address_of(&recipient).unwrap_or_default();
                 // Thư riêng tư: khoá của bên gửi (vd mã yêu cầu) chỉ còn dạng HMAC theo khoá của khách trong bảng job
                 // (giữ 7 ngày sau khi xong) — cùng khoá vẫn ra cùng mã, chống trùng như thường.
-                let key = if mail.private_recipient {
-                    self.messages.private_dedupe(tenant, key).await?
+                let keys = if mail.private_recipient {
+                    self.messages.private_dedupes(tenant, key).await?
                 } else {
-                    key.to_owned()
+                    vec![key.to_owned()]
                 };
-                options = options.unique_key(unique_key(&key, copy, &address));
+                let recipients = if copy == Role::To {
+                    Vec::new()
+                } else {
+                    self.messages.dedupe_recipients(tenant, &address).await?
+                };
+                // Ghi bằng khoá theo khoá gốc hiện tại; khoá của cùng thư theo khoá gốc cũ (job xếp trước khi xoay khoá,
+                // còn giữ khoá) vẫn chặn: xoay khoá giữa hai lần gửi cùng thư không gửi hai lần.
+                let mut all = unique_keys(&keys, copy, &recipients).into_iter();
+                let first =
+                    all.next().ok_or_else(|| Error::internal("mail: no key for a dedupe key"))?;
+                options = options.unique_key(first).unique_aliases(all);
             }
             // Dòng nhật ký tính trước khi mở transaction (mã băm người nhận đọc khoá của khách). Thư riêng tư: chỉ dòng ở
             // nhật ký riêng (`crate::private`), không dòng nào ở nhật ký chung.

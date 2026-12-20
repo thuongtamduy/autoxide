@@ -17,7 +17,8 @@
 //! `details` của các dòng về tài khoản đó nhưng giữ `payload_hash` (chuỗi chỉ băm `payload_hash`,
 //! không băm dữ liệu). Lúc kiểm, dòng đã bỏ dữ liệu chỉ được chấp nhận khi chuỗi có event xoá tài
 //! khoản cùng `subject` (hay bằng chứng đã ký của nó ở `audit_forgotten`, giữ lại khi dòng xoá đã bị dọn theo thời hạn
-//! lưu; ký bằng khoá đang dùng — xoay khoá thì ký lại, xem `crate::forgotten`) — bỏ dữ liệu của dòng khác vẫn bị báo.
+//! lưu; ký bằng khoá đang dùng — xoay khoá thì ký lại, xem `crate::forgotten`), hay có bằng chứng đã ký bỏ dữ liệu
+//! riêng dòng đó (`crate::forgotten::entry_proof`) — bỏ dữ liệu của dòng khác vẫn bị báo.
 //!
 //! **Chuỗi có khoá `audit-v2`**: `v1` không có khoá, nên ai ghi được database thì tính lại được cả
 //! chuỗi. Từ `v2`, mỗi dòng mới là HMAC-SHA256 dưới khoá chuỗi của khách (`kernel_data_keys`, loại `chain`, purpose

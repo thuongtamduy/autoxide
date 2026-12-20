@@ -66,6 +66,7 @@ impl Worker {
                 max_attempts: None,
                 unique_key: Some(format!("schedule:{}:{slot}", schedule.name)),
                 unique_while_pending: false,
+                unique_aliases: Vec::new(),
             };
             let queued = JobQueue::new(module)
                 .enqueue_value(

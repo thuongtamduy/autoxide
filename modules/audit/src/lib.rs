@@ -43,6 +43,7 @@ mod retention;
 mod rotation;
 mod service;
 mod tools;
+mod unkeyed;
 mod verification;
 
 use std::sync::Arc;
@@ -247,6 +248,20 @@ impl Module for AuditModule {
             rotate = rotate.argument(argument);
         }
         context.task(rotate)?;
+        let mut clear_unkeyed = autoxide_kernel::unstable::task::Task::new(
+            unkeyed::TASK,
+            unkeyed::DESCRIPTION,
+            Arc::new(unkeyed::ClearUnkeyedHashes { tenants: tenants.clone(), keys: keys.clone() }),
+        );
+        for argument in unkeyed::arguments() {
+            clear_unkeyed = clear_unkeyed.argument(argument);
+        }
+        context.task(clear_unkeyed)?;
+        context.check(autoxide_kernel::unstable::doctor::Check::new(
+            "unkeyed_hashes",
+            "No audit log entry still holds a SHA-256 hash written by an older version.",
+            Arc::new(unkeyed::UnkeyedProbe { tenants: tenants.clone() }),
+        ))?;
         context.check(
             autoxide_kernel::unstable::doctor::Check::new(
                 "chain",
@@ -272,7 +287,10 @@ impl Module for AuditModule {
         )?;
         context.subscribe(Subscription::new(
             Subscription::ALL,
-            Arc::new(Recorder::new(keys).with_catalog(context.events())),
+            Arc::new(Recorder::new(keys).with_catalog(
+                context.events(),
+                (*context.require::<autoxide_kernel::secret::SecretKey>()?).clone(),
+            )),
         ))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))
