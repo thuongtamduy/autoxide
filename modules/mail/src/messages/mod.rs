@@ -551,6 +551,24 @@ impl MessageLog {
         Ok(crate::private::find(tenant, message_id, hashes).await?.map(|id| (id, true)))
     }
 
+    /// Khách `tenant` còn bản nào của thư `message_id` (tới bất kỳ địa chỉ nào, nhật ký chung hay riêng): phản hồi qua
+    /// SMTP chung về một địa chỉ không khớp bản nào chỉ được ghi khi thư đó có thật ở khách — token trong `Message-ID`
+    /// không có chữ ký, chỉ nêu khách thì không đủ để ghi vào sổ của khách đó.
+    pub(crate) async fn knows_message(
+        &self,
+        tenant: &TenantContext,
+        message_id: Uuid,
+    ) -> Result<bool, Error> {
+        let public = tenant
+            .db()
+            .read_latest()
+            .find::<Row>()
+            .filter(Row::MESSAGE_ID.eq(Some(message_id)))
+            .exists()
+            .await?;
+        Ok(public || crate::private::knows(tenant, message_id).await?)
+    }
+
     /// Như [`reported`](Self::reported), cho đúng dòng `id` đã tìm bằng [`find_copy`](Self::find_copy): đổi sang `status`
     /// khi nó đang `sent`, trong `transaction` của sổ dội. Trả tài khoản nhận của dòng.
     pub(crate) async fn reported_copy(

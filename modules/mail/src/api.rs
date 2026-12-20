@@ -94,10 +94,10 @@ pub trait MailFeedback: Send + Sync {
 
     /// Records `feedback` in the tenant that sent the mail named by [`Feedback::message_id`] (required): for a
     /// connector of the server's own SMTP provider, shared by every tenant, which cannot tell the tenant. `Ok(None)`
-    /// when the `Message-ID` names no tenant of this server (unknown form, unknown or unavailable tenant), or for a hard
-    /// bounce when that tenant's log has no copy of the mail to `email` (sent to another address, no longer in the
-    /// log): nothing is recorded in any tenant. A complaint in that last case is recorded in the bounce list by address,
-    /// changing no mail's status, as [`record`](MailFeedback::record) does. Errors with
+    /// when the `Message-ID` names no mail of this server (unknown form, unknown or unavailable tenant, a mail no
+    /// longer in that tenant's log), or for a hard bounce when that tenant's log has no copy of the mail to `email`:
+    /// nothing is recorded in any tenant. A complaint about a mail of that tenant sent to another address (forwarded) is
+    /// recorded in the bounce list by address, changing no mail's status. Errors with
     /// `validation_failed` (fields `email`, `message_id`) when the address is malformed or the `Message-ID` is missing.
     ///
     /// Only for the server's own SMTP provider: it trusts the caller to have checked the report came from that

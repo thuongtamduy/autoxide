@@ -28,8 +28,9 @@ pub struct EnqueueOptions {
     pub unique_while_pending: bool,
     /// Other spellings of [`unique_key`](Self::unique_key) that also count as taken, by the same rule: the key made
     /// from a value keyed with a secret that has since been rotated (an HMAC under the old root key), so a job queued
-    /// before the rotation still blocks the same work queued after it. Checked in the same statement batch as the
-    /// insert, in the caller's transaction; only `unique_key` is written.
+    /// before the rotation still blocks the same work queued after it. Read in the caller's transaction just before the
+    /// insert; only `unique_key` is written. Not atomic against a concurrent enqueue that writes an alias as its own key
+    /// (only while servers run with different keys). An alias longer than 200 characters never matches.
     pub unique_aliases: Vec<String>,
 }
 
@@ -90,7 +91,7 @@ impl JobQueue {
 
     /// Puts `job` of tenant `tenant` into the queue, in `connection` (usually the transaction of the
     /// change, on `tenant.database()`). Returns the job's ID, or `None` if the tenant already has a job
-    /// with the same `unique_key`.
+    /// with the same `unique_key` or one of its `unique_aliases`.
     pub async fn enqueue<C, J>(
         &self,
         connection: &C,

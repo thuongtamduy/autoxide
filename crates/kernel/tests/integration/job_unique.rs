@@ -347,13 +347,20 @@ async fn khoa_cu_van_chan_trung() {
         assert!(keys.contains(&Some("mail:j:new".to_owned())), "{keys:?}");
         assert!(!keys.contains(&Some("mail:j:old".to_owned())), "{keys:?}");
 
-        // `unique_while_pending`: khoá cũ của job đã xong không chặn.
+        // `unique_while_pending`: khoá cũ của job đã xong không chặn; của job còn chờ thì chặn.
         let pending = || {
             EnqueueOptions::default()
                 .unique_while_pending("avif:new")
                 .unique_aliases(["mail:k:old".to_owned()])
         };
         assert!(enqueue(&database, "redo", pending()).await.is_some());
+        enqueue(&database, "waiting", EnqueueOptions::default().unique_while_pending("avif:w:old"))
+            .await
+            .unwrap();
+        let waiting = EnqueueOptions::default()
+            .unique_while_pending("avif:w:new")
+            .unique_aliases(["avif:w:old".to_owned()]);
+        assert_eq!(enqueue(&database, "waiting again", waiting).await, None);
 
         // Khách khác: khoá cũ của khách mặc định không chặn.
         let other = TenantContext::new(

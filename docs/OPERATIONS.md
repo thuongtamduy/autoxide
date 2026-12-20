@@ -72,7 +72,8 @@ privacy requests. Keep an old key at least as long as those rows live: `AUTOXIDE
 by default) for the mail log, `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` (365) for the blocks. The address's next hard bounce
 writes a block under the current key that starts from the old block's count; a block at the limit stops private mail
 before it is sent, so it stays only under the old key until it expires. While servers restart one by one, a server
-that does not have the new key yet neither sees nor releases blocks written under it. A privacy data subject gets its hash renewed with the current key
+that does not have the new key yet neither sees nor releases blocks written under it, and mail dedupe keys made by
+servers with different keys do not stop each other. A privacy data subject gets its hash renewed with the current key
 when it is resolved again (staff or a module registering it, `POST /subjects/resolve`) or asks for a request link by
 email; read-only lookups (consent checks) do not renew it, and subjects not renewed meanwhile are lost with the key.
 Subjects without an account have no retention period and nothing counts how many still use the old key, so while

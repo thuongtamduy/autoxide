@@ -220,6 +220,11 @@ pub(crate) async fn find(
     Ok(row.map(|row| row.id))
 }
 
+/// Khách `tenant` còn dòng riêng nào của thư `message_id` (mọi người nhận, mọi trạng thái).
+pub(crate) async fn knows(tenant: &TenantContext, message_id: Uuid) -> Result<bool, Error> {
+    tenant.db().read_latest().find::<Row>().filter(Row::MESSAGE_ID.eq(message_id)).exists().await
+}
+
 /// Nhà cung cấp báo về thư `id` (dội, khiếu nại): đổi sang `status`, trong `transaction` của phản hồi. Thư đã bị khiếu
 /// nại giữ trạng thái đó.
 pub(crate) async fn reported(
