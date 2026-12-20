@@ -194,3 +194,29 @@ async fn khoa_chong_trung_rieng_tu_theo_khach() {
     .await
     .unwrap();
 }
+
+/// Job của thư riêng tư ẩn khỏi nhân sự của khách (`EnqueueOptions::hidden`): không vào danh sách dead-letter của người
+/// giữ `kernel.jobs.read`, không đếm trong hàng đợi khách thấy khi tách / gộp. Thư thường thì không ẩn.
+#[tokio::test]
+async fn job_thu_rieng_tu_an_khoi_khach() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let mailer = app.api::<dyn Mailer>().unwrap();
+        mailer.send(&tenant, Mail::new("ada@example.com", "Hello", "Ordinary.")).await.unwrap();
+        mailer.send(&tenant, private("grace@example.com")).await.unwrap();
+        let hidden: Vec<(Option<bool>, String)> = all_tenants(app.database())
+            .read_latest()
+            .sql("SELECT hidden, payload FROM mail_jobs ORDER BY id")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(hidden.len(), 2, "{hidden:?}");
+        assert_eq!(hidden[0].0, None, "an ordinary mail is not hidden: {hidden:?}");
+        assert_eq!(hidden[1].0, Some(true), "{hidden:?}");
+        assert!(hidden[1].1.contains("\"private\":true"), "{hidden:?}");
+    })
+    .await
+    .unwrap();
+}

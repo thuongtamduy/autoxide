@@ -32,6 +32,10 @@ pub struct EnqueueOptions {
     /// insert; only `unique_key` is written. Not atomic against a concurrent enqueue that writes an alias as its own key
     /// (only while servers run with different keys). An alias longer than 200 characters never matches.
     pub unique_aliases: Vec<String>,
+    /// Left out of what the tenant's own staff see of its queues (the dead-letter list, a split / merge they asked
+    /// for): work whose mere existence would disclose a person to them, such as mail whose sender hid the recipient
+    /// from the tenant's administrators. Platform operators still see it (`autoxide jobs failed`).
+    pub hidden: bool,
 }
 
 /// The longest [`EnqueueOptions::unique_key`], in characters (the column is `VARCHAR(200)`).
@@ -63,6 +67,12 @@ impl EnqueueOptions {
     pub fn unique_while_pending(mut self, unique_key: impl Into<String>) -> Self {
         self.unique_key = Some(unique_key.into());
         self.unique_while_pending = true;
+        self
+    }
+
+    /// Hides the job from the tenant's own staff (see [`hidden`](Self::hidden)).
+    pub const fn hidden(mut self) -> Self {
+        self.hidden = true;
         self
     }
 
@@ -198,6 +208,7 @@ impl JobQueue {
             Alias::new("max_attempts"),
             Alias::new("unique_key"),
             Alias::new("created_at"),
+            Alias::new(super::migration::HIDDEN),
         ];
         let mut values: Vec<sea_orm::sea_query::SimpleExpr> = vec![
             tenant.as_uuid().into(),
@@ -209,6 +220,8 @@ impl JobQueue {
             options.max_attempts.unwrap_or(super::DEFAULT_MAX_ATTEMPTS).into(),
             options.unique_key.into(),
             now.into(),
+            // `NULL` = thấy được (cột thêm sau, dòng cũ là `NULL`); chỉ ghi `TRUE` cho job ẩn.
+            options.hidden.then_some(true).into(),
         ];
         // Trace của request đang xếp job: lần chạy nối span vào đó. Bảng chưa có cột: bỏ qua. Ghi cả khi không có
         // trace (`NULL`), để job dựng lại từ dòng đã xong (`unique_while_pending`) không mang trace cũ.
@@ -231,8 +244,16 @@ impl JobQueue {
             // Job cũ đã xong / vào dead-letter: dòng đó thành job mới (id mới, chạy lại từ đầu) — cùng một câu nên
             // hai lần đưa vào đồng thời vẫn chỉ ra một job. Job cũ còn chờ / đang chạy: `WHERE` sai, không đổi gì.
             let table = Alias::new(&self.table);
-            let mut reset =
-                vec!["id", "kind", "payload", "run_at", "attempts", "max_attempts", "created_at"];
+            let mut reset = vec![
+                "id",
+                "kind",
+                "payload",
+                "run_at",
+                "attempts",
+                "max_attempts",
+                "created_at",
+                super::migration::HIDDEN,
+            ];
             if traced {
                 reset.push(crate::telemetry::TRACEPARENT);
             }

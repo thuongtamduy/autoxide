@@ -251,6 +251,33 @@ impl Modules {
                 unexported_tables.push(table);
             }
         }
+        // Bảng đi theo bảng không xuất (`follow` bảng đó, hay `referenced` bởi nó) cũng không xuất: số dòng của nó lộ số
+        // dòng / nội dung của bảng ẩn. Tự kéo theo (tới khi không thêm được), không bắt module nhớ khai.
+        let policies: Vec<(&'static str, crate::tenancy::relocate::TablePolicy)> =
+            every().flat_map(|module| module.manifest().relocation.tables().to_vec()).collect();
+        loop {
+            let before = unexported_tables.len();
+            for (table, policy) in &policies {
+                if unexported_tables.contains(table) {
+                    continue;
+                }
+                let follows = match policy {
+                    crate::tenancy::relocate::TablePolicy::FollowParent {
+                        parent_table, ..
+                    } => unexported_tables.contains(parent_table),
+                    crate::tenancy::relocate::TablePolicy::Referenced { by_table, .. } => {
+                        unexported_tables.contains(by_table)
+                    }
+                    _ => false,
+                };
+                if follows {
+                    unexported_tables.push(table);
+                }
+            }
+            if unexported_tables.len() == before {
+                break;
+            }
+        }
         let mut control_plane = self.control_plane_tables();
         control_plane
             .extend(self.dormant.iter().flat_map(|module| module.manifest().control_plane_tables));

@@ -201,7 +201,9 @@ impl DeadLetter {
             .from(Alias::new(crate::job::table_name(module)))
             .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
             .and_where(Expr::col(Alias::new("completed_at")).is_null())
-            .and_where(Expr::col(Alias::new("failed_at")).is_not_null());
+            .and_where(Expr::col(Alias::new("failed_at")).is_not_null())
+            // Job ẩn khỏi nhân sự của khách (thư mà người gửi giấu người nhận…): không liệt kê, không đếm.
+            .and_where(Expr::col(Alias::new(crate::job::migration::HIDDEN)).is_null());
         if let Some(kind) = trimmed(kind) {
             select.and_where(Expr::col(Alias::new("kind")).eq(kind));
         }
@@ -249,6 +251,8 @@ impl DeadLetter {
             .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
             .and_where(Expr::col(Alias::new("id")).eq(id))
             .and_where(Expr::col(Alias::new("failed_at")).is_not_null())
+            // Job ẩn: như không có (404), cùng câu với job không tồn tại.
+            .and_where(Expr::col(Alias::new(crate::job::migration::HIDDEN)).is_null())
             .to_owned();
         let row = {
             use sea_orm::ConnectionTrait as _;

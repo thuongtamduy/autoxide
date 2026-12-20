@@ -1,7 +1,13 @@
 //! The job table of a module, `<module>_jobs` (job queue), in its current shape.
 
+use crate::db::{MigrationDb, SqlQueries as _};
+use crate::error::Error;
 use crate::migration::schema;
-use crate::migration::{Index, Plan, Table};
+use crate::migration::{DataStep, Index, Plan, Table};
+
+/// The column that hides a job from the tenant's own staff (`EnqueueOptions::hidden`): `TRUE`, or `NULL` for a job
+/// they see. Added by the helper upgrade [`add_hidden_column`].
+pub(crate) const HIDDEN: &str = "hidden";
 
 /// Adds the steps that create `<module>_jobs` to `plan`. Modules call it through
 /// [`helper_tables`](crate::migration::helper_tables).
@@ -73,4 +79,41 @@ pub(crate) fn drop_dead_letter_index(plan: &mut Plan, module: &str) {
 /// Name of the dead-letter index of the job table `table`.
 pub(crate) fn dead_letter_index(table: &str) -> String {
     format!("{table}_dead_letter_idx")
+}
+
+/// Helper upgrade `h0003_jobs_hidden`: the [`HIDDEN`] column (nullable: rows of a running older version stay visible).
+pub(crate) fn add_hidden_column(plan: &mut Plan, module: &str) {
+    plan.data(HiddenColumn { table: super::table_name(module), add: true });
+}
+
+/// The `down` of [`add_hidden_column`].
+pub(crate) fn drop_hidden_column(plan: &mut Plan, module: &str) {
+    plan.data(HiddenColumn { table: super::table_name(module), add: false });
+}
+
+// Bước dữ liệu thay vì `Alter`: SQLite không có `ADD COLUMN IF NOT EXISTS`, mà bước nâng cấp bảng phụ phải chạy lại
+// được trên cả hai database — đọc cột đang có từ catalog rồi chỉ thêm (hay bỏ) khi cần.
+struct HiddenColumn {
+    table: String,
+    add: bool,
+}
+
+#[async_trait::async_trait]
+impl DataStep for HiddenColumn {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        let exists = crate::event::migration::columns_of(db, &self.table)
+            .await?
+            .iter()
+            .any(|name| name == HIDDEN);
+        // Tên bảng do kernel dựng (`<module>_jobs`, tên module đã kiểm là định danh), không do người dùng nhập.
+        let statement = match (self.add, exists) {
+            (true, false) => {
+                format!("ALTER TABLE \"{}\" ADD COLUMN \"{HIDDEN}\" BOOLEAN NULL", self.table)
+            }
+            (false, true) => format!("ALTER TABLE \"{}\" DROP COLUMN \"{HIDDEN}\"", self.table),
+            _ => return Ok(()),
+        };
+        db.sql(&statement).execute().await?;
+        Ok(())
+    }
 }

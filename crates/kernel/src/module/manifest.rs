@@ -344,8 +344,8 @@ impl Manifest {
     /// the module's own [`relocation`](Self::relocation) policy declares, or the modules do not start. Splitting and
     /// merging tenants still follow that policy; the plan platform staff see lists every table with its row count,
     /// while the tenant's own view of its request leaves these tables out (no row count, conflict or warning). A
-    /// table that follows one of them (`follow`, `referenced` by it) still shows its own row count: keep such tables
-    /// unexported too.
+    /// table that follows one of them (`follow` it, or `referenced` by it, at any depth) is left out the same way
+    /// without being listed here.
     pub fn unexported_tables(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
         self.unexported_tables.extend(tables);
         self

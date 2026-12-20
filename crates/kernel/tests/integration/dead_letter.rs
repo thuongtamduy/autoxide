@@ -330,3 +330,46 @@ async fn giao_event_hong_han_liet_ke_va_chay_lai_trong_khach() {
     .await
     .unwrap();
 }
+
+/// Job ẩn khỏi nhân sự của khách (`EnqueueOptions::hidden`, vd thư mà người gửi giấu người nhận): hỏng hẳn thì không
+/// có trong danh sách dead-letter (REST lẫn MCP) của người giữ `kernel.jobs.read`, chạy lại theo id trả 404 như job
+/// không có; job thường cạnh nó vẫn thấy.
+#[tokio::test]
+async fn job_an_khong_hien_o_dead_letter_cua_khach() {
+    TestDatabase::run(async |test| {
+        let (app, jobs) = app(test).await;
+        let tenant = app.default_tenant();
+        let shown = failing_job(&jobs, &tenant).await;
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let hidden = jobs
+            .enqueue(
+                &transaction,
+                &tenant,
+                &Boom,
+                EnqueueOptions::default().max_attempts(1).hidden(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let worker = app.modules().worker(1).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+
+        let list = app.get("/api/v1/kernel/dead-letter/jobs?module=demo").token("ops").send().await;
+        let list = list.unwrap().json();
+        assert_eq!(ids(&list), [shown.to_string()], "{list}");
+        let mcp = app.mcp("ops").await.unwrap();
+        let listed =
+            mcp.call_tool(tool("kernel.list_dead_jobs", json!({"module": "demo"}))).await.unwrap();
+        assert_eq!(ids(&listed.structured_content.unwrap()), [shown.to_string()]);
+        let retry = app
+            .post(&format!("/api/v1/kernel/dead-letter/jobs/demo/{hidden}/retry"))
+            .token("ops")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(retry.status_code(), StatusCode::NOT_FOUND, "{}", retry.json());
+    })
+    .await
+    .unwrap();
+}
