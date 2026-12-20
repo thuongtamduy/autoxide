@@ -105,8 +105,19 @@ async fn chia_se_ket_thuc_doc_theo_index_nguoi_nhan() {
             })
             .collect();
         let many = Principal::with_grants(me, units).in_tenant(tenant.id());
+        // Câu lớn nhất một câu chứa (`SUBJECTS_PER_STATEMENT` người nhận: 2 000 nhánh, 10 nhóm lồng).
+        let largest: Vec<(String, crate::access::Grant)> = (0..999)
+            .map(|_| {
+                let unit = crate::tenancy::OrgId::from_uuid(Uuid::now_v7());
+                (
+                    READ.name().to_owned(),
+                    crate::access::Grant::new(unit, crate::access::Scope::Unit),
+                )
+            })
+            .collect();
+        let largest = Principal::with_grants(me, largest).in_tenant(tenant.id());
         let after = (now - crate::time::Duration::from_hours(1), Uuid::nil());
-        for principal in [few, many] {
+        for principal in [few, many, largest] {
             let statements =
                 principal.shares_ended_after(tenant.id(), &READ, &NOTES, after, now, 101).unwrap();
             assert!(principal.share_subjects().len() >= 3, "người, hai role / các nút");
@@ -182,8 +193,8 @@ async fn chia_se_ket_thuc_doc_theo_index_nguoi_nhan() {
     .unwrap();
 }
 
-// Rất nhiều người nhận: 151 (hơn 200 nhánh — lồng thêm một tầng `UNION ALL`, vẫn một câu) và 1 002 (chia hai câu theo
-// trần bind). Kết quả gộp đúng bằng sắp tham chiếu: đúng các chia sẻ tới người gọi trong khoảng, đúng thứ tự keyset,
+// Rất nhiều người nhận: 151 (hơn 200 nhánh — lồng thêm một tầng `UNION ALL`, vẫn một câu) và 1 002 (chia hai câu: quá
+// 1 000 người nhận một câu; trần bind của một quan hệ cho tới 1 363). Kết quả gộp đúng bằng sắp tham chiếu: đúng các chia sẻ tới người gọi trong khoảng, đúng thứ tự keyset,
 // đúng `limit` dòng đầu, không trùng.
 #[tokio::test]
 async fn rat_nhieu_nguoi_nhan_dung_nhu_sap_tham_chieu() {
@@ -273,6 +284,11 @@ async fn rat_nhieu_nguoi_nhan_dung_nhu_sap_tham_chieu() {
                 .shares_ended_after(tenant.id(), &READ, &NOTES, after, now, limit)
                 .unwrap();
             assert_eq!(statements.len(), statements_wanted, "{count} nút");
+            if count > 999 {
+                // Câu thứ hai (các nút cuối) tự nó trả dòng — gộp qua hai câu thật sự được dùng.
+                let second = connection.query_all(&statements[1]).await.unwrap();
+                assert!(!second.is_empty(), "câu thứ hai không ra dòng nào");
+            }
             // Đúng đường của luồng đồng bộ: chạy mọi câu rồi gộp.
             let got = principal
                 .shares_ended(connection, (tenant.id(), &READ, &NOTES), (after, now), limit)
@@ -285,4 +301,22 @@ async fn rat_nhieu_nguoi_nhan_dung_nhu_sap_tham_chieu() {
     })
     .await
     .unwrap();
+}
+
+// Role trùng trong `with_roles` không thành người nhận trùng (nhánh trùng thì cùng chia sẻ trả hai lần).
+#[test]
+fn role_trung_khong_thanh_nguoi_nhan_trung() {
+    let role = Uuid::now_v7();
+    let principal = Principal::new(Uuid::now_v7(), [READ.name().to_owned()]).with_roles([
+        role,
+        role,
+        Uuid::now_v7(),
+        role,
+    ]);
+    let subjects = principal.share_subjects();
+    let mut unique = subjects.clone();
+    unique.sort_by_key(|subject| (subject.kind(), subject.id()));
+    unique.dedup();
+    assert_eq!(unique.len(), subjects.len(), "{subjects:?}");
+    assert_eq!(subjects.iter().filter(|subject| subject.kind() == "role").count(), 2);
 }

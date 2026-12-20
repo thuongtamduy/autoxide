@@ -1382,7 +1382,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   MỘT câu `UNION ALL` (mỗi nhánh bọc `SELECT * FROM (…)`, như `db::split`): nhánh là khoảng index đã đúng thứ tự
   `(tenant_id, subject_kind, subject_id, object_kind, ended_at | expires_at, id)` có `LIMIT`, câu ngoài chỉ gộp top-k
   (Postgres `Merge Append`; SQLite trộn phần ra của nhánh) — số câu không tăng theo số người nhận, chỉ chia câu khi vượt
-  trần tham số của SQLite (khoảng 1 000 người nhận). Không dùng một điều kiện OR / IN: OR không chứa cột đầu thì SQLite
+  1 000 người nhận (giữ câu dưới 2 000 nhánh: độ dài câu, thời gian lập kế hoạch) hay vượt trần tham số của SQLite
+  (sớm hơn khi loại bản ghi có nhiều quan hệ). Không dùng một điều kiện OR / IN: OR không chứa cột đầu thì SQLite
   không dùng index; IN nhiều id thì phải đọc hết rồi sắp. Một trang không quá `limit` mục, mục chia sẻ kết
   thúc đi trước. Phần đã qua mốc ổn định (10 giây) phân trang keyset; phần mới hơn chỉ gửi kèm chỗ còn trống, vị trí
   (cả `next`) không vượt mốc — lệnh kết thúc commit muộn vẫn tới, mục mới có thể đến lại (vô hại); trang có dòng thay

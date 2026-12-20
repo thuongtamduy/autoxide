@@ -202,7 +202,8 @@ const ENDS: &str = "ends_at";
 // Số vế tối đa của một câu `UNION ALL` (SQLite: 500); nhiều hơn thì lồng thêm một tầng (`db::newest` thì chia câu,
 // `BRANCHES_PER_STATEMENT`: ở đây một câu phải giữ được thứ tự gộp top-k).
 const BRANCHES: usize = 200;
-// Số người nhận tối đa của một câu, kể cả khi ít quan hệ (ít giá trị bind mỗi nhánh).
+// Số người nhận tối đa của một câu, kể cả khi ít quan hệ (ít giá trị bind mỗi nhánh): giữ câu dưới 2 000 nhánh (độ dài
+// câu, thời gian lập kế hoạch) — kích thước lớn nhất có test kế hoạch. Câu còn bị chia sớm hơn khi vượt trần bind.
 const SUBJECTS_PER_STATEMENT: usize = 1000;
 
 // `SELECT * FROM (<nhánh 1> UNION ALL … ) AS ended ORDER BY ends_at, id LIMIT limit`: mỗi nhánh bọc trong câu con, lồng
