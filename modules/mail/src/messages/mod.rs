@@ -152,6 +152,9 @@ const PRIVATE_BLOCK_KEY: &str = "autoxide/mail/private-block/v1";
 /// Mục đích của khoá băm khoá chống trùng của thư riêng tư (`unique_key` của job): khác các khoá trên.
 const PRIVATE_DEDUPE_KEY: &str = "autoxide/mail/private-dedupe/v1";
 
+/// Mục đích của khoá băm địa chỉ trong khoá chống trùng của bản cc / bcc (`unique_key` của job): khác các khoá trên.
+const DEDUPE_RECIPIENT_KEY: &str = "autoxide/mail/dedupe-recipient/v1";
+
 /// Mỗi lô xoá của lịch dọn.
 const CLEANUP_BATCH: u64 = 500;
 
@@ -315,13 +318,31 @@ impl MessageLog {
 
     /// Khoá chống trùng `key` của bên gửi cho thư riêng tư, dạng HMAC theo khoá riêng của khách: bảng job giữ nó 7 ngày
     /// sau khi xong; băm trần thì ai đoán được khoá (vd `privacy:<mã yêu cầu>`) thử là ra.
-    pub(crate) async fn private_dedupe(
+    ///
+    /// Theo mọi khoá còn kiểm được, khoá hiện tại trước: job ghi bằng phần tử đầu, các phần tử sau là khoá của cùng thư
+    /// làm trước khi xoay khoá gốc (`EnqueueOptions::unique_aliases`) — job còn trong hàng / còn giữ khoá vẫn chặn trùng.
+    pub(crate) async fn private_dedupes(
         &self,
         tenant: &TenantContext,
         key: &str,
-    ) -> Result<String, Error> {
-        let secret = self.secrets.derive_for(tenant.id(), PRIVATE_DEDUPE_KEY).await?;
-        Ok(format!("#p{}", hash_with(&secret, key)?))
+    ) -> Result<Vec<String>, Error> {
+        let keys = self.secrets.verification_keys_for(tenant.id(), PRIVATE_DEDUPE_KEY).await?;
+        keys.iter().map(|secret| Ok(format!("#p{}", hash_with(secret, key)?))).collect()
+    }
+
+    /// Mã của địa chỉ `address` (đã chuẩn hoá) trong khoá chống trùng của bản cc / bcc: 12 byte đầu (hex) của HMAC theo
+    /// khoá riêng của khách — `unique_key` của job (giữ 7 ngày sau khi xong, khi payload đã xoá) không chứa địa chỉ đọc
+    /// được hay băm trần (ai đoán được địa chỉ thử là ra). Theo mọi
+    /// khoá còn kiểm được, khoá hiện tại trước, như [`private_dedupes`](Self::private_dedupes).
+    pub(crate) async fn dedupe_recipients(
+        &self,
+        tenant: &TenantContext,
+        address: &str,
+    ) -> Result<Vec<String>, Error> {
+        let keys = self.secrets.verification_keys_for(tenant.id(), DEDUPE_RECIPIENT_KEY).await?;
+        keys.iter()
+            .map(|secret| Ok(hash_with(secret, address)?.chars().take(24).collect()))
+            .collect()
     }
 
     /// Khoá băm người nhận của khách `tenant` (dẫn xuất từ khoá gốc): lệnh sinh dữ liệu đo băm hàng triệu dòng bằng
