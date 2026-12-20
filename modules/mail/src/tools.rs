@@ -239,8 +239,9 @@ pub(crate) fn all(
             "Record what a mail provider reported about one recipient address of this tenant: `hard_bounce` (the \
              address was refused for good; suppressed after `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT` bounces at least 24 \
              hours apart) or `complaint` (reported as spam; suppressed at once). Give `message_id` (the mail's \
-             `Message-ID`) when known: the report then reaches exactly that mail. Sending the same report again is \
-             safe.",
+             `Message-ID`) when known: the report then reaches exactly that mail. Sending the same report again \
+             does not suppress twice (a hard bounce resent within 24 hours is not counted toward the limit) but adds \
+             to the address's report counts.",
             move |tenant: TenantContext, principal: Principal, input: FeedbackInput| {
                 let service = feedback.clone();
                 async move {
@@ -250,8 +251,8 @@ pub(crate) fn all(
                 }
             },
         )
-        .requires(crate::bounces::feedback::FEEDBACK_WRITE)
-        .idempotent(),
+        // Không `idempotent`: mỗi lần gọi cộng số đếm (`hard_count`, `complaint_count`), client tự thử lại sẽ làm phồng.
+        .requires(crate::bounces::feedback::FEEDBACK_WRITE),
         Tool::new(
             "send_test_mail",
             "Queue a fixed test mail to an address, to check that this tenant's mail is delivered. At most 10 an \

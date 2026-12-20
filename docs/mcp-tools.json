@@ -33702,7 +33702,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": true,
+        "idempotent": false,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -33710,7 +33710,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Record what a mail provider reported about one recipient address of this tenant: `hard_bounce` (the address was refused for good; suppressed after `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT` bounces at least 24 hours apart) or `complaint` (reported as spam; suppressed at once). Give `message_id` (the mail's `Message-ID`) when known: the report then reaches exactly that mail. Sending the same report again is safe.",
+      "description": "Record what a mail provider reported about one recipient address of this tenant: `hard_bounce` (the address was refused for good; suppressed after `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT` bounces at least 24 hours apart) or `complaint` (reported as spam; suppressed at once). Give `message_id` (the mail's `Message-ID`) when known: the report then reaches exactly that mail. Sending the same report again does not suppress twice (a hard bounce resent within 24 hours is not counted toward the limit) but adds to the address's report counts.",
       "input_schema": {
         "additionalProperties": false,
         "description": "One report from a mail provider about one recipient address.",

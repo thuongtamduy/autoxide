@@ -69,8 +69,9 @@ key while it does. After removing it, links and short-lived tokens signed with i
 tokens) stop working before their expiry, and lookups by keyed hashes made with it no longer match: the `mail`
 message log (filter by address, bounce reports, personal data export) and its blocks for mail with a private recipient,
 privacy requests. Keep an old key at least as long as those rows live: `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` (90 days
-by default) for the mail log, `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` (365) for the blocks; the next hard bounce of an
-address carries its block over to the current key. A privacy data subject gets its hash renewed with the current key
+by default) for the mail log, `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` (365) for the blocks. A block still under the limit
+moves to the current key with its count at the address's next hard bounce; one at the limit stops private mail before
+it is sent, so it stays under the old key until it expires. A privacy data subject gets its hash renewed with the current key
 when it is resolved again (staff or a module registering it, `POST /subjects/resolve`) or asks for a request link by
 email; read-only lookups (consent checks) do not renew it, and subjects not renewed meanwhile are lost with the key.
 Not covered: the dedupe key of a mail with a private recipient is keyed with the current key only, so a sender that

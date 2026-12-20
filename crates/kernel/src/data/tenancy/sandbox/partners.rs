@@ -293,7 +293,8 @@ impl Mailer for GuardedMailer {
         // Bỏ hẳn, không gửi, không giữ; log không mang người nhận.
         if mail.private_recipient {
             // Như khách thật (`validation_failed`): thư riêng tư không có bản sao. Kiểm trước khi bỏ, để sandbox không
-            // nhận thứ khách thật từ chối.
+            // nhận thứ khách thật từ chối. Chỉ kiểm phần này: các lỗi khác của thư (địa chỉ, header, giới hạn) do module
+            // gửi kiểm, sandbox không có bộ kiểm đó — thư sai mà bị bỏ ở đây thì không báo (ghi ở hợp đồng `Mail`).
             let copies: Vec<crate::error::FieldError> = [("cc", &mail.cc), ("bcc", &mail.bcc)]
                 .into_iter()
                 .filter(|(_, list)| !list.is_empty())

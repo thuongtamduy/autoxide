@@ -74,7 +74,8 @@ pub struct Mail {
     /// person without an account about a request on their personal data. This hides it in the mail module only: the
     /// module that sends it hides its own records. The mail has no row in the mail log (its
     /// API, the tenant data export, the personal data export), records no use of the mail connection, emits no
-    /// `mail.delivery_failed` and is never held in a sandbox's fake mailbox (dropped when not allowed there); a
+    /// `mail.delivery_failed` and is never held in a sandbox's fake mailbox (dropped when not allowed there, after
+    /// only the `cc` / `bcc` check below); a
     /// hard bounce reported with the mail (at sending, or with its `Message-ID`) does not enter the bounce list (it
     /// counts toward a hidden block of later private mail to that address only, with the bounce list's rule), while a
     /// spam complaint does, like any complaint. With [`to_user`](Self::to_user) too, the mail is left out of that user's

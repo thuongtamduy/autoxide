@@ -71,8 +71,8 @@ pub struct FeedbackOutcome {
 
 /// Records what a mail provider reported (bounces, complaints) into the tenant's bounce and suppression list.
 ///
-/// Safe to call again with the same report: a resent complaint changes nothing more, and a resent hard bounce
-/// within 24 hours does not count towards suppression again.
+/// Safe to call again with the same report: a resent complaint suppresses nothing more, and a resent hard bounce
+/// within 24 hours does not count towards suppression again; each call still adds to the address's report counts.
 #[autoxide_kernel::async_trait]
 pub trait MailFeedback: Send + Sync {
     /// Records `feedback` for `tenant`. Errors with `validation_failed` (field `email`) when the address is

@@ -87,6 +87,60 @@ async fn xoay_khoa_giu_so_lan_doi() {
         assert_eq!(blocks(&app).await, 1, "the old-key block is gone");
         let ids = removed.private_blocks(&tenant, "ada@example.com").await.unwrap();
         assert!(crate::private::blocked(&tenant, ids, 3).await.unwrap());
+
+        // Máy còn khoá cũ ghi lại dấu cũ (1 lần) trong khi dấu mới đã có 3: lần dội kế giữ số lớn hơn, không đếm thiếu.
+        bounce(&old, 60).await;
+        bounce(&rotated, 61).await;
+        assert_eq!(strikes(&tenant, after).await, 3);
+        assert_eq!(blocks(&app).await, 1);
+        // Ngược lại: dấu cũ nhiều hơn dấu mới — lấy số của dấu cũ.
+        let tx = tenant.db().begin_write().await.unwrap();
+        tx.update::<PrivateBlock>()
+            .set(PrivateBlock::STRIKES, 1)
+            .filter(PrivateBlock::ID.eq(after))
+            .exec()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        bounce(&old, 62).await;
+        bounce(&old, 90).await;
+        assert_eq!(strikes(&tenant, before).await, 2);
+        bounce(&rotated, 91).await;
+        assert_eq!(
+            strikes(&tenant, after).await,
+            2,
+            "carried 2, within 24 hours of the last count"
+        );
+        assert_eq!(blocks(&app).await, 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// `AUTOXIDE_SECRET_KEY_PREVIOUS` chứa đúng khoá hiện tại (xoay khoá hai bước): dấu chặn không tự xoá mình, vẫn đếm.
+#[tokio::test]
+async fn khoa_cu_trung_khoa_hien_tai() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let same = MessageLog::new(Arc::new(
+            SecretKey::new(app.database().clone(), Some(vec![1; 32]))
+                .with_previous(vec![vec![1; 32]]),
+        ));
+        let ids = same.private_blocks(&tenant, "ada@example.com").await.unwrap();
+        assert_eq!(ids.len(), 2);
+        assert_eq!(ids[0], ids[1]);
+        let start = Timestamp::now() - Duration::from_hours(100);
+        for hours in [0, 25] {
+            let tx = tenant.db().begin_write().await.unwrap();
+            crate::private::block(&tx, &tenant, &ids, start + Duration::from_hours(hours))
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+        assert_eq!(blocks(&app).await, 1);
+        assert_eq!(strikes(&tenant, ids[0]).await, 2);
     })
     .await
     .unwrap();

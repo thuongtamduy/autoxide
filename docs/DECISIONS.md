@@ -1944,7 +1944,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thời không chặn im lặng thư trả lời chủ thể mà không ai gỡ được; đủ ngưỡng thì chỉ chặn thư riêng tư; kết quả
   `suppressed` trả như lần dội cứng đầu của thư thường. Dội cứng nêu `Message-ID` của khách mà không còn bản thư tới
   địa chỉ được báo (dòng đã dọn, gửi địa chỉ khác, chưa ghi `sent`) bị bỏ qua, trả như lần dội cứng đầu: có thể là thư
-  riêng tư đã dọn, ghi vào sổ theo địa chỉ là lộ người nhận. Khiếu nại về thư riêng tư vào sổ dội như mọi khiếu nại, chặn mọi thư tới địa chỉ kể cả quảng cáo —
+  riêng tư đã dọn, ghi vào sổ theo địa chỉ là lộ người nhận. Dấu chặn không gắn tài khoản (chỉ HMAC địa chỉ, không đảo ra địa chỉ): xoá tài
+  khoản không xoá nó, hết theo hạn; gỡ chặn / xoá dòng sổ dội của địa chỉ (theo yêu cầu của chủ địa chỉ) gỡ nó ngay. Khiếu nại về thư riêng tư vào sổ dội như mọi khiếu nại, chặn mọi thư tới địa chỉ kể cả quảng cáo —
   NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi); giờ khiếu nại do chủ địa chỉ quyết, không theo
   giờ yêu cầu, và khiếu nại như vậy cũng đến với thư thường. Thư riêng tư tới địa chỉ đang chặn (sổ dội hay dấu chặn)
   bị bỏ lúc xếp hàng và cả lúc gửi (khiếu nại / chặn tay sau khi xếp hàng), chỉ đọc sổ, không ghi gì lên sổ. Thư riêng
