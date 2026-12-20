@@ -273,6 +273,16 @@ impl Migration for ShareLifecycle {
             Index::new("kernel_shares_granted_by_idx")
                 .on("kernel_shares", ["tenant_id", "granted_by", "id"]),
         );
+        // Luồng sync đọc chia sẻ đã kết thúc / đã hết hạn của một khách theo keyset (lúc kết thúc, id).
+        plan.create_index(
+            Index::new("kernel_shares_ended_idx")
+                .on("kernel_shares", ["tenant_id", "ended_at", "id"])
+                .filter("\"ended_at\" IS NOT NULL"),
+        );
+        plan.create_index(
+            Index::new("kernel_shares_expires_idx")
+                .on("kernel_shares", ["tenant_id", "expires_at", "id"]),
+        );
         // Worker dọn dòng đã kết thúc quá hạn giữ của sync (mọi khách): chỉ các dòng đó.
         plan.create_index(
             Index::new("kernel_shares_ended_sweep_idx")
@@ -285,6 +295,8 @@ impl Migration for ShareLifecycle {
         // Dòng đã kết thúc không còn cột để phân biệt: xoá trước, không thì chúng thành chia sẻ còn hiệu lực.
         plan.data(DropEndedShares);
         plan.drop_index("kernel_shares_ended_sweep_idx", "kernel_shares");
+        plan.drop_index("kernel_shares_expires_idx", "kernel_shares");
+        plan.drop_index("kernel_shares_ended_idx", "kernel_shares");
         plan.drop_index("kernel_shares_granted_by_idx", "kernel_shares");
         plan.alter_table(Alter::table("kernel_shares").drop_column("ended_at"));
         plan.alter_table(Alter::table("kernel_shares").drop_column("temporary_until"));

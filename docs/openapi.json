@@ -44194,7 +44194,7 @@
                 }
               }
             },
-            "description": "Not signed in, or no recent confirmation (code `step_up_required`: confirm with `POST /api/v1/auth/me/reauth` and retry)."
+            "description": "Not signed in, no recent confirmation (code `step_up_required`: confirm with `POST /api/v1/auth/me/reauth` and retry), or the session ended meanwhile (`auth.session_ended`)."
           },
           "403": {
             "content": {
@@ -44204,7 +44204,7 @@
                 }
               }
             },
-            "description": "Called with an API key (`auth.session_required`), or you are not eligible for this role in this unit (`auth.role_not_eligible`)."
+            "description": "Called with an API key or a token given to an app (`auth.session_required`), you are not eligible for this role in this unit (`auth.role_not_eligible`), or the account is disabled (`auth.user_disabled`)."
           },
           "409": {
             "content": {

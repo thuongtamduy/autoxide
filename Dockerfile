@@ -47,8 +47,8 @@ RUN cargo chef prepare --recipe-path recipe.json
 # --- build ---------------------------------------------------------------------
 FROM chef AS build
 COPY --from=planner /src/recipe.json recipe.json
-# Cờ build của thư viện (SQLite với QPSG) phải có TRƯỚC lớp thư viện: thiếu thì lớp đó build
-# SQLite không cờ, rồi bước sau lại build lại.
+# Cờ build của thư viện (SQLite với QPSG, `aws-lc-sys` không dò AWS-LC hệ thống) phải có TRƯỚC lớp thư viện: thiếu thì
+# lớp đó build không cờ, rồi bước sau lại build lại.
 COPY .cargo/config.toml .cargo/config.toml
 # Lớp thư viện: chỉ build lại khi recipe.json đổi. Không dùng `--mount=type=cache` cho `target/`: thư mục
 # đó nằm ngoài lớp nên cache lớp không giữ được nó (và cache mount không sống qua các máy chạy của GitHub).

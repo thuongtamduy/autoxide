@@ -836,7 +836,7 @@
             }
           },
           {
-            "description": "Changes per page, 1 to 500 (default 100). A page may hold more: the records whose share to you\nended come first, on top of `limit`.",
+            "description": "Changes per page, 1 to 500 (default 100). The records whose share to you ended come first. Within one sync,\nfollow `pagination.next_cursor` to read every page; for the next sync keep the `cursor` of the last item you\napplied.",
             "in": "query",
             "name": "limit",
             "required": false,

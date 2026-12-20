@@ -63,6 +63,13 @@ wildcards = "deny"
 # Crate nội bộ phụ thuộc nhau bằng `path`, không có phiên bản — được phép.
 allow-wildcard-paths = true
 
+# TLS chỉ có một provider là `aws-lc-rs` (docs/DECISIONS.md, mục TLS). Thư viện nào bật lại provider `ring` của rustls
+# (vd `sea-orm/runtime-tokio-rustls`, `lettre/rustls-tls`, `sqlx/tls-rustls`) thì gate đỏ — sqlx còn tự chọn `ring` khi
+# có cả hai. Crate `ring` dùng thẳng (mã hoá secret, RS256) không bị ảnh hưởng.
+[[bans.features]]
+crate = "rustls"
+deny = ["ring"]
+
 [sources]
 # Chỉ lấy thư viện từ crates.io: không git, không registry lạ.
 unknown-registry = "deny"

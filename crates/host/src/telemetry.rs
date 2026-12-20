@@ -21,7 +21,8 @@ use opentelemetry::metrics::{Meter, MeterProvider};
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use opentelemetry_otlp::{
-    LogExporter, MetricExporter, SpanExporter, WithExportConfig, WithHttpConfig,
+    LogExporter, MetricExporter, OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT, SpanExporter,
+    WithExportConfig, WithHttpConfig,
 };
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
@@ -108,6 +109,7 @@ impl OtlpExport {
             return Ok(None);
         };
         autoxide_kernel::unstable::tls::install_crypto_provider();
+        let client = http_client()?;
         let resource = resource(config, instance_id);
         // Địa chỉ đưa vào bằng code được dùng nguyên văn, nên tự nối đường dẫn chuẩn
         // của từng tín hiệu (`/v1/traces`, `/v1/metrics`, `/v1/logs`).
@@ -115,6 +117,8 @@ impl OtlpExport {
             .with_http()
             .with_endpoint(format!("{endpoint}/v1/traces"))
             .with_headers(header_map(config))
+            .with_http_client(client.clone())
+            .with_timeout(OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT)
             .build()
             .map_err(|error| cannot_create("trace", &error))?;
         let traces = SdkTracerProvider::builder()
@@ -135,6 +139,8 @@ impl OtlpExport {
                 .with_http()
                 .with_endpoint(format!("{endpoint}/v1/metrics"))
                 .with_headers(header_map(config))
+                .with_http_client(client.clone())
+                .with_timeout(OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT)
                 .build()
                 .map_err(|error| cannot_create("metric", &error))?;
             // Thread nền đọc số đo theo chu kỳ rồi gửi một lô.
@@ -158,6 +164,8 @@ impl OtlpExport {
                 .with_http()
                 .with_endpoint(format!("{endpoint}/v1/logs"))
                 .with_headers(header_map(config))
+                .with_http_client(client.clone())
+                .with_timeout(OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT)
                 .build()
                 .map_err(|error| cannot_create("log", &error))?;
             let provider = SdkLoggerProvider::builder()
@@ -219,6 +227,32 @@ fn resource(config: &TraceConfig, instance_id: &str) -> Resource {
         .build()
 }
 
+/// The HTTP client of the three exporters. It never follows a redirect, so the OTLP headers (often an API key) are
+/// sent only to the configured collector, never to another address or over plain `http://` after a redirect. Each
+/// send times out after OpenTelemetry's default 10 seconds (until the response headers arrive); the exporters get the same value (`with_timeout`) as the
+/// time after which no retry starts, so one batch takes at most about 20 seconds and `OTEL_EXPORTER_OTLP_TIMEOUT` has
+/// no effect.
+fn http_client() -> Result<reqwest::blocking::Client, TelemetryError> {
+    // `reqwest::blocking` mang runtime tokio riêng: dựng nó bên trong một runtime khác thì panic. Dựng ở thread riêng như
+    // thư viện OTLP tự làm, để an toàn dù `start` lỡ được gọi trong runtime. `Builder::spawn` trả lỗi thay vì panic khi
+    // hệ điều hành không tạo được thread.
+    std::thread::Builder::new()
+        .name("otlp-client".to_owned())
+        .spawn(|| client_builder().build())
+        .map_err(|error| cannot_create("HTTP client thread for the", &error))?
+        .join()
+        .map_err(|_| {
+            TelemetryError("the thread building the OTLP HTTP client panicked".to_owned())
+        })?
+        .map_err(|error| cannot_create("HTTP client for the", &error))
+}
+
+fn client_builder() -> reqwest::blocking::ClientBuilder {
+    reqwest::blocking::Client::builder()
+        .timeout(OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT)
+        .redirect(reqwest::redirect::Policy::none())
+}
+
 fn cannot_create(signal: &str, error: &impl fmt::Display) -> TelemetryError {
     TelemetryError(format!("cannot create the OTLP {signal} exporter: {error}"))
 }
@@ -233,6 +267,50 @@ fn from_exporter(target: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dia_chi_cau_hinh_nhan_thi_thu_vien_dung_duoc_bo_xuat() {
+        // Địa chỉ mà kernel nhận (`config::trace`) thì thư viện OTLP cũng nhận: dựng được bộ xuất, không đợi `serve`.
+        let client = client_builder().build().unwrap();
+        for endpoint in [
+            "http://[::1]:4318",
+            "HTTPS://otel.example.com",
+            "https://gw.example.com:8443/otlp",
+            "http://127.0.0.1:4318",
+        ] {
+            SpanExporter::builder()
+                .with_http()
+                .with_endpoint(format!("{endpoint}/v1/traces"))
+                .with_http_client(client.clone())
+                .build()
+                .unwrap_or_else(|error| panic!("{endpoint}: {error}"));
+        }
+    }
+
+    #[test]
+    fn client_khong_theo_redirect() {
+        // Collector giả trả 307 sang đường khác (đường đó trả 200): client phải dừng ở 307, không mang header đi theo.
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = axum::Router::new()
+            .route(
+                "/v1/traces",
+                axum::routing::post(|| async { axum::response::Redirect::temporary("/elsewhere") }),
+            )
+            .route("/elsewhere", axum::routing::post(|| async { "followed" }));
+        runtime.spawn(async move { axum::serve(listener, router).await.unwrap() });
+        // `no_proxy`: máy có `HTTP_PROXY` không làm test gửi qua proxy; mọi thứ khác đúng như client của bộ xuất.
+        let response = client_builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .post(format!("http://{address}/v1/traces"))
+            .header("api-key", "secret")
+            .send()
+            .unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
+    }
 
     #[test]
     fn resource_mang_thuoc_tinh_cau_hinh_va_ten_dich_vu_thang() {

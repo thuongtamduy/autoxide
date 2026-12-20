@@ -24,7 +24,8 @@ ENV RUSTUP_TOOLCHAIN=${RUST_VERSION} \
     RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo/registry/src=/cargo-registry"
 WORKDIR /src
 # `.cargo/config.toml` is read by `cargo` from here: it builds the bundled SQLite with the query planner
-# stability guarantee (without it `acme doctor` warns of about twice the CPU per request).
+# stability guarantee (without it `acme doctor` warns of about twice the CPU per request) and AWS-LC, the TLS crypto
+# library, from its bundled source.
 COPY . .
 # `--locked`: build exactly the versions of `Cargo.lock`. Cargo also fetches the Autoxide core from git here.
 RUN cargo build --release --locked -p acme-server \

@@ -34,9 +34,10 @@ reqwest.workspace = true
 minijinja.workspace = true
 opentelemetry.workspace = true
 rustls.workspace = true
-rustls-webpki.workspace = true
 sea-orm.workspace = true
 sea-query-sqlx.workspace = true
+# Chỉ để chọn TLS của driver database (rustls + `aws-lc-rs`); code gọi sqlx qua `sea_orm::sqlx`.
+sqlx.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

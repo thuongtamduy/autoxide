@@ -60,23 +60,41 @@ impl Principal {
         Ok(condition)
     }
 
+    /// Which of `units` (of tenant `tenant`) lie inside the caller's unit fence — all of them when there is none — with
+    /// one query per 500 units.
+    pub(crate) async fn units_in_fence<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        tenant: TenantId,
+        units: &[crate::tenancy::OrgId],
+    ) -> Result<std::collections::HashSet<crate::tenancy::OrgId>, Error> {
+        match self.fence() {
+            None => Ok(units.iter().copied().collect()),
+            Some(fence) => super::branch::within_many(db, tenant, units, &[fence]).await,
+        }
+    }
+
     /// The caller's unit fence as a condition on the raw unit column `org` (`None`: no fence), for entries the change
     /// feed adds outside the module's scope filter.
     pub(crate) fn fence_condition_on(&self, org: Expr) -> Option<Condition> {
         self.fence().map(|fence| super::branch::condition_on(self.tenant_id(), &[fence], org))
     }
 
-    /// The records of kind `kind` whose share to the caller (giving `permission`) ended or expired after `from` (and no
-    /// later than `to`, when given): the change feed of offline sync re-checks them, so the devices of a former subject
-    /// drop a record that is no longer shared with them (a share's end writes no change row of the module).
-    pub(crate) fn shares_ended_between(
+    /// The shares of kind `kind` to the caller (giving `permission`) that ended or expired after position `after`
+    /// (the end time and the share's id, keyset order) and before `until`, at most `limit` of each: the change
+    /// feed of offline sync re-checks their records, so the devices of a former subject drop a record that is no
+    /// longer shared with them (a share's end writes no change row of the module). Two statements, each giving
+    /// `(object_id, end, id)` in keyset order: shares ended (revoked, withdrawn, record deleted), and shares still
+    /// standing whose expiry passed. `None` when nothing can match.
+    pub(crate) fn shares_ended_after(
         &self,
         tenant: TenantId,
         permission: &Permission,
         kind: &ShareKind,
-        from: Timestamp,
-        to: Option<Timestamp>,
-    ) -> Option<SelectStatement> {
+        after: (Timestamp, uuid::Uuid),
+        until: Timestamp,
+        limit: u64,
+    ) -> Option<[SelectStatement; 2]> {
         let relations = kind.relations_giving(permission);
         // Key "chỉ bản ghi đã chọn" chỉ từng thấy bản ghi chia cho chính key: không báo bản ghi của chủ key.
         let key: Vec<ShareSubject> =
@@ -92,8 +110,6 @@ impl Principal {
             return None;
         }
         let column = |name: &str| Expr::col((Alias::new(TABLE), Alias::new(name)));
-        let now = Timestamp::now();
-        let until = to.map_or(now, |to| Ord::min(to, now));
         let mut anyone = Condition::any();
         for subject in &subjects {
             anyone = anyone.add(
@@ -102,25 +118,36 @@ impl Principal {
                     .add(column("subject_id").eq(subject.id())),
             );
         }
-        let mut ended = Condition::all().add(column("ended_at").gt(from));
-        if let Some(to) = to {
-            ended = ended.add(column("ended_at").lte(to));
-        }
-        let expired = Condition::all()
-            .add(column("ended_at").is_null())
-            .add(column("expires_at").gt(from))
-            .add(column("expires_at").lte(until));
-        Some(
+        let (at, id) = after;
+        // Keyset `(end, id) > (at, id)`, end < `until` (mốc ổn định là `(until, nil)`: mục đúng mốc thuộc phần sau
+        // mốc), theo `(end, id)`: index (tenant_id, ended_at, id) và (tenant_id, expires_at, id).
+        let statement = |end: &str, extra: Condition| {
+            let past = Condition::any().add(column(end).gt(sea_orm::Value::from(at))).add(
+                Condition::all()
+                    .add(column(end).eq(sea_orm::Value::from(at)))
+                    .add(column("id").gt(id)),
+            );
             Query::select()
-                .distinct()
-                .column((Alias::new(TABLE), Alias::new("object_id")))
+                .columns(["object_id", end, "id"].map(|name| (Alias::new(TABLE), Alias::new(name))))
                 .from(Alias::new(TABLE))
                 .and_where(column("tenant_id").eq(tenant.as_uuid()))
                 .and_where(column("object_kind").eq(kind.name()))
-                .and_where(column("relation").is_in(relations))
-                .cond_where(anyone)
-                .cond_where(Condition::any().add(ended).add(expired))
-                .to_owned(),
-        )
+                .and_where(column("relation").is_in(relations.clone()))
+                .cond_where(anyone.clone())
+                .cond_where(extra)
+                .cond_where(past)
+                // Cận dưới riêng (như `db::page`): index bắt đầu quét từ vị trí, không từ dòng cũ nhất của khách — OR
+                // ở trên không dùng làm điểm bắt đầu được.
+                .and_where(column(end).gte(sea_orm::Value::from(at)))
+                .and_where(column(end).lt(sea_orm::Value::from(until)))
+                .order_by_expr(column(end), sea_orm::sea_query::Order::Asc)
+                .order_by_expr(column("id"), sea_orm::sea_query::Order::Asc)
+                .limit(limit)
+                .to_owned()
+        };
+        Some([
+            statement("ended_at", Condition::all().add(column("ended_at").is_not_null())),
+            statement("expires_at", Condition::all().add(column("ended_at").is_null())),
+        ])
     }
 }

@@ -20,6 +20,26 @@ pub(crate) struct Shareables {
     synced: Arc<RwLock<BTreeMap<&'static str, SyncLink>>>,
 }
 
+impl std::fmt::Debug for Shareables {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let entries = self.entries.read().unwrap_or_else(PoisonError::into_inner);
+        f.debug_struct("Shareables").field("kinds", &entries.keys().collect::<Vec<_>>()).finish()
+    }
+}
+
+/// [`Shareables::downgrade`]: reads the registry while it lives.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WeakShareables(std::sync::Weak<RwLock<BTreeMap<&'static str, Entry>>>);
+
+impl WeakShareables {
+    /// How to find a record's unit and owner, for kind `name` (offline sync checks a caller's unit fence with it).
+    pub(crate) fn target(&self, name: &str) -> Option<Arc<dyn ShareTarget>> {
+        let entries = self.0.upgrade()?;
+        let entries = entries.read().unwrap_or_else(PoisonError::into_inner);
+        entries.get(name).map(|(_, target, _)| Arc::clone(target))
+    }
+}
+
 fn is_relation_name(name: &str) -> bool {
     (1..=50).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
 }
@@ -81,6 +101,12 @@ impl Shareables {
     /// The change feed of kind `name`, when its records are also synced offline.
     pub(super) fn synced(&self, name: &str) -> Option<SyncLink> {
         self.synced.read().unwrap_or_else(PoisonError::into_inner).get(name).cloned()
+    }
+
+    /// A handle that does not keep the registry alive (offline sync holds one: the registry holds the sync feeds and
+    /// the modules' lookups, which hold their feeds — a strong handle back would never be freed).
+    pub(crate) fn downgrade(&self) -> WeakShareables {
+        WeakShareables(Arc::downgrade(&self.entries))
     }
 
     pub(super) fn get(&self, name: &str) -> Option<Entry> {

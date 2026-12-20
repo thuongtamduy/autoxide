@@ -37,7 +37,7 @@ their tier.
 | `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` | Passkey sign-in for your domain |
 | `AUTOXIDE_PROCESS_ROLE` | `api` / `worker`: API and background work in separate processes |
 | `AUTOXIDE_HTTP_METRICS` with `AUTOXIDE_HTTP_METRICS_ADDRESS` | Prometheus `/metrics` on its own address ([monitoring](#monitoring)) |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Traces to an OpenTelemetry collector (OTLP/HTTP, `http://` only: run it next to the server) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Traces to an OpenTelemetry collector (OTLP/HTTP, `http://` or `https://`) |
 | `AUTOXIDE_LOG_LEVEL`, `AUTOXIDE_LOG_FORMAT` | What to log and how ([logs](#logs)) |
 
 ## Secrets and key rotation
@@ -745,7 +745,9 @@ Traces: `OTEL_TRACES_SAMPLER` (`always_on`, `always_off`, `traceidratio`, and th
 only some traces on a busy server; `OTEL_EXPORTER_OTLP_HEADERS` (`api-key=…,tenant=prod`) adds headers, such as the key a
 hosted backend asks for, to every export. `OTEL_RESOURCE_ATTRIBUTES` (`deployment.environment.name=prod,service.namespace=shop`)
 adds attributes to the resource of every trace, metric and log, to tell environments or regions apart;
-`service.name` always comes from `OTEL_SERVICE_NAME`. These are the standard OpenTelemetry variables.
+`service.name` always comes from `OTEL_SERVICE_NAME`. These are the standard OpenTelemetry variables. Each send (one
+HTTP request) times out after 10 seconds; with retries, a batch is given up after about 20 seconds
+(`OTEL_EXPORTER_OTLP_TIMEOUT` is not supported). Redirects are never followed.
 
 Readiness: `/health/ready` follows the main database only. A read replica (`DATABASE_READ_URL`) that stops answering
 does not take every server out of rotation, and a hanging one cannot slow the probes: a background task asks it every
