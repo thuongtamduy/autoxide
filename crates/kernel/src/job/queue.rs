@@ -26,6 +26,12 @@ pub struct EnqueueOptions {
     /// completed or went to the dead-letter queue, putting a job with the same key on the queue adds it again (it
     /// replaces the finished row, under a new id).
     pub unique_while_pending: bool,
+    /// Other spellings of [`unique_key`](Self::unique_key) that also count as taken, by the same rule: the key made
+    /// from a value keyed with a secret that has since been rotated (an HMAC under the old root key), so a job queued
+    /// before the rotation still blocks the same work queued after it. Read in the caller's transaction just before the
+    /// insert; only `unique_key` is written. Not atomic against a concurrent enqueue that writes an alias as its own key
+    /// (only while servers run with different keys). An alias longer than 200 characters never matches.
+    pub unique_aliases: Vec<String>,
 }
 
 /// The longest [`EnqueueOptions::unique_key`], in characters (the column is `VARCHAR(200)`).
@@ -59,6 +65,14 @@ impl EnqueueOptions {
         self.unique_while_pending = true;
         self
     }
+
+    /// Also counts these keys as this job's key (see [`unique_aliases`](Self::unique_aliases)); with
+    /// [`unique_key`](Self::unique_key) or [`unique_while_pending`](Self::unique_while_pending); ignored without a
+    /// key. The key itself and repeats are ignored.
+    pub fn unique_aliases(mut self, aliases: impl IntoIterator<Item = String>) -> Self {
+        self.unique_aliases = aliases.into_iter().collect();
+        self
+    }
 }
 
 /// A module's job queue. Obtained with `StartContext::kernel::<JobQueue>()`; cheap to clone.
@@ -77,7 +91,7 @@ impl JobQueue {
 
     /// Puts `job` of tenant `tenant` into the queue, in `connection` (usually the transaction of the
     /// change, on `tenant.database()`). Returns the job's ID, or `None` if the tenant already has a job
-    /// with the same `unique_key`.
+    /// with the same `unique_key` or one of its `unique_aliases`.
     pub async fn enqueue<C, J>(
         &self,
         connection: &C,
@@ -143,6 +157,34 @@ impl JobQueue {
             return Err(Error::internal(format!(
                 "job `{kind}`: the unique key is longer than {UNIQUE_KEY_MAX} characters"
             )));
+        }
+        // Khoá cũ (vd HMAC theo khoá gốc trước khi xoay): job mang một trong các khoá đó chặn như khoá chính — cùng luật
+        // "còn chờ" khi `unique_while_pending`. Đọc trong cùng transaction với lần chèn.
+        if let Some(key) = &options.unique_key {
+            let mut aliases: Vec<&String> =
+                options.unique_aliases.iter().filter(|alias| *alias != key).collect();
+            aliases.sort_unstable();
+            aliases.dedup();
+            if !aliases.is_empty() {
+                let mut select = Query::select();
+                select
+                    .column(Alias::new("id"))
+                    .from(Alias::new(&self.table))
+                    .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
+                    .and_where(
+                        Expr::col(Alias::new("unique_key"))
+                            .is_in(aliases.into_iter().cloned().collect::<Vec<String>>()),
+                    )
+                    .limit(1);
+                if options.unique_while_pending {
+                    select
+                        .and_where(Expr::col(Alias::new("completed_at")).is_null())
+                        .and_where(Expr::col(Alias::new("failed_at")).is_null());
+                }
+                if connection.query_one(&select).await?.is_some() {
+                    return Ok(None);
+                }
+            }
         }
         let now = now();
         let id = Uuid::now_v7();

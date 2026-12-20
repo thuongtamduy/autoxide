@@ -548,7 +548,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   dead-letter giữ 90 ngày (đủ một quý để đối soát).
 - **`unique_key` mặc định "làm một lần"** (khoá còn giữ khi job đã xong, nên event giao lại không sinh việc thứ hai);
   `unique_while_pending` = "không xếp trùng khi đang chờ". Lịch định kỳ "mỗi N giây" với
-  `unique_key = schedule:<tên>:<số khoảng>` để nhiều worker chỉ sinh một job; không cron.
+  `unique_key = schedule:<tên>:<số khoảng>` để nhiều worker chỉ sinh một job; không cron. `unique_aliases`: cách viết
+  khác của cùng khoá (khoá làm bằng HMAC theo khoá gốc cũ) cũng tính là đã có, đọc ngay trước lần chèn — xoay khoá gốc
+  không làm việc đã xếp bị xếp lại, khi khoá cũ còn cấu hình. Giới hạn: không nguyên tử với một lần xếp đồng thời ghi
+  bí danh làm khoá chính (chỉ khi các máy chạy khoá gốc khác nhau, lúc khởi động lại lần lượt).
 - **Vai tiến trình** `AUTOXIDE_PROCESS_ROLE`: `all` (mặc định), `api`, `worker`.
 - **Tắt máy**: quá hạn `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` thì job dừng và về hàng đợi ngay (vẫn tính lượt). Thời gian chờ
   của orchestrator (`terminationGracePeriodSeconds`, `stop_grace_period`) phải ≥ rút + `AUTOXIDE_HTTP_SHUTDOWN_SECONDS`
@@ -2115,8 +2118,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   địa chỉ, và bcc chỉ nằm trong job của chính nó. Sandbox (kernel `GuardedMailer`) giữ CẢ thư khi một người nhận bất kỳ
   không được phép; hộp thư giả chỉ đếm bcc.
   Các bản chung một `Message-ID`; bản cc / bcc không mang `List-Unsubscribe*` (dựng cho `to`). Khoá chống trùng của
-  bản cc / bcc là `mail:{key}:{băm địa chỉ}` (không theo tên hiển thị hay chuyển cc ↔ bcc; khoá dài thì băm, ≤ 200
-  ký tự); bản `to` giữ `mail:{key}`.
+  bản cc / bcc là `mail:{key}:{mã địa chỉ}` — mã là HMAC theo khoá dẫn xuất riêng của khách (bảng job không giữ băm
+  trần mà ai đoán được địa chỉ thử là ra; không theo tên hiển thị hay chuyển cc ↔ bcc; khoá dài thì băm, ≤ 200 ký tự);
+  bản `to` giữ `mail:{key}`. Xoay khoá gốc: job ghi khoá theo khoá hiện tại, các cách viết theo khoá cũ
+  (`EnqueueOptions::unique_aliases`) vẫn chặn — cùng thư gửi lại sau khi xoay không gửi hai lần.
   Địa chỉ phải là địa chỉ thường theo `autoxide_kernel::unstable::email::is_valid` sau khi `lettre` đọc (không local
   part trong nháy): lớp sandbox và sổ dội tách địa chỉ theo cùng luật — hai lớp hiểu khác nhau là đường lách sandbox.
   Giới hạn: n người nhận = n lần gửi SMTP (pool của `lettre` dùng lại kết nối), và mỗi bản đọc lại đính kèm (tối đa
