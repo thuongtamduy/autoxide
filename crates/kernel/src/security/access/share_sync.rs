@@ -81,7 +81,7 @@ impl Principal {
     }
 
     /// The shares of kind `kind` to the caller (giving `permission`) that ended or expired after position `after`
-    /// (the end time and the share's id, keyset order) and no later than `until`, at most `limit` of each: the change
+    /// (the end time and the share's id, keyset order) and before `until`, at most `limit` of each: the change
     /// feed of offline sync re-checks their records, so the devices of a former subject drop a record that is no
     /// longer shared with them (a share's end writes no change row of the module). Two statements, each giving
     /// `(object_id, end, id)` in keyset order: shares ended (revoked, withdrawn, record deleted), and shares still
@@ -119,8 +119,8 @@ impl Principal {
             );
         }
         let (at, id) = after;
-        // Keyset `(end, id) > (at, id)`, end ≤ `until`, theo `(end, id)`: index (tenant_id, ended_at, id) và
-        // (tenant_id, expires_at, id).
+        // Keyset `(end, id) > (at, id)`, end < `until` (mốc ổn định là `(until, nil)`: mục đúng mốc thuộc phần sau
+        // mốc), theo `(end, id)`: index (tenant_id, ended_at, id) và (tenant_id, expires_at, id).
         let statement = |end: &str, extra: Condition| {
             let past = Condition::any().add(column(end).gt(sea_orm::Value::from(at))).add(
                 Condition::all()
@@ -139,7 +139,7 @@ impl Principal {
                 // Cận dưới riêng (như `db::page`): index bắt đầu quét từ vị trí, không từ dòng cũ nhất của khách — OR
                 // ở trên không dùng làm điểm bắt đầu được.
                 .and_where(column(end).gte(sea_orm::Value::from(at)))
-                .and_where(column(end).lte(sea_orm::Value::from(until)))
+                .and_where(column(end).lt(sea_orm::Value::from(until)))
                 .order_by_expr(column(end), sea_orm::sea_query::Order::Asc)
                 .order_by_expr(column("id"), sea_orm::sea_query::Order::Asc)
                 .limit(limit)

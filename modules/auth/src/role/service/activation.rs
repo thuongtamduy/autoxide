@@ -323,7 +323,12 @@ impl RoleService {
                 && !crate::session::session_live_in(&transaction, principal).await?;
             if disabled || ended {
                 transaction.rollback().await?;
-                return Err(crate::token::session_ended());
+                // Cùng mã như lúc xác thực gặp tài khoản bị tắt.
+                return Err(if disabled {
+                    crate::user::user_disabled()
+                } else {
+                    crate::token::session_ended()
+                });
             }
         }
         let eligible = transaction

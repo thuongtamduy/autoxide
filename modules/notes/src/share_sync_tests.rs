@@ -584,3 +584,34 @@ async fn ket_thuc_hang_loat_vuot_mot_trang() {
     .await
     .unwrap();
 }
+
+// Nút của cả lô ghi chú một câu (`ShareTarget::targets`, luồng đồng bộ dùng cho rào nút): trả đúng ghi chú còn có, cùng
+// kết quả như hỏi từng cái; id không có bị bỏ.
+#[tokio::test]
+async fn nut_cua_lo_ghi_chu_mot_cau() {
+    use autoxide_kernel::event::Outbox;
+    use autoxide_kernel::unstable::access::ShareTarget as _;
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let a = create(&app, "north", "north a", tree.a).await.parse::<Uuid>().unwrap();
+        let b = create(&app, "north", "north b", tree.a).await.parse::<Uuid>().unwrap();
+        let service = crate::service::NoteService::new(
+            Outbox::standalone("notes", crate::events::all()),
+            Default::default(),
+            autoxide_kernel::unstable::sync::SyncLog::standalone("notes"),
+            autoxide_kernel::db::trash::Trash::standalone(),
+        );
+        let tenant = app.default_tenant();
+        let mut found = service.targets(&tenant, &[a, Uuid::now_v7(), b]).await.unwrap();
+        found.sort_by_key(|(id, _)| *id);
+        let mut expected = vec![
+            (a, service.target(&tenant, a).await.unwrap().unwrap()),
+            (b, service.target(&tenant, b).await.unwrap().unwrap()),
+        ];
+        expected.sort_by_key(|(id, _)| *id);
+        assert_eq!(found, expected);
+        assert!(service.targets(&tenant, &[]).await.unwrap().is_empty());
+    })
+    .await
+    .unwrap();
+}

@@ -277,6 +277,19 @@ async fn ket_thuc_quyen_tam_som_rut_chia_se_lam_bang_no() {
 /// Hệ thống danh tính cho nghỉ (SCIM `active: false`): lần kích hoạt kết thúc, chia sẻ làm bằng quyền tạm bị rút.
 #[tokio::test]
 async fn scim_cho_nghi_rut_chia_se_lam_bang_quyen_tam() {
+    scim_cho_nghi(false).await;
+}
+
+/// Cùng một lệnh SCIM vừa đổi email vừa cho nghỉ: nhánh khoá mọi cửa vào chạy trước (và kết thúc quyền tạm), nhánh cho
+/// nghỉ bỏ lần gọi thứ hai — kết quả vẫn là lần kích hoạt kết thúc, chia sẻ bị rút.
+#[tokio::test]
+async fn scim_doi_email_kem_cho_nghi_rut_chia_se_lam_bang_quyen_tam() {
+    scim_cho_nghi(true).await;
+}
+
+async fn scim_cho_nghi(change_email: bool) {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+
     use crate::scim::tests::{scim, scim_token, user_body};
 
     TestDatabase::run(async |test| {
@@ -340,15 +353,39 @@ async fn scim_cho_nghi_rut_chia_se_lam_bang_quyen_tam() {
         let (_, listed) = shares(&app, "GET", &listing, &admin, None).await;
         assert_eq!(listed["data"].as_array().unwrap().len(), 1, "{listed}");
 
-        let deactivate = json!({
-            "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
-            "Operations": [{"op": "replace", "value": {"active": false}}],
-        });
-        let (status, body) =
-            scim(&app, "PATCH", &format!("/Users/{grace}"), &token, Some(deactivate)).await;
+        let (status, body) = if change_email {
+            let mut replaced = user_body("grace.hopper@example.com", "g-1");
+            replaced["active"] = json!(false);
+            scim(&app, "PUT", &format!("/Users/{grace}"), &token, Some(replaced)).await
+        } else {
+            let deactivate = json!({
+                "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+                "Operations": [{"op": "replace", "value": {"active": false}}],
+            });
+            scim(&app, "PATCH", &format!("/Users/{grace}"), &token, Some(deactivate)).await
+        };
         assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["active"], false, "{body}");
+        if change_email {
+            // Email đổi thật: nhánh khoá mọi cửa vào đã chạy (không lặng lẽ thành nhánh chỉ cho nghỉ).
+            assert_eq!(body["userName"], "grace.hopper@example.com", "{body}");
+        }
         let (_, listed) = shares(&app, "GET", &listing, &admin, None).await;
         assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
+        let (status, _, mine) = call(&app, "GET", "/role-activations", Some(&admin), None).await;
+        assert_eq!(status, StatusCode::OK, "{mine}");
+        let rows = mine["data"].as_array().unwrap();
+        assert!(!rows.is_empty(), "{mine}");
+        assert!(rows.iter().all(|row| row["status"] != "active"), "{mine}");
+        // Kết thúc đúng một lần (nhánh cho nghỉ không gọi lại sau nhánh khoá mọi cửa vào): một event kết thúc.
+        let ended: Vec<(String,)> = tenant
+            .db()
+            .read_latest()
+            .sql("SELECT payload FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.role_activation_ended'")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(ended.len(), 1, "{ended:?}");
     })
     .await
     .unwrap();
@@ -374,7 +411,7 @@ async fn kich_hoat_sau_khi_tai_khoan_bi_tat_bi_tu_choi() {
         let principal = autoxide_kernel::access::Principal::new(ada_id, Vec::<String>::new());
         crate::user::entity_for_tests::disable(&tenant, ada_id).await;
         let refused = services.roles.activate(&tenant, &principal, input()).await.unwrap_err();
-        assert_eq!(refused.code(), "auth.session_ended");
+        assert_eq!(refused.code(), "auth.user_disabled");
         let running = tenant
             .db()
             .read_latest()

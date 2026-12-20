@@ -283,8 +283,8 @@ impl SyncLog {
         Ok(Page { data: items, pagination: Pagination::new(limit, next) })
     }
 
-    /// The shares of the kind of `resource` to `principal` that ended or expired after position `after` and no later
-    /// than `until` (`span`), at most `take`, as `(record, (end, share id))` in keyset order.
+    /// The shares of the kind of `resource` to `principal` that ended or expired after position `after` and before
+    /// `until` (`span`, `until` not included), at most `take`, as `(record, (end, share id))` in keyset order.
     async fn ended_shares<C: ConnectionTrait>(
         &self,
         connection: &C,
@@ -330,15 +330,24 @@ impl SyncLog {
         };
         let mut found = self.within(connection, tenant, resource, ids, condition).await?;
         // Dòng thay đổi trong rào có thể đã bị dọn sau hạn giữ (chia sẻ lâu năm tự hết hạn): bản ghi đang ở nút trong rào
-        // thì vẫn báo — người gọi từng thấy nó qua chia sẻ, nút của nó trong rào của chính họ. Nút của từng bản ghi hỏi
-        // module (`ShareTarget`, một lần mỗi bản ghi), rào xét gộp một câu mỗi 500 nút.
+        // thì vẫn báo — người gọi từng thấy nó qua chia sẻ, nút của nó trong rào của chính họ. Nút của bản ghi hỏi module
+        // theo lô (`ShareTarget::targets`, mỗi lô 500 id), rào xét gộp một câu mỗi 500 nút.
         let target = resource.shares.and_then(|kind| self.shareables.target(kind.name()));
         if let Some(target) = target {
+            let missing: Vec<Uuid> =
+                ids.iter().filter(|id| !found.contains(*id)).copied().collect();
             let mut units = Vec::new();
-            for id in ids.iter().filter(|id| !found.contains(*id)) {
-                if let Some(at) = target.target(tenant, *id).await? {
-                    units.push((*id, at.org));
-                }
+            for chunk in missing.chunks(LOAD_CHUNK) {
+                let asked: HashSet<&Uuid> = chunk.iter().collect();
+                // Chỉ id đã hỏi: module trả thừa cũng không đưa id lạ vào luồng.
+                units.extend(
+                    target
+                        .targets(tenant, chunk)
+                        .await?
+                        .into_iter()
+                        .filter(|(id, _)| asked.contains(id))
+                        .map(|(id, at)| (id, at.org)),
+                );
             }
             let orgs: Vec<_> = units.iter().map(|(_, org)| *org).collect();
             let latest = tenant.db().read_latest();

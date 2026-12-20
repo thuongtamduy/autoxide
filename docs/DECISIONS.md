@@ -1375,7 +1375,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mới hơn chỉ gửi kèm chỗ còn trống, vị trí (cả `next`) không vượt mốc — lệnh kết thúc commit muộn vẫn tới, mục mới có
   thể đến lại (vô hại); trang có dòng thay đổi mà còn mục mới chưa vừa thì báo còn trang sau, trang không còn chỗ thì
   phần dư tới khi qua mốc. Rào nút: báo bản ghi có dòng thay đổi trong rào
-  hay đang ở nút trong rào (tra `ShareTarget` mỗi bản ghi, rào xét gộp), không lộ id ngoài rào. Worker dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn
+  hay đang ở nút trong rào (tra nút theo lô `ShareTarget::targets`, rào xét gộp), không lộ id ngoài rào. Worker dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn
   thế đã phải tải lại). Xoá chủ thể (người dùng, API key, role) thì xoá thẳng mọi dòng của chủ thể đó (nút không bị
   xoá, chỉ đổi trạng thái). Xoá tài khoản người chia: chia sẻ người đó làm ở lại (của bản ghi) nhưng bỏ id họ
   (`granted_by` = UUID rỗng).
@@ -1387,7 +1387,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Key "chỉ bản ghi đã chọn" chỉ theo chia sẻ cho key: chủ key chỉ chọn được bản ghi mình quản lý bằng phạm vi của chính
   mình (không qua chia sẻ), nên key mất bản ghi theo chủ là mất phạm vi — cùng giới hạn trên.
   Giới hạn: không con trỏ (vừa tải danh sách) thì vị trí chia sẻ kết thúc bắt đầu ở mốc ổn định — app gọi luồng thay
-  đổi ngay sau khi tải danh sách; chia sẻ kết thúc giữa lúc tải và lúc gọi, quá 10 giây, không tới.
+  đổi ngay sau khi tải danh sách; chia sẻ kết thúc giữa lúc tải và lúc gọi, quá 10 giây, không tới. Lần gọi đầu không
+  ra mục nào thì không có con trỏ (`next_cursor` chỉ báo còn trang): thiết bị gọi tiếp không con trỏ, chia sẻ kết thúc
+  trong lúc đó không tới tới khi có mục đầu tiên hay app tải lại danh sách.
   Giới hạn: index theo khách, không theo người nhận — mỗi lần đồng bộ quét các chia sẻ đã kết thúc của khách sau con trỏ
   rồi lọc người nhận; transaction kết thúc chia sẻ chạy lâu hơn mốc ổn định (10 giây) có thể lọt thiết bị đồng bộ giữa
   chừng (như dòng thay đổi).
