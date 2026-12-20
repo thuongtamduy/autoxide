@@ -29,6 +29,8 @@ mod matrix;
 // Bảng sót lại của module đã bỏ, module có dữ liệu mà không được chọn.
 mod mfa;
 mod modules;
+// Token bản cũ cấp còn dùng được sau khi nâng (ngay, hay sau một lần refresh, tuỳ bản cũ).
+mod tokens;
 use autoxide_kernel::config::DatabaseBackend;
 use mfa::{assert_mfa_enrollment_required, old_requires_admin_mfa};
 use modules::{
@@ -36,19 +38,13 @@ use modules::{
     leftover_tables, with_modules,
 };
 use serde_json::{Value, json};
+use tokens::tokens_after_upgrade;
 
 const IMAGE_VARIABLE: &str = "TEST_UPGRADE_IMAGE";
 const EMAIL: &str = "admin@example.com";
 const PASSWORD: &str = "correct horse battery staple";
 /// Nội dung file mẫu của module `files`: vài byte nhị phân (không phải UTF-8), để so từng byte sau khi nâng.
 const CONTENT: &[u8] = b"\x89autoxide upgrade sample\x00\xff\r\n";
-/// Access token bản cũ cấp phải còn dùng được ở bản mới (từ 0.0.1 token đã mang `sid`): người dùng không bị đăng
-/// xuất vì nâng cấp. Trả lại chính token đó.
-async fn access_after_upgrade(api: &Api, old: &str) -> String {
-    let probe = api.get("/api/v1/auth/me", old).await;
-    assert_eq!(probe.status, 200, "old access token after the upgrade: {}", probe.body);
-    old.to_owned()
-}
 
 /// Thư mục làm việc của một lần chạy: `data/` của nó là `/var/lib/autoxide/data` trong container,
 /// và binary hiện tại chạy với thư mục này làm thư mục hiện tại — hai bản thấy cùng `data/`.
@@ -674,11 +670,10 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         );
         api.wait_ready(|| "the current `serve` did not answer /health/ready".to_owned()).await;
 
-        // Access token do bản cũ cấp vẫn dùng được ở bản mới.
-        let old_access = access;
-        let access = access_after_upgrade(&api, &old_access).await;
+        // Token do bản cũ cấp vẫn dùng được ở bản mới (ngay, hay sau một lần refresh: `tokens`).
+        let (access, refresh) = tokens_after_upgrade(&api, old_version, &access, &refresh).await;
         // Bản cũ chưa có quy định "role `admin` đòi MFA" (`auth/m0011`): quản trị viên chưa bật thì chưa có quyền, bật
-        // xong thì token cũ dùng lại được ngay.
+        // xong thì token đó dùng lại được ngay.
         if !old_requires_mfa {
             assert_mfa_enrollment_required(&api, &access).await;
             api.turn_on_totp(&access).await;
@@ -701,9 +696,10 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         let roles = api.get("/api/v1/auth/roles", &access).await;
         assert_eq!(roles.status, 200, "roles after the upgrade: {}", roles.body);
 
-        // Token cũ còn dùng được: access token, refresh token, API key, mật khẩu.
+        // Phiên mở ở bản cũ còn refresh được (refresh token cũ, hay bản `tokens_after_upgrade` vừa đổi ra từ nó); API key
+        // và mật khẩu cũ còn dùng được.
         let refreshed = api.post("/api/v1/auth/refresh", None, json!({"refresh_token": refresh})).await;
-        assert_eq!(refreshed.status, 200, "old refresh token: {}", refreshed.body);
+        assert_eq!(refreshed.status, 200, "refresh token of the old session: {}", refreshed.body);
         let listed = api.get("/api/v1/auth/users", &api_key).await;
         assert_eq!(listed.status, 200, "old API key: {}", listed.body);
         let (access, _) = api.login().await;

@@ -108,7 +108,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         let container = Container(name);
         let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
         old_api.wait_ready(logs).await;
-        let (access, _) = old_api.login().await;
+        let (access, refresh) = old_api.login().await;
         let old_requires_mfa = old_requires_admin_mfa(old_version);
         if old_requires_mfa {
             old_api.turn_on_totp(&access).await;
@@ -148,10 +148,11 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         );
         let new_api = Api::new(new_port);
         new_api.wait_ready(|| "the current `serve` did not answer /health/ready".to_owned()).await;
-        // Bản mới nhận access token bản cũ cấp; quản trị viên chưa bật TOTP thì bật qua bản mới (như người thật sau khi
-        // nâng), rồi cả hai bản cùng nhận token đó.
+        // Bản mới nhận phiên bản cũ mở (access token cũ, hay cặp token đổi từ refresh token cũ: `tokens_after_upgrade`);
+        // quản trị viên chưa bật TOTP thì bật qua bản mới (như người thật sau khi nâng). Bản cũ vẫn dùng access token nó
+        // cấp: refresh giữ nguyên phiên, nên token đó chưa bị thu hồi.
         let old_access = access;
-        let access = super::access_after_upgrade(&new_api, &old_access).await;
+        let (access, _) = tokens_after_upgrade(&new_api, old_version, &old_access, &refresh).await;
         if !old_requires_mfa {
             new_api.turn_on_totp(&access).await;
         }
