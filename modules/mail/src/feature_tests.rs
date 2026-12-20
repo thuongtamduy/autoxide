@@ -458,3 +458,40 @@ async fn tool_thieu_quyen_va_thu_thu_toi_dia_chi_chan() {
     .await
     .unwrap();
 }
+
+/// Tool MCP `mail.record_mail_feedback`: cùng service, cùng permission `mail.feedback.write` với
+/// `POST /api/v1/mail/feedback` — khiếu nại chặn ngay, gọi lại vô hại, thiếu quyền / địa chỉ hỏng thì lỗi.
+#[tokio::test]
+async fn phan_hoi_qua_mcp() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let mcp = app.mcp("admin-a").await.unwrap();
+        let complaint = json!({"email": "ada@example.com", "kind": "complaint"});
+        let first = mcp.call_tool(tool("mail.record_mail_feedback", complaint.clone())).await;
+        let first = first.unwrap();
+        assert_ne!(first.is_error, Some(true), "{first:?}");
+        assert_eq!(first.structured_content.unwrap()["data"]["suppressed"], json!(true));
+        let again = mcp.call_tool(tool("mail.record_mail_feedback", complaint.clone())).await;
+        assert_eq!(again.unwrap().structured_content.unwrap()["data"]["suppressed"], json!(false));
+        let ada = record(&app, "admin-a", "ada@example.com").await;
+        assert_eq!((&ada["suppressed"], &ada["complaints"]), (&json!(true), &json!(2)), "{ada}");
+        assert_eq!(record(&app, "admin-b", "ada@example.com").await, Value::Null);
+
+        let denied = app.mcp("reader-a").await.unwrap();
+        let denied = denied.call_tool(tool("mail.record_mail_feedback", complaint)).await;
+        assert!(denied.is_err() || denied.is_ok_and(|result| result.is_error == Some(true)));
+        let invalid = mcp
+            .call_tool(tool(
+                "mail.record_mail_feedback",
+                json!({"email": "x", "kind": "complaint"}),
+            ))
+            .await;
+        assert!(invalid.is_err() || invalid.is_ok_and(|result| result.is_error == Some(true)));
+        let unknown = json!({"email": "x@example.com", "kind": "soft_bounce"});
+        let unknown = mcp.call_tool(tool("mail.record_mail_feedback", unknown)).await;
+        assert!(unknown.is_err() || unknown.is_ok_and(|result| result.is_error == Some(true)));
+    })
+    .await
+    .unwrap();
+}

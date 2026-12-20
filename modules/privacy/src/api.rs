@@ -514,10 +514,11 @@ pub trait SubjectConsents: Send + Sync {
     ) -> Result<(), Error>;
 }
 
-/// Name of the event recorded when a person without an account asked for a new request link by email
-/// (`POST /api/v1/privacy/subject-requests/links`) and the address matched a data subject. `payload` has `link_id` and
-/// `subject_id` only: never the address or a token. The module that sends mails subscribes to it, calls
-/// [`RequestLinks::request_link_mail`] with [`request_link_id`], and sends the mail it returns, once per `link_id`.
+/// Name of the event recorded when someone asked for a new request link by email
+/// (`POST /api/v1/privacy/subject-requests/links`), for every ask whether or not the address matched a data subject:
+/// the audit log and webhooks cannot tell who is in the records. `payload` has `link_id` only: never the address, a
+/// subject or a token. The module that sends mails subscribes to it, calls [`RequestLinks::request_link_mail`] with
+/// [`request_link_id`], and sends the mail it returns (`None`: nothing to send), once per `link_id`.
 pub const REQUEST_LINK_REQUESTED: &str = "privacy.request_link_requested";
 
 /// `link_id` of a [`REQUEST_LINK_REQUESTED`] event; `None` for another event or a wrong shape.
@@ -581,7 +582,8 @@ impl RequestLinkMail {
 #[autoxide_kernel::async_trait]
 pub trait RequestLinks: Send + Sync {
     /// The mail for the ask `link_id` of a [`REQUEST_LINK_REQUESTED`] event, with a token issued now. `None` when there
-    /// is nothing to send any more: the ask is older than a day or was cleaned up, or the subject was erased since.
+    /// is nothing to send: the address matched no data subject, the ask is older than a day or was cleaned up, or the
+    /// subject was erased since.
     async fn request_link_mail(
         &self,
         tenant: &TenantContext,

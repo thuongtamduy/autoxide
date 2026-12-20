@@ -20,6 +20,10 @@
 
 pub(crate) mod feedback;
 pub(crate) mod http;
+mod retention;
+
+use retention::cleanup;
+pub(crate) use retention::{CLEANUP, Cleanup, DormantCleanup, SWEEP_RETENTION};
 
 use std::sync::Arc;
 
@@ -28,7 +32,6 @@ use autoxide_kernel::db::{AllTenants, Bounds, Cond, Queries as _, TenantKey, Ten
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
@@ -441,9 +444,25 @@ impl Bounces {
         Ok(Bounce { row })
     }
 
+    /// `address` có dấu chặn thư riêng tư (`crate::private::block`) đã đủ ngưỡng dội ở khách `tenant`. Đọc
+    /// `read_latest()`: quyết định gửi hay bỏ thư.
+    pub(crate) async fn private_blocked(
+        &self,
+        tenant: &TenantContext,
+        address: &str,
+    ) -> Result<bool, Error> {
+        let Some(messages) = &self.messages else { return Ok(false) };
+        let blocks = messages.private_blocks(tenant, address).await?;
+        let blocked = crate::private::blocked(tenant, blocks, self.hard_limit).await?;
+        if blocked {
+            metrics::counter!("mail_skipped_suppressed_total").increment(1);
+        }
+        Ok(blocked)
+    }
+
     /// `address` đang bị chặn ở khách `tenant`: ghi một thư bị bỏ (nguồn `dedupe_key`) và trả `true`. `private`: thư có
-    /// người nhận riêng tư (`crate::private`) — không ghi gì lên dòng sổ dội (lúc bỏ và nguồn trùng với dòng nhật ký thì
-    /// lộ ra địa chỉ của dòng đó), chỉ trả `true`.
+    /// người nhận riêng tư (`crate::private`) — bị chặn cả bởi dấu chặn riêng của địa chỉ, và không ghi gì lên dòng sổ
+    /// dội (lúc bỏ và nguồn trùng với dòng nhật ký thì lộ ra địa chỉ của dòng đó), chỉ trả `true`.
     pub(crate) async fn skip_if_suppressed(
         &self,
         tenant: &TenantContext,
@@ -451,6 +470,10 @@ impl Bounces {
         dedupe_key: Option<&str>,
         private: bool,
     ) -> Result<bool, Error> {
+        // Thư riêng tư còn bị chặn bởi dấu chặn riêng (`crate::private::block`) của địa chỉ.
+        if private && self.private_blocked(tenant, address).await? {
+            return Ok(true);
+        }
         // `read_latest()`: quyết định gửi hay bỏ thư dẫn tới một lần ghi (job gửi); bản sao đọc trễ có thể chưa thấy
         // một lệnh chặn vừa ghi (chặn tay theo yêu cầu của chủ địa chỉ, khiếu nại). Vẫn không chiếm kết nối ghi.
         let suppressed = tenant
@@ -554,6 +577,7 @@ impl Bounces {
         id: Uuid,
     ) -> Result<Bounce, Error> {
         principal.require(&BOUNCES_MANAGE)?;
+        let blocks = self.block_of(tenant, id).await?;
         // Đọc trong transaction ghi: quyết định "có gỡ không, có ghi event không" không dựa trên bản sao đọc trễ.
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng (Postgres `FOR UPDATE`): hai lần gỡ cùng lúc, hay gỡ cùng lúc với một lần chặn, xét lần lượt —
@@ -565,7 +589,12 @@ impl Bounces {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
+        // Gỡ chặn địa chỉ thì gỡ cả dấu chặn thư riêng tư của nó (nếu có; người gỡ không biết, không thấy).
+        if let Some(blocks) = blocks {
+            crate::private::unblock(&transaction, blocks).await?;
+        }
         if before.suppressed_at.is_none() && before.strikes == 0 {
+            transaction.commit().await?;
             return Ok(Bounce { row: before });
         }
         let at = now();
@@ -611,13 +640,29 @@ impl Bounces {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&BOUNCES_MANAGE)?;
+        let blocks = self.block_of(tenant, id).await?;
         let transaction = tenant.db().begin_write().await?;
         let deleted = transaction.delete::<Row>().filter(Row::ID.eq(id)).exec().await?;
+        // Xoá dấu vết của địa chỉ: cả dấu chặn thư riêng tư của nó.
+        if let Some(blocks) = blocks {
+            crate::private::unblock(&transaction, blocks).await?;
+        }
         transaction.commit().await?;
         if deleted == 0 {
             return Err(not_found(id));
         }
         Ok(())
+    }
+
+    /// ID dấu chặn thư riêng tư (`crate::private::block`) của địa chỉ ở dòng `id`, theo mọi khoá; `None` khi không có
+    /// dòng. Tính trước khi mở transaction ghi (đọc khoá của khách).
+    async fn block_of(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<Vec<Uuid>>, Error> {
+        let Some(messages) = &self.messages else { return Ok(None) };
+        let row = tenant.db().read_latest().find::<Row>().filter(Row::ID.eq(id)).one().await?;
+        match row {
+            Some(row) => Ok(Some(messages.private_blocks(tenant, &row.address).await?)),
+            None => Ok(None),
+        }
     }
 
     /// Số liệu của khách: địa chỉ trong sổ, đang chặn, dội và bị bỏ trong 30 ngày.
@@ -690,73 +735,6 @@ async fn insert_blank(
         .exec()
         .await?;
     Ok(())
-}
-
-/// Xoá dòng quá thời hạn giữ (`retention_days` ngày) của mọi khách trên database của `sweep`, tính từ lần dội và lần
-/// bỏ thư cuối. Dùng chung cho module bật ([`Cleanup`]) và tắt ([`DormantCleanup`]).
-async fn cleanup(retention_days: u32, sweep: AllTenants<'_>, at: Timestamp) -> Result<u64, Error> {
-    let cutoff = at - Duration::from_hours(24 * i64::from(retention_days));
-    let transaction = sweep.begin_write().await?;
-    let deleted = transaction
-        .delete::<Row>()
-        .filter(Row::LAST_AT.lt(cutoff))
-        .filter(
-            Cond::any()
-                .with(Row::LAST_SKIPPED_AT.is_null())
-                .with(Row::LAST_SKIPPED_AT.lt(Some(cutoff))),
-        )
-        // Lời từ chối nhận thư (khiếu nại spam, chặn tay theo yêu cầu) giữ tới khi được gỡ hay xoá theo yêu cầu của
-        // chủ dữ liệu: dọn theo hạn thì thư lại đi tới người đã từ chối. Chặn vì dội cứng vẫn dọn theo hạn.
-        .filter(
-            Cond::any()
-                .with(Row::SUPPRESSED_AT.is_null())
-                .with(Row::SUPPRESSED_REASON.eq(Some(Reason::Bounces.as_str().to_owned()))),
-        )
-        .exec()
-        .await?;
-    transaction.commit().await?;
-    Ok(deleted)
-}
-
-/// Loại job dọn hằng ngày.
-pub(crate) const CLEANUP: &str = "mail.bounces_cleanup";
-
-/// Thời hạn giữ là một cấu hình cho cả máy chủ và lịch dọn chạy theo database (không có khách): xoá dòng quá hạn của
-/// mọi khách trên database đó, lúc module bật cũng như lúc tắt.
-pub(crate) const SWEEP_RETENTION: autoxide_kernel::tenancy::CrossTenant =
-    autoxide_kernel::tenancy::CrossTenant::new(
-        "mail.bounces_retention",
-        "Delete the bounce records (email addresses) of every tenant past the retention period.",
-    );
-
-/// Job dọn sổ dội theo thời hạn giữ.
-pub(crate) struct Cleanup(pub Arc<Bounces>);
-
-#[autoxide_kernel::async_trait]
-impl JobHandler for Cleanup {
-    async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
-        let deleted = self.0.cleanup(sweep, now()).await?;
-        tracing::info!(deleted, "mail bounce records past their retention deleted");
-        Ok(())
-    }
-}
-
-/// Job dọn sổ dội khi module đang tắt (chế độ nghỉ; `DormantContext::retention_job`): cùng việc với lúc
-/// bật, chỉ cần số ngày giữ — địa chỉ email của người nhận không được giữ quá hạn chỉ vì module tắt.
-pub(crate) struct DormantCleanup(pub u32);
-
-#[autoxide_kernel::async_trait]
-impl JobHandler for DormantCleanup {
-    async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
-        let deleted = cleanup(self.0, sweep, now()).await?;
-        tracing::info!(
-            deleted,
-            "mail bounce records past their retention deleted (module turned off)"
-        );
-        Ok(())
-    }
 }
 
 #[cfg(test)]

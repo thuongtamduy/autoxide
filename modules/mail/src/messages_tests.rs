@@ -363,7 +363,7 @@ async fn don_theo_han_giu_theo_lo() {
             1,
         )
         .declared_by(&manifest);
-        let handler = crate::messages::Cleanup(30);
+        let handler = crate::messages::Cleanup(30, 365);
         autoxide_kernel::job::JobHandler::run(&handler, &job).await.unwrap();
 
         let left = list(&app, "reader-a", "").await;

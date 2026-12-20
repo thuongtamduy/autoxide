@@ -75,7 +75,10 @@ entered by staff.
   becomes `+`.
 - **No email or phone number is stored or returned**: only an HMAC-SHA256 hash keyed per tenant from the server's key
   (`AUTOXIDE_SECRET_KEY`), enough to find the subject again. The same address in two tenants gives two unrelated
-  subjects. Lookups also try keys kept in `AUTOXIDE_SECRET_KEY_PREVIOUS`, so rotating the key loses no subject.
+  subjects. Lookups also try keys kept in `AUTOXIDE_SECRET_KEY_PREVIOUS`, and a subject resolved again with an old key gets
+  its hash written again with the current key (the raw value is not stored, so only a lookup can do that). A subject not
+  looked up before its old key is removed can no longer be found by email or phone: keep old keys for as long as that
+  matters ([OPERATIONS](OPERATIONS.md#rotating-the-root-key)).
 - Staff record answers with `PUT /subjects/{id}/consents/{purpose_id}` (`privacy.consents.record`) and read them with
   `GET /subjects/{id}/consents` and `…/consents/history` (`privacy.consents.read`). The rules of [Consent](#consent)
   apply unchanged.
@@ -171,9 +174,10 @@ deadlines and reminders:
   - **New link by email:** the public `POST /subject-requests/links` `{"email"}` always answers `202` with no body.
     The address is looked up later by the job `privacy.send_request_link` (its payload holds only the id of the ask),
     so neither the answer nor its timing tells whether it is known; an address that matches no subject is deleted
-    then. When it matches a subject of kind `email` (users sign in instead), the event
-    `privacy.request_link_requested` (ids only) is recorded; the mailing module (`notifications`) then calls
-    `api::RequestLinks::request_link_mail` for the address and a fresh token, and mails the page the tenant set in
+    then. Every ask records the event `privacy.request_link_requested` (only `link_id`), matching or not, so the audit
+    log and webhooks cannot tell. The mailing module (`notifications`) then calls
+    `api::RequestLinks::request_link_mail`, which answers `None` unless the address matches a subject of kind `email`
+    (users sign in instead); on a match it gets the address and a fresh token, and mails the page the tenant set in
     `privacy.link.subject_request` (`{token}` filled), or the token itself. Limits: 10 asks per hour per network
     (`429 privacy.request_link_rate_limited` with `Retry-After`) and 3 asks per day per address (the 4th locks the
     address for 24 hours: still `202`, nothing sent). The typed address is kept one day at most (`privacy_request_link`, retention

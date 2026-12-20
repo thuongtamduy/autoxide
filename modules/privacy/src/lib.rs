@@ -145,6 +145,9 @@ impl Module for PrivacyModule {
                     "privacy_throttle",
                 ]),
         )
+        // Lần xin link: dòng khớp chủ thể ở lại (email, `subject_id`), dòng không khớp bị xoá ngay — bản xuất dữ liệu
+        // khách chụp lúc đó là lộ địa chỉ có trong sổ. Không xuất.
+        .unexported_tables(["privacy_request_link"])
         .retention([
             RetentionPolicy::new(
                 "privacy.request_links",
