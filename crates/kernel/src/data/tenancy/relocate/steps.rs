@@ -4,8 +4,6 @@
 //! on a merge it deletes every row of the merged tenant except tables retained by law, its keys and its queues (the
 //! rows a `merge_remap` left out included).
 
-use std::collections::HashSet;
-
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query, Value};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
@@ -179,6 +177,20 @@ impl TenantRelocations {
             return Err(prepared.blockers.swap_remove(0));
         }
         let options = Options::parse(&row.options)?;
+        // Dòng đích không nhận được (khoá chính / giá trị unique khách khác giữ ở database đích — bản sao giữ lại khi
+        // tách, hay khách thứ ba ghi sau kế hoạch): kiểm trước khi ghi gì (chỉ đọc, như kế hoạch). Chép thì không bao
+        // giờ qua: lượt `failed`, các khách phục vụ lại, không để chúng đóng băng chờ người gỡ dòng của khách khác.
+        for table in &resolved {
+            let Treatment::Select { condition, .. } = &table.treatment else { continue };
+            let refused =
+                super::plan::refused_rows(&tables, &table.table, condition, &context).await?;
+            if refused > 0 {
+                let error = errors::rows_refused(&table.table, refused);
+                return self
+                    .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
+                    .await;
+            }
+        }
         if prepared.kind == RelocationKind::Split {
             self.create_target(&prepared, &options).await?;
         }
@@ -216,6 +228,7 @@ impl TenantRelocations {
                 .map_err(transfer)?;
         }
         let mut copied = Vec::new();
+        let mut refused = None;
         for table in &resolved {
             let Treatment::Select { condition, .. } = &table.treatment else { continue };
             let sealed = policies.sealed(&table.table);
@@ -232,18 +245,27 @@ impl TenantRelocations {
                 .await
                 .map_err(transfer)?;
             if merge {
-                // `ON CONFLICT DO NOTHING` bỏ im lặng dòng mà khách khác giữ khoá chính / giá trị unique ở database đích
-                // (khách thứ ba ghi chen sau kế hoạch, hay bản sao giữ lại khi tách). Kiểm ngay trong transaction, trước
-                // khi chép bảng con: thiếu dòng thì dừng, transaction rollback (đích không đổi, không có dòng con trỏ
-                // nhầm sang dòng của khách khác); chép lại cũng bỏ đúng các dòng đó nên không quay vòng chép / kiểm.
-                // Dòng đã chép nằm trong transaction này giữ khoá của nó: khách khác không chen được sau lần kiểm.
+                // `ON CONFLICT DO NOTHING` bỏ im lặng dòng mà khách khác giữ khoá chính / giá trị unique ở database đích:
+                // lần kiểm trước khi chép bắt phần lớn, đây bắt dòng khách thứ ba ghi chen sau lần kiểm đó. Kiểm ngay
+                // trong transaction, trước khi chép bảng con: thiếu dòng thì rollback (đích không đổi, không có dòng con
+                // trỏ nhầm sang dòng của khách khác) và lượt `failed`. Dòng đã chép nằm trong transaction này giữ khoá
+                // của nó: khách khác không chen được sau lần kiểm.
                 let (wanted, present) =
                     arrived(&tables, &context, &table.table, condition, transaction).await?;
                 if present < wanted {
-                    return Err(errors::rows_refused(&table.table, wanted - present));
+                    refused = Some((table.table.clone(), wanted - present));
+                    break;
                 }
             }
             copied.push(CopiedTable::new(table.table.clone(), rows));
+        }
+        if let Some((table, rows)) = refused {
+            target.rollback().await?;
+            // File đã chép ở đích (bước chép file chạy trước) thành file thừa của khách nhận: không ai trỏ tới.
+            let error = errors::rows_refused(&table, rows);
+            return self
+                .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
+                .await;
         }
         // Dòng thay đổi chép sang giữ ID cũ hơn con trỏ của thiết bị (và bản ghi lâu không sửa không còn dòng nào): mốc
         // "đồng bộ lại từ đầu" cho khách nhận ở MỌI bảng đồng bộ, bảng đi theo cách nào cũng vậy (`sync::relocation`),
@@ -697,12 +719,10 @@ async fn arrived<C: sea_orm::ConnectionTrait>(
     for key in &mut wanted {
         context.remaps().rewrite_values(table, &pk, key);
     }
-    let found: HashSet<Vec<Option<String>>> = tables
-        .values(target, table, &pk, tenant_is(context.target_tenant()))
-        .await
-        .map_err(transfer)?
-        .into_iter()
-        .collect();
+    // Chỉ tra khoá đang đi (theo lô), không đọc mọi dòng của khách nhận: chạy trong transaction ghi của bước chép.
+    let found =
+        super::plan::held(tables, target, table, &pk, &wanted, tenant_is(context.target_tenant()))
+            .await?;
     let present = wanted.iter().filter(|key| found.contains(*key)).count() as u64;
     Ok((wanted.len() as u64, present))
 }

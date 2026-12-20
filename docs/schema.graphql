@@ -16762,7 +16762,8 @@ the target.
 type RelocationConflict {
 	"""
 	`reference` (a row that stays points to a row that goes, or the other way), `unique` (the
-	target tenant already has the value) or a code of the module.
+	target tenant, or for a value unique across tenants any row of the target database, already has the value),
+	`taken` (another tenant of the target database holds the primary key) or a code of the module.
 	"""
 	code: String
 	"""

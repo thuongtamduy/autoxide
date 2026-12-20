@@ -1568,7 +1568,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `retired_at` / `retired_sequence` thì khoá không mở, mã `kernel.data_key_unreadable`). Kiểm chuỗi audit (doctor, job,
   API) coi khoá chuỗi / khoá ký checkpoint không mở được là chuỗi `broken` kèm lý do, không phải lỗi; job không ký được
   kết quả thì lưu kết quả không ký (đọc lại vẫn báo `broken`). Thiếu kho khoá, khoá khách chưa khởi tạo,
-  `db.tenant_key_missing`, `kernel.data_key_unreadable` trả 500 có mã ổn định, không phải 503: lỗi cấu hình / dữ liệu phía
+  `db.tenant_key_missing`, `kernel.data_key_unreadable`, `kernel.secret_key_required` / `_retired` trả 500 có mã ổn định
+  (REST và MCP trả nguyên mã, chỉ lỗi nội bộ không mã bị che), không phải 503: lỗi cấu hình / dữ liệu phía
   máy chủ, gọi lại không tự khỏi (503 chỉ cho lỗi tạm thời, RFC 9110 mục 15.6.4); người vận hành khôi phục dòng / kho khoá; cách bọc lạ (`wrapped_with`) vẫn là lỗi nội bộ (bản mới hơn có thể thêm cách bọc). Chuỗi audit từ chối chữ ký khoá nghỉ sau mốc. Xoay khoá
   chuỗi chỉ bằng `audit.rotate_chain_key` khi không máy chủ nào ghi (`ACTIVE_TTL` = 60 s).
   Giới hạn (chỉ checkpoint neo ra ngoài bắt được): kẻ có khoá nghỉ bị lộ + quyền ghi database cắt chuỗi về ≤ mốc,
@@ -1921,8 +1922,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khách nhận là xung đột `unique` của kế hoạch, không phải dòng bị bỏ im lặng. Hook hỏi ở kế hoạch và cuối bước đóng
   băng (như `RelocationCheck`); câu trả lời lúc đó lưu vào lượt (`options.remaps`), bước chép và kiểm dùng bản đã lưu
   (cùng một bản đồ dù hook không tất định); bước dọn của lượt gộp xoá hết dòng của khách bị gộp, không cần bản đồ.
-  Cuối bước đóng băng của MỌI lượt gộp tính lại xung đột unique / tham chiếu (khách nhận ghi được tới lúc đó; dòng mới
-  trùng thì bước chép bỏ dòng, bước kiểm lệch mãi): có thì dừng lượt. Từ chối: dòng đích thiếu
+  Cuối bước đóng băng của MỌI lượt gộp tính lại xung đột unique / tham chiếu (khách nhận ghi được tới lúc đó): có thì
+  dừng lượt. Dòng mà khách KHÁC của database đích giữ khoá chính (`taken`, bản sao giữ lại khi tách; tra theo lô bằng
+  cột UUID đầu của khoá) hay giá trị unique toàn cục: kế hoạch báo; bước chép (tách lẫn gộp) kiểm lại trước khi ghi gì,
+  rồi lượt gộp kiểm lần nữa trong transaction chép (`ON CONFLICT DO NOTHING` bỏ im lặng dòng ghi chen) — có thì
+  rollback, lượt `failed` (`tenancy.relocation_rows_refused`), các khách phục vụ lại. Vì: chép lại không bao giờ qua, và
+  không được giữ hai khách đóng băng chờ người gỡ dòng của một khách không liên quan. Từ chối: dòng đích thiếu
   (`tenancy.relocation_remap_missing`), sai hợp đồng (mỗi luật một mã `tenancy.relocation_remap_*`, câu dịch trọn,
   không chèn câu tiếng Anh làm tham số: nhiều-một, một dòng sang hai,
   dòng nguồn không có, cột không phải UUID hay là cột khoá AAD của cột niêm phong, một cột trỏ hai bảng có ánh xạ, bảng

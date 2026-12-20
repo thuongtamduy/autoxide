@@ -157,7 +157,7 @@ impl TenantRelocations {
     /// Stops the run before anything changes: the tenant is served again, the run is `failed`. Work of turned-off
     /// modules this run marked failed at `queues` (tables, source database) — an earlier attempt that died after
     /// marking — waits again for its module.
-    async fn fail(
+    pub(super) async fn fail(
         &self,
         row: &Model,
         runner: &str,

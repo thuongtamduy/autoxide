@@ -62,11 +62,14 @@ impl autoxide_kernel::migration::Migration for CreateCrew {
             Table::new("crew_badges")
                 .column(schema::pk_uuid("id"))
                 .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("name", 50)),
+                .column(schema::string_len("name", 50))
+                .column(schema::string_len_null("code", 50)),
         );
         plan.create_index(
             Index::unique("crew_badges_name").on("crew_badges", ["tenant_id", "name"]),
         );
+        // Mã huy hiệu unique trên mọi khách (không gồm `tenant_id`): khách thứ ba giữ mã thì dòng đi không ghi được.
+        plan.create_index(Index::unique("crew_badges_code").on("crew_badges", ["code"]));
         plan.create_table(
             Table::new("crew_members")
                 .column(schema::pk_uuid("id"))

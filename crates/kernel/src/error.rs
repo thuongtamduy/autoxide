@@ -61,7 +61,8 @@ pub enum ErrorKind {
     TooManyRequests,
     /// Temporarily hidden for legal reasons (e.g. a violation case under review). HTTP 451 (RFC 7725).
     UnavailableForLegalReasons,
-    /// Server-side error; details appear only in the log. HTTP 500.
+    /// Server-side error. HTTP 500. [`Error::internal`] keeps its cause for the log only and answers the generic code
+    /// `internal_error`; an error built with its own stable code (a missing key…) answers that code and message.
     Internal,
     /// Temporarily unable to serve (database not ready, shutting down). HTTP 503.
     Unavailable,
@@ -330,6 +331,12 @@ impl Error {
     /// the client - the client receives only the code `internal_error` and a generic sentence.
     pub fn internal(source: impl Into<Source>) -> Self {
         Error::new(ErrorKind::Internal, INTERNAL_CODE, INTERNAL_MESSAGE).with_source(source)
+    }
+
+    /// A server-side error without its own code ([`Error::internal`]): only the log carries its detail, so a client
+    /// gets the generic answer. A server-side error with a stable code of its own is answered with that code.
+    pub(crate) fn is_unexplained(&self) -> bool {
+        self.kind == ErrorKind::Internal && self.code == INTERNAL_CODE
     }
 
     /// Assigns a value to the `{name}` placeholder in the message.
@@ -619,6 +626,15 @@ mod tests {
     use super::*;
     use crate::http::Validate;
     use std::error::Error as _;
+
+    // Chỉ lỗi nội bộ không mã riêng bị che ở MCP; lỗi máy chủ có mã ổn định (thiếu khoá…) đi nguyên mã như REST.
+    #[test]
+    fn loi_may_chu_co_ma_rieng_khong_bi_che() {
+        assert!(Error::internal("db down").is_unexplained());
+        let code = "kernel.some_key_missing";
+        assert!(!Error::new(ErrorKind::Internal, code, "x").is_unexplained());
+        assert!(!Error::conflict("x", "y").is_unexplained());
+    }
 
     // Giá trị (người dùng gõ) chứa `{tên}` của tham số khác không bị điền lần hai; tham số thiếu giữ nguyên chỗ trống.
     #[test]

@@ -49,7 +49,9 @@ pub(super) async fn refuse_if_retired(database: &Database, master: &[u8]) -> Res
 
 /// The current master key was retired by `autoxide secrets reseal`.
 fn retired() -> Error {
-    Error::unavailable(
+    // Lỗi cấu hình người vận hành phải sửa, gọi lại không tự khỏi: 500 (như lỗi thiếu khoá của `security::keys`).
+    Error::new(
+        crate::error::ErrorKind::Internal,
         "kernel.secret_key_retired",
         "The root key in use (AUTOXIDE_SECRET_KEY, or the key generated earlier in the database when it is unset) \
          was retired by `autoxide secrets reseal` after it encrypted every stored value with a newer key: set \

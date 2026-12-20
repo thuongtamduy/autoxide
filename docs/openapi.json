@@ -28942,7 +28942,7 @@
         "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
         "properties": {
           "code": {
-            "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant already has the value) or a code of the module.",
+            "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant, or for a value unique across tenants any row of the target database, already has the value),\n`taken` (another tenant of the target database holds the primary key) or a code of the module.",
             "example": "unique",
             "type": "string",
             "x-autoxide-untrusted": true

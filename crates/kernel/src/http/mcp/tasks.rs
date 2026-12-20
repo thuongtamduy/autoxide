@@ -219,7 +219,8 @@ impl McpServer {
                     .is_some_and(|age| (-CLOCK_SKEW_SECONDS..VISIBLE_AFTER_SECONDS).contains(&age));
                 match error.kind() {
                     ErrorKind::NotFound if young => state(Err("the work is starting".to_owned())),
-                    ErrorKind::Internal => {
+                    // Lỗi máy chủ có mã ổn định riêng (thiếu khoá…) đi như lỗi khác; chỉ lỗi nội bộ không mã bị che.
+                    ErrorKind::Internal if error.is_unexplained() => {
                         tracing::error!(tool = status_tool.name(), error = ?error, "MCP task state failed");
                         Err(RpcError::internal())
                     }
@@ -324,7 +325,7 @@ impl McpServer {
         match self.invoke(cancel_tool, handle.arguments.clone(), caller).await {
             Ok(_) => Ok(Map::new()),
             Err(error) => match error.kind() {
-                ErrorKind::Internal => {
+                ErrorKind::Internal if error.is_unexplained() => {
                     tracing::error!(tool = cancel_tool.name(), error = ?error, "MCP task cancel failed");
                     Err(RpcError::internal())
                 }

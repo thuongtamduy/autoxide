@@ -241,6 +241,54 @@ pub(crate) async fn conflicts(
     Ok(found)
 }
 
+/// Of the primary keys `keys` (columns `pk`, without `tenant_id`), those that rows of `table` within `scope` hold,
+/// read through `connection`. Looked up in batches by the first UUID column of the key (`IN`), not by reading every row
+/// of `scope`; a key without a UUID column (not how modules declare tables) reads `scope` whole.
+pub(crate) async fn held<C: sea_orm::ConnectionTrait>(
+    tables: &TenantTables,
+    connection: &C,
+    table: &str,
+    pk: &[String],
+    keys: &[Vec<Option<String>>],
+    scope: Condition,
+) -> Result<HashSet<Vec<Option<String>>>, Error> {
+    let wanted: HashSet<&Vec<Option<String>>> = keys.iter().collect();
+    let keep = |rows: Vec<Vec<Option<String>>>| {
+        rows.into_iter().filter(|row| wanted.contains(row)).collect::<Vec<_>>()
+    };
+    let Some(position) = pk.iter().position(|column| tables.is_uuid_column(table, column)) else {
+        let rows = tables.values(connection, table, pk, scope).await.map_err(transfer)?;
+        return Ok(keep(rows).into_iter().collect());
+    };
+    let column = pk[position].as_str();
+    let mut ids: Vec<Uuid> =
+        keys.iter().filter_map(|key| key.get(position).cloned().flatten()?.parse().ok()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut found = HashSet::new();
+    for chunk in ids.chunks(500) {
+        let batch = Condition::all()
+            .add(scope.clone())
+            .add(Expr::col(Alias::new(column)).is_in(chunk.iter().copied()));
+        let rows = tables.values(connection, table, pk, batch).await.map_err(transfer)?;
+        found.extend(keep(rows));
+    }
+    Ok(found)
+}
+
+/// Rows of `table` going (`condition`) that the target cannot take: a primary key or a unique value another tenant
+/// holds there (the copy step checks every table before writing anything).
+pub(crate) async fn refused_rows(
+    tables: &TenantTables,
+    table: &str,
+    condition: &Condition,
+    context: &RelocationContext,
+) -> Result<u64, Error> {
+    let keys =
+        Keys::read(tables, table, context.source(), context.target(), condition, context).await?;
+    Ok(keys.blocking(table).iter().map(|conflict| conflict.count).sum())
+}
+
 /// Rows of the `resolved` tables of turned-off modules that have tables only at the source (dry run, dormant
 /// mode): counted at `source` only — the target has no table yet, so nothing exists there and nothing can
 /// conflict; a real run creates the tables at the target first.
@@ -411,6 +459,7 @@ type UniqueKeys = (
     Vec<String>,
     Vec<(Vec<String>, Vec<Option<String>>)>,
     HashMap<Vec<String>, Vec<Option<String>>>,
+    bool,
 );
 
 /// The keys of the rows going at the source and of the receiving tenant at the target, to count existing rows
@@ -515,31 +564,23 @@ impl Keys {
                 )
                 .into_iter()
                 .collect();
-                unique.push((columns, from, to));
+                unique.push((columns, from, to, scoped));
             }
         }
         // Khoá chính không gồm `tenant_id`: dòng cùng khoá của KHÁCH KHÁC ở database đích (bản sao giữ lại khi tách, rồi
-        // gộp vào khách thứ ba trên database đó) — bước chép sẽ bỏ dòng, bước kiểm lệch. Chỉ khoá một cột UUID (cách
-        // module khai bảng): tra theo lô `IN`, không đọc cả bảng của mọi khách.
-        let mut taken = Vec::new();
-        if !moving.is_empty()
-            && !keyed_by_tenant
-            && let [column] = pk.as_slice()
-            && tables.is_uuid_column(name, column)
-        {
-            let ids: Vec<Uuid> = moving
-                .iter()
-                .filter_map(|key| key.first().cloned().flatten()?.parse().ok())
-                .collect();
-            for chunk in ids.chunks(500) {
-                let elsewhere = Condition::all()
-                    .add(Expr::col(Alias::new(column.as_str())).is_in(chunk.iter().copied()))
-                    .add(target_rows.clone().not());
-                taken.extend(
-                    tables.values(target.write(), name, &pk, elsewhere).await.map_err(transfer)?,
-                );
-            }
-        }
+        // gộp vào khách thứ ba trên database đó) — bước chép không ghi được dòng đó.
+        let taken = if !moving.is_empty() && !keyed_by_tenant {
+            let keys: Vec<_> = moving.iter().cloned().collect();
+            let mut taken: Vec<_> =
+                held(tables, target.write(), name, &pk, &keys, target_rows.clone().not())
+                    .await?
+                    .into_iter()
+                    .collect();
+            taken.sort();
+            taken
+        } else {
+            Vec::new()
+        };
         Ok(Keys { moving, existing, unique, taken })
     }
 
@@ -567,23 +608,28 @@ impl Keys {
 
     fn unique_conflicts(&self, name: &str) -> Vec<RelocationConflict> {
         let mut found = Vec::new();
-        for (columns, from, to) in &self.unique {
+        for (columns, from, to, scoped) in &self.unique {
             let rows: Vec<String> = from
                 .iter()
                 .filter(|(value, key)| to.get(value).is_some_and(|other| other != key))
                 .map(|(value, key)| format!("{} ({})", join(key), value.join(",")))
                 .collect();
             if !rows.is_empty() {
-                found.push(RelocationConflict::new(
-                    name,
-                    "unique",
+                // Unique không gồm `tenant_id`: dòng giữ giá trị có thể của khách khác ở database đích.
+                let message = if *scoped {
                     format!(
                         "The target tenant already has rows of `{name}` with the same `{}`; rename \
                          them on one side first.",
                         columns.join(", ")
-                    ),
-                    rows,
-                ));
+                    )
+                } else {
+                    format!(
+                        "Rows of `{name}` at the target database (of any tenant) already hold the same `{}`, \
+                         unique across tenants; change them on one side first.",
+                        columns.join(", ")
+                    )
+                };
+                found.push(RelocationConflict::new(name, "unique", message, rows));
             }
         }
         found

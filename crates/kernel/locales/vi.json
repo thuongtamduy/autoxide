@@ -297,7 +297,7 @@
   "tenancy.relocation_remap_too_many": "Ánh xạ gộp của `{table}` ánh xạ {pairs} dòng, quá {max}. Sửa cách ánh xạ của module.",
   "tenancy.relocation_remap_unknown_rows": "Ánh xạ gộp của `{table}` ánh xạ dòng mà khách bị gộp không có. Sửa cách ánh xạ của module.",
   "tenancy.relocation_remap_missing": "{missing} dòng của `{table}` ở khách bị gộp được ánh xạ sang dòng mà khách nhận không có; sửa cách ánh xạ của module, hoặc tạo lại các dòng đó ở khách nhận.",
-  "tenancy.relocation_rows_refused": "Bảng `{table}`: {rows} dòng không ghi được vào đích vì một khách khác của database đó đang giữ khoá hay giá trị unique của chúng. Lượt dừng ở đây, hai khách còn đóng băng; gỡ hay đổi các dòng đó (xem bản chạy thử) rồi chạy lại.",
+  "tenancy.relocation_rows_refused": "Bảng `{table}`: {rows} dòng không ghi được vào đích vì một khách khác của database đó đang giữ khoá hay giá trị unique của chúng. Lượt thất bại, các khách phục vụ lại; đổi các dòng đó ở một bên (bản chạy thử liệt kê chúng) rồi bắt đầu lượt mới.",
   "tenancy.relocation_same_database": "Vị trí dữ liệu đích `{placement}` chính là database của khách nguồn. Hãy tách sang database khác, hoặc dời một khách trước bằng `autoxide tenant move`.",
   "tenancy.relocation_schema_differs": "Database của vị trí dữ liệu `{placement}` còn thiếu {pending} migration. Chạy `autoxide migrate up --all` trước.",
   "tenancy.relocation_tenant_exists": "Đã có khách mang ID `{id}`, nên nhánh không thành khách với ID đó được.",

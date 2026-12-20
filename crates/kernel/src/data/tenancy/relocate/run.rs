@@ -191,6 +191,7 @@ impl TenantRelocations {
 
     /// Sets how long the freeze step waits for work a worker still holds (tests only: `Duration::ZERO` makes a
     /// held job stop the step at once with `tenant_move_busy`, instead of waiting minutes).
+    #[doc(hidden)]
     pub fn set_claim_wait(&self, wait: Duration) {
         let millis = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
         self.claim_wait.store(millis, std::sync::atomic::Ordering::Relaxed);
