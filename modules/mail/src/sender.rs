@@ -294,7 +294,8 @@ impl Sender {
         // nhận một lần thử) — đếm dư chỉ làm chậm hơn, không bao giờ vượt mức.
         // Thư riêng tư qua máy chủ SMTP chung không lấy lượt của khách: khách tự hạ được hạn mức của mình
         // (`mail.rate.per_minute`), rồi xem thư thường của mình có phải chờ ngay sau một yêu cầu qua API công khai không
-        // là dò ra người nhận. Số thư này do API công khai của module gửi giới hạn.
+        // là dò ra người nhận. Bên gửi phải tự giới hạn số thư riêng tư mà API công khai của nó gây ra (vd `privacy`:
+        // theo địa chỉ mạng, theo email và trần mỗi giờ cho cả khách).
         let rated = if self.shared_route(mail.private) {
             Ok(())
         } else {

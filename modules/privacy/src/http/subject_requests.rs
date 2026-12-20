@@ -251,19 +251,20 @@ pub(crate) struct RequestLinkBody {
 ///
 /// Always answers `202` the same way, whether or not the address is known: the address is looked up and the mail
 /// sent by a background job a moment later, so neither the answer nor its timing reveals who is in the records.
-/// When the address belongs to a data subject without an account, a mail in the language of `Accept-Language` brings
-/// a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`) and see where
-/// they stand (`POST /api/v1/privacy/subject-requests/status`). At most 3 asks per address per day; users sign in
-/// instead.
+/// Either way one mail in the language of `Accept-Language` goes to the address: when it belongs to a data subject
+/// without an account, a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`)
+/// and see where they stand (`POST /api/v1/privacy/subject-requests/status`); otherwise a mail saying the address cannot
+/// be used to get one. At most 3 asks per address per day (more: still `202`, nothing sent), 10 per network and 60 for
+/// the whole tenant per hour; users sign in instead.
 #[endpoint(
     post,
     path = "/subject-requests/links",
     public,
     request_body = RequestLinkBody,
     responses(
-        (status = 202, description = "If the address belongs to a data subject without an account, a mail is on its way."),
+        (status = 202, description = "A mail is on its way to the address: a link if it belongs to a data subject without an account, otherwise a mail saying it cannot be used to get one."),
         (status = 422, description = "`email` is not an email address; see `errors`.", body = Problem),
-        (status = 429, description = "Too many asks from this network in the last hour (10); code `privacy.request_link_rate_limited`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
+        (status = 429, description = "Too many asks in the last hour from this network (10, code `privacy.request_link_rate_limited`) or for this tenant (60, code `privacy.request_link_busy`; the same for every address). Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )
 )]
 pub(super) async fn request_subject_request_link(

@@ -153,15 +153,12 @@ impl PrivacyService {
             text(&mut problems, "guardian.name", &guardian.name, 1, 200);
         }
         let contact = input.contact.as_ref().and_then(|contact| {
-            let email = crate::subjects::normalize_email(&contact.email);
-            if email.is_none() {
-                problems.push(FieldError::new(
-                    "contact_email",
-                    "email",
-                    "must be an email address",
-                ));
-            }
-            email.map(|email| (email, contact.locale.clone()))
+            autoxide_kernel::unstable::email::checked(
+                &contact.email,
+                "contact_email",
+                &mut problems,
+            )
+            .map(|email| (email, contact.locale.clone()))
         });
         invalid(problems)?;
         // Địa chỉ trùng địa chỉ của chính chủ thể trong sổ (khớp mã băm) và không ai gửi thay: không cần xác nhận —

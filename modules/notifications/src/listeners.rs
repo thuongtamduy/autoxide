@@ -39,6 +39,7 @@ use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_kernel::unstable::access::{HolderKind, HolderQuery};
+use autoxide_privacy::api::RequestLinkReply;
 
 use crate::api::{Notification, NotificationKind, Reason, Recipient};
 use crate::group::PAGE;
@@ -148,8 +149,9 @@ impl EventHandler for PrivacyContactListener {
 }
 
 /// Chủ thể không tài khoản xin lại link yêu cầu (`privacy`): hỏi `privacy` địa chỉ và token NGAY LÚC GỬI qua
-/// `RequestLinks` (event chỉ mang ID, không địa chỉ, không token), rồi gửi thư tới đúng địa chỉ đó. `privacy` trả `None`
-/// (lần xin đã quá một ngày, chủ thể vừa bị xoá, module tắt) thì thôi. Giao lại event không gửi trùng: khoá tin theo
+/// `RequestLinks` (event chỉ mang ID, không địa chỉ, không token), rồi gửi thư tới đúng địa chỉ đó — link khi địa chỉ
+/// khớp chủ thể, thư "không có hồ sơ" khi không. `privacy` trả `None` (lần xin đã quá một ngày hay đã dọn, module tắt)
+/// thì thôi. Giao lại event không gửi trùng: khoá tin theo
 /// `link_id` (token sinh lại ở lần giao sau không được dùng vì đã có dấu "đã gửi" — `crate::private_mail`).
 pub(crate) struct PrivacyRequestLinkListener {
     pub service: Arc<NotificationsService>,
@@ -165,26 +167,47 @@ impl EventHandler for PrivacyRequestLinkListener {
         let Some(links) = self.links.get()? else {
             return Ok(());
         };
-        let Some(mail) = links.request_link_mail(&event.tenant, link_id).await? else {
-            return Ok(());
-        };
-        let expires_at = mail.expires_at.format("%Y-%m-%d %H:%M");
-        let (kind, params) = match &mail.link {
-            Some(link) => {
-                (registry::PRIVACY_REQUEST_LINK, json!({"page": link, "expires_at": expires_at}))
+        // Lỗi khi hỏi `privacy` (chỉ nhánh khớp còn bước có thể lỗi: token, trang nhận link): chỉ ghi log trung tính, không
+        // để event giao lại — kết quả giao (lỗi, số lần thử, hàng chết) không được khác nhau theo địa chỉ có khớp hồ sơ
+        // không; thư mất thì người xin bấm xin lại.
+        let reply = match links.request_link_mail(&event.tenant, link_id).await {
+            Ok(Some(reply)) => reply,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                tracing::warn!(%link_id, code = error.code(), "privacy request link mail not prepared");
+                return Ok(());
             }
-            None => (
-                registry::PRIVACY_REQUEST_TOKEN,
-                json!({"token": mail.token, "expires_at": expires_at}),
-            ),
+        };
+        // Khớp hay không, đúng một thư riêng tư tới địa chỉ người xin gõ, cùng khoá chống trùng: hai trường hợp để lại cùng
+        // dấu vết (hàng đợi thư, dấu "đã gửi").
+        let (kind, params, email, locale) = match reply {
+            RequestLinkReply::Link(mail) => {
+                let expires_at = mail.expires_at.format("%Y-%m-%d %H:%M");
+                let (kind, params) = match &mail.link {
+                    Some(link) => (
+                        registry::PRIVACY_REQUEST_LINK,
+                        json!({"page": link, "expires_at": expires_at}),
+                    ),
+                    None => (
+                        registry::PRIVACY_REQUEST_TOKEN,
+                        json!({"token": mail.token, "expires_at": expires_at}),
+                    ),
+                };
+                (kind, params, mail.email, mail.locale)
+            }
+            RequestLinkReply::NoRecords(none) => {
+                (registry::PRIVACY_REQUEST_NONE, json!({}), none.email, none.locale)
+            }
+            // Loại trả lời mới của `privacy` mà bản này chưa biết: không gửi gì.
+            _ => return Ok(()),
         };
         let notification = Notification::new(
             kind.key(),
-            Recipient::Email(mail.email),
+            Recipient::Email(email),
             params,
             format!("{REQUEST_LINK_REQUESTED}:{link_id}"),
         )
-        .locale(mail.locale)
+        .locale(locale)
         .reason(Reason::Security);
         match self.service.notify(&event.tenant, notification).await {
             Ok(_) => Ok(()),
