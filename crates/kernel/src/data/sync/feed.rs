@@ -187,7 +187,9 @@ impl SyncLog {
                 .cond_where(scope)
                 .order_by((alias.clone(), Alias::new("id")), Order::Asc)
                 .limit(room as u64 + 1);
-            // Chưa qua dòng nào: từ đầu hạn giữ (như vị trí chia sẻ kết thúc), không trước mốc tách / gộp khách.
+            // Chưa qua dòng nào: từ đầu hạn giữ (như vị trí chia sẻ kết thúc), không trước mốc tách / gộp khách. Mép này
+            // tính lại ở mỗi lần gọi: con trỏ chưa qua dòng nào (trang đầu chỉ có chia sẻ kết thúc) đi tiếp sau đó thì
+            // dòng trong khoảng mép dịch đi (gần hết hạn giữ, danh sách vừa tải đã có) không gửi — chủ ý.
             let after = passed.unwrap_or_else(|| {
                 std::cmp::max(reset.unwrap_or_default(), settled_cursor(origin))
             });

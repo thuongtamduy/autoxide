@@ -110,7 +110,7 @@ async fn trang_rong_van_co_con_tro_tiep_tuc() {
             call(&app, "DELETE", &format!("/kernel/shares/{id}"), "north", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let (items, _) = walk(&app, "south", Some(resume), 100).await;
-        assert_eq!(marks(&items), [note.clone()], "{items:?}");
+        assert_eq!(marks(&items), std::slice::from_ref(&note), "{items:?}");
     })
     .await
     .unwrap();
@@ -134,10 +134,10 @@ async fn khong_con_tro_van_nhan_dau_xoa_chia_se_ket_thuc_sau_khi_tai_danh_sach()
             call(&app, "DELETE", &format!("/kernel/shares/{id}"), "north", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let (items, _) = walk(&app, "south", None, 100).await;
-        assert_eq!(marks(&items), [note.clone()], "vừa kết thúc: {items:?}");
+        assert_eq!(marks(&items), std::slice::from_ref(&note), "vừa kết thúc: {items:?}");
         settle_endings(&app).await;
         let (items, _) = walk(&app, "south", None, 100).await;
-        assert_eq!(marks(&items), [note.clone()], "đã qua mốc ổn định: {items:?}");
+        assert_eq!(marks(&items), std::slice::from_ref(&note), "đã qua mốc ổn định: {items:?}");
     })
     .await
     .unwrap();
@@ -259,7 +259,7 @@ async fn con_tro_khong_lo_chia_se_bi_rao_loc() {
         for start in [None, Some(old_cursor())] {
             for limit in [1, 2, 100] {
                 let (items, cursors) = walk(&app, "fenced_own", start.clone(), limit).await;
-                assert_eq!(marks(&items), [inside.clone()], "{items:?}");
+                assert_eq!(marks(&items), std::slice::from_ref(&inside), "{items:?}");
                 for (id, at) in &ended {
                     if !outside.contains(&id.to_string()) {
                         continue;
@@ -414,6 +414,50 @@ async fn khong_con_tro_bo_dong_sat_het_han_giu() {
             assert!(nanos.div_euclid(1_000_000_000) >= i128::from(edge.as_unix_seconds()), "{cursor}");
             page(&app, "south", Some(cursor), 1).await;
         }
+    })
+    .await
+    .unwrap();
+}
+
+// Số câu đọc chia sẻ kết thúc mỗi lần gọi là hằng số: người có 50 nút (50 người nhận "nút") chạy đúng số câu như người
+// có một nút — mọi người nhận chung một câu `UNION ALL`.
+#[tokio::test]
+async fn so_cau_doc_chia_se_ket_thuc_khong_tang_theo_so_nut() {
+    use autoxide_kernel::access::{Grant, Principal};
+    use autoxide_kernel::tenancy::OrgId;
+    TestDatabase::run(async |test| {
+        let grants = |units: usize| {
+            let user = Uuid::now_v7();
+            let grants: Vec<(String, Grant)> = (0..units)
+                .map(|_| {
+                    (
+                        "notes.read".to_owned(),
+                        Grant::new(
+                            OrgId::from_uuid(Uuid::now_v7()),
+                            autoxide_kernel::access::Scope::Unit,
+                        ),
+                    )
+                })
+                .collect();
+            Principal::with_grants(user, grants)
+        };
+        let app = TestApp::builder(test)
+            .principal("one", grants(1))
+            .principal("many", grants(50))
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let count = async |who: &str| {
+            let (answer, statements) =
+                app.statements(app.get("/api/v1/notes/changes").token(who).send()).await;
+            assert_eq!(answer.unwrap().status_code(), StatusCode::OK);
+            statements.iter().filter(|sql| sql.contains("ends_at")).count()
+        };
+        let one = count("one").await;
+        let many = count("many").await;
+        assert!(one >= 1, "{one}");
+        assert_eq!(many, one, "50 nút: {many} câu, 1 nút: {one} câu");
     })
     .await
     .unwrap();

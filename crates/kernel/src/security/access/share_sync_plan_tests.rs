@@ -97,35 +97,49 @@ async fn chia_se_ket_thuc_doc_theo_index_nguoi_nhan() {
         let after = (now - crate::time::Duration::from_hours(1), Uuid::nil());
         let statements =
             principal.shares_ended_after(tenant.id(), &READ, &NOTES, after, now, 101).unwrap();
-        assert_eq!(
-            statements.len(),
-            2 * principal.share_subjects().len(),
-            "một cặp câu mỗi người nhận"
-        );
         assert!(principal.share_subjects().len() >= 3, "người, hai role");
-        let indexes = ["kernel_shares_ended_idx", "kernel_shares_expires_idx"];
-        for (statement, index) in statements.into_iter().zip(indexes.into_iter().cycle()) {
-            let sql = if database.backend() == DatabaseBackend::Sqlite {
-                statement.to_string(SqliteQueryBuilder)
-            } else {
-                statement.to_string(PostgresQueryBuilder)
-            };
-            let plan = plan(&database, &sql).await;
+        assert_eq!(statements.len(), 1, "mọi người nhận một câu");
+        let statement = statements.into_iter().next().unwrap();
+        let sql = if database.backend() == DatabaseBackend::Sqlite {
+            statement.to_string(SqliteQueryBuilder)
+        } else {
+            statement.to_string(PostgresQueryBuilder)
+        };
+        let plan = plan(&database, &sql).await;
+        // Mỗi nhánh đi index của người nhận (cả hai index đều có mặt), không quét cả bảng.
+        let on_table: Vec<&String> =
+            plan.iter().filter(|line| line.contains("kernel_shares")).collect();
+        for index in ["kernel_shares_ended_idx", "kernel_shares_expires_idx"] {
+            assert!(on_table.iter().any(|line| line.contains(index)), "{index}: {plan:#?}\n{sql}");
+        }
+        assert!(
+            !plan.iter().any(|line| line.contains("SCAN kernel_shares") && !line.contains("INDEX")
+                || line.contains("Seq Scan")
+                || line.contains("Bitmap Heap Scan")),
+            "quét cả bảng: {plan:#?}"
+        );
+        // Không nhánh nào phải sắp: mỗi nhánh là khoảng index đã đúng thứ tự, dừng sau `limit` dòng. Phần gộp top-k:
+        // Postgres `Merge Append` (không bước Sort nào); SQLite sắp phần ra của từng nhánh (tối đa `limit` dòng) để trộn
+        // — sau `SCAN b…`, không trong câu con của nhánh.
+        if database.backend() == DatabaseBackend::Sqlite {
+            let mut inside = false;
+            for line in &plan {
+                if line.starts_with("CO-ROUTINE") {
+                    inside = true;
+                } else if line.starts_with("SCAN b") {
+                    inside = false;
+                } else if inside {
+                    assert!(!line.contains("TEMP B-TREE"), "nhánh phải sắp lại: {plan:#?}");
+                }
+            }
+        } else {
             assert!(
-                plan.iter().any(|line| line.contains(index)),
-                "{index} không được dùng: {plan:#?}\n{sql}"
-            );
-            assert!(
-                !plan
-                    .iter()
-                    .any(|line| line.contains("SCAN kernel_shares") && !line.contains("INDEX")
-                        || line.contains("Seq Scan")),
-                "quét cả bảng: {plan:#?}"
-            );
-            // Khoảng index đã đúng thứ tự `(end, id)`: không bước sắp, dừng sau `limit` dòng.
-            assert!(
-                !plan.iter().any(|line| line.contains("TEMP B-TREE") || line.contains("Sort")),
-                "phải sắp lại: {plan:#?}"
+                !plan.iter().any(|line| line
+                    .trim_start()
+                    .trim_start_matches("->")
+                    .trim_start()
+                    .starts_with("Sort  (")),
+                "có bước Sort: {plan:#?}"
             );
         }
     })

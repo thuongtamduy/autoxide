@@ -1,7 +1,9 @@
 //! The share-aware scope as a raw condition, for the change feed of offline sync (`crate::sync`), which reads a
 //! module's change table by hand. Kept out of `share.rs` by responsibility.
 
-use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query, SelectStatement};
+use sea_orm::sea_query::{
+    Alias, Asterisk, Condition, Expr, ExprTrait as _, Order, Query, SelectStatement, UnionType,
+};
 
 use super::share::{TABLE, shared_ids};
 use super::{Permission, Principal, ShareKind, ShareSubject};
@@ -83,10 +85,10 @@ impl Principal {
     /// The shares of kind `kind` to the caller (giving `permission`) that ended or expired after position `after`
     /// (the end time and the share's id, keyset order) and before `until`, at most `limit` of each: the change
     /// feed of offline sync re-checks their records, so the devices of a former subject drop a record that is no
-    /// longer shared with them (a share's end writes no change row of the module). Statements each giving
-    /// `(object_id, end, id)` in keyset order, two per subject (the person, each role, unit and API key): shares ended
-    /// (revoked, withdrawn, record deleted), and shares still standing whose expiry passed. `None` when nothing can
-    /// match.
+    /// longer shared with them (a share's end writes no change row of the module). One statement (more only past
+    /// 1 000 subjects) giving `(object_id, end, id)` in keyset order, two branches per subject (the person, each role,
+    /// unit and API key): shares ended (revoked, withdrawn, record deleted), and shares still standing whose expiry
+    /// passed. `None` when nothing can match.
     pub(crate) fn shares_ended_after(
         &self,
         tenant: TenantId,
@@ -111,21 +113,24 @@ impl Principal {
             return None;
         }
         let column = |name: &str| Expr::col((Alias::new(TABLE), Alias::new(name)));
-        // Một cặp câu mỗi người nhận (`subject_kind = ? AND subject_id = ?`), không một câu OR / IN mọi người nhận: mỗi câu là
-        // một khoảng index đã đúng thứ tự `(end, id)` nên dừng sau `limit` dòng; OR không chứa cột đầu index thì SQLite không
-        // dùng index, IN nhiều id thì phải đọc hết rồi sắp.
+        // Mỗi người nhận hai nhánh (`subject_kind = ? AND subject_id = ?`), không một điều kiện OR / IN mọi người nhận: mỗi
+        // nhánh là một khoảng index đã đúng thứ tự `(end, id)` nên dừng sau `limit` dòng (OR không chứa cột đầu index thì
+        // SQLite không dùng index; IN nhiều id thì phải đọc hết rồi sắp). Mọi nhánh gửi chung MỘT câu `UNION ALL` (mỗi
+        // nhánh bọc `SELECT * FROM (…)` vì SQLite không nhận ORDER BY / LIMIT trên một vế), câu ngoài chỉ sắp phần gộp
+        // (tối đa `limit` dòng mỗi nhánh) — như `db::split`. Số câu không tăng theo số người nhận.
         let (at, id) = after;
         // Keyset `(end, id) > (at, id)`, end < `until` (mốc ổn định là `(until, nil)`: mục đúng mốc thuộc phần sau
-        // mốc), theo `(end, id)`: index (tenant_id, subject_kind, subject_id, object_kind, end, id) — mỗi người nhận một
-        // khoảng index từ vị trí; bên gọi gộp các câu rồi sắp (top `limit`).
-        let statement = |end: &str, extra: Condition, subject: &ShareSubject| {
+        // mốc), theo `(end, id)`: index (tenant_id, subject_kind, subject_id, object_kind, end, id).
+        let branch = |end: &str, extra: Condition, subject: &ShareSubject| {
             let past = Condition::any().add(column(end).gt(sea_orm::Value::from(at))).add(
                 Condition::all()
                     .add(column(end).eq(sea_orm::Value::from(at)))
                     .add(column("id").gt(id)),
             );
             Query::select()
-                .columns(["object_id", end, "id"].map(|name| (Alias::new(TABLE), Alias::new(name))))
+                .column((Alias::new(TABLE), Alias::new("object_id")))
+                .expr_as(column(end), Alias::new(ENDS))
+                .column((Alias::new(TABLE), Alias::new("id")))
                 .from(Alias::new(TABLE))
                 .and_where(column("tenant_id").eq(tenant.as_uuid()))
                 .and_where(column("object_kind").eq(kind.name()))
@@ -143,14 +148,69 @@ impl Principal {
                 .limit(limit)
                 .to_owned()
         };
-        let mut statements = Vec::with_capacity(subjects.len() * 2);
-        for group in &subjects {
-            let ended = Condition::all().add(column("ended_at").is_not_null());
-            statements.push(statement("ended_at", ended, group));
-            let standing = Condition::all().add(column("ended_at").is_null());
-            statements.push(statement("expires_at", standing, group));
-        }
+        // Rất nhiều người nhận: chia câu để không vượt trần tham số của SQLite (32 766); người dùng bình thường một câu.
+        let statements = subjects
+            .chunks(SUBJECTS_PER_STATEMENT)
+            .map(|chunk| {
+                let mut branches = Vec::with_capacity(chunk.len() * 2);
+                for subject in chunk {
+                    let ended = Condition::all().add(column("ended_at").is_not_null());
+                    branches.push(branch("ended_at", ended, subject));
+                    let standing = Condition::all().add(column("ended_at").is_null());
+                    branches.push(branch("expires_at", standing, subject));
+                }
+                merged(branches, limit)
+            })
+            .collect();
         Some(statements)
+    }
+}
+
+/// Tên cột lúc kết thúc (`ended_at` hay `expires_at`) trong câu gộp.
+const ENDS: &str = "ends_at";
+/// Số vế tối đa của một câu `UNION ALL` (SQLite: 500); nhiều hơn thì lồng thêm một tầng.
+const BRANCHES: usize = 200;
+/// Số người nhận tối đa của một câu (hai nhánh mỗi người, khoảng 12 tham số mỗi nhánh: dưới 32 766 của SQLite).
+const SUBJECTS_PER_STATEMENT: usize = 1000;
+
+/// `SELECT * FROM (<nhánh 1> UNION ALL … ) AS ended ORDER BY ends_at, id LIMIT limit`: mỗi nhánh bọc trong câu con,
+/// lồng theo nhóm `BRANCHES` vế.
+fn merged(branches: Vec<SelectStatement>, limit: u64) -> SelectStatement {
+    let mut level: Vec<SelectStatement> = branches;
+    let mut depth = 0;
+    loop {
+        let wrapped: Vec<SelectStatement> = level
+            .into_iter()
+            .enumerate()
+            .map(|(index, inner)| {
+                Query::select()
+                    .column(Asterisk)
+                    .from_subquery(inner, Alias::new(format!("b{depth}_{index}")))
+                    .to_owned()
+            })
+            .collect();
+        let mut groups = Vec::with_capacity(wrapped.len().div_ceil(BRANCHES));
+        let mut parts = wrapped.into_iter().peekable();
+        while parts.peek().is_some() {
+            let mut group = parts.by_ref().take(BRANCHES);
+            let Some(mut first) = group.next() else { break };
+            for part in group {
+                first.union(UnionType::All, part);
+            }
+            groups.push(first);
+        }
+        depth += 1;
+        if groups.len() <= 1 {
+            let union = groups.pop().unwrap_or_else(Query::select);
+            return Query::select()
+                .column(Asterisk)
+                .from_subquery(union, Alias::new("ended"))
+                .order_by(Alias::new(ENDS), Order::Asc)
+                .order_by(Alias::new("id"), Order::Asc)
+                .limit(limit)
+                .to_owned();
+        }
+        level = groups;
     }
 }
 
