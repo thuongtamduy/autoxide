@@ -190,6 +190,7 @@ Rotate at once; do not wait to be sure.
   tokens stay valid — if they may be stolen too, see [mass revocation](#mass-revocation-of-api-keys-and-sessions).
 - **`AUTOXIDE_SECRET_KEY`** (stored secrets, IP hashes): new value with the old in `AUTOXIDE_SECRET_KEY_PREVIOUS` on every
   server, restart, `autoxide secrets reseal` (and `autoxide keys rotate-kek` with a key store), remove the old, restart.
+  Once `reseal` succeeds the leaked key is retired: a server started with it refuses to start (`kernel.secret_key_retired`).
   Old keys (`AUTOXIDE_SECRET_KEY_PREVIOUS`, a key generated earlier in the database) still verify tokens and webhook
   URLs until removed. `autoxide secrets remove-generated-key` removes a generated key left in the database once no
   encrypted value needs it (`autoxide doctor` warns while it stays). Older backups still open with the old key: delete them or guard them

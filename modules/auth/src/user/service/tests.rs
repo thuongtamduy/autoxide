@@ -428,3 +428,16 @@ async fn lay_lai_tai_khoan_go_lien_ket_va_token_cho() {
     .await
     .unwrap();
 }
+
+/// Lỗi ô email dùng đúng luật của kernel (`email::checked`): sai dạng → `email`, trộn hệ chữ → `email_mixed_scripts`,
+/// nhãn trọn một hệ chữ mà chữ nào cũng trông như chữ Latin (kể cả chỉ khi viết hoa: `КОТ`) → `email_confusable`.
+#[test]
+fn loi_o_email_noi_dung_phai_sua_gi() {
+    let code = |raw: &str| check_email_field("email", raw).map(|problem| problem.code);
+    assert_eq!(code("ada@example.com"), None);
+    assert_eq!(code("nope").as_deref(), Some("email"));
+    assert_eq!(code("p\u{0430}ypal@example.com").as_deref(), Some("email_mixed_scripts"));
+    assert_eq!(code("\u{0430}\u{0440}\u{0435}@example.com").as_deref(), Some("email_confusable"));
+    assert_eq!(code("\u{041A}\u{041E}\u{0422}@example.com").as_deref(), Some("email_confusable"));
+    assert_eq!(code("\u{0438}\u{0432}\u{0430}\u{043D}@example.com"), None);
+}

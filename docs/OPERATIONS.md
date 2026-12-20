@@ -83,6 +83,30 @@ Mail dedupe keys (a copy's address, a mail with a private recipient) made with a
 queued again while the old key is configured. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
 `kernel.reseal_unreadable`, naming the table, column and row.
 
+Order matters: set the new `AUTOXIDE_SECRET_KEY` on every server and restart them all **before** running `reseal`.
+A server still running with only the old key keeps sealing new values with it; `reseal` refuses nothing for that,
+but its report of old keys (and `autoxide secrets remove-generated-key`) finds such values: run `reseal` again then.
+
+Once a `reseal` run succeeds and, checked again after its pass, every declared value is encrypted with the current key,
+each old key (`AUTOXIDE_SECRET_KEY_PREVIOUS`, a key generated earlier in the database) is marked retired in the
+database; the command lists them. A run that stops on an error or on a tenant move marks nothing; a run that finds
+values another key sealed during its pass names those columns, marks nothing and exits with an error (restart that
+server with the current key, run `reseal` again). A value an old-key server writes in the instant between that check and
+the marking still gets through: the old key keeps opening it from `AUTOXIDE_SECRET_KEY_PREVIOUS`, and its report of old
+keys finds it. An old key still opens and verifies what it made from `AUTOXIDE_SECRET_KEY_PREVIOUS`;
+it can no longer be the current key: a server that starts with a retired key as `AUTOXIDE_SECRET_KEY` (or with it unset,
+when the retired key is the generated one) refuses to start with `kernel.secret_key_retired`, `autoxide doctor` reports
+it, and every other command refuses to use it (`reseal` and `remove-generated-key` too: a shell that still holds the
+old value changes nothing). A server already running when the mark is set keeps its key until it restarts. With
+`AUTOXIDE_MIGRATE_ON_START`, schema migrations run before the server checks its key; data upgrades that need the key
+refuse with the same error, are not recorded as applied, and run at the next start with the current key.
+
+To return to an old key on purpose: set it as `AUTOXIDE_SECRET_KEY` with the newer key in
+`AUTOXIDE_SECRET_KEY_PREVIOUS`, run `autoxide secrets reinstate-key` (lifts its mark), then `autoxide secrets reseal`
+(encrypts every stored secret with it and retires the newer key). Two `reseal` runs with the keys swapped never retire
+both keys: the one that finishes second fails with `kernel.reseal_superseded` and marks nothing; run `reseal` again with
+the key that won.
+
 ### Keys for encrypted data and the audit log
 
 - **Audit chain.** Each tenant's audit log is an HMAC chain keyed per tenant (table `kernel_data_keys`, wrapped with

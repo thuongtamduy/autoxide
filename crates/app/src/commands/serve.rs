@@ -166,6 +166,15 @@ async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
         let _ = runtime.close().await;
         return Err(error);
     }
+    // Khoá gốc đã bị `secrets reseal` cho nghỉ: từ chối khởi động ngay (không chờ request đầu tiên cần khoá mới lỗi,
+    // và health check của lượt thay máy chủ không xanh nhầm).
+    if let Some(key) = runtime.modules.api::<autoxide_kernel::secret::SecretKey>()
+        && let Err(error) = key.check_current().await
+    {
+        startup::release(prepared).await;
+        let _ = runtime.close().await;
+        return Err(error.message());
+    }
     if let Err(error) = startup::after_start(&runtime, &startup, prepared).await {
         let _ = runtime.close().await;
         return Err(error);
