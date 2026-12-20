@@ -139,13 +139,15 @@ async fn reseal(modules: &Modules) -> Result<String, String> {
         lines.extend(report.resealed.iter().map(|(place, count)| format!("  {place}: {count}")));
         lines
     };
+    // Còn giá trị mang khoá khác sau lượt quét: không khoá nào nghỉ — thoát lỗi để script / CI không coi là xong.
     if !report.left.is_empty() {
         lines.push(format!(
-            "Values encrypted with an old key were written during this run ({}): a server still runs with an old \
-             AUTOXIDE_SECRET_KEY, so no key was retired. Restart every server with the current key, then run this \
-             command again.",
+            "Values encrypted with another key were written during this run ({}), by a process with another \
+             AUTOXIDE_SECRET_KEY (a server still running with an old key, or another `reseal` run), so no key was \
+             retired. Restart every server with the current key, then run this command again.",
             report.left.join(", ")
         ));
+        return Err(lines.join("\n"));
     }
     if !report.retired.is_empty() {
         lines.push(format!(

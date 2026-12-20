@@ -211,16 +211,14 @@ pub fn length_bound(bound: impl LengthBound) -> u64 {
     bound.to_u64()
 }
 
-/// `email`: the kernel's email rule ([`crate::email::is_valid`]): the one every module checks addresses with.
+/// `email`: the kernel's email rule ([`crate::email::accepts`]): the one every module checks addresses with.
 pub fn email(value: &str) -> bool {
     // Một luật email cho cả kernel: trước đây `#[validate(email)]` theo luật HTML5 (của `validator`) và lệch với
     // `email::is_valid` (nhận `a@b`, `a..b@x.vn`, từ chối `người@x.vn`). Kiểm trên dạng chuẩn hoá (chữ thường) như
     // service sẽ lưu, để giá trị qua được bước này không bị service từ chối sau (vd `İ` thành `i̇` khi về chữ thường);
-    // khoảng trắng hai đầu vẫn bị từ chối như trước. Kiểm cả dạng gốc: chỗ gọi dùng tiếp giá trị gốc, và vài chữ chỉ
-    // giống chữ Latin khi viết hoa (`КОТ`).
-    value.trim() == value
-        && crate::email::is_valid(value)
-        && crate::email::is_valid(&crate::email::normalize(value))
+    // khoảng trắng hai đầu vẫn bị từ chối như trước. Kiểm cả dạng gốc (`email::accepts`, như `email::checked` của
+    // service): chỗ gọi dùng tiếp giá trị gốc, và vài chữ chỉ giống chữ Latin khi viết hoa (`КОТ`).
+    value.trim() == value && crate::email::accepts(value)
 }
 
 /// `url`: an absolute URL, as before.
@@ -277,15 +275,19 @@ mod tests {
         for (value, valid) in cases {
             assert_eq!(email(value), valid, "email {value:?}");
         }
-        // Giá trị qua `#[validate(email)]` thì service (chuẩn hoá rồi kiểm) cũng nhận, và ngược lại — kể cả `İ`, chữ
-        // đổi độ dài khi về chữ thường.
+        // Giá trị qua `#[validate(email)]` thì service (`email::checked`) cũng nhận, và ngược lại — kể cả `İ`, chữ đổi
+        // độ dài khi về chữ thường, và `КОТ`, chỉ giống chữ Latin khi viết hoa.
         let long_dotted = format!("{}@example.com", "\u{130}".repeat(32));
-        for value in
-            ["a@\u{130}stanbul.com", "\u{130}@example.com", long_dotted.as_str(), "Ada@Example.COM"]
-        {
+        for value in [
+            "a@\u{130}stanbul.com",
+            "\u{130}@example.com",
+            long_dotted.as_str(),
+            "Ada@Example.COM",
+            "\u{41A}\u{41E}\u{422}@example.com",
+        ] {
             assert_eq!(
                 email(value),
-                crate::email::is_valid(&crate::email::normalize(value)),
+                crate::email::checked(value, "email", &mut Vec::new()).is_some(),
                 "email {value:?}"
             );
         }

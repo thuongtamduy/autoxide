@@ -77,14 +77,16 @@ but its report of old keys (and `autoxide secrets remove-generated-key`) finds s
 Once a `reseal` run succeeds and, checked again after its pass, every declared value is encrypted with the current key,
 each old key (`AUTOXIDE_SECRET_KEY_PREVIOUS`, a key generated earlier in the database) is marked retired in the
 database; the command lists them. A run that stops on an error or on a tenant move marks nothing; a run that finds
-values an old-key server wrote during its pass names those columns and marks nothing (restart that server with the
-current key, run `reseal` again). An old key still opens and verifies what it made from `AUTOXIDE_SECRET_KEY_PREVIOUS`;
+values another key sealed during its pass names those columns, marks nothing and exits with an error (restart that
+server with the current key, run `reseal` again). A value an old-key server writes in the instant between that check and
+the marking still gets through: the old key keeps opening it from `AUTOXIDE_SECRET_KEY_PREVIOUS`, and its report of old
+keys finds it. An old key still opens and verifies what it made from `AUTOXIDE_SECRET_KEY_PREVIOUS`;
 it can no longer be the current key: a server that starts with a retired key as `AUTOXIDE_SECRET_KEY` (or with it unset,
 when the retired key is the generated one) refuses to start with `kernel.secret_key_retired`, `autoxide doctor` reports
 it, and every other command refuses to use it (`reseal` and `remove-generated-key` too: a shell that still holds the
 old value changes nothing). A server already running when the mark is set keeps its key until it restarts. With
 `AUTOXIDE_MIGRATE_ON_START`, schema migrations run before the server checks its key; data upgrades that need the key
-refuse with the same error and run at the next start with the current key.
+refuse with the same error, are not recorded as applied, and run at the next start with the current key.
 
 To return to an old key on purpose: set it as `AUTOXIDE_SECRET_KEY` with the newer key in
 `AUTOXIDE_SECRET_KEY_PREVIOUS`, run `autoxide secrets reinstate-key` (lifts its mark), then `autoxide secrets reseal`

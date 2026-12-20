@@ -46,6 +46,20 @@ pub fn is_valid(email: &str) -> bool {
     check(email).is_ok()
 }
 
+/// Whether `raw` (as written, before [`normalize`]) is an address [`checked`] accepts: its written form and its
+/// normalized form both pass the rules (some letters look Latin only in capitals: `КОТ`). For a value that is not a
+/// form field (a recipient list); a form field uses [`checked`], which says what to fix.
+pub fn accepts(raw: &str) -> bool {
+    refusal(raw).is_none()
+}
+
+/// Why `raw` is refused, checking its written form and its normalized form.
+fn refusal(raw: &str) -> Option<Refusal> {
+    // Kiểm cả dạng người gửi viết (chữ hoa còn nguyên): chỗ gọi có thể dùng tiếp bản gốc (header `To`), và `КОТ` chỉ
+    // giống chữ Latin khi viết hoa.
+    check(raw.trim()).and_then(|()| check(&normalize(raw))).err()
+}
+
 /// Why an address is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Refusal {
@@ -232,20 +246,17 @@ pub fn confusable(field: &str) -> FieldError {
 /// The normalized email of `raw`; if it is refused, adds an error of `field` to `problems` (`email`,
 /// `email_mixed_scripts` or `email_confusable`) and returns `None` (the service gathers all errors and reports them once).
 pub fn checked(raw: &str, field: &str, problems: &mut Vec<FieldError>) -> Option<String> {
-    let email = normalize(raw);
-    // Kiểm cả dạng người gửi viết (chữ hoa còn nguyên): chỗ gọi có thể dùng tiếp bản gốc (header `To`), và `КОТ` chỉ
-    // giống chữ Latin khi viết hoa.
-    match check(raw.trim()).and_then(|()| check(&email)) {
-        Ok(()) => Some(email),
-        Err(Refusal::Shape) => {
+    match refusal(raw) {
+        None => Some(normalize(raw)),
+        Some(Refusal::Shape) => {
             problems.push(invalid(field));
             None
         }
-        Err(Refusal::MixedScripts) => {
+        Some(Refusal::MixedScripts) => {
             problems.push(mixed_scripts(field));
             None
         }
-        Err(Refusal::Confusable) => {
+        Some(Refusal::Confusable) => {
             problems.push(confusable(field));
             None
         }
