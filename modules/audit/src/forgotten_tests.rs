@@ -680,3 +680,63 @@ async fn xoay_khoa_dong_thoi_voi_bo_du_lieu_dong_bam_khong_khoa() {
     .await
     .unwrap();
 }
+
+/// Kiểm chuỗi tra bằng chứng theo từng lô dòng (chỉ subject của dòng đã bỏ dữ liệu trong lô), không nạp mọi bằng chứng
+/// của khách: lô 2 dòng trên chuỗi nhiều lô có dòng của tài khoản đã xoá và dòng bỏ dữ liệu riêng (bằng chứng ở lô xa)
+/// vẫn nguyên vẹn; dòng bỏ dữ liệu không có bằng chứng ở một lô sau thì bị báo đúng dòng đó.
+#[tokio::test]
+async fn kiem_chuoi_tra_bang_chung_theo_lo() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        forgotten_users(&database, 5).await;
+        let entry = happened(&database, "auth.user_updated", &user());
+        recorder(&database).handle(&entry).await.unwrap();
+        let key = chain::signing_key(
+            &tenant_keys(&database),
+            &chain::keys_of(&tenant_keys(&database)).await.unwrap(),
+        )
+        .await
+        .unwrap();
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql("UPDATE audit_entry SET before = NULL, after = NULL, details = NULL WHERE id = :id")
+            .bind("id", entry.id)
+            .execute()
+            .await
+            .unwrap();
+        remember(&tx, id(), &key, [entry_proof(entry.id)]).await.unwrap();
+        tx.commit().await.unwrap();
+        for _ in 0..3 {
+            recorder(&database)
+                .handle(&happened(&database, "auth.user_updated", &user()))
+                .await
+                .unwrap();
+        }
+        let rows = entries(&database).await;
+        assert!(rows.len() > 6, "several batches of 2: {}", rows.len());
+        let last_sequence = rows.last().and_then(|row| row.sequence).unwrap();
+        let known = chain::keys_of(&tenant_keys(&database)).await.unwrap();
+        let check = async || {
+            crate::chain::verify_with(&all_tenants(&database).read(), id(), &known, true, 2)
+                .await
+                .unwrap()
+        };
+        assert_eq!(check().await, Verdict::Intact(last_sequence as u64));
+
+        // Dòng cuối bỏ dữ liệu mà không có bằng chứng (lô cuối): báo đúng dòng đó.
+        let last = entries(&database).await.pop().unwrap();
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql("UPDATE audit_entry SET before = NULL, after = NULL, details = NULL WHERE id = :id")
+            .bind("id", last.id)
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert!(
+            matches!(check().await, Verdict::Broken { id: Some(id), .. } if id == last.id),
+            "{:?}",
+            check().await
+        );
+    })
+    .await
+    .unwrap();
+}

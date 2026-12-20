@@ -456,8 +456,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chứng riêng dòng cùng dòng. Đọc theo lô keyset 500 dòng theo `id` (không nạp hết dòng của khách); kiểm và sửa
   vẫn một transaction mỗi khách (kiểm phải giữ khoá đầu chuỗi). Chạy chen với task xoay khoá chuỗi không bỏ sót bằng
   chứng: lô bàn giao cuối (giữ khoá đầu chuỗi) kiểm lại bằng chứng từ đầu và ký lại bằng chứng còn mang khoá chờ bàn
-  giao, mỗi transaction tối đa một lô rồi trả lô kế; bước bỏ dữ liệu thấy chuỗi "hỏng" mà danh sách khoá đã đổi thì đọc
-  lại khoá và làm lại một lần. Trên SQLite nên chạy lần lượt (một kết nối ghi: bên xoay khoá chờ, có thể hết giờ).
+  giao, mỗi transaction tối đa một lô rồi trả lô kế (đọc theo index `audit_forgotten_key_idx` `(tenant_id, key_id,
+  subject)`, `m0007_forgotten_key_index`); bước bỏ dữ liệu thấy chuỗi "hỏng" mà danh sách khoá đã đổi thì đọc lại khoá
+  và làm lại, tới khi khoá đứng yên, tối đa 5 vòng — quá thì báo khách "còn việc" (lý do riêng, task trả lỗi — mã thoát
+  khác 0 để người vận hành hay cron chạy lại; doctor nêu lý do), không gọi là chuỗi hỏng. Giới hạn: lượt bàn giao có
+  nhiều khoá cùng chờ (xoay thêm lần nữa khi bàn giao còn dở, chỉ qua `resume=true`) lọc `key_id IN (…)` rồi phải sắp
+  lại theo `subject`, mỗi lô đọc phần còn lại của các khoá đó. Kiểm chuỗi tra bằng chứng theo từng lô dòng (chỉ subject và
+  bằng chứng riêng dòng của dòng đã bỏ dữ liệu trong lô, theo index): bộ nhớ theo cỡ lô, không theo số bằng chứng. Trên SQLite nên chạy lần lượt (một kết nối ghi: bên xoay khoá chờ, có thể hết giờ).
   Vì: băm lại cần giá trị gốc (không còn); đổi dữ liệu dòng làm mã băm dòng gãy; băm lại cả chuỗi làm checkpoint đã
   neo ra ngoài không khớp. Giới hạn: xoay khoá gốc thì mã mới khác mã cũ của cùng giá trị (không so khớp qua mốc xoay);
   dòng bị bỏ dữ liệu mất cả `access` trong `details` (như dòng của tài khoản đã xoá); dòng chép sang khách khác khi

@@ -48,15 +48,16 @@ async fn doi_khoa_chinh_giu_du_lieu_va_lui_tu_choi_id_trung() {
         insert(a.id().as_uuid(), Uuid::now_v7()).await;
         let before = entries(&app).await;
         let migrator = app.modules().migrator().unwrap();
-        // Hai bước: bản nâng cấp dữ liệu `u0003_unkeyed_hashes` (chạy sau `m0006`) lùi trước.
-        migrator.down(app.database(), "audit", 2).await.unwrap();
+        // Ba bước: `m0007_forgotten_key_index` và bản nâng cấp dữ liệu `u0003_unkeyed_hashes` (chạy sau `m0006`) lùi
+        // trước.
+        migrator.down(app.database(), "audit", 3).await.unwrap();
         assert_eq!(entries(&app).await, before);
         migrator.up(app.database()).await.unwrap();
         assert_eq!(entries(&app).await, before);
 
         insert(b.id().as_uuid(), shared).await;
         let both = entries(&app).await;
-        let refused = migrator.down(app.database(), "audit", 2).await.unwrap_err();
+        let refused = migrator.down(app.database(), "audit", 3).await.unwrap_err();
         assert!(refused.to_string().contains("kept by two tenants"), "{refused}");
         assert_eq!(entries(&app).await, both);
     })

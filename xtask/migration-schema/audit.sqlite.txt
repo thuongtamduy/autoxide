@@ -296,3 +296,13 @@
     index audit_entry_tenant_list_idx (tenant_id, id)
 
 ## u0003_unkeyed_hashes (no schema change)
+
+## m0007_forgotten_key_index
+~ table audit_forgotten
+    column tenant_id uuid_text NOT NULL
+    column subject varchar(200) NOT NULL
+    column key_id uuid_text NOT NULL
+    column mac varchar(64) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (tenant_id, subject)
+    index audit_forgotten_key_idx (tenant_id, key_id, subject)

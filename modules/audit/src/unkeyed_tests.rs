@@ -143,3 +143,20 @@ async fn khach_hong_de_nguyen_roi_task_lam_lai() {
     .await
     .unwrap();
 }
+
+/// Kết quả của task: xong hết thì trả câu số dòng; khách để nguyên (chuỗi hỏng) và khách còn việc (khoá cứ đổi) báo riêng
+/// từng loại và trả lỗi — "còn việc" không bị gọi là chuỗi hỏng.
+#[test]
+fn ket_qua_bao_rieng_chuoi_hong_va_con_viec() {
+    assert_eq!(
+        super::report(3, &[], &[]).unwrap(),
+        "3 audit entries with SHA-256 hashes had their data removed."
+    );
+    let pending = super::report(1, &[], &["tenant a".to_owned()]).unwrap_err().to_string();
+    assert!(pending.contains("Not finished") && pending.contains("tenant a"), "{pending}");
+    assert!(!pending.contains("does not verify"), "{pending}");
+    let both =
+        super::report(0, &["tenant b: broken".to_owned()], &["tenant a".to_owned()]).unwrap_err();
+    let both = format!("{both:?}");
+    assert!(both.contains("does not verify") && both.contains("Not finished"), "{both}");
+}

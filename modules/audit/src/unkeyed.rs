@@ -16,7 +16,8 @@ pub(crate) const TASK: &str = "clear_unkeyed_hashes";
 
 pub(crate) const DESCRIPTION: &str = "Remove the data of audit entries an older version wrote with SHA-256 hashes \
      (as the data upgrade `u0003_unkeyed_hashes` does), for tenants whose audit chain did not verify when it ran and \
-     has been repaired since. A tenant whose chain still does not verify is left as it is. Stop every server first: \
+     has been repaired since. A tenant whose chain still does not verify is left as it is; one whose chain keys keep \
+     changing while it runs (rotations in a row) is reported as not finished: run it again. Stop every server first: \
      it checks each such tenant's whole chain while holding its chain head (on SQLite, every write waits, so do not \
      run `audit.rotate_chain_key` at the same time there). Changes data.";
 
@@ -41,10 +42,11 @@ impl TaskRun for ClearUnkeyedHashes {
                 "removing the data of audit entries with SHA-256 hashes needs `confirm=true`",
             ));
         }
-        let (mut rows, mut skipped) = (0, Vec::new());
+        let (mut rows, mut skipped, mut pending) = (0, Vec::new(), Vec::new());
         for sweep in self.tenants.every_database(&SIGN_CHAIN_HEADS).await? {
             let cleared = clear(&sweep.all_tenants(), &self.keys, BATCH).await?;
             rows += cleared.rows;
+            pending.extend(cleared.pending.into_iter().map(|tenant| format!("tenant {tenant}")));
             skipped.extend(
                 cleared
                     .skipped
@@ -52,15 +54,31 @@ impl TaskRun for ClearUnkeyedHashes {
                     .map(|(tenant, reason)| format!("tenant {tenant}: {reason}")),
             );
         }
-        let report = format!("{rows} audit entries with SHA-256 hashes had their data removed.");
-        if !skipped.is_empty() {
-            return Err(Error::internal(format!(
-                "{report} Left as they are, because the audit chain does not verify (run `autoxide doctor`): {}",
-                skipped.join("; ")
-            )));
-        }
-        Ok(report)
+        report(rows, &skipped, &pending)
     }
+}
+
+/// Kết quả của task: số dòng đã bỏ dữ liệu; khách để nguyên vì chuỗi không kiểm được (`skipped`) và khách còn việc vì
+/// khoá chuỗi cứ đổi trong lúc chạy (`pending`) thì báo rõ từng loại và trả lỗi (mã thoát khác 0, người vận hành hay
+/// cron thấy để chạy lại).
+fn report(rows: u64, skipped: &[String], pending: &[String]) -> Result<String, Error> {
+    let mut report = format!("{rows} audit entries with SHA-256 hashes had their data removed.");
+    if !skipped.is_empty() {
+        report.push_str(&format!(
+            " Left as they are, because the audit chain does not verify (run `autoxide doctor`): {}.",
+            skipped.join("; ")
+        ));
+    }
+    if !pending.is_empty() {
+        report.push_str(&format!(
+            " Not finished, because the audit chain keys kept changing meanwhile (run the task again): {}.",
+            pending.join(", ")
+        ));
+    }
+    if !skipped.is_empty() || !pending.is_empty() {
+        return Err(Error::internal(report));
+    }
+    Ok(report)
 }
 
 /// Bước kiểm doctor `audit.unkeyed_hashes`: dòng còn giá trị băm kiểu cũ trên mọi database. Chỉ đọc.
@@ -92,13 +110,14 @@ impl Probe for UnkeyedProbe {
         }
         Finding::warning(format!(
             "{total} audit entries still hold SHA-256 hashes written by an older version (their tenant's audit chain \
-             or chain key did not verify when the data upgrade ran, or the tenant was deleted or merged and its \
-             entries are not cleared yet)."
+             or chain key did not verify when the data upgrade ran, its chain keys kept changing while the task \
+             ran, or the tenant was deleted or merged and its entries are not cleared yet)."
         ))
         .with_hint(
             "For a deleted tenant, the daily `audit.purge` job clears them; for a merged tenant whose merge stopped \
-             while cleaning, run that merge again. Otherwise repair that audit chain (see the `audit.chain` check), \
-             then stop every server and run `autoxide task audit.clear_unkeyed_hashes confirm=true`.",
+             while cleaning, run that merge again. If the task reported the tenant as not finished (its chain keys \
+             kept changing), just run it again. Otherwise repair that audit chain (see the `audit.chain` check), then \
+             stop every server and run `autoxide task audit.clear_unkeyed_hashes confirm=true`.",
         )
     }
 }
