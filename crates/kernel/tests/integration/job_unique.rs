@@ -2,6 +2,7 @@
 //! - `unique_while_pending`: khoá chỉ giữ khi job còn chờ / đang chạy; job đã xong hay vào dead-letter thì đưa vào lại
 //!   được (trước đây khoá giữ 7 ngày sau khi xong: media không tạo lại được biến thể ảnh);
 //! - `unique_key` mặc định vẫn chặn cả khi job đã xong (việc chỉ làm một lần);
+//! - `unique_aliases`: khoá cũ (vd HMAC theo khoá gốc trước khi xoay) chặn như khoá chính, chỉ khoá chính được ghi;
 //! - khoá dài hơn cột (200 ký tự) báo cùng một lỗi trên hai database;
 //! - lịch chu kỳ dài hơn hạn lưu job xong (7 ngày) không chạy hai lần trong một chu kỳ khi worker khởi động lại;
 //! - job trong dead-letter quá hạn lưu bị dọn.

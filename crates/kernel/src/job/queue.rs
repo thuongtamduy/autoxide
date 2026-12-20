@@ -67,8 +67,8 @@ impl EnqueueOptions {
     }
 
     /// Also counts these keys as this job's key (see [`unique_aliases`](Self::unique_aliases)); with
-    /// [`unique_key`](Self::unique_key) or [`unique_while_pending`](Self::unique_while_pending). The key itself and
-    /// repeats are ignored.
+    /// [`unique_key`](Self::unique_key) or [`unique_while_pending`](Self::unique_while_pending); ignored without a
+    /// key. The key itself and repeats are ignored.
     pub fn unique_aliases(mut self, aliases: impl IntoIterator<Item = String>) -> Self {
         self.unique_aliases = aliases.into_iter().collect();
         self

@@ -411,9 +411,9 @@ impl Mailer for MailService {
                 // Ghi bằng khoá theo khoá gốc hiện tại; khoá của cùng thư theo khoá gốc cũ (job xếp trước khi xoay khoá,
                 // còn giữ khoá) vẫn chặn: xoay khoá giữa hai lần gửi cùng thư không gửi hai lần.
                 let mut all = unique_keys(&keys, copy, &recipients).into_iter();
-                if let Some(first) = all.next() {
-                    options = options.unique_key(first).unique_aliases(all);
-                }
+                let first =
+                    all.next().ok_or_else(|| Error::internal("mail: no key for a dedupe key"))?;
+                options = options.unique_key(first).unique_aliases(all);
             }
             // Dòng nhật ký tính trước khi mở transaction (mã băm người nhận đọc khoá của khách). Thư riêng tư: chỉ dòng ở
             // nhật ký riêng (`crate::private`), không dòng nào ở nhật ký chung.

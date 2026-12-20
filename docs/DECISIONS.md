@@ -537,7 +537,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `unique_while_pending` = "không xếp trùng khi đang chờ". Lịch định kỳ "mỗi N giây" với
   `unique_key = schedule:<tên>:<số khoảng>` để nhiều worker chỉ sinh một job; không cron. `unique_aliases`: cách viết
   khác của cùng khoá (khoá làm bằng HMAC theo khoá gốc cũ) cũng tính là đã có, đọc ngay trước lần chèn — xoay khoá gốc
-  không làm việc đã xếp bị xếp lại, khi khoá cũ còn cấu hình.
+  không làm việc đã xếp bị xếp lại, khi khoá cũ còn cấu hình. Giới hạn: không nguyên tử với một lần xếp đồng thời ghi
+  bí danh làm khoá chính (chỉ khi các máy chạy khoá gốc khác nhau, lúc khởi động lại lần lượt).
 - **Vai tiến trình** `AUTOXIDE_PROCESS_ROLE`: `all` (mặc định), `api`, `worker`.
 - **Tắt máy**: quá hạn `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` thì job dừng và về hàng đợi ngay (vẫn tính lượt). Thời gian chờ
   của orchestrator (`terminationGracePeriodSeconds`, `stop_grace_period`) phải ≥ rút + `AUTOXIDE_HTTP_SHUTDOWN_SECONDS`

@@ -69,7 +69,8 @@ key while it does. After removing it, links and short-lived tokens signed with i
 tokens) stop working before their expiry, and lookups by keyed hashes made with it no longer match: the `mail`
 message log (filter by address, bounce reports, personal data export) and its blocks for mail with a private recipient,
 privacy requests. Keep an old key at least as long as those rows live: `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` (90 days
-by default) for the mail log, `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` (365) for the blocks. The address's next hard bounce
+by default) for the mail log, `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` (365) for the blocks, and at least 7 days for mail
+dedupe keys (kept that long after a job completes). The address's next hard bounce
 writes a block under the current key that starts from the old block's count; a block at the limit stops private mail
 before it is sent, so it stays only under the old key until it expires. While servers restart one by one, a server
 that does not have the new key yet neither sees nor releases blocks written under it, and its mail dedupe keys do

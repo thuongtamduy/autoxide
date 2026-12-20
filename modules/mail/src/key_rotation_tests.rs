@@ -1,6 +1,7 @@
 //! Xoay khoá gốc (`AUTOXIDE_SECRET_KEY` mới, khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`): dòng nhật ký, dòng riêng tư và
 //! dấu chặn ghi bằng khoá cũ vẫn tra ra (phản hồi dội, bộ lọc địa chỉ, xuất dữ liệu cá nhân dùng cùng mã băm) tới khi
-//! khoá cũ bị gỡ. Chạy trên database gate đang chọn (SQLite và Postgres).
+//! khoá cũ bị gỡ; khoá chống trùng của job làm bằng khoá cũ vẫn chặn cùng thư gửi lại. Chạy trên database gate đang
+//! chọn (SQLite và Postgres).
 
 use std::sync::Arc;
 
