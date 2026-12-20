@@ -657,6 +657,18 @@ pub(crate) mod errors {
         .with_param("rows", rows)
     }
 
+    /// Rows going that the target database refuses: another tenant holds their key or unique value there.
+    pub fn rows_refused(table: &str, rows: u64) -> Error {
+        Error::conflict(
+            "tenancy.relocation_rows_refused",
+            "Table `{table}`: {rows} rows cannot be written at the target, because another tenant of that database \
+             holds their key or unique value. The run stops here with both tenants frozen; remove or change those \
+             rows (see a dry run), then run it again.",
+        )
+        .with_param("table", table)
+        .with_param("rows", rows)
+    }
+
     pub fn count_mismatch(table: &str, source: u64, target: u64) -> Error {
         Error::conflict(
             "tenancy.relocation_count_mismatch",

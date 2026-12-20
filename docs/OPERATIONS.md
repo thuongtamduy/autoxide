@@ -686,6 +686,10 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   stops the run (`tenancy.relocation_conflict_after_plan`) and both tenants serve again: run a dry run to see it. Before
   that check the freeze step also waits for work the receiving tenant's workers still hold (up to the job hold period,
   then `tenant_move_busy`; run the step again).
+- Another tenant of the target database may hold a row with the same primary key as a row going (a copy kept when a
+  tenant was split): the plan lists it as a `taken` conflict. If such a row appears after the freeze step, the copy step
+  rolls back and stops with `tenancy.relocation_rows_refused` while both tenants stay frozen: remove or change that row
+  (a dry run shows it), then resume.
 - Source and target must be different databases (move a tenant first if needed).
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300; those of turned-off modules are marked failed). Rows copy in one

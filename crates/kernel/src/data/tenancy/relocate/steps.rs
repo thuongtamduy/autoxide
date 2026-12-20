@@ -231,6 +231,18 @@ impl TenantRelocations {
                 )
                 .await
                 .map_err(transfer)?;
+            if merge {
+                // `ON CONFLICT DO NOTHING` bỏ im lặng dòng mà khách khác giữ khoá chính / giá trị unique ở database đích
+                // (khách thứ ba ghi chen sau kế hoạch, hay bản sao giữ lại khi tách). Kiểm ngay trong transaction, trước
+                // khi chép bảng con: thiếu dòng thì dừng, transaction rollback (đích không đổi, không có dòng con trỏ
+                // nhầm sang dòng của khách khác); chép lại cũng bỏ đúng các dòng đó nên không quay vòng chép / kiểm.
+                // Dòng đã chép nằm trong transaction này giữ khoá của nó: khách khác không chen được sau lần kiểm.
+                let (wanted, present) =
+                    arrived(&tables, &context, &table.table, condition, transaction).await?;
+                if present < wanted {
+                    return Err(errors::rows_refused(&table.table, wanted - present));
+                }
+            }
             copied.push(CopiedTable::new(table.table.clone(), rows));
         }
         // Dòng thay đổi chép sang giữ ID cũ hơn con trỏ của thiết bị (và bản ghi lâu không sửa không còn dòng nào): mốc
@@ -331,40 +343,14 @@ impl TenantRelocations {
         let (_, tables, resolved, context) = self.reopen(row).await?;
         for table in &resolved {
             let Treatment::Select { condition, .. } = &table.treatment else { continue };
-            let pk: Vec<String> = primary_key(context.source().write(), &table.table)
-                .await
-                .map_err(transfer)?
-                .into_iter()
-                .filter(|column| column != "tenant_id")
-                .collect();
-            let mut wanted = tables
-                .values(context.source().write(), &table.table, &pk, condition.clone())
-                .await
-                .map_err(transfer)?;
-            // Cột viết lại theo `merge_remap` nằm trong khoá chính (bảng nối): ở đích dòng mang khoá đã viết lại.
-            for key in &mut wanted {
-                context.remaps().rewrite_values(&table.table, &pk, key);
-            }
-            if wanted.is_empty() {
-                continue;
-            }
-            let found: HashSet<Vec<Option<String>>> = tables
-                .values(
-                    context.target().write(),
-                    &table.table,
-                    &pk,
-                    tenant_is(context.target_tenant()),
-                )
-                .await
-                .map_err(transfer)?
-                .into_iter()
-                .collect();
-            let present = wanted.iter().filter(|key| found.contains(*key)).count() as u64;
-            if present != wanted.len() as u64 {
+            let (wanted, present) =
+                arrived(&tables, &context, &table.table, condition, context.target().write())
+                    .await?;
+            if present != wanted {
                 // Nguồn đổi sau khi chép (không được xảy ra khi khách `moving`): chép lại.
                 let _ =
                     self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await;
-                return Err(errors::count_mismatch(&table.table, wanted.len() as u64, present));
+                return Err(errors::count_mismatch(&table.table, wanted, present));
             }
         }
         self.set_state(self.control().write(), row, runner, store::VERIFIED, Ok).await
@@ -681,4 +667,42 @@ async fn adopt_children<A: crate::db::Access>(
         .exec()
         .await?;
     Ok(())
+}
+
+/// Of the rows of `table` that go (by `condition`, read at the source), how many are at the target under the target
+/// tenant, read through `target` (the copy step's transaction, or the target database): `(wanted, present)`, by
+/// primary key without `tenant_id`.
+async fn arrived<C: sea_orm::ConnectionTrait>(
+    tables: &TenantTables,
+    context: &RelocationContext,
+    table: &str,
+    condition: &Condition,
+    target: &C,
+) -> Result<(u64, u64), Error> {
+    // Nguồn đọc qua kết nối "mới nhất": mở được trong lúc transaction ghi của cùng database đang mở (gộp cùng
+    // database trên SQLite chỉ có một kết nối ghi).
+    let source = context.source().fresh_connection();
+    let pk: Vec<String> = primary_key(source, table)
+        .await
+        .map_err(transfer)?
+        .into_iter()
+        .filter(|column| column != "tenant_id")
+        .collect();
+    let mut wanted =
+        tables.values(source, table, &pk, condition.clone()).await.map_err(transfer)?;
+    if wanted.is_empty() {
+        return Ok((0, 0));
+    }
+    // Cột viết lại theo `merge_remap` nằm trong khoá chính (bảng nối): ở đích dòng mang khoá đã viết lại.
+    for key in &mut wanted {
+        context.remaps().rewrite_values(table, &pk, key);
+    }
+    let found: HashSet<Vec<Option<String>>> = tables
+        .values(target, table, &pk, tenant_is(context.target_tenant()))
+        .await
+        .map_err(transfer)?
+        .into_iter()
+        .collect();
+    let present = wanted.iter().filter(|key| found.contains(*key)).count() as u64;
+    Ok((wanted.len() as u64, present))
 }

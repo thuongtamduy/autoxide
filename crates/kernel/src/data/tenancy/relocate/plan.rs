@@ -159,7 +159,7 @@ pub(crate) async fn report(
                     .await
                     .map_err(transfer)?;
                 let keys = Keys::read(tables, name, source, target, condition, context).await?;
-                report.conflicts.extend(keys.unique_conflicts(name));
+                report.conflicts.extend(keys.blocking(name));
                 let action = if *mode == Mode::Move { "move" } else { "copy" };
                 (action, rows, keys.existing())
             }
@@ -232,7 +232,7 @@ pub(crate) async fn conflicts(
         let name = table.table.as_str();
         if let Treatment::Select { condition, .. } = &table.treatment {
             let keys = Keys::read(tables, name, source, target, condition, context).await?;
-            found.extend(keys.unique_conflicts(name));
+            found.extend(keys.blocking(name));
         }
         // Dòng đi mà cha không đi (bước chép sẽ lỗi khoá ngoại mãi), và dòng ở lại mà cha đi của bảng bước dọn giữ (lỗi
         // khoá ngoại ở bước dọn, hay cascade xoá dòng luật bắt giữ). Bảng không giữ thì bước dọn xoá trước, không kẹt.
@@ -422,6 +422,8 @@ struct Keys {
     existing: HashSet<Vec<Option<String>>>,
     /// Per unique index: (columns, value → primary key at the source, value → primary key at the target).
     unique: Vec<UniqueKeys>,
+    /// Primary keys of rows going that another tenant holds at the target database.
+    taken: Vec<Vec<Option<String>>>,
 }
 
 impl Keys {
@@ -433,12 +435,9 @@ impl Keys {
         condition: &Condition,
         context: &RelocationContext,
     ) -> Result<Self, Error> {
-        let pk: Vec<String> = primary_key(source.write(), name)
-            .await
-            .map_err(transfer)?
-            .into_iter()
-            .filter(|column| column != TENANT)
-            .collect();
+        let full_pk = primary_key(source.write(), name).await.map_err(transfer)?;
+        let keyed_by_tenant = full_pk.iter().any(|column| column == TENANT);
+        let pk: Vec<String> = full_pk.into_iter().filter(|column| column != TENANT).collect();
         let target_rows = tenant_is(context.target_tenant());
         // Lượt gộp có `merge_remap`: khoá của dòng nguồn so với đích theo giá trị bước chép sẽ ghi (cột viết lại trỏ
         // dòng của khách nhận) — giá trị viết lại trùng unique / khoá chính ở đích phải lộ ở kế hoạch, không để bước
@@ -519,12 +518,51 @@ impl Keys {
                 unique.push((columns, from, to));
             }
         }
-        Ok(Keys { moving, existing, unique })
+        // Khoá chính không gồm `tenant_id`: dòng cùng khoá của KHÁCH KHÁC ở database đích (bản sao giữ lại khi tách, rồi
+        // gộp vào khách thứ ba trên database đó) — bước chép sẽ bỏ dòng, bước kiểm lệch. Chỉ khoá một cột UUID (cách
+        // module khai bảng): tra theo lô `IN`, không đọc cả bảng của mọi khách.
+        let mut taken = Vec::new();
+        if !moving.is_empty()
+            && !keyed_by_tenant
+            && let [column] = pk.as_slice()
+            && tables.is_uuid_column(name, column)
+        {
+            let ids: Vec<Uuid> = moving
+                .iter()
+                .filter_map(|key| key.first().cloned().flatten()?.parse().ok())
+                .collect();
+            for chunk in ids.chunks(500) {
+                let elsewhere = Condition::all()
+                    .add(Expr::col(Alias::new(column.as_str())).is_in(chunk.iter().copied()))
+                    .add(target_rows.clone().not());
+                taken.extend(
+                    tables.values(target.write(), name, &pk, elsewhere).await.map_err(transfer)?,
+                );
+            }
+        }
+        Ok(Keys { moving, existing, unique, taken })
     }
 
     /// Rows going whose primary key already exists at the target.
     fn existing(&self) -> u64 {
         self.moving.intersection(&self.existing).count() as u64
+    }
+
+    /// Rows going that cannot be written at the target: a unique value or (`taken`) a primary key held there.
+    fn blocking(&self, name: &str) -> Vec<RelocationConflict> {
+        let mut found = self.unique_conflicts(name);
+        if !self.taken.is_empty() {
+            found.push(RelocationConflict::new(
+                name,
+                "taken",
+                format!(
+                    "Another tenant of the target database already holds rows of `{name}` with the same key (a copy \
+                     kept when a tenant was split); they cannot be written there."
+                ),
+                self.taken.iter().map(|key| join(key)).collect(),
+            ));
+        }
+        found
     }
 
     fn unique_conflicts(&self, name: &str) -> Vec<RelocationConflict> {

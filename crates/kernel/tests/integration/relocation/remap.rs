@@ -300,17 +300,23 @@ impl Module for Crew {
 }
 
 async fn crew_app(test: &TestDatabase, crew: Crew) -> TestApp {
-    let app = TestApp::builder(test)
+    crew_app_with(test, crew, &[]).await
+}
+
+/// Như `crew_app`, thêm các khách `others` ở database chung (cùng database với khách nhận).
+async fn crew_app_with(test: &TestDatabase, crew: Crew, others: &[&str]) -> TestApp {
+    let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
         .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "5")
         .module(crew)
         .tenant(TARGET)
-        .tenant_dedicated(SOURCE)
-        .build()
-        .await
-        .unwrap();
+        .tenant_dedicated(SOURCE);
+    for slug in others {
+        builder = builder.tenant(slug);
+    }
+    let app = builder.build().await.unwrap();
     app.skip_relocation_wait().unwrap();
-    for slug in [TARGET, SOURCE] {
+    for slug in [TARGET, SOURCE].iter().chain(others) {
         let tenant = app.tenant(slug).await.unwrap();
         let write = autoxide_testkit::all_tenants(tenant.database()).begin_write().await.unwrap();
         let _ = OrgTree::insert_root(&write, tenant.id()).await;
@@ -629,11 +635,19 @@ async fn anh_xa_sang_dong_khong_co_thi_chan() {
     .unwrap();
 }
 
-/// Câu trả lời sai hợp đồng (nhiều-một, một dòng sang hai dòng, cột tham chiếu không có): kế hoạch chặn với mã
-/// `tenancy.relocation_remap_invalid`, lượt không bắt đầu.
+/// Câu trả lời sai hợp đồng (nhiều-một, một dòng sang hai dòng, cột tham chiếu không có…): kế hoạch chặn với mã riêng
+/// của từng lỗi, lượt không bắt đầu. Câu tiếng Việt dịch trọn (không chèn câu tiếng Anh làm tham số).
 #[tokio::test]
 async fn anh_xa_sai_hop_dong_bi_tu_choi() {
-    for case in ["many", "twice", "column", "onto_kept", "foreign", "flood", "retained"] {
+    for (case, code) in [
+        ("many", "tenancy.relocation_remap_not_one_to_one"),
+        ("twice", "tenancy.relocation_remap_not_one_to_one"),
+        ("column", "tenancy.relocation_remap_column_not_uuid"),
+        ("onto_kept", "tenancy.relocation_remap_onto_kept"),
+        ("foreign", "tenancy.relocation_remap_unknown_rows"),
+        ("flood", "tenancy.relocation_remap_too_many"),
+        ("retained", "tenancy.relocation_remap_retained"),
+    ] {
         TestDatabase::run(async |test| {
             let remap = ByName::roles();
             let mut crew = Crew::new(Some(remap.clone()));
@@ -663,11 +677,18 @@ async fn anh_xa_sai_hop_dong_bi_tu_choi() {
             assert!(!plan.ready, "{case}: {plan:?}");
             assert_eq!(
                 plan.blocking.first().map(|reason| reason.code.as_str()),
-                Some("tenancy.relocation_remap_invalid"),
+                Some(code),
                 "{case}: {plan:?}"
             );
+            let vi = service.plan(&merge, Language::Vi).await.unwrap();
+            let message = vi.blocking.first().map(|reason| reason.message.clone()).unwrap();
+            assert!(message.contains("Sửa cách ánh xạ"), "{case}: {message}");
+            assert!(
+                !message.contains("mapping") && !message.contains(" the "),
+                "{case}: {message}"
+            );
             let refused = service.start(Actor::system(), &merge, None, false).await.unwrap_err();
-            assert_eq!(refused.code(), "tenancy.relocation_remap_invalid", "{case}");
+            assert_eq!(refused.code(), code, "{case}");
         })
         .await
         .unwrap();

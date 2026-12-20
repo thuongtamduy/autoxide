@@ -62,7 +62,8 @@ impl TenantRelocations {
             .await?;
             control.commit().await?;
             tokio::time::sleep(self.settle()).await;
-            crate::tenancy::moves::wait_claims(&source, &tables, source_tenant).await?;
+            crate::tenancy::moves::wait_claims(&source, &tables, source_tenant, self.claim_wait())
+                .await?;
             // Kiểm hàng đợi LẦN NỮA sau khi mọi máy chủ đã thấy `moving`: giữa lần kiểm trên và lúc đó, việc không thuộc
             // khách (job của database điều khiển, máy chủ còn giữ trạng thái cũ trong cache) có thể đã ghi thêm việc
             // cho khách nguồn, hay một job hẹn giờ vừa tới hạn. Còn việc thì trả khách về `maintenance` (worker chạy
@@ -92,7 +93,8 @@ impl TenantRelocations {
                 // đây: chờ nó xong, như việc của khách nguồn ở trên.
                 let (at_target, _) = self.resolve(&prepared, &target, &target, false).await?;
                 let receiving = TenantId::from_uuid(prepared.target_id);
-                crate::tenancy::moves::wait_claims(&target, &at_target, receiving).await?;
+                let wait = self.claim_wait();
+                crate::tenancy::moves::wait_claims(&target, &at_target, receiving, wait).await?;
             }
             // Chỉ đọc (như kế hoạch): bước này chưa đưa bảng của module tắt ở đích về cùng migration.
             let (both, mut resolved) = self.resolve(&prepared, &from, &target, false).await?;

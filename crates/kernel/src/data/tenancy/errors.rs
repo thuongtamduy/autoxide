@@ -303,8 +303,8 @@ pub(crate) fn tenant_move_storage_unavailable(placement: &str, error: &str) -> E
 pub(crate) fn tenant_move_busy(jobs: u64) -> Error {
     Error::unavailable(
         "tenant_move_busy",
-        "{jobs} job(s) or event(s) of the tenant are still being run at the old placement. \
-         The move is paused; run it again in a few minutes.",
+        "{jobs} job(s) or event(s) of a tenant being moved, split or merged are still held by a worker. \
+         The run is paused; run it again in a few minutes.",
     )
     .with_param("jobs", jobs)
 }
