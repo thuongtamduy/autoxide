@@ -78,7 +78,7 @@ async fn list_settings(
     responses(
         (status = 200, description = "The setting as stored (without a secret value).", body = Data<SettingState>),
         (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`).", body = Problem),
+        (status = 403, description = "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422).", body = Problem),
         (status = 422, description = "No module takes this setting (code `tenant_setting_unknown`) or the value is empty or too long; see `errors`.", body = Problem),
     )
 )]
@@ -110,7 +110,7 @@ async fn set_setting(
     responses(
         (status = 204, description = "The setting is unset (or never was)."),
         (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`).", body = Problem),
+        (status = 403, description = "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422).", body = Problem),
         (status = 422, description = "No module takes this setting; code `tenant_setting_unknown`.", body = Problem),
     )
 )]
@@ -212,7 +212,7 @@ async fn list_tenant_settings(
     responses(
         (status = 200, description = "The setting as stored (without a secret value).", body = Data<SettingState>),
         (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
+        (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422).", body = Problem),
         (status = 404, description = "No such tenant; code `tenant_not_found`.", body = Problem),
         (status = 409, description = "The tenant is being moved to another placement; code `tenant_moving`.", body = Problem),
         (status = 422, description = "No module takes this setting (code `tenant_setting_unknown`) or the value is not valid for it; see `errors`.", body = Problem),
@@ -250,7 +250,7 @@ async fn set_tenant_setting(
     responses(
         (status = 204, description = "The setting is unset (or never was)."),
         (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
+        (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422).", body = Problem),
         (status = 404, description = "No such tenant; code `tenant_not_found`.", body = Problem),
         (status = 409, description = "The tenant is being moved to another placement; code `tenant_moving`.", body = Problem),
         (status = 422, description = "No module takes this setting; code `tenant_setting_unknown`.", body = Problem),

@@ -50,6 +50,10 @@ pub struct PrincipalSnapshot {
     /// ([`Authenticator::session_active`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     session: Option<Uuid>,
+    /// The person had confirmed it was them recently enough for [`Principal::require_fresh`] when the snapshot was
+    /// taken (or nothing asked them to). A snapshot without it (older) counts as not confirmed: closed rather than open.
+    #[serde(default)]
+    confirmed: bool,
 }
 
 impl PrincipalSnapshot {
@@ -105,8 +109,12 @@ impl PrincipalSnapshot {
                 Arc::new(OAuthAccess::new(*grant, client.clone(), String::new()))
             }),
             restored: true,
+            // Việc đòi xác nhận riêng trong job: qua khi lúc xin người đó vừa xác nhận (hay không bị hỏi), như lúc ấy.
+            unconfirmed: !self.confirmed,
             // Job không có phiên: chỉ request mang phiên.
             session: None,
+            // Lần duyệt chỉ cho đúng một request của agent chạy: job dựng lại không mang theo.
+            approved: false,
         }
     }
 
@@ -170,6 +178,7 @@ impl Principal {
             viewer: self.viewer,
             view_session: self.view_session,
             session: self.session,
+            confirmed: !self.unconfirmed && self.fresh_now(),
         }
     }
 }

@@ -4002,6 +4002,10 @@ class Operations:
         Only someone who reaches the record through their own scope can share it: a person who reaches it through a share
         cannot share it on, renew their own share, or revoke others'.
 
+        While you hold temporary access (an activated role), the share ends with it at the latest (`expires_at` is cut to
+        its end) and is withdrawn if it ends early; sharing again then leaves a lasting share someone made as it is
+        (`200`, unchanged). Sharing a relation that gives a sensitive permission needs a recent sign-in.
+
         An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(
@@ -5233,7 +5237,8 @@ class Operations:
 
         An administrator of the tenant itself with `kernel.data.export`, or platform staff with
         `kernel.tenants.operate` who entered the tenant under a support access grant in force (header
-        `Autoxide-Tenant`). The request and every download are recorded in the tenant's own audit
+        `Autoxide-Tenant`). Starting an export, downloading it and making a download link need a recent sign-in
+        (`step_up_required`); an API key or OAuth client cannot do them. The request and every download are recorded in the tenant's own audit
         events (`kernel.tenant_export_requested`, `kernel.tenant_export_accessed`). The export runs in the background into one JSON Lines file (one line per
         record, `{"table": …, "row": {…}}`; password hashes and secrets left out; uploaded file contents
         are not included). Poll `GET …/exports/{export_id}` until it is `ready`. If an export is already

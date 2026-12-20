@@ -63,8 +63,8 @@ impl PrincipalSnapshot {
     /// Fails with 403 [`CREDENTIAL_REVOKED`] when the API key or OAuth grant the snapshot carries was revoked
     /// ([`Authenticator::credential_active`]); with 403 [`ACTOR_REVOKED`] when the account no longer acts (deleted,
     /// locked), when the snapshot was taken in another tenant or by someone who entered from another tenant
-    /// (delegation, support, platform staff: their entry cannot be checked without a request), and when there is no
-    /// `authenticator` to ask; with 403 [`PERMISSION_REVOKED`] when the result lacks one of `needs`. Any other error
+    /// (delegation, support, platform staff: their entry cannot be checked without a request) or who views as another
+    /// user (read-only), and when there is no `authenticator` to ask; with 403 [`PERMISSION_REVOKED`] when the result lacks one of `needs`. Any other error
     /// comes from the authenticator (e.g. its database) and is worth retrying.
     ///
     /// Call it before the work starts and again between its batches. Work started from a request with a sign-in
@@ -83,8 +83,11 @@ impl PrincipalSnapshot {
         let snapshot = self.restore();
         // Người đi vào từ khách khác (uỷ quyền, hỗ trợ, nhân sự nền tảng) chỉ có quyền qua lối vào lúc request; job
         // không có request để kiểm lại lối vào đó, nên đóng thay vì tin bản chụp.
+        // "Xem như" (người xem mượn mắt người khác, chỉ đọc) cũng vậy: job ghi thay người bị xem là việc người xem
+        // không được làm.
         if snapshot.tenant_id() != tenant.id()
             || snapshot.operator_from().is_some()
+            || snapshot.viewer().is_some()
             || matches!(
                 snapshot.access(),
                 super::AccessPath::Delegation(_) | super::AccessPath::Support(_)
@@ -230,6 +233,51 @@ mod tests {
         without.recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE]).await.unwrap();
     }
 
+    // Bộ xác thực chỉ cài phần bắt buộc: không nói được key hay phiên còn hiệu lực → việc bắt đầu bằng key / phiên bị
+    // từ chối (mặc định đóng); việc không mang key hay phiên vẫn chạy.
+    struct Minimal(Principal);
+
+    #[async_trait::async_trait]
+    impl Authenticator for Minimal {
+        async fn authenticate(&self, _: Option<&str>, _: &TenantHint) -> Result<Principal, Error> {
+            Err(Error::unauthenticated("x", "x"))
+        }
+
+        async fn principal_of(
+            &self,
+            _: &TenantContext,
+            _: Uuid,
+        ) -> Result<Option<Principal>, Error> {
+            Ok(Some(self.0.clone()))
+        }
+    }
+
+    #[tokio::test]
+    async fn mac_dinh_khong_tin_key_va_phien() {
+        use crate::database::Database;
+        use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus};
+        let tenant = TenantContext::new(
+            DEFAULT_TENANT,
+            "acme",
+            "Acme",
+            TenantStatus::Active,
+            MAIN_PLACEMENT,
+            Database::detached(),
+        );
+        let user = Uuid::from_u128(7);
+        let person = Principal::new(user, ["lab.write".to_owned()]);
+        let minimal = Minimal(person.clone());
+        let catalog = catalog();
+        let run = async |snapshot: PrincipalSnapshot| {
+            snapshot.recheck(&tenant, Some(&minimal), &catalog, Rights::Acting, &[&WRITE]).await
+        };
+        let key = person.clone().via_api_key(Uuid::from_u128(9)).snapshot();
+        assert_eq!(run(key).await.unwrap_err().code(), CREDENTIAL_REVOKED);
+        let session = person.clone().with_session(Uuid::from_u128(0x5e55)).snapshot();
+        assert_eq!(run(session).await.unwrap_err().code(), ACTOR_REVOKED);
+        run(person.snapshot()).await.unwrap();
+    }
+
     fn catalog() -> PermissionCatalog {
         PermissionCatalog::new(vec![("lab", vec![WRITE, READ])]).unwrap()
     }
@@ -278,6 +326,8 @@ mod tests {
                 .with_access(crate::access::AccessPath::Delegation(Uuid::from_u128(1))),
             Principal::new(user, ["lab.write".to_owned()])
                 .with_access(crate::access::AccessPath::Support(Uuid::from_u128(2))),
+            // "Xem như": người xem không ghi thay người bị xem, kể cả qua job.
+            Principal::new(user, ["lab.write".to_owned()]).viewed_by(Uuid::from_u128(3)),
         ];
         for principal in entered {
             let error = principal

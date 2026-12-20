@@ -71,6 +71,14 @@ fn is_staff(principal: &Principal) -> bool {
     platform_staff || entered_staff
 }
 
+/// Taking a copy of every record of a tenant (starting an export, downloading it, making a download link) is a
+/// sensitive action: the person confirms it is them again (`step_up_required`), and an API key or OAuth client cannot
+/// do it (`step_up_not_delegable`; an agent's link a person approved passes). Listing, reading the status and
+/// cancelling hand out no data and are not asked.
+fn fresh(principal: &Principal) -> Result<(), Error> {
+    principal.require_fresh(&DATA_EXPORT)
+}
+
 fn export_needs_tenant_access(tenant: TenantId) -> Error {
     Error::forbidden(
         "kernel.export_needs_tenant_access",
@@ -95,7 +103,8 @@ pub(crate) fn routes(exports: Arc<TenantExports>) -> OpenApiRouter {
 ///
 /// An administrator of the tenant itself with `kernel.data.export`, or platform staff with
 /// `kernel.tenants.operate` who entered the tenant under a support access grant in force (header
-/// `Autoxide-Tenant`). The request and every download are recorded in the tenant's own audit
+/// `Autoxide-Tenant`). Starting an export, downloading it and making a download link need a recent sign-in
+/// (`step_up_required`); an API key or OAuth client cannot do them. The request and every download are recorded in the tenant's own audit
 /// events (`kernel.tenant_export_requested`, `kernel.tenant_export_accessed`). The export runs in the background into one JSON Lines file (one line per
 /// record, `{"table": …, "row": {…}}`; password hashes and secrets left out; uploaded file contents
 /// are not included). Poll `GET …/exports/{export_id}` until it is `ready`. If an export is already
@@ -109,8 +118,8 @@ pub(crate) fn routes(exports: Arc<TenantExports>) -> OpenApiRouter {
     params(("id" = String, Path, description = "Id or slug of the tenant.")),
     responses(
         (status = 201, description = "The export, `pending`; `Location` is its status.", body = Data<TenantExport>),
-        (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`).", body = Problem),
+        (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
+        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`). An API key or OAuth client cannot take a copy of the data: `step_up_not_delegable`.", body = Problem),
         (status = 503, description = "The tenant is under maintenance or being moved; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant you may export; code `tenant_not_found`.", body = Problem),
     )
@@ -121,6 +130,7 @@ async fn request_export(
     Path(id): Path<String>,
 ) -> Result<Created<TenantExport>, Error> {
     let tenant = allowed(&exports, &principal, &id).await?;
+    fresh(&principal)?;
     let export = exports.request(Actor::from(&principal), tenant, "manual").await?;
     Ok(Created::new(format!("/kernel/tenants/{tenant}/exports/{}", export.id), export))
 }
@@ -229,8 +239,8 @@ async fn cancel_export(
     params(("id" = String, Path, description = "Id or slug of the tenant."), ("export_id" = Uuid, Path, description = "Id of the export.")),
     responses(
         (status = 200, description = "The file.", body = String, content_type = "application/x-ndjson"),
-        (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`).", body = Problem),
+        (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
+        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`). An API key or OAuth client cannot take a copy of the data: `step_up_not_delegable`.", body = Problem),
         (status = 503, description = "The tenant is under maintenance or being moved; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant or export; code `tenant_not_found` or `kernel.export_not_found`.", body = Problem),
         (status = 409, description = "The export is not `ready`; code `kernel.export_not_ready`.", body = Problem),
@@ -242,6 +252,7 @@ async fn download_export(
     Path((id, export_id)): Path<(String, Uuid)>,
 ) -> Result<Response, Error> {
     let tenant = allowed(&exports, &principal, &id).await?;
+    fresh(&principal)?;
     exports.content(Actor::from(&principal), tenant, export_id).await
 }
 
@@ -263,8 +274,8 @@ async fn download_export(
     params(("id" = String, Path, description = "Id or slug of the tenant."), ("export_id" = Uuid, Path, description = "Id of the export.")),
     responses(
         (status = 200, description = "The link.", body = Data<TenantExportLink>),
-        (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`).", body = Problem),
+        (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
+        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`). An API key or OAuth client cannot take a copy of the data: `step_up_not_delegable`.", body = Problem),
         (status = 503, description = "The tenant is under maintenance or being moved; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant or export; code `tenant_not_found` or `kernel.export_not_found`.", body = Problem),
         (status = 409, description = "The export is not `ready`; code `kernel.export_not_ready`.", body = Problem),
@@ -276,6 +287,7 @@ async fn export_link(
     Path((id, export_id)): Path<(String, Uuid)>,
 ) -> Result<crate::http::output::NoStore<Data<TenantExportLink>>, Error> {
     let tenant = allowed(&exports, &principal, &id).await?;
+    fresh(&principal)?;
     // Link mang token tải toàn bộ dữ liệu của khách: `no-store`, lớp idempotency không lưu nó.
     let link = exports.link(Actor::from(&principal), tenant, export_id).await?;
     Ok(crate::http::output::NoStore(Data { data: link }))
@@ -370,12 +382,14 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             "export_tenant",
             "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, \
              in the background; follow it with `kernel.get_tenant_export` until it is `ready`, \
-             then get a download link with `kernel.create_tenant_export_link`.",
+             then get a download link with `kernel.create_tenant_export_link`. Needs a person who signed in a \
+             moment ago: an API key or OAuth client is always refused (`step_up_not_delegable`).",
             move |_tenant: TenantContext, principal: Principal, input: ExportTenantInput| {
                 let exports = start.clone();
                 async move {
                     let id = own(&principal, input.tenant);
                     let tenant = allowed(&exports, &principal, &id).await?;
+                    fresh(&principal)?;
                     exports.request(Actor::from(&principal), tenant, "manual").await
                 }
             },
@@ -453,12 +467,14 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             "create_tenant_export_link",
             "Create a download link for a `ready` data export of a tenant: it works without signing in for 24 \
              hours, and a new link replaces the previous one. This is how to get the file's content. An AI agent's \
-             call waits for a person's approval.",
+             call waits for a person's approval; any other API key or OAuth client is refused \
+             (`step_up_not_delegable`).",
             move |_tenant: TenantContext, principal: Principal, input: ExportRef| {
                 let exports = link.clone();
                 async move {
                     let id = own(&principal, input.tenant);
                     let tenant = allowed(&exports, &principal, &id).await?;
+                    fresh(&principal)?;
                     exports.link(Actor::from(&principal), tenant, input.export_id).await
                 }
             },

@@ -9,10 +9,15 @@ use crate::error::Error;
 /// One registered kind: its declaration, how to find a record's unit and owner, and the module.
 type Entry = (ShareKind, Arc<dyn ShareTarget>, &'static str);
 
+/// The change feed of a kind that is also syncable (`SyncResource::shared_as`).
+pub(super) type SyncLink = (crate::sync::SyncLog, crate::sync::SyncResource);
+
 /// Registry of shareable kinds (`StartContext::shareable`). Cheap to clone.
 #[derive(Clone, Default)]
 pub(crate) struct Shareables {
     entries: Arc<RwLock<BTreeMap<&'static str, Entry>>>,
+    /// Kinds whose records are also synced offline, by kind name.
+    synced: Arc<RwLock<BTreeMap<&'static str, SyncLink>>>,
 }
 
 fn is_relation_name(name: &str) -> bool {
@@ -27,6 +32,7 @@ impl Shareables {
         kind: ShareKind,
         target: Arc<dyn ShareTarget>,
         catalog: &crate::access::PermissionCatalog,
+        sync: Option<SyncLink>,
     ) -> Result<(), Error> {
         let name = kind.name();
         let invalid = |why: String| Err(Error::internal(format!("shareable kind `{name}`: {why}")));
@@ -66,7 +72,15 @@ impl Shareables {
             return invalid("is registered twice".to_owned());
         }
         entries.insert(name, (kind, target, module));
+        if let Some(sync) = sync {
+            self.synced.write().unwrap_or_else(PoisonError::into_inner).insert(name, sync);
+        }
         Ok(())
+    }
+
+    /// The change feed of kind `name`, when its records are also synced offline.
+    pub(super) fn synced(&self, name: &str) -> Option<SyncLink> {
+        self.synced.read().unwrap_or_else(PoisonError::into_inner).get(name).cloned()
     }
 
     pub(super) fn get(&self, name: &str) -> Option<Entry> {

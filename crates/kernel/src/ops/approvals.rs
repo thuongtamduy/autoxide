@@ -355,8 +355,10 @@ async fn checked(
         };
         // Lệnh chạy trong phạm vi agent có LÚC XIN (người duyệt đã xét đúng phạm vi đó): chủ key được nới quyền trong
         // lúc chờ duyệt thì lần gửi lại không rộng hơn. Handler đọc `Principal` đã xác thực từ extension của request.
-        let bounded =
-            within_requested(&tenant, principal, &requester, &permissions, catalog).await?;
+        // Người duyệt đã xác nhận lại lúc duyệt (`decide`): việc đòi xác nhận riêng trong service không chặn key của agent.
+        let bounded = within_requested(&tenant, principal, &requester, &permissions, catalog)
+            .await?
+            .approved_by_person();
         parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
         return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
     }

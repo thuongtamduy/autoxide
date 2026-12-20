@@ -283,7 +283,9 @@ impl TenantExports {
         super::admin::plane(self.control())
     }
 
-    /// Requests an export of tenant `tenant`'s data (`reason`: `manual`, `subscription_canceled`). If a run is
+    /// Requests an export of tenant `tenant`'s data (`reason`: `manual`, `subscription_canceled`). It checks no
+    /// permission or re-confirmation: a person's request goes through the REST / MCP routes, which do; a module calls it
+    /// for an export the system starts (the file stays with the kernel: only those routes hand it out). If a run is
     /// already unfinished it returns that run and queues no more. `kernel.tenant_export_requested` is recorded
     /// exactly once per run: the run (control database) and the event (the tenant's database) are separate
     /// transactions, so if writing the event fails here, the run's job writes it (with the same actor) before it
@@ -571,7 +573,9 @@ impl TenantExports {
     }
 
     /// A download link that needs no sign-in for export `id` (24 hours, replaces the old link); `actor` is
-    /// written to the audit of the tenant.
+    /// written to the audit of the tenant. Like [`request`](Self::request) it checks no permission or
+    /// re-confirmation: the link hands out every record of the tenant, so only give it to a person through the REST /
+    /// MCP routes (which check both) or to the tenant's own administrators the system notifies.
     pub async fn link(
         &self,
         actor: Actor,

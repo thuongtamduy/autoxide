@@ -160,7 +160,7 @@ impl Placements {
     }
 
     /// Sets (`Some`) or removes (`None`, the tenant's files go back to the shared storage) the own file
-    /// storage of placement `name`. Stored encrypted (purpose [`PLACEMENT_STORAGE`]); never returns the secret
+    /// storage of placement `name`. Stored encrypted (purpose `PLACEMENT_STORAGE`); never returns the secret
     /// key. A placement that has tenants is refused (`tenant_placement_storage_in_use`: their files are in
     /// the old storage) unless `force`, for when the new storage already holds exactly those files (e.g. an
     /// access key change). Does not try to connect: a configuration error appears on the first file read /

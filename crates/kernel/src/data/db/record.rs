@@ -413,7 +413,7 @@ impl<R: Record, T: DbValue> Expr<R, T> {
 
     /// `expr = other`. `other` is another expression of the same record (`R::QUANTITY.expr() - R::RELEASED.expr()`),
     /// a column, or a constant (`Expr::value(0)`). A nullable side may face a non-nullable one (`Option<T>` against
-    /// `T`, [`Comparable`]); a `NULL` on either side never matches, on both databases (SQL semantics), for every
+    /// `T`, `Comparable`); a `NULL` on either side never matches, on both databases (SQL semantics), for every
     /// comparison including [`ne`](Self::ne).
     pub fn eq<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
         self.compare(other.into(), |left, right| left.eq(right))
@@ -640,7 +640,7 @@ impl<R: Record, T: DbValue> Selectable<R> for Agg<R, T> {
     }
 }
 
-/// A whole `select((…))` list (a tuple of [`Selectable`]); each row reads as `Out`.
+/// A whole `select((…))` list (a tuple of `Selectable`); each row reads as `Out`.
 pub trait Selection<R> {
     /// The tuple each row is read as.
     type Out;

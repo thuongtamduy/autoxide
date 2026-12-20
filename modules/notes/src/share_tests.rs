@@ -12,19 +12,19 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-const READ: &str = "notes.read";
-const WRITE: &str = "notes.write";
+pub(super) const READ: &str = "notes.read";
+pub(super) const WRITE: &str = "notes.write";
 /// Chia sẻ ghi chú không phải của mình đòi quyền này (`ShareKind::guarded_by`); chủ không cần.
 const PERSONAL: &str = "notes.read_personal";
 const ROLE: Uuid = Uuid::from_u128(0xA0);
-const KEY: Uuid = Uuid::from_u128(0xC0FFEE);
+pub(super) const KEY: Uuid = Uuid::from_u128(0xC0FFEE);
 
-struct Tree {
-    a: OrgId,
-    b: OrgId,
+pub(super) struct Tree {
+    pub(super) a: OrgId,
+    pub(super) b: OrgId,
 }
 
-fn member(user: u128, org: OrgId, grants: &[(&str, Scope)]) -> Principal {
+pub(super) fn member(user: u128, org: OrgId, grants: &[(&str, Scope)]) -> Principal {
     Principal::with_grants(
         Uuid::from_u128(user),
         grants.iter().map(|(name, scope)| {
@@ -49,7 +49,7 @@ fn elevated_until() -> autoxide_kernel::time::Timestamp {
     })
 }
 
-async fn app(test: &TestDatabase) -> (TestApp, Tree) {
+pub(super) async fn app(test: &TestDatabase) -> (TestApp, Tree) {
     let org = || OrgId::from_uuid(Uuid::now_v7());
     let tree = Tree { a: org(), b: org() };
     let full = [(READ, Scope::Subtree), (WRITE, Scope::Subtree), (PERSONAL, Scope::Subtree)];
@@ -106,6 +106,13 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
         )
         // API key "chỉ bản ghi đã chọn" của `north`.
         .principal("key", fenced_key(tree.a))
+        // Key gắn nút A chỉ đọc ghi chú của chính mình: ghi chú của người khác chỉ tới nó qua chia sẻ.
+        .principal(
+            "fenced_own",
+            member(12, tree.a, &[(READ, Scope::Own)])
+                .via_api_key(Uuid::from_u128(0xFC))
+                .with_fence(tree.a),
+        )
         // Toàn khách nhưng là key gắn nút A: bản ghi được chia ở nhánh B vẫn ngoài rào.
         .principal(
             "fenced",
@@ -125,7 +132,7 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
     (app, tree)
 }
 
-async fn call(
+pub(super) async fn call(
     app: &TestApp,
     method: &str,
     uri: &str,
@@ -142,7 +149,7 @@ async fn call(
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
-async fn create(app: &TestApp, who: &str, title: &str, org: OrgId) -> String {
+pub(super) async fn create(app: &TestApp, who: &str, title: &str, org: OrgId) -> String {
     let body = json!({"title": title, "body": "", "org_id": org.as_uuid()});
     let (status, created) = call(app, "POST", "/notes", who, Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
@@ -164,7 +171,7 @@ async fn titles(app: &TestApp, who: &str) -> Vec<String> {
     titles
 }
 
-async fn share(
+pub(super) async fn share(
     app: &TestApp,
     who: &str,
     note: &str,
@@ -590,7 +597,7 @@ async fn chia_dong_thoi_mot_dong() {
 
 /// Quyền tạm không tự kéo dài bằng chia sẻ cho chính mình: đang kích hoạt role thì chia cho mình / role
 /// mình giữ hết hạn cùng lần kích hoạt; membership có điều kiện thì không chia cho mình / nút mình được. Chia cho
-/// người khác vẫn như thường.
+/// người khác cũng hết hạn cùng lần kích hoạt (rút được khi quyền tạm kết thúc sớm).
 #[tokio::test]
 async fn quyen_tam_khong_tu_chia_se_cho_minh_lau_hon() {
     TestDatabase::run(async |test| {
@@ -612,7 +619,7 @@ async fn quyen_tam_khong_tu_chia_se_cho_minh_lau_hon() {
         let (status, other) =
             share(&app, "elevated", &note, "user", Uuid::from_u128(2), "viewer").await;
         assert_eq!(status, StatusCode::CREATED, "{other}");
-        assert!(other["data"]["expires_at"].is_null(), "{other}");
+        assert_eq!(other["data"]["expires_at"], until, "{other}");
 
         for (kind, subject) in [("user", Uuid::from_u128(7)), ("org", tree.a.as_uuid())] {
             let (status, refused) =
@@ -652,8 +659,9 @@ async fn chia_se_quyen_nhay_cam_doi_xac_nhan_lai() {
     .unwrap();
 }
 
-/// Xoá tài khoản xoá ghi chú của người đó cùng các dòng chia sẻ của chúng (như xoá từng ghi chú), không để
-/// dòng chia sẻ mồ côi trỏ tới ghi chú đã mất.
+/// Xoá tài khoản xoá ghi chú của người đó và kết thúc các chia sẻ của chúng (như xoá từng ghi chú): không chia sẻ
+/// nào còn hiệu lực trỏ tới ghi chú đã mất, dòng đã kết thúc (chờ sync báo thiết bị người được chia, rồi worker dọn)
+/// không giữ id người bị xoá.
 #[tokio::test]
 async fn xoa_tai_khoan_xoa_ca_chia_se_cua_ghi_chu() {
     use autoxide_kernel::event::{Delivered, EventHandler as _, Outbox};
@@ -677,11 +685,15 @@ async fn xoa_tai_khoan_xoa_ca_chia_se_cua_ghi_chu() {
         );
         service.handle(&deleted).await.unwrap();
         service.handle(&deleted).await.unwrap();
-        let sql = "SELECT object_id FROM kernel_shares WHERE object_kind = 'notes.note'";
-        let rows: Vec<(Uuid,)> =
+        let sql = "SELECT object_id, granted_by, ended_at IS NULL FROM kernel_shares \
+                   WHERE object_kind = 'notes.note'";
+        let rows: Vec<(Uuid, Uuid, bool)> =
             autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
         let note: Uuid = note.parse().unwrap();
-        assert!(!rows.iter().any(|(id,)| *id == note), "{rows:?}");
+        let of_note: Vec<_> = rows.iter().filter(|(id, _, _)| *id == note).collect();
+        // Còn dòng (kết thúc, không xoá: thiết bị cần dấu xoá) và mọi dòng đã kết thúc, không giữ người chia.
+        assert!(!of_note.is_empty(), "{rows:?}");
+        assert!(of_note.iter().all(|(_, by, live)| !live && by.is_nil()), "{rows:?}");
     })
     .await
     .unwrap();

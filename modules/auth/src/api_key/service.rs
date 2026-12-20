@@ -258,6 +258,14 @@ impl ApiKeyService {
         }
         let row = find.one().await?.ok_or_else(|| api_key_not_found(id))?;
         let user_id = row.user_id;
+        // Khoá dòng chủ key trước dòng key (như tạo, xoay key, khoá / xoá tài khoản): thứ tự người dùng → key → khoá ghi
+        // chia sẻ của khách ở mọi đường, không khoá chéo trên Postgres với lần xoá tài khoản thu hồi từng key.
+        transaction
+            .find::<crate::user::entity::UserRow>()
+            .filter(crate::user::entity::UserRow::ID.eq(user_id))
+            .for_update()
+            .one()
+            .await?;
         delete_key(&transaction, tenant, id).await?;
         let before = events::ApiKeySnapshot {
             user_id,

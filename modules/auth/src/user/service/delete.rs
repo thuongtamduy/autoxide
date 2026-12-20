@@ -12,6 +12,16 @@ use super::{UserService, not_a_person, revoke_durable_grants_in, user_not_found}
 use crate::events;
 
 impl UserService {
+    /// Chia sẻ bản ghi của kernel (`None`: chương trình không có): xoá tài khoản kết thúc quyền tạm của nó, rút luôn
+    /// chia sẻ người đó làm lúc giữ quyền tạm.
+    pub(crate) fn with_shares(
+        mut self,
+        shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
+    ) -> Self {
+        self.shares = shares;
+        self
+    }
+
     /// Xoá hẳn người dùng `id` (người thật) cùng mọi dữ liệu của nó trong module `auth` (phiên, key,
     /// passkey, MFA… xoá theo foreign key; token đặt lại mật khẩu và xác minh email trong
     /// bảng `auth_tokens` của kernel thì xoá ở đây, cùng transaction). Phát event [`USER_DELETED`] trong cùng
@@ -80,10 +90,22 @@ impl UserService {
             return Ok(false);
         }
         let admins_before = crate::role::count_active_admins(&transaction).await?;
+        // Lần kích hoạt role: không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ và chia sẻ làm bằng quyền tạm.
+        // Trước mọi lệnh đụng dòng chia sẻ (thu hồi key bên dưới): như người tự kết thúc kích hoạt (khoá lần kích hoạt
+        // rồi mới tới khoá ghi chia sẻ của khách), không khoá chéo trên Postgres.
+        crate::role::activation::end_all_of_user(
+            &transaction,
+            tenant,
+            &self.outbox,
+            self.shares.as_deref(),
+            actor,
+            id,
+        )
+        .await?;
+        // Thu hồi từng key trước khi xoá dòng (foreign key cũng xoá, nhưng không để lại event, và chia sẻ cho key — dòng
+        // của kernel — ở lại mang id key): audit log ghi rõ key nào chết cùng tài khoản.
+        crate::api_key::revoke_all_in(&transaction, tenant, &self.outbox, actor, id).await?;
         if row.kind == entity::SERVICE {
-            // Thu hồi từng key trước khi xoá dòng (foreign key cũng xoá, nhưng không để lại event): audit log ghi rõ key
-            // nào chết cùng tài khoản dịch vụ.
-            crate::api_key::revoke_all_in(&transaction, tenant, &self.outbox, actor, id).await?;
             let event =
                 events::ServiceAccountDeleted { before: super::service_account_snapshot(&row) };
             let subject = events::user_subject(id);
@@ -96,9 +118,6 @@ impl UserService {
         }
         autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
             .forget(&transaction, tenant, &id.to_string())
-            .await?;
-        // Lần kích hoạt role: không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ.
-        crate::role::activation::end_all_of_user(&transaction, tenant, &self.outbox, actor, id)
             .await?;
         // Liên kết đăng nhập ngoài: không có foreign key, xoá cùng transaction.
         crate::oidc::identity::delete_for_user(&transaction, id).await?;

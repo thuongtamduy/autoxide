@@ -7,7 +7,7 @@
 //! The ledger of backup runs is the control-plane table `kernel_backups` (main database). The `active_key`
 //! column holds the database name while a run is in progress and `NULL` when done; a unique index on it
 //! prevents two concurrent runs for one database even with many workers (multiple `NULL`s are allowed on both
-//! SQLite and Postgres). A `running` run whose `heartbeat_at` is older than [`STALE_AFTER`] (the process
+//! SQLite and Postgres). A `running` run whose `heartbeat_at` is older than `STALE_AFTER` (the process
 //! died) is marked `failed` before a new run is opened.
 
 use crate::time::Timestamp;

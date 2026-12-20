@@ -3696,7 +3696,7 @@ export type Data_Share = {
     created_at: string;
     /** When the share ends; `null`: until revoked. */
     expires_at?: string | null;
-    /** Who shared it. */
+    /** Who shared it; the nil UUID once the sharer's account is deleted. */
     granted_by: string;
     id: string;
     /** Id of the shared record. */
@@ -9090,7 +9090,7 @@ export type Page_Share = {
     created_at: string;
     /** When the share ends; `null`: until revoked. */
     expires_at?: string | null;
-    /** Who shared it. */
+    /** Who shared it; the nil UUID once the sharer's account is deleted. */
     granted_by: string;
     id: string;
     /** Id of the shared record. */
@@ -11072,7 +11072,7 @@ export type Share = {
   created_at: string;
   /** When the share ends; `null`: until revoked. */
   expires_at?: string | null;
-  /** Who shared it. */
+  /** Who shared it; the nil UUID once the sharer's account is deleted. */
   granted_by: string;
   id: string;
   /** Id of the shared record. */

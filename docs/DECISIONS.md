@@ -1210,14 +1210,23 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 - **Step-up ("sudo mode", RFC 9470):** permission `destructive` / `money` và permission khách đánh dấu
   (`auth.step_up_permissions`) chỉ dùng khi lần xác thực của phiên còn mới. `auth.step_up` = `true` | `multi_factor` |
-  `false`. API key và job không bị hỏi: việc nhạy cảm của agent đi đường duyệt.
-  Giới hạn: API key giữ `kernel.settings.manage` tắt được step-up của khách — không cấp quyền đó cho key.
+  `false`. API key và job không bị hỏi khi DÙNG permission đó: key do người đã xác nhận tạo, việc nhạy cảm của agent
+  đi đường duyệt.
+- **Việc service đòi xác nhận riêng (`Principal::require_fresh`) từ chối API key và client OAuth** (403
+  `step_up_not_delegable`, kể cả job chúng bắt đầu và khi khách tắt step-up); lệnh agent đã có người duyệt
+  (`x-approval`, người duyệt vừa step-up) thì qua. Job do một người bắt đầu qua khi lúc bắt đầu người đó vừa xác nhận
+  (hay khách không hỏi) — snapshot giữ điều đó; phiên cũ thì việc đòi xác nhận trong job bị từ chối (403
+  `step_up_not_at_start`; snapshot cũ không có dấu tính là chưa xác nhận). "Xem như" bị từ chối (403 `step_up_viewing`): người xem không mang lần
+  xác nhận nào của chính họ, kể cả việc chỉ đọc như tải bản xuất dữ liệu khách.
+  Vì: chương trình không bao giờ xác nhận lại được; cho qua thì key giữ `kernel.settings.manage` tắt được chính
+  step-up của khách, trao quyền, đổi nơi nhận tiền mà không người nào xác nhận.
 - **`sensitive_data` không tự đòi:** phần lớn là XEM dữ liệu cá nhân, người làm cả ngày, còn client OAuth (MCP) không bao
   giờ có lần xác thực gần nên sẽ mất hẳn quyền đọc. Việc dưới nó mà trao quyền vào cho người / máy khác đòi rõ bằng
   `Principal::require_fresh` trong service; việc đó không bao giờ chạy qua luật tự động (`step_up_not_automatable`), vì
   lúc lưu luật chỉ thấy permission khai trên tool.
-  Giới hạn: xuất toàn bộ dữ liệu khách (`kernel.data.export`) cũng không tự đòi; bù bằng event
-  `kernel.tenant_export_accessed`, khách muốn chặt hơn thì đánh dấu ở `auth.step_up_permissions`.
+- **Lấy bản sao toàn bộ dữ liệu khách đòi step-up:** xin xuất, tải về, tạo link tải (`kernel.data.export`, cả nhân sự
+  nền tảng dùng `kernel.tenants.operate`) gọi `require_fresh`; xem danh sách, trạng thái, huỷ thì không (không trao dữ
+  liệu). API key / client OAuth không làm được (link do agent xin và người duyệt thì được).
 - **Duyệt MỌI lệnh của agent đòi step-up:** chương trình chạy lệnh không bao giờ bị hỏi, và kernel không biết lệnh nào trao
   quyền rủi ro cao. Luật tự động không quyết yêu cầu duyệt.
 - **Cài đặt nới step-up** (`auth.step_up`, `auth.step_up_permissions`, `auth.api_keys.require_approval`) đòi step-up theo
@@ -1236,9 +1245,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trị viên (vd chỉ đăng nhập bằng OIDC / SCIM) rồi dùng phiên mới.
 - **Webhook:** `webhooks.manage` là `sensitive_data` (điểm nhận là chương trình nhận dữ liệu cá nhân); tạo, đổi `url` /
   `events`, bật lại đòi step-up.
-- **Cài đặt theo nút nới kiểm soát** (`OrgSetting::needs_step_up`) đòi step-up khi đổi, xoá, hay dời nút (dời đổi giá
-  trị kế thừa); cài đặt module canh bằng permission riêng (`OrgSetting::guarded_by`) đòi permission đó. Đòi cả khi siết
-  (một luật cho mọi giá trị).
+- **Cài đặt theo nút nới kiểm soát** (`OrgSetting::needs_step_up`) đòi step-up khi đổi, xoá, hay dời nút làm đổi giá
+  trị kế thừa của nó (dời không đổi giá trị nào như vậy thì API key, agent vẫn dời được); cài đặt module canh bằng
+  permission riêng (`OrgSetting::guarded_by`) đòi permission đó. Đòi cả khi siết (một luật cho mọi giá trị).
 
 ### Role, permission, phạm vi
 
@@ -1260,13 +1269,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: không có module nào công bố `dyn Authenticator` (máy chủ ghép bằng `autoxide::Autoxide` không có `auth`) thì
   ĐÓNG — lượt nhập, thư có đính kèm gửi thay, endpoint nhánh đều bị từ chối / tạm dừng; không có bộ xác thực thì cũng
   không request nào đăng nhập được, nên thực tế chỉ gặp ở test tự dựng (`TestAppBuilder::publish_users`). Bộ xác thực
-  ngoài giữ mặc định `acting_principal_of` / `principal_of` (`None`) cũng bị từ chối; phát key thu hồi được mà không cài
-  `credential_active` thì key thu hồi không dừng việc. Người vào từ khách khác (uỷ quyền, hỗ trợ) không nhập hàng loạt
-  được: job không có request để kiểm lại lối vào. Phiên chỉ kiểm với `Acting` (webhook `Standing` không tắt vì người
+  ngoài giữ mặc định `acting_principal_of` / `principal_of` (`None`), `credential_active` / `session_active` (`false`)
+  cũng bị từ chối cho việc bắt đầu bằng key / phiên — mặc định đóng. Người vào từ khách khác (uỷ quyền, hỗ trợ) và
+  người "xem như" không nhập hàng loạt được (từ chối ngay lúc tạo, `actor_revoked`): job không có request để kiểm lại
+  lối vào. Phiên chỉ kiểm với `Acting` (webhook `Standing` không tắt vì người
   cấu hình đăng xuất); phiên hết hạn vẫn tính là còn (như credential). Module `auth` cài `session_active`: đăng xuất, "đăng
   xuất mọi nơi", đổi mật khẩu, khoá tài khoản, chạm hạn tuyệt đối (họ refresh token bị thu hồi) dừng việc ở lần kiểm
   kế tiếp; phiên chỉ hết hạn không hoạt động vẫn còn tới khi job dọn xoá token (`KEEP_EXPIRED_SESSION_DAYS`, 7 ngày); bộ xác thực
-  ngoài không cài (mặc định `true`) thì đăng xuất không dừng việc đã chạy. Bản chụp chụp lại từ principal đã khôi
+  ngoài không cài thì việc bắt đầu từ phiên bị từ chối. Bản chụp chụp lại từ principal đã khôi
   phục (job của duyệt lệnh / MCP) không mang phiên: chỉ bớt một lớp kiểm, không nới quyền. Ngoài
   khung giờ (với `Acting`) hay gói bỏ API key thì việc thất bại luôn, không chờ. Chậm nhất một lô (200 dòng, mục Nhập dữ liệu hàng
   loạt) sau lúc thu hồi vẫn được ghi.
@@ -1331,8 +1341,50 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Salesforce profile + sharing); deny, rào khách, rào nút của API key vẫn áp. Chỉ người tự với tới bản ghi bằng phạm vi
   của mình và có mọi permission của quan hệ mới chia / thu hồi; người được chia không chia tiếp, không tự gia hạn. Lệnh
   chia do AI agent gọi chờ người duyệt.
-  Giới hạn: chia cho người khác có thể sống lâu hơn quyền tạm của người chia (thu hồi bằng tay); tách / gộp khách thì
-  chia sẻ ở lại khách nguồn; sync ngoại tuyến (`SyncLog`) không xét chia sẻ (đóng, không lộ).
+- **Chia sẻ lúc đang giữ quyền tạm** (role kích hoạt có hạn): MỌI chia sẻ (cho mình, người khác, key "chỉ bản ghi đã
+  chọn") có hạn không vượt hạn quyền tạm và mang dấu `kernel_shares.temporary_until`; quyền tạm kết thúc sớm thì module
+  xác thực gọi `Shares::withdraw_temporary` trong transaction kết thúc đó — người giữ tự kết thúc, gỡ membership / luật
+  kích hoạt, xoá role, xoá tài khoản (rút mọi chia sẻ có dấu của người đó, event `kernel.share_revoked`). Vì: không
+  biết permission nào đến từ role tạm — đóng thay vì mở. Chia bằng quyền tạm không đè chia sẻ lâu dài đã có (cùng bản
+  ghi, người nhận, quan hệ): rút quyền tạm không được lấy mất chia sẻ người khác đã cho.
+  Khoá: mọi lệnh ghi nhiều dòng chia sẻ (kết thúc theo bản ghi / người chia / chủ thể, rút ngắn hạn, bỏ người chia) lấy
+  chung một advisory lock theo khách trước khi đụng dòng (Postgres; SQLite vốn ghi tuần tự), và transaction kết thúc
+  quyền tạm khoá lần kích hoạt trước: chúng chạy lần lượt trong một khách, không khoá chéo — kể cả transaction đụng dòng
+  chia sẻ qua nhiều lượt (xoá role, xoá tài khoản). Chia lại khoá dòng chia sẻ trước khi quyết, nên thu hồi cùng lúc
+  không bị "hồi sinh".
+  Thu hồi một key khoá dòng chủ key trước dòng key, như xoá / khoá tài khoản: thứ tự người dùng → key → khoá ghi chia
+  sẻ ở mọi đường.
+  Giới hạn: lệnh chia đang chạy đúng lúc quyền tạm kết thúc sớm (quyền đọc lúc xác thực) có thể ra chia sẻ sống tới hạn
+  cũ của quyền tạm; lệnh chia chạy đúng lúc bản ghi bị xoá có thể để lại dòng chia sẻ còn sống của bản ghi không còn
+  (không ai đọc được gì qua nó); khoá / tắt tài khoản hay mất MFA không kết thúc lần kích hoạt nên không rút chia sẻ. Cả hai vẫn hết
+  theo hạn quyền tạm (trần `max_minutes` của luật kích hoạt).
+  Giới hạn: tách / gộp khách thì chia sẻ ở lại khách nguồn.
+- **Sync ngoại tuyến xét chia sẻ** khi tài nguyên khai `SyncResource::shared_as(kind)`: luồng thay đổi lọc như
+  `scope_on` (phạm vi HOẶC được chia, key "chỉ bản ghi đã chọn" chỉ thấy bản ghi chia cho key); chia sẻ ghi một dòng
+  thay đổi để thiết bị người được chia nhận ngay.
+- **Chia sẻ kết thúc gửi dấu xoá theo người nhận:** thu hồi, rút quyền tạm, xoá bản ghi KẾT THÚC dòng
+  (`kernel_shares.ended_at`, bỏ người chia `granted_by`) thay vì xoá; luồng thay đổi của người gọi thêm mục cho bản ghi
+  có chia sẻ tới họ kết thúc hay hết hạn sau con trỏ (tới dòng cuối trang, key "chỉ bản ghi đã chọn" chỉ theo chia sẻ
+  cho key, rào nút áp như mục thường) — module tải lại theo quyền hiện tại (`read_latest()`, bản sao trễ sẽ giữ bản
+  ghi trên thiết bị mãi; tải theo khúc 500 id), không đọc được nữa thì là dấu xoá; trang vì thế có thể dài hơn
+  `limit`. Các mục này đứng ĐẦU trang, mang con trỏ thiết bị gửi lên (trang không có dòng thay đổi thì mục cuối mang
+  con trỏ cuối trang): thiết bị lưu con trỏ sau từng mục rồi dừng giữa trang vẫn nhận lại chúng lần sau. Worker
+  dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn thế đã phải tải lại). Xoá chủ thể (người
+  dùng, API key, role) thì xoá thẳng mọi dòng của chủ thể đó (nút không bị xoá, chỉ đổi trạng thái). Xoá tài khoản
+  người chia: chia sẻ người đó làm ở lại (của bản ghi) nhưng bỏ id họ (`granted_by` = UUID rỗng).
+  Vì: dòng thay đổi cũ của bản ghi nằm ở nút của chủ, người hết được chia không còn thấy; đọc thẳng từ chia sẻ không
+  cần ghi gì lúc hết hạn và không cần bảng mới (dòng chia sẻ đã có người nhận và bản ghi).
+  Giới hạn: mất phạm vi (đổi nút, mất role, role / nút được chia bị xoá) không gửi dấu xoá — luồng thay đổi theo bản
+  ghi, không giữ ai từng là thành viên role / nút; app tải lại danh sách để dọn. Theo role / nút HIỆN TẠI: người vừa
+  vào role có thể nhận dấu xoá (chỉ id, cùng khách, qua rào nút) của bản ghi từng chia cho role mà họ chưa từng thấy.
+  Thu hồi ghi một dòng thay đổi ở nút hiện tại của bản ghi (như lúc chia): người có rào nút chỉ nhận dấu xoá cho bản
+  ghi có dòng thay đổi trong rào, và dòng lúc chia có thể đã bị dọn. Giới hạn: chia sẻ sống lâu hơn hạn giữ của sync
+  rồi tự HẾT HẠN (không ai ghi gì) không tới thiết bị người có rào nút nếu bản ghi không đổi trong hạn giữ.
+  Giới hạn: số mục chia sẻ đã kết thúc trong một trang không có trần (một lệnh kết thúc hàng loạt ghi cùng một mốc
+  `ended_at`, con trỏ là mốc mili giây nên không cắt được giữa các dòng trùng mốc); kết thúc rất nhiều chia sẻ của một
+  người cùng lúc thì trang đó lớn và chậm. Cần con trỏ có khoá phụ mới chia trang được.
+  Key "chỉ bản ghi đã chọn" chỉ theo chia sẻ cho key: chủ key chỉ chọn được bản ghi mình quản lý bằng phạm vi của chính
+  mình (không qua chia sẻ), nên key mất bản ghi theo chủ là mất phạm vi — cùng giới hạn trên.
 - **Ai giữ permission X ở nút Y** (`unstable::access::PermissionHolders`, `auth` cung cấp; module dùng khai
   `Manifest::optional`): trang keyset theo user id, chỉ tài khoản của khách. Người có trong kết quả khi và chỉ khi
   `require_at(X, OrgTarget::unowned(Y))` (X không theo nút: `require`) qua với quyền chạy nền của họ (X phải có trong
@@ -1599,8 +1651,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đã xác thực của phiên xem mang `Autoxide-View-As: <phiên>`. Client OAuth ghi `direct`, grant ở `api_key_id`.
   Vì: khách truy được từng thao tác của từng lần cấp / phiên xem; hai cột vì nhân sự "xem như" qua lần cấp `support`
   có cả hai.
-  Giới hạn: nhật ký kỹ thuật — giữ `AUTOXIDE_REQUEST_LOG_DAYS` ngày, ghi bất đồng bộ, hàng đầy thì bỏ dòng; bằng chứng
-  lâu dài là event của lần cấp. Lần vào giữ kín không ghi.
+  Hàng đầy: dòng thường bỏ ngay (`kernel_request_log_dropped_total`); dòng có đường vào khác `direct` / đang xem như
+  chờ chỗ ở nền tối đa 5 giây, nhiều nhất 1000 dòng chờ cùng lúc (request không chờ), quá hạn / quá trần mới bỏ
+  (`kernel_request_log_traced_dropped_total`, log cảnh báo). Vì: người ghi giải phóng 200 dòng mỗi `INSERT`; vài giây
+  phủ một lần nghẽn qua, database kẹt hẳn thì không dồn task chờ vô hạn.
+  Giới hạn: nhật ký kỹ thuật — giữ `AUTOXIDE_REQUEST_LOG_DAYS` ngày; bằng chứng lâu dài là event của lần cấp. Lần vào
+  giữ kín không ghi.
 - **Chặn ghi khi "xem như" / chỉ đọc ở kernel, ghi phụ ở service:** kernel từ chối mọi method ghi REST và tool MCP không
   `read_only` (`read_only_access`) trước handler. Ghi phụ trong một lần đọc (đánh dấu đã đọc, lần thấy cuối, đang
   online) do service bỏ khi `Principal::is_viewing()`; event kiểm toán (`kernel.sensitive_data_read`…) vẫn ghi, với
@@ -1939,6 +1995,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Một hệ cài đặt `SettingSystem`, hai phạm vi, mỗi khoá một phạm vi**: cấp khách (kỹ thuật, đối tác, link, có secret)
   và theo cây (chính sách theo cửa hàng, kế thừa nút gần nhất). Biến môi trường là mặc định; giá trị lưu mà sai thì dùng
   giá trị chung. Module đọc `SettingSystem`, không phụ thuộc `organizations`.
+- **Kiểm cài đặt cấp khách bằng dữ liệu của khách** (`SettingSystem::guard`, trait `SettingGuard`): module đăng ký trong
+  `start`; chạy ở mọi đường đặt / gỡ (REST, nhân sự nền tảng, MCP), sau quyền và step-up, trong transaction ghi sau khoá
+  cài đặt của khách; lỗi của module tới người gọi nguyên vẹn. Vì: giá trị đúng dạng vẫn có thể nguy hiểm cho khách
+  này lúc này (`auth.sso_only` khi chưa có tài khoản khẩn cấp). Module vẫn tự kiểm chiều ngược (gỡ thứ cài đặt cần).
+- **Module cache dữ liệu theo khách dùng chung nhịp `AUTOXIDE_TENANCY_CACHE_SECONDS`** (`TenantDirectory::cache_ttl`),
+  không viết cứng: một biến cho mọi thứ "máy chủ khác thấy thay đổi sau bao lâu".
 - **Hạn mức số nút giữ chỗ theo từng lần tính** (`organizations`): tạo nút dùng mã `organizations.unit:<id>`, bỏ lưu
   trữ / đổi loại mỗi lần một mã mới `organizations.unit:<id>:<slot>`; dòng nút nhớ mã đang tính (`quota_slot` chung,
   `type_slot` theo loại), lưu trữ / đổi loại trả đúng mã đọc trong transaction đã khoá.

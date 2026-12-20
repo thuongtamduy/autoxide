@@ -296,6 +296,15 @@ impl Authenticator for ApiKeyLimited {
         self.inner.credential_active(tenant, credential).await
     }
 
+    async fn session_active(
+        &self,
+        tenant: &crate::tenancy::TenantContext,
+        user_id: Uuid,
+        session: Uuid,
+    ) -> Result<bool, Error> {
+        self.inner.session_active(tenant, user_id, session).await
+    }
+
     async fn role_exists(
         &self,
         tenant: &crate::tenancy::TenantContext,
@@ -451,6 +460,23 @@ mod tests {
         ) -> Result<Option<Principal>, Error> {
             Ok(Some(Principal::new(user_id, ["acting".to_owned()])))
         }
+
+        async fn credential_active(
+            &self,
+            _: &crate::tenancy::TenantContext,
+            _: Uuid,
+        ) -> Result<bool, Error> {
+            Ok(true)
+        }
+
+        async fn session_active(
+            &self,
+            _: &crate::tenancy::TenantContext,
+            _: Uuid,
+            _: Uuid,
+        ) -> Result<bool, Error> {
+            Ok(true)
+        }
     }
 
     // Lớp giới hạn API key bọc ngoài bộ xác thực thật: nó phải chuyển `acting_principal_of` vào trong,
@@ -475,6 +501,10 @@ mod tests {
         assert_eq!(acting.permissions(), ["acting"]);
         let standing = limited.principal_of(&tenant, user).await.unwrap().unwrap();
         assert_eq!(standing.permissions(), ["standing"]);
+        // Mặc định của trait là `false` (đóng): lớp bọc không chuyển tiếp thì mọi job bắt đầu bằng key / phiên
+        // bị từ chối dù key, phiên còn sống.
+        assert!(limited.credential_active(&tenant, user).await.unwrap());
+        assert!(limited.session_active(&tenant, user, user).await.unwrap());
     }
 
     #[test]

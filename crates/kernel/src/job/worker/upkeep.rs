@@ -127,6 +127,11 @@ impl Worker {
                     tracing::warn!(placement = %name, error = %error, "purging a sync log failed");
                 }
             }
+            // Chia sẻ đã kết thúc chỉ còn để sync báo thiết bị bỏ bản ghi: quá hạn giữ của sync thì xoá.
+            let before = crate::time::Timestamp::now() - self.share_keep;
+            if let Err(error) = crate::access::Shares::purge_ended(database, before).await {
+                tracing::warn!(placement = %name, error = %error, "purging ended shares failed");
+            }
             // Lịch sử job người dùng theo dõi (`kernel_job_runs`): dọn theo hạn. Lỗi chỉ ghi log như bộ đếm bên dưới.
             match super::super::runs::purge(database).await {
                 Ok(deleted) if deleted > 0 => tracing::info!(deleted, "old tracked jobs purged"),

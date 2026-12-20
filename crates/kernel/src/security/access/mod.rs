@@ -44,6 +44,7 @@ pub(crate) mod oauth;
 mod properties;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod share;
+mod share_sync;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod step_up;
 mod types;
@@ -120,9 +121,15 @@ pub struct Principal {
     /// Rebuilt from a [`PrincipalSnapshot`] (a job or an approved command running later): the credential is
     /// [`Credential::Job`](oauth::Credential::Job), never the person's session.
     restored: bool,
+    /// Rebuilt from a snapshot taken when the person had NOT confirmed it was them recently (their session was stale
+    /// under the tenant's re-confirmation): [`Principal::require_fresh`] refuses in the job, as it would have then.
+    unconfirmed: bool,
     /// The sign-in session the request arrived with (attached by the authenticating module), so a service can check
     /// inside its write transaction that the session was not ended meanwhile.
     session: Option<Uuid>,
+    /// An agent's command a person approved (approval layer): the approver confirmed it was them, so the command's
+    /// own re-confirmation ([`Principal::require_fresh`]) does not refuse the agent's credential.
+    approved: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -204,7 +211,9 @@ impl Principal {
             view_session: None,
             oauth: None,
             restored: false,
+            unconfirmed: false,
             session: None,
+            approved: false,
         }
     }
 

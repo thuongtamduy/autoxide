@@ -14,7 +14,7 @@
 //! - A compressed body is another representation (RFC 9110 §8.8.3): the HTTP layer appends `-gzip` / `-br` to its
 //!   `ETag`; `If-Match` and `If-None-Match` read such an `ETag` as the same version. `If-Match` takes a list.
 //! - Reading: the client sends the `ETag` back in `If-None-Match`; if it still matches, the kernel's HTTP layer
-//!   returns `304 Not Modified` with no body (see [`if_none_match`]); every `GET` with an `ETag` qualifies,
+//!   returns `304 Not Modified` with no body (see `if_none_match`); every `GET` with an `ETag` qualifies,
 //!   with nothing more to write.
 
 use crate::time::Timestamp;
@@ -263,7 +263,7 @@ pub(crate) fn if_none_match(headers: &axum::http::HeaderMap, etag: &str) -> bool
     )
 }
 
-/// [`if_none_match`] on the kernel's [`Headers`](crate::http::Headers) (a handler takes `headers: Headers`): whether
+/// `if_none_match` on the kernel's [`Headers`](crate::http::Headers) (a handler takes `headers: Headers`): whether
 /// `If-None-Match` matches `etag`, every `If-None-Match` header counted. A match means the client already has this
 /// version: answer 304 (`StreamedDownload::not_modified`).
 pub fn none_match(headers: &crate::http::Headers, etag: &str) -> bool {
