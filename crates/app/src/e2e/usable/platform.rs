@@ -50,7 +50,7 @@ async fn thong_bao_mau_nhap_nhat_ky_gui_va_push() {
         let message = messages[0]["id"].as_str().unwrap_or_else(|| panic!("{messages}")).to_owned();
         get(&app, &format!("/api/v1/notifications/messages/{message}")).await;
 
-        let subscription = json!({"endpoint": "https://push.example/send/abc",
+        let subscription = json!({"endpoint": "https://fcm.googleapis.com/fcm/send/abc",
                                   "keys": {"p256dh": "B".repeat(87), "auth": "a".repeat(22)}});
         let created = expect(&app, "POST", "/api/v1/notifications/me/push-subscriptions", ADMIN, Some(subscription), 201).await;
         let path = format!("/api/v1/notifications/me/push-subscriptions/{}", id(&created));

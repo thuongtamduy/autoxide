@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use autoxide_kernel::event::Change;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 // --- Role, membership ---
@@ -312,7 +312,8 @@ pub(crate) struct GuardrailTenant {
 // --- Hỗ trợ của nền tảng, xem như ---
 
 /// A support access grant, as events tell it.
-#[derive(Debug, Serialize, Schema)]
+// `Deserialize`: bộ chuyển (`support::relay`) đọc lại payload ở outbox khách nền tảng để ghi sang khách đích.
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SupportGrantSnapshot {
     /// The tenant the staff may enter.
     pub tenant_id: Uuid,
@@ -338,6 +339,11 @@ pub(crate) struct SupportGrantSnapshot {
     pub scope: String,
     /// The approved request that led to the grant; `null` when granted directly.
     pub request_id: Option<Uuid>,
+    /// Whether the grant is kept from the tenant (`legal_request` only); the tenant receives events about the grant
+    /// only while this is `false`.
+    // Cố ý KHÔNG `#[serde(default)]`: mặc định `false` thì `support::relay` chuyển cả lần cấp `legal_request` đang giữ
+    // kín sang khách. Event ghi trước khi có trường này làm relay báo lỗi (đã được code cũ chép sang khách, không mất gì).
+    pub withhold_notice: bool,
 }
 
 /// Payload of `auth.support_access_granted`: `after` is the grant.
@@ -355,6 +361,10 @@ pub(crate) struct SupportAccessRevoked(pub Change<SupportGrantSnapshot>);
 /// Payload of `auth.support_access_expired`: `after` is the grant that ran out.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct SupportAccessExpired(pub Change<SupportGrantSnapshot>);
+
+/// Payload of `auth.support_access_disclosed`: the grant before and after the notice hold was lifted.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct SupportAccessDisclosed(pub Change<SupportGrantSnapshot>);
 
 /// How platform staff may enter a tenant's data.
 #[derive(Debug, Serialize, Schema)]

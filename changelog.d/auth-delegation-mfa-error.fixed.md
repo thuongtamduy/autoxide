@@ -1,0 +1,1 @@
+- A person entering a child tenant through a delegation whose role requires two-step sign-in they have not set up now gets 403 `mfa_enrollment_required` (as in their home tenant) instead of `permission_denied`.

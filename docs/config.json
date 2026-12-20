@@ -289,6 +289,15 @@
       "tier": "advanced"
     },
     {
+      "default": "200",
+      "description": "Most phone verification codes one tenant sends by SMS per hour, to any numbers (1 to 100000), so the accounts of one tenant cannot run up the SMS bill by asking codes for many numbers.",
+      "name": "AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": null,
       "description": "Country calling code (1 to 3 digits, without `+`) for phone numbers an account owner writes in national form (`0912 345 678`) when adding their phone number. Unset: the number must be international (`+84912345678` or `0084912345678`); a national number is refused.",
       "name": "AUTOXIDE_AUTH_PHONE_COUNTRY_CODE",
@@ -1354,6 +1363,15 @@
       "default": null,
       "description": "Country calling code (1 to 3 digits, without `+`) for phone numbers written in national form (`0912 345 678`). Unset: phone recipients must be international (`+84912345678` or `0084912345678`); a national number is refused.",
       "name": "AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "fcm.googleapis.com,jmt17.google.com,push.services.mozilla.com,notify.windows.com,push.apple.com",
+      "description": "Push services a browser's web push subscription may point to, comma-separated host names (no port: endpoints use the default https port); a subscription endpoint on one of them or on a subdomain of one is accepted, any other is refused (`notifications.push_subscription_invalid`). The default covers the push services of Chrome, Edge, Firefox, Opera, Samsung Internet and Safari. Setting it replaces the default: to also accept your own push server, list the default hosts plus yours. Each entry needs at least two labels, must not be an IP address, and an internationalized name is written in punycode (`xn--…`); prefer the narrowest name — a broad suffix such as `googleapis.com` lets subscriptions point at every service under it.",
+      "name": "AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS",
       "old_names": [],
       "required": false,
       "secret": false,

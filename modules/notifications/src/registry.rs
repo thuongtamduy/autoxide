@@ -333,8 +333,7 @@ pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
 ).server_only();
 
 /// Loại tin `privacy` gửi tới địa chỉ thô của người không tài khoản / người giám hộ (kết quả yêu cầu, link yêu cầu, xác
-/// nhận địa chỉ): địa chỉ không bao giờ ra API đọc nhật ký gửi, và job dọn xoá nó (cùng tham số, có thể mang token) sau
-/// 2 ngày thay vì hạn lưu của nhật ký.
+/// nhận địa chỉ): không ghi dòng nhật ký gửi, đi thẳng sang `mail` dạng người nhận riêng tư (`crate::private_mail`).
 pub(crate) const PRIVATE_ADDRESS_KINDS: [NotificationKind; 7] = [
     PRIVACY_OUTCOME_EXTENDED,
     PRIVACY_OUTCOME_COMPLETED,

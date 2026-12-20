@@ -425,5 +425,6 @@ pub fn phone_service(
         country: country.map(str::to_owned),
         tenants: autoxide_testkit::tenant_directory(&services.database, &manifest()),
         server_per_number: 10,
+        tenant_per_hour: 200,
     }
 }

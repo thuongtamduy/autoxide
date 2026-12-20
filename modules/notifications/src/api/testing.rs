@@ -52,11 +52,6 @@ impl FakeNotifier {
         lock(&self.state).sent.clone()
     }
 
-    /// Messages created of kind `kind`.
-    pub fn sent_of(&self, kind: &str) -> Vec<Notification> {
-        lock(&self.state).sent.iter().filter(|sent| sent.kind == kind).cloned().collect()
-    }
-
     /// Every `notify` call, including duplicate `dedupe_key` (counts how many times the module called).
     pub fn calls(&self) -> Vec<Notification> {
         lock(&self.state).calls.clone()

@@ -178,7 +178,25 @@ impl RoleService {
         lasting: bool,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
         let all_staff = self.mfa_policy.all_staff(tenant).await?;
-        principal_on(read, tenant, &self.catalog, user_id, session, facts, lasting, all_staff).await
+        // Hạn hiện tại của khách (qua cache cài đặt: thường không thêm câu nào), chỉ khi có phiên.
+        let limits = match (&self.session_limits, session) {
+            (Some(limits), Some(_)) => Some(tokio::try_join!(
+                limits.policy.session_ttl(tenant, limits.idle),
+                limits.policy.session_max(tenant, limits.max),
+            )?),
+            _ => None,
+        };
+        principal_on(
+            read,
+            tenant,
+            &self.catalog,
+            user_id,
+            (session, limits),
+            facts,
+            lasting,
+            all_staff,
+        )
+        .await
     }
 
     /// Quyền LÂU DÀI (như [`Self::lasting_principal`]) của người dùng `user_id`, đọc trên `connection` — transaction ghi
@@ -207,7 +225,8 @@ pub(crate) async fn lasting_principal_on<H: Handle<Access = InTenant>>(
     all_staff: bool,
 ) -> Result<Principal, Error> {
     let found =
-        principal_on(connection, tenant, catalog, user_id, None, None, true, all_staff).await?;
+        principal_on(connection, tenant, catalog, user_id, (None, None), None, true, all_staff)
+            .await?;
     Ok(found.map_or_else(
         || Principal::new(user_id, []).in_tenant(tenant.id()),
         |(_, principal, _)| principal,
@@ -221,7 +240,10 @@ async fn principal_on<H: Handle<Access = InTenant>>(
     tenant: &TenantContext,
     catalog: &PermissionCatalog,
     user_id: Uuid,
-    session: Option<Uuid>,
+    (session, limits): (
+        Option<Uuid>,
+        Option<(autoxide_kernel::time::Duration, autoxide_kernel::time::Duration)>,
+    ),
     facts: Option<&RequestFacts>,
     lasting: bool,
     all_staff: bool,
@@ -235,12 +257,24 @@ async fn principal_on<H: Handle<Access = InTenant>>(
     // `'x'` khi còn, NULL khi không; không có phiên thì cờ luôn `'x'`.
     let live_flag = match session {
         Some(session) => {
-            let live = read
+            let now = autoxide_kernel::time::Timestamp::now();
+            let mut live = read
                 .sub(RefreshTokenRow::TENANT_ID)
                 .filter(RefreshTokenRow::FAMILY_ID.eq(session))
                 .filter(RefreshTokenRow::USED_AT.is_null())
                 .filter(RefreshTokenRow::REVOKED_AT.is_null())
-                .filter(RefreshTokenRow::EXPIRES_AT.gt(autoxide_kernel::time::Timestamp::now()));
+                .filter(RefreshTokenRow::EXPIRES_AT.gt(now));
+            // Hạn hiện tại của khách (siết giữa chừng thì có hiệu lực ngay, không chờ token hết hạn đã lưu): token cuối
+            // tạo trong hạn không hoạt động, phiên mở trong hạn tuyệt đối (dòng cũ không có mốc: tính từ chính dòng).
+            if let Some((idle, max)) = limits {
+                live = live.filter(RefreshTokenRow::CREATED_AT.gt(now - idle)).filter(
+                    Cond::any().with(RefreshTokenRow::SESSION_STARTED_AT.gt(Some(now - max))).with(
+                        Cond::all()
+                            .with(RefreshTokenRow::SESSION_STARTED_AT.is_null())
+                            .with(RefreshTokenRow::CREATED_AT.gt(now - max)),
+                    ),
+                );
+            }
             Expr::case_when(
                 UserRow::TENANT_ID.in_sub(live),
                 Expr::value(Some(LIVE.to_owned())),
@@ -606,175 +640,4 @@ pub(super) async fn principal_from_rows<H: Handle<Access = InTenant>>(
         .awaiting_mfa(awaiting_mfa)
         .with_roles(roles)
         .with_temporary_access(temporary_until, conditional, own_roles, own_units))
-}
-
-/// Người dùng `user` bị `auth.require_mfa` (khách bật: `all_staff`) bắt MFA: tài khoản người, nhân sự.
-pub(crate) fn staff_must_use_mfa(all_staff: bool, user: &User) -> bool {
-    all_staff && !user.service_account && user.realm == autoxide_kernel::access::Realm::Staff
-}
-
-/// Role trong `ids` (của khách `tenant`) bắt buộc MFA mà người dùng `user_id` của khách đó
-/// chưa bật MFA. Quyền dựng ở khách khác (uỷ quyền xuống khách con, quyền hỗ trợ) bỏ các role này
-/// như [`principal_from_rows`] bỏ ở khách nhà — trước đây đi đường vòng qua khách khác thì vẫn dùng
-/// được quyền của role đòi MFA (rà soát bảo mật 2026-11).
-///
-/// `all_staff`: khách `tenant` bắt mọi nhân sự bật MFA (`auth.require_mfa`) — mọi role trong `ids` tính như đòi MFA
-/// khi `user_id` là nhân sự (tài khoản người).
-pub(crate) async fn roles_blocked_by_mfa(
-    tenant: &TenantContext,
-    user_id: Uuid,
-    ids: &[Uuid],
-    all_staff: bool,
-) -> Result<std::collections::HashSet<Uuid>, Error> {
-    if ids.is_empty() {
-        return Ok(std::collections::HashSet::new());
-    }
-    // Bản vừa commit (như `role_grants`): role vừa bật `requires_mfa` có hiệu lực ngay.
-    let read = tenant.db().read_latest();
-    let mut strict_roles = read.find::<RoleRow>().filter(RoleRow::ID.is_in(ids.iter().copied()));
-    if !(all_staff && is_staff_person(&read, user_id).await?) {
-        strict_roles = strict_roles.filter(RoleRow::REQUIRES_MFA.eq(true));
-    }
-    let strict: std::collections::HashSet<Uuid> =
-        strict_roles.all().await?.into_iter().map(|row| row.id).collect();
-    if strict.is_empty() || has_second_factor(&read, user_id).await? {
-        return Ok(std::collections::HashSet::new());
-    }
-    Ok(strict)
-}
-
-/// Người dùng `user_id` là nhân sự, tài khoản người (đối tượng của `auth.require_mfa`).
-async fn is_staff_person<H: Handle<Access = InTenant>>(
-    read: &H,
-    user_id: Uuid,
-) -> Result<bool, Error> {
-    read.find::<UserRow>().filter(UserRow::ID.eq(user_id)).filter(staff_person()).exists().await
-}
-
-/// Điều kiện trên dòng `auth_user`: nhân sự (giá trị `realm` khác `end_user` là nhân sự, như `realm_of`), tài khoản
-/// người — người `auth.require_mfa` bắt bật MFA.
-fn staff_person() -> Cond<UserRow> {
-    Cond::all()
-        .with(UserRow::REALM.ne("end_user".to_owned()))
-        .with(UserRow::KIND.ne(crate::user::entity::SERVICE.to_owned()))
-}
-
-/// Người dùng `user_id` giữ role đòi MFA mà yếu tố thứ hai duy nhất là passkey (chưa bật
-/// TOTP). Role đòi MFA được tính theo tài khoản *đã bật* yếu tố thứ hai; đăng nhập bằng mật khẩu chỉ hỏi
-/// mã TOTP, nên tài khoản như vậy mở được phiên mang quyền của role chỉ bằng mật khẩu. Các cách đăng
-/// nhập không qua yếu tố thứ hai từ chối tài khoản này (`auth.passkey_required`): chỉ passkey mở phiên
-/// (phát hiện của đợt rà soát bảo mật 11/2026).
-///
-/// `all_staff`: khách bắt mọi nhân sự bật MFA (`MfaPolicy::all_staff`) — mọi role của nhân sự tính như đòi MFA.
-pub(crate) async fn passkey_required(
-    tenant: &TenantContext,
-    user_id: Uuid,
-    all_staff: bool,
-) -> Result<bool, Error> {
-    passkey_required_on(&tenant.db().read_latest(), user_id, all_staff).await
-}
-
-/// Như [`passkey_required`], đọc trên `read` (vd transaction ghi của bên gọi: đặt lại mật khẩu, khoá tài khoản).
-pub(crate) async fn passkey_required_on<H: Handle<Access = InTenant>>(
-    read: &H,
-    user_id: Uuid,
-    all_staff: bool,
-) -> Result<bool, Error> {
-    use crate::mfa::entity::TotpRow;
-    use crate::passkey::entity::PasskeyRow;
-    let holder = read
-        .find::<UserRow>()
-        .filter(UserRow::ID.eq(user_id))
-        .filter(holds_mfa_role(read, user_id, all_staff))
-        .exists()
-        .await?;
-    if !holder {
-        return Ok(false);
-    }
-    let totp = read
-        .find::<TotpRow>()
-        .filter(TotpRow::USER_ID.eq(user_id))
-        .filter(TotpRow::CONFIRMED_AT.is_not_null())
-        .exists()
-        .await?;
-    if totp {
-        return Ok(false);
-    }
-    read.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).exists().await
-}
-
-/// Lỗi khi đăng nhập không qua yếu tố thứ hai mà tài khoản phải dùng passkey ([`passkey_required`]).
-pub(crate) fn passkey_required_error() -> Error {
-    Error::forbidden(
-        "auth.passkey_required",
-        "This account must sign in with its passkey: one of its roles requires two-step sign-in, \
-         and a passkey is its only second step.",
-    )
-}
-
-/// Tài khoản `user_id` đã bật MFA: TOTP đã xác nhận, hay có ít nhất một passkey.
-pub(crate) async fn has_second_factor<H: Handle<Access = InTenant>>(
-    read: &H,
-    user_id: Uuid,
-) -> Result<bool, Error> {
-    use crate::mfa::entity::TotpRow;
-    use crate::passkey::entity::PasskeyRow;
-    let totp = read
-        .find::<TotpRow>()
-        .filter(TotpRow::USER_ID.eq(user_id))
-        .filter(TotpRow::CONFIRMED_AT.is_not_null())
-        .exists()
-        .await?;
-    if totp {
-        return Ok(true);
-    }
-    read.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).exists().await
-}
-
-/// Điều kiện đặt trong câu đọc dòng `auth_user` của người dùng `user_id`: người đó giữ ít nhất một role bắt buộc MFA
-/// ở khách của `handle` (dùng cho cờ `mfa_required` của `GET /me`, không tốn câu riêng). Subquery dựng từ `handle`:
-/// chỉ dùng trong câu của chính handle đó, và câu đó phải lọc `UserRow::ID.eq(user_id)` — điều kiện chỉ đúng cho
-/// dòng của `user_id`.
-// Vì sao lọc `user_id` trong subquery: không lọc thì SQLite dựng danh sách MỌI membership của khách (`id IN (SELECT
-// user_id FROM auth_user_role WHERE tenant_id = ? AND role_id IN (…))`) ở mỗi request — 100 000 membership tốn
-// ~8 ms CPU. Lọc thêm `user_id` thì câu con chỉ đi index `(tenant_id, user_id, …)` qua vài dòng của người gọi;
-// ngữ nghĩa không đổi vì dòng ngoài cũng là `user_id`.
-///
-/// `all_staff`: khách bắt mọi nhân sự bật MFA (`auth.require_mfa`) — nhân sự (tài khoản người) giữ role nào cũng tính.
-pub(crate) fn holds_mfa_role<H: Handle<Access = InTenant>>(
-    handle: &H,
-    user_id: Uuid,
-    all_staff: bool,
-) -> Cond<UserRow> {
-    let strict = handle.sub(RoleRow::ID).filter(RoleRow::REQUIRES_MFA.eq(true));
-    let held = handle
-        .sub(UserRoleRow::USER_ID)
-        .filter(UserRoleRow::USER_ID.eq(user_id))
-        .filter(UserRoleRow::ROLE_ID.in_sub(strict));
-    let holds_strict = UserRow::ID.in_sub(held);
-    if !all_staff {
-        return holds_strict;
-    }
-    let any_role = handle.sub(UserRoleRow::USER_ID).filter(UserRoleRow::USER_ID.eq(user_id));
-    Cond::any()
-        .with(holds_strict)
-        .with(Cond::all().with(UserRow::ID.in_sub(any_role)).with(staff_person()))
-}
-
-/// Điều kiện đặt trong câu đọc dòng `auth_user` của người dùng `user_id`: người đó đã bật MFA (TOTP đã xác nhận, hay
-/// có passkey) — cùng nghĩa với [`has_second_factor`]. Như [`holds_mfa_role`], câu ngoài phải lọc
-/// `UserRow::ID.eq(user_id)`.
-pub(crate) fn has_second_factor_condition<H: Handle<Access = InTenant>>(
-    handle: &H,
-    user_id: Uuid,
-) -> Cond<UserRow> {
-    use crate::mfa::entity::TotpRow;
-    use crate::passkey::entity::PasskeyRow;
-    // Lọc `user_id` trong câu con vì cùng lý do với `holds_mfa_role`: không dựng danh sách của cả khách.
-    let totp = handle
-        .sub(TotpRow::USER_ID)
-        .filter(TotpRow::USER_ID.eq(user_id))
-        .filter(TotpRow::CONFIRMED_AT.is_not_null());
-    let passkey = handle.sub(PasskeyRow::USER_ID).filter(PasskeyRow::USER_ID.eq(user_id));
-    Cond::any().with(UserRow::ID.in_sub(totp)).with(UserRow::ID.in_sub(passkey))
 }

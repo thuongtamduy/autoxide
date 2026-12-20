@@ -67,7 +67,7 @@ Skipped channels appear in the result (`skipped`) and the send log with a reason
 |---|---|---|
 | `email` | `Mailer` (module `mail`) | the account's email once verified (unverified: `no_address`, security kinds too; checked again right before sending), or the email given. An admin must verify their email to get notifications by email |
 | `sms` | `SmsSender` | the phone number given (`Recipient::Phone`), international (`+84912345678`, `0084…`); a national number (`0912…`) only with `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` set. For a **user**: their verified phone number from module `auth` (unverified, none, account disabled, or `auth` off: `no_address`; checked again right before sending) |
-| `web_push` | `WebPushSender` | browsers registered with `POST /me/push-subscriptions` (key: `GET /public/web-push-key`) |
+| `web_push` | `WebPushSender` | browsers registered with `POST /me/push-subscriptions` (key: `GET /public/web-push-key`); the endpoint must be `https` on a push service host in `AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS` (checked again when sending) |
 | `mobile_push` | `MobilePushSender` | FCM / APNs tokens registered with `POST /me/device-tokens` (`platform`, `token`, `app_id`) |
 | `in_app` | built in | the user's inbox (`GET /me/inbox`) |
 
@@ -203,11 +203,11 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | `kernel.job_finished` | `notifications.job_finished` | the person who asked for the job | in-app |
 | `auth.emergency_sign_in` | `notifications.emergency_sign_in` | every admin of the tenant | in-app, email |
 | `auth.password_changed` | `notifications.password_changed` | the account owner (skipped when the account is deleted) | email |
-| `auth.support_access_requested` | `notifications.support_access_requested` | every admin of the tenant (once per request) | in-app, email |
+| `auth.support_access_requested` | `notifications.support_access_requested` | holders of `auth.support_access.approve` through a root membership, else every admin (once per request) | in-app, email |
 | `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | holders of `privacy.requests.manage` through a root membership, else every admin | in-app, email |
-| `privacy.request_outcome` | `notifications.privacy_outcome_extended` / `_completed` / `_rejected` | the data subject with an account; a person without an account and a parent or guardian who made the request, at the address left with the request (asked from `privacy`'s `OutcomeRecipients` when sending, once per request and outcome). The reason or grounds stay in the request, not in the message | in-app, email |
+| `privacy.request_outcome` | `notifications.privacy_outcome_extended` / `_completed` / `_rejected` | the data subject with an account; a person without an account and a parent or guardian who made the request, at the address left with the request (asked from `privacy`'s `OutcomeRecipients` when sending, once per request and outcome — for an address without an account, once within a day; nothing is kept in the send log). The reason or grounds stay in the request, not in the message | in-app, email |
 | `privacy.dossier_deadline` | `notifications.privacy_dossier_due_soon` / `_overdue` | holders of `privacy.dossiers.manage` through a root membership, else every admin | in-app, email |
-| `privacy.request_link_requested` | `notifications.privacy_request_link` (the tenant set the page `privacy.link.subject_request`) / `notifications.privacy_request_token` | the address the person typed, from `privacy`'s `RequestLinks` (once per ask) | email |
+| `privacy.request_link_requested` | `notifications.privacy_request_link` (the tenant set the page `privacy.link.subject_request`) / `notifications.privacy_request_token` | the address the person typed, from `privacy`'s `RequestLinks` (once per ask; nothing is kept in the send log) | email |
 | `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | holders of `privacy.breaches.manage` through a root membership, else every admin | in-app, email |
 | `webhooks.endpoint_paused` | `notifications.webhook_paused` | every admin of the tenant (once per endpoint per UTC day) | in-app, email |
 | `files.file_infected` | `notifications.file_infected` | every admin of the tenant (once per UTC hour) | in-app, email |
@@ -217,8 +217,7 @@ Sent on events of the official modules, in the event's tenant only; an event del
   held, so a legal deadline, access request or malware is not missed.
 - Incident notices carry ids and reason codes only (the webhook's `scheme://host`, the scanner's threat name), never an
   email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.
-- "Every admin" = active users holding the `admin` role; a person holding only `auth.support_access.approve` without
-  being admin does not get the support request.
+- "Every admin" = active users holding the `admin` role.
 - Privacy deadlines go to the holders found by `PermissionHolders` (provided by `auth`), each one directly (no
   background group send). Only grants from a membership at the tenant's root count, as `privacy` checks them there; with
   `auth`, holders of the full-access role are always among them. Every admin gets them instead when no module lists
@@ -281,6 +280,7 @@ notifier.notify(tenant_id, notification).await?;
 | `AUTOXIDE_NOTIFICATIONS_INBOX_RETENTION_DAYS` | 180 | days a notification stays in the inbox |
 | `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` | 20 | transactional notifications per recipient per hour |
 | `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` | unset | country calling code (`84`) for phone numbers written in national form; unset: international numbers only |
+| `AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS` | the browsers' push services | hosts (and their subdomains) a web push endpoint may use; add your own push service if you run one |
 
 Daily job `notifications.purge` applies these and deletes notifications marked done over 90 days ago; saved ones stay.
 Inbox, preferences, delivery settings, devices and send log are in the person's data export; on account deletion they

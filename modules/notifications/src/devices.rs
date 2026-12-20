@@ -1,7 +1,7 @@
 //! Trần số thiết bị nhận push của một người: mỗi người tối đa [`MAX_DEVICES`] đăng ký web push và [`MAX_DEVICES`] token
 //! thiết bị di động. Đăng ký thứ `MAX_DEVICES + 1` gỡ cái lâu không dùng nhất, trong cùng transaction với lần đăng ký.
 //!
-//! Vì sao: endpoint web push do người dùng gửi lên (URL https công khai bất kỳ) — không trần thì một người đăng ký
+//! Vì sao: endpoint web push do người dùng gửi lên (URL trên dịch vụ đẩy được phép, đường dẫn tuỳ ý) — không trần thì một người đăng ký
 //! hàng nghìn URL và mỗi tin máy chủ gọi tới chúng; và job gửi chỉ đọc một số dòng có hạn, quá số đó thì có thiết bị
 //! lặng lẽ không nhận. Có trần thì job gửi đọc hết.
 
@@ -25,12 +25,21 @@ const REPLACED: &str = "limit";
 
 /// ID của các dòng phải gỡ để `user` còn tối đa [`MAX_DEVICES`] dòng: giữ `keep` (vừa đăng ký), rồi dòng dùng (hay tạo)
 /// gần nhất. Sắp trong Rust, không trong SQL: cột `last_used_at` có thể NULL và hai database xếp NULL khác nhau.
-fn excess(rows: Vec<(Uuid, Timestamp)>, keep: Uuid) -> Vec<Uuid> {
+///
+/// `usable == false` (web push trên dịch vụ đẩy không còn được phép): gỡ trước mọi dòng dùng được — dòng không gửi được
+/// không chiếm chỗ của thiết bị thật.
+fn excess(rows: Vec<(Uuid, Timestamp, bool)>, keep: Uuid) -> Vec<Uuid> {
     let mut rows = rows;
-    rows.sort_by(|a, b| (b.0 == keep).cmp(&(a.0 == keep)).then(b.1.cmp(&a.1)).then(b.0.cmp(&a.0)));
+    rows.sort_by(|a, b| {
+        (b.0 == keep)
+            .cmp(&(a.0 == keep))
+            .then(b.2.cmp(&a.2))
+            .then(b.1.cmp(&a.1))
+            .then(b.0.cmp(&a.0))
+    });
     rows.into_iter()
         .skip(usize::try_from(MAX_DEVICES).unwrap_or(usize::MAX))
-        .map(|(id, _)| id)
+        .map(|(id, _, _)| id)
         .collect()
 }
 
@@ -83,7 +92,11 @@ impl NotificationsService {
             .filter(PushSubscription::USER_ID.eq(user))
             .all()
             .await?;
-        let rows = rows.into_iter().map(|row| (row.id, row.last_used_at.unwrap_or(row.created_at)));
+        let hosts = &self.config.push_hosts;
+        let rows = rows.into_iter().map(|row| {
+            let usable = crate::me::allowed_push_endpoint(&row.endpoint, hosts).is_some();
+            (row.id, row.last_used_at.unwrap_or(row.created_at), usable)
+        });
         for id in excess(rows.collect(), keep) {
             transaction
                 .delete::<PushSubscription>()
@@ -113,7 +126,8 @@ impl NotificationsService {
     ) -> Result<(), Error> {
         let rows =
             transaction.find::<DeviceToken>().filter(DeviceToken::USER_ID.eq(user)).all().await?;
-        let rows = rows.into_iter().map(|row| (row.id, row.last_used_at.unwrap_or(row.created_at)));
+        let rows =
+            rows.into_iter().map(|row| (row.id, row.last_used_at.unwrap_or(row.created_at), true));
         for id in excess(rows.collect(), keep) {
             transaction.delete::<DeviceToken>().filter(DeviceToken::ID.eq(id)).exec().await?;
             let event = events::PushSubscriptionRemoved {
@@ -136,12 +150,16 @@ mod tests {
     #[test]
     fn giu_dong_vua_dang_ky_va_dong_dung_gan_nhat() {
         let at = |seconds: i64| Timestamp::from_unix_seconds(seconds).unwrap();
-        let mut rows: Vec<(Uuid, Timestamp)> = (1..=12u128)
-            .map(|n| (Uuid::from_u128(n), at(i64::try_from(n).unwrap() * 10)))
+        let mut rows: Vec<(Uuid, Timestamp, bool)> = (1..=12u128)
+            .map(|n| (Uuid::from_u128(n), at(i64::try_from(n).unwrap() * 10), true))
             .collect();
         // Dòng vừa đăng ký có thời điểm cũ nhất (đăng ký lại một trình duyệt cũ): vẫn giữ.
-        rows.push((Uuid::from_u128(99), at(0)));
-        let gone = excess(rows, Uuid::from_u128(99));
+        rows.push((Uuid::from_u128(99), at(0), true));
+        let gone = excess(rows.clone(), Uuid::from_u128(99));
         assert_eq!(gone, [3, 2, 1].map(Uuid::from_u128));
+        // Dòng dùng gần nhất nhưng trên dịch vụ không còn được phép: gỡ trước.
+        rows[11].2 = false;
+        let gone = excess(rows, Uuid::from_u128(99));
+        assert_eq!(gone, [2, 1, 12].map(Uuid::from_u128));
     }
 }

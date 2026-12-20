@@ -1,0 +1,1 @@
+- Shortening `auth.session_idle_minutes` or `auth.session_max_days` now ends sessions past the new limit at their next request (access tokens and "view as" / support sessions included), instead of when their stored expiry came.

@@ -37,12 +37,12 @@ async fn token_cua_phien_da_ket_thuc_mot_thu_du_gui_lai_nhieu_lan() {
         settle(&app).await;
         services.mails.clear();
 
-        // Kẻ cầm token gửi lại ba lần: client nhận cùng mã như trước, mỗi lần một event, chỉ một thư.
+        // Kẻ cầm token gửi lại ba lần: client nhận cùng mã như trước, một event mỗi giờ cho phiên đó, chỉ một thư.
         for _ in 0..3 {
             assert_eq!(refused(&app, &token).await, "auth.invalid_refresh_token");
             settle(&app).await;
         }
-        assert_eq!(revoked_events(&services).await, 3);
+        assert_eq!(revoked_events(&services).await, 1);
         let mail = one(&take(&services), ENDED);
         assert!(mail.text.contains("Country where the session was opened: VN."), "{}", mail.text);
         assert!(!mail.text.contains("Firefox"), "không đưa User-Agent vào thư");
