@@ -315,8 +315,8 @@ impl EventInfo {
 
     /// Payload fields that a receiver keeping events for a long time (the audit log) stores only as a hash, never as
     /// written: personal data such as an email address that the record itself may later erase. The audit log keys
-    /// the hash per tenant (HMAC-SHA256). Each entry is a dotted
-    /// path into the payload, e.g. `after.email` or `to`; a path that does not exist in a given payload is skipped.
+    /// the hash per tenant (HMAC-SHA256). Each entry is a dotted path into the payload, e.g. `after.email` or `to`; a
+    /// path that does not exist in a given payload is skipped.
     /// Short-lived receivers (webhooks, the real-time stream, other modules) still get the payload as recorded: guard
     /// it with [`personal`](Self::personal).
     ///
