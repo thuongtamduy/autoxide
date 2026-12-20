@@ -25,7 +25,14 @@ enum Way {
     AdminPasskey,
     /// Quản trị viên gỡ mọi passkey của ada.
     AdminAllPasskeys,
+    /// Ada đổi mật khẩu kèm gỡ mọi cách vào khác (`revoke_other_credentials`): passkey bị gỡ.
+    PasswordRevokingAll,
+    /// Đặt lại mật khẩu qua mail: passkey (không phải yếu tố thứ hai bắt buộc của role) bị gỡ.
+    PasswordReset,
 }
+
+/// Mật khẩu mới hợp lệ (đủ dài, không chứa tên / email).
+const NEW_PASSWORD: &str = "violet harbor lantern gravel 2026";
 
 /// Passkey thử của `user` (ghi thẳng: nghi thức WebAuthn không cần cho việc gỡ); trả id.
 async fn passkey(tenant: &TenantContext, user: Uuid) -> Uuid {
@@ -138,9 +145,11 @@ async fn lose(test: &TestDatabase, way: Way, spare: bool) -> (usize, i64) {
         _ => None,
     };
     let key = match way {
-        Way::SelfPasskey | Way::AdminPasskey | Way::AdminAllPasskeys => {
-            Some(passkey(&tenant, ada_id).await)
-        }
+        Way::SelfPasskey
+        | Way::AdminPasskey
+        | Way::AdminAllPasskeys
+        | Way::PasswordRevokingAll
+        | Way::PasswordReset => Some(passkey(&tenant, ada_id).await),
         _ => None,
     };
     if spare {
@@ -193,6 +202,26 @@ async fn lose(test: &TestDatabase, way: Way, spare: bool) -> (usize, i64) {
             let (status, _, body) = call(&app, "DELETE", &path, Some(&admin), None).await;
             (status, body)
         }
+        Way::PasswordRevokingAll => {
+            let body = json!({
+                "current_password": PASSWORD, "new_password": NEW_PASSWORD,
+                "revoke_other_credentials": true,
+            });
+            let (status, _, body) =
+                call(&app, "POST", "/me/password", Some(&ada), Some(body)).await;
+            (status, body)
+        }
+        Way::PasswordReset => {
+            let body = json!({"email": "ada@example.com"});
+            let (status, _, asked) = call(&app, "POST", "/password-reset", None, Some(body)).await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{asked}");
+            crate::testing::send_resets(&services).await;
+            let token = crate::testing::last_token(&services);
+            let body = json!({"token": token, "password": NEW_PASSWORD});
+            let (status, _, body) =
+                call(&app, "POST", "/password-reset/confirm", None, Some(body)).await;
+            (status, body)
+        }
     };
     assert!(status.is_success(), "{way:?}: {status} {body}");
     let listing = format!("?object_kind=probe.item&object_id={item}");
@@ -235,6 +264,79 @@ async fn quan_tri_go_passkey_cuoi_ket_thuc_quyen_tam_rut_chia_se() {
 async fn quan_tri_go_moi_passkey_ket_thuc_quyen_tam_rut_chia_se() {
     TestDatabase::run(async |test| {
         assert_eq!(lose(test, Way::AdminAllPasskeys, false).await, (0, 0));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn doi_mat_khau_go_moi_cach_vao_ket_thuc_quyen_tam_rut_chia_se() {
+    TestDatabase::run(async |test| {
+        assert_eq!(lose(test, Way::PasswordRevokingAll, false).await, (0, 0));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn dat_lai_mat_khau_go_passkey_ket_thuc_quyen_tam_rut_chia_se() {
+    TestDatabase::run(async |test| assert_eq!(lose(test, Way::PasswordReset, false).await, (0, 0)))
+        .await
+        .unwrap();
+}
+
+// Khách bắt mọi nhân sự bật MFA (`auth.require_mfa`): kích hoạt role (không tự đòi MFA) cần MFA với nhân sự, không với
+// người dùng cuối hay tài khoản dịch vụ.
+#[tokio::test]
+async fn khach_bat_mfa_cho_nhan_su_thi_kich_hoat_can_mfa() {
+    TestDatabase::run(async |test| {
+        let (_app, services) = crate::http::test_support::app(test).await;
+        let tenant = services.tenant.clone();
+        let ada =
+            services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap().id;
+        let role = crate::role::entity::RoleRow {
+            requires_mfa: false,
+            ..tenant
+                .db()
+                .read_latest()
+                .find::<crate::role::entity::RoleRow>()
+                .one()
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        let read = tenant.db().read_latest();
+        let needs = async |all_staff| {
+            crate::role::service::activation_needs_mfa(&read, &role, ada, all_staff).await.unwrap()
+        };
+        assert!(needs(true).await, "nhân sự, khách bắt MFA");
+        assert!(!needs(false).await, "khách không bắt, role không đòi");
+        for (column, value) in [("realm", "end_user"), ("kind", "service")] {
+            let write = tenant.db().begin_write().await.unwrap();
+            write
+                .sql(&format!(
+                    "UPDATE auth_user SET {column} = :value WHERE tenant_id = :tenant AND id = :id"
+                ))
+                .bind("value", value.to_owned())
+                .bind("id", ada)
+                .execute()
+                .await
+                .unwrap();
+            write.commit().await.unwrap();
+            assert!(!needs(true).await, "{column} = {value}");
+            let write = tenant.db().begin_write().await.unwrap();
+            let back = if column == "realm" { "staff" } else { "person" };
+            write
+                .sql(&format!(
+                    "UPDATE auth_user SET {column} = :value WHERE tenant_id = :tenant AND id = :id"
+                ))
+                .bind("value", back.to_owned())
+                .bind("id", ada)
+                .execute()
+                .await
+                .unwrap();
+            write.commit().await.unwrap();
+        }
     })
     .await
     .unwrap();

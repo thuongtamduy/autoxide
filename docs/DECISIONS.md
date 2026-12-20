@@ -1349,7 +1349,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chọn") có hạn không vượt hạn quyền tạm và mang dấu `kernel_shares.temporary_until`; quyền tạm kết thúc sớm thì module
   xác thực gọi `Shares::withdraw_temporary` trong transaction kết thúc đó — người giữ tự kết thúc, gỡ membership / luật
   kích hoạt, xoá role, xoá / tắt / khoá hết cửa vào tài khoản, SCIM cho nghỉ, mất yếu tố thứ hai cuối cùng (tự tắt
-  TOTP, quản trị tắt MFA, gỡ passkey cuối — mọi lần kích hoạt, vì chia sẻ không gắn với lần kích hoạt nào): rút mọi
+  TOTP, quản trị tắt MFA, gỡ passkey cuối, đổi mật khẩu kèm gỡ mọi cách vào, đặt lại mật khẩu gỡ passkey — mọi lần
+  kích hoạt, vì chia sẻ không gắn với lần kích hoạt nào): rút mọi
   chia sẻ có dấu của người đó
   (event `kernel.share_revoked`); bật lại tài khoản không làm quyền tạm sống lại. Vì: không
   biết permission nào đến từ role tạm — đóng thay vì mở. Chia bằng quyền tạm không đè chia sẻ lâu dài đã có (cùng bản
@@ -1388,7 +1389,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ổn định, nên con trỏ không nêu id hay lúc kết thúc của chia sẻ bị rào lọc. Mọi trang (kể cả rỗng) mang
   `pagination.resume_cursor` (vị trí cuối trang). Không con trỏ (thiết bị vừa tải danh sách): dòng thay đổi và chia sẻ
   kết thúc đều từ đầu hạn giữ (vị trí dòng thay đổi "từ đầu" là UUID rỗng trong con trỏ) — chia sẻ kết thúc giữa lúc tải
-  danh sách và lúc gọi cũng tới. Vì sao không trả con trỏ bắt đầu kèm danh sách: danh sách đọc `read()` (có thể bản sao
+  danh sách và lúc gọi cũng tới; con trỏ chưa qua dòng nào mà vị trí chia sẻ kết thúc trước lần tách / gộp khách thì
+  410 như con trỏ cũ. Vì sao không trả con trỏ bắt đầu kèm danh sách: danh sách đọc `read()` (có thể bản sao
   trễ), mốc tính lúc tải có thể đi trước dữ liệu bản sao đã thấy; đọc lại từ đầu hạn giữ không cần giả định độ trễ.
   Worker dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn thế đã phải tải lại). Xoá chủ thể (người dùng, API key, role) thì xoá thẳng mọi dòng của chủ thể đó (nút không bị
   xoá, chỉ đổi trạng thái). Xoá tài khoản người chia: chia sẻ người đó làm ở lại (của bản ghi) nhưng bỏ id họ
@@ -1402,6 +1404,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mình (không qua chia sẻ), nên key mất bản ghi theo chủ là mất phạm vi — cùng giới hạn trên.
   Giới hạn: transaction kết thúc chia sẻ chạy lâu hơn mốc ổn định (10 giây) có thể lọt thiết bị đồng bộ giữa chừng
   (như dòng thay đổi) — bản chất của mốc ổn định.
+  Giới hạn: người có rào nút — một lần gọi đọc tiếp qua mọi chia sẻ kết thúc bị rào lọc tới khi đủ mục (chi phí theo số
+  chia sẻ kết thúc tới chính họ trong hạn giữ), đổi lấy con trỏ không nêu chia sẻ bị lọc.
   Giới hạn: vị trí chia sẻ kết thúc cũ hơn hạn giữ trả 410 như dòng thay đổi (dòng kết thúc sau nó có thể đã bị dọn):
   thiết bị dừng giữa lần đồng bộ đầu ở mục kết thúc gần hết hạn giữ rồi lâu sau mới đi tiếp thì tải lại danh sách.
 - **Ai giữ permission X ở nút Y** (`unstable::access::PermissionHolders`, `auth` cung cấp; module dùng khai

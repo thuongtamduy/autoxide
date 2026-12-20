@@ -537,10 +537,12 @@ impl ScimService {
             )
             .await?;
         }
-        if was_active && !input.active {
-            if admins_before > 0 && crate::role::count_active_admins(transaction).await? == 0 {
-                return Err(ScimError::from(crate::role::last_admin()));
-            }
+        if was_active
+            && !input.active
+            && admins_before > 0
+            && crate::role::count_active_admins(transaction).await? == 0
+        {
+            return Err(ScimError::from(crate::role::last_admin()));
         }
         let link = ScimUserRow {
             tenant_id: TenantKey::new(tenant.id()),

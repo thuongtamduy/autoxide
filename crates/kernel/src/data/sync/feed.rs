@@ -107,10 +107,16 @@ impl SyncLog {
         let reset = relocation::last_reset(connection, &self.table, tenant.id()).await?;
         // Vị trí dòng thay đổi của con trỏ; UUID rỗng = "từ đầu" (lần gọi không con trỏ chưa qua dòng nào).
         let passed = cursor.map(|cursor| cursor.change).filter(|change| !change.is_nil());
-        if let (Some(change), Some(reset)) = (passed, reset)
-            && change < reset
-        {
-            return Err(expired());
+        // Con trỏ trước lần tách / gộp khách: dòng thay đổi trước mốc, hay (chưa qua dòng nào — lần đồng bộ đầu) vị trí
+        // chia sẻ kết thúc trước mốc: danh sách thiết bị đã tải cũ hơn mốc.
+        if let (Some(cursor), Some(reset)) = (cursor, reset) {
+            let before = match passed {
+                Some(change) => change < reset,
+                None => cursor_time(reset).is_some_and(|at| cursor.ended.0 < at),
+            };
+            if before {
+                return Err(expired());
+            }
         }
         // Không bao giờ dưới mốc: mọi dòng trả ra đều sau mốc, và dòng trước mốc đều đã commit (khách đứng yên
         // `moving` lúc tách / gộp), nên nâng con trỏ lên mốc không bỏ sót gì.
@@ -271,7 +277,7 @@ impl SyncLog {
         let mut items = Vec::with_capacity(gone.len() + last.len());
         // Mục chia sẻ đã kết thúc đi trước, mỗi mục mang vị trí của chính nó (dòng thay đổi chưa qua): thiết bị lưu con
         // trỏ sau từng mục rồi dừng giữa trang thì lần sau tiếp đúng chỗ.
-        // Mục chia sẻ kết thúc chỉ có khi có con trỏ: vị trí dòng thay đổi của chúng là con trỏ đó.
+        // Vị trí dòng thay đổi của chúng là của con trỏ (UUID rỗng khi chưa qua dòng nào).
         for (record, position) in &gone {
             let at = Cursor { change: held, ended: std::cmp::min(*position, floor) };
             items.push(item(*record, at, false));

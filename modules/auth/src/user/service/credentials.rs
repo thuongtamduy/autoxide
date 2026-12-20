@@ -327,6 +327,10 @@ impl UserService {
             if !keep {
                 crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, id, false)
                     .await?;
+                // Passkey là yếu tố thứ hai cuối cùng: quyền tạm kết thúc, chia sẻ làm bằng nó bị rút (dòng người dùng đã
+                // khoá ở câu cập nhật trên, và chưa câu nào đụng dòng chia sẻ: thứ tự khoá như mọi đường).
+                self.end_temporary_access_if_no_second_factor(transaction, tenant, actor, id)
+                    .await?;
             }
             crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, id).await?;
             // Liên kết đăng nhập bằng nhà cung cấp ngoài cũng là một cửa: gỡ hết, chủ tài khoản

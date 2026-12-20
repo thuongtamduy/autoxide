@@ -264,16 +264,64 @@ async fn con_tro_khong_lo_chia_se_bi_rao_loc() {
                     if !outside.contains(&id.to_string()) {
                         continue;
                     }
-                    let nanos = (i128::from(at.as_unix_micros()) * 1000).to_string();
                     for cursor in &cursors {
+                        // Lúc kết thúc trong con trỏ (nano giây) so theo micro giây, độ chính xác của mọi giá trị đọc ra.
+                        let nanos: i128 = cursor.split('.').nth(1).unwrap().parse().unwrap();
                         assert!(
-                            !cursor.contains(&id.to_string()) && !cursor.contains(&nanos),
-                            "con trỏ lộ chia sẻ ngoài rào {id} ({nanos}): {cursor}"
+                            !cursor.contains(&id.to_string())
+                                && nanos.div_euclid(1000) != i128::from(at.as_unix_micros()),
+                            "con trỏ lộ chia sẻ ngoài rào {id} ({at:?}): {cursor}"
                         );
                     }
                 }
             }
         }
+    })
+    .await
+    .unwrap();
+}
+
+// Con trỏ của lần đồng bộ đầu (chưa qua dòng thay đổi nào) có vị trí chia sẻ kết thúc trước lần tách / gộp khách: 410
+// như mọi con trỏ cũ hơn mốc — danh sách thiết bị đã tải cũ hơn mốc. Con trỏ lấy sau mốc thì dùng được.
+#[tokio::test]
+async fn con_tro_dau_truoc_tach_gop_khach_het_han() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let note = create(&app, "north", "north plan", tree.a).await;
+        let (status, shared) =
+            share(&app, "north", &note, "user", Uuid::from_u128(2), "viewer").await;
+        assert_eq!(status, StatusCode::CREATED, "{shared}");
+        let id = shared["data"]["id"].as_str().unwrap();
+        let (status, _) =
+            call(&app, "DELETE", &format!("/kernel/shares/{id}"), "north", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        settle_endings(&app).await;
+        let first = page(&app, "south", None, 1).await;
+        let cursor = first["data"][0]["cursor"].as_str().unwrap().to_owned();
+        assert!(cursor.starts_with("00000000-0000-0000-0000-000000000000."), "{cursor}");
+
+        // Mốc tách / gộp khách (như bước `relocation` ghi).
+        let write = app.default_tenant().db().begin_write().await.unwrap();
+        write
+            .sql(
+                "INSERT INTO notes_changes (tenant_id, id, resource, record_id, org_id, owner_id, deleted, changed_at) \
+                 VALUES (:tenant, :id, '~reset', :run, NULL, NULL, :deleted, :at)",
+            )
+            .bind("id", Uuid::now_v7())
+            .bind("run", Uuid::now_v7())
+            .bind("deleted", true)
+            .bind("at", Timestamp::now())
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let uri = format!("/notes/changes?cursor={cursor}");
+        let (status, gone) = call(&app, "GET", &uri, "south", None).await;
+        assert_eq!(status, StatusCode::GONE, "{gone}");
+        assert_eq!(gone["code"], "sync_cursor_expired", "{gone}");
+        let fresh = page(&app, "south", None, 100).await;
+        let resume = fresh["pagination"]["resume_cursor"].as_str().unwrap();
+        page(&app, "south", Some(resume), 100).await;
     })
     .await
     .unwrap();
