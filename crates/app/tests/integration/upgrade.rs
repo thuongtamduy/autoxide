@@ -224,7 +224,7 @@ enum Body {
 
 impl Api {
     fn new(port: u16) -> Self {
-        // reqwest dùng rustls không kèm provider; chương trình chọn `ring` (`kernel::tls`).
+        // Mọi kết nối TLS của chương trình dùng một provider rustls (`aws-lc-rs`, `kernel::tls`).
         autoxide_kernel::unstable::tls::install_crypto_provider();
         Api {
             http: reqwest::Client::new(),

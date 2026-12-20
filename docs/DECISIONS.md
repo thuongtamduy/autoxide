@@ -3229,19 +3229,21 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **`/metrics` chỉ phục vụ trên `AUTOXIDE_HTTP_METRICS_ADDRESS`** (port riêng), không bao giờ trên port API, vì không có
   xác thực: bật `AUTOXIDE_HTTP_METRICS` mà thiếu địa chỉ thì `serve` và `doctor` từ chối. Nhãn số đo
   không dùng ID khách / tổ chức / người (gate `metric-labels`).
-- **TLS: rustls với `ring`, đích là `aws-lc-rs`** (rà 07/12/2026): `ring` không có trao đổi khoá hậu lượng tử, hàm
-  provider của nó deprecated; `aws-lc-rs` là mặc định của rustls, có FIPS. Chưa chuyển vì đổi gọn trong một phiên thì
-  không kiểm được các nền tảng chỉ chạy thật trên CI.
-  Khi chuyển (một bước riêng, trước 1.x): feature `aws-lc-rs` cho `rustls`, `sqlx`, `lettre`, `reqwest`; `deny.toml`
-  thêm license `OpenSSL`; `Dockerfile` có thể cần `cmake`, Windows MSVC cần NASM; kiểm musl, `aarch64`, cỡ binary, thời
-  gian build (`native-binaries.yml`). `ring` dùng trực tiếp (`Sealer`, RS256 của OIDC) giữ nguyên.
-  Trong lúc còn `ring`: không còn hàm công khai nào dựng sẵn provider `ring` mà không deprecated (`ring::default_provider`
-  từ rustls 0.23.48, `ClientConfig::builder` từ 0.23.49), nên kernel tự ghép provider đó (`security/tls.rs`, thuật toán
-  chữ ký từ `rustls-webpki`, luật `single-copy` giữ đúng bản rustls dùng), chép đúng `default_provider()`; chuyển
-  `aws-lc-rs` thì gỡ.
-  Giới hạn: test không so được với `default_provider()` (deprecated), nên rustls đổi provider `ring` ở bản vá sau thì
-  không test nào đỏ — nâng rustls (kể cả PR Dependabot) phải đối chiếu tay `src/crypto/ring/mod.rs` với `security/tls.rs`.
-- **Trace OTLP chỉ qua `http://`** (cần TLS thì chạy collector cạnh máy chủ), vì TLS kéo `aws-lc-rs` xung đột `ring`.
+- **TLS: rustls với provider `aws-lc-rs`, một provider duy nhất** (rà 20/12/2026): `rustls` (`aws-lc-rs`), `sqlx`
+  (`tls-rustls-aws-lc-rs`; SeaORM chỉ `runtime-tokio` vì `runtime-tokio-rustls` bật TLS `ring` của sqlx), `lettre`
+  (`aws-lc-rs`), `reqwest` (`rustls`); `cargo tree -e features -i rustls` không được có feature `ring`.
+  `security/tls.rs` cài `rustls::crypto::aws_lc_rs::default_provider()` làm mặc định của tiến trình.
+  Vì: provider `ring` của rustls deprecated (không có trao đổi khoá hậu lượng tử); `aws-lc-rs` là mặc định của rustls,
+  đặt X25519MLKEM768 đầu danh sách. `ring` vẫn dùng thẳng (`Sealer` AES-256-GCM, RS256 của OIDC), không qua rustls.
+  Build: `aws-lc-sys` 0.48 dựng bằng `cc` (không cần CMake) trên mọi nền tảng phát hành; Windows x86_64 dùng NASM dựng
+  sẵn (feature `prebuilt-nasm` rustls bật), nên `Dockerfile` và workflow không thêm công cụ. License của nó (ISC, MIT,
+  Apache-2.0, BSD-3-Clause) đã nằm trong `deny.toml`.
+  Giới hạn: không bật FIPS — feature `fips` bắt `aws-lc-sys` dựng bằng CMake + Go; test `security::tls` khẳng định
+  `fips()` là `false`, bật FIPS thì sửa test đó cùng lúc.
+- **Trace OTLP qua `http://` hay `https://`**: `https://` đi bằng reqwest + rustls (`aws-lc-rs`) như mọi kết nối ra ngoài,
+  kiểm chứng chỉ bằng kho của hệ điều hành.
+  Giới hạn: chưa có test bắt tay TLS thật tới collector (repo không có công cụ sinh chứng chỉ test, và kho chứng chỉ
+  của hệ điều hành không thay được trong test); test chỉ phủ đọc cấu hình.
 - **Metrics và log qua OTLP** mặc định tắt; metrics qua cầu nối tự viết (không thêm crate), log qua
   `opentelemetry-appender-tracing`.
 - **Nhật ký request theo khách** (`kernel_request_log`): không thân / header xác thực / query. Mặc định bỏ lần đọc thành

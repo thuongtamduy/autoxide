@@ -37,7 +37,7 @@ their tier.
 | `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` | Passkey sign-in for your domain |
 | `AUTOXIDE_PROCESS_ROLE` | `api` / `worker`: API and background work in separate processes |
 | `AUTOXIDE_HTTP_METRICS` with `AUTOXIDE_HTTP_METRICS_ADDRESS` | Prometheus `/metrics` on its own address ([monitoring](#monitoring)) |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Traces to an OpenTelemetry collector (OTLP/HTTP, `http://` only: run it next to the server) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Traces to an OpenTelemetry collector (OTLP/HTTP, `http://` or `https://`) |
 | `AUTOXIDE_LOG_LEVEL`, `AUTOXIDE_LOG_FORMAT` | What to log and how ([logs](#logs)) |
 
 ## Secrets and key rotation

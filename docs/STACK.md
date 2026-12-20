@@ -42,7 +42,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Middleware HTTP | `tower-http` | 0.7 | Trace, CORS, timeout, giới hạn body, request id, nén |
 | Gọi router | `tower` (`util`) | 0.5 | Gửi request thẳng vào router: test, lô ghi đồng bộ |
 | Phục vụ kết nối | `hyper` + `hyper-util` (`server-auto`, `tokio`) | 1.12 / 0.1 | Thay `axum::serve` để gắn timeout đọc header 30 s, ping HTTP/2; đã có qua axum |
-| ORM | `sea-orm` | 2.0 | Một bộ code cho cả hai database; module truy vấn qua `autoxide_kernel::db`, không khai SeaORM (luật `wrapped-libraries`). TLS bằng `rustls` (`runtime-tokio-rustls`), không OpenSSL |
+| ORM | `sea-orm` | 2.0 | Một bộ code cho cả hai database; module truy vấn qua `autoxide_kernel::db`, không khai SeaORM (luật `wrapped-libraries`). SeaORM `runtime-tokio`; TLS của sqlx bằng `rustls` + `aws-lc-rs` (`sqlx` khai ở kernel, `tls-rustls-aws-lc-rs`), không OpenSSL |
 | Câu đọc chạy thẳng sqlx | `sea-query-sqlx` (`sqlx-postgres`, `sqlx-sqlite`, `with-json`, `with-uuid`) | 0.9 | Chỉ kernel (`data/db/bounded.rs`): `read_latest()` trên Postgres có bản sao trong một `BEGIN READ ONLY` (SeaORM 2 tốn thêm một lượt khứ hồi) và đọc có trần thời gian; đã có trong cây qua SeaORM, cùng bản |
 | `sqlx` (gián tiếp) | `sqlx` | ≥ 0.9.1 | SQLite kèm `libsqlite3-sys` 0.40, đã vá RUSTSEC-2026-0459; build với `SQLITE_ENABLE_QPSG` (`.cargo/config.toml`, cả `examples/external-module`) để dùng lại câu đã biên dịch, `autoxide doctor` cảnh báo khi thiếu |
 | Migration | Kernel tự chạy (`autoxide_kernel::migration`) | — | Mỗi migration một transaction trên cả hai database; không `sea-orm-migration` vì nó bật feature mặc định của SeaORM, kéo `chrono`; bảng lịch sử cùng cột với nó |
@@ -68,11 +68,11 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Hash mật khẩu | `argon2` | 0.6 | Argon2id |
 | Access token | JWT HS256 tự viết trên `hmac` + `sha2` + `base64` | 0.13 / 0.11 / 0.23 | Sống ngắn, refresh token xoay vòng lưu database; không `jsonwebtoken` |
 | Số ngẫu nhiên | `getrandom` | 0.4 | |
-| Mã hoá khi lưu | `ring` (AES-256-GCM) + `zeroize` | 0.17 / 1 | `Sealer`: secret cần đọc lại lưu mã hoá; đã có trong cây |
-| TLS gọi ra | `rustls` (`ring`) + `rustls-webpki` | 0.23 / 0.103 | Kernel tự ghép provider `ring` (`security/tls.rs`) làm mặc định của tiến trình cho `reqwest` (S3, OIDC, webhook, OTLP); `lettre` dùng nó hay tự lấy `ring` (cùng cấu hình), `sqlx` luôn tự lấy `ring`; `rustls-webpki` đúng bản rustls dùng (luật `single-copy`); đã có trong cây |
+| Mã hoá khi lưu | `ring` (AES-256-GCM) + `zeroize` | 0.17 / 1 | `Sealer`: secret cần đọc lại lưu mã hoá; `ring` dùng thẳng (TLS không dùng nó) |
+| TLS gọi ra | `rustls` (`aws-lc-rs`) | 0.23 | Một provider duy nhất, có trao đổi khoá hậu lượng tử X25519MLKEM768; kernel cài nó làm mặc định của tiến trình (`security/tls.rs`) cho `reqwest` (S3, OIDC, webhook, OTLP) và `lettre`; `sqlx` tự lấy `aws-lc-rs` theo feature. `aws-lc-sys` dựng bằng `cc`, không cần CMake (`docs/DECISIONS.md`, mục TLS) |
 | MFA | `totp-rs` | 6.0 | TOTP + recovery code |
 | Passkey | `webauthn_rp` | 0.3 | Thuần Rust, không OpenSSL; test dùng `p256` làm authenticator phần mềm |
-| OIDC / OAuth 2.0 (bên dùng) | Tự viết trên `ring` (RS256), `p256` (ES256), `reqwest` | 0.17 / 0.13 / 0.13 | PKCE, `state` / `nonce`, kiểm `id_token` qua JWKS ~250 dòng; không `openidconnect` / `jsonwebtoken` / `rsa` (`ring`, `p256` đã có trong cây); gọi ra qua bộ lọc SSRF của kernel (`security/net.rs`) |
+| OIDC / OAuth 2.0 (bên dùng) | Tự viết trên `ring` (RS256), `p256` (ES256), `reqwest` | 0.17 / 0.13 / 0.13 | PKCE, `state` / `nonce`, kiểm `id_token` qua JWKS ~250 dòng; không `openidconnect` / `jsonwebtoken` / `rsa` (`ring`, `p256` đã có trong repo); gọi ra qua bộ lọc SSRF của kernel (`security/net.rs`) |
 | Rate limit | Tự viết (GCRA ~100 dòng) | — | Không `tower_governor`; login throttling đếm trong database (các tầng: `docs/DECISIONS.md`) |
 
 ### Dịch vụ của core
@@ -87,14 +87,14 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Dữ liệu cá nhân | Tự viết: trait `PersonalData` để xuất, event `auth.user_deleted` để mọi module xoá | |
 | MCP endpoint | Tự viết trong kernel (`http/mcp/`, JSON-RPC 2.0 + Streamable HTTP, bản `2026-07-28` và bản cũ còn `initialize`) | `rmcp` bắt buộc `chrono`; client test: `autoxide_testkit::mcp` |
 | GraphQL | `async-graphql` 7.2, chỉ `dynamic-schema` | Chỉ kernel khai; MIT / Apache-2.0; schema chiếu từ OpenAPI lúc chạy, field chạy handler REST; parser có `psm` nên query lồng sâu không tràn stack (license build-time `ar_archive_writer` ngoại lệ ở `deny.toml`); 8.0 còn rc |
-| Lưu file | Ổ đĩa tự viết (`tokio::fs`: file tạm, `fsync`, đổi tên); S3 qua `rusty-s3` 0.12 (chỉ ký SigV4) + `reqwest` 0.13 (`rustls-no-provider`, `stream`), `rustls` 0.23 (`ring`); credential tạm (IMDSv2, STS web identity, tác tử container ECS / EKS) tự viết | Sau trait `Storage`; không `object_store` (kéo `humantime` bị bỏ hoang); test S3 trên `moto` |
+| Lưu file | Ổ đĩa tự viết (`tokio::fs`: file tạm, `fsync`, đổi tên); S3 qua `rusty-s3` 0.12 (chỉ ký SigV4) + `reqwest` 0.13 (`rustls`, `stream`), `rustls` 0.23 (`aws-lc-rs`); credential tạm (IMDSv2, STS web identity, tác tử container ECS / EKS) tự viết | Sau trait `Storage`; không `object_store` (kéo `humantime` bị bỏ hoang); test S3 trên `moto` |
 | Loại thật của file | `infer` 0.22 (MIT) | Đọc magic bytes: khác nhóm với loại khai (vd ảnh mà là file chạy) thì từ chối |
 | Ảnh thu nhỏ | `image` 0.25 (`gif`, `jpeg`, `png`, `webp`) | Job nền, trần pixel / bộ nhớ / thời gian; ảnh động bỏ qua |
 | Nhập .xlsx / CSV | `calamine` 0.40 + `zip` 9.9 (MIT); CSV tự viết ~150 dòng | Giải nén thử trước để chặn zip bomb; không thêm thư viện `csv` |
 | Tìm không dấu | `unicode-normalization` 0.1 | NFD để `search::fold` bỏ dấu; đã có qua `webauthn_rp` |
 | Mẫu do khách soạn | `minijinja` 3.1 (Apache-2.0; `builtins`, `debug`, `serde`, `fuel`) | MỘT ngôn ngữ mẫu cho cả dự án, hộp cát `values/template.rs` của kernel (không include / loader / `safe`, có trần, thoát HTML mặc định) |
 | Khung mail HTML | `mrml` 7.0 (MIT; chỉ `parse` + `render`) | MJML chạy đúng trên Outlook / Gmail; không loader nên `mj-include` không đọc file / mạng; nội dung khách không qua MJML |
-| Email | `lettre` 0.11 (rustls + ring, không native-tls) | Sau trait `Mailer`, gửi qua job; chưa có SMTP thì ghi `.eml` |
+| Email | `lettre` 0.11 (rustls + `aws-lc-rs`, không native-tls) | Sau trait `Mailer`, gửi qua job; chưa có SMTP thì ghi `.eml` |
 | Tra DNS TXT | `hickory-resolver` 0.26 (`tokio`, `system-config`; không DoT / DoH / QUIC / DNSSEC) | Xác minh tên miền riêng, sau trait `DnsTxtLookup`; thư viện chuẩn không tra được TXT; test dùng `FakeDns` |
 | Webhook | `hmac` + `sha2` + `base64` + `reqwest` sẵn có | Chuẩn Standard Webhooks; không thêm thư viện |
 | SDK TypeScript / Python | Sinh bằng `cargo xtask sdk`; Python chỉ thư viện chuẩn, ≥ 3.11 | Không dependency lúc chạy; client đồng bộ vì bản async cần `httpx` / `aiohttp`, chưa đáng; mypy 2.4.1, uv 0.11.32, `uv_build` 0.13 chỉ là công cụ |

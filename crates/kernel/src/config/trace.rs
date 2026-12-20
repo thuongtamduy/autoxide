@@ -9,8 +9,8 @@ use super::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 pub const OTLP_ENDPOINT: Setting = Setting::new(
     "OTEL_EXPORTER_OTLP_ENDPOINT",
     "Send traces (and, when turned on, metrics and logs) to this OpenTelemetry collector over OTLP/HTTP, \
-     for example `http://localhost:4318`. When unset, nothing is exported (no traces, metrics or logs). Only `http://` is supported: \
-     run a collector next to the server and let it forward over TLS.",
+     for example `http://localhost:4318` or `https://otel.example.com`. When unset, nothing is exported (no traces, metrics \
+     or logs). `https://` checks the collector's certificate against the operating system's trust store.",
 ).stable()
 .with_example("http://localhost:4318");
 
@@ -288,10 +288,10 @@ impl TraceConfig {
 
     pub fn read(reader: &mut ConfigReader) -> Result<Self, Invalid> {
         let otlp_endpoint = reader.optional_with(&OTLP_ENDPOINT, |raw| {
-            let host = raw.strip_prefix("http://").unwrap_or_default();
-            if host.is_empty() || !raw.is_ascii() {
-                return Err("must be an `http://host:port` URL. `https://` is not supported: \
-                            point this at a local OpenTelemetry collector"
+            // `https://`: TLS bằng rustls + `aws-lc-rs` như mọi kết nối ra ngoài (`security/tls.rs`).
+            let host = raw.strip_prefix("http://").or_else(|| raw.strip_prefix("https://"));
+            if host.is_none_or(str::is_empty) || !raw.is_ascii() {
+                return Err("must be an `http://host:port` or `https://host[:port]` URL of an OpenTelemetry collector"
                     .to_owned());
             }
             Ok(raw.trim_end_matches('/').to_owned())
@@ -490,11 +490,19 @@ mod tests {
     }
 
     #[test]
-    fn https_va_dia_chi_la_bi_tu_choi_kem_cach_sua() {
-        for endpoint in ["https://otel.example.com", "collector:4318", "http://"] {
+    fn https_duoc_nhan() {
+        let config = read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "https://otel.example.com/")]).unwrap();
+        assert_eq!(config.otlp_endpoint.as_deref(), Some("https://otel.example.com"));
+    }
+
+    #[test]
+    fn dia_chi_la_bi_tu_choi_kem_cach_sua() {
+        for endpoint in ["collector:4318", "http://", "https://", "ftp://collector", "https://cộng.vn"] {
             let message = read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)]).unwrap_err();
             assert!(
-                message.contains("OTEL_EXPORTER_OTLP_ENDPOINT: must be an `http://host:port` URL"),
+                message.contains(
+                    "OTEL_EXPORTER_OTLP_ENDPOINT: must be an `http://host:port` or `https://host[:port]` URL"
+                ),
                 "{endpoint}: {message}"
             );
         }
