@@ -22,6 +22,9 @@ use uuid::Uuid;
 const TARGET: &str = "alpha";
 const SOURCE: &str = "beta";
 
+/// Nhân viên nền tảng quản lý gói (gói thật của kernel).
+const PLATFORM: &str = "platform";
+
 /// Gói giả: mọi khách được giữ tối đa `.0` endpoint (`webhooks.endpoints`); giữ chỗ luôn được.
 struct Plan(i64);
 
@@ -60,6 +63,7 @@ async fn app_with(test: &TestDatabase, cap: &str, plan: Option<i64>) -> TestApp 
         .setting("AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS", cap)
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
         .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
+        .user(PLATFORM, 9, &["kernel.plans.manage", "kernel.plans.read"])
         .principal_in(TARGET, "admin-alpha", admin(1))
         .principal_in(SOURCE, "admin-beta", admin(2))
         .tenant(TARGET)
@@ -242,6 +246,167 @@ async fn gop_vuot_han_muc_goi_bi_chan_khach_khong_endpoint_thi_qua() {
         assert!(plan["blocking"][0]["message"].as_str().unwrap().contains("xoá bớt 3"), "{plan}");
         let refused = service.start(Actor::system(), &merge, None, false).await.unwrap_err();
         assert_eq!(refused.code(), "webhooks.merge_endpoint_limit");
+    })
+    .await
+    .unwrap();
+}
+
+/// Gọi API gói của kernel bằng nhân viên nền tảng.
+async fn kernel(app: &TestApp, method: &str, path: &str, body: Option<Value>) -> Value {
+    let mut request = app.request(Method::from_name(method).unwrap(), path).token(PLATFORM);
+    if let Some(body) = body {
+        request = request.json(body);
+    }
+    let answer = request.send().await.unwrap();
+    assert!(answer.status_code().as_u16() < 300, "{path}: {}", answer.text());
+    answer.json()
+}
+
+/// Số endpoint đang tính trong sổ dùng của khách nhận (gói thật của kernel).
+async fn ledger(app: &TestApp) -> Value {
+    let status = kernel(app, "GET", &format!("/api/v1/kernel/tenants/{TARGET}/plan"), None).await;
+    status["data"]["limits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|limit| limit["key"] == "webhooks.endpoints")
+        .unwrap()["used"]
+        .clone()
+}
+
+/// Lượt gộp chuyển endpoint mà không qua giữ chỗ của module: khi lượt xong, kernel đếm lại sổ dùng của khách nhận
+/// ngay (gói thật của kernel), không chờ job bảo trì.
+#[tokio::test]
+async fn gop_xong_so_dung_cua_khach_nhan_dem_lai_ngay() {
+    TestDatabase::run(async |test| {
+        let app = app_with(test, "1000", None).await;
+        let plan = json!({"code": "small", "name": "Small", "limits": {"webhooks.endpoints": 10}});
+        kernel(&app, "POST", "/api/v1/kernel/plans", Some(plan)).await;
+        let path = format!("/api/v1/kernel/tenants/{TARGET}/plan");
+        kernel(&app, "PUT", &path, Some(json!({"plan": "small"}))).await;
+        create(&app, TARGET, 1).await;
+        create(&app, TARGET, 2).await;
+        create(&app, SOURCE, 1).await;
+        create(&app, SOURCE, 2).await;
+        create(&app, SOURCE, 3).await;
+        assert_eq!(ledger(&app).await, 2);
+
+        let target = app.tenant(TARGET).await.unwrap();
+        let merge = RelocationInput::new(
+            RelocationKind::Merge,
+            SOURCE.to_owned(),
+            "Beta joins Alpha.".to_owned(),
+        )
+        .into(Some(TARGET.to_owned()))
+        .under_org(Some(root_of(target.id()).as_uuid()));
+        let service = app.api::<TenantRelocations>().unwrap();
+        settle(&app).await;
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        // Từng bước: ngay sau bước chuyển (chưa dọn nguồn) sổ đã đúng — khách nhận phục vụ lại từ lúc này.
+        let mut step = service.step(started.id, "test").await.unwrap();
+        while step.state != "switched" {
+            assert_ne!(step.state, "failed", "{step:?}");
+            step = service.step(started.id, "test").await.unwrap();
+        }
+        assert_eq!(ledger(&app).await, 5, "the merged tenant's endpoints count once switched");
+        let done = service.run(started.id, "test").await.unwrap();
+        assert_eq!(done.state, "done", "{done:?}");
+        assert_eq!(urls(&app, TARGET).await.len(), 5);
+        assert_eq!(ledger(&app).await, 5, "still right once the run is done");
+    })
+    .await
+    .unwrap();
+}
+
+/// Module `webhooks` đang tắt vẫn kiểm trần khi gộp (check đăng ký trong `dormant`, trần đọc từ cấu hình): hai khách
+/// có bảng của webhooks, 2 + 2 > 3 thì kế hoạch bị chặn, lượt không bắt đầu; xoá bớt thì qua.
+#[tokio::test]
+async fn module_tat_van_chan_gop_vuot_tran() {
+    use autoxide_kernel::db::TenantKey;
+    use autoxide_kernel::time::Timestamp;
+    use autoxide_kernel::unstable::module::Modules;
+
+    use crate::entity::EndpointRow;
+
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS", "3")
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
+            .tenant(TARGET)
+            .tenant_dedicated(SOURCE)
+            .module_turned_off(crate::module())
+            .build()
+            .await
+            .unwrap();
+        app.skip_relocation_wait().unwrap();
+        let migrator = Modules::new(vec![Box::new(crate::module())]).unwrap().migrator().unwrap();
+        let mut ids = Vec::new();
+        for slug in [TARGET, SOURCE] {
+            let tenant = app.tenant(slug).await.unwrap();
+            migrator.up(tenant.database()).await.unwrap();
+            let write = all_tenants(tenant.database()).begin_write().await.unwrap();
+            let _ = OrgTree::insert_root(&write, tenant.id()).await;
+            write.commit().await.unwrap();
+            let transaction = tenant.db().begin_write().await.unwrap();
+            for n in 0..2 {
+                let now = Timestamp::now();
+                let row = EndpointRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    url: format!("https://example.com/{slug}-{n}"),
+                    description: String::new(),
+                    secret: "sealed:v1:x".into(),
+                    events: "[]".into(),
+                    disabled_at: None,
+                    created_at: now,
+                    updated_at: now,
+                    org_id: None,
+                    owner_id: None,
+                    owner_credential: None,
+                    owner_limit: None,
+                    paused_reason: None,
+                    previous_secret: None,
+                    previous_secret_expires_at: None,
+                    failing_since: None,
+                    header_names: "[]".into(),
+                    headers: None,
+                    failures: 0,
+                    retry_after: None,
+                };
+                ids.push((slug, row.id));
+                transaction.insert(row).exec().await.unwrap();
+            }
+            transaction.commit().await.unwrap();
+        }
+        let target = app.tenant(TARGET).await.unwrap();
+        let merge = RelocationInput::new(
+            RelocationKind::Merge,
+            SOURCE.to_owned(),
+            "Beta joins Alpha.".to_owned(),
+        )
+        .into(Some(TARGET.to_owned()))
+        .under_org(Some(root_of(target.id()).as_uuid()));
+        let service = app.api::<TenantRelocations>().unwrap();
+        let plan = serde_json::to_value(service.plan(&merge, Language::En).await.unwrap()).unwrap();
+        assert_eq!(plan["ready"], json!(false), "{plan}");
+        assert_eq!(plan["blocking"][0]["code"], "webhooks.merge_endpoint_cap", "{plan}");
+        assert!(plan["blocking"][0]["message"].as_str().unwrap().contains("Delete 1 endpoints"));
+        let refused = service.start(Actor::system(), &merge, None, false).await.unwrap_err();
+        assert_eq!(refused.code(), "webhooks.merge_endpoint_cap");
+
+        let source = app.tenant(SOURCE).await.unwrap();
+        let (_, first) = ids.iter().find(|(slug, _)| *slug == SOURCE).unwrap();
+        let transaction = source.db().begin_write().await.unwrap();
+        transaction
+            .delete::<EndpointRow>()
+            .filter(EndpointRow::ID.eq(*first))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let plan = serde_json::to_value(service.plan(&merge, Language::En).await.unwrap()).unwrap();
+        assert_eq!(plan["ready"], json!(true), "{plan}");
     })
     .await
     .unwrap();
