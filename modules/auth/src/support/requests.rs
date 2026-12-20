@@ -192,7 +192,7 @@ impl SupportService {
             )
             .await?;
         // Khách đã tắt hỗ trợ sau khi yêu cầu qua bước kiểm chế độ (và lần dọn của `close_all_support` đã chạy): huỷ yêu
-        // cầu, không mở việc chờ duyệt ở khách (duyệt cũng không cấp được gì).
+        // cầu — kể cả vừa quá hạn, như `close_all_support` — không mở việc chờ duyệt ở khách.
         if self.mode(&target).await? == Mode::Disabled {
             let write = platform.db().begin_write().await?;
             write
@@ -200,8 +200,6 @@ impl SupportService {
                 .set(SupportRequestRow::STATUS, CANCELLED.to_owned())
                 .filter(SupportRequestRow::ID.eq(row.id))
                 .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
-                // Đã quá hạn: để lượt quét đánh dấu `expired`.
-                .filter(SupportRequestRow::EXPIRES_AT.gt(now()))
                 .exec()
                 .await?;
             write.commit().await?;
