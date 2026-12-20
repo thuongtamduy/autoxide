@@ -243,3 +243,22 @@ async fn dang_khoa_van_nhan_recovery_code() {
     .await
     .unwrap();
 }
+
+/// Mã dự phòng được lọc trước bằng bản vừa commit (`read_latest`, không mở transaction ghi cho mã sai): bản đọc trễ
+/// (`freeze_reads`) không thấy bộ mã vừa tạo lại, nhưng mã mới vẫn dùng được, mã cũ và mã đã dùng thì không.
+#[tokio::test]
+async fn ma_du_phong_vua_tao_lai_dung_duoc_khi_ban_doc_tre() {
+    TestDatabase::run(async |test| {
+        let (services, ada, secret, old) = setup(test).await;
+        let tenant = &services.tenant;
+        let mfa = &services.mfa;
+        test.freeze_reads(&services.database).await.unwrap();
+        let right = code_at(&secret, unix_now() + 30);
+        let fresh = mfa.regenerate_recovery_codes(tenant, ada, &right).await.unwrap();
+        assert!(!mfa.check_second_factor(tenant, ada, &old[0], true).await.unwrap());
+        assert!(mfa.check_second_factor(tenant, ada, &fresh[0], true).await.unwrap());
+        assert!(!mfa.check_second_factor(tenant, ada, &fresh[0], true).await.unwrap());
+    })
+    .await
+    .unwrap();
+}

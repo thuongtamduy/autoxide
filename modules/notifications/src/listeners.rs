@@ -150,7 +150,7 @@ impl EventHandler for PrivacyContactListener {
 /// Chủ thể không tài khoản xin lại link yêu cầu (`privacy`): hỏi `privacy` địa chỉ và token NGAY LÚC GỬI qua
 /// `RequestLinks` (event chỉ mang ID, không địa chỉ, không token), rồi gửi thư tới đúng địa chỉ đó. `privacy` trả `None`
 /// (lần xin đã quá một ngày, chủ thể vừa bị xoá, module tắt) thì thôi. Giao lại event không gửi trùng: khoá tin theo
-/// `link_id` (token sinh lại ở lần giao sau không được dùng vì tin đã có).
+/// `link_id` (token sinh lại ở lần giao sau không được dùng vì đã có dấu "đã gửi" — `crate::private_mail`).
 pub(crate) struct PrivacyRequestLinkListener {
     pub service: Arc<NotificationsService>,
     pub links: autoxide_kernel::module::Later<dyn autoxide_privacy::api::RequestLinks>,

@@ -198,8 +198,9 @@ impl Module for NotificationsModule {
                 TEST_SENDS_PER_HOUR,
                 Duration::from_secs(3_600),
             )?,
-            // Tin riêng tư đã đưa sang `mail` (chống gửi trùng khi event giao lại; `crate::private_mail`).
-            private_sent: Throttle::new("notifications", 1, Duration::from_secs(86_400))?,
+            // Tin riêng tư đã đưa sang `mail` (chống gửi trùng khi event giao lại; `crate::private_mail`): trần 0 nên
+            // một lần `record` là khoá đủ một ngày.
+            private_sent: Throttle::new("notifications", 0, Duration::from_secs(86_400))?,
         });
         context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
             privacy::NotificationsPersonalData,

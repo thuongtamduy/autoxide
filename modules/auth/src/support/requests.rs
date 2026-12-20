@@ -481,43 +481,58 @@ impl SupportService {
         let platform = self.platform()?;
         let now = now();
         let transaction = platform.db().begin_write().await?;
+        // Khoá yêu cầu đang chờ TRƯỚC lần cấp (cùng thứ tự với `decided`: khoá yêu cầu rồi mới tạo lần cấp), theo `id`:
+        // `decided` đang giữ yêu cầu thì ở đây chờ nó commit, rồi thấy cả lần cấp nó vừa tạo. Huỷ đúng các yêu cầu đọc
+        // được, để bước rút việc chờ duyệt sau commit rút đủ chúng.
+        let pending: Vec<Uuid> = transaction
+            .find::<SupportRequestRow>()
+            .filter(SupportRequestRow::TARGET_TENANT_ID.eq(target.id().as_uuid()))
+            .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
+            .for_update()
+            .order_asc(SupportRequestRow::ID)
+            .all()
+            .await?
+            .into_iter()
+            .map(|request| request.id)
+            .collect();
+        if !pending.is_empty() {
+            transaction
+                .update::<SupportRequestRow>()
+                .set(SupportRequestRow::STATUS, CANCELLED.to_owned())
+                .filter(SupportRequestRow::ID.is_in(pending.clone()))
+                .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
+                .exec()
+                .await?;
+        }
         let live = transaction
             .find::<SupportGrantRow>()
             .filter(SupportGrantRow::TARGET_TENANT_ID.eq(target.id().as_uuid()))
             .filter(SupportGrantRow::BASIS.eq(SUPPORT.to_owned()))
             .filter(SupportGrantRow::REVOKED_AT.is_null())
             .filter(SupportGrantRow::EXPIRES_AT.gt(now))
+            .for_update()
+            .order_asc(SupportGrantRow::ID)
             .all()
             .await?;
-        transaction
-            .update::<SupportGrantRow>()
-            .set(SupportGrantRow::REVOKED_AT, Some(now))
-            .set(SupportGrantRow::REVOKED_BY, Some(principal.user_id()))
-            .set(SupportGrantRow::REVOKED_BY_TENANT, true)
-            .filter(SupportGrantRow::TARGET_TENANT_ID.eq(target.id().as_uuid()))
-            .filter(SupportGrantRow::BASIS.eq(SUPPORT.to_owned()))
-            .filter(SupportGrantRow::REVOKED_AT.is_null())
-            .filter(SupportGrantRow::EXPIRES_AT.gt(now))
-            .exec()
-            .await?;
-        let pending = transaction
-            .find::<SupportRequestRow>()
-            .filter(SupportRequestRow::TARGET_TENANT_ID.eq(target.id().as_uuid()))
-            .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
-            .all()
-            .await?;
-        transaction
-            .update::<SupportRequestRow>()
-            .set(SupportRequestRow::STATUS, CANCELLED.to_owned())
-            .filter(SupportRequestRow::TARGET_TENANT_ID.eq(target.id().as_uuid()))
-            .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        let write = target.db().begin_write().await?;
-        for request in &pending {
-            autoxide_kernel::unstable::approvals::withdraw(&write, target, request.id).await?;
+        // Thu hồi đúng các lần cấp đã khoá ở trên (thu hồi từng lần chen giữa phải chờ rồi thấy đã thu hồi, không ghi
+        // event lần hai), mỗi lần một event bên dưới.
+        if !live.is_empty() {
+            transaction
+                .update::<SupportGrantRow>()
+                .set(SupportGrantRow::REVOKED_AT, Some(now))
+                .set(SupportGrantRow::REVOKED_BY, Some(principal.user_id()))
+                .set(SupportGrantRow::REVOKED_BY_TENANT, true)
+                .filter(SupportGrantRow::TARGET_TENANT_ID.eq(target.id().as_uuid()))
+                .filter(
+                    SupportGrantRow::ID
+                        .is_in(live.iter().map(|grant| grant.id).collect::<Vec<_>>()),
+                )
+                .filter(SupportGrantRow::REVOKED_AT.is_null())
+                .exec()
+                .await?;
         }
+        // Event thu hồi ghi ở outbox khách nền tảng, cùng transaction với việc thu hồi; `support::relay` chuyển sang
+        // khách (như thu hồi từng lần cấp): database khách lỗi sau commit không làm khách mất event.
         for grant in live {
             let after = SupportGrantRow {
                 revoked_at: Some(now),
@@ -528,10 +543,22 @@ impl SupportService {
             let event =
                 events::SupportAccessRevoked(Change::updated(describe(&grant), describe(&after)));
             self.outbox
-                .record(&write, target, Actor::from(principal), subject(grant.id), &event)
+                .record(&transaction, &platform, Actor::from(principal), subject(grant.id), &event)
                 .await?;
         }
-        write.commit().await?;
+        transaction.commit().await?;
+        // Rút việc chờ duyệt của các yêu cầu vừa huỷ (database khách, không chung transaction với nền tảng). Job mở việc
+        // chờ duyệt chạy chen giữa thì tự rút khi thấy yêu cầu đã `cancelled`. Lỗi ở đây trả lỗi cho người gọi; việc chờ
+        // duyệt sót lại không cấp được gì (yêu cầu đã `cancelled`: `decided` chỉ cấp cho yêu cầu còn `pending`, kể cả khi
+        // khách bật lại hỗ trợ), nhưng vẫn hiện ở khách là "chờ duyệt" — duyệt thì báo xong mà không cấp gì — tới khi
+        // hết hạn.
+        if !pending.is_empty() {
+            let write = target.db().begin_write().await?;
+            for id in &pending {
+                autoxide_kernel::unstable::approvals::withdraw(&write, target, *id).await?;
+            }
+            write.commit().await?;
+        }
         Ok(())
     }
 

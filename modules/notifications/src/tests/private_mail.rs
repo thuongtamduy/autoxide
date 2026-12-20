@@ -59,3 +59,29 @@ async fn link_yeu_cau_chi_ghi_log_khi_hang_doi_hong() {
     .await
     .unwrap();
 }
+
+/// Loại riêng tư tới số điện thoại thô: cũng đi đường riêng tư — loại chỉ có kênh email nên không gửi gì, và không để
+/// lại dòng nhật ký gửi (khoá chống trùng mang ID event, khoá người nhận mang số).
+#[tokio::test]
+async fn loai_rieng_tu_toi_so_dien_thoai_khong_de_lai_dong() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let notification = Notification::new(
+            PRIVACY_OUTCOME_COMPLETED.key(),
+            Recipient::Phone("+84912345678".to_owned()),
+            json!({"request": "R-2", "closed_at": "2026-12-20 09:15"}),
+            "phone-1",
+        );
+        let outcome = fx.notifier.notify(DEFAULT_TENANT, notification).await.unwrap();
+        assert!(outcome.message_ids.is_empty(), "{outcome:?}");
+        let rows = all_tenants(fx.app.database())
+            .read()
+            .find::<crate::entity::Message>()
+            .all()
+            .await
+            .unwrap();
+        assert!(rows.iter().all(|row| row.dedupe_key != "phone-1"), "{rows:?}");
+    })
+    .await
+    .unwrap();
+}

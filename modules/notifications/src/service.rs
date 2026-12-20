@@ -308,7 +308,8 @@ impl NotificationsService {
                 }
                 Resolved {
                     user_id: None,
-                    recipient_key: address_key("email", &email),
+                    recipient_key: address_key(self.secret.as_ref(), tenant, "email", &email)
+                        .await?,
                     email: Some(email),
                     phone: None,
                     active: false,
@@ -328,7 +329,8 @@ impl NotificationsService {
                 let phone = phone.as_str().to_owned();
                 Resolved {
                     user_id: None,
-                    recipient_key: address_key("phone", &phone),
+                    recipient_key: address_key(self.secret.as_ref(), tenant, "phone", &phone)
+                        .await?,
                     email: None,
                     phone: Some(phone),
                     active: false,
@@ -448,8 +450,13 @@ impl NotificationsService {
         }
         // Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước. Chỉ tin tới CHÍNH người nhận
         // này: địa chỉ sai dạng (không có khoá) thì để `prepare` báo lỗi.
-        if let Some(recipient_key) =
-            recipient_key(&notification.recipient, self.config.phone_country_code.as_deref())
+        if let Some(recipient_key) = recipient_key(
+            self.secret.as_ref(),
+            tenant,
+            &notification.recipient,
+            self.config.phone_country_code.as_deref(),
+        )
+        .await?
         {
             let transaction = tenant.db().begin_write().await?;
             let rows =

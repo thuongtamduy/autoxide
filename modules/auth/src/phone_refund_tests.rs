@@ -94,7 +94,9 @@ async fn loi_giua_luc_dem_va_luc_gui_hoan_moi_bac() {
         // Nhiều hơn mọi trần: lượt nào không hoàn thì lần sau đã là `auth.phone_code_throttled`.
         for round in 0..=crate::phone::SENDS_PER_HOUR {
             let refused = phones.start(tenant, ada, NUMBER, Language::En).await.unwrap_err();
-            assert_ne!(refused.code(), "auth.phone_code_throttled", "lần {round}: {refused:?}");
+            // Lỗi database (không phải hạn mức); vòng lặp vượt mọi trần và phần gửi lại bên dưới mới chứng minh lượt đã
+            // đếm được hoàn.
+            assert_eq!(refused.kind(), ErrorKind::Internal, "lần {round}: {refused:?}");
         }
         assert!(sms.sent.lock().unwrap().is_empty());
         heal_phone_writes(test, &services.database).await;
@@ -191,7 +193,9 @@ async fn bo_dem_loi_thi_hoan_cac_bac_da_dem() {
         run_sql(app.database(), &["ALTER TABLE auth_throttle RENAME TO auth_throttle_off"]).await;
         for round in 0..=crate::phone::SENDS_PER_HOUR {
             let refused = phones.start(&b, ada, NUMBER, Language::En).await.unwrap_err();
-            assert_ne!(refused.code(), "auth.phone_code_throttled", "lần {round}: {refused:?}");
+            // Lỗi database (không phải hạn mức); vòng lặp vượt trần khách và phần gửi lại bên dưới mới chứng minh các bậc đã
+            // đếm được hoàn.
+            assert_eq!(refused.kind(), ErrorKind::Internal, "lần {round}: {refused:?}");
         }
         run_sql(app.database(), &["ALTER TABLE auth_throttle_off RENAME TO auth_throttle"]).await;
         assert!(sms.sent.lock().unwrap().is_empty());

@@ -131,7 +131,7 @@ async fn get_phone(
         (status = 404, description = "You have no account in this tenant (you work here through a delegation or support access); code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "It is already your verified number (code `auth.phone_already_verified`), or the account is a service account (code `auth.not_a_person`).", body = Problem),
         (status = 422, description = "The number is not a phone number, or the SMS provider refused it; `errors` names the field `phone`.", body = Problem),
-        (status = 429, description = "Too many codes for this account or to this number; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
+        (status = 429, description = "Too many codes for this account, to this number (in this tenant or across the server), or from this tenant; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
         (status = 503, description = "The server cannot send SMS (no SMS provider installed; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later.", body = Problem),
     )
 )]

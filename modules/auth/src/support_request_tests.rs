@@ -173,7 +173,11 @@ async fn khach_tu_choi_va_nguoi_xin_huy() {
         assert_eq!(again["code"], "auth.support_request_closed");
         // Yêu cầu duyệt ở khách thôi chờ: duyệt không được nữa.
         let (status, late) = decide(&setup, &id, "approve", None).await;
-        assert_ne!(status, StatusCode::OK, "{late}");
+        assert_eq!(
+            (status, late["code"].as_str()),
+            (StatusCode::CONFLICT, Some("kernel.approval_decided")),
+            "{late}"
+        );
         let (_, filtered) = call(
             &setup,
             "GET",
@@ -223,7 +227,24 @@ async fn tat_ho_tro_thu_hoi_lan_cap_va_huy_yeu_cau() {
                 .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
         assert_eq!(refused["code"], "auth.support_access_disabled");
-        assert!(shop_events(&setup).await.contains(&"auth.support_access_mode_changed".to_owned()));
+        let events = shop_events(&setup).await;
+        assert!(events.contains(&"auth.support_access_mode_changed".to_owned()), "{events:?}");
+        // Thu hồi khi tắt ghi ở outbox khách nền tảng (cùng transaction với việc thu hồi), rồi `support::relay` chuyển
+        // sang khách: khách vẫn thấy event.
+        assert!(events.contains(&"auth.support_access_revoked".to_owned()), "{events:?}");
+        let platform: Vec<(String,)> = setup
+            .app
+            .default_tenant()
+            .db()
+            .read()
+            .sql("SELECT name FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.support_access_revoked'")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(platform.len(), 1, "{platform:?}");
+        // Việc chờ duyệt của yêu cầu vừa huỷ đã được rút: khách không duyệt được nữa.
+        let (status, late) = decide(&setup, &id, "approve", None).await;
+        assert_eq!((status, late["code"].as_str()), (StatusCode::CONFLICT, Some("kernel.approval_decided")), "{late}");
 
         // Nhân sự nền tảng không đổi chế độ hộ khách (không phải người của khách).
         let body = json!({"mode": "standing"});

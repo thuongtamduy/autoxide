@@ -35,11 +35,6 @@ use crate::events;
 use crate::user::UserService;
 use crate::user::entity::UserRow;
 
-#[cfg(test)]
-// Khai ở đây (không ở `lib.rs`): test hoàn lượt / đồng thời của riêng hạn mức gửi mã.
-#[path = "phone_refund_tests.rs"]
-mod refund_tests;
-
 /// Mã sống chừng này phút.
 pub(crate) const CODE_MINUTES: i64 = 10;
 /// Số mã một tài khoản xin được mỗi giờ.

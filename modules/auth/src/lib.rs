@@ -97,6 +97,8 @@ mod phone;
 #[cfg(test)]
 mod phone_placement_tests;
 #[cfg(test)]
+mod phone_refund_tests;
+#[cfg(test)]
 mod phone_tests;
 mod policy;
 mod privacy;

@@ -8,14 +8,15 @@
 //! privacy"; bản xuất khách (`kernel.data.export`) cũng chép nguyên dòng. Không có dòng thì không có gì để đọc.
 //!
 //! Chống gửi trùng khi event giao lại: một dấu "đã gửi" trong bảng throttle của module (`kernel` lưu khoá dạng HMAC theo
-//! khoá của khách — đọc bảng không suy ra được ID event hay địa chỉ), giữ một ngày (link yêu cầu cũng hết hạn sau một
-//! ngày). Dấu chỉ đặt SAU khi thư đã vào hàng đợi: lỗi ở bất kỳ bước nào không để lại dấu, nên lần giao lại luôn gửi
+//! khoá của khách — đọc bảng không suy ra được ID event hay địa chỉ), giữ một ngày (lần xin link của `privacy` cũng
+//! chỉ giữ một ngày: giao lại sau đó không gửi gì; kết quả yêu cầu / xác nhận địa chỉ giao lại sau một ngày có thể gửi
+//! thêm một thư). Dấu chỉ đặt SAU khi thư đã vào hàng đợi: lỗi ở bất kỳ bước nào không để lại dấu, nên lần giao lại luôn gửi
 //! được — không có trạng thái "đã giữ chỗ mà chưa gửi" làm mất thư. Đổi lại: hai lần giao đồng thời, hay đặt dấu lỗi,
 //! có thể gửi hai thư (thư trùng vô hại hơn thư mất).
 //!
 //! Lỗi (kiểm dấu, dựng nội dung, đưa vào hàng đợi):
-//! - link yêu cầu (`PRIVACY_REQUEST_LINK` / `_TOKEN`): chỉ ghi log (không ghi địa chỉ), event không thất bại hay thử
-//!   lại — để event không khác nhau giữa địa chỉ khớp và không khớp; thư mất thì người xin bấm xin lại;
+//! - link yêu cầu (`PRIVACY_REQUEST_LINK` / `_TOKEN`): chỉ ghi log (không ghi địa chỉ), lần giao event không thất bại
+//!   hay thử lại — để kết quả giao (lỗi, số lần thử) không khác nhau theo địa chỉ có khớp chủ thể hay không; thư mất thì người xin bấm xin lại;
 //! - kết quả yêu cầu, xác nhận địa chỉ liên hệ: trả lỗi, event được giao lại (thông báo pháp luật bắt buộc không được
 //!   mất lặng lẽ; người xử lý yêu cầu vốn biết yêu cầu có địa chỉ liên hệ, không có gì để giấu).
 //!
@@ -33,9 +34,11 @@ use crate::api::{Channel, Notification, NotificationKind, Outcome, Recipient};
 use crate::entity::Message;
 use crate::service::NotificationsService;
 
-/// Tin `kind` tới `recipient` đi đường riêng tư: loại tin riêng tư, gửi tới địa chỉ thô (không phải tài khoản).
+/// Tin `kind` tới `recipient` đi đường riêng tư: loại tin riêng tư, gửi tới địa chỉ thô (email hay số điện thoại — không
+/// phải tài khoản). Số điện thoại: loại riêng tư chỉ có kênh email nên không gửi gì, và cũng không để lại dòng.
 pub(crate) fn is_private(kind: &NotificationKind, recipient: &Recipient) -> bool {
-    matches!(recipient, Recipient::Email(_)) && crate::registry::is_private_address_kind(kind.key())
+    matches!(recipient, Recipient::Email(_) | Recipient::Phone(_))
+        && crate::registry::is_private_address_kind(kind.key())
 }
 
 /// Khoá chống trùng trong bảng throttle (kernel băm bằng HMAC theo khoá khách trước khi lưu).
@@ -70,7 +73,16 @@ impl NotificationsService {
     ) -> Result<Outcome, Error> {
         // Địa chỉ sai dạng: lỗi kiểm như đường thường (bên gọi bỏ qua, không thử lại).
         let who = self.resolve(tenant, &notification.recipient).await?;
-        let (Some(address), Some(mailer)) = (who.email, self.mailer.as_ref()) else {
+        let Some(address) = who.email else {
+            return Ok(Outcome::default());
+        };
+        let Some(mailer) = self.mailer.as_ref() else {
+            // Máy chủ không có bên gửi mail: thông báo không đi được (đường thường để lại dòng `channel_disabled`; ở đây
+            // không có dòng nên ghi log, không ghi địa chỉ).
+            tracing::warn!(
+                kind = kind.key(),
+                "private notification not sent: no mail sender installed"
+            );
             return Ok(Outcome::default());
         };
         if !kind.channels.contains(&Channel::Email) {
@@ -133,17 +145,14 @@ impl NotificationsService {
         if let Err(error) = queued {
             return failed(kind, error);
         }
-        // Đặt dấu "đã gửi": hai lượt với trần 1 thì khoá đủ một ngày (`check` ở trên thấy khoá). Lỗi chỉ ghi log: thư đã
+        // Đặt dấu "đã gửi": trần 0 nên một lượt là khoá đủ một ngày (`check` ở trên thấy khoá). Lỗi chỉ ghi log: thư đã
         // vào hàng đợi, lần giao lại có thể gửi thêm một thư.
-        for _ in 0..2 {
-            if let Err(error) = self.private_sent.record(tenant, &key).await {
-                tracing::warn!(
-                    kind = kind.key(),
-                    code = error.code(),
-                    "private notification not marked as sent"
-                );
-                break;
-            }
+        if let Err(error) = self.private_sent.record(tenant, &key).await {
+            tracing::warn!(
+                kind = kind.key(),
+                code = error.code(),
+                "private notification not marked as sent"
+            );
         }
         Ok(Outcome::default())
     }

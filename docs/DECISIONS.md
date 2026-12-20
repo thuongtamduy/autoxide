@@ -1524,7 +1524,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kín (`auth.support_access_disclosed`, chỉ ở khách nền tảng) ghi vào outbox khách nền tảng cùng transaction với việc
   đó; subscriber `support::relay` của `auth` ghi bản cho khách đích (gỡ cờ thành `auth.support_access_granted`), bỏ qua
   khi payload `withhold_notice = true` và event không ở khách nền tảng (bản đã chuyển không chuyển lại). Khách tự thu
-  hồi thì ghi thẳng ở khách (một transaction). Vì: database khách có thể khác database nền tảng, không chung được
+  hồi (từng lần cấp, hay mọi lần khi chuyển `disabled`) cũng đi đường này. Vì: database khách có thể khác database nền tảng, không chung được
   transaction; ghi thẳng sau commit thì lỗi lúc đó mất event. Dispatcher giao ít nhất một lần: khách có thể nhận trùng
   (bên nhận chịu được nhận lại), không mất.
   Giới hạn (cần kernel): bản ở khách mang `occurred_at` lúc chuyển và không có nguồn request (IP, request id) — bản ở
@@ -1999,8 +1999,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mã thư, nên `?email=` (REST, MCP, GraphQL) không bao giờ khớp mà phản hồi dội nêu `Message-ID` vẫn gán đúng dòng; địa
   chỉ thô không vào payload job (bảng job giữ 7 ngày sau khi xong) mà ở `mail_private_recipients`, xoá khi job xong hay
   bỏ cuộc, lịch dọn nhật ký xoá dòng sót quá 7 ngày (job chạy sau đó thất bại `mail.recipient_forgotten`, không gửi);
-  không cc / bcc. Vì: thư về yêu cầu dữ liệu cá nhân tới người không tài khoản / người giám hộ (`notifications` trả
-  `address: null`, xoá địa chỉ sau 2 ngày) — người giữ `mail.messages.read` không được dò ra ai đã gửi yêu cầu (Luật
+  không cc / bcc. Vì: thư về yêu cầu dữ liệu cá nhân tới người không tài khoản / người giám hộ (`notifications` không
+  ghi dòng nhật ký gửi cho thư đó) — người giữ `mail.messages.read` không được dò ra ai đã gửi yêu cầu (Luật
   91/2025/QH15 Điều 3 khoản 2, 3, căn cứ như mục trên). Thư tới địa chỉ đang chặn bị bỏ mà không ghi lúc bỏ / nguồn
   lên sổ dội. Còn lại: dội cứng / khiếu nại vẫn vào sổ dội (cần để không gửi lại), giờ của nó trùng giờ đổi trạng thái
   dòng nhật ký — chỉ người giữ thêm `mail.bounces.read` ghép được.
@@ -2289,7 +2289,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   event dùng chung quỹ thời gian của bộ phát.
 - **Báo chủ thể khi yêu cầu được gia hạn / đóng** (`privacy.request_outcome`): `notifications` gửi một tin bảo mật
   (trong ứng dụng và email, không tắt được) cho mỗi kết quả `extended` / `completed` / `rejected`, khoá chống trùng
-  theo ID yêu cầu + kết quả (giao lại, hay hai event cùng kết quả, không gửi hai lần). Event không mang chữ tự do nên
+  theo ID yêu cầu + kết quả (giao lại, hay hai event cùng kết quả, không gửi hai lần — tới địa chỉ thô thì trong một ngày, xem Giới hạn của mục "Địa chỉ nhận tin của yêu cầu"). Event không mang chữ tự do nên
   tin chỉ nêu ID yêu cầu, hạn mới hay giờ đóng và trỏ về yêu cầu: lý do gia hạn / căn cứ từ chối đọc ở chính yêu cầu
   (người có tài khoản sau đăng nhập; người không tài khoản ở trang trạng thái theo token), không đi qua email. Căn cứ:
   Nghị định 356/2025/NĐ-CP Điều 5 (hiệu lực 01/01/2026; gia hạn tối đa một lần cho mỗi yêu cầu và bên kiểm soát phải
@@ -2316,7 +2316,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   sang `mail` dạng người nhận riêng tư (`notifications/src/private_mail.rs`); chống gửi trùng khi event giao lại bằng một
   dấu "đã gửi" một ngày trong bảng throttle (kernel lưu HMAC theo khoá khách), đặt SAU khi thư vào hàng đợi — lỗi không
   để lại dấu nên lần giao lại luôn gửi được. Lỗi (kiểm dấu, dựng nội dung, đưa vào hàng đợi): với link / token yêu cầu
-  chỉ ghi log, không làm event thử lại; với kết quả và xác nhận địa chỉ thì trả lỗi để event được giao lại. Dòng ghi trước thay đổi này bị migration `m0007_drop_private_address_messages` xoá.
+  chỉ ghi log, không làm event thử lại; với kết quả và xác nhận địa chỉ thì trả lỗi để event được giao lại; máy chủ không có bên gửi mail thì chỉ ghi log. Dòng ghi trước thay đổi này bị migration `m0007_drop_private_address_messages` xoá.
   Vì: dòng nhật ký mang địa chỉ, token, link còn hạn và khoá chống trùng chứa ID event — người đọc nhật ký lấy
   ID từ event (audit, webhook) rồi thấy dòng là biết địa chỉ có trong hồ sơ; bản xuất khách cũng chép dòng; event thử
   lại chỉ ở nhánh địa chỉ khớp cũng lộ điều đó. Thông báo kết quả là nghĩa vụ luật định (không được mất lặng lẽ) và
@@ -2404,8 +2404,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   sửa mẫu sau khi duyệt không đổi được thư. Giới hạn và quyền đọc file kiểm qua `autoxide_mail::api::MailCheck` (một chỗ
   giữ luật, ở module mail) lúc nhận yêu cầu, và mail kiểm lại lúc gửi.
 - **Khoá chống trùng duy nhất theo loại tin và người nhận** (`(tenant_id, kind, dedupe_key, recipient_key, channel)`,
-  migration `m0006_dedupe_per_recipient`; `recipient_key` = `user:<id>` / `email:` / `phone:` + SHA-256 của địa chỉ đã
-  chuẩn hoá; quá hạn lưu job dọn thay khoá băm thành `purged:<id tin>` vì băm số điện thoại dò ngược được). Gửi `tenant_admins` ghi cho mỗi quản trị viên khoá
+  migration `m0006_dedupe_per_recipient`; `recipient_key` = `user:<id>` / `email:` / `phone:` + HMAC-SHA256 của địa chỉ đã
+  chuẩn hoá theo khoá của khách (`SecretKey::derive_for`, mục đích `notifications.recipient`; 192 bit đầu, hex) — băm
+  trần thì người đọc cột (bản xuất khách) băm thử địa chỉ đoán trước là biết người đó đã nhận tin; đổi khoá gốc thì tin
+  cũ không còn khớp chống trùng (giao lại event cũ có thể gửi thêm một lần); quá hạn lưu job dọn thay khoá băm thành
+  `purged:<id tin>` (dữ liệu cá nhân không giữ quá hạn lưu); migration `m0008_rekey_plain_recipient_keys` thay luôn
+  khoá băm trần ghi trước đó bằng `purged:<id tin>` — chọn bỏ thay vì tính lại (cần bước nâng cấp dữ liệu có khoá gốc,
+  và chỉ làm được cho dòng còn địa chỉ; cái được chỉ là chống trùng cho event cũ giao lại): giao lại event cũ tới địa
+  chỉ thô sau nâng cấp có thể gửi thêm một lần. Gửi `tenant_admins` ghi cho mỗi quản trị viên khoá
   `~admins:<khoá>` (tiền tố `~` người gọi không đặt được). Giới hạn mỗi giờ của tin gửi nhiều người (`~admins`, `~group`)
   đếm ở ngăn riêng mỗi cách chọn (nếu chung ngăn với gửi thẳng thì `throttled` lộ ai trong nhóm; đổi lại một người có thể
   nhận tới 3 lần trần mỗi giờ). `POST /messages/{id}/retry` cần thêm `notifications.messages.read` (kết quả là dòng nhật

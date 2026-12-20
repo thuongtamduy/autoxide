@@ -326,6 +326,9 @@ impl MfaService {
             return Ok(false);
         }
         if recovery::looks_like_code(code) {
+            if !recovery::is_unused(tenant, user_id, code).await? {
+                return Ok(false);
+            }
             let transaction = tenant.db().begin_write().await?;
             let used = recovery::redeem(&transaction, user_id, code, now()).await?;
             if used {

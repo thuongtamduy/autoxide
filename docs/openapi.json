@@ -7908,7 +7908,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+                "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
                 "type": [
                   "string",
                   "null"
@@ -17977,7 +17977,7 @@
         "description": "One message of the send log (one notification on one channel).",
         "properties": {
           "address": {
-            "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+            "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
             "type": [
               "string",
               "null"
@@ -23608,7 +23608,7 @@
               "description": "One message of the send log (one notification on one channel).",
               "properties": {
                 "address": {
-                  "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+                  "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
                   "type": [
                     "string",
                     "null"
@@ -43710,7 +43710,7 @@
                 }
               }
             },
-            "description": "Too many codes for this account or to this number; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many codes for this account, to this number (in this tenant or across the server), or from this tenant; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"

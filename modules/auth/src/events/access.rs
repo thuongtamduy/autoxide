@@ -341,6 +341,8 @@ pub(crate) struct SupportGrantSnapshot {
     pub request_id: Option<Uuid>,
     /// Whether the grant is kept from the tenant (`legal_request` only); the tenant receives events about the grant
     /// only while this is `false`.
+    // Cố ý KHÔNG `#[serde(default)]`: mặc định `false` thì `support::relay` chuyển cả lần cấp `legal_request` đang giữ
+    // kín sang khách. Event ghi trước khi có trường này làm relay báo lỗi (đã được code cũ chép sang khách, không mất gì).
     pub withhold_notice: bool,
 }
 

@@ -1,6 +1,8 @@
 //! Đường gửi cơ bản, cả SQLite và Postgres: email + hộp thư không gửi trùng, địa chỉ thô, tuỳ chọn nhận, mẫu tin
 //! bảo mật, đẩy bị mất, thông báo nền tảng, giới hạn mỗi giờ, permission, tool MCP, job gửi, kênh không có bên gửi.
 
+use autoxide_kernel::db::TenantKey;
+
 use super::*;
 
 #[tokio::test]
@@ -93,6 +95,57 @@ async fn thu_toi_dia_chi_tho_khong_gan_tai_khoan() {
         assert_eq!(mails.len(), 1);
         assert_eq!(mails[0].to, "client@example.com");
         assert_eq!(mails[0].to_user, None);
+    })
+    .await
+    .unwrap();
+}
+
+/// Khoá người nhận (`recipient_key`) của địa chỉ thô là HMAC theo khoá của khách: không phải SHA-256 trần (người đọc bản
+/// xuất khách không băm thử được địa chỉ đoán trước), và cùng địa chỉ ở hai khách cho hai khoá khác nhau.
+#[tokio::test]
+async fn khoa_nguoi_nhan_dia_chi_tho_bam_co_khoa_theo_khach() {
+    TestDatabase::run(async |test| {
+        let fx = fixture_full(test, "20", None, true).await;
+        let other = fx.app.tenant("other").await.unwrap();
+        let address = "client@example.com";
+        for tenant in [DEFAULT_TENANT, other.id()] {
+            let raw = Notification::new(
+                SHIPPED.key(),
+                Recipient::Email(address.to_owned()),
+                json!({"code": "DH003"}),
+                "raw-keyed",
+            );
+            fx.notifier.notify(tenant, raw).await.unwrap();
+        }
+        // tenant-scope: test đọc dòng của cả hai khách để so khoá.
+        let rows = all_tenants(fx.app.database())
+            .read()
+            .find::<crate::entity::Message>()
+            .filter(crate::entity::Message::DEDUPE_KEY.eq("raw-keyed".to_owned()))
+            .filter(crate::entity::Message::CHANNEL.eq("email".to_owned()))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        let plain = format!("email:{}", autoxide_kernel::secret::sha256(address));
+        for row in &rows {
+            assert!(row.recipient_key.starts_with("email:"), "{row:?}");
+            assert_ne!(row.recipient_key, plain);
+            assert!(!row.recipient_key.contains(address));
+            assert!(row.recipient_key.len() <= 64, "{row:?}");
+        }
+        assert_ne!(rows[0].recipient_key, rows[1].recipient_key);
+        // Gọi lại cùng khoá ở cùng khách vẫn ra đúng tin cũ (khoá ổn định).
+        let again = Notification::new(
+            SHIPPED.key(),
+            Recipient::Email(address.to_owned()),
+            json!({"code": "DH003"}),
+            "raw-keyed",
+        );
+        let outcome = fx.notifier.notify(DEFAULT_TENANT, again).await.unwrap();
+        let first =
+            rows.iter().find(|row| row.tenant_id == TenantKey::new(DEFAULT_TENANT)).unwrap();
+        assert!(outcome.message_ids.contains(&first.id), "{outcome:?}");
     })
     .await
     .unwrap();

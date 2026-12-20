@@ -358,7 +358,7 @@ impl SupportService {
             ));
         }
         let transaction = platform.db().begin_write().await?;
-        transaction
+        let changed = transaction
             .update::<SupportGrantRow>()
             .set(SupportGrantRow::REVOKED_AT, Some(now()))
             .set(SupportGrantRow::REVOKED_BY, Some(principal.user_id()))
@@ -373,6 +373,11 @@ impl SupportService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
+        // Lần thu hồi khác (hay khách vừa tắt hỗ trợ) đã thu hồi trước: trả dòng hiện tại, không ghi event lần hai.
+        if changed == 0 {
+            transaction.commit().await?;
+            return Ok(after);
+        }
         let event =
             events::SupportAccessRevoked(Change::updated(describe(&current), describe(&after)));
         self.outbox

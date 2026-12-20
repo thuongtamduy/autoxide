@@ -406,7 +406,7 @@ async fn thu_xac_nhan_dia_chi_cua_yeu_cau() {
 }
 
 /// `m0007_drop_private_address_messages`: dòng nhật ký gửi cũ của loại riêng tư tới địa chỉ thô (không `user_id`) bị
-/// xoá lúc nâng cấp; dòng cùng loại gửi tới tài khoản giữ nguyên.
+/// xoá lúc nâng cấp; dòng cùng loại gửi tới tài khoản, và dòng loại khác tới địa chỉ thô, giữ nguyên.
 #[tokio::test]
 async fn migration_xoa_dong_rieng_tu_cu() {
     use autoxide_kernel::unstable::db::SqlQueries as _;
@@ -440,6 +440,13 @@ async fn migration_xoa_dong_rieng_tu_cu() {
             .execute()
             .await
             .unwrap();
+        // Dòng loại KHÁC tới địa chỉ thô (không tài khoản): không thuộc loại riêng tư, phải được giữ.
+        write
+            .sql("UPDATE notifications_messages SET kind = 'shop.invoice', user_id = NULL, address = 'client@example.com' WHERE id = :id")
+            .bind("id", before[1])
+            .execute()
+            .await
+            .unwrap();
         write.commit().await.unwrap();
 
         let migrator = autoxide_kernel::unstable::migration::Migrator::new(vec![
@@ -449,7 +456,8 @@ async fn migration_xoa_dong_rieng_tu_cu() {
             ),
         ])
         .unwrap();
-        migrator.down(app.database(), "notifications", 1).await.unwrap();
+        // Lùi m0008 và m0007 rồi chạy lại cả hai.
+        migrator.down(app.database(), "notifications", 2).await.unwrap();
         migrator.up(app.database()).await.unwrap();
         assert_eq!(ids().await, before[1..]);
     })
