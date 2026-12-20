@@ -7,9 +7,7 @@
 //! không gãy. Gộp: mọi dòng của khách bị gộp được ghi lại vào chuỗi của khách nhận, trừ dòng mà khách
 //! nhận đã có (cùng `id` — bản đã ghi lại khi tách: cùng một lịch sử); sau đó dòng của khách bị gộp được dọn ở nguồn.
 
-use autoxide_kernel::db::{
-    AcceptedBy, AllTenantsTx, Handle, Queries as _, Tenant, TenantKey, count,
-};
+use autoxide_kernel::db::{AcceptedBy, Handle, Queries as _, Tenant, TenantKey, count};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::security::{DataKey, DataKeys};
 use autoxide_kernel::unstable::tenancy::{
@@ -230,9 +228,11 @@ impl RelocateTable for AuditRelocation {
         snapshot.finish().await?;
         source?;
         let tenant = TenantKey::new(context.target_tenant());
-        let target = context.begin_target().await?;
+        // Snapshot của khách nhận (kiểm chuỗi đọc dòng rồi bằng chứng theo từng lô: mọi lần đọc phải thấy cùng một trạng
+        // thái — job dọn theo thời hạn của khách nhận commit chen giữa thì không bị báo nhầm là chuỗi bị sửa).
+        let target = context.target_snapshot().await?;
         let checked = check_target(&target, tenant, &target_keys).await;
-        target.rollback().await?;
+        target.finish().await?;
         checked
     }
 
@@ -343,11 +343,7 @@ async fn entry_proofs<H: Handle>(
 where
     Tenant: AcceptedBy<H::Access>,
 {
-    let cleared = crate::forgotten::needed(
-        rows.iter()
-            .filter(|row| row.before.is_none() && row.after.is_none() && row.details.is_none())
-            .map(|row| (row.id, row.subject.as_deref())),
-    );
+    let cleared = crate::forgotten::needed(rows);
     if cleared.is_empty() {
         return Ok(std::collections::HashSet::new());
     }
@@ -366,11 +362,14 @@ where
 
 /// Chuỗi của khách nhận `tenant` (đọc qua `handle`) nguyên vẹn và không có lượt xoay khoá dở; không có đầu chuỗi
 /// (khách mới của lượt tách) thì không có gì để kiểm.
-async fn check_target(
-    handle: &AllTenantsTx,
+async fn check_target<H: Handle>(
+    handle: &H,
     tenant: TenantKey,
     keys: &chain::ChainKeys,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
     let Some(head) = handle
         .find::<ChainHead>()
         .filter(ChainHead::TENANT_ID.eq(tenant))
@@ -434,7 +433,6 @@ impl Target<'_> {
             .into_iter()
             .map(|(id,)| id)
             .collect();
-        let empty = chain::payload_hash(None, None, None);
         let covered = rows.len() as u64;
         let mut written = 0;
         for row in rows {
@@ -451,9 +449,7 @@ impl Target<'_> {
             };
             // Dòng bỏ dữ liệu theo bằng chứng riêng dòng (không phải tài khoản đã xoá): chép bằng chứng của dòng, KHÔNG
             // nhớ subject — nhớ subject `auth.user:<id>` là coi tài khoản còn sống đó như đã xoá ở khách nhận.
-            if (row.before.is_none() && row.after.is_none() && row.details.is_none())
-                && payload != empty
-            {
+            if crate::forgotten::erased(&row) {
                 let entry = crate::forgotten::entry_proof(row.id);
                 let by_entry = proofs.contains(&entry);
                 if by_entry {

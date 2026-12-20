@@ -58,15 +58,7 @@ impl<'a> Walker<'a> {
     /// chúng cần [`forgotten`](crate::forgotten::subjects). Tra theo lô thay vì nạp mọi bằng chứng của khách: bộ nhớ
     /// theo cỡ lô, không theo số bằng chứng.
     pub(crate) fn proofs_needed(&self, rows: &[ChainedEntry]) -> Vec<String> {
-        crate::forgotten::needed(
-            rows.iter()
-                .filter(|row| {
-                    (row.before.as_deref(), row.after.as_deref(), row.details.as_deref())
-                        == (None, None, None)
-                        && row.payload_hash.as_deref() != Some(self.empty.as_str())
-                })
-                .map(|row| (row.id, row.subject.as_deref())),
-        )
+        crate::forgotten::needed(rows)
     }
 
     /// Thay tập subject đã quên dùng cho các lô sau (đọc theo lô: [`proofs_needed`](Self::proofs_needed)).

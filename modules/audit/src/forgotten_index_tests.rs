@@ -3,7 +3,7 @@
 //! khách rồi sắp lại. Chạy trên SQLite và Postgres.
 
 use autoxide_kernel::config::DatabaseBackend;
-use autoxide_kernel::db::TenantKey;
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
@@ -125,9 +125,11 @@ async fn xoa_tai_khoan_o_lo_sau_van_duoc_nhan() {
         };
         let recorder = recorder(&database);
         let user = Uuid::now_v7();
+        let mut before_deletion = Vec::new();
         for _ in 0..3 {
             let updated = event("auth.user_updated", user, json!({"after": {"name": "Ada"}}));
             recorder.handle(&updated).await.unwrap();
+            before_deletion.push(updated.id);
         }
         for _ in 0..3 {
             let other = event("auth.user_updated", Uuid::now_v7(), json!({"after": {"name": "Bob"}}));
@@ -135,6 +137,17 @@ async fn xoa_tai_khoan_o_lo_sau_van_duoc_nhan() {
         }
         let deleted = event(autoxide_kernel::privacy::USER_DELETED, user, json!({"before": {"id": user}}));
         recorder.handle(&deleted).await.unwrap();
+        // Xoá tài khoản bỏ dữ liệu các dòng trước về nó (chỉ dòng xoá ở lô sau làm bằng chứng cho chúng).
+        let erased: Vec<(Uuid, Option<String>)> = all_tenants(&database)
+            .read_latest()
+            .find::<crate::entity::AuditEntry>()
+            .filter(crate::entity::AuditEntry::ID.is_in(before_deletion.iter().copied()))
+            .select((crate::entity::AuditEntry::ID, crate::entity::AuditEntry::AFTER))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(erased.len(), 3);
+        assert!(erased.iter().all(|(_, after)| after.is_none()), "{erased:?}");
         let known = keys_of(&tenant_keys(&database)).await.unwrap();
         let tenant_key = TenantKey::new(DEFAULT_TENANT);
         let check = async || {

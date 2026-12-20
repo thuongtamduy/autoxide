@@ -130,18 +130,63 @@ fn trusted(head: &ChainHead, tenant: TenantKey, keys: &ChainKeys) -> HashSet<Uui
     trusted
 }
 
-/// Bằng chứng cần tra cho các dòng đã bỏ dữ liệu `cleared` (id, subject): subject của dòng (tài khoản — trừ subject mang
+/// Một dòng audit nhìn từ việc tra bằng chứng: id, subject, dữ liệu và mã băm dữ liệu.
+pub(crate) trait Erasable {
+    fn id(&self) -> Uuid;
+    fn subject(&self) -> Option<&str>;
+    /// `before`, `after`, `details`.
+    fn data(&self) -> (Option<&str>, Option<&str>, Option<&str>);
+    fn payload_hash(&self) -> Option<&str>;
+}
+
+impl Erasable for AuditEntry {
+    fn id(&self) -> Uuid {
+        self.id
+    }
+    fn subject(&self) -> Option<&str> {
+        self.subject.as_deref()
+    }
+    fn data(&self) -> (Option<&str>, Option<&str>, Option<&str>) {
+        (self.before.as_deref(), self.after.as_deref(), self.details.as_deref())
+    }
+    fn payload_hash(&self) -> Option<&str> {
+        self.payload_hash.as_deref()
+    }
+}
+
+impl Erasable for ChainedEntry {
+    fn id(&self) -> Uuid {
+        self.id
+    }
+    fn subject(&self) -> Option<&str> {
+        self.subject.as_deref()
+    }
+    fn data(&self) -> (Option<&str>, Option<&str>, Option<&str>) {
+        (self.before.as_deref(), self.after.as_deref(), self.details.as_deref())
+    }
+    fn payload_hash(&self) -> Option<&str> {
+        self.payload_hash.as_deref()
+    }
+}
+
+/// Dòng `row` đã bị bỏ dữ liệu: không còn `before` / `after` / `details` mà mã băm dữ liệu đã lưu không phải mã băm của
+/// dữ liệu rỗng (dòng vốn không có dữ liệu, hay chưa có mã băm — mã băm tính lại từ dữ liệu rỗng — thì không cần bằng
+/// chứng). Một điều kiện cho kiểm chuỗi, dọn theo thời hạn, tách / gộp.
+pub(crate) fn erased(row: &impl Erasable) -> bool {
+    row.data() == (None, None, None)
+        && row.payload_hash().is_some_and(|hash| hash != chain::payload_hash(None, None, None))
+}
+
+/// Bằng chứng cần tra cho các dòng `rows` đã bị bỏ dữ liệu ([`erased`]): subject của dòng (tài khoản — trừ subject mang
 /// tiền tố bằng chứng riêng dòng, không bao giờ là bằng chứng của dòng khác) và bằng chứng riêng của chính dòng; sắp,
 /// không trùng. Đầu vào của [`subjects`] cho kiểm chuỗi, dọn theo thời hạn, tách / gộp.
-pub(crate) fn needed<'a>(
-    cleared: impl IntoIterator<Item = (Uuid, Option<&'a str>)>,
-) -> Vec<String> {
+pub(crate) fn needed<'a, R: Erasable + 'a>(rows: impl IntoIterator<Item = &'a R>) -> Vec<String> {
     let mut needed = Vec::new();
-    for (id, subject) in cleared {
-        if let Some(subject) = subject.filter(|subject| !subject.starts_with(ENTRY_PROOF)) {
+    for row in rows.into_iter().filter(|row| erased(*row)) {
+        if let Some(subject) = row.subject().filter(|subject| !subject.starts_with(ENTRY_PROOF)) {
             needed.push(subject.to_owned());
         }
-        needed.push(entry_proof(id));
+        needed.push(entry_proof(row.id()));
     }
     needed.sort_unstable();
     needed.dedup();
@@ -152,8 +197,8 @@ pub(crate) fn needed<'a>(
 /// `sequence` trống, không làm bằng chứng được), hay có bằng chứng ở `audit_forgotten` ký đúng bằng một khoá được nhận
 /// với đầu chuỗi `head` ([`trusted`]); bằng chứng khác bị bỏ qua: dòng đã bỏ dữ liệu dựa vào nó bị báo. Chỉ xét các
 /// subject `among` (subject và bằng chứng riêng dòng của các dòng đã bỏ dữ liệu trong một lô — kiểm chuỗi, dọn theo thời
-/// hạn, tách / gộp), theo index `(tenant_id, subject, action)` và khoá chính của `audit_forgotten`: bộ nhớ theo cỡ lô,
-/// không bao giờ nạp mọi bằng chứng của khách.
+/// hạn, tách / gộp), theo index `(tenant_id, subject, action)` và khoá chính của `audit_forgotten`: bộ nhớ theo cỡ lô
+/// (cùng số dòng xoá tài khoản của các subject đó — thường một mỗi tài khoản), không bao giờ nạp mọi bằng chứng của khách.
 pub(crate) async fn subjects<H: Handle>(
     handle: &H,
     tenant: TenantKey,
