@@ -385,6 +385,10 @@ pub(crate) async fn sweep(
         .filter(Row::CREATED_AT.lt(old))
         .exec()
         .await?;
+    transaction.commit().await?;
+    // Dấu chặn ở transaction riêng: lần dội khoá dấu chặn rồi mới ghi dòng nhật ký riêng; cùng một transaction với các câu
+    // trên (khoá dòng nhật ký trước) là hai thứ tự khoá ngược nhau.
+    let transaction = sweep.begin_write().await?;
     changed +=
         transaction.delete::<Block>().filter(Block::CREATED_AT.lt(block_cutoff)).exec().await?;
     transaction.commit().await?;

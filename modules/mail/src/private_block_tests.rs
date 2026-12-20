@@ -50,8 +50,8 @@ async fn dau_chan_dong_thoi() {
     .unwrap();
 }
 
-/// Xoay khoá gốc: lần dội sau đó chuyển dấu theo khoá cũ sang ID theo khoá hiện tại cùng số lần đã tính (không đếm lại
-/// từ đầu), xoá dấu cũ — gỡ khoá cũ sau đó vẫn chặn.
+/// Xoay khoá gốc: lần dội sau đó ghi dấu theo khoá hiện tại mang số lần của dấu theo khoá cũ (không đếm lại từ đầu);
+/// dấu cũ ở lại, không đổi — gỡ khoá cũ sau đó vẫn chặn. Có cả hai dấu: số lớn hơn, lần tính mới hơn.
 #[tokio::test]
 async fn xoay_khoa_giu_so_lan_doi() {
     TestDatabase::run(async |test| {

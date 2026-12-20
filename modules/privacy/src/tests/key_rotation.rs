@@ -6,7 +6,7 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_testkit::http::StatusCode;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
 use uuid::Uuid;
@@ -165,6 +165,42 @@ async fn bam_lai_khong_ghi_de_dong_da_doi() {
         let fresh = Subject { lookup_hash: new.clone(), ..stale };
         assert_eq!(renew_hash(&tenant, &fresh, "another").await.unwrap(), 0);
         assert_eq!(row(&tenant, late).await.lookup_hash, erased);
+    })
+    .await
+    .unwrap();
+}
+
+/// Chủ thể không tài khoản ghi bằng khoá cũ chỉ quay lại bằng cách xin link qua email: job gửi link băm lại mã theo khoá
+/// hiện tại (gỡ khoá cũ sau đó vẫn tra ra), `updated_at` không đổi.
+#[tokio::test]
+async fn xin_link_bam_lai_chu_the_khoa_cu() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_SECRET_KEY", NEW)
+            .setting("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD)
+            .user("dpo", 0xd90, &ALL)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.default_tenant();
+        let at = Timestamp::now() - autoxide_kernel::time::Duration::from_hours(24);
+        let old = hash_under(&app, &tenant, OLD, "walker@example.com").await;
+        let new = hash_under(&app, &tenant, NEW, "walker@example.com").await;
+        let walker = insert(&tenant, old, at).await;
+
+        let answer = app
+            .request(Method::POST, "/api/v1/privacy/subject-requests/links")
+            .json(json!({"email": "Walker@Example.com"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::ACCEPTED, "{}", answer.text());
+        while app.run_jobs().await.unwrap() > 0 {}
+
+        let renewed = row(&tenant, walker).await;
+        assert_eq!(renewed.lookup_hash, new, "the hash now follows the current key");
+        assert_eq!(renewed.updated_at, at);
     })
     .await
     .unwrap();
