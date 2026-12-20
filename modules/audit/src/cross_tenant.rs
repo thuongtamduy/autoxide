@@ -22,13 +22,15 @@ pub(crate) const VERIFY_CHAINS: CrossTenant = CrossTenant::new(
 
 /// Bản nâng cấp dữ liệu của chuỗi audit, chạy qua mọi khách trên database đang nâng cấp: `u0001_sign_chain_heads` ký
 /// (lùi: bỏ ký) đầu chuỗi, `u0002_origin_out_of_chain` (lùi) băm lại chuỗi không kèm chữ ký nguồn,
-/// `u0003_unkeyed_hashes` bỏ dữ liệu của dòng còn giá trị băm không khoá.
+/// `u0003_unkeyed_hashes` (và task `audit.clear_unkeyed_hashes` làm lại việc đó) bỏ dữ liệu của dòng còn giá trị băm
+/// không khoá.
 pub(crate) const SIGN_CHAIN_HEADS: CrossTenant = CrossTenant::new(
     "audit.sign_chain_heads",
     "The data upgrades of the audit hash chain go through every tenant on the database being upgraded: \
      `u0001_sign_chain_heads` signs each chain head (going back: turns every chain back to the unkeyed format), \
      `u0002_origin_out_of_chain` (going back) hashes chains again without request origins, and \
-     `u0003_unkeyed_hashes` removes the data of entries that still hold unkeyed hashes of personal values.",
+     `u0003_unkeyed_hashes` (and the operator task `audit.clear_unkeyed_hashes`, which does it again) removes the \
+     data of entries that still hold unkeyed hashes of personal values.",
 );
 
 /// Lịch dọn audit quá hạn chạy một job cho cả database: tìm khách có chuỗi trên database đó rồi dọn ở khách của từng

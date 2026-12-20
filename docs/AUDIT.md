@@ -77,9 +77,12 @@ among failed events after 10 attempts.
 - Fields an event declares `hashed` (emails of people without an account in invitations, verified phone numbers) are
   stored only as a keyed hash per tenant: `hmac:<hex>`, HMAC-SHA256 with a key derived from the server's root key for
   that tenant. The same value gives the same hash within a tenant (entries can be matched), another value or tenant
-  another hash. Entries an older version wrote with a plain SHA-256 (`sha256:`) have their data removed by the data
-  upgrade `u0003_unkeyed_hashes`, which keeps the chain checkable (a signed proof per entry); a tenant whose chain does
-  not verify is left as it is, and the upgrade cannot be rolled back once it removed data. Keep the root key out of
+  another hash; a new root key gives new hashes, and entries copied to another tenant by a split or merge keep the
+  hash of the tenant they came from. Entries an older version wrote with a plain SHA-256 (`sha256:`) have their data
+  removed by the data upgrade `u0003_unkeyed_hashes`, which keeps the chain checkable (a signed proof per entry). A
+  tenant whose chain or chain key does not verify is left as it is: the `audit.unkeyed_hashes` doctor check counts
+  what remains; once the chain is repaired, run `autoxide task audit.clear_unkeyed_hashes confirm=true`. The upgrade
+  cannot be rolled back once it removed data. Keep the root key out of
   the database (`AUTOXIDE_SECRET_KEY`): with the key stored in the database, a copy of the database holds both.
 - Account deleted → before / after / details of every entry about it are erased; who did what and when stays, and the
   chain still checks.

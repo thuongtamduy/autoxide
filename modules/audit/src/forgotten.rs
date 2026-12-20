@@ -168,6 +168,8 @@ where
         .await?
         .into_iter()
         .filter_map(|(subject,)| subject)
+        // Bằng chứng riêng dòng chỉ nhận từ `audit_forgotten` đã ký, không từ subject của một dòng xoá tài khoản.
+        .filter(|subject| !subject.starts_with(ENTRY_PROOF))
         .collect();
     let trusted = trusted(head, tenant, keys);
     for proof in proofs.all().await? {

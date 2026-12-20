@@ -362,6 +362,15 @@ async fn prune_batch(
             .filter(ChainedEntry::SEQUENCE.lte(Some(end)))
             .exec()
             .await?;
+        // Bằng chứng bỏ dữ liệu riêng dòng của các dòng vừa xoá: không còn dòng nào cần nó.
+        let gone: Vec<String> =
+            segment.iter().map(|row| crate::forgotten::entry_proof(row.id)).collect();
+        transaction
+            .delete::<crate::entity::ForgottenSubject>()
+            .filter(crate::entity::ForgottenSubject::TENANT_ID.eq(id))
+            .filter(crate::entity::ForgottenSubject::SUBJECT.is_in(gone))
+            .exec()
+            .await?;
         if deleted != segment.len() as u64 {
             transaction.rollback().await?;
             return Err(Error::internal("the audit chain changed while old entries were removed"));

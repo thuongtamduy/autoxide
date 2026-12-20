@@ -3,17 +3,20 @@
 //! (bản gốc không còn), đổi dữ liệu một dòng làm mã băm của dòng không khớp, còn băm lại cả chuỗi thì checkpoint đã neo
 //! ra ngoài không khớp nữa.
 //!
-//! `up`, mỗi khách có dòng bản cũ (đúng các trường bản cũ băm, [`LEGACY`]): kiểm cả chuỗi — chuỗi đã bị sửa thì để
-//! nguyên khách đó (có log), không bỏ dữ liệu để "rửa" chỗ sửa —, rồi bỏ dữ liệu (`before`, `after`, `details`) của các
+//! `up`, mỗi khách có dòng bản cũ (đúng các trường bản cũ băm, [`LEGACY`]): kiểm khoá chuỗi và cả chuỗi — chuỗi hay
+//! khoá đã bị sửa thì để nguyên khách đó (có log; doctor `audit.unkeyed_hashes` báo, task `audit.clear_unkeyed_hashes`
+//! làm lại sau khi sửa xong), không bỏ dữ liệu để "rửa" chỗ sửa —, rồi bỏ dữ liệu (`before`, `after`, `details`) của các
 //! dòng đó và ghi cho từng dòng một bằng chứng bỏ dữ liệu (`forgotten::entry_proof`) ký bằng khoá chuỗi đang hoạt động:
 //! kiểm chuỗi nhận dòng đó như dòng của tài khoản đã xoá; mã băm chuỗi, đầu chuỗi và checkpoint ngoài không đổi. Dòng
-//! vẫn giữ ai làm gì, lúc nào, với bản ghi nào, từ đâu. Chạy lại vô hại (dòng đã bỏ dữ liệu không còn khớp). `down` từ
-//! chối khi đã bỏ dữ liệu dòng nào: dữ liệu không lấy lại được, và bản cũ không biết bằng chứng riêng dòng.
+//! vẫn giữ ai làm gì, lúc nào, với bản ghi nào và nguồn request (cột riêng); đường vào qua uỷ quyền / quyền hỗ trợ
+//! (`access`, nằm trong `details`) mất cùng dữ liệu vì chuỗi đòi `details` trống. Chạy lại vô hại. `down` từ chối khi
+//! đã bỏ dữ liệu dòng nào: dữ liệu không lấy lại được, và bản cũ không biết bằng chứng riêng dòng.
 
 use autoxide_kernel::db::{AcceptedBy, AllTenants, Cond, Handle, Queries as _, Tenant, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{DataUpgrade, UpgradeContext};
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::security::DataKeys;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -38,56 +41,7 @@ impl DataUpgrade for UnkeyedHashes {
 
     async fn up(&self, context: &UpgradeContext) -> Result<(), Error> {
         let sweep = context.sweep_all_tenants(&SIGN_CHAIN_HEADS)?;
-        let data_keys = context.data_keys();
-        for tenant in heads(&sweep).await? {
-            // Lọc trước, không khoá gì: khách không có dòng bản cũ thì không đọc khoá (không tạo khoá chuỗi cho nó).
-            if legacy_rows(&sweep.read_latest(), tenant).await?.is_empty() {
-                continue;
-            }
-            // Khoá đọc trước transaction ghi (không gọi nhà cung cấp khoá khi giữ transaction; SQLite một kết nối ghi).
-            let keys = data_keys.in_sweep(&sweep, TenantId::from_uuid(tenant.as_uuid()));
-            let known = chain::keys_of(&keys).await?;
-            let key = chain::signing_key(&keys, &known).await?;
-            // Kiểm cả chuỗi trong transaction ghi giữ khoá đầu chuỗi: bản nâng cấp chạy khi máy chủ đã dừng, không ai
-            // chờ (trên SQLite câu ghi khác chờ tới khi xong).
-            let transaction = sweep.begin_write().await?;
-            chain::lock_head(&transaction, tenant).await?;
-            let legacy = legacy_rows(&transaction, tenant).await?;
-            // Chuỗi đã bị sửa (hay không kiểm trọn được: khách đã xoá hẳn / đã gộp mà bước dọn dừng giữa chừng): không
-            // bỏ dữ liệu — bằng chứng sẽ "rửa" chỗ sửa. Để nguyên dòng của khách đó, làm tiếp khách khác: một khách
-            // không chặn cả bản cài khởi động; doctor vẫn báo chuỗi hỏng.
-            if let Verdict::Broken { reason, .. } =
-                chain::verify(&transaction, tenant, &known).await?
-            {
-                transaction.rollback().await?;
-                tracing::error!(
-                    tenant_id = %tenant.as_uuid(),
-                    rows = legacy.len(),
-                    reason,
-                    "the audit chain of a tenant does not verify: its entries with unkeyed hashes are left as they are; \
-                     run `autoxide doctor`"
-                );
-                continue;
-            }
-            // Lượt xoay khoá chuỗi dở không cản: bước này không dời đầu chuỗi (bằng chứng chờ bàn giao vẫn được nhận) và ký
-            // bằng chứng mới bằng khoá đang hoạt động, khoá luôn được nhận.
-            for ids in legacy.chunks(500) {
-                transaction
-                    .update::<AuditEntry>()
-                    .set(AuditEntry::BEFORE, None)
-                    .set(AuditEntry::AFTER, None)
-                    .set(AuditEntry::DETAILS, None)
-                    .filter(AuditEntry::TENANT_ID.eq(tenant))
-                    .filter(AuditEntry::ID.is_in(ids.iter().copied()))
-                    .exec()
-                    .await?;
-            }
-            let proofs: Vec<String> =
-                legacy.iter().copied().map(crate::forgotten::entry_proof).collect();
-            crate::forgotten::remember(&transaction, tenant, &key, proofs).await?;
-            transaction.commit().await?;
-            tracing::info!(tenant_id = %tenant.as_uuid(), rows = legacy.len(), "audit entries with unkeyed hashes cleared");
-        }
+        clear(&sweep, &context.data_keys()).await?;
         Ok(())
     }
 
@@ -114,6 +68,101 @@ impl DataUpgrade for UnkeyedHashes {
     }
 }
 
+/// Kết quả bỏ dữ liệu dòng băm kiểu cũ trên một database.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Cleared {
+    /// Số dòng đã bỏ dữ liệu.
+    pub rows: u64,
+    /// Khách để nguyên (chuỗi hay khoá chuỗi không kiểm được): (khách, lý do).
+    pub skipped: Vec<(Uuid, &'static str)>,
+}
+
+/// Bỏ dữ liệu các dòng băm kiểu cũ của mọi khách trên database `sweep` (bản nâng cấp, và task
+/// `audit.clear_unkeyed_hashes` chạy lại sau khi người vận hành sửa xong chuỗi của khách bị để nguyên).
+pub(crate) async fn clear(sweep: &AllTenants<'_>, data_keys: &DataKeys) -> Result<Cleared, Error> {
+    let mut cleared = Cleared::default();
+    for tenant in heads(sweep).await? {
+        // Lọc trước, không khoá gì: khách không có dòng bản cũ thì không đọc khoá (không tạo khoá chuỗi cho nó).
+        if legacy_rows(&sweep.read_latest(), tenant).await?.is_empty() {
+            continue;
+        }
+        match clear_tenant(sweep, data_keys, tenant).await? {
+            Ok(rows) => cleared.rows += rows,
+            // Chuỗi hay khoá chuỗi đã bị sửa (hay không kiểm trọn được: khách đã xoá hẳn / đã gộp mà bước dọn dừng giữa
+            // chừng — job dọn sẽ bỏ dữ liệu các dòng đó): không bỏ dữ liệu, vì bằng chứng sẽ "rửa" chỗ sửa. Để nguyên
+            // khách đó, làm tiếp khách khác: một khách không chặn cả bản cài; doctor báo chuỗi hỏng và dòng còn lại.
+            Err(reason) => {
+                tracing::warn!(
+                    tenant_id = %tenant.as_uuid(),
+                    reason,
+                    "the audit chain of a tenant does not verify: its entries with unkeyed hashes are left as they \
+                     are; repair the chain (`autoxide doctor`), then run `autoxide task audit.clear_unkeyed_hashes`"
+                );
+                cleared.skipped.push((tenant.as_uuid(), reason));
+            }
+        }
+    }
+    Ok(cleared)
+}
+
+/// Bỏ dữ liệu dòng băm kiểu cũ của khách `tenant`: `Ok(số dòng)`, hay `Err(lý do)` khi chuỗi / khoá chuỗi không kiểm
+/// được (không đổi gì).
+async fn clear_tenant(
+    sweep: &AllTenants<'_>,
+    data_keys: &DataKeys,
+    tenant: TenantKey,
+) -> Result<std::result::Result<u64, &'static str>, Error> {
+    // Khoá đọc trước transaction ghi (không gọi nhà cung cấp khoá khi giữ transaction; SQLite một kết nối ghi). Khoá
+    // chuỗi bị sửa tay (không mở được): như chuỗi hỏng.
+    let keys = data_keys.in_sweep(sweep, TenantId::from_uuid(tenant.as_uuid()));
+    let known = match chain::keys_to_verify(&keys).await? {
+        Ok(known) => known,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let key =
+        match chain::unless_tampered(chain::signing_key(&keys, &known).await, chain::KEY_TAMPERED)?
+        {
+            Ok(key) => key,
+            Err(reason) => return Ok(Err(reason)),
+        };
+    // Kiểm cả chuỗi trong transaction ghi giữ khoá đầu chuỗi: chạy khi máy chủ đã dừng (bản nâng cấp) hay lúc ít ghi
+    // (task); trên SQLite câu ghi khác chờ tới khi xong.
+    let transaction = sweep.begin_write().await?;
+    chain::lock_head(&transaction, tenant).await?;
+    let legacy = legacy_rows(&transaction, tenant).await?;
+    if let Verdict::Broken { reason, .. } = chain::verify(&transaction, tenant, &known).await? {
+        transaction.rollback().await?;
+        return Ok(Err(reason));
+    }
+    // Lượt xoay khoá chuỗi dở không cản: bước này không dời đầu chuỗi (bằng chứng chờ bàn giao vẫn được nhận) và ký bằng
+    // chứng mới bằng khoá đang hoạt động, khoá luôn được nhận.
+    for ids in legacy.chunks(500) {
+        transaction
+            .update::<AuditEntry>()
+            .set(AuditEntry::BEFORE, None)
+            .set(AuditEntry::AFTER, None)
+            .set(AuditEntry::DETAILS, None)
+            .filter(AuditEntry::TENANT_ID.eq(tenant))
+            .filter(AuditEntry::ID.is_in(ids.iter().copied()))
+            .exec()
+            .await?;
+    }
+    let proofs: Vec<String> = legacy.iter().copied().map(crate::forgotten::entry_proof).collect();
+    crate::forgotten::remember(&transaction, tenant, &key, proofs).await?;
+    transaction.commit().await?;
+    tracing::info!(tenant_id = %tenant.as_uuid(), rows = legacy.len(), "audit entries with unkeyed hashes cleared");
+    Ok(Ok(legacy.len() as u64))
+}
+
+/// Số dòng còn giá trị băm kiểu cũ trên database `sweep`, mọi khách (bước kiểm của doctor).
+pub(crate) async fn remaining(sweep: &AllTenants<'_>) -> Result<u64, Error> {
+    let mut total = 0;
+    for tenant in heads(sweep).await? {
+        total += legacy_rows(&sweep.read_latest(), tenant).await?.len() as u64;
+    }
+    Ok(total)
+}
+
 /// Trường bản cũ băm không khoá, theo `action` (đường chấm trong payload: `before.x` / `after.x` ở cột `before` /
 /// `after`, đường khác ở `details`) — đúng những gì các bản đã phát hành ghi: danh sách viết cứng của bộ ghi (`mail`,
 /// lời mời của `auth`) rồi `EventInfo::hashed` của `auth` (lời mời, số điện thoại). Chỉ xét các trường này: chuỗi cùng
@@ -126,13 +175,16 @@ const LEGACY: [(&str, &[&str]); 5] = [
     ("auth.phone_removed", &["before.phone"]),
 ];
 
+/// `id`, `action`, `before`, `after`, `details` của một dòng.
+type Candidate = (Uuid, String, Option<String>, Option<String>, Option<String>);
+
 /// Dòng của khách `tenant` có ở một trường của [`LEGACY`] giá trị băm không khoá. Một câu lọc thô (action, có chuỗi
 /// `"sha256:`), rồi kiểm đúng trường.
 async fn legacy_rows<H: Handle>(handle: &H, tenant: TenantKey) -> Result<Vec<Uuid>, Error>
 where
     Tenant: AcceptedBy<H::Access>,
 {
-    let candidates: Vec<(Uuid, String, Option<String>, Option<String>, Option<String>)> = handle
+    let candidates: Vec<Candidate> = handle
         .find::<AuditEntry>()
         .filter(AuditEntry::TENANT_ID.eq(tenant))
         .filter(AuditEntry::ACTION.is_in(LEGACY.iter().map(|(action, _)| (*action).to_owned())))

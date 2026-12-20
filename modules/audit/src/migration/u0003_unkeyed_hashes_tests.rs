@@ -102,6 +102,14 @@ fn nhan_dung_truong_ban_cu_bam() {
     ));
     assert!(!holds_legacy("auth.phone_verified", None, Some(&phone("hmac:00".to_owned())), None));
     assert!(!holds_legacy("auth.phone_verified", None, Some("not json"), None));
+    let email = json!({"email": legacy}).to_string();
+    assert!(holds_legacy("auth.invitation_created", None, Some(&email), None));
+    assert!(holds_legacy("auth.invitation_revoked", Some(&email), None, None));
+    assert!(holds_legacy("auth.invitation_revoked", None, Some(&email), None));
+    assert!(
+        !holds_legacy("auth.invitation_created", Some(&email), None, None),
+        "only `after.email`"
+    );
 }
 
 /// Dòng còn giá trị băm không khoá (ở `after`, `before`, `details`): bỏ dữ liệu, có bằng chứng riêng dòng; dòng khác (kể

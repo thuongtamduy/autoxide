@@ -110,7 +110,8 @@ pub(crate) struct ChainHead {
 }
 
 /// Bảng `audit_forgotten`: bằng chứng tài khoản `subject` (`auth.user:<id>`, subject của event xoá tài khoản) đã bị xoá
-/// ở khách `tenant_id`, ghi lúc dòng xoá tài khoản trong chuỗi bị dọn theo thời hạn lưu (hay lúc dòng đã bỏ dữ liệu
+/// ở khách `tenant_id` — hay, với `subject` `audit.entry:<id>`, bằng chứng bỏ dữ liệu riêng dòng đó
+/// (`crate::forgotten::entry_proof`, bản nâng cấp `u0003_unkeyed_hashes`; xoá cùng dòng khi dọn theo thời hạn) —, ghi lúc dòng xoá tài khoản trong chuỗi bị dọn theo thời hạn lưu (hay lúc dòng đã bỏ dữ liệu
 /// được chép sang khách nhận khi tách / gộp). Giữ mãi, không bị dọn theo thời hạn lưu: event tới rất muộn
 /// về tài khoản đó vẫn được ghi như đã bỏ dữ liệu, và kiểm chuỗi vẫn nhận các dòng đã bỏ dữ liệu sau khi dòng xoá đã bị
 /// dọn. Ký HMAC (khách, id khoá, subject) bằng khoá chuỗi của khách: kẻ chỉ ghi được database không thêm được bằng
