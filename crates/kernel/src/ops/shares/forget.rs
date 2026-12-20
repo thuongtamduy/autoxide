@@ -12,7 +12,6 @@ use uuid::Uuid;
 use super::Shares;
 use crate::access::share::ShareRow;
 use crate::access::{ShareKind, ShareSubject};
-use crate::db::Queries as _;
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 use crate::time::Timestamp;
@@ -64,6 +63,8 @@ impl Shares {
             crate::db::Cond::all()
                 .with(ShareRow::SUBJECT_KIND.eq(subject.kind().to_owned()))
                 .with(ShareRow::SUBJECT_ID.eq(subject.id()))
+                // Dòng đã kết thúc không cần rút hạn (và worker dọn nó không cần đụng chung).
+                .with(ShareRow::ENDED_AT.is_null())
                 .with(
                     crate::db::Cond::any()
                         .with(ShareRow::EXPIRES_AT.is_null())
@@ -159,10 +160,11 @@ impl Shares {
 //
 // Mọi lệnh ghi NHIỀU dòng chia sẻ (kết thúc theo bản ghi, theo người chia, theo chủ thể; rút ngắn hạn; bỏ người chia)
 // lấy khoá này trước khi đụng dòng nào, nên chúng chạy lần lượt trong một khách: transaction đụng dòng chia sẻ qua
-// nhiều lượt (xoá role: rút quyền tạm rồi xoá chia sẻ cho role; xoá tài khoản: rút quyền tạm rồi thu hồi từng key)
-// không khoá chéo với lượt khác trên Postgres — sắp thứ tự trong từng câu không đủ cho nhiều lượt. Lệnh ghi MỘT dòng
-// (chia, thu hồi) không lấy: nó giữ một dòng và không chờ dòng chia sẻ nào khác, nên không tạo vòng. Lấy lại trong cùng
-// transaction thì không chờ.
+// nhiều lượt (xoá role: rút quyền tạm rồi xoá chia sẻ cho role) không khoá chéo với lượt khác trên Postgres — sắp thứ
+// tự trong từng câu không đủ cho nhiều lượt. Bên gọi giữ thứ tự với khoá của mình: mọi khoá dòng của module (người
+// dùng, key, lần kích hoạt) lấy TRƯỚC khoá này, không lấy sau. Không lấy: lệnh ghi MỘT dòng (chia, thu hồi — giữ một
+// dòng, không chờ dòng chia sẻ nào khác) và `grant_to_key` (chỉ chèn dòng cho key mới, transaction khác chưa thấy). Lấy
+// lại trong cùng transaction thì không chờ.
 async fn lock_shares(
     transaction: &crate::db::TenantTx,
     tenant: &TenantContext,
@@ -194,6 +196,7 @@ mod tests {
     use crate::access::{Permission, ShareRelation};
     use crate::config::{Config, ConfigReader, ConfigSource};
     use crate::database::Database;
+    use crate::db::Queries as _;
     use crate::migration::{Migrator, ModuleMigrations};
     use autoxide_testkit::TestDatabase;
 

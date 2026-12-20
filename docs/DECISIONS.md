@@ -1284,8 +1284,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   quyền tạm khoá lần kích hoạt trước: chúng chạy lần lượt trong một khách, không khoá chéo — kể cả transaction đụng dòng
   chia sẻ qua nhiều lượt (xoá role, xoá tài khoản). Chia lại khoá dòng chia sẻ trước khi quyết, nên thu hồi cùng lúc
   không bị "hồi sinh".
+  Thu hồi một key khoá dòng chủ key trước dòng key, như xoá / khoá tài khoản: thứ tự người dùng → key → khoá ghi chia
+  sẻ ở mọi đường.
   Giới hạn: lệnh chia đang chạy đúng lúc quyền tạm kết thúc sớm (quyền đọc lúc xác thực) có thể ra chia sẻ sống tới hạn
-  cũ của quyền tạm; khoá / tắt tài khoản hay mất MFA không kết thúc lần kích hoạt nên không rút chia sẻ. Cả hai vẫn hết
+  cũ của quyền tạm; lệnh chia chạy đúng lúc bản ghi bị xoá có thể để lại dòng chia sẻ còn sống của bản ghi không còn
+  (không ai đọc được gì qua nó); khoá / tắt tài khoản hay mất MFA không kết thúc lần kích hoạt nên không rút chia sẻ. Cả hai vẫn hết
   theo hạn quyền tạm (trần `max_minutes` của luật kích hoạt).
   Giới hạn: tách / gộp khách thì chia sẻ ở lại khách nguồn.
 - **Sync ngoại tuyến xét chia sẻ** khi tài nguyên khai `SyncResource::shared_as(kind)`: luồng thay đổi lọc như

@@ -537,7 +537,7 @@ impl RoleService {
             select = select.filter(ActivationRow::USER_ID.eq(user_id));
         }
         let mut running = Vec::new();
-        for row in select.for_update().all().await? {
+        for row in select.order_asc(ActivationRow::ID).for_update().all().await? {
             if row.status == ACTIVE && row.expires_at.is_none_or(|at| at <= now) {
                 continue;
             }
@@ -611,6 +611,7 @@ pub(crate) async fn end_all_of_user(
         .find::<ActivationRow>()
         .filter(ActivationRow::USER_ID.eq(user_id))
         .filter(ActivationRow::STATUS.is_in([PENDING.to_owned(), ACTIVE.to_owned()]))
+        .order_asc(ActivationRow::ID)
         .for_update()
         .all()
         .await?;
