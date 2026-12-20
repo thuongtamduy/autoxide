@@ -564,7 +564,8 @@ means `./gate.sh --quick` green before each commit and the full `./gate.sh` (bot
 `cargo autoxide new <module>` writes a workspace with the module, a server, `check.sh`, CI, a README and `AGENTS.md`
 for AI agents; [`examples/external-module`](../examples/external-module) is its source. Options: `--entity <name>`
 (when the singular is not the name without its final `s`), `--dir`, `--db postgres` (for `.env.example`),
-`--core-path <checkout>` (a local Autoxide instead of the tag).
+`--core-path <checkout>` (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
+[Getting started](GETTING-STARTED.md#3-your-own-module-cargo-autoxide-new)).
 
 - **Dependencies**: `autoxide`, `autoxide-kernel` and `autoxide-testkit` from git, **all at the same tag** (two tags
   give two kernels whose types do not match). The core crates are not published on crates.io.
