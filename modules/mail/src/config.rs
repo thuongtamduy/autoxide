@@ -70,7 +70,9 @@ pub(crate) const HARD_BOUNCE_LIMIT: Setting = Setting::new(
      counted: sender-side errors (5.1.7, 5.1.8), a disabled mailbox (5.2.1), full mailbox (5.2.2), \
      message too big (5.2.3), replies without an \
      enhanced status. A tenant's administrator lists and releases suppressed addresses at \
-     `/api/v1/mail/bounces`.",
+     `/api/v1/mail/bounces`. Hard bounces of mail with a private recipient count the same way \
+     on a hidden record that, at the limit, stops only such mail; releasing or deleting the \
+     address's record clears it.",
 )
 .with_default("3");
 

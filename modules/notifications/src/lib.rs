@@ -123,6 +123,9 @@ impl Module for NotificationsModule {
         .migrations(migration::all)
         .records(entity::all())
         .retention(self.retention())
+        // Bảng throttle chỉ giữ bộ đếm ngắn hạn (≤ 25 giờ, khoá HMAC) — không phải dữ liệu của khách — và dấu "đã gửi"
+        // của tin riêng tư (`crate::private_mail`) chỉ có khi `privacy` gửi thư (địa chỉ khớp): không vào bản xuất khách.
+        .unexported_tables(["notifications_throttle"])
         .permissions(permissions::all())
         // Gửi theo nhóm người giữ quyền: có `auth` thì dùng, không thì gửi theo nhóm báo lỗi.
         .optional::<dyn autoxide_kernel::unstable::access::PermissionHolders>()

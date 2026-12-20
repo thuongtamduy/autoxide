@@ -313,13 +313,12 @@ async fn suppress_mail_address(
     Ok(Data { data: service.suppress(&tenant, &principal, &request.email).await?.into() })
 }
 
-/// What a mail provider reported.
+// Điều nhà cung cấp báo. Không `///` ở kiểu: doc kiểu + doc trường thành `allOf`, tool MCP mất mô tả trường.
 #[derive(Debug, Clone, Copy, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FeedbackKindInput {
-    /// The address itself was refused for good (no such mailbox or domain). Do not send soft bounces.
+    // Nghĩa từng giá trị ghi ở trường `kind` (doc trên biến thể làm schema thành `oneOf`, tool MCP mất mô tả trường).
     HardBounce,
-    /// The recipient reported a mail as spam.
     Complaint,
 }
 
@@ -330,6 +329,8 @@ pub(crate) struct FeedbackRequest {
     /// The recipient address.
     #[schema(example = "ada@example.com")]
     pub(crate) email: String,
+    /// `hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.
+    /// `complaint`: the recipient reported a mail as spam.
     pub(crate) kind: FeedbackKindInput,
     /// The status the provider gave, e.g. `550 5.1.1`; at most 20 characters are kept.
     #[validate(length(max = 100))]
@@ -337,8 +338,8 @@ pub(crate) struct FeedbackRequest {
     /// The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
     /// the bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another
     /// tenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming
-    /// this tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail
-    /// delivered to `email`.
+    /// this tenant but no mail to `email` sent under it still in the log: a complaint is recorded by address only, a hard
+    /// bounce is ignored (answered as a first hard bounce). Unset: the most recent mail delivered to `email`.
     #[validate(length(max = 300))]
     pub(crate) message_id: Option<String>,
 }
@@ -363,7 +364,9 @@ impl From<FeedbackRequest> for Feedback {
 /// What recording a report did.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct FeedbackResponse {
-    /// Whether this report made the address suppressed (it was not before).
+    /// Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a
+    /// private recipient, or one naming (by `message_id`) a mail of this tenant with no copy to `email` in the log
+    /// (cleared, sent to another address, not marked sent yet), what a first hard bounce of an address answers.
     pub(crate) suppressed: bool,
 }
 

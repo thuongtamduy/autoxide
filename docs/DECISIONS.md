@@ -1995,15 +1995,50 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lực từ 01/01/2026 theo NĐ 356/2025/NĐ-CP Điều 42 khoản 2. Do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf và NĐ 356 bản ký số
   datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf.
 - **Người nhận riêng tư** (`Mail::private_recipient()`, bên gửi đánh dấu lúc gửi; `mail` không biết thư là gì — không
-  phụ thuộc module gửi): dòng nhật ký không có người nhận (API `recipient: null`), mã băm theo khoá dẫn xuất khác và gồm
-  mã thư, nên `?email=` (REST, MCP, GraphQL) không bao giờ khớp mà phản hồi dội nêu `Message-ID` vẫn gán đúng dòng; địa
-  chỉ thô không vào payload job (bảng job giữ 7 ngày sau khi xong) mà ở `mail_private_recipients`, xoá khi job xong hay
-  bỏ cuộc, lịch dọn nhật ký xoá dòng sót quá 7 ngày (job chạy sau đó thất bại `mail.recipient_forgotten`, không gửi);
-  không cc / bcc. Vì: thư về yêu cầu dữ liệu cá nhân tới người không tài khoản / người giám hộ (`notifications` không
-  ghi dòng nhật ký gửi cho thư đó) — người giữ `mail.messages.read` không được dò ra ai đã gửi yêu cầu (Luật
-  91/2025/QH15 Điều 3 khoản 2, 3, căn cứ như mục trên). Thư tới địa chỉ đang chặn bị bỏ mà không ghi lúc bỏ / nguồn
-  lên sổ dội. Còn lại: dội cứng / khiếu nại vẫn vào sổ dội (cần để không gửi lại), giờ của nó trùng giờ đổi trạng thái
-  dòng nhật ký — chỉ người giữ thêm `mail.bounces.read` ghép được.
+  phụ thuộc module gửi): người quản trị của khách không được biết thư có được gửi hay không. Thư KHÔNG có dòng ở
+  `mail_messages` (nhật ký chung mà API REST / MCP / GraphQL, bản xuất dữ liệu khách và bản xuất dữ liệu cá nhân đều
+  đọc) mà ở nhật ký riêng `mail_private_recipients` (trạng thái, mã lỗi, `Message-ID`, mã băm người nhận theo khoá dẫn
+  xuất khác gồm mã thư, `user_id` của `Mail::to_user`; không API nào đọc), chỉ để bộ gửi theo dõi thư và phản hồi dội
+  nêu `Message-ID` tìm đúng thư ở mọi trạng thái. `mail_private_recipients` và `mail_private_blocks` khai
+  `Manifest::unexported_tables`: không vào bản xuất dữ liệu khách. Thư không ghi lần dùng kết nối SMTP, không phát
+  `mail.delivery_failed`. Sandbox: thư riêng tư tới người nhận không được phép bị bỏ hẳn, không vào hộp thư giả
+  (`GET /kernel/sandbox/messages`). Thư đi máy chủ SMTP chung của người vận hành khi có, kể cả khi khách đặt SMTP riêng
+  (người giữ máy chủ của khách đọc được người nhận ở log của nó). Cả thư (người nhận, tiêu đề, thân, header) không vào
+  payload job (bảng job giữ 7 ngày sau khi xong; payload chỉ cờ `private`) mà ở cột `mail` của nhật ký riêng, xoá
+  trắng khi job xong hay bỏ cuộc; lịch dọn xoá trắng thư mà trạng thái đã qua `queued` / `waiting` hay còn chờ mà
+  không đổi quá 7 ngày (mỗi lần thử, mỗi lần chờ hạn mức đều ghi lại giờ), xoá hẳn dòng quá hạn nhật ký
+  (`AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS`); xoá tài khoản xoá dòng theo `user_id`. Khoá chống trùng của bên gửi chỉ
+  còn dạng HMAC theo khoá của khách trong `unique_key` của job. Không cc / bcc.
+  Dội cứng (lúc gửi, hay phản hồi nêu `Message-ID`) không vào sổ dội (dội về vài giây / phút sau khi gửi, giờ trên sổ
+  khớp giờ một yêu cầu) mà thành dấu chặn `mail_private_blocks` (ID = HMAC địa chỉ, không API nào đọc, hết theo hạn sổ
+  dội tính từ lần dội cuối; gỡ / xoá dòng sổ của địa chỉ thì gỡ theo): đếm lần dội cùng luật với sổ dội
+  (`AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`, mỗi lần tính cách nhau ít nhất 24 giờ) — một lần dội do hộp thư cấu hình sai tạm
+  thời không chặn im lặng thư trả lời chủ thể mà không ai gỡ được; đủ ngưỡng thì chỉ chặn thư riêng tư; kết quả
+  `suppressed` trả như lần dội cứng đầu của thư thường. Dội cứng nêu `Message-ID` của khách mà không còn bản thư tới
+  địa chỉ được báo (dòng đã dọn, gửi địa chỉ khác, chưa ghi `sent`) bị bỏ qua, trả như lần dội cứng đầu: có thể là thư
+  riêng tư đã dọn, ghi vào sổ theo địa chỉ là lộ người nhận. Dấu chặn không gắn tài khoản (chỉ HMAC địa chỉ, không đảo ra địa chỉ): xoá tài
+  khoản không xoá nó, hết theo hạn; gỡ chặn / xoá dòng sổ dội của địa chỉ (theo yêu cầu của chủ địa chỉ) gỡ nó ngay. Khiếu nại về thư riêng tư vào sổ dội như mọi khiếu nại, chặn mọi thư tới địa chỉ kể cả quảng cáo —
+  NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi); giờ khiếu nại do chủ địa chỉ quyết, không theo
+  giờ yêu cầu, và khiếu nại như vậy cũng đến với thư thường. Thư riêng tư tới địa chỉ đang chặn (sổ dội hay dấu chặn)
+  bị bỏ lúc xếp hàng và cả lúc gửi (khiếu nại / chặn tay sau khi xếp hàng), chỉ đọc sổ, không ghi gì lên sổ. Thư riêng
+  tư qua SMTP chung không tính hạn mức gửi của khách (khách tự hạ được hạn mức rồi xem thư của mình có phải chờ là dò
+  ra); số thư này do API công khai của module gửi giới hạn.
+  Vì: thư về yêu cầu dữ liệu cá nhân tới người không tài khoản / người giám hộ (`notifications` không ghi
+  dòng nhật ký gửi cho thư đó: `crate::private_mail` của module đó). API công khai tạo yêu cầu (`POST /privacy/subject-requests/links`) chỉ xếp thư khi địa chỉ
+  khớp chủ thể: một dòng nhật ký, một dòng sổ dội, một dòng trong bản xuất hay một event mới ngay sau lần gọi đó là lộ
+  địa chỉ có trong hệ thống (Luật 91/2025/QH15 Điều 3 khoản 2, 3, căn cứ như mục trên). Tách khách: job không đi theo
+  (kernel chỉ chờ job tới hạn), bảng ở lại khách nguồn nên job chạy tiếp đủ thư; gộp: kernel đưa job chưa xong vào
+  dead-letter như mọi thư.
+  Giới hạn: máy chủ không có SMTP chung (chỉ ghi file) thì thư riêng tư đi SMTP riêng của khách và tính hạn mức của
+  khách như mọi thư. Phản hồi KHÔNG nêu `Message-ID` vào sổ dội theo địa chỉ như thường (không biết nói về thư nào).
+  Khiếu nại về thư riêng tư để lại dòng sổ `complaint` (và event `mail.address_suppressed`) cho một địa chỉ không có dòng nhật
+  ký nào: luật đòi chặn, giờ do chủ địa chỉ chọn. Job thư riêng tư hết lần thử (máy chủ SMTP hỏng nhiều ngày) nằm ở
+  dead-letter của kernel (`kernel.jobs.read`) với giờ tạo như mọi job. Lịch dọn coi thư `queued` / `waiting` đứng yên
+  quá 7 ngày là job đã xong: worker dừng quá 7 ngày thì thư riêng tư đang chờ bị bỏ (`mail.recipient_forgotten`).
+  Kế hoạch tách / gộp khách (`GET /kernel/tenant/relocation-requests/{id}`, quyền khách `kernel.relocations.request`)
+  vẫn ghi số dòng của mọi bảng, kể cả `mail_private_recipients` / `mail_private_blocks` / `privacy_request_link`: ảnh
+  chụp lúc nhân sự nền tảng chạy, không theo giờ một yêu cầu, nhưng lộ số thư riêng tư — che số dòng bảng không xuất là
+  việc của phần tách / gộp ở kernel, chưa đóng.
 - **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
   `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
   header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤
@@ -2643,8 +2678,10 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   chiếm được) nằm ở cột `user_id` của sổ đồng ý như ID người dùng, nên quy tắc đồng ý / hạn chế / lịch sử dùng chung một
   đường. Xoá chủ thể để lại dòng đánh dấu `erased_at` (không mã băm, không ngày sinh): ID trần không nhận đồng ý nữa,
   loại của nó vẫn biết. Email / số điện thoại chuẩn hoá rồi chỉ lưu
-  HMAC-SHA256 với khoá dẫn xuất theo khách (`SecretKey::derive_for`, tra bằng `verification_keys_for` để đổi khoá gốc
-  không mất chủ thể); không lưu, không trả bản thô. Module khác dùng trait mới `api::SubjectConsents` (trait riêng: thêm
+  HMAC-SHA256 với khoá dẫn xuất theo khách (`SecretKey::derive_for`, tra bằng `verification_keys_for`: sau khi đổi
+  khoá gốc, chủ thể được đăng ký / tra lại (`resolve`) hay xin link bằng email thì băm lại theo khoá mới; chủ thể không
+  quay lại trước khi gỡ khoá cũ thì mất — chủ thể không có hạn lưu nên giữ khoá cũ chừng nào họ còn có thể quay
+  lại, `docs/OPERATIONS.md`); không lưu, không trả bản thô. Module khác dùng trait mới `api::SubjectConsents` (trait riêng: thêm
   hàm bắt buộc vào `Consents` làm hỏng bản giả của module khác; chữ ký cũ giữ nguyên). Rút không cần tài khoản: token
   ký HMAC theo khách trong link thư, `POST /privacy/withdrawals` công khai, không hết hạn, chỉ rút được; không còn gì
   để rút thì không ghi (bấm lại không làm phình sổ, không bắn event). Xuất / xoá theo
@@ -2690,13 +2727,18 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   giờ, quá thì 429 — không phụ thuộc email) và theo email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
   `privacy_request_link` (email thô, ngôn ngữ, chưa biết chủ thể) và xếp job `privacy.send_request_link` mang ID của nó
   — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; không khớp chủ thể loại `email` còn sống thì xoá
-  dòng ngay, khớp thì gắn `subject_id` (cập nhật có điều kiện: job chạy lại không ghi lần hai) và ghi event
-  `privacy.request_link_requested` (chỉ `link_id`, `subject_id`) cùng transaction. `notifications` nghe event, gọi trait `api::RequestLinks` lấy địa chỉ + token
+  dòng ngay, khớp thì gắn `subject_id` (cập nhật có điều kiện: job chạy lại không ghi lần hai); cả hai trường hợp ghi event
+  `privacy.request_link_requested` (chỉ `link_id`) cùng transaction — event chỉ khi khớp thì audit log / webhook (mọi
+  event, có giờ) thấy địa chỉ vừa gõ có trong sổ; bên gửi thư hỏi lại thì nhận `None` khi không khớp. `notifications` nghe event, gọi trait `api::RequestLinks` lấy địa chỉ + token
   sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request` của khách) hay
   `…_request_token` (chưa đặt trang); khoá chống trùng theo `link_id`. `privacy` vẫn không phụ thuộc `mail` /
   `notifications`.
   Vì: email thô không được vào event (audit log, webhook nhận mọi event), payload job (job lỗi hẳn giữ payload 90 ngày
   ở hàng chết) hay log; bảng riêng giữ nó tối đa 1 ngày (job `privacy.remind` xoá; hạn lưu `privacy.request_links`).
+  Bảng không vào bản xuất dữ liệu khách (`Manifest::unexported_tables`): dòng khớp ở lại kèm `subject_id`, dòng không
+  khớp bị xoá ngay — bản xuất chụp lúc đó là lộ địa chỉ có trong sổ.
+  Tin `notifications.privacy_request_link` / `…_request_token` (chỉ gửi khi khớp) không ghi dòng nhật ký gửi của
+  `notifications` và đi `mail` dạng người nhận riêng tư; dấu chống gửi trùng nằm ở bảng throttle (khoá HMAC theo khách).
   Căn cứ (do AI rà 16/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972 ngày 24/7/2025
   (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo
   Điều 38) Điều 4 khoản 1 điểm a (được biết về hoạt động xử lý), c, d (xem, yêu cầu cung cấp…), khoản 4 (tạo điều kiện

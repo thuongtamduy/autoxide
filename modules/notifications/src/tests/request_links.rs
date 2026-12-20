@@ -154,3 +154,94 @@ async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
     .await
     .unwrap();
 }
+
+/// Bảng của `notifications` mà API, event hay bản xuất khách có thể thấy (mọi bảng trừ `notifications_throttle`, không
+/// xuất, không API nào đọc): số dòng mỗi bảng.
+async fn visible_rows(app: &TestApp) -> Vec<(&'static str, i64)> {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    let mut counts = Vec::new();
+    for table in [
+        "notifications_messages",
+        "notifications_inbox",
+        "notifications_preferences",
+        "notifications_delivery_settings",
+        "notifications_push_subscriptions",
+        "notifications_device_tokens",
+        "notifications_template_drafts",
+        "notifications_template_versions",
+        "notifications_template_live",
+        "notifications_branding",
+        "notifications_events",
+        "notifications_jobs",
+    ] {
+        let rows = all_tenants(app.database())
+            .read_latest()
+            .sql(&format!("SELECT COUNT(*) FROM {table}"))
+            .all::<(i64,)>()
+            .await
+            .unwrap();
+        counts.push((table, rows[0].0));
+    }
+    counts
+}
+
+/// Xin link với địa chỉ khớp chủ thể (có thư) và không khớp (`privacy` trả `None`): `notifications` để lại đúng cùng số
+/// dòng trên mọi bảng thấy được (nhật ký gửi, hộp thư, outbox, job…) và cùng kết quả API đọc nhật ký — người đọc không
+/// phân biệt được hai lần xin.
+#[tokio::test]
+async fn xin_link_khop_va_khong_khop_de_lai_nhu_nhau() {
+    use autoxide_kernel::event::EventHandler;
+    TestDatabase::run(async |test| {
+        let Setup { app, mails, .. } = setup(test).await;
+        let tenant = app.default_tenant();
+        let (matched, unknown) = (Uuid::now_v7(), Uuid::now_v7());
+        let fake = Arc::new(FakeRequestLinks {
+            mails: HashMap::from([(
+                matched,
+                autoxide_privacy::api::RequestLinkMail::new(
+                    "guest@example.com",
+                    "en",
+                    "r1.secret-a",
+                    Timestamp::now(),
+                    None,
+                ),
+            )]),
+            asked: Mutex::new(Vec::new()),
+        });
+        let links: Arc<dyn autoxide_privacy::api::RequestLinks> = fake;
+        let listener = listeners::PrivacyRequestLinkListener {
+            service: app.api::<NotificationsService>().unwrap(),
+            links: autoxide_kernel::module::Later::ready(Some(links)),
+        };
+        let ask = |link_id: Uuid| {
+            Delivered::new(
+                tenant.clone(),
+                "privacy",
+                "privacy.request_link_requested",
+                json!({"link_id": link_id}),
+            )
+        };
+        let messages = || async {
+            let (status, page) =
+                super::call(&app, "GET", "/messages?limit=50", "auditor", None).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            page["data"].clone()
+        };
+        run_jobs(&app).await;
+        let before = (visible_rows(&app).await, messages().await);
+
+        listener.handle(&ask(matched)).await.unwrap();
+        run_jobs(&app).await;
+        assert_eq!(mails_to(&mails, "guest@example.com").len(), 1, "{:?}", mails.sent());
+        let after_match = (visible_rows(&app).await, messages().await);
+
+        listener.handle(&ask(unknown)).await.unwrap();
+        run_jobs(&app).await;
+        let after_unknown = (visible_rows(&app).await, messages().await);
+
+        assert_eq!(before, after_match);
+        assert_eq!(after_match, after_unknown);
+    })
+    .await
+    .unwrap();
+}
