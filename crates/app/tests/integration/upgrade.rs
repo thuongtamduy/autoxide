@@ -38,11 +38,13 @@ use modules::{
     leftover_tables, with_modules,
 };
 use serde_json::{Value, json};
-use tokens::tokens_after_upgrade;
+use tokens::{assert_old_release_keeps_session, tokens_after_upgrade};
 
 const IMAGE_VARIABLE: &str = "TEST_UPGRADE_IMAGE";
 const EMAIL: &str = "admin@example.com";
 const PASSWORD: &str = "correct horse battery staple";
+/// `AUTOXIDE_AUTH_TOKEN_SECRET` chung của hai bản. Không phải secret thật: chỉ sống trong lần chạy test này.
+const TOKEN_SECRET: &str = "upgrade-test-upgrade-test-upgrade-test-upgrade-test-";
 /// Nội dung file mẫu của module `files`: vài byte nhị phân (không phải UTF-8), để so từng byte sau khi nâng.
 const CONTENT: &[u8] = b"\x89autoxide upgrade sample\x00\xff\r\n";
 
@@ -92,8 +94,7 @@ impl Drop for Server {
 fn environment(database_url: &str, port: u16) -> Vec<(String, String)> {
     [
         ("DATABASE_URL", database_url.to_owned()),
-        // Không phải secret thật: chỉ sống trong lần chạy test này.
-        ("AUTOXIDE_AUTH_TOKEN_SECRET", "upgrade-test-".repeat(4)),
+        ("AUTOXIDE_AUTH_TOKEN_SECRET", TOKEN_SECRET.to_owned()),
         ("AUTOXIDE_HTTP_ADDRESS", format!("127.0.0.1:{port}")),
         ("AUTOXIDE_LOG_FORMAT", "json".to_owned()),
     ]
@@ -702,7 +703,9 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         assert_eq!(refreshed.status, 200, "refresh token of the old session: {}", refreshed.body);
         let listed = api.get("/api/v1/auth/users", &api_key).await;
         assert_eq!(listed.status, 200, "old API key: {}", listed.body);
-        let (access, _) = api.login().await;
+        // Phiên mở ở bản mới: sau khi lùi bản, bản cũ phải nhận nó (`assert_old_release_keeps_session`).
+        let (access, new_refresh) = api.login().await;
+        let new_access = access.clone();
 
         // Vài lệnh ghi trên dữ liệu cũ và mới.
         let read = api.get(&sample.role, &access).await;
@@ -750,6 +753,8 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         let container = Container(name);
         let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
         api.wait_ready(logs).await;
+        // Người dùng đăng nhập ở bản mới không bị đăng xuất vì lùi bản.
+        assert_old_release_keeps_session(&api, old_version, &new_access, &new_refresh).await;
         let (access, _) = api.login().await;
         // Cùng nội dung như trước khi nâng; trừ role bản mới đã sửa (lùi bản không lùi dữ liệu): nó mang mô tả mới.
         let mut problems = Vec::new();

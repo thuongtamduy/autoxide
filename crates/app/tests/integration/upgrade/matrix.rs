@@ -152,7 +152,8 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         // quản trị viên chưa bật TOTP thì bật qua bản mới (như người thật sau khi nâng). Bản cũ vẫn dùng access token nó
         // cấp: refresh giữ nguyên phiên, nên token đó chưa bị thu hồi.
         let old_access = access;
-        let (access, _) = tokens_after_upgrade(&new_api, old_version, &old_access, &refresh).await;
+        let (access, new_refresh) =
+            tokens_after_upgrade(&new_api, old_version, &old_access, &refresh).await;
         if !old_requires_mfa {
             new_api.turn_on_totp(&access).await;
         }
@@ -207,6 +208,8 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         let id = from_new.body["data"]["id"].as_str().unwrap();
         let seen = old_api.get(&format!("/api/v1/auth/roles/{id}"), &old_access).await;
         assert_eq!(seen.status, 200, "the old release reads what the new one wrote: {}", seen.body);
+        // Cập nhật cuốn chiếu: request của người dùng đã sang bản mới có thể rơi lại vào bản cũ; phiên vẫn đi tiếp.
+        assert_old_release_keeps_session(&old_api, old_version, &access, &new_refresh).await;
         drop(server);
         drop(container);
     })
