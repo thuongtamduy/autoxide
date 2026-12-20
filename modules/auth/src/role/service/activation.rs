@@ -310,6 +310,22 @@ impl RoleService {
             .filter(UserRow::ID.eq(user_id))
             .exec()
             .await?;
+        // Dưới khoá dòng: tài khoản vừa bị tắt / khoá hết cửa vào / cho nghỉ (kết thúc mọi lần kích hoạt và phiên dưới
+        // cùng khoá) thì không kích hoạt — không thì lần kích hoạt chen sau đó sống lại khi tài khoản được bật lại.
+        if locked > 0 {
+            let disabled = transaction
+                .find::<UserRow>()
+                .filter(UserRow::ID.eq(user_id))
+                .filter(UserRow::DISABLED_AT.is_not_null())
+                .exists()
+                .await?;
+            let ended = principal.session_id().is_some()
+                && !crate::session::session_live_in(&transaction, principal).await?;
+            if disabled || ended {
+                transaction.rollback().await?;
+                return Err(crate::token::session_ended());
+            }
+        }
         let eligible = transaction
             .find::<UserRoleRow>()
             .filter(UserRoleRow::USER_ID.eq(user_id))

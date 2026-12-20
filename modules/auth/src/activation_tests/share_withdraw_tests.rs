@@ -98,12 +98,12 @@ async fn ket_thuc_quyen_tam_som_rut_chia_se_lam_bang_no() {
         // Ada kích hoạt role rồi chia bản ghi `item` cho người khác; trả id lần kích hoạt.
         let item = Uuid::now_v7();
         let listing = format!("?object_kind=probe.item&object_id={item}");
-        let activate_and_share = async || {
+        let activate_and_share = async |who: &str| {
             let (status, _, active) = call(
                 &app,
                 "POST",
                 "/me/role-activations",
-                Some(&ada),
+                Some(who),
                 Some(activation(&role_id, &tenant, 30)),
             )
             .await;
@@ -112,7 +112,7 @@ async fn ket_thuc_quyen_tam_som_rut_chia_se_lam_bang_no() {
                 "object_kind": "probe.item", "object_id": item, "subject_kind": "user",
                 "subject_id": Uuid::now_v7(), "relation": "viewer",
             });
-            let (status, shared) = shares(&app, "POST", "", &ada, Some(body)).await;
+            let (status, shared) = shares(&app, "POST", "", who, Some(body)).await;
             assert_eq!(status, StatusCode::CREATED, "{shared}");
             let (_, listed) = shares(&app, "GET", &listing, &admin, None).await;
             assert_eq!(listed["data"].as_array().unwrap().len(), 1, "{listed}");
@@ -125,14 +125,14 @@ async fn ket_thuc_quyen_tam_som_rut_chia_se_lam_bang_no() {
         };
 
         // Tự kết thúc sớm: chia sẻ bị rút ngay.
-        let id = activate_and_share().await;
+        let id = activate_and_share(&ada).await;
         let path = format!("/me/role-activations/{id}");
         let (status, _, ended) = call(&app, "DELETE", &path, Some(&ada), None).await;
         assert_eq!(status, StatusCode::OK, "{ended}");
         assert_eq!(live().await, 0);
 
         // Gỡ membership đủ điều kiện: lần kích hoạt kết thúc, chia sẻ cũng vậy.
-        activate_and_share().await;
+        activate_and_share(&ada).await;
         let (status, _, saved) =
             call(&app, "PUT", &members, Some(&admin), Some(memberships(false))).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
@@ -142,7 +142,7 @@ async fn ket_thuc_quyen_tam_som_rut_chia_se_lam_bang_no() {
         let (status, _, saved) =
             call(&app, "PUT", &members, Some(&admin), Some(memberships(true))).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
-        activate_and_share().await;
+        activate_and_share(&ada).await;
         let rule_path = format!("/roles/{role_id}/activation");
         let (status, _, removed) = call(&app, "DELETE", &rule_path, Some(&admin), None).await;
         assert!(status.is_success(), "{status}: {removed}");
@@ -188,15 +188,216 @@ async fn ket_thuc_quyen_tam_som_rut_chia_se_lam_bang_no() {
         assert!(status.is_success(), "{status}: {removed}");
         assert_eq!(live().await, 0);
 
+        // Tắt tài khoản: lần kích hoạt kết thúc, chia sẻ làm bằng nó bị rút; bật lại không làm chúng sống lại.
+        let id = activate_and_share(&ada).await;
+        let user = format!("/users/{ada_id}");
+        let (status, _, changed) =
+            call(&app, "PATCH", &user, Some(&admin), Some(json!({"disabled": true}))).await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        assert_eq!(live().await, 0);
+        let (status, _, changed) =
+            call(&app, "PATCH", &user, Some(&admin), Some(json!({"disabled": false}))).await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        let ada = bearer_home(&app, "ada@example.com", PASSWORD).await;
+        let path = format!("/me/role-activations/{id}");
+        let (_, _, seen) = call(&app, "GET", &path, Some(&ada), None).await;
+        assert_eq!(seen["data"]["status"], "ended", "{seen}");
+        assert_eq!(live().await, 0);
+
+        // Tắt tài khoản cùng lúc người giữ tự kết thúc lần kích hoạt (Postgres: hai transaction chen nhau): không bên nào
+        // lỗi nội bộ (thứ tự khoá người dùng → lần kích hoạt → khoá ghi chia sẻ ở cả hai), không còn chia sẻ.
+        let id = activate_and_share(&ada).await;
+        let own = format!("/me/role-activations/{id}");
+        let ((disabled, _, _), (ended, _, _)) = tokio::join!(
+            call(&app, "PATCH", &user, Some(&admin), Some(json!({"disabled": true}))),
+            call(&app, "DELETE", &own, Some(&ada), None),
+        );
+        assert_eq!(disabled, StatusCode::OK);
+        assert!(!ended.is_server_error(), "{ended}");
+        assert_eq!(live().await, 0);
+        let (status, _, changed) =
+            call(&app, "PATCH", &user, Some(&admin), Some(json!({"disabled": false}))).await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        let ada = bearer_home(&app, "ada@example.com", PASSWORD).await;
+
+        // Kích hoạt cùng lúc tắt tài khoản: dưới khoá dòng người dùng, kích hoạt chen sau lần tắt bị từ chối — không còn lần
+        // kích hoạt nào sống để bật lại tài khoản làm sống lại.
+        let body = activation(&role_id, &tenant, 30);
+        let ((disabled, _, _), (activated, _, _)) = tokio::join!(
+            call(&app, "PATCH", &user, Some(&admin), Some(json!({"disabled": true}))),
+            call(&app, "POST", "/me/role-activations", Some(&ada), Some(body)),
+        );
+        assert_eq!(disabled, StatusCode::OK);
+        assert!(!activated.is_server_error(), "{activated}");
+        let running = tenant
+            .db()
+            .read_latest()
+            .find::<crate::role::activation::ActivationRow>()
+            .filter(crate::role::activation::ActivationRow::USER_ID.eq(ada_id))
+            .filter(crate::role::activation::ActivationRow::STATUS.eq("active".to_owned()))
+            .count()
+            .await
+            .unwrap();
+        assert_eq!(running, 0);
+        let (status, _, changed) =
+            call(&app, "PATCH", &user, Some(&admin), Some(json!({"disabled": false}))).await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        let ada = bearer_home(&app, "ada@example.com", PASSWORD).await;
+
+        // Khoá hết cửa vào (báo "không phải tôi", SCIM nhận tài khoản…): như tắt tài khoản.
+        activate_and_share(&ada).await;
+        let users = crate::user::UserService::new(
+            crate::password::Passwords::new(),
+            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+        )
+        .with_shares(app.api::<autoxide_kernel::unstable::access::Shares>());
+        let write = tenant.db().begin_write().await.unwrap();
+        let actor = autoxide_kernel::event::Actor::system();
+        users.lock_out_in(&tenant, &write, actor, ada_id).await.unwrap();
+        write.commit().await.unwrap();
+        assert_eq!(live().await, 0);
+        // Mật khẩu đã bị gỡ: đặt lại để đăng nhập tiếp phần sau.
+        users.set_password(&tenant, actor, ada_id, PASSWORD.to_owned()).await.unwrap();
+        let ada = bearer_home(&app, "ada@example.com", PASSWORD).await;
+
         // Xoá tài khoản.
         let (status, _, saved) =
             call(&app, "PUT", &members, Some(&admin), Some(memberships(true))).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
-        activate_and_share().await;
+        activate_and_share(&ada).await;
         let (status, _, deleted) =
             call(&app, "DELETE", &format!("/users/{ada_id}"), Some(&admin), None).await;
         assert!(status.is_success(), "{status}: {deleted}");
         assert_eq!(live().await, 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Hệ thống danh tính cho nghỉ (SCIM `active: false`): lần kích hoạt kết thúc, chia sẻ làm bằng quyền tạm bị rút.
+#[tokio::test]
+async fn scim_cho_nghi_rut_chia_se_lam_bang_quyen_tam() {
+    use crate::scim::tests::{scim, scim_token, user_body};
+
+    TestDatabase::run(async |test| {
+        let (app, services) = app_built(test, false, |builder| builder.module(Probe)).await;
+        let tenant = services.tenant.clone();
+        let root = NewAccount {
+            email: "root@example.com".to_owned(),
+            name: "Root".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+            admin: true,
+        };
+        Accounts::create(services.users.as_ref(), &tenant, root).await.unwrap();
+        let admin = bearer_home(&app, "root@example.com", PASSWORD).await;
+        let token = scim_token(&app, &admin, None).await;
+        let (status, created) =
+            scim(&app, "POST", "/Users", &token, Some(user_body("grace@example.com", "g-1"))).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let grace: Uuid = created["id"].as_str().unwrap().parse().unwrap();
+        services
+            .users
+            .set_initial_password(
+                &tenant,
+                autoxide_kernel::event::Actor::system(),
+                grace,
+                PASSWORD.to_owned(),
+            )
+            .await
+            .unwrap();
+        let body = json!({"name": "sharer", "permissions": ["probe.read", "probe.write"]});
+        let (status, _, role) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{role}");
+        let role_id = role["data"]["id"].as_str().unwrap().to_owned();
+        let rule = json!({"max_minutes": 60, "requires_approval": false});
+        let path = format!("/roles/{role_id}/activation");
+        let (status, _, saved) = call(&app, "PUT", &path, Some(&admin), Some(rule)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let memberships = json!({"memberships": [{
+            "org_id": tenant.id().as_uuid(), "role_ids": [role_id], "eligible_role_ids": [role_id],
+        }]});
+        let members = format!("/users/{grace}/memberships");
+        let (status, _, saved) = call(&app, "PUT", &members, Some(&admin), Some(memberships)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let session = bearer_home(&app, "grace@example.com", PASSWORD).await;
+        let (status, _, active) = call(
+            &app,
+            "POST",
+            "/me/role-activations",
+            Some(&session),
+            Some(activation(&role_id, &tenant, 30)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{active}");
+        let item = Uuid::now_v7();
+        let body = json!({
+            "object_kind": "probe.item", "object_id": item, "subject_kind": "user",
+            "subject_id": Uuid::now_v7(), "relation": "viewer",
+        });
+        let (status, shared) = shares(&app, "POST", "", &session, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{shared}");
+        let listing = format!("?object_kind=probe.item&object_id={item}");
+        let (_, listed) = shares(&app, "GET", &listing, &admin, None).await;
+        assert_eq!(listed["data"].as_array().unwrap().len(), 1, "{listed}");
+
+        let deactivate = json!({
+            "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+            "Operations": [{"op": "replace", "value": {"active": false}}],
+        });
+        let (status, body) =
+            scim(&app, "PATCH", &format!("/Users/{grace}"), &token, Some(deactivate)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (_, listed) = shares(&app, "GET", &listing, &admin, None).await;
+        assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Kích hoạt kiểm dưới khoá dòng người dùng rằng tài khoản chưa bị tắt: quyền dựng trước lúc tắt (request chen ngay
+/// sau lần tắt) không tạo được lần kích hoạt nào — đối chứng: chưa tắt thì kích hoạt được. Tất định (không đua).
+#[tokio::test]
+async fn kich_hoat_sau_khi_tai_khoan_bi_tat_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let (app, services) = crate::http::test_support::app(test).await;
+        let tenant = services.tenant.clone();
+        let (_, _, role_id) = eligible_ada(&app, &services, false).await;
+        let ada_id =
+            services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap().id;
+        let input = || crate::role::activation::ActivationInput {
+            role_id: role_id.parse().unwrap(),
+            org_id: tenant.id().as_uuid(),
+            reason: "Check who signed up this week".to_owned(),
+            minutes: 30,
+        };
+        // Quyền của ada dựng TRƯỚC lúc tắt (như request đã qua bước xác thực).
+        let principal = autoxide_kernel::access::Principal::new(ada_id, Vec::<String>::new());
+        crate::user::entity_for_tests::disable(&tenant, ada_id).await;
+        let refused = services.roles.activate(&tenant, &principal, input()).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.session_ended");
+        let running = tenant
+            .db()
+            .read_latest()
+            .find::<crate::role::activation::ActivationRow>()
+            .filter(crate::role::activation::ActivationRow::USER_ID.eq(ada_id))
+            .count()
+            .await
+            .unwrap();
+        assert_eq!(running, 0);
+        // Đối chứng: bật lại thì kích hoạt được.
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<crate::user::entity::UserRow>()
+            .set(
+                crate::user::entity::UserRow::DISABLED_AT,
+                None::<autoxide_kernel::time::Timestamp>,
+            )
+            .filter(crate::user::entity::UserRow::ID.eq(ada_id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        services.roles.activate(&tenant, &principal, input()).await.unwrap();
     })
     .await
     .unwrap();

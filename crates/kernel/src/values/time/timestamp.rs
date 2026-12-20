@@ -91,6 +91,17 @@ impl Timestamp {
         jiff::Timestamp::from_second(seconds).ok().map(Timestamp)
     }
 
+    /// Nanoseconds since 1970-01-01T00:00:00Z, exactly (no truncation): for a cursor that must compare equal to the
+    /// stored value (old SQLite rows may hold nanoseconds).
+    pub(crate) fn as_unix_nanos(self) -> i128 {
+        self.0.as_nanosecond()
+    }
+
+    /// From nanoseconds since 1970-01-01T00:00:00Z, keeping them all. `None` outside the range `jiff` can represent.
+    pub(crate) fn from_unix_nanos(nanos: i128) -> Option<Self> {
+        jiff::Timestamp::from_nanosecond(nanos).ok().map(Timestamp)
+    }
+
     /// Microseconds since 1970-01-01T00:00:00Z (the smaller part is truncated).
     pub fn as_unix_micros(self) -> i64 {
         floor_div(self.0, 1_000)

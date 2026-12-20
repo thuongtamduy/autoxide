@@ -319,7 +319,7 @@ impl StartContext<'_> {
     /// Where the module writes and reads the change stream for offline apps: the table
     /// `<module>_changes`, with retention per `AUTOXIDE_SYNC_RETENTION_DAYS`.
     pub(crate) fn sync_log(&self) -> crate::sync::SyncLog {
-        crate::sync::SyncLog::new(self.module, self.sync_keep)
+        crate::sync::SyncLog::new(self.module, self.sync_keep, self.shareables.downgrade())
     }
 
     /// The module's trash: retention period and purge job.
@@ -364,10 +364,16 @@ impl StartContext<'_> {
         target: Arc<dyn crate::access::ShareTarget>,
     ) -> Result<(), Error> {
         // Loại vừa chia sẻ được vừa đồng bộ được (`SyncResource::shared_as`): chia sẻ ghi một dòng thay đổi.
-        let sync =
-            self.sync_resources.iter().find(|resource| resource.shares == Some(kind)).map(
-                |resource| (crate::sync::SyncLog::new(self.module, self.sync_keep), *resource),
-            );
+        let sync = self.sync_resources.iter().find(|resource| resource.shares == Some(kind)).map(
+            |resource| {
+                let log = crate::sync::SyncLog::new(
+                    self.module,
+                    self.sync_keep,
+                    self.shareables.downgrade(),
+                );
+                (log, *resource)
+            },
+        );
         self.shareables.register(self.module, kind, target, self.permissions, sync)
     }
 

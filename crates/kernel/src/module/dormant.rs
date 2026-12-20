@@ -117,7 +117,8 @@ impl DormantContext<'_> {
     /// deletions there too. Experimental tier (feature `unstable`).
     #[cfg(feature = "unstable")]
     pub fn sync_log(&self) -> crate::sync::SyncLog {
-        crate::sync::SyncLog::new(self.module, self.sync_keep)
+        // Chỉ ghi dấu xoá, không đọc luồng: không cần sổ loại chia sẻ.
+        crate::sync::SyncLog::new(self.module, self.sync_keep, Default::default())
     }
 
     /// Traits that the kernel or ENABLED modules contribute to (`StartContext::contribute`), e.g. provider

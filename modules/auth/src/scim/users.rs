@@ -515,8 +515,9 @@ impl ScimService {
             tracing::info!(user_id = %id, "SCIM email change: sign-in credentials revoked");
         }
         if was_active && !input.active {
-            // Nhân viên nghỉ: mọi đường vào đóng ngay, cùng transaction với việc khoá.
+            // Nhân viên nghỉ: mọi đường vào đóng ngay, cùng transaction với việc khoá; quyền tạm đang chạy cũng hết.
             crate::session::SessionService::revoke_user(transaction, id).await?;
+            self.users.end_temporary_access(transaction, tenant, actor, id).await?;
             crate::user::revoke_pending_in(transaction, tenant, id).await?;
             crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, id).await?;
             // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập của nhân viên nghỉ: thu hồi như

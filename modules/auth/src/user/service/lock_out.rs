@@ -4,6 +4,29 @@
 use super::*;
 
 impl UserService {
+    /// Kết thúc trong `transaction` mọi lần kích hoạt role còn sống của tài khoản `id` và rút chia sẻ người đó làm lúc
+    /// giữ quyền tạm (`Shares::withdraw_temporary`): tài khoản bị xoá, tắt, khoá hết cửa vào hay cho nghỉ qua SCIM thì
+    /// quyền tạm không sống tiếp tới hạn (bật lại tài khoản không làm nó sống lại). Gọi sau khi khoá dòng người dùng,
+    /// trước lệnh nào khác đụng dòng chia sẻ (thứ tự khoá: người dùng → lần kích hoạt → khoá ghi chia sẻ).
+    pub(crate) async fn end_temporary_access(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        actor: Actor,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        let shares = self.shares.as_deref();
+        crate::role::activation::end_all_of_user(
+            transaction,
+            tenant,
+            &self.outbox,
+            shares,
+            actor,
+            id,
+        )
+        .await
+    }
+
     /// Khoá tài khoản `id` trong `transaction` khi chủ của nó báo "không phải tôi" sau một lần
     /// đổi email (`email_report.rs`): kẻ chiếm đã biết mật khẩu (đổi email cần nó) và có thể đã
     /// gắn MFA hay passkey của nó. Bỏ mật khẩu (không đăng nhập bằng mật khẩu được nữa; chủ
@@ -43,6 +66,7 @@ impl UserService {
             .exec()
             .await?;
         SessionService::revoke_user(transaction, id).await?;
+        self.end_temporary_access(transaction, tenant, actor, id).await?;
         // Link đăng nhập và token xác nhận lại đang chờ cũng là cửa vào của kẻ chiếm (link gửi tới email của nó trước
         // khi bị khoá).
         revoke_pending_in(transaction, tenant, id).await?;
