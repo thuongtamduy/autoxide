@@ -7895,7 +7895,7 @@ class Share(TypedDict):
     #: When the share ends; `null`: until revoked.
     expires_at: NotRequired[str | None]
 
-    #: Who shared it.
+    #: Who shared it; the nil UUID once the sharer's account is deleted.
     granted_by: str
 
     id: str

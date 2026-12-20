@@ -483,8 +483,9 @@ impl SyncLog {
             Some((id, _, _)) if more => std::cmp::min(*id, settled),
             _ => std::cmp::max(settled, cursor.unwrap_or_default()),
         };
-        // Cận trên của trang (còn trang sau): đúng chỗ trang sau bắt đầu, dù client đi theo `pagination.next` (dòng cuối)
-        // hay con trỏ của mục cuối (không vượt mốc ổn định) — không chia sẻ kết thúc nào lọt giữa hai trang.
+        // Cận trên của trang (còn trang sau): đúng chỗ trang sau bắt đầu khi client đi theo `pagination.next` (dòng cuối).
+        // Như dòng thay đổi, một lần kết thúc chia sẻ commit muộn (mốc trước cận trên, commit sau lúc đọc trang) chỉ chắc
+        // chắn tới client lưu con trỏ của mục (không vượt mốc ổn định); `next` là dòng cuối, vượt mốc đó được.
         let upper = match rows.last() {
             Some((id, _, _)) if more => cursor_time(*id),
             _ => None,

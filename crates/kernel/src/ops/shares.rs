@@ -4,7 +4,9 @@
 //!
 //! - `kernel_shares` (tenant level, every data database): `object_kind` + `object_id` (the record), `subject_kind`
 //!   (`user` / `role` / `org` / `api_key`) + `subject_id`, `relation`, `expires_at` (NULL: until revoked),
-//!   `granted_by`, `created_at`. Unique (`tenant_id`, `object_kind`, `object_id`, `subject_kind`, `subject_id`,
+//!   `granted_by` (the nil UUID once ended or once the sharer's account is deleted), `created_at`,
+//!   `temporary_until` (the end of the sharer's temporary access when they shared; NULL: standing permissions),
+//!   `ended_at` (revoked, withdrawn or its record deleted; kept for offline sync until the retention period). Unique (`tenant_id`, `object_kind`, `object_id`, `subject_kind`, `subject_id`,
 //!   `relation`); index (`tenant_id`, `subject_kind`, `subject_id`, `object_kind`, `object_id`) for the access
 //!   subquery, and (`tenant_id`, `object_kind`, `object_id`, `id`) for the paged list of a record's shares.
 //! - Granting never hands out access the granter lacks: they need the kind's manage permission on the record and
@@ -91,7 +93,7 @@ pub(crate) struct Share {
     pub relation: String,
     /// When the share ends; `null`: until revoked.
     pub expires_at: Option<Timestamp>,
-    /// Who shared it.
+    /// Who shared it; the nil UUID once the sharer's account is deleted.
     pub granted_by: Uuid,
     pub created_at: Timestamp,
 }
@@ -383,6 +385,7 @@ impl Shares {
         .await?;
         // Không đổi gì (chia sẻ lâu dài còn hiệu lực giữ nguyên): không event, không dòng thay đổi.
         if !wrote {
+            transaction.rollback().await?;
             return Ok((share, false));
         }
         self.outbox
@@ -426,8 +429,8 @@ impl Shares {
             .get(&row.object_kind)
             .map(|(kind, _, _)| kind)
             .ok_or_else(share_not_found)?;
-        match self.require_manage(tenant, principal, &kind, row.object_id).await {
-            Ok(_) => {}
+        let target = match self.require_manage(tenant, principal, &kind, row.object_id).await {
+            Ok(target) => target,
             Err(error)
                 if matches!(
                     error.kind(),
@@ -437,7 +440,7 @@ impl Shares {
                 return Err(share_not_found());
             }
             Err(error) => return Err(error),
-        }
+        };
         let transaction = tenant.db().begin_write().await?;
         // Kết thúc, không xoá: sync ngoại tuyến cần dòng để báo thiết bị của người từng được chia bỏ bản ghi
         // (`SyncLog::changes`); worker dọn dòng sau hạn giữ của sync.
@@ -458,9 +461,15 @@ impl Shares {
                 tenant,
                 Actor::from(principal),
                 Some(format!("{}:{}", row.object_kind, row.object_id)),
-                &Revoked(changed(&Share::from(row))),
+                &Revoked(changed(&Share::from(row.clone()))),
             )
             .await?;
+        // Loại đồng bộ ngoại tuyến: một dòng thay đổi ở nút hiện tại của bản ghi, như lúc chia. Người được chia có rào nút
+        // chỉ nhận dấu xoá cho bản ghi có dòng thay đổi trong rào (không lộ id ngoài rào); dòng lúc chia có thể đã bị dọn
+        // sau hạn giữ của sync, nên chia sẻ lâu năm bị thu hồi vẫn tới được thiết bị họ.
+        if let Some((log, resource)) = self.kinds.synced(&row.object_kind) {
+            log.changed(&transaction, tenant, &resource, row.object_id, target).await?;
+        }
         transaction.commit().await?;
         Ok(())
     }

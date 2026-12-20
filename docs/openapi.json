@@ -10048,7 +10048,7 @@
                 ]
               },
               "granted_by": {
-                "description": "Who shared it.",
+                "description": "Who shared it; the nil UUID once the sharer's account is deleted.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -25557,7 +25557,7 @@
                   ]
                 },
                 "granted_by": {
-                  "description": "Who shared it.",
+                  "description": "Who shared it; the nil UUID once the sharer's account is deleted.",
                   "format": "uuid",
                   "type": "string"
                 },
@@ -30948,7 +30948,7 @@
             ]
           },
           "granted_by": {
-            "description": "Who shared it.",
+            "description": "Who shared it; the nil UUID once the sharer's account is deleted.",
             "format": "uuid",
             "type": "string"
           },
@@ -67987,7 +67987,7 @@
         "x-permissions": []
       },
       "post": {
-        "description": "Gives a person, everyone holding a role, or everyone whose membership is at an organization unit a relation\n(e.g. `viewer`) on one record, until `expires_at` or until revoked. Requires the kind's manage permission on\nthe record and every permission the relation gives (you cannot share access you lack). The receivers must\nstill hold those permissions somewhere: a share widens which records a permission reaches, it never adds a\npermission. Sharing again with the same subject and relation returns the share with `200` and its new expiry.\nOnly someone who reaches the record through their own scope can share it: a person who reaches it through a share\ncannot share it on, renew their own share, or revoke others'.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Gives a person, everyone holding a role, or everyone whose membership is at an organization unit a relation\n(e.g. `viewer`) on one record, until `expires_at` or until revoked. Requires the kind's manage permission on\nthe record and every permission the relation gives (you cannot share access you lack). The receivers must\nstill hold those permissions somewhere: a share widens which records a permission reaches, it never adds a\npermission. Sharing again with the same subject and relation returns the share with `200` and its new expiry.\nOnly someone who reaches the record through their own scope can share it: a person who reaches it through a share\ncannot share it on, renew their own share, or revoke others'.\n\nWhile you hold temporary access (an activated role), the share ends with it at the latest (`expires_at` is cut to\nits end) and is withdrawn if it ends early; sharing again then leaves a lasting share someone made as it is\n(`200`, unchanged). Sharing a relation that gives a sensitive permission needs a recent sign-in.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "kernel_create_share",
         "parameters": [
           {
@@ -68035,7 +68035,7 @@
                 }
               }
             },
-            "description": "Already shared with this subject and relation; the expiry is updated."
+            "description": "Already shared with this subject and relation; the expiry is updated (with temporary access, a lasting share is returned unchanged)."
           },
           "201": {
             "content": {
@@ -68073,7 +68073,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes. The relation gives a sensitive permission and the sign-in is not recent: `step_up_required`."
           },
           "403": {
             "content": {
@@ -68083,7 +68083,7 @@
                 }
               }
             },
-            "description": "You lack the kind's manage permission (`permission_denied`) a permission of the relation on this record (`kernel.share_escalation`), or, for a kind with a guard and a record that is not yours, the guard permission (`kernel.share_guard_missing`)."
+            "description": "You lack the kind's manage permission (`permission_denied`) a permission of the relation on this record (`kernel.share_escalation`), or, for a kind with a guard and a record that is not yours, the guard permission (`kernel.share_guard_missing`). Part of your permissions holds only from some addresses or at some hours and the subject is you, a role you hold or your unit (`kernel.share_self_temporary`). A relation that gives a sensitive permission cannot be shared with an API key or OAuth client (`step_up_not_delegable`)."
           },
           "404": {
             "content": {
@@ -68103,7 +68103,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+            "description": "Another request is sharing the same record with the same subject and relation right now; code `kernel.share_busy`. Send it again."
           },
           "422": {
             "content": {

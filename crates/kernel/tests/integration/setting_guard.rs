@@ -154,7 +154,8 @@ impl SettingGuard for Exclusive {
         if value != Some("on") {
             return Ok(());
         }
-        let sql = "SELECT value FROM kernel_tenant_settings WHERE tenant_id = :tenant AND name = :name";
+        let sql =
+            "SELECT value FROM kernel_tenant_settings WHERE tenant_id = :tenant AND name = :name";
         let rows: Vec<(String,)> =
             transaction.sql(sql).bind("name", self.0.to_owned()).all().await?;
         if rows.iter().any(|(value,)| value == "on") {

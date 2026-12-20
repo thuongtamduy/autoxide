@@ -495,7 +495,7 @@ impl NoteService {
         actor: Actor,
         note: &Note,
     ) -> Result<(), Error> {
-        Shares::forget_object(transaction, tenant, &NOTE_SHARES, note.id).await?;
+        Shares::forget_objects(transaction, tenant, &NOTE_SHARES, &[note.id]).await?;
         let event = events::NotePurged(Change::deleted(snapshot(note)));
         self.outbox.record(transaction, tenant, actor, events::note_subject(note.id), &event).await
     }
@@ -627,9 +627,10 @@ async fn forget_user(sync: &SyncLog, event: &Delivered) -> Result<Vec<Uuid>, Err
             let at = OrgTarget::unowned(OrgId::from_uuid(note.org_id));
             sync.deleted(&transaction, tenant, &NOTES_SYNC, note.id, at).await?;
         }
-        // Chia sẻ của ghi chú đi cùng ghi chú, như xoá vĩnh viễn.
-        Shares::forget_object(&transaction, tenant, &NOTE_SHARES, note.id).await?;
     }
+    // Chia sẻ của các ghi chú đi cùng ghi chú, như xoá vĩnh viễn: một lần cho mọi ghi chú.
+    let ids: Vec<Uuid> = notes.iter().map(|note| note.id).collect();
+    Shares::forget_objects(&transaction, tenant, &NOTE_SHARES, &ids).await?;
     // Dòng thay đổi cũ của ghi chú họ (và dòng của ghi chú họ từng sở hữu) không giữ id người đã xoá.
     sync.forget_owner(&transaction, tenant, user_id).await?;
     transaction.commit().await?;

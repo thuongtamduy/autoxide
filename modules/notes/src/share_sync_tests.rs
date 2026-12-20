@@ -184,7 +184,10 @@ async fn rut_quyen_tam_gui_dau_xoa() {
         let actor =
             autoxide_kernel::event::Actor::from(&member(1, tree.a, &[(READ, Scope::Subtree)]));
         let elevated = Uuid::from_u128(6);
-        assert_eq!(shares.withdraw_temporary(&write, &tenant, actor, elevated).await.unwrap(), 1);
+        assert_eq!(
+            shares.withdraw_temporary(&write, &tenant, actor, &[elevated]).await.unwrap(),
+            1
+        );
         write.commit().await.unwrap();
         assert_eq!(dropped(&app, "south", &before).await, std::slice::from_ref(&note));
     })
@@ -213,6 +216,41 @@ async fn key_chi_ban_ghi_da_chon_khong_nhan_dau_xoa_cua_chu() {
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(dropped(&app, "north", &before).await, std::slice::from_ref(&note));
         assert!(dropped(&app, "key", &before).await.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+// Người có rào nút nhận dấu xoá khi chia sẻ lâu năm bị thu hồi, dù dòng thay đổi lúc chia đã bị dọn sau hạn giữ của
+// sync: thu hồi ghi một dòng thay đổi ở nút hiện tại của ghi chú (trong rào), nên luồng biết thiết bị có thể giữ nó.
+#[tokio::test]
+async fn thu_hoi_chia_se_lau_nam_van_gui_dau_xoa_qua_rao_nut() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let note = create(&app, "north", "north plan", tree.a).await;
+        let body = json!({
+            "object_kind": "notes.note", "object_id": note, "subject_kind": "user",
+            "subject_id": Uuid::from_u128(12), "relation": "viewer",
+        });
+        let (status, shared) = call(&app, "POST", "/kernel/shares", "north", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{shared}");
+        let (seen, before) = feed(&app, "fenced_own", None).await;
+        assert_eq!(seen, std::slice::from_ref(&note));
+        let before = before.unwrap();
+        // Hạn giữ của sync đã qua: worker dọn mọi dòng thay đổi của ghi chú.
+        let write = app.default_tenant().db().begin_write().await.unwrap();
+        write
+            .sql("DELETE FROM notes_changes WHERE tenant_id = :tenant AND record_id = :record")
+            .bind("record", note.parse::<Uuid>().unwrap())
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let id = shared["data"]["id"].as_str().unwrap();
+        let (status, _) =
+            call(&app, "DELETE", &format!("/kernel/shares/{id}"), "north", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(dropped(&app, "fenced_own", &before).await, std::slice::from_ref(&note));
     })
     .await
     .unwrap();
@@ -253,9 +291,23 @@ async fn dau_xoa_khong_lot_giua_hai_trang() {
         assert!(deleted.contains(&note), "{deleted:?}");
 
         // Thiết bị lưu con trỏ sau từng mục (như tài liệu bảo) rồi dừng giữa trang: dừng ở mục nào thì lần sau vẫn nhận
-        // dấu xoá — trừ khi đã áp nó trước chỗ dừng.
-        let uri = format!("/notes/changes?cursor={before}");
-        let (status, page) = call(&app, "GET", &uri, "south", None).await;
+        // dấu xoá — trừ khi đã áp nó trước chỗ dừng. Lùi lúc thu hồi về trước mốc ổn định (10 giây) và lấy con trỏ cũ
+        // hơn nó: con trỏ của mục thay đổi (mốc ổn định) khi đó vượt lúc thu hồi, nên đặt dấu xoá sau các mục ấy là mất.
+        let now = autoxide_kernel::time::Timestamp::now();
+        let write = app.default_tenant().db().begin_write().await.unwrap();
+        write
+            .sql("UPDATE kernel_shares SET ended_at = :ended WHERE tenant_id = :tenant AND object_id = :object")
+            .bind("ended", now - autoxide_kernel::time::Duration::from_secs(60))
+            .bind("object", note.parse::<Uuid>().unwrap())
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let old = (now - autoxide_kernel::time::Duration::from_secs(120)).as_unix_seconds();
+        let old = u64::try_from(old).unwrap();
+        let old = Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, old, 0));
+        let (status, page) =
+            call(&app, "GET", &format!("/notes/changes?cursor={old}"), "south", None).await;
         assert_eq!(status, StatusCode::OK, "{page}");
         let items = page["data"].as_array().unwrap().clone();
         assert!(items.len() > 1, "{page}");

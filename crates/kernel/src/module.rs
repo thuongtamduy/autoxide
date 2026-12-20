@@ -356,7 +356,7 @@ impl StartContext<'_> {
 
     /// Lets records of the module's kind `kind` be shared: `target` finds a record's unit and owner.
     /// The module then checks access with `Principal::check_on` / `require_on` / `scope_on` (which also count
-    /// the records' shares) and removes a deleted record's shares with `Shares::forget_object`.
+    /// the records' shares) and removes a deleted record's shares with `Shares::forget_objects`.
     #[autoxide_macros::unstable_pub]
     pub fn shareable(
         &mut self,

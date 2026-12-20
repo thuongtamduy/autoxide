@@ -24,9 +24,10 @@ use crate::time::{Date, Timestamp};
 /// that batch one at a time, so the bad row is reported and the others are kept.
 ///
 /// Write through the same service functions REST uses, so an import can do nothing REST cannot. Rows run as the
-/// person who started the import, restored in a job without their sign-in: a re-confirmation the service asks
-/// ([`Principal::require_fresh`]) passes there, so an importer does not write actions that need one (a person does
-/// those one by one over REST). A run that resumes
+/// person who started the import, restored in a job: a re-confirmation the service asks
+/// ([`Principal::require_fresh`]) passes only if they had confirmed it was them recently when they started it
+/// (`step_up_not_at_start` otherwise); an import an AI agent started with a person's approval cannot (the approval
+/// covers that one request, not the job: `step_up_not_delegable`). A run that resumes
 /// after a crash calls `before_write` again for the batch that did not commit, with the same
 /// [`ImportBatch::reference`].
 #[async_trait::async_trait]

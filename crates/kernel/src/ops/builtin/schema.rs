@@ -268,12 +268,10 @@ impl Migration for ShareLifecycle {
             Alter::table("kernel_shares")
                 .add_column(schema::timestamp_with_time_zone_null("ended_at")),
         );
-        // Chỉ mục từng phần: rút chia sẻ của một người khi quyền tạm kết thúc sớm đọc đúng các dòng đó; gần hết dòng là
-        // NULL nên chỉ mục nhỏ.
+        // Theo người chia: rút chia sẻ của một người khi quyền tạm kết thúc sớm, bỏ id người chia khi xoá tài khoản.
         plan.create_index(
-            Index::new("kernel_shares_temporary_idx")
-                .on("kernel_shares", ["tenant_id", "granted_by", "id"])
-                .filter("\"temporary_until\" IS NOT NULL"),
+            Index::new("kernel_shares_granted_by_idx")
+                .on("kernel_shares", ["tenant_id", "granted_by", "id"]),
         );
         // Worker dọn dòng đã kết thúc quá hạn giữ của sync (mọi khách): chỉ các dòng đó.
         plan.create_index(
@@ -287,7 +285,7 @@ impl Migration for ShareLifecycle {
         // Dòng đã kết thúc không còn cột để phân biệt: xoá trước, không thì chúng thành chia sẻ còn hiệu lực.
         plan.data(DropEndedShares);
         plan.drop_index("kernel_shares_ended_sweep_idx", "kernel_shares");
-        plan.drop_index("kernel_shares_temporary_idx", "kernel_shares");
+        plan.drop_index("kernel_shares_granted_by_idx", "kernel_shares");
         plan.alter_table(Alter::table("kernel_shares").drop_column("ended_at"));
         plan.alter_table(Alter::table("kernel_shares").drop_column("temporary_until"));
     }

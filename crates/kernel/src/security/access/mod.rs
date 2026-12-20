@@ -121,6 +121,9 @@ pub struct Principal {
     /// Rebuilt from a [`PrincipalSnapshot`] (a job or an approved command running later): the credential is
     /// [`Credential::Job`](oauth::Credential::Job), never the person's session.
     restored: bool,
+    /// Rebuilt from a snapshot taken when the person had NOT confirmed it was them recently (their session was stale
+    /// under the tenant's re-confirmation): [`Principal::require_fresh`] refuses in the job, as it would have then.
+    unconfirmed: bool,
     /// The sign-in session the request arrived with (attached by the authenticating module), so a service can check
     /// inside its write transaction that the session was not ended meanwhile.
     session: Option<Uuid>,
@@ -208,6 +211,7 @@ impl Principal {
             view_session: None,
             oauth: None,
             restored: false,
+            unconfirmed: false,
             session: None,
             approved: false,
         }

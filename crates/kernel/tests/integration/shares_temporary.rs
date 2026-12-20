@@ -173,7 +173,7 @@ async fn chia_bang_quyen_tam_khong_vuot_han_va_rut_khi_ket_thuc_som() {
         let transaction = tenant.db().begin_write().await.unwrap();
         let actor = Actor::from(&manager(LASTING));
         let withdrawn = shares
-            .withdraw_temporary(&transaction, &tenant, actor, Uuid::from_u128(TEMP))
+            .withdraw_temporary(&transaction, &tenant, actor, &[Uuid::from_u128(TEMP)])
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -190,11 +190,24 @@ async fn chia_bang_quyen_tam_khong_vuot_han_va_rut_khi_ket_thuc_som() {
         // Gọi lại: không còn gì để rút.
         let transaction = tenant.db().begin_write().await.unwrap();
         let again = shares
-            .withdraw_temporary(&transaction, &tenant, actor, Uuid::from_u128(TEMP))
+            .withdraw_temporary(&transaction, &tenant, actor, &[Uuid::from_u128(TEMP)])
             .await
             .unwrap();
         transaction.commit().await.unwrap();
         assert_eq!(again, 0);
+        // Tài khoản người chia bị xoá: chia sẻ ở lại (của bản ghi) nhưng không còn id người đó.
+        let transaction = tenant.db().begin_write().await.unwrap();
+        Shares::forget_granter(&transaction, &tenant, Uuid::from_u128(LASTING)).await.unwrap();
+        transaction.commit().await.unwrap();
+        let listed = app
+            .get(&format!("/api/v1/kernel/shares?object_kind=probe.item&object_id={ITEM}"))
+            .token("lasting")
+            .send()
+            .await
+            .unwrap();
+        let data = listed.json()["data"].as_array().unwrap().clone();
+        assert_eq!(data.len(), 1, "{data:?}");
+        assert_eq!(data[0]["granted_by"], json!(Uuid::nil()), "{data:?}");
     })
     .await
     .unwrap();
@@ -257,16 +270,18 @@ async fn chia_lai_va_thu_hoi_cung_luc_khong_hoi_sinh_chia_se() {
     .unwrap();
 }
 
-// Rút quyền tạm (theo người chia) và xoá bản ghi (theo bản ghi) cùng lúc, trên nhiều dòng chung: hai bên khoá theo cùng
-// thứ tự nên không deadlock trên Postgres; mọi chia sẻ đều kết thúc.
+// Rút quyền tạm của HAI người chia (một lần gọi, như một transaction kết thúc quyền tạm của cả role) và xoá bản ghi (theo
+// bản ghi) cùng lúc, trên nhiều dòng chung có id xen kẽ giữa hai người: hai bên khoá theo cùng thứ tự id nên không
+// deadlock trên Postgres; mọi chia sẻ đều kết thúc.
 #[tokio::test]
 async fn rut_quyen_tam_va_xoa_ban_ghi_cung_luc_khong_deadlock() {
     TestDatabase::run(async |test| {
         let until = Timestamp::now() + Duration::from_hours(1);
-        let temp = manager(TEMP).with_temporary_access(Some(until), false, [], []);
+        let temp = |id: u128| manager(id).with_temporary_access(Some(until), false, [], []);
         let shares = Arc::new(OnceLock::new());
         let app = TestApp::builder(test)
-            .principal("temp", temp)
+            .principal("temp", temp(TEMP))
+            .principal("temp2", temp(LASTING))
             .module(Probe(shares.clone()))
             .build()
             .await
@@ -278,18 +293,20 @@ async fn rut_quyen_tam_va_xoa_ban_ghi_cung_luc_khong_deadlock() {
         let tenant = app.default_tenant();
         let shares = shares.get().unwrap().clone();
         for _ in 0..4 {
-            for _ in 0..6 {
+            for _ in 0..4 {
                 share(&app, "temp", None).await;
+                share(&app, "temp2", None).await;
             }
             let withdraw = async {
                 let write = tenant.db().begin_write().await?;
-                let actor = Actor::from(&manager(LASTING));
-                shares.withdraw_temporary(&write, &tenant, actor, Uuid::from_u128(TEMP)).await?;
+                let actor = Actor::system();
+                let users = [Uuid::from_u128(LASTING), Uuid::from_u128(TEMP)];
+                shares.withdraw_temporary(&write, &tenant, actor, &users).await?;
                 write.commit().await
             };
             let forget = async {
                 let write = tenant.db().begin_write().await?;
-                Shares::forget_object(&write, &tenant, &ITEMS, ITEM).await?;
+                Shares::forget_objects(&write, &tenant, &ITEMS, &[ITEM]).await?;
                 write.commit().await
             };
             let (withdrawn, forgotten) = tokio::join!(withdraw, forget);

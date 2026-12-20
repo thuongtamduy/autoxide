@@ -502,12 +502,13 @@ impl RoleService {
         // Luật ánh xạ nhóm SCIM trỏ tới role này và dấu "do SCIM cấp" của nó: không có
         // foreign key, xoá cùng transaction (membership xoá theo foreign key của `auth_user_role`).
         scim_grants::forget_role(&transaction, tenant, id).await?;
+        // Lần kích hoạt role này (đang chờ / đang chạy) kết thúc cùng role. Trước khi đụng dòng chia sẻ: như người tự kết
+        // thúc kích hoạt (khoá lần kích hoạt rồi mới tới khoá ghi chia sẻ của khách), không khoá chéo trên Postgres.
+        self.end_unbacked(&transaction, tenant, actor, Some(id), None, true).await?;
         // Chia sẻ bản ghi cho role này đi cùng role.
         let role = autoxide_kernel::unstable::access::ShareSubject::Role(id);
         autoxide_kernel::unstable::access::Shares::forget_subject(&transaction, tenant, role)
             .await?;
-        // Lần kích hoạt role này (đang chờ / đang chạy) kết thúc cùng role.
-        self.end_unbacked(&transaction, tenant, actor, Some(id), None, true).await?;
         let event = events::RoleDeleted(Change::deleted(before));
         self.outbox.record(&transaction, tenant, actor, role_subject(id), &event).await?;
         transaction.commit().await?;

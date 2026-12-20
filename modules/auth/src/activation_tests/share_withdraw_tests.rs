@@ -13,8 +13,8 @@ use uuid::Uuid;
 use super::*;
 use crate::http::test_support::app_built;
 
-const READ: Permission = ScopedPermission::new("probe.read", "Read probes.").permission();
-const WRITE: Permission = ScopedPermission::new("probe.write", "Edit probes.").permission();
+const READ: Permission = ScopedPermission::new("probe.read", "Read notes.").permission();
+const WRITE: Permission = ScopedPermission::new("probe.write", "Write notes.").permission();
 const ITEMS: ShareKind =
     ShareKind::new("probe.item", WRITE, &[ShareRelation::new("viewer", &[READ])]);
 
@@ -42,9 +42,16 @@ impl Module for Probe {
 }
 
 /// Gọi `/api/v1/kernel/shares…`; trả trạng thái và thân JSON.
-async fn shares(app: &TestApp, method: &str, path: &str, who: &str, body: Option<Value>) -> (StatusCode, Value) {
+async fn shares(
+    app: &TestApp,
+    method: &str,
+    path: &str,
+    who: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let method = autoxide_testkit::http::Method::from_name(method).unwrap();
-    let mut request = app.request(method, &format!("/api/v1/kernel/shares{path}")).header("authorization", who);
+    let mut request =
+        app.request(method, &format!("/api/v1/kernel/shares{path}")).header("authorization", who);
     if let Some(body) = body {
         request = request.json(body);
     }
@@ -74,7 +81,8 @@ async fn ket_thuc_quyen_tam_som_rut_chia_se_lam_bang_no() {
         let path = format!("/roles/{role_id}/activation");
         let (status, _, saved) = call(&app, "PUT", &path, Some(&admin), Some(rule)).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
-        let ada_id = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap().id;
+        let ada_id =
+            services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap().id;
         let members = format!("/users/{ada_id}/memberships");
         let memberships = |eligible: bool| {
             let roles = if eligible { json!([role_id]) } else { json!([]) };
@@ -82,7 +90,8 @@ async fn ket_thuc_quyen_tam_som_rut_chia_se_lam_bang_no() {
                 "org_id": tenant.id().as_uuid(), "role_ids": roles, "eligible_role_ids": roles,
             }]})
         };
-        let (status, _, saved) = call(&app, "PUT", &members, Some(&admin), Some(memberships(true))).await;
+        let (status, _, saved) =
+            call(&app, "PUT", &members, Some(&admin), Some(memberships(true))).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
         let ada = bearer_home(&app, "ada@example.com", PASSWORD).await;
 
@@ -124,15 +133,68 @@ async fn ket_thuc_quyen_tam_som_rut_chia_se_lam_bang_no() {
 
         // Gỡ membership đủ điều kiện: lần kích hoạt kết thúc, chia sẻ cũng vậy.
         activate_and_share().await;
-        let (status, _, saved) = call(&app, "PUT", &members, Some(&admin), Some(memberships(false))).await;
+        let (status, _, saved) =
+            call(&app, "PUT", &members, Some(&admin), Some(memberships(false))).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
         assert_eq!(live().await, 0);
 
-        // Xoá tài khoản.
-        let (status, _, saved) = call(&app, "PUT", &members, Some(&admin), Some(memberships(true))).await;
+        // Bỏ luật kích hoạt của role (kết thúc mọi lần kích hoạt của role, một lần rút cho mọi người): như vậy.
+        let (status, _, saved) =
+            call(&app, "PUT", &members, Some(&admin), Some(memberships(true))).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
         activate_and_share().await;
-        let (status, _, deleted) = call(&app, "DELETE", &format!("/users/{ada_id}"), Some(&admin), None).await;
+        let rule_path = format!("/roles/{role_id}/activation");
+        let (status, _, removed) = call(&app, "DELETE", &rule_path, Some(&admin), None).await;
+        assert!(status.is_success(), "{status}: {removed}");
+        assert_eq!(live().await, 0);
+        let rule = json!({"max_minutes": 60, "requires_approval": false});
+        let (status, _, saved) = call(&app, "PUT", &rule_path, Some(&admin), Some(rule)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+
+        // Xoá role (kết thúc mọi lần kích hoạt của role, rồi xoá chia sẻ cho role): như vậy. Role thứ hai cùng permission.
+        let body = json!({"name": "sharer2", "permissions": ["probe.read", "probe.write"]});
+        let (status, _, second) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{second}");
+        let second_id = second["data"]["id"].as_str().unwrap().to_owned();
+        let rule = json!({"max_minutes": 60, "requires_approval": false});
+        let path = format!("/roles/{second_id}/activation");
+        let (status, _, saved) = call(&app, "PUT", &path, Some(&admin), Some(rule)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let both = json!({"memberships": [{
+            "org_id": tenant.id().as_uuid(),
+            "role_ids": [role_id, second_id],
+            "eligible_role_ids": [role_id, second_id],
+        }]});
+        let (status, _, saved) = call(&app, "PUT", &members, Some(&admin), Some(both)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let (status, _, active) = call(
+            &app,
+            "POST",
+            "/me/role-activations",
+            Some(&ada),
+            Some(activation(&second_id, &tenant, 30)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{active}");
+        let body = json!({
+            "object_kind": "probe.item", "object_id": item, "subject_kind": "user",
+            "subject_id": Uuid::now_v7(), "relation": "viewer",
+        });
+        let (status, shared) = shares(&app, "POST", "", &ada, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{shared}");
+        assert_eq!(live().await, 1);
+        let (status, _, removed) =
+            call(&app, "DELETE", &format!("/roles/{second_id}"), Some(&admin), None).await;
+        assert!(status.is_success(), "{status}: {removed}");
+        assert_eq!(live().await, 0);
+
+        // Xoá tài khoản.
+        let (status, _, saved) =
+            call(&app, "PUT", &members, Some(&admin), Some(memberships(true))).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        activate_and_share().await;
+        let (status, _, deleted) =
+            call(&app, "DELETE", &format!("/users/{ada_id}"), Some(&admin), None).await;
         assert!(status.is_success(), "{status}: {deleted}");
         assert_eq!(live().await, 0);
     })

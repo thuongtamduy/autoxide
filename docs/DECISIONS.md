@@ -1150,8 +1150,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đi đường duyệt.
 - **Việc service đòi xác nhận riêng (`Principal::require_fresh`) từ chối API key và client OAuth** (403
   `step_up_not_delegable`, kể cả job chúng bắt đầu và khi khách tắt step-up); lệnh agent đã có người duyệt
-  (`x-approval`, người duyệt vừa step-up) thì qua. Job do một người bắt đầu không bị hỏi (đã kiểm lúc xin), nên bộ nhập
-  hàng loạt không ghi dòng đòi xác nhận riêng. "Xem như" bị từ chối (403 `step_up_viewing`): người xem không mang lần
+  (`x-approval`, người duyệt vừa step-up) thì qua. Job do một người bắt đầu qua khi lúc bắt đầu người đó vừa xác nhận
+  (hay khách không hỏi) — snapshot giữ điều đó; phiên cũ thì việc đòi xác nhận trong job bị từ chối (403
+  `step_up_not_at_start`; snapshot cũ không có dấu tính là chưa xác nhận). "Xem như" bị từ chối (403 `step_up_viewing`): người xem không mang lần
   xác nhận nào của chính họ, kể cả việc chỉ đọc như tải bản xuất dữ liệu khách.
   Vì: chương trình không bao giờ xác nhận lại được; cho qua thì key giữ `kernel.settings.manage` tắt được chính
   step-up của khách, trao quyền, đổi nơi nhận tiền mà không người nào xác nhận.
@@ -1275,11 +1276,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chia sẻ lúc đang giữ quyền tạm** (role kích hoạt có hạn): MỌI chia sẻ (cho mình, người khác, key "chỉ bản ghi đã
   chọn") có hạn không vượt hạn quyền tạm và mang dấu `kernel_shares.temporary_until`; quyền tạm kết thúc sớm thì module
   xác thực gọi `Shares::withdraw_temporary` trong transaction kết thúc đó — người giữ tự kết thúc, gỡ membership / luật
-  kích hoạt, xoá tài khoản (rút mọi chia sẻ có dấu của người đó, event `kernel.share_revoked`; khoá dòng theo id tăng
-  dần trước khi kết thúc, như xoá bản ghi kết thúc chia sẻ của nó, nên hai bên không khoá chéo trên Postgres). Chia
-  lại khoá dòng chia sẻ trước khi quyết, nên thu hồi cùng lúc không bị "hồi sinh". Vì: không biết permission nào đến từ role tạm — đóng thay vì mở. Chia bằng quyền tạm không
-  đè chia sẻ lâu dài đã có (cùng bản ghi, người nhận, quan hệ): rút quyền tạm không được lấy mất chia sẻ người khác
-  đã cho.
+  kích hoạt, xoá role, xoá tài khoản (rút mọi chia sẻ có dấu của người đó, event `kernel.share_revoked`). Vì: không
+  biết permission nào đến từ role tạm — đóng thay vì mở. Chia bằng quyền tạm không đè chia sẻ lâu dài đã có (cùng bản
+  ghi, người nhận, quan hệ): rút quyền tạm không được lấy mất chia sẻ người khác đã cho.
+  Khoá: mọi lệnh ghi nhiều dòng chia sẻ (kết thúc theo bản ghi / người chia / chủ thể, rút ngắn hạn, bỏ người chia) lấy
+  chung một advisory lock theo khách trước khi đụng dòng (Postgres; SQLite vốn ghi tuần tự), và transaction kết thúc
+  quyền tạm khoá lần kích hoạt trước: chúng chạy lần lượt trong một khách, không khoá chéo — kể cả transaction đụng dòng
+  chia sẻ qua nhiều lượt (xoá role, xoá tài khoản). Chia lại khoá dòng chia sẻ trước khi quyết, nên thu hồi cùng lúc
+  không bị "hồi sinh".
+  Giới hạn: lệnh chia đang chạy đúng lúc quyền tạm kết thúc sớm (quyền đọc lúc xác thực) có thể ra chia sẻ sống tới hạn
+  cũ của quyền tạm; khoá / tắt tài khoản hay mất MFA không kết thúc lần kích hoạt nên không rút chia sẻ. Cả hai vẫn hết
+  theo hạn quyền tạm (trần `max_minutes` của luật kích hoạt).
   Giới hạn: tách / gộp khách thì chia sẻ ở lại khách nguồn.
 - **Sync ngoại tuyến xét chia sẻ** khi tài nguyên khai `SyncResource::shared_as(kind)`: luồng thay đổi lọc như
   `scope_on` (phạm vi HOẶC được chia, key "chỉ bản ghi đã chọn" chỉ thấy bản ghi chia cho key); chia sẻ ghi một dòng
@@ -1292,12 +1299,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `limit`. Các mục này đứng ĐẦU trang, mang con trỏ thiết bị gửi lên (trang không có dòng thay đổi thì mục cuối mang
   con trỏ cuối trang): thiết bị lưu con trỏ sau từng mục rồi dừng giữa trang vẫn nhận lại chúng lần sau. Worker
   dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn thế đã phải tải lại). Xoá chủ thể (người
-  dùng, API key, role, nút) thì xoá thẳng mọi dòng của chủ thể đó.
+  dùng, API key, role) thì xoá thẳng mọi dòng của chủ thể đó (nút không bị xoá, chỉ đổi trạng thái). Xoá tài khoản
+  người chia: chia sẻ người đó làm ở lại (của bản ghi) nhưng bỏ id họ (`granted_by` = UUID rỗng).
   Vì: dòng thay đổi cũ của bản ghi nằm ở nút của chủ, người hết được chia không còn thấy; đọc thẳng từ chia sẻ không
   cần ghi gì lúc hết hạn và không cần bảng mới (dòng chia sẻ đã có người nhận và bản ghi).
   Giới hạn: mất phạm vi (đổi nút, mất role, role / nút được chia bị xoá) không gửi dấu xoá — luồng thay đổi theo bản
   ghi, không giữ ai từng là thành viên role / nút; app tải lại danh sách để dọn. Theo role / nút HIỆN TẠI: người vừa
   vào role có thể nhận dấu xoá (chỉ id, cùng khách, qua rào nút) của bản ghi từng chia cho role mà họ chưa từng thấy.
+  Thu hồi ghi một dòng thay đổi ở nút hiện tại của bản ghi (như lúc chia): người có rào nút chỉ nhận dấu xoá cho bản
+  ghi có dòng thay đổi trong rào, và dòng lúc chia có thể đã bị dọn. Giới hạn: chia sẻ sống lâu hơn hạn giữ của sync
+  rồi tự HẾT HẠN (không ai ghi gì) không tới thiết bị người có rào nút nếu bản ghi không đổi trong hạn giữ.
+  Giới hạn: số mục chia sẻ đã kết thúc trong một trang không có trần (một lệnh kết thúc hàng loạt ghi cùng một mốc
+  `ended_at`, con trỏ là mốc mili giây nên không cắt được giữa các dòng trùng mốc); kết thúc rất nhiều chia sẻ của một
+  người cùng lúc thì trang đó lớn và chậm. Cần con trỏ có khoá phụ mới chia trang được.
   Key "chỉ bản ghi đã chọn" chỉ theo chia sẻ cho key: chủ key chỉ chọn được bản ghi mình quản lý bằng phạm vi của chính
   mình (không qua chia sẻ), nên key mất bản ghi theo chủ là mất phạm vi — cùng giới hạn trên.
 - **Ai giữ permission X ở nút Y** (`unstable::access::PermissionHolders`, `auth` cung cấp; module dùng khai

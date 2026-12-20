@@ -117,8 +117,13 @@ async fn xuat_du_lieu_doi_xac_nhan_lai_va_api_key_khong_lam_duoc() {
             assert!(shown.contains(code), "MCP link {who}: {shown}");
         }
         // "Xem như" (chỉ đọc): tải về là đọc, nhưng vẫn đòi chính người xem vừa xác nhận.
-        let (got, body) = call(&app, Method::GET, &format!("{base}/{id}/content"), "viewer", None).await;
-        assert_eq!((got, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_viewing")), "{body}");
+        let (got, body) =
+            call(&app, Method::GET, &format!("{base}/{id}/content"), "viewer", None).await;
+        assert_eq!(
+            (got, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("step_up_viewing")),
+            "{body}"
+        );
         let (status, body) =
             call(&app, Method::POST, &format!("{base}/{id}/link"), "fresh", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");

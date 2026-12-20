@@ -4001,6 +4001,10 @@ class Operations:
         Only someone who reaches the record through their own scope can share it: a person who reaches it through a share
         cannot share it on, renew their own share, or revoke others'.
 
+        While you hold temporary access (an activated role), the share ends with it at the latest (`expires_at` is cut to
+        its end) and is withdrawn if it ends early; sharing again then leaves a lasting share someone made as it is
+        (`200`, unchanged). Sharing a relation that gives a sensitive permission needs a recent sign-in.
+
         An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(

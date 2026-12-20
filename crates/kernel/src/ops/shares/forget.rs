@@ -1,11 +1,11 @@
-// Dọn chia sẻ khi bản ghi hay chủ thể biến mất (xoá bản ghi, xoá người dùng / role / nút / key, xoay key). Tách khỏi
+// Dọn chia sẻ khi bản ghi hay chủ thể biến mất (xoá bản ghi, xoá người dùng / role / key, xoay key). Tách khỏi
 // `shares.rs` theo trách nhiệm.
 //
 // Kết thúc (`ended_at`) thay vì xoá khi người được chia còn thiết bị cần biết để bỏ bản ghi (sync ngoại tuyến đọc dòng
 // đã kết thúc, `SyncLog::changes`); worker dọn sau hạn giữ của sync. Dòng đã kết thúc không giữ người chia
-// (`granted_by` = UUID rỗng): xoá tài khoản người chia không để lại id của họ. Chủ thể bị xoá thì xoá thẳng: người dùng /
-// key không còn thiết bị đồng bộ được; thành viên cũ của role / nút không còn mang chủ thể đó nên không tìm lại được
-// dòng (mất phạm vi — giới hạn ghi ở `docs/DECISIONS.md`).
+// (`granted_by` = UUID rỗng); xoá tài khoản người chia bỏ id họ khỏi dòng còn sống (`forget_granter`). Chủ thể bị xoá
+// thì xoá thẳng: người dùng / key không còn thiết bị đồng bộ được; thành viên cũ của role không còn mang chủ thể đó nên
+// không tìm lại được dòng (mất phạm vi — giới hạn ghi ở `docs/DECISIONS.md`).
 
 use uuid::Uuid;
 
@@ -31,21 +31,24 @@ impl Shares {
             .await
     }
 
-    /// Ends every share of record `id` of kind `kind` (call it in the transaction that deletes the record); the
-    /// subjects' devices then drop the record on their next offline sync.
-    pub async fn forget_object(
+    /// Ends every share of the records `ids` of kind `kind` (call it in the transaction that deletes them); the
+    /// subjects' devices then drop the records on their next offline sync.
+    pub async fn forget_objects(
         transaction: &crate::db::TenantTx,
-        _tenant: &TenantContext,
+        tenant: &TenantContext,
         kind: &ShareKind,
-        id: Uuid,
+        ids: &[Uuid],
     ) -> Result<(), Error> {
-        let live = || {
-            crate::db::Cond::all()
-                .with(ShareRow::OBJECT_KIND.eq(kind.name().to_owned()))
-                .with(ShareRow::OBJECT_ID.eq(id))
-                .with(ShareRow::ENDED_AT.is_null())
-        };
-        end_live(transaction, live).await?;
+        // Theo khúc 500 id (dưới trần tham số của SQLite và Postgres), cùng một khoá ghi chia sẻ của khách.
+        for chunk in ids.chunks(500) {
+            let live = || {
+                crate::db::Cond::all()
+                    .with(ShareRow::OBJECT_KIND.eq(kind.name().to_owned()))
+                    .with(ShareRow::OBJECT_ID.is_in(chunk.iter().copied()))
+                    .with(ShareRow::ENDED_AT.is_null())
+            };
+            end_live(transaction, tenant, live).await?;
+        }
         Ok(())
     }
 
@@ -53,62 +56,90 @@ impl Shares {
     /// rotation: its records end with it).
     pub async fn expire_subject(
         transaction: &crate::db::TenantTx,
-        _tenant: &TenantContext,
+        tenant: &TenantContext,
         subject: ShareSubject,
         until: Timestamp,
     ) -> Result<(), Error> {
+        let longer = || {
+            crate::db::Cond::all()
+                .with(ShareRow::SUBJECT_KIND.eq(subject.kind().to_owned()))
+                .with(ShareRow::SUBJECT_ID.eq(subject.id()))
+                .with(
+                    crate::db::Cond::any()
+                        .with(ShareRow::EXPIRES_AT.is_null())
+                        .with(ShareRow::EXPIRES_AT.gt(Some(until))),
+                )
+        };
+        lock_shares(transaction, tenant).await?;
         transaction
             .update::<ShareRow>()
             .set(ShareRow::EXPIRES_AT, Some(until))
-            .filter(ShareRow::SUBJECT_KIND.eq(subject.kind().to_owned()))
-            .filter(ShareRow::SUBJECT_ID.eq(subject.id()))
-            .filter(
-                crate::db::Cond::any()
-                    .with(ShareRow::EXPIRES_AT.is_null())
-                    .with(ShareRow::EXPIRES_AT.gt(Some(until))),
-            )
+            .filter(longer())
             .exec()
             .await?;
         Ok(())
     }
 
-    /// Removes every share to subject `subject` (a deleted user, role, unit or API key), ended ones included.
+    /// Removes every share to subject `subject` (a deleted user, role or API key), ended ones included.
     pub async fn forget_subject(
         transaction: &crate::db::TenantTx,
-        _tenant: &TenantContext,
+        tenant: &TenantContext,
         subject: ShareSubject,
     ) -> Result<(), Error> {
+        let of_subject = || {
+            crate::db::Cond::all()
+                .with(ShareRow::SUBJECT_KIND.eq(subject.kind().to_owned()))
+                .with(ShareRow::SUBJECT_ID.eq(subject.id()))
+        };
+        lock_shares(transaction, tenant).await?;
+        transaction.delete::<ShareRow>().filter(of_subject()).exec().await?;
+        Ok(())
+    }
+
+    /// Forgets that `user` (a deleted account) made the live shares they made: the shares stay (they belong to the
+    /// records), with no sharer (`granted_by` = the nil UUID), as ended ones already are.
+    pub async fn forget_granter(
+        transaction: &crate::db::TenantTx,
+        tenant: &TenantContext,
+        user: Uuid,
+    ) -> Result<(), Error> {
+        lock_shares(transaction, tenant).await?;
         transaction
-            .delete::<ShareRow>()
-            .filter(ShareRow::SUBJECT_KIND.eq(subject.kind().to_owned()))
-            .filter(ShareRow::SUBJECT_ID.eq(subject.id()))
+            .update::<ShareRow>()
+            .set(ShareRow::GRANTED_BY, Uuid::nil())
+            .filter(ShareRow::GRANTED_BY.eq(user))
             .exec()
             .await?;
         Ok(())
     }
 
-    /// Withdraws every share `user` made through temporary access (an activated eligible role, see
+    /// Withdraws every share `users` made through temporary access (an activated eligible role, see
     /// [`Principal::with_temporary_access`](crate::access::Principal::with_temporary_access)): call it in the
-    /// transaction that ends that access before its time (revoked, deactivated). Shares made then already end with the
-    /// access, so only an early end needs this. All of them go, also those made while another temporary access of the
-    /// same person still runs (which part of their access a share came from is not known: closed rather than open).
-    /// Records `kernel.share_revoked` for each, with `actor` (who ended the access). Returns how many were withdrawn.
+    /// transaction that ends that access before its time (revoked, deactivated), ONCE with every person whose access
+    /// that transaction ends.
+    /// Shares made then already end with the access, so only an early end needs this. All of them go, also those made
+    /// while another temporary access of the same person still runs (which part of their access a share came from is
+    /// not known: closed rather than open). Records `kernel.share_revoked` for each, with `actor` (who ended the
+    /// access). Returns how many were withdrawn.
     pub async fn withdraw_temporary(
         &self,
         transaction: &crate::db::TenantTx,
         tenant: &TenantContext,
         actor: crate::event::Actor,
-        user: Uuid,
+        users: &[Uuid],
     ) -> Result<u64, Error> {
+        if users.is_empty() {
+            return Ok(0);
+        }
         let live = || {
             crate::db::Cond::all()
-                .with(ShareRow::GRANTED_BY.eq(user))
+                .with(ShareRow::GRANTED_BY.is_in(users.iter().copied()))
                 .with(ShareRow::TEMPORARY_UNTIL.is_not_null())
                 .with(ShareRow::ENDED_AT.is_null())
         };
         // Event ghi theo đúng các dòng câu UPDATE đã kết thúc (`returning`): dòng vừa được chia lại bằng quyền thường
         // trực giữa lúc đọc và lúc ghi không bị ghi nhầm là đã rút, dòng mới thêm cũng không thiếu event.
-        let rows = end_live(transaction, live).await?;
+        let rows = end_live(transaction, tenant, live).await?;
         for row in &rows {
             self.outbox
                 .record(
@@ -124,20 +155,30 @@ impl Shares {
     }
 }
 
-// Kết thúc các chia sẻ còn sống khớp `live()` trong `transaction`; trả các dòng đã kết thúc (sau khi ghi).
+// Khoá ghi chia sẻ của khách `tenant` tới hết `transaction` (advisory lock của Postgres; SQLite vốn ghi tuần tự).
 //
-// Khoá các dòng trước theo thứ tự id (`ORDER BY id FOR UPDATE`) rồi mới UPDATE: hai lần kết thúc chồng nhau theo hai
-// trục khác nhau (theo bản ghi khi purge, theo người chia khi rút quyền tạm) khoá cùng thứ tự nên không deadlock trên
-// Postgres; UPDATE nhiều dòng trần khoá theo thứ tự quét index, mỗi bên một kiểu. SQLite khoá cả database, không lo.
+// Mọi lệnh ghi NHIỀU dòng chia sẻ (kết thúc theo bản ghi, theo người chia, theo chủ thể; rút ngắn hạn; bỏ người chia)
+// lấy khoá này trước khi đụng dòng nào, nên chúng chạy lần lượt trong một khách: transaction đụng dòng chia sẻ qua
+// nhiều lượt (xoá role: rút quyền tạm rồi xoá chia sẻ cho role; xoá tài khoản: rút quyền tạm rồi thu hồi từng key)
+// không khoá chéo với lượt khác trên Postgres — sắp thứ tự trong từng câu không đủ cho nhiều lượt. Lệnh ghi MỘT dòng
+// (chia, thu hồi) không lấy: nó giữ một dòng và không chờ dòng chia sẻ nào khác, nên không tạo vòng. Lấy lại trong cùng
+// transaction thì không chờ.
+async fn lock_shares(
+    transaction: &crate::db::TenantTx,
+    tenant: &TenantContext,
+) -> Result<(), Error> {
+    let via = crate::db::Via::of(transaction);
+    Ok(crate::rows::lock_key(&via, &format!("kernel.shares:{}", tenant.id())).await?)
+}
+
+// Kết thúc các chia sẻ còn sống khớp `live()` trong `transaction` (sau `lock_shares`); trả các dòng đã kết thúc (sau
+// khi ghi).
 async fn end_live(
     transaction: &crate::db::TenantTx,
+    tenant: &TenantContext,
     live: impl Fn() -> crate::db::Cond<ShareRow>,
 ) -> Result<Vec<ShareRow>, Error> {
-    let locked =
-        transaction.find::<ShareRow>().filter(live()).order_asc(ShareRow::ID).for_update().all().await?;
-    if locked.is_empty() {
-        return Ok(Vec::new());
-    }
+    lock_shares(transaction, tenant).await?;
     transaction
         .update::<ShareRow>()
         .set(ShareRow::ENDED_AT, Some(Timestamp::now()))
@@ -213,7 +254,7 @@ mod tests {
             }
             Shares::forget_subject(&write, &tenant, role).await.unwrap();
             Shares::forget_subject(&write, &tenant, user).await.unwrap();
-            Shares::forget_object(&write, &tenant, &KIND, gone).await.unwrap();
+            Shares::forget_objects(&write, &tenant, &KIND, &[gone]).await.unwrap();
             write.commit().await.unwrap();
 
             let rows = tenant.db().read_latest().find::<ShareRow>().all().await.unwrap();

@@ -494,11 +494,9 @@ async fn doi_nut_chay_luat_cheo_cua_cai_dat() {
     TestDatabase::run(async |test| {
         let app = build(test, |builder| builder.module(Capped)).await;
         let tree = tree(&app).await;
-        for (unit, key, value) in [
-            (&tree.r1, CAP.key(), 10),
-            (&tree.r2, CAP.key(), 3),
-            (&tree.s1, LIMIT.key(), 5),
-        ] {
+        for (unit, key, value) in
+            [(&tree.r1, CAP.key(), 10), (&tree.r2, CAP.key(), 3), (&tree.s1, LIMIT.key(), 5)]
+        {
             let (status, body) = put(&app, "admin", unit, key, json!(value)).await;
             assert_eq!(status, StatusCode::OK, "{key} at {unit}: {body}");
         }
@@ -507,7 +505,9 @@ async fn doi_nut_chay_luat_cheo_cua_cai_dat() {
             call(&app, "POST", &uri, "admin", Some(json!({"parent_id": tree.r2}))).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         // Không dời gì: nút vẫn dưới cha cũ.
-        let unit = expect(&app, "GET", &format!("/units/{}", tree.s1), "admin", None, StatusCode::OK).await;
+        let unit =
+            expect(&app, "GET", &format!("/units/{}", tree.s1), "admin", None, StatusCode::OK)
+                .await;
         assert_eq!(unit["data"]["parent_id"], json!(tree.r1), "{unit}");
         // Nút tự đặt trần: dời được.
         let (status, body) = put(&app, "admin", &tree.s1, CAP.key(), json!(5)).await;
@@ -515,6 +515,48 @@ async fn doi_nut_chay_luat_cheo_cua_cai_dat() {
         let (status, body) =
             call(&app, "POST", &uri, "admin", Some(json!({"parent_id": tree.r2}))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Dời nút (khoá cây rồi khoá cài đặt) và lưu cài đặt theo nút (khoá theo cùng thứ tự) chạy cùng lúc, nhiều lượt: không
+/// lượt nào hỏng vì khoá chéo (Postgres huỷ một bên bằng lỗi deadlock → 500); bên dời quyết step-up theo giá trị đã
+/// commit nên chỉ có 200 hay 403 `step_up_not_delegable`.
+#[tokio::test]
+async fn doi_nut_va_luu_cai_dat_cung_luc_khong_khoa_cheo() {
+    use autoxide_kernel::access::Principal;
+    use autoxide_kernel::time::Duration;
+    use autoxide_kernel::unstable::access::StepUp;
+
+    TestDatabase::run(async |test| {
+        let fresh = Principal::new(Uuid::from_u128(1), ALL.map(str::to_owned))
+            .with_step_up(StepUp::new(Some(Timestamp::now()), Duration::from_mins(15)));
+        let key =
+            Principal::new(Uuid::from_u128(1), ALL.map(str::to_owned)).via_api_key(Uuid::now_v7());
+        let app = build(test, |builder| {
+            builder.module(Controls).principal("fresh", fresh).principal("key", key)
+        })
+        .await;
+        let tree = tree(&app).await;
+        let uri = format!("/units/{}/move", tree.s1);
+        for round in 0..6 {
+            let parent = if round % 2 == 0 { &tree.r2 } else { &tree.r1 };
+            let value = json!(round % 3 == 0);
+            let (moved, saved) = tokio::join!(
+                call(&app, "POST", &uri, "key", Some(json!({"parent_id": parent}))),
+                put(&app, "fresh", &tree.r2, "controls.second_person", value),
+            );
+            assert_eq!(saved.0, StatusCode::OK, "{}", saved.1);
+            assert!(
+                moved.0 == StatusCode::OK
+                    || (moved.0 == StatusCode::FORBIDDEN
+                        && moved.1["code"] == "step_up_not_delegable"),
+                "{}: {}",
+                moved.0,
+                moved.1
+            );
+        }
     })
     .await
     .unwrap();

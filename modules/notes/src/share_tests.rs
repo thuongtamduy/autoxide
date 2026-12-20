@@ -106,6 +106,13 @@ pub(super) async fn app(test: &TestDatabase) -> (TestApp, Tree) {
         )
         // API key "chỉ bản ghi đã chọn" của `north`.
         .principal("key", fenced_key(tree.a))
+        // Key gắn nút A chỉ đọc ghi chú của chính mình: ghi chú của người khác chỉ tới nó qua chia sẻ.
+        .principal(
+            "fenced_own",
+            member(12, tree.a, &[(READ, Scope::Own)])
+                .via_api_key(Uuid::from_u128(0xFC))
+                .with_fence(tree.a),
+        )
         // Toàn khách nhưng là key gắn nút A: bản ghi được chia ở nhánh B vẫn ngoài rào.
         .principal(
             "fenced",
@@ -684,6 +691,8 @@ async fn xoa_tai_khoan_xoa_ca_chia_se_cua_ghi_chu() {
             autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
         let note: Uuid = note.parse().unwrap();
         let of_note: Vec<_> = rows.iter().filter(|(id, _, _)| *id == note).collect();
+        // Còn dòng (kết thúc, không xoá: thiết bị cần dấu xoá) và mọi dòng đã kết thúc, không giữ người chia.
+        assert!(!of_note.is_empty(), "{rows:?}");
         assert!(of_note.iter().all(|(_, by, live)| !live && by.is_nil()), "{rows:?}");
     })
     .await

@@ -170,8 +170,8 @@ impl Principal {
     /// An API key or OAuth client (also in a job it started) is refused (403 `step_up_not_delegable`): it can never
     /// re-confirm, and letting it through would let a credential switch off what protects the people who made it;
     /// an agent's command a person approved passes (the approver re-confirmed). A job a person started (no
-    /// credential, no `StepUp`) is not asked: it was checked when they asked (so an importer does not write rows
-    /// that need this check, see `ImportHandler`). Someone viewing as another person is refused (403
+    /// credential) passes only when they had confirmed it was them recently when they started it (kept in the
+    /// snapshot); otherwise it is refused (403 `step_up_not_at_start`). Someone viewing as another person is refused (403
     /// `step_up_viewing`): they carry no confirmation of their own. An action of an automation rule is refused (403
     /// `step_up_not_automatable`): the rule was checked against the permissions its tools declare when it was
     /// saved, not against this check inside the service, so it must not become a way around it.
@@ -216,6 +216,16 @@ impl Principal {
             )
             .with_param("permission", name));
         }
+        // Job dựng lại từ lúc người đó CHƯA vừa xác nhận (phiên cũ, khách bật xác nhận lại): từ chối như lúc xin — không
+        // thì bắt đầu một lượt nhập hàng loạt bằng phiên cũ là làm hàng loạt việc đòi xác nhận riêng.
+        if self.unconfirmed {
+            return Err(Error::forbidden(
+                "step_up_not_at_start",
+                "`{permission}` needs a person who confirmed it is them a moment ago; this work was started \
+                 from a sign-in that was not recent. Confirm it is you again, then start it again.",
+            )
+            .with_param("permission", name));
+        }
         // API key, client OAuth: không bao giờ xác nhận lại được — cho qua thì một key giữ `kernel.settings.manage` tắt
         // được chính việc xác nhận lại của khách. Lệnh agent đã có người duyệt (người duyệt vừa xác nhận) thì qua.
         if matches!(
@@ -239,6 +249,12 @@ impl Principal {
     pub(crate) fn approved_by_person(mut self) -> Self {
         self.approved = true;
         self
+    }
+
+    /// Whether a re-confirmation asked now would pass (recent and strong enough, or not asked at all): kept in a
+    /// snapshot, so a job does what the person could do when they started it.
+    pub(super) fn fresh_now(&self) -> bool {
+        self.fresh_named("").is_ok()
     }
 
     fn fresh_named(&self, name: &str) -> Result<(), Error> {
@@ -350,6 +366,17 @@ mod tests {
         assert!(key.require(&DROP).is_ok(), "dùng permission rủi ro cao: không đòi");
         assert!(key.clone().approved_by_person().require_fresh(&READ).is_ok(), "lệnh đã duyệt");
         assert!(key.approved_by_person().snapshot().restore().require_fresh(&READ).is_err());
+        // Job của một người: qua khi lúc xin người đó vừa xác nhận; phiên cũ thì job cũng bị từ chối.
+        let fresh = Principal::with_all_permissions(uuid::Uuid::now_v7())
+            .with_step_up(StepUp::new(Some(Timestamp::now()), window));
+        assert!(fresh.snapshot().restore().require_fresh(&READ).is_ok());
+        assert!(fresh.snapshot().restore().snapshot().restore().require_fresh(&READ).is_ok());
+        let stale = Principal::with_all_permissions(uuid::Uuid::now_v7())
+            .with_step_up(StepUp::new(None, window));
+        let job = stale.snapshot().restore();
+        assert_eq!(job.require_fresh(&READ).unwrap_err().code(), "step_up_not_at_start");
+        assert!(job.require(&DROP).is_ok(), "dùng permission rủi ro cao trong job: không hỏi");
+        assert!(job.snapshot().restore().require_fresh(&READ).is_err());
         let oauth = Principal::with_all_permissions(uuid::Uuid::now_v7()).with_oauth(
             super::super::OAuthAccess::new(
                 uuid::Uuid::now_v7(),

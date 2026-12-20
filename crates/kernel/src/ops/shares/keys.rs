@@ -156,9 +156,11 @@ impl Shares {
         tenant: &TenantContext,
         key: Uuid,
     ) -> Result<Vec<(String, Uuid, String)>, Error> {
+        // `read_latest()`: xoay key chép danh sách này sang key mới (một lần ghi): bản sao đọc trễ còn thấy chia sẻ vừa thu
+        // hồi khỏi key cũ và chép nó sống lại trên key mới.
         let rows = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<ShareRow>()
             .filter(ShareRow::SUBJECT_KIND.eq("api_key".to_owned()))
             .filter(ShareRow::SUBJECT_ID.eq(key))
