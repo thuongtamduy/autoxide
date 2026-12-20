@@ -156,6 +156,10 @@ pub struct TenantRelocations {
     /// Waits this long (in milliseconds) after the tenant becomes `moving` (tenant cache TTL + the maximum
     /// time of a request). Atomic so tests can skip the wait ([`TenantRelocations::skip_settle`]).
     pub(super) settle: std::sync::atomic::AtomicU64,
+    /// Waits at most this long (in milliseconds) for work a worker still holds for a tenant of the run, before the
+    /// freeze step stops with `tenant_move_busy`. Atomic so tests can shorten it
+    /// ([`TenantRelocations::set_claim_wait`]).
+    pub(super) claim_wait: std::sync::atomic::AtomicU64,
     /// `AUTOXIDE_RELOCATION_DRAIN_SECONDS`.
     pub(super) drain: Duration,
     pub(super) translations: Translations,
@@ -178,6 +182,19 @@ impl TenantRelocations {
     /// to 1 second, a level that cuts a test's ordinary requests when the CI machine is slow.
     pub fn skip_settle(&self) {
         self.settle.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The longest wait for held work of a tenant of the run (default: the job hold period plus a margin).
+    pub(super) fn claim_wait(&self) -> Duration {
+        Duration::from_millis(self.claim_wait.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// Sets how long the freeze step waits for work a worker still holds (tests only: `Duration::ZERO` makes a
+    /// held job stop the step at once with `tenant_move_busy`, instead of waiting minutes).
+    #[doc(hidden)]
+    pub fn set_claim_wait(&self, wait: Duration) {
+        let millis = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
+        self.claim_wait.store(millis, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -704,6 +721,9 @@ impl Wiring {
             jobs: context.jobs(),
             settle: std::sync::atomic::AtomicU64::new(
                 u64::try_from(settle.as_millis()).unwrap_or(u64::MAX),
+            ),
+            claim_wait: std::sync::atomic::AtomicU64::new(
+                u64::try_from(crate::tenancy::moves::CLAIM_WAIT.as_millis()).unwrap_or(u64::MAX),
             ),
             drain: Duration::from_secs(self.drain),
             translations: context.translations().clone(),

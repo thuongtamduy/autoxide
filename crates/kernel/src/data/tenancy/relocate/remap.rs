@@ -52,7 +52,7 @@ use crate::transfer::{TenantTables, tenant_is};
 ///   their `admin` role) is a `unique` conflict of the plan.
 ///
 /// Refusals: a mapped-to row the receiving tenant does not have (`tenancy.relocation_remap_missing`), an answer or a
-/// declaration that breaks this contract (`tenancy.relocation_remap_invalid`). The plan lists them as blocking and the
+/// declaration that breaks this contract (one `tenancy.relocation_remap_*` code per broken rule). The plan lists them as blocking and the
 /// run does not start; at the end of the freeze step they stop the run and both tenants are served again (so does a
 /// conflict the receiving tenant created after the plan: the freeze step checks conflicts again). An error of the hook
 /// itself (database…) is an error of the step, which runs again. The stored answer is not checked against the data
@@ -155,19 +155,111 @@ impl Remaps {
 /// 32 766). Built-in rows are a handful.
 pub(crate) const MAX_PAIRS: usize = 1000;
 
-/// Error when a module's `merge_remap` breaks the contract (two rows onto one, a column that is not a UUID…).
-pub(crate) fn invalid(table: &str, problem: impl ToString) -> Error {
-    Error::conflict(
-        "tenancy.relocation_remap_invalid",
-        "The merge remap of `{table}` cannot be used: {problem}. Fix the module's mapping.",
-    )
-    .with_param("table", table)
-    .with_param("problem", problem)
+/// How a module's `merge_remap` breaks the contract. Each has its own error code, so the message is translated whole
+/// (a sentence passed as a parameter would stay in English).
+pub(crate) enum Invalid<'a> {
+    /// It maps more than [`MAX_PAIRS`] rows.
+    TooMany(usize),
+    /// A row onto two rows, or two rows onto one.
+    NotOneToOne,
+    /// It maps rows the merged tenant does not have.
+    UnknownRows,
+    /// It maps rows onto rows the merged tenant also has and keeps.
+    OntoKept(usize),
+    /// The table is not one the kernel copies by a UUID column `id`.
+    NotCopied,
+    /// A table whose mapped rows would be dropped is retained by law.
+    Retained(&'a str),
+    /// The table is referenced by another column than `id`.
+    ReferencedBy(&'a str),
+    /// It rewrites `table.column` of a table the kernel does not copy.
+    ColumnNotCopied(&'a str, &'a str),
+    /// It rewrites `table.column`, which is not a UUID column.
+    ColumnNotUuid(&'a str, &'a str),
+    /// It rewrites `table.column`, which identifies the rows of a sealed column.
+    ColumnSealed(&'a str, &'a str),
+    /// `table.column` is rewritten for the merge remap of another table too.
+    ColumnTwice(&'a str, &'a str, &'a str),
+}
+
+/// Error when a module's `merge_remap` breaks the contract on table `table`.
+pub(crate) fn invalid(table: &str, problem: Invalid<'_>) -> Error {
+    let error = match problem {
+        Invalid::TooMany(pairs) => Error::conflict(
+            "tenancy.relocation_remap_too_many",
+            "The merge remap of `{table}` maps {pairs} rows, more than {max}. Fix the module's mapping.",
+        )
+        .with_param("pairs", pairs)
+        .with_param("max", MAX_PAIRS),
+        Invalid::NotOneToOne => Error::conflict(
+            "tenancy.relocation_remap_not_one_to_one",
+            "The merge remap of `{table}` maps a row onto two rows, or two rows onto one row; map one-to-one. \
+             Fix the module's mapping.",
+        ),
+        Invalid::UnknownRows => Error::conflict(
+            "tenancy.relocation_remap_unknown_rows",
+            "The merge remap of `{table}` maps rows the merged tenant does not have. Fix the module's mapping.",
+        ),
+        Invalid::OntoKept(rows) => Error::conflict(
+            "tenancy.relocation_remap_onto_kept",
+            "The merge remap of `{table}` maps {rows} rows onto rows the merged tenant also has and keeps. \
+             Fix the module's mapping.",
+        )
+        .with_param("rows", rows),
+        Invalid::NotCopied => Error::conflict(
+            "tenancy.relocation_remap_not_copied",
+            "The merge remap of `{table}` cannot be used: the kernel does not copy that table by a UUID column `id`. \
+             Fix the module's mapping.",
+        ),
+        Invalid::Retained(retained) => Error::conflict(
+            "tenancy.relocation_remap_retained",
+            "The merge remap of `{table}` would drop rows of `{retained}`, a table retained by law. \
+             Fix the module's mapping.",
+        )
+        .with_param("retained", retained),
+        Invalid::ReferencedBy(column) => Error::conflict(
+            "tenancy.relocation_remap_referenced_by",
+            "The merge remap of `{table}` cannot be used: the table is referenced by column `{column}`, not `id`. \
+             Fix the module's mapping.",
+        )
+        .with_param("column", column),
+        Invalid::ColumnNotCopied(other, column) => Error::conflict(
+            "tenancy.relocation_remap_column_not_copied",
+            "The merge remap of `{table}` rewrites `{other}.{column}`, a table the kernel does not copy. \
+             Fix the module's mapping.",
+        )
+        .with_param("other", other)
+        .with_param("column", column),
+        Invalid::ColumnNotUuid(other, column) => Error::conflict(
+            "tenancy.relocation_remap_column_not_uuid",
+            "The merge remap of `{table}` rewrites `{other}.{column}`, which is not a UUID column. \
+             Fix the module's mapping.",
+        )
+        .with_param("other", other)
+        .with_param("column", column),
+        Invalid::ColumnSealed(other, column) => Error::conflict(
+            "tenancy.relocation_remap_column_sealed",
+            "The merge remap of `{table}` rewrites `{other}.{column}`, which identifies the rows of a sealed \
+             column. Fix the module's mapping.",
+        )
+        .with_param("other", other)
+        .with_param("column", column),
+        Invalid::ColumnTwice(other, column, first) => Error::conflict(
+            "tenancy.relocation_remap_column_twice",
+            "The merge remap of `{table}` rewrites `{other}.{column}`, which the merge remap of `{first}` \
+             rewrites too. Fix the module's mapping.",
+        )
+        .with_param("other", other)
+        .with_param("column", column)
+        .with_param("first", first),
+    };
+    error.with_param("table", table)
 }
 
 /// Whether `error` is a refusal of the run by a merge remap (rather than a failure to ask: database…).
 pub(crate) fn is_refusal(error: &Error) -> bool {
-    ["tenancy.relocation_remap_missing", "tenancy.relocation_remap_invalid"].contains(&error.code())
+    // Mọi lỗi ánh xạ (thiếu dòng đích, sai hợp đồng) mang tiền tố này; lỗi khi hỏi (database…) thì không.
+    error.code().starts_with("tenancy.relocation_remap_")
 }
 
 /// Error when a module maps rows onto rows the receiving tenant does not have.
@@ -189,19 +281,19 @@ pub(crate) type StoredRemaps = std::collections::BTreeMap<String, Vec<(Uuid, Uui
 /// out.
 fn checked_map(table: &str, pairs: Vec<(Uuid, Uuid)>) -> Result<IdMap, Error> {
     if pairs.len() > MAX_PAIRS {
-        return Err(invalid(table, format!("it maps {} rows, more than {MAX_PAIRS}", pairs.len())));
+        return Err(invalid(table, Invalid::TooMany(pairs.len())));
     }
     let mut all = IdMap::new();
     for (from, to) in pairs {
         if all.insert(from, to).is_some_and(|before| before != to) {
-            return Err(invalid(table, format!("row {from} is mapped onto two rows")));
+            return Err(invalid(table, Invalid::NotOneToOne));
         }
     }
     let targets: HashSet<Uuid> = all.values().copied().collect();
     // Một-một: hai dòng ánh xạ vào cùng một dòng thì tham chiếu viết lại có thể trùng unique ở đích (một thành viên giữ
     // cả hai role), lượt kẹt ở bước kiểm.
     if targets.len() != all.len() {
-        return Err(invalid(table, "two rows are mapped onto the same row; map one-to-one"));
+        return Err(invalid(table, Invalid::NotOneToOne));
     }
     // Dòng ánh xạ vào chính nó (tách rồi gộp lại: cùng một dòng): không có gì để ánh xạ. Giữ nó trong bản đồ thì dòng
     // đó và dòng con mới của nó ở khách bị gộp bị bỏ, trái với "không đổi gì".
@@ -244,7 +336,7 @@ async fn check_rows(
     )
     .await?;
     if found != text(&mut keys.iter()) {
-        return Err(invalid(table, "it maps rows the merged tenant does not have"));
+        return Err(invalid(table, Invalid::UnknownRows));
     }
     // Dòng đích: của khách nhận, còn sống (dòng trong thùng rác không phải "dòng khách nhận đang có").
     let mut exists = tenant_is(context.target_tenant()).add(id().is_in(wanted.iter().copied()));
@@ -265,10 +357,7 @@ async fn check_rows(
     .await?
     .len();
     if kept > 0 {
-        return Err(invalid(
-            table,
-            format!("{kept} rows are mapped onto rows the merged tenant also has and keeps"),
-        ));
+        return Err(invalid(table, Invalid::OntoKept(kept)));
     }
     Ok(())
 }
@@ -364,10 +453,7 @@ impl Policies {
                 .find(|entry| entry.table == declaration.table)
                 .is_some_and(|entry| matches!(entry.treatment, Treatment::Select { .. }));
             if !copied || !tables.is_uuid_column(declaration.table, "id") {
-                return Err(invalid(
-                    declaration.table,
-                    "the table is not one the kernel copies by a UUID column `id`",
-                ));
+                return Err(invalid(declaration.table, Invalid::NotCopied));
             }
             // Bản đồ đã lưu ở bước đóng băng đã qua lần kiểm này khi hai khách đã thôi nhận ghi: không kiểm lại (bị từ
             // chối ở bước chép thì bước chạy lại mãi, mà lần chép trước có thể đã ghi ở đích).
@@ -417,10 +503,7 @@ impl Policies {
             if let Some((table, _)) =
                 mapped.iter().find(|(table, _)| retained.contains(&table.as_str()))
             {
-                return Err(invalid(
-                    declaration.table,
-                    format!("`{table}`, whose mapped rows would be dropped, is retained by law"),
-                ));
+                return Err(invalid(declaration.table, Invalid::Retained(table)));
             }
             for (table, condition) in mapped {
                 if let Some(entry) = resolved.iter_mut().find(|entry| entry.table == table)
@@ -436,10 +519,7 @@ impl Policies {
             if let Some(TablePolicy::Referenced { column, .. }) = self.tables.get(declaration.table)
                 && *column != "id"
             {
-                return Err(invalid(
-                    declaration.table,
-                    format!("the table is referenced by column `{column}`, not `id`"),
-                ));
+                return Err(invalid(declaration.table, Invalid::ReferencedBy(column)));
             }
             let referenced = self.tables.iter().filter_map(|(by, policy)| match policy {
                 TablePolicy::Referenced { by_table, by_column, column }
@@ -458,15 +538,12 @@ impl Policies {
                 if !copied {
                     return Err(invalid(
                         declaration.table,
-                        format!("it rewrites `{table}.{column}`, a table the kernel does not copy"),
+                        Invalid::ColumnNotCopied(table, column),
                     ));
                 }
                 // Cột gõ sai hay không phải UUID: không viết lại được, tham chiếu sẽ trỏ dòng bước dọn xoá.
                 if tables.contains(table) && !tables.is_uuid_column(table, column) {
-                    return Err(invalid(
-                        declaration.table,
-                        format!("`{table}.{column}` is not a UUID column"),
-                    ));
+                    return Err(invalid(declaration.table, Invalid::ColumnNotUuid(table, column)));
                 }
                 // Cùng cột khai hai lần (`references` và bảng `referenced`): viết lại một lần, không nối A → R → S.
                 // Cột được viết lại là cột khoá AAD của cột niêm phong: mở giá trị niêm phong sau khi viết lại thì sai AAD.
@@ -475,10 +552,7 @@ impl Policies {
                     .iter()
                     .any(|sealed| sealed.table == table && sealed.row_column == column)
                 {
-                    return Err(invalid(
-                        declaration.table,
-                        format!("`{table}.{column}` identifies the rows of a sealed column"),
-                    ));
+                    return Err(invalid(declaration.table, Invalid::ColumnSealed(table, column)));
                 }
                 let columns = remaps.columns.entry(table.to_owned()).or_default();
                 match columns.iter().find(|known| known.column == column) {
@@ -492,10 +566,7 @@ impl Policies {
                     Some(known) => {
                         return Err(invalid(
                             declaration.table,
-                            format!(
-                                "`{table}.{column}` is also rewritten for the merge remap of `{}`",
-                                known.points_to
-                            ),
+                            Invalid::ColumnTwice(table, column, known.points_to),
                         ));
                     }
                 }

@@ -15,7 +15,7 @@
 //! có thể gửi hai thư (thư trùng vô hại hơn thư mất).
 //!
 //! Lỗi (kiểm dấu, dựng nội dung, đưa vào hàng đợi):
-//! - link yêu cầu (`PRIVACY_REQUEST_LINK` / `_TOKEN`): chỉ ghi log (không ghi địa chỉ), lần giao event không thất bại
+//! - link yêu cầu (`PRIVACY_REQUEST_LINK` / `_TOKEN` / `_NONE`, chung một nhãn trong log và khoá "đã gửi"): chỉ ghi log (không ghi địa chỉ), lần giao event không thất bại
 //!   hay thử lại — để kết quả giao (lỗi, số lần thử) không khác nhau theo địa chỉ có khớp chủ thể hay không; thư mất thì người xin bấm xin lại;
 //! - kết quả yêu cầu, xác nhận địa chỉ liên hệ: trả lỗi, event được giao lại (thông báo pháp luật bắt buộc không được
 //!   mất lặng lẽ; người xử lý yêu cầu vốn biết yêu cầu có địa chỉ liên hệ, không có gì để giấu).
@@ -43,20 +43,30 @@ pub(crate) fn is_private(kind: &NotificationKind, recipient: &Recipient) -> bool
 
 /// Khoá chống trùng trong bảng throttle (kernel băm bằng HMAC theo khoá khách trước khi lưu).
 fn sent_key(kind: &NotificationKind, dedupe_key: &str) -> String {
-    format!("private-sent:{}:{dedupe_key}", kind.key())
+    format!("private-sent:{}:{dedupe_key}", label(kind))
+}
+
+/// Tên loại tin trong khoá "đã gửi" và log: ba loại thư của một lần xin link (link, token, "không có hồ sơ") chung một
+/// nhãn — một lần xin chỉ một thư dù lần giao sau ra loại khác, và log không nói địa chỉ có khớp hồ sơ không.
+fn label(kind: &NotificationKind) -> &'static str {
+    if swallows_errors(kind) { "notifications.privacy_request_link" } else { kind.key() }
 }
 
 /// Lỗi của loại này chỉ ghi log (xem đầu file): link yêu cầu, nơi event không được khác nhau theo nhánh khớp địa chỉ.
 fn swallows_errors(kind: &NotificationKind) -> bool {
-    [crate::registry::PRIVACY_REQUEST_LINK, crate::registry::PRIVACY_REQUEST_TOKEN]
-        .iter()
-        .any(|link| link.key() == kind.key())
+    [
+        crate::registry::PRIVACY_REQUEST_LINK,
+        crate::registry::PRIVACY_REQUEST_TOKEN,
+        crate::registry::PRIVACY_REQUEST_NONE,
+    ]
+    .iter()
+    .any(|link| link.key() == kind.key())
 }
 
 /// Ghi log lỗi (không địa chỉ); trả `Ok` với loại nuốt lỗi, còn lại trả lỗi để event được giao lại.
 fn failed(kind: &NotificationKind, error: Error) -> Result<Outcome, Error> {
     tracing::warn!(
-        kind = kind.key(),
+        kind = label(kind),
         code = error.code(),
         "private notification not queued for mail"
     );
@@ -80,7 +90,7 @@ impl NotificationsService {
             // Máy chủ không có bên gửi mail: thông báo không đi được (đường thường để lại dòng `channel_disabled`; ở đây
             // không có dòng nên ghi log, không ghi địa chỉ).
             tracing::warn!(
-                kind = kind.key(),
+                kind = label(kind),
                 "private notification not sent: no mail sender installed"
             );
             return Ok(Outcome::default());
@@ -149,7 +159,7 @@ impl NotificationsService {
         // vào hàng đợi, lần giao lại có thể gửi thêm một thư.
         if let Err(error) = self.private_sent.record(tenant, &key).await {
             tracing::warn!(
-                kind = kind.key(),
+                kind = label(kind),
                 code = error.code(),
                 "private notification not marked as sent"
             );

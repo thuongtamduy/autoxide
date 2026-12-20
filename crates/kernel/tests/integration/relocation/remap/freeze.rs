@@ -185,3 +185,235 @@ async fn dong_o_lai_khong_cascade_tao_sau_ke_hoach_khong_chan_buoc_don() {
     .await
     .unwrap();
 }
+
+/// Khách khác của database đích giữ dòng cùng khoá chính với dòng sắp sang (bản sao giữ lại khi tách) — khoá một cột
+/// (`crew_roles`) lẫn khoá ghép không gồm `tenant_id` (`crew_member_roles`): kế hoạch báo xung đột `taken`. Dòng đó xuất
+/// hiện sau bước đóng băng (khách thứ ba ghi chen): bước chép kiểm trước khi ghi gì, lượt `failed` với
+/// `tenancy.relocation_rows_refused`, các khách phục vụ lại (không đóng băng chờ người gỡ dòng của khách khác), đích chưa
+/// có dòng nào; gỡ dòng đó rồi chạy lượt mới thì xong.
+#[tokio::test]
+async fn khoa_chinh_cua_khach_khac_o_dich_thi_bao_va_dung() {
+    TestDatabase::run(async |test| {
+        let app = crew_app_with(test, Crew::new(Some(ByName::roles())), &["gamma"]).await;
+        let crews = crews(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let merge = merge_beta(crews.alpha.id());
+        let other = tenant(&app, "gamma").await.id().as_uuid();
+        let alpha = crews.alpha.database();
+        // tenant-scope: test ghi / xoá dòng của một khách khác nêu rõ ở câu.
+        let hold = async || {
+            insert(
+                alpha,
+                "crew_roles",
+                &["id", "tenant_id", "name"],
+                vec![crews.viewer.into(), other.into(), "viewer".into()],
+            )
+            .await;
+            insert(
+                alpha,
+                "crew_member_roles",
+                &["tenant_id", "org_id", "member_id", "role_id"],
+                vec![other.into(), other.into(), crews.watcher.into(), crews.viewer.into()],
+            )
+            .await;
+        };
+        let release = async || {
+            for table in ["crew_member_roles", "crew_roles"] {
+                let delete = Query::delete()
+                    .from_table(Alias::new(table))
+                    .and_where(Expr::col(Alias::new("tenant_id")).eq(other))
+                    .to_owned();
+                alpha.write().execute(&delete).await.unwrap();
+            }
+        };
+
+        hold().await;
+        let plan = service.plan(&merge, Language::En).await.unwrap();
+        assert!(!plan.ready, "{plan:?}");
+        for table in ["crew_roles", "crew_member_roles"] {
+            let taken = plan
+                .conflicts
+                .iter()
+                .find(|conflict| conflict.table == table && conflict.code == "taken");
+            assert_eq!(taken.map(|conflict| conflict.count), Some(1), "{table}: {plan:?}");
+        }
+        release().await;
+
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        let mut step = service.step(started.id, "test").await.unwrap();
+        while step.state != "frozen" {
+            step = service.step(started.id, "test").await.unwrap();
+        }
+        hold().await;
+        let stopped = service.run(started.id, "test").await.unwrap();
+        assert_eq!(stopped.state, "failed", "{stopped:?}");
+        assert!(
+            stopped
+                .error
+                .as_deref()
+                .is_some_and(|error| error.starts_with("tenancy.relocation_rows_refused")),
+            "{stopped:?}"
+        );
+        assert_eq!(count(alpha, "crew_members", crews.alpha.id()).await, 0);
+        assert_eq!(tenant(&app, SOURCE).await.status().as_str(), "active");
+        assert_eq!(tenant(&app, TARGET).await.status().as_str(), "active");
+
+        release().await;
+        // Event "lượt thất bại" chờ trong hàng đợi của khách: lượt mới chờ nó xong ở bước đóng băng.
+        let dispatcher = app.modules().dispatcher().unwrap();
+        while dispatcher.run_once().await.unwrap() > 0 {}
+        let again = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        let done = service.run(again.id, "test").await.unwrap();
+        assert_eq!(done.state, "done", "{done:?}");
+        assert_eq!(
+            column_of(alpha, "crew_members", "role_id", crews.watcher).await,
+            Some(crews.viewer)
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Giá trị unique trên mọi khách (`crew_badges.code`) mà khách thứ ba của database đích giữ: kế hoạch báo `unique` với
+/// câu nói đúng "dòng của database đích" (không phải "khách nhận đã có"); xuất hiện sau bước đóng băng thì lượt `failed`
+/// với `tenancy.relocation_rows_refused`, các khách phục vụ lại, đích chưa có dòng nào.
+#[tokio::test]
+async fn unique_toan_cuc_cua_khach_thu_ba_thi_bao_va_dung() {
+    TestDatabase::run(async |test| {
+        let app = crew_app_with(test, Crew::new(Some(ByName::roles())), &["gamma"]).await;
+        let crews = crews(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let merge = merge_beta(crews.alpha.id());
+        let gamma = tenant(&app, "gamma").await;
+        let alpha = crews.alpha.database();
+        let coded = Query::update()
+            .table(Alias::new("crew_badges"))
+            .value(Alias::new("code"), "S-1")
+            .and_where(Expr::col(Alias::new("id")).eq(crews.silver))
+            .to_owned();
+        crews.beta.database().write().execute(&coded).await.unwrap();
+        // tenant-scope: test ghi dòng của khách thứ ba nêu rõ ở câu.
+        let hold = async || {
+            insert(
+                alpha,
+                "crew_badges",
+                &["id", "tenant_id", "name", "code"],
+                vec![
+                    Uuid::now_v7().into(),
+                    gamma.id().as_uuid().into(),
+                    "bronze".into(),
+                    "S-1".into(),
+                ],
+            )
+            .await;
+        };
+        let release = async || {
+            let delete = Query::delete()
+                .from_table(Alias::new("crew_badges"))
+                .and_where(Expr::col(Alias::new("tenant_id")).eq(gamma.id().as_uuid()))
+                .to_owned();
+            alpha.write().execute(&delete).await.unwrap();
+        };
+
+        hold().await;
+        let plan = service.plan(&merge, Language::En).await.unwrap();
+        let unique = plan
+            .conflicts
+            .iter()
+            .find(|conflict| conflict.table == "crew_badges" && conflict.code == "unique");
+        assert_eq!(unique.map(|conflict| conflict.count), Some(1), "{plan:?}");
+        assert!(
+            unique.is_some_and(|conflict| conflict.message.contains("unique across tenants")),
+            "{plan:?}"
+        );
+        release().await;
+
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        let mut step = service.step(started.id, "test").await.unwrap();
+        while step.state != "frozen" {
+            step = service.step(started.id, "test").await.unwrap();
+        }
+        hold().await;
+        let stopped = service.run(started.id, "test").await.unwrap();
+        assert_eq!(stopped.state, "failed", "{stopped:?}");
+        assert!(
+            stopped
+                .error
+                .as_deref()
+                .is_some_and(|error| error.starts_with("tenancy.relocation_rows_refused")),
+            "{stopped:?}"
+        );
+        assert_eq!(count(alpha, "crew_members", crews.alpha.id()).await, 0);
+        assert_eq!(tenant(&app, SOURCE).await.status().as_str(), "active");
+        assert_eq!(tenant(&app, TARGET).await.status().as_str(), "active");
+    })
+    .await
+    .unwrap();
+}
+
+/// Job của khách nhận mà worker đã nhận trước lúc `moving` (còn giữ, chưa xong) có thể ghi sau lần kiểm xung đột: bước
+/// đóng băng chờ nó. Hết thời gian chờ (ở đây 0) thì dừng với `tenant_move_busy`, lượt không `failed`; job xong thì chạy
+/// lại và lượt tới hết.
+#[tokio::test]
+async fn dong_bang_cho_job_khach_nhan_con_giu() {
+    TestDatabase::run(async |test| {
+        let app = crew_app(test, Crew::new(Some(ByName::roles()))).await;
+        let crews = crews(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        service.set_claim_wait(std::time::Duration::ZERO);
+        let alpha = crews.alpha.database();
+        let job = Uuid::now_v7();
+        let now = autoxide_kernel::time::Timestamp::now();
+        let held = Query::insert()
+            .into_table(Alias::new("kernel_jobs"))
+            .columns(
+                [
+                    "tenant_id",
+                    "id",
+                    "kind",
+                    "payload",
+                    "run_at",
+                    "attempts",
+                    "max_attempts",
+                    "claimed_by",
+                    "claimed_until",
+                    "created_at",
+                ]
+                .map(Alias::new),
+            )
+            .values_panic([
+                crews.alpha.id().as_uuid().into(),
+                job.into(),
+                "crew.work".into(),
+                "{}".into(),
+                now.into(),
+                1.into(),
+                3.into(),
+                "busy-worker".into(),
+                (now + jiff::SignedDuration::from_hours(1)).into(),
+                now.into(),
+            ])
+            .to_owned();
+        alpha.write().execute(&held).await.unwrap();
+
+        let merge = merge_beta(crews.alpha.id());
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        let busy = service.run(started.id, "test").await.unwrap_err();
+        assert_eq!(busy.code(), "tenant_move_busy", "{busy:?}");
+        let state = service.get(started.id).await.unwrap().state;
+        assert_ne!(state, "failed");
+        assert_ne!(state, "copied");
+        assert_eq!(count(alpha, "crew_members", crews.alpha.id()).await, 0);
+
+        let finished = Query::update()
+            .table(Alias::new("kernel_jobs"))
+            .value(Alias::new("completed_at"), autoxide_kernel::time::Timestamp::now())
+            .and_where(Expr::col(Alias::new("id")).eq(job))
+            .to_owned();
+        alpha.write().execute(&finished).await.unwrap();
+        let done = service.run(started.id, "test").await.unwrap();
+        assert_eq!(done.state, "done", "{done:?}");
+    })
+    .await
+    .unwrap();
+}

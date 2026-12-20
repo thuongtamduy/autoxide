@@ -246,7 +246,7 @@ copy a mapped row nor the rows that follow it (the receiving row's own children 
 rewritten, so a rewritten reference that collides on a unique index there is a plan conflict. The hook is asked by the
 plan and at the end of the freeze step; the copy and verify steps use the answer stored then. A pair whose target row does
 not exist (`tenancy.relocation_remap_missing`) or an answer that breaks the contract
-(`tenancy.relocation_remap_invalid`) blocks the run. Contract details: `MergeRemap`.
+(a `tenancy.relocation_remap_*` code naming the broken rule) blocks the run. Contract details: `MergeRemap`.
 
 ### Sandboxes
 
