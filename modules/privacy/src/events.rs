@@ -312,13 +312,12 @@ pub(crate) struct Deadline {
     pub overdue: bool,
 }
 
-/// A person without an account asked for a new request link by email, and the address matched this subject.
+/// Someone asked for a new request link by email (whether or not the address matched a data subject).
 #[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct RequestLinkAsk {
-    /// Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`.
+    /// Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`, which answers `None` when the
+    /// address matched no data subject.
     pub link_id: Uuid,
-    /// The data subject the address belongs to.
-    pub subject_id: Uuid,
 }
 
 /// A data subject request was made with an email address that its owner must confirm before being told the outcome.
@@ -396,8 +395,9 @@ pub(crate) fn all() -> Vec<EventInfo> {
         )
         .about_tenant(),
         EventInfo::of::<RequestLinkRequested>(
-            "A person without an account asked for a new request link by email and the address matched a data \
-             subject. Carries no address and no token: the mailing module gets both from `RequestLinks`.",
+            "Someone asked for a new request link by email. Recorded for every ask, whether or not the address \
+             matched a data subject, so receivers cannot tell who is in the records. Carries only `link_id`: the \
+             mailing module gets the address and a token from `RequestLinks` (`None` when there is nothing to send).",
         )
         .about_tenant(),
         EventInfo::of::<RequestContactAdded>(

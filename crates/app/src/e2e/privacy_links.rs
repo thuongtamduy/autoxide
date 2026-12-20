@@ -129,7 +129,8 @@ async fn xin_link_bang_email_thu_toi_dung_nguoi_mot_lan() {
             .execute()
             .await
             .unwrap();
-        assert_eq!(reset, 1, "đúng một event xin link để giao lại");
+        // Mọi lần xin đều có event (khớp hay không): hai lần xin trong test này.
+        assert_eq!(reset, 2, "mọi event xin link được giao lại");
         transaction.commit().await.unwrap();
         settle(&app).await;
         let delivered: Vec<(i64,)> = autoxide_testkit::all_tenants(app.database())
@@ -138,7 +139,7 @@ async fn xin_link_bang_email_thu_toi_dung_nguoi_mot_lan() {
             .all()
             .await
             .unwrap();
-        assert_eq!(delivered, [(1,)], "event đã được giao lại");
+        assert_eq!(delivered, [(2,)], "event đã được giao lại");
         assert_eq!(mails_to(&dir, "guest@example.com").len(), 1, "{:?}", mails(&dir));
 
         // Khách đặt trang nhận link: thư mang trang đó, đã điền token.
@@ -172,6 +173,41 @@ async fn xin_link_bang_email_thu_toi_dung_nguoi_mot_lan() {
         )
         .await;
         assert_eq!(status, StatusCode::OK);
+        let _ = std::fs::remove_dir_all(&dir);
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản xuất dữ liệu khách không có lần xin link (`privacy_request_link`): dòng khớp chủ thể ở lại, dòng không khớp bị
+/// xoá ngay — bản xuất chụp lúc đó là lộ địa chỉ có trong sổ.
+#[tokio::test]
+async fn ban_xuat_khach_khong_co_lan_xin_link() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-privacy-links-{}", Uuid::now_v7()));
+        let app = app(test, &dir).await;
+        resolve(&app, "guest@example.com").await;
+        ask(&app, "guest@example.com").await;
+        ask(&app, "ghost@example.com").await;
+        let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(app.database())
+            .read_latest()
+            .sql("SELECT COUNT(*) FROM privacy_request_link")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows, [(2,)]);
+        let base = format!("/kernel/tenants/{}/exports", app.default_tenant().id());
+        let (status, export) = call(&app, Method::POST, &base, Some("staff"), Value::Null).await;
+        assert_eq!(status, StatusCode::CREATED, "{export}");
+        settle(&app).await;
+        let id = export["data"]["id"].as_str().unwrap();
+        let content =
+            app.get(&format!("/api/v1{base}/{id}/content")).token("staff").send().await.unwrap();
+        assert_eq!(content.status_code(), StatusCode::OK);
+        let content = content.text();
+        assert!(content.contains("\"privacy_subject\""), "the export holds privacy data");
+        assert!(!content.contains("privacy_request_link"));
+        assert!(!content.contains("ghost@example.com"));
         let _ = std::fs::remove_dir_all(&dir);
     })
     .await

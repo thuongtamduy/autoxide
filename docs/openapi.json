@@ -6092,7 +6092,7 @@
             "description": "What recording a report did.",
             "properties": {
               "suppressed": {
-                "description": "Whether this report made the address suppressed (it was not before).",
+                "description": "Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a\nprivate recipient, or one naming (by `message_id`) a mail of this tenant with no copy to `email` in the log\n(cleared, sent to another address, not marked sent yet), what a first hard bounce of an address answers.",
                 "type": "boolean"
               }
             },
@@ -6931,7 +6931,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -6953,12 +6953,9 @@
                 "x-autoxide-untrusted": true
               },
               "recipient": {
-                "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
+                "description": "The recipient, masked: the first letter and the domain.",
                 "example": "a***@example.com",
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "x-autoxide-untrusted": true
               },
               "sent_at": {
@@ -6992,6 +6989,7 @@
             },
             "required": [
               "id",
+              "recipient",
               "status",
               "copy",
               "created_at",
@@ -13897,7 +13895,6 @@
         "type": "object"
       },
       "FeedbackKindInput": {
-        "description": "What a mail provider reported.",
         "enum": [
           "hard_bounce",
           "complaint"
@@ -13923,10 +13920,11 @@
             "x-autoxide-untrusted": true
           },
           "kind": {
-            "$ref": "#/components/schemas/FeedbackKindInput"
+            "$ref": "#/components/schemas/FeedbackKindInput",
+            "description": "`hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.\n`complaint`: the recipient reported a mail as spam."
           },
           "message_id": {
-            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or\nthe bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another\ntenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming\nthis tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail\ndelivered to `email`.",
+            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or\nthe bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another\ntenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming\nthis tenant but no mail to `email` sent under it still in the log: a complaint is recorded by address only, a hard\nbounce is ignored (answered as a first hard bounce). Unset: the most recent mail delivered to `email`.",
             "type": [
               "string",
               "null"
@@ -13944,7 +13942,7 @@
         "description": "What recording a report did.",
         "properties": {
           "suppressed": {
-            "description": "Whether this report made the address suppressed (it was not before).",
+            "description": "Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a\nprivate recipient, or one naming (by `message_id`) a mail of this tenant with no copy to `email` in the log\n(cleared, sent to another address, not marked sent yet), what a first hard bounce of an address answers.",
             "type": "boolean"
           }
         },
@@ -15552,7 +15550,7 @@
             "type": "string"
           },
           "failure": {
-            "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
+            "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
             "type": [
               "string",
               "null"
@@ -15574,12 +15572,9 @@
             "x-autoxide-untrusted": true
           },
           "recipient": {
-            "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
+            "description": "The recipient, masked: the first letter and the domain.",
             "example": "a***@example.com",
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "x-autoxide-untrusted": true
           },
           "sent_at": {
@@ -15613,6 +15608,7 @@
         },
         "required": [
           "id",
+          "recipient",
           "status",
           "copy",
           "created_at",
@@ -22507,7 +22503,7 @@
                   "type": "string"
                 },
                 "failure": {
-                  "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
+                  "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
                   "type": [
                     "string",
                     "null"
@@ -22529,12 +22525,9 @@
                   "x-autoxide-untrusted": true
                 },
                 "recipient": {
-                  "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
+                  "description": "The recipient, masked: the first letter and the domain.",
                   "example": "a***@example.com",
-                  "type": [
-                    "string",
-                    "null"
-                  ],
+                  "type": "string",
                   "x-autoxide-untrusted": true
                 },
                 "sent_at": {
@@ -22568,6 +22561,7 @@
               },
               "required": [
                 "id",
+                "recipient",
                 "status",
                 "copy",
                 "created_at",
@@ -72781,7 +72775,7 @@
     },
     "/api/v1/mail/messages": {
       "get": {
-        "description": "Requires `mail.messages.read`. One row per mail: masked recipient, template, status and provider code — never\nthe subject or body. Answers \"did the password reset mail to ada@example.com go out\":\n`?email=ada@example.com`; `?status=waiting` shows mail held by the tenant's sending limit. Rows are kept for\n`AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` days. Newest first unless `order=asc`.",
+        "description": "Requires `mail.messages.read`. One row per mail: masked recipient, template, status and provider code — never\nthe subject or body. Answers \"did the password reset mail to ada@example.com go out\":\n`?email=ada@example.com`; `?status=waiting` shows mail held by the tenant's sending limit. Rows are kept for\n`AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` days. Newest first unless `order=asc`. A mail whose sender marked its\nrecipient private (`Mail::private_recipient`, e.g. the answer to a personal data request) is never listed.",
         "operationId": "mail_list_mail_messages",
         "parameters": [
           {
@@ -72814,7 +72808,7 @@
             }
           },
           {
-            "description": "Only mail to this address (any case; `Name <address>` is accepted). Never matches a mail whose recipient is\nprivate.",
+            "description": "Only mail to this address (any case; `Name <address>` is accepted).",
             "in": "query",
             "name": "email",
             "required": false,

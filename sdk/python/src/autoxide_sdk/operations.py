@@ -5693,7 +5693,8 @@ class Operations:
         Requires `mail.messages.read`. One row per mail: masked recipient, template, status and provider code — never
         the subject or body. Answers "did the password reset mail to ada@example.com go out":
         `?email=ada@example.com`; `?status=waiting` shows mail held by the tenant's sending limit. Rows are kept for
-        `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` days. Newest first unless `order=asc`.
+        `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` days. Newest first unless `order=asc`. A mail whose sender marked its
+        recipient private (`Mail::private_recipient`, e.g. the answer to a personal data request) is never listed.
         """
         return cast(
             'Page_MailMessageResponse',
