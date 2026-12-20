@@ -5,24 +5,12 @@
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
-use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
 use crate::role::RoleInput;
-use crate::support_tests::{Setup, call, set_mode, setup_in};
-
-/// Chạy hết event và job đang chờ.
-async fn settle(app: &TestApp) {
-    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
-    let dispatcher = app.modules().dispatcher().unwrap();
-    for _ in 0..10 {
-        let events = dispatcher.run_once().await.unwrap();
-        if worker.run_once().await.unwrap() + events == 0 {
-            break;
-        }
-    }
-}
+use crate::support_tests::{Setup, call, service, set_mode, settle, setup_in};
 
 fn request_body(setup: &Setup, scope: &str, hours: u32) -> Value {
     json!({
@@ -63,6 +51,7 @@ async fn decide(
 }
 
 async fn shop_events(setup: &Setup) -> Vec<String> {
+    settle(&setup.app).await;
     setup
         .shop
         .db()
@@ -184,7 +173,11 @@ async fn khach_tu_choi_va_nguoi_xin_huy() {
         assert_eq!(again["code"], "auth.support_request_closed");
         // Yêu cầu duyệt ở khách thôi chờ: duyệt không được nữa.
         let (status, late) = decide(&setup, &id, "approve", None).await;
-        assert_ne!(status, StatusCode::OK, "{late}");
+        assert_eq!(
+            (status, late["code"].as_str()),
+            (StatusCode::CONFLICT, Some("kernel.approval_decided")),
+            "{late}"
+        );
         let (_, filtered) = call(
             &setup,
             "GET",
@@ -234,7 +227,28 @@ async fn tat_ho_tro_thu_hoi_lan_cap_va_huy_yeu_cau() {
                 .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
         assert_eq!(refused["code"], "auth.support_access_disabled");
-        assert!(shop_events(&setup).await.contains(&"auth.support_access_mode_changed".to_owned()));
+        let events = shop_events(&setup).await;
+        assert!(events.contains(&"auth.support_access_mode_changed".to_owned()), "{events:?}");
+        // Thu hồi khi tắt ghi ở outbox khách nền tảng (cùng transaction với việc thu hồi), rồi `support::relay` chuyển
+        // sang khách: khách vẫn thấy event.
+        assert!(events.contains(&"auth.support_access_revoked".to_owned()), "{events:?}");
+        let platform: Vec<(String,)> = setup
+            .app
+            .default_tenant()
+            .db()
+            .read()
+            .sql(
+                "SELECT name FROM auth_events WHERE tenant_id = :tenant \
+                 AND name = 'auth.support_access_revoked'",
+            )
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(platform.len(), 1, "{platform:?}");
+        // Việc chờ duyệt của yêu cầu vừa huỷ đã được rút: khách không duyệt được nữa.
+        let (status, late) = decide(&setup, &id, "approve", None).await;
+        let refused = (status, late["code"].as_str());
+        assert_eq!(refused, (StatusCode::CONFLICT, Some("kernel.approval_decided")), "{late}");
 
         // Nhân sự nền tảng không đổi chế độ hộ khách (không phải người của khách).
         let body = json!({"mode": "standing"});
@@ -357,7 +371,11 @@ async fn lan_cap_chi_doc_va_giu_kin_voi_khach() {
         assert_eq!(status, StatusCode::OK, "{disclosed}");
         let (_, seen) = call(&setup, "GET", "/support-access", &setup.shop_admin, None, None).await;
         assert_eq!(seen["data"][0]["id"], id.as_str(), "{seen}");
-        assert!(shop_events(&setup).await.contains(&"auth.support_access_granted".to_owned()));
+        // Đúng một event cấp (từ lần gỡ cờ); lần vào đầu lúc còn giữ kín không tới khách.
+        let events = shop_events(&setup).await;
+        let count = |name: &str| events.iter().filter(|seen| *seen == name).count();
+        assert_eq!(count("auth.support_access_granted"), 1, "{events:?}");
+        assert_eq!(count("auth.support_access_started"), 0, "{events:?}");
     })
     .await
     .unwrap();
@@ -374,14 +392,7 @@ async fn nhan_lai_ket_qua_duyet_dong_thoi_chi_cap_mot_lan() {
         assert_eq!(status, StatusCode::OK, "{approved}");
         let (_, me) = call(&setup, "GET", "/me", &setup.shop_admin, None, None).await;
         let owner = me["data"]["id"].as_str().unwrap().to_owned();
-        let support = crate::support::SupportService {
-            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            max_hours: 8,
-            catalog: services.roles.catalog().clone(),
-            jobs: autoxide_kernel::job::JobQueue::new("auth"),
-            mfa_policy: Default::default(),
-        };
+        let support = service(&setup, &services);
         let decision: autoxide_kernel::unstable::approvals::ApprovalDecided =
             serde_json::from_value(json!({
                 "approval_id": id,
@@ -447,14 +458,7 @@ async fn luot_quet_ghi_het_han() {
             .await
             .unwrap();
         write.commit().await.unwrap();
-        let support = crate::support::SupportService {
-            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            max_hours: 8,
-            catalog: services.roles.catalog().clone(),
-            jobs: autoxide_kernel::job::JobQueue::new("auth"),
-            mfa_policy: Default::default(),
-        };
+        let support = service(&setup, &services);
         support.sweep().await.unwrap();
         support.sweep().await.unwrap();
         let path = format!("/support-requests/{id}");
@@ -475,17 +479,6 @@ async fn luot_quet_ghi_het_han() {
 async fn me_id(setup: &Setup) -> String {
     let (_, me) = call(setup, "GET", "/me", &setup.platform_admin, None, None).await;
     me["data"]["id"].as_str().unwrap().to_owned()
-}
-
-fn service(setup: &Setup, services: &crate::testing::Services) -> crate::support::SupportService {
-    crate::support::SupportService {
-        tenants: setup.app.tenant_directory(&crate::testing::manifest()),
-        outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-        max_hours: 8,
-        catalog: services.roles.catalog().clone(),
-        jobs: autoxide_kernel::job::JobQueue::new("auth"),
-        mfa_policy: Default::default(),
-    }
 }
 
 /// Người xin không xin role vượt quyền của mình; người "duyệt" không phải người của khách có quyền ở gốc thì yêu cầu

@@ -238,6 +238,16 @@ concern (`webhooks` checks merges only), so those runs do not load the moving id
 move too: register the same check in `Module::dormant` with `context.relocation_check`; it is asked only when the
 source database has the module's tables, and `RelocationContext::target_has_module` tells whether the target has them.
 
+Two tenants that grew apart can hold the same built-in row under a unique name (an `admin` role): a merge would stop on a
+`unique` conflict. Declare `.merge_remap("x_roles", &[("x_members", "role_id")], hook)`: on a merge, the `MergeRemap`
+hook returns one-to-one `(merged tenant's id, receiving tenant's id)` pairs read from both tenants; the kernel does not
+copy a mapped row nor the rows that follow it (the receiving row's own children win), and rewrites the listed references
+(and those of a `referenced` table on it) to the receiving tenant's row. Keys are compared with the receiving tenant as
+rewritten, so a rewritten reference that collides on a unique index there is a plan conflict. The hook is asked by the
+plan and at the end of the freeze step; the copy and verify steps use the answer stored then. A pair whose target row does
+not exist (`tenancy.relocation_remap_missing`) or an answer that breaks the contract
+(`tenancy.relocation_remap_invalid`) blocks the run. Contract details: `MergeRemap`.
+
 ### Sandboxes
 
 A sandbox is a test copy of a tenant: its configuration, none of its personal data

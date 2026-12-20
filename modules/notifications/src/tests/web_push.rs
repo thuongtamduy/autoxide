@@ -61,8 +61,11 @@ fn received(fx: &Fixture, endpoint: &str) -> usize {
 async fn mot_trinh_duyet_loi_khong_lam_hong_cac_trinh_duyet_khac() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
-        let [first, broken, third] =
-            ["https://push.example/a", "https://push.example/b", "https://push.example/c"];
+        let [first, broken, third] = [
+            "https://fcm.googleapis.com/a",
+            "https://fcm.googleapis.com/b",
+            "https://fcm.googleapis.com/c",
+        ];
         for endpoint in [first, broken, third] {
             subscribe(&fx, endpoint).await;
         }
@@ -112,7 +115,7 @@ async fn mot_trinh_duyet_loi_khong_lam_hong_cac_trinh_duyet_khac() {
 async fn moi_trinh_duyet_loi_tam_thi_thu_lai_khong_trung() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
-        let [first, second] = ["https://push.example/x", "https://push.example/y"];
+        let [first, second] = ["https://fcm.googleapis.com/x", "https://fcm.googleapis.com/y"];
         for endpoint in [first, second] {
             subscribe(&fx, endpoint).await;
         }
@@ -142,8 +145,11 @@ async fn moi_trinh_duyet_loi_tam_thi_thu_lai_khong_trung() {
 async fn trinh_duyet_bi_tu_choi_han_khong_lam_hong_cac_trinh_duyet_khac() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
-        let [first, rejected, third] =
-            ["https://push.example/p", "https://push.example/rejected", "https://push.example/q"];
+        let [first, rejected, third] = [
+            "https://fcm.googleapis.com/p",
+            "https://fcm.googleapis.com/rejected",
+            "https://fcm.googleapis.com/q",
+        ];
         for endpoint in [first, rejected, third] {
             subscribe(&fx, endpoint).await;
         }
@@ -165,6 +171,141 @@ async fn trinh_duyet_bi_tu_choi_han_khong_lam_hong_cac_trinh_duyet_khac() {
         assert_eq!(statuses(&fx.app, "wp-5").await["web_push"].0, "failed");
         assert_eq!(pending_deliveries(&fx).await, 0);
         assert_eq!(endpoints(&fx).await, [rejected]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Endpoint chỉ nhận trên dịch vụ đẩy được phép (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`, mặc định FCM / Mozilla / WNS /
+/// Apple): host con của dịch vụ được; URL công khai khác, tên miền khác chỉ chứa tên dịch vụ, host chỉ trùng đuôi chữ
+/// (không qua dấu chấm), cổng lạ, `http`, userinfo, IP thì 422. Endpoint được lưu ở dạng đã chuẩn hoá.
+#[tokio::test]
+async fn endpoint_chi_tren_dich_vu_day_duoc_phep() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        subscribe(&fx, "https://updates.push.services.mozilla.com/wpush/v2/abc").await;
+        subscribe(&fx, "https://web.push.apple.com/QGx").await;
+        for endpoint in [
+            "https://push.example/send/abc",
+            "https://evilfcm.googleapis.com.example/x",
+            "https://notpush.apple.com.evil/x",
+            "https://xpush.apple.com/x",
+            "https://fcm.googleapis.com:8443/fcm/send/x",
+            "https://evilfcm.googleapis.com/x",
+            "http://fcm.googleapis.com/fcm/send/x",
+            "https://user@fcm.googleapis.com/fcm/send/x",
+            "https://fcm.googleapis.com./fcm/send/x",
+            "https://142.250.0.1/fcm/send/x",
+        ] {
+            let body = json!({"endpoint": endpoint, "keys": {"p256dh": "B".repeat(87), "auth": "a".repeat(22)}});
+            let (status, problem) =
+                call(&fx.app, "POST", "/me/push-subscriptions", "alice", Some(body)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{endpoint}: {problem}");
+            assert_eq!(problem["code"], "notifications.push_subscription_invalid", "{endpoint}");
+        }
+        assert_eq!(endpoints(&fx).await.len(), 2);
+        // `\` là `/` với URL https: bộ gửi gọi đúng host đã kiểm, nên lưu bản chuẩn hoá chứ không lưu chuỗi gốc.
+        subscribe(&fx, "https://FCM.googleapis.com\\@evil.example/x").await;
+        assert!(endpoints(&fx).await.contains(&"https://fcm.googleapis.com/@evil.example/x".to_owned()));
+    })
+    .await
+    .unwrap();
+}
+
+/// Đủ `MAX_DEVICES` mà có đăng ký trên dịch vụ không còn được phép: gỡ đăng ký đó trước, kể cả khi nó vừa dùng gần
+/// nhất — đăng ký không gửi được không chiếm chỗ của trình duyệt thật.
+#[tokio::test]
+async fn dang_ky_ngoai_danh_sach_bi_go_truoc_khi_qua_tran() {
+    use crate::entity::PushSubscription;
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        for n in 0..10 {
+            subscribe(&fx, &format!("https://fcm.googleapis.com/n{n}")).await;
+        }
+        let stale = "https://push.example/old";
+        let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
+        transaction
+            .update::<PushSubscription>()
+            .set(PushSubscription::ENDPOINT, stale.to_owned())
+            .set(PushSubscription::LAST_USED_AT, Some(Timestamp::now()))
+            .filter(PushSubscription::ENDPOINT.eq("https://fcm.googleapis.com/n9".to_owned()))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        subscribe(&fx, "https://fcm.googleapis.com/new").await;
+        let kept = endpoints(&fx).await;
+        assert_eq!(kept.len(), 10);
+        assert!(!kept.contains(&stale.to_owned()));
+        assert!(kept.contains(&"https://fcm.googleapis.com/n0".to_owned()));
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhà vận hành tự chạy dịch vụ đẩy: đặt `AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS` thì host đó (và host con) được nhận; danh
+/// sách thay hẳn mặc định, nên host mặc định không nằm trong danh sách mới bị từ chối.
+#[tokio::test]
+async fn host_them_qua_cau_hinh_duoc_nhan() {
+    TestDatabase::run(async |test| {
+        let extra = Extra { push_hosts: Some("push.selfhosted.example"), ..Extra::default() };
+        let fx = fixture_extra(test, "20", None, false, None, extra).await;
+        subscribe(&fx, "https://push.selfhosted.example/send/abc").await;
+        subscribe(&fx, "https://eu.push.selfhosted.example/send/abc").await;
+        let body = json!({"endpoint": "https://fcm.googleapis.com/fcm/send/x", "keys": {"p256dh": "B".repeat(87), "auth": "a".repeat(22)}});
+        let (status, problem) =
+            call(&fx.app, "POST", "/me/push-subscriptions", "alice", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["code"], "notifications.push_subscription_invalid");
+        assert_eq!(endpoints(&fx).await.len(), 2);
+    })
+    .await
+    .unwrap();
+}
+
+/// Đăng ký đã lưu mà host không còn trong danh sách (lưu trước khi có danh sách, hay nhà vận hành thu hẹp nó): lúc gửi
+/// không gọi tới; đăng ký hợp lệ khác vẫn nhận. Không còn trình duyệt nào hợp lệ thì tin là `no_address`.
+#[tokio::test]
+async fn luc_gui_kiem_lai_host_cua_dang_ky() {
+    use crate::entity::PushSubscription;
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let [good, old] = ["https://fcm.googleapis.com/good", "https://fcm.googleapis.com/old"];
+        subscribe(&fx, good).await;
+        subscribe(&fx, old).await;
+        let stale = "https://push.example/old";
+        let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
+        transaction
+            .update::<PushSubscription>()
+            .set(PushSubscription::ENDPOINT, stale.to_owned())
+            .filter(PushSubscription::ENDPOINT.eq(old.to_owned()))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&PUSHED, "host-1")).await.unwrap();
+        run_jobs(&fx.app).await;
+        assert_eq!(received(&fx, good), 1);
+        assert_eq!(received(&fx, stale), 0);
+        assert_eq!(statuses(&fx.app, "host-1").await["web_push"].0, "sent");
+
+        // Chỉ còn đăng ký ngoài danh sách.
+        let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
+        transaction
+            .delete::<PushSubscription>()
+            .filter(PushSubscription::ENDPOINT.eq(good.to_owned()))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&PUSHED, "host-2")).await.unwrap();
+        run_jobs(&fx.app).await;
+        assert_eq!(received(&fx, stale), 0);
+        let row = &statuses(&fx.app, "host-2").await["web_push"];
+        assert_eq!(row, &("skipped".to_owned(), "no_address".to_owned()));
+        // Đăng ký không bị gỡ: mở lại host thì trình duyệt đó nhận lại.
+        assert_eq!(endpoints(&fx).await, [stale]);
     })
     .await
     .unwrap();

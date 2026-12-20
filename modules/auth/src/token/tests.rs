@@ -2,6 +2,7 @@
 
 use super::*;
 use autoxide_kernel::time::Duration as TimeSpan;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 
 fn tokens() -> AccessTokens {
     AccessTokens::new(b"0123456789abcdef0123456789abcdef".to_vec(), Duration::from_secs(900))
@@ -241,4 +242,17 @@ async fn refresh_token_ngau_nhien_va_bam_on_dinh() {
 #[tokio::test]
 async fn debug_khong_in_khoa() {
     assert!(!format!("{:?}", tokens()).contains("0123456789"));
+}
+
+/// Khách mặc định cũng ký bằng khoá dẫn xuất: token mang `tid` khách mặc định mà ký thẳng bằng khoá ký (như bản cũ)
+/// bị từ chối; token do máy chủ cấp thì kiểm được.
+#[tokio::test]
+async fn khach_mac_dinh_khong_ky_thang_bang_khoa_ky() {
+    let user = Uuid::now_v7();
+    let issued = tokens().issue(DEFAULT_TENANT, user, now(), stamp()).await.unwrap();
+    assert_eq!(tokens().verify(&issued, now()).await.unwrap().tenant, DEFAULT_TENANT);
+    let claims = URL_SAFE_NO_PAD.decode(issued.split('.').nth(1).unwrap()).unwrap();
+    let raw = sign_with(b"0123456789abcdef0123456789abcdef", &String::from_utf8(claims).unwrap());
+    assert_ne!(raw, issued);
+    assert_eq!(tokens().verify(&raw, now()).await.unwrap_err().code(), "auth.invalid_token");
 }

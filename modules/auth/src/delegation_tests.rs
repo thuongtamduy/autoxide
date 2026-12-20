@@ -238,9 +238,10 @@ async fn uy_quyen_role_doi_mfa_can_mfa() {
             .await
             .unwrap();
         write.commit().await.unwrap();
-        // Ở khách nhà role không còn hiệu lực; ở khách con cũng vậy.
-        let (status, _) = call(&chain, "GET", "/end-users", &chain.agent, Some("child"), None).await;
+        // Ở khách nhà role không còn hiệu lực; ở khách con cũng vậy — lỗi nói rõ phải bật MFA, như ở khách nhà.
+        let (status, refused) = call(&chain, "GET", "/end-users", &chain.agent, Some("child"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(refused["code"], "mfa_enrollment_required", "{refused}");
     })
     .await
     .unwrap();

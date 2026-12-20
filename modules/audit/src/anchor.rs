@@ -405,6 +405,14 @@ pub(crate) async fn sign_keys(keys: &DataKeysOn) -> Result<Vec<DataKey>, Error> 
     keys.all(SIGN_PURPOSE, KeyKind::Sign).await
 }
 
+/// [`sign_keys`] cho bước kiểm: khoá ký bị sửa tay thành `Err(lý do)` để báo chuỗi hỏng
+/// ([`crate::chain::unless_tampered`]).
+pub(crate) async fn sign_keys_to_verify(
+    keys: &DataKeysOn,
+) -> Result<std::result::Result<Vec<DataKey>, &'static str>, Error> {
+    crate::chain::unless_tampered(sign_keys(keys).await, crate::chain::SIGN_KEY_TAMPERED)
+}
+
 /// Kiểm `checkpoint` với chuỗi của khách `tenant` đọc qua `handle`: ký bởi một khoá ký của khách, và chuỗi còn đúng dòng
 /// đó với đúng mã băm. `None` khi khớp; không thì lý do.
 pub(crate) async fn check<H: Handle>(

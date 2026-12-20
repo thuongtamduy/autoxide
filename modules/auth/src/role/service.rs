@@ -30,6 +30,8 @@ mod grants;
 mod holders;
 pub(crate) use holders::holders;
 mod member_limit;
+mod mfa_rules;
+pub(crate) use mfa_rules::*;
 mod members;
 pub(crate) use members::MembershipWrite;
 mod principal;
@@ -140,6 +142,17 @@ pub(crate) struct RoleService {
     mfa_policy: crate::mfa::MfaPolicy,
     /// Chia sẻ bản ghi của kernel: kết thúc sớm quyền tạm thì rút chia sẻ làm lúc giữ nó.
     shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
+    /// Hạn phiên theo khách (`auth.session_idle_minutes`, `auth.session_max_days`) và mức của máy chủ: "phiên còn sống"
+    /// mỗi request xét hạn HIỆN TẠI, khách siết thì có hiệu lực ngay. `None` (test dựng tay): chỉ xét hạn đã lưu.
+    session_limits: Option<SessionLimits>,
+}
+
+/// Hạn phiên: chính sách của khách và mức của máy chủ (hạn không hoạt động, hạn tuyệt đối).
+#[derive(Clone, Debug)]
+pub(crate) struct SessionLimits {
+    pub policy: crate::policy::TenantPolicy,
+    pub idle: autoxide_kernel::time::Duration,
+    pub max: autoxide_kernel::time::Duration,
 }
 
 impl RoleService {
@@ -151,6 +164,7 @@ impl RoleService {
             entitlements: Default::default(),
             mfa_policy: Default::default(),
             shares: None,
+            session_limits: None,
         }
     }
 
@@ -165,6 +179,12 @@ impl RoleService {
 
     pub(crate) fn shares(&self) -> Option<&autoxide_kernel::unstable::access::Shares> {
         self.shares.as_deref()
+    }
+
+    /// Xét hạn phiên hiện tại của khách mỗi request (xem [`SessionLimits`]).
+    pub(crate) fn with_session_limits(mut self, limits: SessionLimits) -> Self {
+        self.session_limits = Some(limits);
+        self
     }
 
     /// Đọc `auth.require_mfa` của khách qua `policy` (mặc định: luôn tắt).
