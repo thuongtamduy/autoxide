@@ -1,1 +1,0 @@
-- Security alert mails mask the middle digits of any run of 7 or more digits in names users choose (passkeys, API keys, service accounts), so mail readers no longer turn a planted phone number into a tap-to-call link.

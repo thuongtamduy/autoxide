@@ -1,1 +1,0 @@
-- `auth.support_access_requested` now notifies the people who can approve the request (holders of `auth.support_access.approve` at the tenant's root), not only the tenant's admins; admins still receive it when no one holds that permission or no holder lookup is installed.
