@@ -158,23 +158,37 @@ pub(crate) fn for_tenant(
         return relocation;
     }
     let hidden = |table: &str| unexported.contains(&table);
-    let names = |text: &str| unexported.iter().any(|table| text.contains(&format!("`{table}`")));
-    const WITHHELD: &str =
-        "This concerns data your tenant's export leaves out; ask the platform staff.";
+    let names = |text: &str| unexported.iter().any(|table| names_table(text, table));
     relocation.tables.retain(|table| !hidden(&table.table));
+    // Lỗi lưu dạng `code: câu` (`moves::describe`): câu nhắc tên bảng ẩn, lỗi nội bộ (câu thô của database có thể nêu
+    // bảng / constraint), số xung đột xuất hiện sau kế hoạch (đếm cả bảng ẩn) — khách thấy câu chung.
     if let Some(error) = &relocation.error
-        && names(error)
+        && (names(error)
+            || ["internal_error:", "tenancy.relocation_conflict_after_plan:"]
+                .iter()
+                .any(|code| error.starts_with(code)))
     {
         relocation.error = Some(WITHHELD.to_owned());
     }
     if let Some(plan) = &mut relocation.plan {
         plan.tables.retain(|table| !hidden(&table.table));
+        let conflicts = plan.conflicts.len();
         plan.conflicts.retain(|conflict| !hidden(&conflict.table) && !names(&conflict.message));
         plan.warnings.retain(|warning| !hidden(&warning.table) && !names(&warning.message));
+        let mut withheld = plan.conflicts.len() != conflicts;
         for blocker in &mut plan.blocking {
             if names(&blocker.message) {
                 blocker.message = WITHHELD.to_owned();
+                withheld = true;
             }
+        }
+        // Xung đột bị che vẫn chặn lượt (`ready` giữ nguyên): khách thấy một lý do chung, không số, thay vì một kế hoạch
+        // không sẵn sàng mà không có lý do nào.
+        if withheld && !plan.blocking.iter().any(|blocker| blocker.code == WITHHELD_CODE) {
+            plan.blocking.push(super::RelocationBlocker {
+                code: WITHHELD_CODE.to_owned(),
+                message: WITHHELD.to_owned(),
+            });
         }
         plan.rows = plan
             .tables
@@ -184,6 +198,24 @@ pub(crate) fn for_tenant(
             .sum();
     }
     relocation
+}
+
+/// Câu khách thấy thay cho một câu về dữ liệu bị giấu.
+const WITHHELD: &str =
+    "This concerns data your tenant's export leaves out; ask the platform staff.";
+
+/// Mã lý do chặn khách thấy khi xung đột hay lý do chặn về dữ liệu bị giấu bị bỏ khỏi kế hoạch.
+pub(crate) const WITHHELD_CODE: &str = "tenancy.relocation_withheld";
+
+/// `text` nhắc tới bảng `table`: tên đứng riêng (không liền sau chữ, số hay `_`), dù sau đó là `` ` ``, `.`, `_pkey`
+/// hay hết câu — câu của kernel (`` `table` ``, `` `table.column` ``) và câu thô của database (`table.id`, `table_pkey`).
+fn names_table(text: &str, table: &str) -> bool {
+    text.match_indices(table).any(|(at, _)| {
+        !text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|before| before.is_ascii_alphanumeric() || before == '_')
+    })
 }
 
 #[cfg(test)]
@@ -289,6 +321,27 @@ mod tests {
         assert_eq!(plan.blocking[1].message, "plain");
         assert_eq!(seen.tables, [TenantTableRows { table: "notes".to_owned(), rows: 3 }]);
         assert!(!seen.error.unwrap().contains("mail_private"));
+        // Xung đột bị che vẫn chặn: một lý do chung, không số; `ready` giữ nguyên.
+        assert!(!plan.ready);
+        assert_eq!(plan.blocking.iter().filter(|blocker| blocker.code == WITHHELD_CODE).count(), 1);
+        // Tên bảng trong câu thô của database, câu `table.column`; tên là phần của tên khác thì không.
+        assert!(names_table("UNIQUE constraint failed: mail_private.id", "mail_private"));
+        assert!(names_table("violates \"mail_private_pkey\"", "mail_private"));
+        assert!(names_table("column `mail_private.sent_at` is missing", "mail_private"));
+        assert!(!names_table("table `old_mail_private` is fine", "mail_private"));
+        // Lỗi nội bộ và số xung đột sau kế hoạch: câu chung.
+        let internal = TenantRelocation {
+            error: Some("internal_error: disk full".to_owned()),
+            ..relocation.clone()
+        };
+        assert_eq!(for_tenant(internal, &["mail_private"]).error.as_deref(), Some(WITHHELD));
+        let late = TenantRelocation {
+            error: Some(
+                "tenancy.relocation_conflict_after_plan: The merge stopped: 3 conflicts".to_owned(),
+            ),
+            ..relocation.clone()
+        };
+        assert_eq!(for_tenant(late, &["mail_private"]).error.as_deref(), Some(WITHHELD));
         // Không bảng nào không xuất: như nhân sự nền tảng thấy.
         assert_eq!(for_tenant(relocation.clone(), &[]), relocation);
     }

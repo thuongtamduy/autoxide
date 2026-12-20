@@ -16789,7 +16789,8 @@ type RelocationPlan {
 	"""
 	placement: String
 	"""
-	`true` when nothing blocks and there is no conflict.
+	`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+	reasons about tables its data export leaves out are replaced by one blocker `tenancy.relocation_withheld`.
 	"""
 	ready: Boolean
 	"""
@@ -16802,7 +16803,8 @@ type RelocationPlan {
 	"""
 	source_tenant_id: ID
 	"""
-	Every tenant-level table, in copy order.
+	Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+	out, and `rows` then counts without them).
 	"""
 	tables: [RelocationTable]
 	target: String
