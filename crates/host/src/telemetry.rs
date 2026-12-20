@@ -229,8 +229,9 @@ fn resource(config: &TraceConfig, instance_id: &str) -> Resource {
 
 /// The HTTP client of the three exporters. It never follows a redirect, so the OTLP headers (often an API key) are
 /// sent only to the configured collector, never to another address or over plain `http://` after a redirect. Each
-/// send times out after OpenTelemetry's default 10 seconds; the exporters get the same value as their deadline for
-/// retries (`with_timeout`), so `OTEL_EXPORTER_OTLP_TIMEOUT` read by the library has no effect.
+/// send times out after OpenTelemetry's default 10 seconds; the exporters get the same value (`with_timeout`) as the
+/// time after which no retry starts, so one batch takes at most about 20 seconds and `OTEL_EXPORTER_OTLP_TIMEOUT` has
+/// no effect.
 fn http_client() -> Result<reqwest::blocking::Client, TelemetryError> {
     // `reqwest::blocking` mang runtime tokio riêng: dựng nó bên trong một runtime khác thì panic. Dựng ở thread riêng như
     // thư viện OTLP tự làm, để an toàn dù `start` lỡ được gọi trong runtime. `Builder::spawn` trả lỗi thay vì panic khi
@@ -266,6 +267,25 @@ fn from_exporter(target: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dia_chi_cau_hinh_nhan_thi_thu_vien_dung_duoc_bo_xuat() {
+        // Địa chỉ mà kernel nhận (`config::trace`) thì thư viện OTLP cũng nhận: dựng được bộ xuất, không đợi `serve`.
+        let client = client_builder().build().unwrap();
+        for endpoint in [
+            "http://[::1]:4318",
+            "HTTPS://otel.example.com",
+            "https://gw.example.com:8443/otlp",
+            "http://127.0.0.1:4318",
+        ] {
+            SpanExporter::builder()
+                .with_http()
+                .with_endpoint(format!("{endpoint}/v1/traces"))
+                .with_http_client(client.clone())
+                .build()
+                .unwrap_or_else(|error| panic!("{endpoint}: {error}"));
+        }
+    }
 
     #[test]
     fn client_khong_theo_redirect() {

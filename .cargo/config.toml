@@ -14,5 +14,6 @@ LIBSQLITE3_FLAGS = "-DSQLITE_ENABLE_QPSG"
 RUST_MIN_STACK = "8388608"
 # `aws-lc-sys` (thư viện mật mã của TLS) dựng từ mã nguồn đi kèm, không tự dò một AWS-LC cài sẵn trên máy (qua
 # `OPENSSL_DIR` / pkg-config): binary giống nhau trên mọi máy build, không phụ thuộc thư viện hệ thống. Biến đặt sẵn
-# trong môi trường vẫn thắng giá trị này.
+# trong môi trường vẫn thắng giá trị này; muốn link AWS-LC hệ thống (`AWS_LC_SYS_SYSTEM_DIR`) thì đặt cả
+# `AWS_LC_SYS_USE_SYSTEM=1`, không thì build script dừng vì hai biến mâu thuẫn.
 AWS_LC_SYS_USE_SYSTEM = "0"

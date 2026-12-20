@@ -3259,8 +3259,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `fips()` là `false`.
 - **Trace OTLP qua `http://` hay `https://`**: kiểm chứng chỉ bằng kho của hệ điều hành; client của bộ xuất không theo
   redirect, để header OTLP (thường mang API key) chỉ tới đúng collector.
-  Giới hạn: timeout cố định 10 giây (mặc định của OpenTelemetry) cho mỗi lần gửi và vòng retry, đặt bằng code nên
-  `OTEL_EXPORTER_OTLP_TIMEOUT` không có tác dụng; chưa có test bắt tay TLS thật tới collector (repo không sinh chứng chỉ
+  Giới hạn: mỗi lần gửi tối đa 10 giây (mặc định của OpenTelemetry), quá 10 giây từ lần gửi đầu thì không retry nữa
+  (một lô tối đa ~20 giây); đặt bằng code nên `OTEL_EXPORTER_OTLP_TIMEOUT` không có tác dụng; chưa có test bắt tay TLS thật tới collector (repo không sinh chứng chỉ
   test, kho của hệ điều hành không thay được trong test).
 - **Metrics và log qua OTLP** mặc định tắt; metrics qua cầu nối tự viết (không thêm crate), log qua
   `opentelemetry-appender-tracing`.

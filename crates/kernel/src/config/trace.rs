@@ -287,6 +287,8 @@ impl TraceConfig {
     }
 
     pub fn read(reader: &mut ConfigReader) -> Result<Self, Invalid> {
+        // Bộ xuất tự nối các đường này vào địa chỉ collector.
+        const SIGNAL_PATHS: [&str; 3] = ["/v1/traces", "/v1/metrics", "/v1/logs"];
         let otlp_endpoint = reader.optional_with(&OTLP_ENDPOINT, |raw| {
             // `https://`: TLS bằng rustls + `aws-lc-rs` như mọi kết nối ra ngoài (`security/tls.rs`). Bộ xuất nối thêm
             // `/v1/<tín hiệu>` vào chuỗi này, nên query / fragment làm request đi nhầm đường; user:password thì lọt vào
@@ -309,10 +311,11 @@ impl TraceConfig {
                 // nhận mà `http` từ chối thì báo ngay ở đây, không đợi `serve` dừng lúc khởi động.
                 && format!("{raw}/v1/traces").parse::<axum::http::Uri>().is_ok()
                 // Địa chỉ của collector, không phải của một tín hiệu: bộ xuất tự nối `/v1/traces`, `/v1/metrics`…
-                && !["/v1/traces", "/v1/metrics", "/v1/logs"].iter().any(|signal| raw.ends_with(signal));
+                && !SIGNAL_PATHS.iter().any(|signal| raw.ends_with(signal));
             if !valid {
-                return Err("must be an `http://host:port` or `https://host[:port]` URL of an OpenTelemetry collector \
-                            (a path prefix is allowed, without `/v1/<signal>`; no user, query or fragment)"
+                return Err("must be an `http://host[:port]` or `https://host[:port]` URL of an OpenTelemetry collector \
+                            (a path prefix is allowed, without `/v1/<signal>`; no user, query or fragment; an \
+                            international domain name in its ASCII `xn--` form)"
                     .to_owned());
             }
             Ok(raw.to_owned())
@@ -555,7 +558,7 @@ mod tests {
             let message = read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)]).unwrap_err();
             assert!(
                 message.contains(
-                    "OTEL_EXPORTER_OTLP_ENDPOINT: must be an `http://host:port` or `https://host[:port]` URL"
+                    "OTEL_EXPORTER_OTLP_ENDPOINT: must be an `http://host[:port]` or `https://host[:port]` URL"
                 ),
                 "{endpoint}: {message}"
             );

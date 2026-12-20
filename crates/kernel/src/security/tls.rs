@@ -50,9 +50,9 @@ mod tests {
                 NamedGroup::secp256r1
             ]
         );
-        // Bản dựng thường, không phải FIPS: chế độ FIPS cần feature `fips` của rustls, khi đó aws-lc-rs dùng thêm
-        // `aws-lc-fips-sys` (dựng bằng CMake + Go) (docs/DECISIONS.md, mục TLS). Bật feature đó thì test này đỏ, nhắc sửa cả
-        // chỗ này.
+        // Bản dựng thường, không phải FIPS: chế độ FIPS cần feature `fips` của rustls; khi đó aws-lc-rs link
+        // `aws-lc-fips-sys` (dựng bằng CMake + Go) thay `aws-lc-sys` (docs/DECISIONS.md, mục TLS). Bật feature đó thì
+        // test này đỏ, nhắc sửa cả chỗ này.
         assert!(!provider.fips());
         // Cấu hình hợp lệ: rustls dựng được client với cả TLS 1.2 và 1.3 (phiên bản mặc định).
         rustls::ClientConfig::builder_with_provider(Arc::clone(provider))
