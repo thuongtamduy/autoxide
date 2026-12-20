@@ -429,3 +429,24 @@ async fn gioi_han_theo_email_va_dia_chi_mang_ke_ca_dong_thoi() {
     .await
     .unwrap();
 }
+
+/// Trần cả khách: tối đa `PER_TENANT_PER_HOUR` lần xin mỗi giờ (mỗi lần xin gửi một thư, khớp hay không), kể cả từ
+/// nhiều địa chỉ mạng và nhiều email khác nhau; quá trần thì vẫn trả như thường, không ghi lần xin, không job.
+#[tokio::test]
+async fn tran_moi_gio_cho_ca_khach() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let service = service(&app);
+        let tenant = app.default_tenant();
+        let cap = crate::request_links::PER_TENANT_PER_HOUR;
+        for n in 0..cap + 5 {
+            let email = format!("stranger{n}@example.com");
+            let ip = std::net::IpAddr::from([198, 51, 100, u8::try_from(n % 250).unwrap()]);
+            service.ask_request_link(&tenant, &email, Some(ip), Language::En).await.unwrap();
+        }
+        assert_eq!(asks(&app).await.len(), usize::try_from(cap).unwrap());
+        assert_eq!(link_jobs(&app).await, usize::try_from(cap).unwrap());
+    })
+    .await
+    .unwrap();
+}

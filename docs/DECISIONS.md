@@ -2783,7 +2783,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   gồm loại, trạng thái, ngày nhận, hai hạn luật định, ngày đóng — không nội dung tự do, không người gửi thay; token sai /
   khách khác / chủ thể chưa có, đã xoá, là người dùng: cùng lỗi `privacy.invalid_request_token`. Xin link: `POST
   /privacy/subject-requests/links` `{email}` luôn `202` rỗng; request chỉ kiểm dạng email, đếm theo địa chỉ mạng (10 /
-  giờ, quá thì 429 — không phụ thuộc email) và theo email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
+  giờ, quá thì 429 — không phụ thuộc email), cả khách (60 / giờ, quá thì im lặng bỏ: mỗi lần xin gửi một thư qua SMTP
+  chung không tính hạn mức thư của khách, nhiều địa chỉ mạng không biến endpoint thành đường gửi thư hàng loạt) và theo
+  email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
   `privacy_request_link` (email thô, ngôn ngữ, chưa biết chủ thể) và xếp job `privacy.send_request_link` mang ID của nó
   — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; khớp chủ thể loại `email` còn sống thì gắn
   `subject_id`; khớp hay không đều cùng một câu cập nhật có điều kiện (`resolved_at`: job chạy lại không ghi lần hai) và
@@ -2791,7 +2793,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   (mọi event, có giờ) thấy địa chỉ vừa gõ có trong sổ. `notifications` nghe event, gọi trait `api::RequestLinks`: khớp
   thì địa chỉ + token sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request`
   của khách) hay `…_request_token` (chưa đặt trang); không khớp (hay chủ thể vừa bị xoá) thì thư
-  `…_request_none` "không có hồ sơ" tới cùng địa chỉ — hai trường hợp đều đúng một thư riêng tư, cùng dấu "đã gửi",
+  `…_request_none` (câu trung tính "địa chỉ này không dùng được để xin link") tới cùng địa chỉ — hai trường hợp đều đúng một thư riêng tư, cùng dấu "đã gửi",
   dòng lần xin ở lại tới hạn như nhau; khoá chống trùng theo `link_id`. `privacy` vẫn không phụ thuộc `mail` /
   `notifications`.
   Vì: email thô không được vào event (audit log, webhook nhận mọi event), payload job (job lỗi hẳn giữ payload 90 ngày

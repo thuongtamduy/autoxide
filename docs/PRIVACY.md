@@ -177,10 +177,12 @@ deadlines and reminders:
     `privacy.request_link_requested` (only `link_id`), matching or not, so the audit log and webhooks cannot tell. The
     mailing module (`notifications`) then calls `api::RequestLinks::request_link_mail` and sends exactly one mail to the
     typed address either way: when it matches a subject of kind `email` (users sign in instead), the page the tenant set
-    in `privacy.link.subject_request` (`{token}` filled, a fresh token) or the token itself; otherwise a mail saying
-    nothing is on record for that address (`notifications.privacy_request_none`). Limits: 10 asks per hour per network
-    (`429 privacy.request_link_rate_limited` with `Retry-After`) and 3 asks per day per address (the 4th locks the
-    address for 24 hours: still `202`, nothing sent). The typed address is kept one day at most (`privacy_request_link`, retention
+    in `privacy.link.subject_request` (`{token}` filled, a fresh token) or the token itself; otherwise a mail saying the
+    address cannot be used to get a link (`notifications.privacy_request_none`). On a server with no shared SMTP server
+    the mail goes through the tenant's own SMTP server, whose operator sees which of the two it is. Limits: 10 asks per
+    hour per network (`429 privacy.request_link_rate_limited` with `Retry-After`), 3 asks per day per address (the 4th
+    locks the address for 24 hours: still `202`, nothing sent), and 60 asks per hour for the whole tenant (beyond that:
+    still `202`, nothing sent). The typed address is kept one day at most (`privacy_request_link`, retention
     `privacy.request_links`).
 - Staff record a request received in person, on paper, by phone or mail with `POST /requests` (`received_at` may be
   past), for a user id or the id of a subject without an account (`POST /subjects/resolve`).

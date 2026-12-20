@@ -137,7 +137,8 @@ pub(crate) const PRIVACY_REQUEST_TOKEN: NotificationKind = NotificationKind::new
 ).server_only();
 
 /// Lần xin link yêu cầu bằng email (module `privacy`) mà địa chỉ không khớp chủ thể nào (hay chủ thể vừa bị xoá): thư
-/// "không có hồ sơ" tới đúng địa chỉ người đó gõ. Gửi để lần xin khớp và không khớp để lại cùng dấu vết (một thư riêng
+/// "địa chỉ này không dùng được để xin link" tới đúng địa chỉ người đó gõ — câu trung tính, không khẳng định bên gửi không
+/// giữ dữ liệu gì (khách có thể giữ dữ liệu ở module khác mà sổ chủ thể không có). Gửi để lần xin khớp và không khớp để lại cùng dấu vết (một thư riêng
 /// tư, một dấu "đã gửi"): không ai dò được địa chỉ nào có trong sổ. Nhóm bảo mật như thư mang link.
 pub(crate) const PRIVACY_REQUEST_NONE: NotificationKind = NotificationKind::new(
     Category::Security,
@@ -145,9 +146,9 @@ pub(crate) const PRIVACY_REQUEST_NONE: NotificationKind = NotificationKind::new(
     NotificationTemplate::new(
         "notifications.privacy_request_none",
         "About your personal data request link",
-        "You asked for a link to make requests about your personal data. We hold no records on which a request \
-         can be made for this address, so there is no link to send. If you think we do, contact us using another \
-         address you gave us. If you did not ask, ignore this mail.",
+        "You asked for a link to make requests about your personal data. This address cannot be used to get one. \
+         If you have an account, sign in to make your requests there; if not, contact whoever sent you this mail. \
+         If you did not ask, ignore this mail.",
         "Personal data request link",
     ),
 ).server_only();

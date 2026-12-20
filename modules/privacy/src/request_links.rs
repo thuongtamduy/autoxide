@@ -46,6 +46,11 @@ pub(crate) const PER_ADDRESS_PER_HOUR: u32 = 10;
 /// Số lần xin tối đa mỗi ngày cho một email; quá thì không gửi (vẫn trả 202): chặn dùng endpoint để dội thư vào
 /// hộp thư người khác.
 pub(crate) const PER_EMAIL_PER_DAY: u32 = 3;
+/// Số lần xin tối đa mỗi giờ cho cả khách, đếm trước khi tra địa chỉ; quá thì im lặng bỏ (vẫn 202): mỗi lần xin gửi
+/// một thư (link hay "không có hồ sơ") qua SMTP chung không tính hạn mức thư của khách, nên nhiều địa chỉ mạng (mạng
+/// máy bị chiếm, khối IPv6) không biến endpoint thành đường gửi thư hàng loạt tới người lạ. Như nhau với mọi email:
+/// không lộ gì.
+pub(crate) const PER_TENANT_PER_HOUR: u32 = 60;
 /// Số giờ giữ dòng `privacy_request_link` (email thô): đủ cho bên gửi thư nhận event, kể cả giao lại sau sự cố.
 pub(crate) const KEEP_HOURS: i64 = 24;
 
@@ -97,6 +102,10 @@ fn per_address() -> Result<Throttle, Error> {
     Throttle::new("privacy", PER_ADDRESS_PER_HOUR, std::time::Duration::from_secs(3600))
 }
 
+fn per_tenant() -> Result<Throttle, Error> {
+    Throttle::new("privacy", PER_TENANT_PER_HOUR, std::time::Duration::from_secs(3600))
+}
+
 fn per_email() -> Result<Throttle, Error> {
     Throttle::new("privacy", PER_EMAIL_PER_DAY, std::time::Duration::from_secs(24 * 3600))
 }
@@ -124,6 +133,10 @@ impl PrivacyService {
                 per_address()?.hit(tenant, &address_key("request-link", ip)).await?
         {
             return Err(rate_limited(retry_after));
+        }
+        // Cả khách: quá thì im lặng (vẫn 202), như nhau với mọi email.
+        if !per_tenant()?.hit(tenant, "request-link-tenant").await?.is_allowed() {
+            return Ok(());
         }
         // Theo email: quá thì im lặng (vẫn 202) — báo 429 sẽ cho người lạ biết có ai vừa xin cho email này.
         if !per_email()?.hit(tenant, &format!("request-link-email:{email}")).await?.is_allowed() {
@@ -236,8 +249,13 @@ impl PrivacyService {
             )))
         };
         let Some(subject_id) = ask.subject_id else { return no_records(ask) };
-        // Chủ thể bị xoá sau lúc xin: như không khớp.
-        let live = self.live_subject(tenant, subject_id).await.ok();
+        // Chủ thể bị xoá sau lúc xin: như không khớp. Lỗi khác (database tạm hỏng) trả lên để event được giao lại — không
+        // báo "không có hồ sơ" cho một chủ thể có thật.
+        let live = match self.live_subject(tenant, subject_id).await {
+            Ok(subject) => Some(subject),
+            Err(error) if error.kind() == autoxide_kernel::error::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
         if live.is_none_or(|subject| subject.kind != EMAIL) {
             return no_records(ask);
         }
