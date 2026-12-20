@@ -1848,10 +1848,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kết quả `request`): bỏ hẳn các bảng module để ngoài bản xuất (`Manifest::unexported_tables`: hiện là
   `mail_private_recipients`, `mail_private_blocks`, `privacy_request_link`, `notifications_throttle`) — không số dòng ở
   kế hoạch hay lượt chạy, không xung đột / cảnh báo về chúng, tổng tính lại; câu nhắc tên chúng (kể cả câu thô của
-  database), lỗi nội bộ và số xung đột sau kế hoạch thay bằng câu chung; xung đột bị che thay bằng một lý do chặn
-  `tenancy.relocation_withheld` (không số; `ready` giữ nguyên). Nhân sự nền tảng thấy đủ (họ chạy lượt).
+  database), lỗi nội bộ và số xung đột sau kế hoạch thay bằng câu chung; xung đột / lý do chặn bị che thay bằng đúng
+  một lý do chặn `tenancy.relocation_withheld` (không số; `ready` giữ nguyên). Nhân sự nền tảng thấy đủ (họ chạy lượt).
   Giới hạn: bảng `follow` / `referenced` theo bảng ẩn vẫn hiện số dòng của chính nó (doc `unexported_tables` dặn để
-  ẩn cả nó).
+  ẩn cả nó); hàng đợi job / event vẫn hiện số việc chờ (gồm job thư riêng tư), như người có `kernel.jobs.read` vẫn
+  thấy; câu `tenancy.relocation_withheld` luôn tiếng Anh như phần còn lại của kế hoạch đã lưu.
 - **Gộp ánh xạ dòng dựng sẵn trùng nhau** (`Relocation::merge_remap(table, references, hook)`, trait `MergeRemap`):
   hai khách độc lập cùng có dòng dựng sẵn mang tên duy nhất (role `admin`), gộp thì trùng unique. Module trả cặp một-một
   (id ở khách bị gộp, id dòng sống ở khách nhận mà khách bị gộp không giữ) theo cột `id`, tối đa 1000; cặp `X → X`

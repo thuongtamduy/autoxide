@@ -175,16 +175,13 @@ pub(crate) fn for_tenant(
         let conflicts = plan.conflicts.len();
         plan.conflicts.retain(|conflict| !hidden(&conflict.table) && !names(&conflict.message));
         plan.warnings.retain(|warning| !hidden(&warning.table) && !names(&warning.message));
-        let mut withheld = plan.conflicts.len() != conflicts;
-        for blocker in &mut plan.blocking {
-            if names(&blocker.message) {
-                blocker.message = WITHHELD.to_owned();
-                withheld = true;
-            }
-        }
-        // Xung đột bị che vẫn chặn lượt (`ready` giữ nguyên): khách thấy một lý do chung, không số, thay vì một kế hoạch
-        // không sẵn sàng mà không có lý do nào.
-        if withheld && !plan.blocking.iter().any(|blocker| blocker.code == WITHHELD_CODE) {
+        let blockers = plan.blocking.len();
+        plan.blocking.retain(|blocker| !names(&blocker.message));
+        // Xung đột / lý do chặn bị che vẫn chặn lượt (`ready` giữ nguyên): khách thấy đúng một lý do chung, không số,
+        // thay vì một kế hoạch không sẵn sàng mà không có lý do nào.
+        if (plan.conflicts.len() != conflicts || plan.blocking.len() != blockers)
+            && !plan.blocking.iter().any(|blocker| blocker.code == WITHHELD_CODE)
+        {
             plan.blocking.push(super::RelocationBlocker {
                 code: WITHHELD_CODE.to_owned(),
                 message: WITHHELD.to_owned(),
@@ -318,9 +315,13 @@ mod tests {
         assert_eq!(plan.conflicts.len(), 1);
         assert_eq!(plan.conflicts[0].table, "notes");
         assert!(plan.warnings.is_empty());
-        assert!(!plan.blocking[0].message.contains("mail_private"));
-        assert_eq!(plan.blocking[0].code, "x.refused");
-        assert_eq!(plan.blocking[1].message, "plain");
+        let blocking: Vec<&str> =
+            plan.blocking.iter().map(|blocker| blocker.code.as_str()).collect();
+        assert_eq!(
+            blocking,
+            ["y.refused", WITHHELD_CODE],
+            "the blocker naming the table is replaced"
+        );
         assert_eq!(seen.tables, [TenantTableRows { table: "notes".to_owned(), rows: 3 }]);
         assert!(!seen.error.unwrap().contains("mail_private"));
         // Xung đột bị che vẫn chặn: một lý do chung, không số; `ready` giữ nguyên.
@@ -331,6 +332,25 @@ mod tests {
         assert!(names_table("violates \"mail_private_pkey\"", "mail_private"));
         assert!(names_table("column `mail_private.sent_at` is missing", "mail_private"));
         assert!(!names_table("table `old_mail_private` is fine", "mail_private"));
+        assert!(
+            names_table("bảng đmail_private", "mail_private"),
+            "a non-ASCII letter before: still withheld"
+        );
+        // Chỉ một lý do chặn nhắc bảng ẩn, không xung đột nào: vẫn đúng một lý do chung.
+        let only_blocker = TenantRelocation {
+            plan: Some(RelocationPlan {
+                conflicts: Vec::new(),
+                blocking: vec![RelocationBlocker {
+                    code: "x.refused".to_owned(),
+                    message: "`mail_private` is full".to_owned(),
+                }],
+                ..relocation.plan.clone().unwrap()
+            }),
+            ..relocation.clone()
+        };
+        let seen = for_tenant(only_blocker, &["mail_private"]).plan.unwrap();
+        assert_eq!(seen.blocking.len(), 1);
+        assert_eq!(seen.blocking[0].code, WITHHELD_CODE);
         // Lỗi nội bộ và số xung đột sau kế hoạch: câu chung.
         let internal = TenantRelocation {
             error: Some("internal_error: disk full".to_owned()),

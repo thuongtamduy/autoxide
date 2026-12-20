@@ -3446,7 +3446,8 @@ export type Data_RelocationPlan = {
     placement: string;
     /**
      * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
-     * reasons about tables its data export leaves out are replaced by one blocker `tenancy.relocation_withheld`.
+     * blocking reasons about tables its data export leaves out are replaced by one blocker
+     * `tenancy.relocation_withheld` (no count; `ready` stays as it was).
      */
     ready: boolean;
     /** Rows that move or are copied. */
@@ -10318,7 +10319,8 @@ export type RelocationPlan = {
   placement: string;
   /**
    * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
-   * reasons about tables its data export leaves out are replaced by one blocker `tenancy.relocation_withheld`.
+   * blocking reasons about tables its data export leaves out are replaced by one blocker
+   * `tenancy.relocation_withheld` (no count; `ready` stays as it was).
    */
   ready: boolean;
   /** Rows that move or are copied. */

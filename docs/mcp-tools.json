@@ -21519,7 +21519,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nreasons about tables its data export leaves out are replaced by one blocker `tenancy.relocation_withheld`.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -21890,7 +21890,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nreasons about tables its data export leaves out are replaced by one blocker `tenancy.relocation_withheld`.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -29454,7 +29454,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nreasons about tables its data export leaves out are replaced by one blocker `tenancy.relocation_withheld`.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -30531,7 +30531,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nreasons about tables its data export leaves out are replaced by one blocker `tenancy.relocation_withheld`.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
