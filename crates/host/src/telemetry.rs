@@ -225,19 +225,27 @@ fn resource(config: &TraceConfig, instance_id: &str) -> Resource {
 }
 
 /// The HTTP client of the three exporters. It never follows a redirect, so the OTLP headers (often an API key) are
-/// sent only to the configured collector, never to another address or over plain `http://` after a redirect.
+/// sent only to the configured collector, never to another address or over plain `http://` after a redirect. Each
+/// send times out after OpenTelemetry's default 10 seconds.
 fn http_client() -> Result<reqwest::blocking::Client, TelemetryError> {
     // `reqwest::blocking` mang runtime tokio riêng: dựng nó bên trong một runtime khác thì panic. Dựng ở thread riêng như
-    // thư viện OTLP tự làm, để an toàn dù `start` lỡ được gọi trong runtime.
-    std::thread::spawn(|| {
-        reqwest::blocking::Client::builder()
-            .timeout(OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-    })
-    .join()
-    .map_err(|_| TelemetryError("the thread building the OTLP HTTP client panicked".to_owned()))?
-    .map_err(|error| cannot_create("HTTP client for the", &error))
+    // thư viện OTLP tự làm, để an toàn dù `start` lỡ được gọi trong runtime. `Builder::spawn` trả lỗi thay vì panic khi
+    // hệ điều hành không tạo được thread.
+    std::thread::Builder::new()
+        .name("otlp-client".to_owned())
+        .spawn(|| client_builder().build())
+        .map_err(|error| cannot_create("HTTP client thread for the", &error))?
+        .join()
+        .map_err(|_| {
+            TelemetryError("the thread building the OTLP HTTP client panicked".to_owned())
+        })?
+        .map_err(|error| cannot_create("HTTP client for the", &error))
+}
+
+fn client_builder() -> reqwest::blocking::ClientBuilder {
+    reqwest::blocking::Client::builder()
+        .timeout(OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT)
+        .redirect(reqwest::redirect::Policy::none())
 }
 
 fn cannot_create(signal: &str, error: &impl fmt::Display) -> TelemetryError {
@@ -268,7 +276,10 @@ mod tests {
             )
             .route("/elsewhere", axum::routing::post(|| async { "followed" }));
         runtime.spawn(async move { axum::serve(listener, router).await.unwrap() });
-        let response = http_client()
+        // `no_proxy`: máy có `HTTP_PROXY` không làm test gửi qua proxy; mọi thứ khác đúng như client của bộ xuất.
+        let response = client_builder()
+            .no_proxy()
+            .build()
             .unwrap()
             .post(format!("http://{address}/v1/traces"))
             .header("api-key", "secret")

@@ -163,7 +163,7 @@ zip = { version = "9.9", default-features = false, features = ["deflate"] }
 # (`search::fold` của kernel). Đã có sẵn trong cây phụ thuộc (qua `webauthn_rp`).
 unicode-normalization = "0.1"
 # S3 / dịch vụ tương thích S3 của module `files`: chỉ dựng và ký request (AWS SigV4),
-# gửi bằng `reqwest` sẵn có. `rustcrypto`: ký bằng `hmac` / `sha2` đã có (không kéo aws-lc-rs); `full`: đọc
+# gửi bằng `reqwest` sẵn có. `rustcrypto`: ký bằng `hmac` / `sha2` đã có (không thêm thư viện mật mã); `full`: đọc
 # XML trả về (danh sách, multipart) và credential của IAM role (IMDS).
 rusty-s3 = { version = "0.12", default-features = false, features = ["rustcrypto", "full"] }
 # Địa chỉ cho `rusty-s3` (đã có trong cây phụ thuộc qua `reqwest`).
@@ -211,8 +211,8 @@ quote = "1.0.47"
 syn = { version = "3.0.10", features = ["full"] }
 base64 = "0.23"
 getrandom = "0.4"
-# Mã hoá secret khi lưu (AES-256-GCM) và kiểm chữ ký RS256 của OIDC: `ring` dùng thẳng (nhỏ, API gọn); TLS không dùng
-# nó (rustls chạy trên `aws-lc-rs`). `zeroize` đã có trong cây phụ thuộc qua RustCrypto.
+# Mã hoá secret khi lưu (AES-256-GCM), khoá Ed25519 của kernel và kiểm chữ ký RS256 của OIDC: `ring` dùng thẳng (nhỏ,
+# API gọn); TLS không dùng nó (rustls chạy trên `aws-lc-rs`). `zeroize` đã có trong cây phụ thuộc qua RustCrypto.
 ring = "0.17"
 zeroize = "1"
 # TOTP (RFC 6238). Chỉ bật `std` và `otpauth` (đường dẫn `otpauth://` cho ứng dụng

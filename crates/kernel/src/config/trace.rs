@@ -288,11 +288,26 @@ impl TraceConfig {
 
     pub fn read(reader: &mut ConfigReader) -> Result<Self, Invalid> {
         let otlp_endpoint = reader.optional_with(&OTLP_ENDPOINT, |raw| {
-            // `https://`: TLS bằng rustls + `aws-lc-rs` như mọi kết nối ra ngoài (`security/tls.rs`).
+            // `https://`: TLS bằng rustls + `aws-lc-rs` như mọi kết nối ra ngoài (`security/tls.rs`). Bộ xuất nối thêm
+            // `/v1/<tín hiệu>` vào chuỗi này, nên query / fragment làm request đi nhầm đường; user:password thì lọt vào
+            // thông báo lỗi của thư viện. `Url::parse` tự cắt khoảng trắng hai đầu, nên từ chối khoảng trắng trước.
             let raw = raw.trim_end_matches('/');
-            let host = raw.strip_prefix("http://").or_else(|| raw.strip_prefix("https://"));
-            if host.is_none_or(|host| host.is_empty() || host.starts_with('/')) || !raw.is_ascii() {
-                return Err("must be an `http://host:port` or `https://host[:port]` URL of an OpenTelemetry collector"
+            // `Url::parse` còn sửa hộ `https:///host` và `\` thành địa chỉ hợp lệ, nhưng thư viện OTLP đọc nguyên chuỗi
+            // (host rỗng): yêu cầu host đứng ngay sau `://`.
+            let valid = raw.is_ascii()
+                && !raw.contains(|c: char| c.is_whitespace() || c == '\\')
+                && raw.split_once("://").is_some_and(|(_, rest)| !rest.starts_with('/'))
+                && url::Url::parse(raw).is_ok_and(|url| {
+                    matches!(url.scheme(), "http" | "https")
+                        && url.host_str().is_some_and(|host| !host.is_empty())
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                        && url.query().is_none()
+                        && url.fragment().is_none()
+                });
+            if !valid {
+                return Err("must be an `http://host:port` or `https://host[:port]` URL of an OpenTelemetry collector \
+                            (a path is allowed; no user, query or fragment)"
                     .to_owned());
             }
             Ok(raw.to_owned())
@@ -494,6 +509,10 @@ mod tests {
     fn https_duoc_nhan() {
         let config = read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "https://otel.example.com/")]).unwrap();
         assert_eq!(config.otlp_endpoint.as_deref(), Some("https://otel.example.com"));
+        // Collector sau một đường dẫn tiền tố của reverse proxy.
+        let config =
+            read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "https://gw.example.com:8443/otlp/")]).unwrap();
+        assert_eq!(config.otlp_endpoint.as_deref(), Some("https://gw.example.com:8443/otlp"));
     }
 
     #[test]
@@ -504,6 +523,17 @@ mod tests {
             "https://",
             "https:///",
             "http:////",
+            "https:///collector",
+            "https:\\\\collector",
+            "https://:443",
+            "http://collector:abc",
+            "https://user:pw@collector",
+            "http://collector:4318?x=1",
+            "https://collector#frag",
+            "https://?",
+            "https://#",
+            "https://@",
+            "https://col lector",
             "ftp://collector",
             "https://cộng.vn",
         ] {

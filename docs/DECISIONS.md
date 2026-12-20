@@ -3229,23 +3229,19 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **`/metrics` chỉ phục vụ trên `AUTOXIDE_HTTP_METRICS_ADDRESS`** (port riêng), không bao giờ trên port API, vì không có
   xác thực: bật `AUTOXIDE_HTTP_METRICS` mà thiếu địa chỉ thì `serve` và `doctor` từ chối. Nhãn số đo
   không dùng ID khách / tổ chức / người (gate `metric-labels`).
-- **TLS: rustls với provider `aws-lc-rs`, một provider duy nhất** (rà 20/12/2026): `rustls` (`aws-lc-rs`), `sqlx`
-  (`tls-rustls-aws-lc-rs`; SeaORM chỉ `runtime-tokio` vì `runtime-tokio-rustls` bật TLS `ring` của sqlx), `lettre`
-  (`aws-lc-rs`), `reqwest` (`rustls`); `deny.toml` cấm feature `ring` của rustls (`[[bans.features]]`).
-  `security/tls.rs` cài `rustls::crypto::aws_lc_rs::default_provider()` làm mặc định của tiến trình.
+- **TLS: rustls với provider `aws-lc-rs`, một provider duy nhất** (rà 20/12/2026): mọi thư viện TLS bật `aws-lc-rs`
+  (SeaORM chỉ `runtime-tokio`, TLS của sqlx bật riêng ở kernel); `deny.toml` cấm feature `ring` của rustls.
   Vì: provider `ring` của rustls deprecated (không có trao đổi khoá hậu lượng tử); `aws-lc-rs` là mặc định của rustls,
-  đặt X25519MLKEM768 đầu danh sách. `ring` vẫn dùng thẳng (`Sealer` AES-256-GCM, RS256 của OIDC), không qua rustls.
-  Build: `aws-lc-sys` 0.48 dựng bằng `cc` (không cần CMake) trên mọi nền tảng phát hành; Windows x86_64 dùng NASM dựng
-  sẵn (feature `prebuilt-nasm` rustls bật), nên `Dockerfile` và workflow không thêm công cụ. License của nó (ISC, MIT,
-  Apache-2.0, BSD-3-Clause) đã nằm trong `deny.toml`. `AWS_LC_SYS_USE_SYSTEM=0` (`.cargo/config.toml`): không link
-  AWS-LC cài sẵn trên máy build.
-  Giới hạn: không bật FIPS — feature `fips` thay `aws-lc-sys` bằng `aws-lc-fips-sys`, dựng bằng CMake + Go; test
-  `security::tls` khẳng định `fips()` là `false`, bật FIPS thì sửa test đó cùng lúc.
-- **Trace OTLP qua `http://` hay `https://`**: `https://` đi bằng reqwest + rustls (`aws-lc-rs`) như mọi kết nối ra ngoài,
-  kiểm chứng chỉ bằng kho của hệ điều hành. Client của bộ xuất không theo redirect (`crates/host/src/telemetry.rs`), để
-  header OTLP (thường mang API key) chỉ tới đúng collector đã cấu hình.
-  Giới hạn: chưa có test bắt tay TLS thật tới collector (repo không có công cụ sinh chứng chỉ test, và kho chứng chỉ
-  của hệ điều hành không thay được trong test); test chỉ phủ đọc cấu hình.
+  đặt X25519MLKEM768 đầu danh sách. Crate `ring` vẫn dùng thẳng (AES-256-GCM, Ed25519, RS256 của OIDC).
+  Build: `aws-lc-sys` 0.48 dựng bằng `cc`, không cần CMake; Windows x86_64 dùng NASM dựng sẵn (`prebuilt-nasm`);
+  `AWS_LC_SYS_USE_SYSTEM=0` (`.cargo/config.toml`) để không link AWS-LC cài sẵn trên máy build.
+  Giới hạn: không bật FIPS — feature `fips` thêm `aws-lc-fips-sys` (CMake + Go) cho aws-lc-rs dùng; test `security::tls`
+  khẳng định `fips()` là `false`.
+- **Trace OTLP qua `http://` hay `https://`**: kiểm chứng chỉ bằng kho của hệ điều hành; client của bộ xuất không theo
+  redirect, để header OTLP (thường mang API key) chỉ tới đúng collector.
+  Giới hạn: timeout mỗi lần gửi cố định 10 giây (mặc định của OpenTelemetry), `OTEL_EXPORTER_OTLP_TIMEOUT` không đổi
+  được; chưa có test bắt tay TLS thật tới collector (repo không sinh chứng chỉ test, kho của hệ điều hành không thay
+  được trong test).
 - **Metrics và log qua OTLP** mặc định tắt; metrics qua cầu nối tự viết (không thêm crate), log qua
   `opentelemetry-appender-tracing`.
 - **Nhật ký request theo khách** (`kernel_request_log`): không thân / header xác thực / query. Mặc định bỏ lần đọc thành

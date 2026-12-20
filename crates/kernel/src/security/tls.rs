@@ -1,9 +1,9 @@
 //! The program's TLS: rustls with the `aws-lc-rs` crypto provider, the only provider compiled in.
 //!
-//! `aws-lc-rs` offers the post-quantum hybrid key exchange X25519MLKEM768 first, then X25519, P-384 and P-256.
-//! [`install_crypto_provider`] makes it the process-wide default, so every rustls user in the process (HTTP client,
-//! SMTP, database driver) negotiates with the same settings. Call it before building a TLS client; calling it again is
-//! cheap.
+//! `aws-lc-rs` offers the post-quantum hybrid key exchange X25519MLKEM768 first, then P-384, X25519 and P-256. The
+//! HTTP client and SMTP use the process-wide default provider and fall back to `aws-lc-rs` when none is installed; the
+//! database driver always builds its own `aws-lc-rs` provider. [`install_crypto_provider`] is therefore optional: it
+//! pins the process default explicitly, and calling it again is cheap.
 
 use rustls::crypto::CryptoProvider;
 use rustls::crypto::aws_lc_rs::default_provider;

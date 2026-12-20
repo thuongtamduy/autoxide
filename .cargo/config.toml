@@ -12,6 +12,7 @@ LIBSQLITE3_FLAGS = "-DSQLITE_ENABLE_QPSG"
 # đó): request qua khoảng 20 lớp middleware, bản debug tốn sát 2 MiB mặc định nên test dài từng tràn stack trên CI.
 # Cùng cỡ với thread của runtime tokio trong binary (`WORKER_STACK_BYTES`, `crates/app/src/commands/mod.rs`).
 RUST_MIN_STACK = "8388608"
-# `aws-lc-sys` (thư viện mật mã của TLS) luôn dựng từ mã nguồn đi kèm, không tự dò một AWS-LC cài sẵn trên máy (qua
-# `OPENSSL_DIR` / pkg-config): binary giống nhau trên mọi máy build, không phụ thuộc thư viện hệ thống.
+# `aws-lc-sys` (thư viện mật mã của TLS) dựng từ mã nguồn đi kèm, không tự dò một AWS-LC cài sẵn trên máy (qua
+# `OPENSSL_DIR` / pkg-config): binary giống nhau trên mọi máy build, không phụ thuộc thư viện hệ thống. Biến đặt sẵn
+# trong môi trường vẫn thắng giá trị này.
 AWS_LC_SYS_USE_SYSTEM = "0"
