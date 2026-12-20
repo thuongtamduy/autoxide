@@ -1388,7 +1388,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nút trong rào (tra nút theo lô `ShareTarget::targets`), không lộ id ngoài rào; vị trí chỉ dừng ở mục trả ra hay ở mốc
   ổn định, nên con trỏ không nêu id hay lúc kết thúc của chia sẻ bị rào lọc. Mọi trang (kể cả rỗng) mang
   `pagination.resume_cursor` (vị trí cuối trang). Không con trỏ (thiết bị vừa tải danh sách): dòng thay đổi và chia sẻ
-  kết thúc đều từ đầu hạn giữ (vị trí dòng thay đổi "từ đầu" là UUID rỗng trong con trỏ) — chia sẻ kết thúc giữa lúc tải
+  kết thúc đều từ đầu hạn giữ, không trước mốc tách / gộp khách (vị trí dòng thay đổi "từ đầu" là UUID rỗng trong
+  con trỏ) — chia sẻ kết thúc giữa lúc tải
   danh sách và lúc gọi cũng tới; con trỏ chưa qua dòng nào mà vị trí chia sẻ kết thúc trước lần tách / gộp khách thì
   410 như con trỏ cũ. Vì sao không trả con trỏ bắt đầu kèm danh sách: danh sách đọc `read()` (có thể bản sao
   trễ), mốc tính lúc tải có thể đi trước dữ liệu bản sao đã thấy; đọc lại từ đầu hạn giữ không cần giả định độ trễ.

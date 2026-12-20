@@ -326,3 +326,45 @@ async fn con_tro_dau_truoc_tach_gop_khach_het_han() {
     .await
     .unwrap();
 }
+
+// Sau lần tách / gộp khách, lần gọi không con trỏ không đưa ra vị trí trước mốc (chia sẻ kết thúc trước mốc đã phản
+// ánh trong danh sách tải sau mốc): đi theo `next_cursor` từng mục một không gặp 410.
+#[tokio::test]
+async fn khong_con_tro_sau_tach_gop_khach_khong_tra_vi_tri_truoc_moc() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        for index in 0..3 {
+            let note = create(&app, "north", &format!("north {index}"), tree.a).await;
+            let (status, shared) =
+                share(&app, "north", &note, "user", Uuid::from_u128(2), "viewer").await;
+            assert_eq!(status, StatusCode::CREATED, "{shared}");
+            let id = shared["data"]["id"].as_str().unwrap();
+            let (status, _) =
+                call(&app, "DELETE", &format!("/kernel/shares/{id}"), "north", None).await;
+            assert_eq!(status, StatusCode::NO_CONTENT);
+        }
+        settle_endings(&app).await;
+        let write = app.default_tenant().db().begin_write().await.unwrap();
+        write
+            .sql(
+                "INSERT INTO notes_changes (tenant_id, id, resource, record_id, org_id, owner_id, deleted, changed_at) \
+                 VALUES (:tenant, :id, '~reset', :run, NULL, NULL, :deleted, :at)",
+            )
+            .bind("id", Uuid::now_v7())
+            .bind("run", Uuid::now_v7())
+            .bind("deleted", true)
+            .bind("at", Timestamp::now())
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        // `walk` đòi 200 ở mọi trang.
+        let (items, cursors) = walk(&app, "south", None, 1).await;
+        assert!(marks(&items).is_empty(), "{items:?}");
+        for cursor in cursors {
+            page(&app, "south", Some(&cursor), 1).await;
+        }
+    })
+    .await
+    .unwrap();
+}

@@ -29,6 +29,8 @@ enum Way {
     PasswordRevokingAll,
     /// Đặt lại mật khẩu qua mail: passkey (không phải yếu tố thứ hai bắt buộc của role) bị gỡ.
     PasswordReset,
+    /// Đặt lại mật khẩu qua mail khi tài khoản chưa từng có yếu tố thứ hai: không mất gì.
+    PasswordResetWithoutFactor,
 }
 
 /// Mật khẩu mới hợp lệ (đủ dài, không chứa tên / email).
@@ -211,7 +213,7 @@ async fn lose(test: &TestDatabase, way: Way, spare: bool) -> (usize, i64) {
                 call(&app, "POST", "/me/password", Some(&ada), Some(body)).await;
             (status, body)
         }
-        Way::PasswordReset => {
+        Way::PasswordReset | Way::PasswordResetWithoutFactor => {
             let body = json!({"email": "ada@example.com"});
             let (status, _, asked) = call(&app, "POST", "/password-reset", None, Some(body)).await;
             assert_eq!(status, StatusCode::ACCEPTED, "{asked}");
@@ -283,6 +285,16 @@ async fn dat_lai_mat_khau_go_passkey_ket_thuc_quyen_tam_rut_chia_se() {
     TestDatabase::run(async |test| assert_eq!(lose(test, Way::PasswordReset, false).await, (0, 0)))
         .await
         .unwrap();
+}
+
+// Chưa từng có yếu tố thứ hai: đặt lại mật khẩu không gỡ gì, quyền tạm và chia sẻ còn nguyên.
+#[tokio::test]
+async fn dat_lai_mat_khau_khong_co_yeu_to_thu_hai_giu_quyen_tam() {
+    TestDatabase::run(async |test| {
+        assert_eq!(lose(test, Way::PasswordResetWithoutFactor, false).await, (1, 1));
+    })
+    .await
+    .unwrap();
 }
 
 // Khách bắt mọi nhân sự bật MFA (`auth.require_mfa`): kích hoạt role (không tự đòi MFA) cần MFA với nhân sự, không với
@@ -424,6 +436,30 @@ async fn tat_mfa_dua_voi_kich_hoat_khong_de_lai_quyen_tam() {
                 services.roles.activate(&tenant, &principal, input(&tenant, role_id)),
             );
             reset.unwrap();
+            if let Err(error) = activated {
+                assert_eq!(error.code(), "auth.role_requires_mfa", "vòng {round}");
+            }
+            assert_eq!(running(&tenant, ada_id).await, 0, "vòng {round}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Gỡ passkey (yếu tố thứ hai duy nhất) đua với kích hoạt role đòi MFA: sau cả hai không còn lần kích hoạt nào chạy.
+#[tokio::test]
+async fn go_passkey_dua_voi_kich_hoat_khong_de_lai_quyen_tam() {
+    TestDatabase::run(async |test| {
+        let (_app, services, ada_id, role_id) = strict_role(test).await;
+        let tenant = services.tenant.clone();
+        let principal = autoxide_kernel::access::Principal::new(ada_id, Vec::<String>::new());
+        for round in 0..8 {
+            let key = passkey(&tenant, ada_id).await;
+            let (removed, activated) = tokio::join!(
+                services.passkeys.remove_for(&tenant, Actor::system(), ada_id, key),
+                services.roles.activate(&tenant, &principal, input(&tenant, role_id)),
+            );
+            removed.unwrap();
             if let Err(error) = activated {
                 assert_eq!(error.code(), "auth.role_requires_mfa", "vòng {round}");
             }

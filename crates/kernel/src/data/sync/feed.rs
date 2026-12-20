@@ -137,8 +137,13 @@ impl SyncLog {
         // Rào nút xét NGAY khi đọc, trước khi tính vị trí: vị trí chỉ dừng ở mục trả ra hay ở mốc ổn định, không bao giờ
         // ở chia sẻ bị rào lọc (con trỏ không lộ id hay lúc kết thúc của nó). Đọc tiếp từng lô tới khi đủ `limit + 1` mục
         // qua rào hay hết phần đã ổn định.
-        let start_ended =
-            cursor.map_or((Timestamp::now() - self.keep, Uuid::nil()), |cursor| cursor.ended);
+        // Không con trỏ: từ đầu hạn giữ, nhưng không trước mốc tách / gộp khách (danh sách tải sau mốc đã phản ánh các
+        // lần kết thúc trước mốc; con trỏ trước mốc bị 410 — trả ra thì thiết bị tải lại mãi).
+        let origin = std::cmp::max(
+            Timestamp::now() - self.keep,
+            reset.and_then(cursor_time).unwrap_or_default(),
+        );
+        let start_ended = cursor.map_or((origin, Uuid::nil()), |cursor| cursor.ended);
         let shared = resource.shares.is_some();
         let take = u64::from(limit) + 1;
         let mut ended = Vec::new();

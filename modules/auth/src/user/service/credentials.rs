@@ -324,9 +324,13 @@ impl UserService {
             let all_staff = self.mfa_policy().all_staff(tenant).await?;
             let keep = mode == PasswordWrite::Recovery
                 && crate::role::passkey_required_on(transaction, id, all_staff).await?;
-            if !keep {
+            let removed = if keep {
+                0
+            } else {
                 crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, id, false)
-                    .await?;
+                    .await?
+            };
+            if removed > 0 {
                 // Passkey là yếu tố thứ hai cuối cùng: quyền tạm kết thúc, chia sẻ làm bằng nó bị rút (dòng người dùng đã
                 // khoá ở câu cập nhật trên, và chưa câu nào đụng dòng chia sẻ: thứ tự khoá như mọi đường).
                 self.end_temporary_access_if_no_second_factor(transaction, tenant, actor, id)
