@@ -380,7 +380,11 @@ impl TenantRelocations {
         let policies = self.setup.policies()?;
         // Ánh xạ của lượt gộp bị từ chối (dòng đích không có, sai hợp đồng) là lý do chặn, kế hoạch vẫn báo phần còn
         // lại; không hỏi được (database…) là lỗi.
-        let refused = match policies.apply_remaps(&tables, &mut resolved, &mut context).await {
+        let retained = self.setup.retained()?;
+        let refused = match policies
+            .apply_remaps(&tables, &mut resolved, &mut context, None, &retained)
+            .await
+        {
             Err(error) if super::remap::is_refusal(&error) => Some(error),
             other => {
                 other?;

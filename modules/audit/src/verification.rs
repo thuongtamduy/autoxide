@@ -270,6 +270,14 @@ impl AuditService {
                     "the result of the last check cannot be proven any more (its key was retired); request a new check",
                 ),
             },
+            // Kết quả không ký vì khoá chuỗi đang hoạt động bị sửa tay (`record_check`), mà khoá đã mở lại được (khôi
+            // phục từ bản sao lưu): vẫn hỏng, giữ lý do thật thay vì "kết quả bị sửa".
+            (None, None)
+                if row.status.as_deref() == Some("broken")
+                    && row.reason.as_deref() == Some(crate::chain::KEY_TAMPERED) =>
+            {
+                blank_result(&mut answer, "broken", crate::chain::KEY_TAMPERED);
+            }
             // Có kết quả mà mất chữ ký: chỉ ghi thẳng database mới ra như vậy.
             _ => blank_result(
                 &mut answer,

@@ -130,6 +130,14 @@ struct ByName {
     many: AtomicBool,
     twice: AtomicBool,
     identity: AtomicBool,
+    /// Ánh xạ `admin` sang dòng có id của `viewer` (khách nhận cũng có dòng mang id đó, khách bị gộp vẫn giữ nó).
+    onto_kept: AtomicBool,
+    /// Ánh xạ một dòng khách bị gộp không có.
+    foreign: AtomicBool,
+    /// Trả quá 1000 cặp.
+    flood: AtomicBool,
+    /// Hook lỗi (database…): lỗi của bước, không phải từ chối.
+    down: AtomicBool,
 }
 
 impl ByName {
@@ -141,6 +149,10 @@ impl ByName {
             many: AtomicBool::new(false),
             twice: AtomicBool::new(false),
             identity: AtomicBool::new(false),
+            onto_kept: AtomicBool::new(false),
+            foreign: AtomicBool::new(false),
+            flood: AtomicBool::new(false),
+            down: AtomicBool::new(false),
         })
     }
 
@@ -177,9 +189,23 @@ impl MergeRemap for ByName {
         let viewer = named(&source, self.table, context.source_tenant(), "viewer").await?;
         source.finish().await?;
         target.finish().await?;
+        if self.down.load(Ordering::SeqCst) {
+            return Err(autoxide_kernel::error::Error::internal("the hook's database is down"));
+        }
         let (Some(from), Some(to)) = (from, to) else { return Ok(Vec::new()) };
         if self.wrong.load(Ordering::SeqCst) {
             return Ok(vec![(from, Uuid::now_v7())]);
+        }
+        if self.flood.load(Ordering::SeqCst) {
+            return Ok((0..1001).map(|_| (Uuid::now_v7(), Uuid::now_v7())).collect());
+        }
+        if self.foreign.load(Ordering::SeqCst) {
+            return Ok(vec![(Uuid::now_v7(), to)]);
+        }
+        if self.onto_kept.load(Ordering::SeqCst)
+            && let Some(viewer) = viewer
+        {
+            return Ok(vec![(from, viewer)]);
         }
         let mut pairs = vec![(from, to)];
         if self.twice.load(Ordering::SeqCst) {
@@ -396,7 +422,8 @@ async fn roles_of(database: &Database, member: Uuid) -> Vec<Uuid> {
         .collect()
 }
 
-/// Chạy lượt tới `switched`, rồi (hàm `after` đổi câu trả lời của module…) tới hết.
+/// Chạy lượt tới `frozen` (bước đóng băng đã lưu câu trả lời của hook), rồi (hàm `after` đổi câu trả lời của
+/// module…) tới hết.
 async fn run_merge(
     service: &TenantRelocations,
     merge: &RelocationInput,
@@ -404,7 +431,7 @@ async fn run_merge(
 ) -> autoxide_kernel::unstable::tenancy::TenantRelocation {
     let started = service.start(Actor::system(), merge, None, false).await.unwrap();
     let mut step = service.step(started.id, "test").await.unwrap();
-    while step.state != "switched" {
+    while step.state != "frozen" {
         assert_ne!(step.state, "failed", "{step:?}");
         step = service.step(started.id, "test").await.unwrap();
     }
@@ -456,7 +483,8 @@ async fn gop_hai_khach_doc_lap_anh_xa_role_dung_san() {
         assert_eq!(rows("crew_perm_notes"), 2, "`read`'s note and the loose note: {plan:?}");
         assert_eq!(rows("crew_badges"), 1, "only `silver` goes: {plan:?}");
 
-        // Sau bước chuyển khách nhận phục vụ lại: câu trả lời của module đổi (role đích bị xoá…) không giữ lượt lại.
+        // Sau bước đóng băng câu trả lời của module đổi (hook không tất định, role đích bị xoá sau bước chuyển…): bước
+        // chép, kiểm dùng bản đồ đã lưu, không hỏi lại.
         let done = run_merge(&service, &merge, || remap.wrong.store(true, Ordering::SeqCst)).await;
         assert_eq!(done.state, "done", "{done:?}");
         let (alpha, beta) = (crews.alpha.database(), crews.beta.database());
@@ -565,17 +593,28 @@ async fn anh_xa_sang_dong_khong_co_thi_chan() {
 /// `tenancy.relocation_remap_invalid`, lượt không bắt đầu.
 #[tokio::test]
 async fn anh_xa_sai_hop_dong_bi_tu_choi() {
-    for case in ["many", "twice", "column"] {
+    for case in ["many", "twice", "column", "onto_kept", "foreign", "flood"] {
         TestDatabase::run(async |test| {
             let remap = ByName::roles();
             let mut crew = Crew::new(Some(remap.clone()));
             match case {
                 "many" => remap.many.store(true, Ordering::SeqCst),
                 "twice" => remap.twice.store(true, Ordering::SeqCst),
+                "onto_kept" => remap.onto_kept.store(true, Ordering::SeqCst),
+                "foreign" => remap.foreign.store(true, Ordering::SeqCst),
+                "flood" => remap.flood.store(true, Ordering::SeqCst),
                 _ => crew.references.push(("crew_members", "no_such_column")),
             }
             let app = crew_app(test, crew).await;
             let crews = crews(&app).await;
+            // Tách rồi gộp lại: khách nhận có dòng mang cùng id với `viewer` của khách bị gộp.
+            insert(
+                crews.alpha.database(),
+                "crew_roles",
+                &["id", "tenant_id", "name"],
+                vec![crews.viewer.into(), crews.alpha.id().as_uuid().into(), "viewer".into()],
+            )
+            .await;
             let service = app.api::<TenantRelocations>().unwrap();
             let merge = merge_beta(crews.alpha.id());
             let plan = service.plan(&merge, Language::En).await.unwrap();
@@ -621,6 +660,67 @@ async fn anh_xa_dong_vao_chinh_no_khong_doi_gi() {
             Some(crews.viewer)
         );
         assert_eq!(count(alpha, "crew_role_perms", crews.alpha.id()).await, 3, "all, write, read");
+    })
+    .await
+    .unwrap();
+}
+
+/// Hook lỗi ở bước đóng băng (database của nó…): lỗi của bước, lượt không thành `failed`, chạy lại thì tiếp.
+#[tokio::test]
+async fn hook_loi_o_buoc_dong_bang_thi_chay_lai() {
+    TestDatabase::run(async |test| {
+        let remap = ByName::roles();
+        let app = crew_app(test, Crew::new(Some(remap.clone()))).await;
+        let crews = crews(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let merge = merge_beta(crews.alpha.id());
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        remap.down.store(true, Ordering::SeqCst);
+        let mut failed = None;
+        for _ in 0..10 {
+            match service.step(started.id, "test").await {
+                Ok(step) => assert_ne!(step.state, "failed", "{step:?}"),
+                Err(error) => {
+                    failed = Some(error);
+                    break;
+                }
+            }
+        }
+        assert!(failed.is_some(), "the freeze step reports the hook's error");
+        assert_ne!(service.get(started.id).await.unwrap().state, "failed");
+        remap.down.store(false, Ordering::SeqCst);
+        let done = service.run(started.id, "test").await.unwrap();
+        assert_eq!(done.state, "done", "{done:?}");
+        let alpha = crews.alpha.database();
+        assert_eq!(
+            column_of(alpha, "crew_members", "role_id", crews.boss).await,
+            Some(crews.alpha_admin)
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách nhận ghi được tới lúc đóng băng: luật nó tạo sau kế hoạch trùng luật (đã viết lại) sắp sang thì bước đóng băng
+/// tính lại xung đột và dừng lượt trước khi chép gì, hai khách phục vụ lại — không để bước kiểm lệch mãi.
+#[tokio::test]
+async fn xung_dot_moi_sau_ke_hoach_thi_dong_bang_dung_luot() {
+    TestDatabase::run(async |test| {
+        let mut crew = Crew::new(Some(ByName::roles()));
+        crew.references.push(("crew_rules", "role_id"));
+        let app = crew_app(test, crew).await;
+        let crews = crews(&app).await;
+        rule(crews.beta.database(), crews.beta.id(), crews.beta_admin).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let merge = merge_beta(crews.alpha.id());
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        rule(crews.alpha.database(), crews.alpha.id(), crews.alpha_admin).await;
+        let stopped = service.run(started.id, "test").await.unwrap();
+        assert_eq!(stopped.state, "failed", "{stopped:?}");
+        assert!(stopped.tables.is_empty(), "nothing copied: {stopped:?}");
+        assert_eq!(count(crews.alpha.database(), "crew_members", crews.alpha.id()).await, 0);
+        assert_eq!(tenant(&app, SOURCE).await.status().as_str(), "active");
+        assert_eq!(tenant(&app, TARGET).await.status().as_str(), "active");
     })
     .await
     .unwrap();

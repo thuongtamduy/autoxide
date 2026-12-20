@@ -15,18 +15,20 @@ use crate::transfer::{TenantTables, tenant_is};
 /// Maps rows of one table of the merged tenant onto rows the receiving tenant already has, before a merge copies
 /// anything ([`Relocation::merge_remap`](super::Relocation::merge_remap)).
 ///
-/// When it is asked: when the plan is built, at the end of the freeze step, and at the copy and verify steps (both
-/// tenants are frozen from the freeze step until the switch, so it must answer the same each time). Not after the
-/// switch: the receiving tenant serves again then. Read both tenants through [`RelocationContext::source_snapshot`]
-/// and [`RelocationContext::target_snapshot`]; change nothing.
+/// When it is asked: when the plan is built and at the end of the freeze step, once both tenants stopped taking
+/// writes. The run keeps that last answer: the copy and verify steps use it without asking again, so every step works
+/// with the same map. Read both tenants through [`RelocationContext::source_snapshot`] and
+/// [`RelocationContext::target_snapshot`]; change nothing.
 ///
 /// The answer:
 /// - one pair per mapped row: the key is a row of the merged tenant (`context.source_tenant()`), the value a live row
-///   (not in the trash) of the receiving tenant (`context.target_tenant()`), both by column `id`;
+///   (not in the trash) of the receiving tenant (`context.target_tenant()`), both by column `id`. The value must not be
+///   a row the merged tenant also holds by that ID and keeps (after a split, renamed there): references rewritten onto
+///   it would collide with that row's own;
 /// - one-to-one: two rows mapped onto the same row are refused, as rewritten references could then collide on a unique
 ///   index (one membership holding both roles). Map one of them and let the other move as it is;
 /// - after a split and a merge back, rows shared by ID are already the same row: leave them out (a pair mapping a row
-///   onto itself is ignored, so its new children at the merged tenant still go);
+///   onto itself is ignored, so its new children at the merged tenant still go; it still counts for one-to-one);
 /// - at most 1000 pairs (built-in rows); an empty list maps nothing.
 ///
 /// What the kernel does with it, on a merge only:
@@ -34,6 +36,8 @@ use crate::transfer::{TenantTables, tenant_is};
 /// - the rows that follow it ([`TablePolicy::FollowParent`], at any depth) are not copied either. They are dropped, not
 ///   merged: the receiving row's own children win. The merged role's extra permissions are lost, and its members get
 ///   the permissions of the receiving tenant's row;
+/// - the table must be one the kernel copies (not `custom` / `handled_by`) and not retained by law
+///   (`Manifest::retained_tables`): the clean step deletes the mapped rows at the merged tenant;
 /// - every declared reference to the table is rewritten to the receiving tenant's row while copying: the `references`
 ///   of `merge_remap`, and the `by_table.by_column` of a [`TablePolicy::Referenced`] on it. Only UUID columns of tables
 ///   the kernel copies can be rewritten: a reference in a `custom` / `handled_by` / `must_be_empty` table is refused,
@@ -47,9 +51,9 @@ use crate::transfer::{TenantTables, tenant_is};
 ///
 /// Refusals: a mapped-to row the receiving tenant does not have (`tenancy.relocation_remap_missing`), an answer or a
 /// declaration that breaks this contract (`tenancy.relocation_remap_invalid`). The plan lists them as blocking and the
-/// run does not start; at the end of the freeze step they stop the run and both tenants are served again; at the copy
-/// and verify steps (the hook answered differently while both tenants were frozen) they stop the step, which runs
-/// again. An error of the hook itself (database…) is an error of the step, which runs again.
+/// run does not start; at the end of the freeze step they stop the run and both tenants are served again (so does a
+/// conflict the receiving tenant created after the plan: the freeze step checks conflicts again). An error of the hook
+/// itself (database…) is an error of the step, which runs again.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -99,6 +103,19 @@ impl Remaps {
     /// Columns of `table` to rewrite.
     pub(crate) fn columns(&self, table: &str) -> &[Rewritten] {
         self.columns.get(table).map_or(&[], Vec::as_slice)
+    }
+
+    /// The maps, to store at the end of the freeze step ([`StoredRemaps`]).
+    pub(crate) fn answers(&self) -> StoredRemaps {
+        self.tables
+            .iter()
+            .map(|(table, map)| {
+                let mut pairs: Vec<(Uuid, Uuid)> =
+                    map.iter().map(|(from, to)| (*from, *to)).collect();
+                pairs.sort_unstable();
+                (table.clone(), pairs)
+            })
+            .collect()
     }
 
     /// `values` (of `columns` of a row of `table` at the merged tenant, as text: `transfer::canonical`) as the copy
@@ -157,20 +174,109 @@ fn missing(table: &str, missing: u64) -> Error {
     .with_param("missing", missing)
 }
 
+/// The answers of the hooks at the end of the freeze step, by remapped table (`Options::remaps`).
+pub(crate) type StoredRemaps = std::collections::BTreeMap<String, Vec<(Uuid, Uuid)>>;
+
+/// The map of one answer, checked against the contract: at most [`MAX_PAIRS`] pairs, one-to-one (a pair mapping a
+/// row onto itself counts too: `R → R` with `A → R` is two rows onto `R`); pairs mapping a row onto itself are left
+/// out.
+fn checked_map(table: &str, pairs: Vec<(Uuid, Uuid)>) -> Result<IdMap, Error> {
+    if pairs.len() > MAX_PAIRS {
+        return Err(invalid(table, format!("it maps {} rows, more than {MAX_PAIRS}", pairs.len())));
+    }
+    let mut all = IdMap::new();
+    for (from, to) in pairs {
+        if all.insert(from, to).is_some_and(|before| before != to) {
+            return Err(invalid(table, format!("row {from} is mapped onto two rows")));
+        }
+    }
+    let targets: HashSet<Uuid> = all.values().copied().collect();
+    // Một-một: hai dòng ánh xạ vào cùng một dòng thì tham chiếu viết lại có thể trùng unique ở đích (một thành viên giữ
+    // cả hai role), lượt kẹt ở bước kiểm.
+    if targets.len() != all.len() {
+        return Err(invalid(table, "two rows are mapped onto the same row; map one-to-one"));
+    }
+    // Dòng ánh xạ vào chính nó (tách rồi gộp lại: cùng một dòng): không có gì để ánh xạ. Giữ nó trong bản đồ thì dòng
+    // đó và dòng con mới của nó ở khách bị gộp bị bỏ, trái với "không đổi gì".
+    all.retain(|from, to| from != to);
+    Ok(all)
+}
+
+/// Checks the rows of `map` in the databases: every key is a row of the merged tenant; every value a live row of the
+/// receiving tenant, and not a row the merged tenant keeps (copies) itself — after a split and a merge back both
+/// tenants hold the row by the same ID, and the rewritten references would then collide with that row's own.
+async fn check_rows(
+    tables: &TenantTables,
+    table: &str,
+    map: &IdMap,
+    context: &RelocationContext,
+) -> Result<(), Error> {
+    let count = |database: &crate::database::Database, condition: Condition| {
+        let database = database.clone();
+        async move {
+            tables
+                .count_matching(&database, table, condition)
+                .await
+                .map_err(|error| Error::internal(error.to_string()))
+        }
+    };
+    let id = || Expr::col(Alias::new("id"));
+    let keys: Vec<Uuid> = map.keys().copied().collect();
+    let wanted: Vec<Uuid> = map.values().copied().collect();
+    let found = count(
+        context.source(),
+        tenant_is(context.source_tenant()).add(id().is_in(keys.iter().copied())),
+    )
+    .await?;
+    if found != keys.len() as u64 {
+        return Err(invalid(table, "it maps rows the merged tenant does not have"));
+    }
+    // Dòng đích: của khách nhận, còn sống (dòng trong thùng rác không phải "dòng khách nhận đang có").
+    let mut exists = tenant_is(context.target_tenant()).add(id().is_in(wanted.iter().copied()));
+    if tables.has_column(table, crate::db::trash::DELETED_AT) {
+        exists = exists.add(Expr::col(Alias::new(crate::db::trash::DELETED_AT)).is_null());
+    }
+    let found = count(context.target(), exists).await?;
+    let expected = wanted.len() as u64;
+    if found < expected {
+        return Err(missing(table, expected - found));
+    }
+    if found > expected {
+        return Err(invalid(table, "column `id` is not unique within the receiving tenant"));
+    }
+    let kept = count(
+        context.source(),
+        tenant_is(context.source_tenant())
+            .add(id().is_in(wanted.iter().copied()))
+            .add(id().is_not_in(keys.iter().copied())),
+    )
+    .await?;
+    if kept > 0 {
+        return Err(invalid(
+            table,
+            format!("{kept} rows are mapped onto rows the merged tenant also has and keeps"),
+        ));
+    }
+    Ok(())
+}
+
 impl Policies {
     /// Whether a merge run has remaps to ask for.
     pub(crate) fn has_remaps(&self, kind: RelocationKind) -> bool {
         kind == RelocationKind::Merge && !self.remaps.is_empty()
     }
 
-    /// On a merge, asks every `merge_remap` hook, checks the mapped-to rows exist at the receiving tenant, leaves the
-    /// mapped rows (and the rows that follow them) out of the `resolved` tables, and keeps the maps in `context` for
-    /// the copy to rewrite the references. Nothing on a split.
+    /// On a merge, asks every `merge_remap` hook (or takes the answers `stored` at the end of the freeze step), checks
+    /// the maps, leaves the mapped rows (and the rows that follow them) out of the `resolved` tables, and keeps the
+    /// maps in `context` for the copy to rewrite the references. `retained`: tables retained by law, which cannot be
+    /// remapped. Nothing on a split.
     pub(crate) async fn apply_remaps(
         &self,
         tables: &TenantTables,
         resolved: &mut [Resolved],
         context: &mut RelocationContext,
+        stored: Option<&StoredRemaps>,
+        retained: &[&'static str],
     ) -> Result<(), Error> {
         if !self.has_remaps(context.kind()) {
             return Ok(());
@@ -182,27 +288,20 @@ impl Policies {
             if !tables.contains(declaration.table) {
                 continue;
             }
-            let pairs = declaration.hook.remap(context).await?;
-            if pairs.len() > MAX_PAIRS {
-                return Err(invalid(
-                    declaration.table,
-                    format!("it maps {} rows, more than {MAX_PAIRS}", pairs.len()),
-                ));
+            // Bước chép / kiểm dùng câu trả lời đã lưu ở cuối bước đóng băng (cùng một bản đồ cho mọi bước, hook
+            // không tất định cũng không làm lệch); kế hoạch và bước đóng băng hỏi hook.
+            let pairs = match stored {
+                Some(stored) => stored.get(declaration.table).cloned().unwrap_or_default(),
+                None => declaration.hook.remap(context).await?,
+            };
+            if pairs.is_empty() {
+                continue;
             }
-            let mut map = IdMap::new();
-            for (from, to) in pairs {
-                // Dòng ánh xạ vào chính nó (tách rồi gộp lại: cùng một dòng): không có gì để ánh xạ. Giữ nó trong
-                // bản đồ thì dòng đó và dòng con mới của nó ở khách bị gộp bị bỏ, trái với "không đổi gì".
-                if from == to {
-                    continue;
-                }
-                if map.insert(from, to).is_some_and(|before| before != to) {
-                    return Err(invalid(
-                        declaration.table,
-                        format!("row {from} is mapped onto two rows"),
-                    ));
-                }
+            if retained.contains(&declaration.table) {
+                // Bước dọn xoá dòng được ánh xạ ở khách bị gộp mà không chép: bảng luật bắt giữ thì mất dòng phải giữ.
+                return Err(invalid(declaration.table, "the table is retained by law"));
             }
+            let map = checked_map(declaration.table, pairs)?;
             if map.is_empty() {
                 continue;
             }
@@ -218,35 +317,7 @@ impl Policies {
                     "the table is not one the kernel copies by a UUID column `id`",
                 ));
             }
-            let wanted: HashSet<Uuid> = map.values().copied().collect();
-            // Một-một: hai dòng ánh xạ vào cùng một dòng thì tham chiếu viết lại có thể trùng unique ở đích (một thành
-            // viên giữ cả hai role), lượt kẹt ở bước kiểm.
-            if wanted.len() != map.len() {
-                return Err(invalid(
-                    declaration.table,
-                    "two rows are mapped onto the same row; map one-to-one",
-                ));
-            }
-            // Dòng đích: của khách nhận, còn sống (dòng trong thùng rác không phải "dòng khách nhận đang có").
-            let mut exists = tenant_is(context.target_tenant())
-                .add(Expr::col(Alias::new("id")).is_in(wanted.iter().copied()));
-            if tables.has_column(declaration.table, crate::db::trash::DELETED_AT) {
-                exists = exists.add(Expr::col(Alias::new(crate::db::trash::DELETED_AT)).is_null());
-            }
-            let found = tables
-                .count_matching(context.target(), declaration.table, exists)
-                .await
-                .map_err(|error| Error::internal(error.to_string()))?;
-            let expected = wanted.len() as u64;
-            if found < expected {
-                return Err(missing(declaration.table, expected - found));
-            }
-            if found > expected {
-                return Err(invalid(
-                    declaration.table,
-                    "column `id` is not unique within the receiving tenant",
-                ));
-            }
+            check_rows(tables, declaration.table, &map, context).await?;
             let keys: Vec<Uuid> = map.keys().copied().collect();
             let map = Arc::new(map);
             // Dòng được ánh xạ và các dòng đi theo nó (mọi tầng): không chép. Điều kiện "là dòng được ánh xạ" của

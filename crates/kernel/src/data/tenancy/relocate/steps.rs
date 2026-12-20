@@ -1,6 +1,7 @@
 //! The steps of one split / merge run. Each step is re-runnable; there is no transaction across the two
 //! databases: copying is ONE transaction at the target, switching is one transaction at the control database,
-//! and cleaning is one transaction at the source and deletes only rows that already exist at the target.
+//! and cleaning is one transaction at the source and deletes the rows that went (they already exist at the target);
+//! on a merge it deletes every row of the merged tenant, the rows a `merge_remap` left out included.
 
 use std::collections::HashSet;
 
@@ -154,11 +155,16 @@ impl TenantRelocations {
         let (tables, mut resolved) = self.resolve(&prepared, &source, &target, true).await?;
         let mut context =
             self.context(row.id, &prepared, &source, &target, &tables, &resolved).await?;
-        // Lượt gộp: dòng module ánh xạ sang dòng sẵn có của khách nhận không chép, không kiểm. Chỉ hỏi khi hai khách còn
-        // đóng băng (chép, kiểm): sau bước chuyển khách nhận phục vụ lại, câu trả lời có thể đổi (role bị xoá…) mà bước
-        // dọn của lượt gộp xoá hết dòng của khách bị gộp, không cần bản đồ.
+        // Lượt gộp: dòng module ánh xạ sang dòng sẵn có của khách nhận không chép, không kiểm — theo bản đồ lưu ở cuối
+        // bước đóng băng (chép và kiểm cùng một bản đồ). Chỉ khi hai khách còn đóng băng (chép, kiểm): sau bước chuyển
+        // bước dọn của lượt gộp xoá hết dòng của khách bị gộp, không cần bản đồ.
         if [store::FROZEN, store::COPIED].contains(&row.state.as_str()) {
-            self.setup.policies()?.apply_remaps(&tables, &mut resolved, &mut context).await?;
+            let stored = Options::parse(&row.options)?.remaps.unwrap_or_default();
+            let retained = self.setup.retained()?;
+            self.setup
+                .policies()?
+                .apply_remaps(&tables, &mut resolved, &mut context, Some(&stored), &retained)
+                .await?;
         }
         Ok((prepared, tables, resolved, context))
     }

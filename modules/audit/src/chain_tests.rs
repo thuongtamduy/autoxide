@@ -695,7 +695,9 @@ fn chi_khoa_khong_mo_duoc_moi_thanh_chuoi_hong() {
         crate::chain::unless_tampered::<()>(Err(unreadable), crate::chain::KEY_TAMPERED).unwrap(),
         Err(crate::chain::KEY_TAMPERED)
     );
-    let missing = Error::unavailable("db.tenant_key_missing", "x");
+    // Mã viết qua biến: chuỗi mã viết thẳng trong lời gọi `Error::…` bị bộ sinh `docs/error-codes.md` đọc như mã thật.
+    let code = "db.tenant_key_missing";
+    let missing = Error::unavailable(code, "x");
     assert!(crate::chain::unless_tampered::<()>(Err(missing), crate::chain::KEY_TAMPERED).is_err());
     assert!(
         crate::chain::unless_tampered::<()>(Err(Error::internal("db")), crate::chain::KEY_TAMPERED)
@@ -746,6 +748,21 @@ async fn khoa_chuoi_dang_dung_bi_sua_thi_job_van_luu_ket_qua_hong() {
         assert_eq!(stored.status.as_deref(), Some("broken"));
         assert_eq!(stored.reason.as_deref(), Some(KEY_TAMPERED));
         assert!(stored.mac.is_none() && stored.key_id.is_none(), "stored unsigned");
+        let answer = service.answer(&tenant, stored.clone()).await.unwrap();
+        assert_eq!(answer.status, "broken");
+        assert_eq!(answer.reason.as_deref(), Some(KEY_TAMPERED));
+
+        // Khoá khôi phục từ bản sao lưu: kết quả không ký đã lưu vẫn báo hỏng với lý do thật (chờ một lần kiểm mới).
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql(
+            "UPDATE kernel_data_keys SET sealed_key = substr(sealed_key, 1, length(sealed_key) - 4) \
+             WHERE kind = 'chain' AND retired_at IS NULL",
+        )
+        .execute()
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert!(keys_of(&tenant_keys(&database)).await.is_ok());
         let answer = service.answer(&tenant, stored).await.unwrap();
         assert_eq!(answer.status, "broken");
         assert_eq!(answer.reason.as_deref(), Some(KEY_TAMPERED));

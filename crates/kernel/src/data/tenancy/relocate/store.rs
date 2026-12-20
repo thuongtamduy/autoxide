@@ -93,6 +93,10 @@ pub(crate) struct Options {
     /// When the tenant began maintenance (waiting for empty queues counts from here).
     #[serde(default)]
     pub(crate) frozen_at: Option<Timestamp>,
+    /// Merge: the answers of the `merge_remap` hooks at the end of the freeze step, by table; the copy and verify
+    /// steps use these instead of asking again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) remaps: Option<super::remap::StoredRemaps>,
 }
 
 impl Options {

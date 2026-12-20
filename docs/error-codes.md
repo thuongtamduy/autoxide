@@ -50,7 +50,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="credential_revoked"></a>`credential_revoked` | [403](#status-403) | The API key or OAuth grant this work was started with was revoked. Start it again with a credential in force. |
 | <a id="currency_unknown"></a>`currency_unknown` | [422](#status-422) | `{code}` is not an ISO 4217 currency code in circulation; use a three-letter code such as `USD`, `EUR` or `VND`. |
 | <a id="db.query_timeout"></a>`db.query_timeout` | [503](#status-503) | The query ran longer than its time limit. |
-| <a id="db.tenant_key_missing"></a>`db.tenant_key_missing` | [503](#status-503) | The key of tenant {tenant} is missing from the key store, or the key store holds another key. Restore the key store from its backup; a new key is never created in its place.<br>x |
+| <a id="db.tenant_key_missing"></a>`db.tenant_key_missing` | [503](#status-503) | The key of tenant {tenant} is missing from the key store, or the key store holds another key. Restore the key store from its backup; a new key is never created in its place. |
 | <a id="db.unique_violation"></a>`db.unique_violation` | [409](#status-409) | A record with the same unique value already exists. |
 | <a id="feature_flag_not_found"></a>`feature_flag_not_found` | [404](#status-404) | No feature flag `{key}` is declared by an installed module. |
 | <a id="feature_flag_off"></a>`feature_flag_off` | [404](#status-404) | This feature is not available to you yet (feature flag `{flag}` is off). |

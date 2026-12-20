@@ -1725,15 +1725,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không liên quan (webhooks chỉ xét gộp) để bước đóng băng của lượt tách không đọc thêm gì.
 - **Gộp ánh xạ dòng dựng sẵn trùng nhau** (`Relocation::merge_remap(table, references, hook)`, trait `MergeRemap`):
   hai khách độc lập cùng có dòng dựng sẵn mang tên duy nhất (role `admin`), gộp thì trùng unique. Module trả cặp một-một
-  (id ở khách bị gộp, id dòng sống ở khách nhận) theo cột `id`, tối đa 1000; cặp `X → X` (tách rồi gộp lại) bỏ qua.
+  (id ở khách bị gộp, id dòng sống ở khách nhận mà khách bị gộp không giữ) theo cột `id`, tối đa 1000; cặp `X → X`
+  (tách rồi gộp lại) bỏ qua nhưng vẫn tính một-một.
   Kernel bỏ dòng được ánh xạ và các dòng `follow` nó (mọi tầng; điều kiện thêm vào lựa chọn của từng bảng nên chép và
   kiểm cùng một tập), viết lại cột UUID khai trong `references` và cột `by_column` của bảng `referenced` trên nó khi
-  chép; kế hoạch và bước kiểm so khoá (unique, khoá chính) SAU khi viết lại, nên giá trị viết lại trùng ở khách nhận là
-  xung đột `unique` của kế hoạch, không phải dòng bị bỏ im lặng. Hook hỏi ở kế hoạch, cuối bước đóng băng (như
-  `RelocationCheck`), ở bước chép và kiểm; sau bước chuyển thì không (bước dọn của lượt gộp xoá hết dòng của khách bị
-  gộp, không cần bản đồ). Từ chối: dòng đích thiếu (`tenancy.relocation_remap_missing`), sai hợp đồng
-  (`tenancy.relocation_remap_invalid`: nhiều-một, một dòng sang hai, cột không phải UUID, bảng kernel không chép); khai
-  cột `follow` làm tham chiếu thì báo lúc khởi động. Lỗi của hook (database) là lỗi của bước, chạy lại được.
+  chép; kế hoạch so khoá unique / khoá chính, bước kiểm so khoá chính SAU khi viết lại, nên giá trị viết lại trùng ở
+  khách nhận là xung đột `unique` của kế hoạch, không phải dòng bị bỏ im lặng. Hook hỏi ở kế hoạch và cuối bước đóng
+  băng (như `RelocationCheck`); câu trả lời lúc đó lưu vào lượt (`options.remaps`), bước chép và kiểm dùng bản đã lưu
+  (cùng một bản đồ dù hook không tất định); bước dọn của lượt gộp xoá hết dòng của khách bị gộp, không cần bản đồ.
+  Cuối bước đóng băng của MỌI lượt gộp tính lại xung đột unique / tham chiếu (khách nhận ghi được tới lúc đó; dòng mới
+  trùng thì bước chép bỏ dòng, bước kiểm lệch mãi): có thì dừng lượt. Từ chối: dòng đích thiếu
+  (`tenancy.relocation_remap_missing`), sai hợp đồng (`tenancy.relocation_remap_invalid`: nhiều-một, một dòng sang hai,
+  dòng nguồn không có, cột không phải UUID, bảng kernel không chép hay bảng luật bắt giữ); khai cột `follow` làm tham
+  chiếu thì báo lúc khởi động. Lỗi của hook (database) là lỗi của bước, chạy lại được.
   Vì: đổi tên một bên bằng tay làm mất ý nghĩa "role hệ thống"; ánh xạ giữ dòng của khách nhận (khách nhận quyết quyền).
   Giới hạn: module khác không được giữ ID của bảng có ánh xạ (không ai viết lại cho nó). Tách không dùng.
 - **Tách / gộp đếm lại sổ dùng hạn mức** (`Entitlements::recount`; gói của kernel gọi đối soát của khách đó): khách

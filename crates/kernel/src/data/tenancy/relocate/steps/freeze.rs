@@ -81,14 +81,19 @@ impl TenantRelocations {
         // chép gì, các khách phục vụ lại. Lúc lập kế hoạch đã kiểm, nhưng khách nhận của lượt gộp còn ghi được tới lúc đóng
         // băng.
         // Ánh xạ của lượt gộp (`merge_remap`) hỏi lại ở đây như kiểm của module: dòng đích bị xoá sau kế hoạch thì dừng.
-        if policies.has_checks(spec.kind) || policies.has_remaps(spec.kind) {
+        // Câu trả lời lưu vào lượt: bước chép và kiểm dùng đúng bản đồ này. Xung đột (unique, tham chiếu) của lượt gộp
+        // tính lại: khách nhận ghi được tới lúc đóng băng, dòng nó ghi sau kế hoạch có thể trùng dòng sắp sang — bước
+        // chép sẽ bỏ dòng đó và bước kiểm không bao giờ qua.
+        let merge = spec.kind == RelocationKind::Merge;
+        if policies.has_checks(spec.kind) || merge {
             let (from, target) = databases(&prepared)?;
             // Chỉ đọc (như kế hoạch): bước này chưa đưa bảng của module tắt ở đích về cùng migration.
             let (both, mut resolved) = self.resolve(&prepared, &from, &target, false).await?;
             let mut context =
                 self.context(row.id, &prepared, &from, &target, &both, &resolved).await?;
             // Ánh xạ bị từ chối (dòng đích thiếu, sai hợp đồng): dừng lượt. Không hỏi được (database…): lỗi, chạy lại bước.
-            match policies.apply_remaps(&both, &mut resolved, &mut context).await {
+            let retained = self.setup.retained()?;
+            match policies.apply_remaps(&both, &mut resolved, &mut context, None, &retained).await {
                 Err(refusal) if super::super::remap::is_refusal(&refusal) => {
                     return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
                 }
@@ -96,6 +101,17 @@ impl TenantRelocations {
             }
             if let Some(refusal) = policies.refusals(&context).await?.into_iter().next() {
                 return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+            }
+            if merge {
+                let conflicts = super::super::plan::conflicts(&both, &resolved, &context).await?;
+                if !conflicts.is_empty() {
+                    let error = errors::conflict(conflicts.len(), &row.id.to_string());
+                    return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
+                }
+            }
+            if policies.has_remaps(spec.kind) {
+                options.remaps = Some(context.remaps().answers());
+                Entity::update_options(self.control().write(), row.id, &options).await?;
             }
         }
         // Việc của module tắt không bao giờ chạy (job cũ, event chưa giao): đánh dấu thất bại kèm lý do

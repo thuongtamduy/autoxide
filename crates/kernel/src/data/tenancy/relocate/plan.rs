@@ -195,6 +195,29 @@ pub(crate) async fn report(
     Ok(report)
 }
 
+/// Unique and reference conflicts of the `resolved` tables, as [`report`] lists them (tables of custom handlers aside):
+/// the freeze step checks them again once the receiving tenant of a merge stopped taking writes, since a row it wrote
+/// after the plan can collide with a row going, and the copy would then skip that row and the verify step never pass.
+pub(crate) async fn conflicts(
+    tables: &TenantTables,
+    resolved: &[Resolved],
+    context: &RelocationContext,
+) -> Result<Vec<RelocationConflict>, Error> {
+    let (source, target) = (context.source(), context.target());
+    let by_name: HashMap<&str, &Resolved> =
+        resolved.iter().map(|table| (table.table.as_str(), table)).collect();
+    let mut found = Vec::new();
+    for table in resolved {
+        let name = table.table.as_str();
+        if let Treatment::Select { condition, .. } = &table.treatment {
+            let keys = Keys::read(tables, name, source, target, condition, context).await?;
+            found.extend(keys.unique_conflicts(name));
+        }
+        found.extend(reference_conflicts(tables, table, &by_name, context).await?);
+    }
+    Ok(found)
+}
+
 /// Rows of the `resolved` tables of turned-off modules that have tables only at the source (dry run, dormant
 /// mode): counted at `source` only — the target has no table yet, so nothing exists there and nothing can
 /// conflict; a real run creates the tables at the target first.
