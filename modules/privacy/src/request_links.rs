@@ -161,10 +161,13 @@ impl PrivacyService {
             return Ok(());
         };
         // Mã băm đã gồm loại: chỉ chủ thể loại `email` khớp (người dùng đăng nhập để gửi yêu cầu).
-        let found = match Identifier::parse(EMAIL, &ask.email) {
-            Ok(identifier) => self.find_subject(tenant, &identifier).await?,
-            Err(_) => None,
+        let identifier = Identifier::parse(EMAIL, &ask.email).ok();
+        let found = match &identifier {
+            Some(identifier) => self.find_subject(tenant, identifier).await?,
+            None => None,
         };
+        // Bản đọc trước transaction (mã băm có thể theo khoá cũ): sau khi gắn thì băm lại.
+        let looked_up = found.clone();
         let transaction = tenant.db().begin_write().await?;
         // Khoá chia sẻ dòng chủ thể: lệnh xoá chủ thể (khoá ghi) đang chạy xong trước; chủ thể vừa bị xoá thì như không
         // khớp — không gắn email thô vào một chủ thể đã xoá (lệnh xoá dọn các lần xin đã gắn).
@@ -206,6 +209,11 @@ impl PrivacyService {
         // Không nêu chủ thể (cũng không ở tên chủ đề event): event như nhau dù khớp hay không.
         self.outbox.record(&transaction, tenant, Actor::public(), None, &event).await?;
         transaction.commit().await?;
+        // Chủ thể không tài khoản quay lại chỉ bằng đường này thì cũng phải được băm lại theo khoá hiện tại, không thì gỡ
+        // khoá gốc cũ là mất chủ thể. Job chạy nền: thời gian không lộ ra lần gọi công khai.
+        if let (Some(identifier), Some(subject)) = (&identifier, looked_up) {
+            self.renew_if_stale(tenant, identifier, subject).await?;
+        }
         // Cùng một dòng log như khi không khớp: log không nói địa chỉ có trong sổ.
         tracing::info!(link_id = %ask.id, "privacy request link asked for");
         Ok(())

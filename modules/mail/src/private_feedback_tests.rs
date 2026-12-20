@@ -204,7 +204,7 @@ async fn ban_xuat_khach_khong_co_thu_rieng_tu() {
         );
         let block = messages.private_block(&tenant, "ghost@example.com").await.unwrap();
         let tx = tenant.db().begin_write().await.unwrap();
-        crate::private::block(&tx, &tenant, block, Timestamp::now()).await.unwrap();
+        crate::private::block(&tx, &tenant, &[block], Timestamp::now()).await.unwrap();
         tx.commit().await.unwrap();
         assert_eq!((kept(&app).await, blocks(&app).await), (1, 1));
         let ids: Vec<(uuid::Uuid,)> = autoxide_testkit::all_tenants(app.database())

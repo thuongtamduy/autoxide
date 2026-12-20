@@ -292,6 +292,22 @@ impl Mailer for GuardedMailer {
         // thư gửi tới ai — kể cả việc có thư: một thư bị giữ ngay sau một yêu cầu qua API công khai là lộ người nhận.
         // Bỏ hẳn, không gửi, không giữ; log không mang người nhận.
         if mail.private_recipient {
+            // Như khách thật (`validation_failed`): thư riêng tư không có bản sao. Kiểm trước khi bỏ, để sandbox không
+            // nhận thứ khách thật từ chối.
+            let copies: Vec<crate::error::FieldError> = [("cc", &mail.cc), ("bcc", &mail.bcc)]
+                .into_iter()
+                .filter(|(_, list)| !list.is_empty())
+                .map(|(field, _)| {
+                    crate::error::FieldError::new(
+                        field,
+                        "private_recipient",
+                        "must be empty: the mail's recipient is private",
+                    )
+                })
+                .collect();
+            if !copies.is_empty() {
+                return Err(Error::validation(copies));
+            }
             tracing::info!(tenant_id = %tenant.id(), "sandbox mail with a private recipient dropped");
             return Ok(());
         }

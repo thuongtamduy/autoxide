@@ -234,6 +234,22 @@ impl PrivacyService {
         }
     }
 
+    /// Chủ thể `subject` (của `identifier`) vừa quay lại qua một đường có ghi (vd job xin link): mã băm theo khoá cũ thì
+    /// băm lại theo khoá hiện tại, như [`resolve`](Self::resolve). Gọi ngoài transaction khác (đọc khoá trước khi ghi).
+    pub(crate) async fn renew_if_stale(
+        &self,
+        tenant: &TenantContext,
+        identifier: &Identifier,
+        subject: Subject,
+    ) -> Result<(), Error> {
+        let hashes = self.hashes(tenant, identifier).await?;
+        let Some(current) = hashes.first() else { return Ok(()) };
+        if subject.kind != USER && subject.lookup_hash != *current {
+            self.rehash(tenant, identifier, subject, current).await?;
+        }
+        Ok(())
+    }
+
     /// Chủ thể của `identifier`, đăng ký lần đầu (cùng một ID mọi lần sau). Hai lệnh cùng lúc cho cùng một giá trị:
     /// index duy nhất `(tenant_id, lookup_hash)` cho một bên thắng, bên kia đọc lại dòng của bên thắng.
     pub(crate) async fn resolve(

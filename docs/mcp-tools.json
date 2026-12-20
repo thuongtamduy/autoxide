@@ -33732,7 +33732,7 @@
             "type": "string"
           },
           "message_id": {
-            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional). Set: the report applies\nto that mail of this tenant (another tenant's is `mail.message_not_found`, nothing recorded). Unset: the most\nrecent mail delivered to `email`.",
+            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional). Set: the report applies\nto that mail of this tenant (another tenant's is `mail.message_not_found`, nothing recorded); one naming this\ntenant but no mail to `email` sent under it still in the log: a complaint is recorded by address only, a hard\nbounce is ignored (answered as a first hard bounce). Unset: the most recent mail delivered to `email`.",
             "type": [
               "string",
               "null"

@@ -148,6 +148,12 @@ async fn isolation(dedicated: bool) {
         let private =
             Mail::new("Ward <ward@example.com>", "Your request", "Secret body").private_recipient();
         mailer.send(&sandbox, private).await.unwrap();
+        // Có bản sao: lỗi như ở khách thật, không bỏ lặng lẽ.
+        let copied = Mail::new("ward@example.com", "Your request", "Secret body")
+            .cc("spy@example.com")
+            .private_recipient();
+        let error = mailer.send(&sandbox, copied).await.unwrap_err();
+        assert_eq!(error.code(), "validation_failed", "{error}");
 
         // Hộp thư giả qua REST: hai thứ bị giữ, mới nhất trước; lọc theo kênh.
         let (status, held) =

@@ -45,7 +45,7 @@ async fn tra_duoc_dong_ghi_bang_khoa_goc_cu() {
         crate::private::keep(&tx, &tenant, Uuid::now_v7(), kept, &SendMail::placeholder())
             .await
             .unwrap();
-        crate::private::block(&tx, &tenant, block, autoxide_kernel::time::Timestamp::now())
+        crate::private::block(&tx, &tenant, &[block], autoxide_kernel::time::Timestamp::now())
             .await
             .unwrap();
         tx.commit().await.unwrap();

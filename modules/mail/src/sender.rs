@@ -362,7 +362,7 @@ impl Sender {
                 // ID dấu chặn của thư riêng tư: đọc khoá của khách TRƯỚC khi mở transaction ghi (SQLite một bên ghi).
                 let block = match (&address, mail.private) {
                     (Some(address), true) => {
-                        Some(self.messages.private_block(tenant, address).await?)
+                        Some(self.messages.private_blocks(tenant, address).await?)
                     }
                     _ => None,
                 };
@@ -383,11 +383,11 @@ impl Sender {
                     if mail.private {
                         // Thư riêng tư: dấu chặn theo HMAC, không vào sổ dội (giờ trên sổ trùng giờ dòng nhật ký đổi
                         // sang `bounced` là lộ địa chỉ của dòng đó). Khoá tính sẵn ở trên, trước transaction.
-                        if let Some(block) = block {
+                        if let Some(blocks) = &block {
                             crate::private::block(
                                 &transaction,
                                 tenant,
-                                block,
+                                blocks,
                                 autoxide_kernel::time::Timestamp::now(),
                             )
                             .await?;

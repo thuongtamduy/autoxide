@@ -385,7 +385,7 @@ async fn lich_don_giu_thu_rieng_tu_con_cho() {
         );
         let block = messages.private_block(&tenant, "dan@example.com").await.unwrap();
         let tx = tenant.db().begin_write().await.unwrap();
-        crate::private::block(&tx, &tenant, block, Timestamp::now()).await.unwrap();
+        crate::private::block(&tx, &tenant, &[block], Timestamp::now()).await.unwrap();
         tx.commit().await.unwrap();
         assert_eq!(sweep(365, 1).await, 0);
         let tx = all_tenants(app.database()).begin_write().await.unwrap();
@@ -531,7 +531,7 @@ async fn thu_rieng_tu_bi_bo_va_phan_hoi_theo_dia_chi() {
         );
         let block = messages.private_block(&tenant, "bob@example.com").await.unwrap();
         let tx = tenant.db().begin_write().await.unwrap();
-        crate::private::block(&tx, &tenant, block, Timestamp::now()).await.unwrap();
+        crate::private::block(&tx, &tenant, &[block], Timestamp::now()).await.unwrap();
         tx.commit().await.unwrap();
         assert_eq!(blocks(&app).await, 1);
         let id = suppressed.json()["data"]["id"].as_str().unwrap().to_owned();

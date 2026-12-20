@@ -13924,7 +13924,7 @@
             "description": "`hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.\n`complaint`: the recipient reported a mail as spam."
           },
           "message_id": {
-            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or\nthe bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another\ntenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming\nthis tenant but no mail to `email` sent under it still in the log: a complaint is recorded by address, a hard\nbounce is ignored (answered as a first hard bounce). Unset: the most recent mail delivered to `email`.",
+            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or\nthe bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another\ntenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming\nthis tenant but no mail to `email` sent under it still in the log: a complaint is recorded by address only, a hard\nbounce is ignored (answered as a first hard bounce). Unset: the most recent mail delivered to `email`.",
             "type": [
               "string",
               "null"

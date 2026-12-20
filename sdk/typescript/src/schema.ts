@@ -5114,7 +5114,7 @@ export type FeedbackRequest = {
    * The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
    * the bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another
    * tenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming
-   * this tenant but no mail to `email` sent under it still in the log: a complaint is recorded by address, a hard
+   * this tenant but no mail to `email` sent under it still in the log: a complaint is recorded by address only, a hard
    * bounce is ignored (answered as a first hard bounce). Unset: the most recent mail delivered to `email`.
    */
   message_id?: string | null;

@@ -272,7 +272,8 @@ async fn khach_mac_dinh_va_thu_da_don_khoi_nhat_ky() {
 }
 
 /// Dội cứng nêu thư của chính khách mà không thấy bản thư tới địa chỉ được báo (thư thường gửi địa chỉ khác, hay dòng
-/// đã dọn): bỏ qua, không vào sổ dội theo địa chỉ — trả như lần dội cứng đầu (hạn mặc định 3 lần: chưa chặn).
+/// đã dọn): bỏ qua, không vào sổ dội theo địa chỉ — trả như lần dội cứng đầu (hạn mặc định 3 lần: chưa chặn). Khiếu nại
+/// như vậy vào sổ dội nhưng không đổi trạng thái thư nào.
 #[tokio::test]
 async fn doi_cung_neu_thu_khong_khop_dia_chi_thi_bo_qua() {
     use crate::messages::entity::MailMessage as Row;
@@ -305,6 +306,22 @@ async fn doi_cung_neu_thu_khong_khop_dia_chi_thi_bo_qua() {
         assert_eq!(answer.json()["data"]["suppressed"], false);
         assert_eq!(listed("fwd@example.com").await, 0);
         assert_eq!(listed("eve@example.com").await, 0);
+
+        // Khiếu nại nêu thư không khớp địa chỉ: vào sổ dội của địa chỉ (chặn ngay) nhưng không đổi trạng thái thư nào —
+        // không gắn vào "thư gần nhất tới địa chỉ".
+        send(&app, &outbox, &a, "gil@example.com").await;
+        let answer = app
+            .post("/api/v1/mail/feedback")
+            .token("connector-a")
+            .json(json!({ "email": "gil@example.com", "kind": "complaint", "message_id": sent.clone() }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(
+            seen(&app, "connector-a", "gil@example.com").await,
+            (vec!["sent".to_owned()], true)
+        );
 
         // Dòng nhật ký đã dọn: dội cứng cũng bỏ qua, trả y như trên.
         let transaction = a.db().begin_write().await.unwrap();

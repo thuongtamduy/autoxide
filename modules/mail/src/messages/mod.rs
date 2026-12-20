@@ -263,8 +263,9 @@ impl MessageLog {
         hash_with(&key, &format!("{message_id}\n{address}"))
     }
 
-    /// ID dấu chặn thư riêng tư của `address` (đã chuẩn hoá) ở khách `tenant` (`crate::private::block`): 16 byte đầu
-    /// của HMAC theo khoá riêng — không đảo ngược được ra địa chỉ, cùng địa chỉ luôn cùng ID (ghi lại không thêm dòng).
+    /// ID dấu chặn thư riêng tư của `address` theo khoá hiện tại (như phần tử đầu của
+    /// [`private_blocks`](Self::private_blocks)); chỉ test dùng.
+    #[cfg(test)]
     pub(crate) async fn private_block(
         &self,
         tenant: &TenantContext,
@@ -299,8 +300,10 @@ impl MessageLog {
         keys.iter().map(|key| hash_with(key, &value)).collect()
     }
 
-    /// Như [`private_block`](Self::private_block), theo mọi khoá còn kiểm được: dấu chặn ghi trước khi xoay khoá vẫn
-    /// chặn, và gỡ chặn gỡ hết.
+    /// ID dấu chặn thư riêng tư của `address` (đã chuẩn hoá) ở khách `tenant` (`crate::private::block`) theo mọi khoá
+    /// còn kiểm được, khoá hiện tại trước: 16 byte đầu của HMAC theo khoá riêng — không đảo ngược được ra địa chỉ, cùng
+    /// địa chỉ luôn cùng ID với một khoá (ghi lại không thêm dòng). Dấu chặn ghi trước khi xoay khoá vẫn chặn, và gỡ
+    /// chặn gỡ hết.
     pub(crate) async fn private_blocks(
         &self,
         tenant: &TenantContext,

@@ -76,7 +76,9 @@ pub struct Mail {
     /// API, the tenant data export, the personal data export), records no use of the mail connection, emits no
     /// `mail.delivery_failed` and is never held in a sandbox's fake mailbox (dropped when not allowed there); a
     /// hard bounce reported with the mail (at sending, or with its `Message-ID`) does not enter the bounce list (it
-    /// blocks later private mail to that address only), while a spam complaint does, like any complaint. It goes
+    /// counts toward a hidden block of later private mail to that address only, with the bounce list's rule), while a
+    /// spam complaint does, like any complaint. With [`to_user`](Self::to_user) too, the mail is left out of that user's
+    /// personal data export (its hidden record is still deleted with the account). It goes
     /// through the server's shared SMTP server when one is configured, even if the tenant set its own, and then does
     /// not count toward the tenant's sending limit. Recipient, subject and bodies are kept apart from the job queue and
     /// deleted once the mail is sent or given up on. Such a mail takes no `cc` / `bcc` (`validation_failed`). Set with

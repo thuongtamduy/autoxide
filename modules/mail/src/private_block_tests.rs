@@ -1,13 +1,17 @@
 //! Test dấu chặn thư riêng tư (`crate::private::block`): đếm lần dội cùng luật với sổ dội, ghi đồng thời. Chạy trên
 //! database gate đang chọn (SQLite và Postgres).
 
+use std::sync::Arc;
+
 use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
+use crate::messages::MessageLog;
 use crate::private::entity::PrivateBlock;
 use crate::private_tests::{Outbox, app, blocks, kept, list, private};
 
@@ -25,12 +29,64 @@ async fn dau_chan_dong_thoi() {
         let at = Timestamp::now();
         let write = async || {
             let tx = tenant.db().begin_write().await.unwrap();
-            crate::private::block(&tx, &tenant, block, at).await.unwrap();
+            crate::private::block(&tx, &tenant, &[block], at).await.unwrap();
             tx.commit().await.unwrap();
         };
         tokio::join!(write(), write(), write());
         assert_eq!(blocks(&app).await, 1);
         assert_eq!(strikes(&tenant, block).await, 1);
+
+        // Dòng đã có, lần tính trước quá 24 giờ: ba lần dội cùng lúc chỉ cộng một lần.
+        let later = at + Duration::from_hours(25);
+        let write = async || {
+            let tx = tenant.db().begin_write().await.unwrap();
+            crate::private::block(&tx, &tenant, &[block], later).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        tokio::join!(write(), write(), write());
+        assert_eq!(strikes(&tenant, block).await, 2);
+    })
+    .await
+    .unwrap();
+}
+
+/// Xoay khoá gốc: lần dội sau đó chuyển dấu theo khoá cũ sang ID theo khoá hiện tại cùng số lần đã tính (không đếm lại
+/// từ đầu), xoá dấu cũ — gỡ khoá cũ sau đó vẫn chặn.
+#[tokio::test]
+async fn xoay_khoa_giu_so_lan_doi() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let database = app.database().clone();
+        let log = |current: u8, previous: Vec<Vec<u8>>| {
+            MessageLog::new(Arc::new(
+                SecretKey::new(database.clone(), Some(vec![current; 32])).with_previous(previous),
+            ))
+        };
+        let (old, rotated, removed) =
+            (log(1, Vec::new()), log(2, vec![vec![1; 32]]), log(2, Vec::new()));
+        let start = Timestamp::now() - Duration::from_hours(100);
+        let bounce = async |messages: &MessageLog, hours: i64| {
+            let ids = messages.private_blocks(&tenant, "ada@example.com").await.unwrap();
+            let tx = tenant.db().begin_write().await.unwrap();
+            crate::private::block(&tx, &tenant, &ids, start + Duration::from_hours(hours))
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        };
+        bounce(&old, 0).await;
+        bounce(&old, 25).await;
+        let before = old.private_block(&tenant, "ada@example.com").await.unwrap();
+        assert_eq!(strikes(&tenant, before).await, 2);
+
+        bounce(&rotated, 50).await;
+        let after = rotated.private_block(&tenant, "ada@example.com").await.unwrap();
+        assert_ne!(before, after);
+        assert_eq!(strikes(&tenant, after).await, 3);
+        assert_eq!(blocks(&app).await, 1, "the old-key block is gone");
+        let ids = removed.private_blocks(&tenant, "ada@example.com").await.unwrap();
+        assert!(crate::private::blocked(&tenant, ids, 3).await.unwrap());
     })
     .await
     .unwrap();
@@ -67,7 +123,7 @@ async fn dau_chan_dem_lan_doi_theo_nguong() {
         let bounce = async |hours: i64| {
             let tx = tenant.db().begin_write().await.unwrap();
             let at = start + Duration::from_hours(hours);
-            crate::private::block(&tx, &tenant, block, at).await.unwrap();
+            crate::private::block(&tx, &tenant, &[block], at).await.unwrap();
             tx.commit().await.unwrap();
         };
         let queued = async || {

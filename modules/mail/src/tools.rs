@@ -98,8 +98,9 @@ pub(crate) struct FeedbackInput {
     #[validate(length(max = 100))]
     code: Option<String>,
     /// The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional). Set: the report applies
-    /// to that mail of this tenant (another tenant's is `mail.message_not_found`, nothing recorded). Unset: the most
-    /// recent mail delivered to `email`.
+    /// to that mail of this tenant (another tenant's is `mail.message_not_found`, nothing recorded); one naming this
+    /// tenant but no mail to `email` sent under it still in the log: a complaint is recorded by address only, a hard
+    /// bounce is ignored (answered as a first hard bounce). Unset: the most recent mail delivered to `email`.
     #[validate(length(max = 300))]
     message_id: Option<String>,
 }

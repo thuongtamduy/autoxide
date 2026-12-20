@@ -79,8 +79,8 @@ pub trait MailFeedback: Send + Sync {
     /// malformed, with `validation_failed` (field `message_id`) when [`Feedback::message_id`] is not a `Message-ID`,
     /// and with `mail.message_not_found` when it names another tenant or is not of the form this server writes: nothing
     /// is recorded then. When it names `tenant` but no mail of `tenant` to `email` sent under it is in the log
-    /// (deleted after its retention, sent to another address, or not marked sent yet): a complaint is recorded by
-    /// address, like one without `message_id`; a hard bounce is ignored (it may be about a mail whose recipient must
+    /// (deleted after its retention, sent to another address, or not marked sent yet): a complaint is recorded in the
+    /// bounce list by address, changing no mail's status; a hard bounce is ignored (it may be about a mail whose recipient must
     /// not show), and the outcome is the one of a first hard bounce of an address.
     async fn record(
         &self,
