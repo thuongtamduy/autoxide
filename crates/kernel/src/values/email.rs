@@ -513,6 +513,7 @@ mod tests {
             "\u{0430}\u{0440}\u{0435}@example.ru",
             "ada@paypal.\u{0441}\u{043E}",
             "ada@\u{0430}\u{0440}\u{0440}\u{04CF}\u{0435}.\u{0441}\u{043E}",
+            "ada@\u{0430}\u{0440}\u{0440}\u{04CF}\u{0435}.\u{0441}\u{043E}\u{043C}",
         ] {
             assert!(!is_valid(email), "{email:?}");
             let mut problems = Vec::new();

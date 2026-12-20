@@ -16,7 +16,7 @@ use std::process::ExitCode;
 
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::unstable::module::Modules;
-use autoxide_kernel::unstable::security::DataKeys;
+use autoxide_kernel::unstable::security::{DataKeys, ResealReport};
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime::{self, Migrations};
@@ -132,6 +132,11 @@ async fn reseal(modules: &Modules) -> Result<String, String> {
     let registry = modules.tenancy().ok_or("the kernel did not start its tenant registry")?;
     let columns = modules.sealed_columns().map_err(|error| error.to_string())?;
     let report = key.reseal_stored(&registry, &columns).await.map_err(|error| error.message())?;
+    outcome(&report)
+}
+
+/// Câu báo của một lượt `reseal`; lỗi (thoát khác 0) khi còn giá trị mang khoá khác sau lượt quét.
+fn outcome(report: &ResealReport) -> Result<String, String> {
     let mut lines = if report.total() == 0 {
         vec!["Every stored secret is already encrypted with the current key.".to_owned()]
     } else {
@@ -240,6 +245,23 @@ async fn reinstate_key(modules: &Modules) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Câu báo của `reseal`: liệt kê khoá đã nghỉ; còn giá trị mang khoá khác thì lỗi (lệnh thoát khác 0), nêu chỗ.
+    #[test]
+    fn bao_khoa_da_nghi_va_loi_khi_con_gia_tri_khoa_khac() {
+        let mut report = ResealReport::default();
+        report.resealed.insert("main: vault_items.secret".to_owned(), 2);
+        report.retired.push("old key 1 of AUTOXIDE_SECRET_KEY_PREVIOUS".to_owned());
+        let text = outcome(&report).unwrap();
+        assert!(text.starts_with("2 secret(s) encrypted again:"), "{text}");
+        assert!(text.contains("Retired: old key 1 of AUTOXIDE_SECRET_KEY_PREVIOUS."), "{text}");
+
+        let mut report = ResealReport::default();
+        report.left.push("main: vault_items.secret".to_owned());
+        let error = outcome(&report).unwrap_err();
+        assert!(error.contains("(main: vault_items.secret)"), "{error}");
+        assert!(error.contains("no key was retired"), "{error}");
+    }
 
     #[tokio::test]
     async fn khong_co_gi_de_ma_hoa_lai() {

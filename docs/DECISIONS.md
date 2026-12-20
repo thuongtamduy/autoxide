@@ -932,12 +932,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ASCII; không thêm thư viện), áp cho cả phần trước `@` và nhãn tên miền, kiểm cả dạng gốc lẫn dạng chữ thường (`КОТ`
   chỉ giống Latin khi viết hoa; chỗ gọi có thể dùng tiếp dạng gốc). Ký tự ASCII không phải chữ (số, `-`, `!`…) không
   làm nhãn bớt giống. Đuôi tên miền thuộc chính hệ chữ đó thì bỏ qua, như cách trình duyệt hiển thị IDN: nhãn tên miền
-  dưới đuôi viết bằng hệ chữ ấy (`.рф`, `.бг`, `.ελ`, `.հայ` — IDN ccTLD của IANA — hay đuôi chung như `.онлайн`) hoặc
-  mã nước ASCII của nước dùng nó (`.ru`, `.bg`, `.gr`, `.am`…); phần trước `@` chỉ dưới đuôi viết bằng hệ chữ ấy (nhà
-  đăng ký `.ru` không quản tên hộp thư). Đuôi chung viết bằng hệ chữ đó (`.онлайн`, `.ком`) miễn như mã nước, trừ đuôi
-  tự nó giả chữ Latin (`.со` như `.co`, `.орг`) không phải mã nước trong danh sách (`.бг` vẫn miễn): nó không miễn gì
-  và bị bắt như một nhãn. Module dùng cùng một hàm (`email::checked`, như `#[validate(email)]`) nên lỗi ô nói đúng
-  phải sửa gì (`email`, `email_mixed_scripts`, `email_confusable`).
+  dưới đuôi viết bằng hệ chữ ấy có thật trong root zone của IANA (`.рф`, `.бг`, `.ελ`, `.հայ`, `.онлайн`, `.орг`… —
+  danh sách tĩnh, thiếu một đuôi chỉ làm luật chặt hơn) hoặc mã nước ASCII của nước dùng nó (`.ru`, `.bg`, `.gr`,
+  `.am`…); phần trước `@` chỉ dưới đuôi viết bằng hệ chữ ấy (nhà đăng ký `.ru` không quản tên hộp thư). Đuôi không
+  trong danh sách (`.со` như `.co`, `.сом` như `.com` — ai cũng viết được vào địa chỉ) không miễn gì, và đuôi giả chữ
+  Latin bị bắt như một nhãn. Module dùng cùng một hàm (`email::checked` cho ô nhập, `email::accepts` cho chỗ khác, như
+  `#[validate(email)]`) nên lỗi ô nói đúng phải sửa gì (`email`, `email_mixed_scripts`, `email_confusable`).
   Giới hạn: từ thật chỉ gồm các chữ đó bị chặn dưới đuôi khác — không hiếm với Armenian (17 chữ trong bảng, vd `հաց`) và
   Cyrillic (`шах`, `ухо`, `сор`), ít hơn với Greek (`ς` cuối từ không trong bảng); nhãn có một chữ không trông như Latin
   (`иван`) vẫn qua. Chấp nhận vì hộp thư có phần trước `@` ngoài ASCII (EAI) hiếm, tên miền hệ chữ đó thường nằm dưới đuôi
