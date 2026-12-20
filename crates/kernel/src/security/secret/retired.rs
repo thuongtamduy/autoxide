@@ -18,7 +18,9 @@
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, OnConflict, Query};
 
-use super::{SecretKey, derive_from, read_key, read_named};
+use super::{
+    SIGNING_KEY_RETIRED, SecretKey, derive_from, read_key, read_named, retired_key_required,
+};
 use crate::database::Database;
 use crate::error::Error;
 use crate::time::Timestamp;
@@ -57,6 +59,17 @@ fn retired() -> Error {
     )
 }
 
+/// Another `autoxide secrets reseal`, with a different current key, retired this run's key before it could mark.
+fn superseded() -> Error {
+    Error::conflict(
+        "kernel.reseal_superseded",
+        "Another `autoxide secrets reseal` run with a different AUTOXIDE_SECRET_KEY finished first and retired this \
+         run's key, so this run retired no key; stored values may now be encrypted with either key. Run `autoxide \
+         secrets reseal` again with the key that run kept as AUTOXIDE_SECRET_KEY (this one in \
+         AUTOXIDE_SECRET_KEY_PREVIOUS).",
+    )
+}
+
 /// Takes the row every change of marks takes first (see [`MARKS_LOCK`]).
 async fn lock_marks<C: ConnectionTrait>(transaction: &C) -> Result<(), Error> {
     let lock = Query::insert()
@@ -78,12 +91,17 @@ impl SecretKey {
     /// `kernel.secret_key_retired` when the current master key was retired by `autoxide secrets reseal`: what every
     /// use of the key would fail with. For a server to refuse to start, and `autoxide doctor`. Generates nothing: an
     /// installation without a key yet passes. Passing settles the check for the whole process: a mark set later
-    /// does not stop it.
+    /// does not stop it. Also `kernel.secret_key_required` when `AUTOXIDE_SECRET_KEY` is unset and the generated key
+    /// was removed (`autoxide secrets remove-generated-key`).
     #[autoxide_macros::unstable_pub]
     pub async fn check_current(&self) -> Result<(), Error> {
-        // Chưa có khoá (bản cài mới chưa dùng khoá lần nào): khoá sẽ sinh ra mới, không thể đã nghỉ.
         if self.configured.is_none() && read_key(self.database.fresh_connection()).await?.is_none()
         {
+            // Khoá tự sinh đã gỡ sau khi đặt biến môi trường, rồi biến môi trường lại mất: mọi việc cần khoá đều lỗi.
+            if read_named(self.database.fresh_connection(), SIGNING_KEY_RETIRED).await?.is_some() {
+                return Err(retired_key_required());
+            }
+            // Bản cài mới chưa dùng khoá lần nào: khoá sẽ sinh ra mới, không thể đã nghỉ.
             return Ok(());
         }
         self.master().await.map(|_| ())
@@ -119,29 +137,36 @@ impl SecretKey {
         Ok(removed)
     }
 
-    /// Marks every old master key retired, in one write transaction. Never the current one (its mark would stop this
-    /// installation); refuses with `kernel.secret_key_retired`, marking nothing, when the current key itself was
-    /// marked since this process checked it (another `reseal` with the keys swapped finished first).
-    pub(super) async fn retire_old_masters(&self) -> Result<(), Error> {
+    /// Marks every old master key retired, in one write transaction, and names them (`old key <n> of
+    /// AUTOXIDE_SECRET_KEY_PREVIOUS`, `the key generated earlier in the database`). Never the current one (its mark
+    /// would stop this installation); refuses with `kernel.reseal_superseded`, marking nothing, when the current key
+    /// itself was marked since this process checked it (another `reseal` with a different key finished first).
+    pub(super) async fn retire_old_masters(&self) -> Result<Vec<String>, Error> {
         let current = mark_of(self.master().await?)?;
         let mut old = Vec::new();
-        for key in self.old_masters().await? {
+        let mut named = Vec::new();
+        for (index, key) in self.old_masters().await?.iter().enumerate() {
             let name = mark_of(key)?;
-            if name != current && !old.contains(&name) {
-                old.push(name);
+            if name == current || old.contains(&name) {
+                continue;
             }
-        }
-        if old.is_empty() {
-            return Ok(());
+            old.push(name);
+            // `old_masters`: các khoá `_PREVIOUS` theo thứ tự, rồi khoá tự sinh trong database (nếu có).
+            named.push(if index < self.previous.len() {
+                format!("old key {} of AUTOXIDE_SECRET_KEY_PREVIOUS", index + 1)
+            } else {
+                "the key generated earlier in the database".to_owned()
+            });
         }
         let (database, current, old) = (&self.database, &current, &old);
         database
             .write_with_retry(move || async move {
                 let transaction = database.begin_write().await?;
                 lock_marks(&transaction).await?;
-                // Đọc trong transaction ghi, sau khi giữ dòng khoá: thấy dấu của lượt kia vừa commit.
+                // Đọc trong transaction ghi, sau khi giữ dòng khoá: thấy dấu của lượt kia vừa commit. Kiểm cả khi không có
+                // khoá cũ nào: lượt này không được báo thành công khi chính khoá của nó vừa bị cho nghỉ.
                 if read_named(&transaction, current).await?.is_some() {
-                    return Err(retired());
+                    return Err(superseded());
                 }
                 for name in old {
                     let insert = Query::insert()
@@ -166,6 +191,68 @@ impl SecretKey {
                 transaction.commit().await?;
                 Ok(())
             })
+            .await?;
+        Ok(named)
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use crate::config::{ConfigReader, ConfigSource};
+    use crate::data::migration::{Migrator, ModuleMigrations};
+    use autoxide_testkit::TestDatabase;
+
+    pub(in crate::security::secret) const NEW: &[u8] = b"q8Vt0m3nYc2Lw9Rk5Jx1Hb7Df4Gs6Pa0Ze2Ui8Oy";
+    pub(in crate::security::secret) const OLD: &[u8] = b"Zr4Kx9Wq2Lm7Pt5Vb8Nc3Hd6Gf1Js0Ya4Ue7Io2";
+
+    // Database thử đã chạy migration của kernel.
+    pub(in crate::security::secret) async fn database(test: &TestDatabase) -> Database {
+        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+        let mut reader = ConfigReader::new(&source);
+        let config = crate::unstable::config::Config::read(&mut reader);
+        let (config, _) = reader.finish(config).unwrap();
+        let database = Database::connect(&config.database).await.unwrap();
+        let migrations = crate::ops::builtin::migrations();
+        Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
+            .unwrap()
+            .up(&database)
             .await
+            .unwrap();
+        database
+    }
+
+    // Lượt `reseal` đã kiểm khoá (chưa nghỉ) mà lượt khác, khoá khác, cho khoá của nó nghỉ trước lúc nó đánh dấu: từ
+    // chối `kernel.reseal_superseded`, không đánh dấu gì — kể cả khi nó không có khoá cũ nào. Trên cả hai database.
+    #[tokio::test]
+    async fn luot_bi_luot_khac_gianh_truoc_khong_danh_dau() {
+        TestDatabase::run(async |test| {
+            let database = database(test).await;
+            let swapped = SecretKey::new(database.clone(), Some(OLD.to_vec()))
+                .with_previous(vec![NEW.to_vec()]);
+            let alone = SecretKey::new(database.clone(), Some(OLD.to_vec()));
+            swapped.check_current().await.unwrap();
+            alone.check_current().await.unwrap();
+            // Lượt kia (khoá NEW) xong trước, cho OLD nghỉ.
+            let winner = SecretKey::new(database.clone(), Some(NEW.to_vec()))
+                .with_previous(vec![OLD.to_vec()]);
+            assert_eq!(
+                winner.retire_old_masters().await.unwrap(),
+                vec!["old key 1 of AUTOXIDE_SECRET_KEY_PREVIOUS".to_owned()]
+            );
+            for late in [&swapped, &alone] {
+                let error = late.retire_old_masters().await.unwrap_err();
+                assert_eq!(error.code(), "kernel.reseal_superseded", "{error}");
+            }
+            SecretKey::new(database.clone(), Some(NEW.to_vec())).check_current().await.unwrap();
+            let error = SecretKey::new(database.clone(), Some(OLD.to_vec()))
+                .check_current()
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), "kernel.secret_key_retired");
+            database.close().await.unwrap();
+        })
+        .await
+        .unwrap();
     }
 }

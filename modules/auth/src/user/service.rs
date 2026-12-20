@@ -721,11 +721,13 @@ pub(crate) fn email_taken(email: &str) -> Error {
     .with_param("email", email)
 }
 
-/// Lỗi của trường `field` nếu `email` (đã chuẩn hoá) không phải địa chỉ email hợp lệ — luật chung của kernel
-/// (`email::is_valid`), như mọi module.
-pub(crate) fn check_email_field(field: &str, email: &str) -> Option<FieldError> {
-    (!autoxide_kernel::unstable::email::is_valid(email))
-        .then(|| autoxide_kernel::unstable::email::invalid(field))
+/// Lỗi của trường `field` nếu `raw` (người gửi viết, chưa chuẩn hoá) không phải địa chỉ email hợp lệ — luật chung của
+/// kernel (`email::checked`, như `#[validate(email)]`): mã lỗi nói rõ phải sửa gì (`email`, `email_mixed_scripts`,
+/// `email_confusable`).
+pub(crate) fn check_email_field(field: &str, raw: &str) -> Option<FieldError> {
+    let mut problems = Vec::new();
+    autoxide_kernel::unstable::email::checked(raw, field, &mut problems);
+    problems.into_iter().next()
 }
 
 pub(crate) fn check_name(name: &str) -> Option<FieldError> {

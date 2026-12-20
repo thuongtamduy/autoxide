@@ -1,3 +1,5 @@
 - Email addresses with a part written only in letters of another script that look Latin (`аре` in Cyrillic reads as
-  `ape`) are refused with the field code `email_confusable`, unless the top-level domain belongs to that script (`.рф`,
-  `.ru`, `.gr`, `.am`…).
+  `ape`) are refused with the field code `email_confusable`, unless the top-level domain belongs to that script: a
+  domain name under `.рф`, `.бг`, `.ελ`, `.հայ`… or `.ru`, `.gr`, `.am`…; the part before `@` only under a top-level
+  domain written in that script. User, invitation, email change and SCIM requests now report `email_mixed_scripts` and
+  `email_confusable` instead of the generic `email`.

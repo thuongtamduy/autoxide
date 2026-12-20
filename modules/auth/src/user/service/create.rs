@@ -72,7 +72,7 @@ impl UserService {
         let email = autoxide_kernel::unstable::email::normalize(&input.email);
         let name = input.name.trim().to_owned();
         let mut problems = Vec::new();
-        problems.extend(check_email_field("email", &email));
+        problems.extend(check_email_field("email", &input.email));
         problems.extend(check_name(&name));
         if let Some(password) = &input.password {
             let owner = super::PasswordOwner::New { email: &email, name: &name };

@@ -72,10 +72,11 @@ fn check(email: &str) -> Result<(), Refusal> {
     }
     // Đuôi tên miền thuộc chính hệ chữ đó (`.рф`, `.ru`): người đọc chờ hệ chữ ấy, không coi là giả chữ Latin.
     let tld = domain.rsplit('.').next().unwrap_or_default();
-    if local
-        .split('.')
-        .chain(domain.split('.'))
-        .any(|label| confusable::looks_latin_only(label, tld))
+    let local_labels = local.split('.').map(|label| (label, confusable::Part::Local));
+    let domain_labels = domain.split('.').map(|label| (label, confusable::Part::Domain));
+    if local_labels
+        .chain(domain_labels)
+        .any(|(label, part)| confusable::looks_latin_only(label, part, tld))
     {
         return Err(Refusal::Confusable);
     }
@@ -497,6 +498,10 @@ mod tests {
             "ada@\u{03BF}\u{03C1}\u{03BF}.com",
             "\u{041A}\u{041E}\u{0422}@example.com", // `КОТ`: chỉ giống Latin khi viết hoa
             "\u{0430}\u{0440}\u{0435}!@example.com",
+            // Mã nước ASCII không miễn cho phần trước `@`; đuôi tự nó giả chữ Latin (`.со` như `.co`) không miễn gì.
+            "\u{0430}\u{0440}\u{0435}@example.ru",
+            "ada@paypal.\u{0441}\u{043E}",
+            "ada@\u{0430}\u{0440}\u{0440}\u{04CF}\u{0435}.\u{0441}\u{043E}",
         ] {
             assert!(!is_valid(email), "{email:?}");
             let mut problems = Vec::new();
@@ -504,8 +509,8 @@ mod tests {
             assert_eq!(problems[0].code, "email_confusable", "{email:?}");
         }
         for email in [
-            "\u{0430}\u{0440}\u{0435}@example.ru",
-            "\u{0430}\u{0440}\u{0435}@example.RU",
+            "ada@\u{0430}\u{0440}\u{0435}.ru",
+            "ada@\u{0430}\u{0440}\u{0435}.RU",
             "\u{0430}\u{0440}\u{0435}@\u{043F}\u{0440}\u{0438}\u{043C}\u{0435}\u{0440}.\u{0440}\u{0444}",
             "\u{0438}\u{0432}\u{0430}\u{043D}@example.com",
         ] {

@@ -931,8 +931,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   hai dạng hoa thường mà `confusables.txt` bản 18.0.0 — bản Unicode của dữ liệu `icu_properties` — đổi ra chỉ chữ / số
   ASCII; không thêm thư viện), áp cho cả phần trước `@` và nhãn tên miền, kiểm cả dạng gốc lẫn dạng chữ thường (`КОТ`
   chỉ giống Latin khi viết hoa; chỗ gọi có thể dùng tiếp dạng gốc). Ký tự ASCII không phải chữ (số, `-`, `!`…) không
-  làm nhãn bớt giống. Đuôi tên miền thuộc chính hệ chữ đó thì bỏ qua — viết bằng hệ chữ ấy (`.рф`) hay mã nước dùng
-  nó (`.ru`, `.bg`, `.gr`, `.am`…), như cách trình duyệt hiển thị IDN.
+  làm nhãn bớt giống. Đuôi tên miền thuộc chính hệ chữ đó thì bỏ qua, như cách trình duyệt hiển thị IDN: nhãn tên miền
+  dưới mã nước viết bằng hệ chữ ấy (`.рф`, `.бг`, `.ελ`, `.հայ` — danh sách IDN ccTLD của IANA) hay mã nước ASCII của nước
+  dùng nó (`.ru`, `.bg`, `.gr`, `.am`…); phần trước `@` chỉ dưới mã nước viết bằng hệ chữ ấy (nhà đăng ký `.ru` không
+  quản tên hộp thư). Chỉ đuôi trong danh sách mới miễn: đuôi tự nó giả chữ Latin (`.со` Cyrillic như `.co`) không miễn gì
+  và bị bắt như một nhãn. Module dùng cùng một hàm (`email::checked`, như `#[validate(email)]`) nên lỗi ô nói đúng phải
+  sửa gì (`email`, `email_mixed_scripts`, `email_confusable`).
   Giới hạn: từ thật chỉ gồm các chữ đó bị chặn dưới đuôi khác — không hiếm với Armenian (17 chữ trong bảng, vd `հաց`) và
   Cyrillic (`шах`, `ухо`, `сор`), ít hơn với Greek (`ς` cuối từ không trong bảng); nhãn có một chữ không trông như Latin
   (`иван`) vẫn qua. Chấp nhận vì hộp thư có phần trước `@` ngoài ASCII (EAI) hiếm, tên miền hệ chữ đó thường nằm dưới đuôi
@@ -1394,17 +1398,22 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khai (mọi module, cả cài đặt secret của khách) và URL placement, ở mọi database, lô 200 dòng chưa mang dấu khoá hiện
   tại, mỗi dòng chỉ ghi khi giá trị chưa đổi từ lúc đọc (chạy lại / chạy song song / chạy khi máy chủ phục vụ đều an
   toàn). Giá trị không khoá nào mở → dừng, `kernel.reseal_unknown_key` / `kernel.reseal_unreadable` nêu bảng.cột và dòng.
-  Lượt quét trọn và thành công (không lỗi, không lượt dời khách nào chen vào) mới đánh dấu nghỉ mọi khoá gốc cũ
+  Lượt quét trọn và thành công (không lỗi, không lượt dời khách nào chen vào) và dò lại sau lượt quét không còn giá trị
+  nào của cột đã khai mang khoá khác (máy chủ còn khoá cũ ghi sau con trỏ, dòng đổi dưới lượt quét — còn thì báo chỗ,
+  không đánh dấu) mới đánh dấu nghỉ mọi khoá gốc cũ
   (`kernel_secrets` của database điều khiển, dòng `root_key_retired:<HMAC của khoá>`, không lưu khoá): khoá cũ vẫn mở /
   kiểm được thứ nó làm từ `_PREVIOUS`, chỉ không được làm khoá hiện tại nữa — tiến trình có khoá hiện tại mang dấu từ
-  chối mọi việc dùng khoá (`kernel.secret_key_retired`; `serve` từ chối khởi động, `doctor` báo lỗi). Kiểm một lần mỗi
+  chối mọi việc dùng khoá (`kernel.secret_key_retired`; `serve` từ chối khởi động, `doctor` báo lỗi, `reseal` và
+  `remove-generated-key` cũng từ chối; `reseal` liệt kê khoá đã cho nghỉ). Kiểm một lần mỗi
   tiến trình, chung cho mọi `SecretKey` dựng từ cùng cấu hình, đọc từ kết nối thấy bản commit mới nhất: máy chủ đang
   chạy từ trước giữ khoá tới khi khởi động lại (trình tự: đổi khoá ở mọi máy, khởi động lại, rồi `reseal`; giá trị lọt
   bằng khoá cũ thì báo cáo khoá cũ bắt được, chạy lại `reseal`). Quay lại khoá đã nghỉ là bước riêng có chủ đích
   (`autoxide secrets reinstate-key` gỡ dấu, rồi `reseal`), `reseal` với khoá hiện tại đã nghỉ bị từ chối trước khi ghi:
   shell còn biến cũ không lặng lẽ niêm phong lại bằng khoá cũ. Mọi lần đổi dấu giữ trước một dòng chung
-  (`root_key_retired`) trong transaction ghi, `reseal` không đánh dấu khi khoá hiện tại của nó vừa bị đánh dấu: hai lượt
-  đổi chỗ khoá không bao giờ cho cả hai khoá nghỉ.
+  (`root_key_retired`) trong transaction ghi, `reseal` không đánh dấu khi khoá hiện tại của nó vừa bị đánh dấu
+  (`kernel.reseal_superseded`): hai lượt đổi chỗ khoá không bao giờ cho cả hai khoá nghỉ.
+  Giới hạn: `AUTOXIDE_MIGRATE_ON_START` chạy migration schema trước bước kiểm khoá của `serve` (schema không cần khoá);
+  bước dữ liệu cần khoá thì từ chối cùng lỗi và chạy ở lần khởi động sau với khoá đúng.
   Rồi báo từng khoá `_PREVIOUS` còn được cần ở đâu (`SecretKey::previous_key_uses`, cùng cách quét dấu `key_id` với việc
   gỡ khoá tự sinh); chỉ gỡ khoá cũ khi lệnh báo hết cần.
   Vì: module không phải viết task riêng (một cách làm; module ngoài repo khai cột là đủ), quét dấu bắt cả giá trị ngoài

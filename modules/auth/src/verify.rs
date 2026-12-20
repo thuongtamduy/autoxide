@@ -201,7 +201,7 @@ impl EmailVerifications {
     ) -> Result<(), Error> {
         let email = autoxide_kernel::unstable::email::normalize(new_email);
         let confirm = crate::reauth::Confirm::from_request(current_password, reauth_token);
-        let problems: Vec<FieldError> = user::check_email_field("new_email", &email)
+        let problems: Vec<FieldError> = user::check_email_field("new_email", new_email)
             .into_iter()
             .chain(confirm.as_ref().err().cloned())
             .collect();

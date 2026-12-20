@@ -34,7 +34,9 @@ enum Action {
     ///
     /// Run it after setting a new AUTOXIDE_SECRET_KEY (with the old one in
     /// AUTOXIDE_SECRET_KEY_PREVIOUS) on every server, and run `autoxide keys rotate-kek`; then
-    /// remove each old key this command reports as no longer needed. Safe to run again.
+    /// remove each old key this command reports as no longer needed. Safe to run again. Once
+    /// every value is encrypted with the current key, it retires the old keys: a server that
+    /// starts with one as AUTOXIDE_SECRET_KEY refuses to start (it lists them).
     Reseal,
     /// Remove the root key generated earlier in the database, once AUTOXIDE_SECRET_KEY is set.
     ///
@@ -130,11 +132,27 @@ async fn reseal(modules: &Modules) -> Result<String, String> {
     let registry = modules.tenancy().ok_or("the kernel did not start its tenant registry")?;
     let columns = modules.sealed_columns().map_err(|error| error.to_string())?;
     let report = key.reseal_stored(&registry, &columns).await.map_err(|error| error.message())?;
-    if report.total() == 0 {
-        return Ok("Every stored secret is already encrypted with the current key.".to_owned());
+    let mut lines = if report.total() == 0 {
+        vec!["Every stored secret is already encrypted with the current key.".to_owned()]
+    } else {
+        let mut lines = vec![format!("{} secret(s) encrypted again:", report.total())];
+        lines.extend(report.resealed.iter().map(|(place, count)| format!("  {place}: {count}")));
+        lines
+    };
+    if !report.left.is_empty() {
+        lines.push(format!(
+            "Values encrypted with an old key were written during this run ({}): a server still runs with an old \
+             AUTOXIDE_SECRET_KEY, so no key was retired. Restart every server with the current key, then run this \
+             command again.",
+            report.left.join(", ")
+        ));
     }
-    let mut lines = vec![format!("{} secret(s) encrypted again:", report.total())];
-    lines.extend(report.resealed.iter().map(|(place, count)| format!("  {place}: {count}")));
+    if !report.retired.is_empty() {
+        lines.push(format!(
+            "Retired: {}. A server that starts with a retired key as AUTOXIDE_SECRET_KEY refuses to start.",
+            report.retired.join(", ")
+        ));
+    }
     Ok(lines.join("\n"))
 }
 

@@ -626,3 +626,32 @@ async fn dau_nghi_khong_doc_tu_ban_sao_tre() {
     .await
     .unwrap();
 }
+
+/// Khoá đã nghỉ không gỡ được khoá tự sinh (`remove-generated-key` từ shell còn biến cũ): từ chối, khoá tự sinh còn
+/// nguyên. Khoá tự sinh đã gỡ rồi mà bỏ biến môi trường: `check_current` (bước kiểm của `serve`) báo
+/// `kernel.secret_key_required`, không cho khởi động. Trên cả hai database.
+#[tokio::test]
+async fn khoa_da_nghi_khong_go_duoc_khoa_tu_sinh() {
+    TestDatabase::run(async |test| {
+        // Bản cài chạy khoá tự sinh, OLD ở `_PREVIOUS` (khoá cũ): `reseal` cho OLD nghỉ.
+        let generated = start(test, &[("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD_KEY)]).await;
+        let report = generated
+            .key
+            .reseal_stored(&generated.registry, &generated.modules.sealed_columns().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(report.retired, vec!["old key 1 of AUTOXIDE_SECRET_KEY_PREVIOUS".to_owned()]);
+        let stale = start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await;
+        assert_retired(stale.key.retire_stored_key(&stale.registry, None).await);
+        assert!(stale.key.has_stored_key().await.unwrap());
+        start(test, &[]).await.key.check_current().await.unwrap();
+
+        // Khoá mới gỡ khoá tự sinh; rồi bỏ biến môi trường thì bước kiểm khởi động báo thiếu khoá.
+        let new = start(test, &[("AUTOXIDE_SECRET_KEY", NEW_KEY)]).await;
+        assert!(new.key.retire_stored_key(&new.registry, None).await.unwrap());
+        let error = start(test, &[]).await.key.check_current().await.unwrap_err();
+        assert_eq!(error.code(), "kernel.secret_key_required", "{error}");
+    })
+    .await
+    .unwrap();
+}
