@@ -193,7 +193,16 @@ pub(super) fn insert_select_fits(
                 && reference.binding == binding
         })
     };
-    match part.as_slice() {
+    // Tên gắn `AS x` của phần chọn không đổi giá trị (không nhận tên gắn thiếu `AS`: Postgres `$1 isnull` là phép toán).
+    let part = match part.as_slice() {
+        [operand @ .., Token::Name(as_word), alias]
+            if as_word == "as" && identifier(alias).is_some() =>
+        {
+            operand
+        }
+        operand => operand,
+    };
+    match part {
         [Token::Placeholder(value)] => is_tenant(*value),
         [qualifier, Token::Dot, Token::Name(name)] => {
             name == "tenant_id" && identifier(qualifier).is_some_and(read_here)
@@ -350,9 +359,10 @@ pub(super) fn insert_tenant_values(
             index += 1;
         }
     }
-    // Sau các dòng chỉ được là hết câu, `ON CONFLICT …` hay `RETURNING …`: không `UNION` / `SELECT` thêm dòng.
+    // Sau các dòng chỉ được là hết câu, ngoặc đóng của CTE chứa lệnh (`WITH x AS (INSERT … VALUES (…)) …`), `ON
+    // CONFLICT …` hay `RETURNING …`: không `UNION` / `SELECT` thêm dòng.
     match tokens.get(index) {
-        None => Some(rows),
+        None | Some(Token::Close) => Some(rows),
         Some(Token::Name(name)) if name == "on" || name == "returning" => Some(rows),
         _ => None,
     }

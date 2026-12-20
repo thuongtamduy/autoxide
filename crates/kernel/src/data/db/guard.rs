@@ -15,7 +15,8 @@
 //! up to the `ON`, since the databases do not let it see the others), standing alone:
 //! not beside an unbracketed `OR`, not under `NOT`, not inside a larger expression (a `CASE … END`, the bounds of a
 //! `BETWEEN`), not cast to a type other than `uuid`; in an outer join's `ON` only for the table whose rows are not kept
-//! (`LEFT JOIN`: the joined table; `RIGHT JOIN`: the single table on its left; `FULL JOIN`: none); in `HAVING` only
+//! (`LEFT JOIN`: the joined table; `RIGHT JOIN`: the single table on its left; `FULL JOIN`: none), told by its place,
+//! not its name (SQLite lets two `FROM` items share a name); in `HAVING` only
 //! with `GROUP BY` that same `<name>.tenant_id`; `t.tenant_id = excluded.tenant_id` in the `DO UPDATE` of an upsert
 //! that writes the tenant. The `ON` of `DISTINCT ON` filters nothing. Only the handle's tenant may be written into
 //! `tenant_id`.
@@ -37,13 +38,21 @@
 //! `?`, several statements, Postgres `U&"…"`, `DO` blocks and `MERGE`, `REPLACE INTO` / `UPDATE OR REPLACE`, a NUL
 //! character anywhere, an unquoted keyword-named column where the guard cannot tell keyword from name (Postgres `set`
 //! outside `UPDATE … SET`: quote it), `ON conflict(…)` while a join waits for its `ON`, join words in a form other than
-//! `[NATURAL] [INNER | CROSS | LEFT | RIGHT | FULL] [OUTER]`, `UNION` inside brackets that do not open a query block,
+//! `[NATURAL] [INNER | CROSS | LEFT | RIGHT | FULL] [OUTER]`, `UNION` inside brackets that do not open a query block
+//! (a subquery, a CTE body, or brackets whose first part is a bracketed block: `((SELECT …) UNION (SELECT …))`),
 //! two `DO UPDATE` in one block, a tenant table after `IN`, and anything unreadable right after a tenant table or its
 //! alias (`*`, a column list `AS n(…)` or `values (…)`, SQLite aliases `fetch` / `for` / `offset`, an unknown keyword).
 //! Postgres `[…]` is read as brackets; every word after `.` is a name, never a keyword (`v.end`, `g.where`); a column
 //! list naming `tenant_id` twice, and `*` / `v.*` / `(v).*` in the select list of `INSERT … SELECT` or in a `VALUES`
 //! row (they expand to several columns), are refused, as are the Postgres functions and views that read every table
-//! without naming one (`table_to_xml`, `schema_to_xml`, `database_to_xml`, `pg_stats`, `pg_statistic`). Views with a
+//! without naming one (`table_to_xml`, `schema_to_xml`, `database_to_xml`, `pg_stats`, `pg_statistic`), also written
+//! with a schema (`pg_catalog.pg_stats`), the Postgres functions that run SQL given as a string, which may be a bound
+//! parameter the guard does not read (`query_to_xml`, `cursor_to_xml`, `ts_stat`, `ts_rewrite`, `dblink`), the Postgres
+//! functions that read data files or pages (`pg_read_file`, `pg_read_binary_file`, `get_raw_page`), the SQLite tables
+//! that hold samples or raw pages of every table (`sqlite_stat1`…`sqlite_stat4`, `sqlite_dbpage`, `dbstat`), and two
+//! Postgres strings in a row (joined across a line break). A tenant table's name used as an alias of something else
+//! (a select-list column `count(*) notes_note`) is read as a use of that table and needs its filter: name it otherwise. Escapes in a Postgres `E'…'` string are decoded before the
+//! guard looks for a tenant table's name in it; an escape that is not one character is refused. Views with a
 //! `tenant_id` column are tenant tables too. It does not see SQL assembled at run time from several
 //! strings (`'notes_' || 'note'`, `format(…)`). What it does not claim: it reads the SQL text, not a parsed tree.
 //! Module code runs in the same process and is trusted; the guard stops mistakes, not a hostile module.
@@ -63,7 +72,7 @@ mod scopes;
 mod tokens;
 mod writes;
 use operands::Operands;
-use scopes::{BLOCK, Scopes, ends_filter, from_item_paren, on_reach, scopes};
+use scopes::{Scopes, ends_filter, from_item_paren, on_reach, opens_block, scopes};
 use tokens::{Token, tokens};
 use writes::{assignments, insert_select_fits, insert_tenant_values, set_problem, single_upsert};
 
@@ -81,24 +90,6 @@ pub(crate) fn register_tenant_tables<T: Into<String>>(tables: impl IntoIterator<
     let mut set = tenant_tables().write().unwrap_or_else(PoisonError::into_inner);
     set.extend(tables.into_iter().map(Into::into));
 }
-
-// Hàm và view Postgres đọc dữ liệu của mọi bảng mà không cần tên bảng trong câu.
-const DUMPS: &[&str] = &[
-    "table_to_xml",
-    "table_to_xmlschema",
-    "table_to_xml_and_xmlschema",
-    "schema_to_xml",
-    "schema_to_xmlschema",
-    "schema_to_xml_and_xmlschema",
-    "database_to_xml",
-    "database_to_xmlschema",
-    "database_to_xml_and_xmlschema",
-    "pg_stats",
-    "pg_stats_ext",
-    "pg_stats_ext_exprs",
-    "pg_statistic",
-    "pg_statistic_ext_data",
-];
 
 /// Registers every table of the live schema of `database` that has a `tenant_id` column as a tenant table, except
 /// the control-plane tables modules declare: the guard then covers the tables of modules not moved to `db` records
@@ -190,7 +181,8 @@ pub(crate) fn check_control_plane(
     let registered = tenant_tables().read().unwrap_or_else(PoisonError::into_inner);
     let outside =
         tokens(&statement.sql, statement.db_backend).into_iter().find_map(|token| match token {
-            Token::Name(name)
+            // Cả tên sau dấu chấm (`public.bảng`: `Quoted`).
+            Token::Name(name) | Token::Quoted(name)
                 if registered.contains(&name) && !super::check::is_control_plane(&name) =>
             {
                 Some(name)
@@ -440,8 +432,17 @@ fn problem(
         let merge = name_at(index) == Some("merge") && name_at(index + 1) == Some("into");
         // Postgres: hàm đổ cả bảng / schema / database ra XML, và thống kê cột (`pg_stats` giữ giá trị hay gặp của mọi
         // khách): đọc dòng của mọi khách mà câu không ghi tên bảng nào — từ chối trên handle của khách.
-        let dump = backend == DbBackend::Postgres
-            && name_at(index).is_some_and(|word| DUMPS.contains(&word));
+        // Cả khi ghi kèm schema (`pg_catalog.pg_stats`: từ sau dấu chấm là `Quoted`) hay trong ngoặc kép.
+        // SQLite: bảng thống kê / trang thô (`sqlite_stat4`, `main.sqlite_stat4`, `[sqlite_stat4]`).
+        let dump = identifier(token).is_some_and(|word| match backend {
+            DbBackend::Postgres => keywords::DUMPS.contains(&word),
+            _ => keywords::SQLITE_DUMPS.contains(&word),
+        });
+        // Postgres nối hai chuỗi liền nhau cách bởi xuống dòng (`'… notes_' \n 'note'`): tên bảng ghép từ hai chuỗi
+        // không thấy được ở từng chuỗi — từ chối.
+        let joined_text = backend == DbBackend::Postgres
+            && text
+            && index.checked_sub(1).is_some_and(|before| matches!(tokens[before], Token::Text(_)));
         if *token == Token::Unsafe
             || (text && table_position)
             || named
@@ -449,11 +450,14 @@ fn problem(
             || anonymous_block
             || merge
             || dump
+            || joined_text
         {
             return Some("(statement the tenant guard cannot read)".to_owned());
         }
     }
     let mut references = Vec::new();
+    // Vị trí các tên gắn trùng chính tên bảng của chúng: bỏ qua khi tìm lần dùng bảng.
+    let mut self_aliases = BTreeSet::new();
     // Chỗ của từng token (khối, mệnh đề, ngoặc): chỉ tính khi câu chạm bảng khách.
     let mut scope: Option<Scopes> = None;
     for (index, token) in tokens.iter().enumerate() {
@@ -467,6 +471,9 @@ fn problem(
             return Some(name.clone());
         }
         let Token::Name(name) = token else { continue };
+        if self_aliases.contains(&index) {
+            continue;
+        }
         // `FOR UPDATE | SHARE OF a, b` (khoá dòng): tên bảng ở đó trỏ tới một lần dùng bảng đã có, không đọc bảng lần nữa.
         if lock_target(&tokens, index) {
             continue;
@@ -500,7 +507,7 @@ fn problem(
         let mut within = None;
         let mut around = scope.parent[index];
         while let Some(open) = around {
-            if name_at(open + 1).is_some_and(|word| BLOCK.contains(&word)) {
+            if opens_block(&tokens, open) {
                 break;
             }
             if !(only && open + 1 == index) {
@@ -540,6 +547,13 @@ fn problem(
             Some(alias) if !registered.contains(alias) => {
                 next += 1;
                 alias.to_owned()
+            }
+            // Tên gắn trùng chính tên bảng (`FROM notes_note notes_note`): vẫn là bảng đó; token tên gắn không phải
+            // một lần dùng bảng nữa.
+            Some(alias) if alias == name => {
+                self_aliases.insert(next);
+                next += 1;
+                name.clone()
             }
             _ => name.clone(),
         };
@@ -587,8 +601,9 @@ fn problem(
     // Mỗi vế `tenant_id = <tham số của khách>` (hay đảo hai vế), với tên gắn ở trước dấu chấm nếu có.
     // Mỗi vế lọc gắn với khối truy vấn của nó (câu chính, hay một subquery / CTE trong ngoặc): chỉ tính cho lần dùng
     // bảng trong cùng khối — tên gắn trùng ở khối khác, hay vế lọc bảng ngoài viết trong subquery, không tính.
-    // (tên gắn, khối, vị trí của `=`) / (khối, vị trí của `=`).
-    let mut qualified: Vec<(String, usize, usize)> = Vec::new();
+    // (tên gắn, khối, vị trí của `=`, vị trí tên bảng duy nhất nó lọc được — `ON` của phép nối ngoài) / (khối, vị trí
+    // của `=`).
+    let mut qualified: Vec<(String, usize, usize, Option<usize>)> = Vec::new();
     let mut unqualified: Vec<(usize, usize)> = Vec::new();
     // Bảng mà vế lọc ở `place` thấy được (vế trong `ON` / ngoặc mục `FROM`: chỉ bảng của chính phép nối đó).
     let sees = |place: usize, at: usize| match on_reach(&tokens, place) {
@@ -710,11 +725,14 @@ fn problem(
         {
             continue;
         }
-        match (qualifier, &scope.outer_on[index]) {
-            // Trong `ON` của LEFT JOIN: chỉ lọc bảng được nối vào, không lọc bảng bên kia.
-            (Some(qualifier), Some(joined)) if qualifier != joined => {}
-            (Some(qualifier), _) => qualified.push((qualifier.to_owned(), block, index)),
-            (None, Some(_)) => {}
+        match (qualifier, scope.outer_on[index]) {
+            // Trong `ON` của LEFT JOIN: chỉ lọc đúng lần dùng bảng được nối vào (theo vị trí: SQLite cho hai mục `FROM`
+            // trùng tên gắn), không lọc bảng bên kia; không xác định được bảng nối thì không lọc bảng nào.
+            (Some(qualifier), Some(Some(joined))) => {
+                qualified.push((qualifier.to_owned(), block, index, Some(joined)));
+            }
+            (Some(qualifier), None) => qualified.push((qualifier.to_owned(), block, index, None)),
+            (_, Some(_)) => {}
             (None, None) => unqualified.push((block, index)),
         }
     }
@@ -739,8 +757,9 @@ fn problem(
         let inside = |place: usize| {
             reference.within.is_none_or(|(open, close)| open < place && place < close)
         };
-        if let Some(found) = qualified.iter().position(|(qualifier, at, place)| {
+        if let Some(found) = qualified.iter().position(|(qualifier, at, place, only)| {
             *qualifier == reference.binding
+                && only.is_none_or(|only| only == reference.at)
                 && *at == block
                 && side(*place)
                 && inside(*place)
@@ -760,6 +779,8 @@ fn problem(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_attacks;
 #[cfg(test)]
 mod tests_registry;
 #[cfg(test)]

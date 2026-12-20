@@ -243,3 +243,42 @@ fn update_sets(tokens: &[Token], backend: DbBackend) -> Vec<usize> {
     }
     sets
 }
+
+// Hàm và view Postgres đọc dữ liệu của bảng mà không cần tên bảng trong chữ câu: đổ cả bảng / schema / database, thống
+// kê cột, và hàm chạy SQL nhận ở dạng chuỗi (tham số gắn lúc chạy: chốt chặn không thấy nội dung).
+pub(super) const DUMPS: &[&str] = &[
+    "query_to_xml",
+    "query_to_xmlschema",
+    "query_to_xml_and_xmlschema",
+    "cursor_to_xml",
+    "cursor_to_xmlschema",
+    "ts_stat",
+    "ts_rewrite",
+    "dblink",
+    "dblink_exec",
+    "dblink_open",
+    "dblink_send_query",
+    "table_to_xml",
+    "table_to_xmlschema",
+    "table_to_xml_and_xmlschema",
+    "schema_to_xml",
+    "schema_to_xmlschema",
+    "schema_to_xml_and_xmlschema",
+    "database_to_xml",
+    "database_to_xmlschema",
+    "database_to_xml_and_xmlschema",
+    "pg_stats",
+    "pg_stats_ext",
+    "pg_stats_ext_exprs",
+    "pg_statistic",
+    "pg_statistic_ext_data",
+    // Đọc thẳng tệp dữ liệu / trang của bảng (superuser, extension `pageinspect`).
+    "pg_read_file",
+    "pg_read_binary_file",
+    "get_raw_page",
+];
+
+// Như `DUMPS`, của SQLite: bảng thống kê do `ANALYZE` (kernel chạy `PRAGMA optimize`) ghi — `sqlite_stat4` giữ mẫu
+// giá trị cột có index của mọi khách — và bảng ảo đọc trang thô của tệp database.
+pub(super) const SQLITE_DUMPS: &[&str] =
+    &["sqlite_stat1", "sqlite_stat2", "sqlite_stat3", "sqlite_stat4", "sqlite_dbpage", "dbstat"];

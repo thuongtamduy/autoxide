@@ -6,13 +6,16 @@ use super::{NOT_ALIAS, Token, alias_at, identifier};
 /// Where each token sits: its query block (the statement, or a subquery / CTE body in brackets), whether a
 /// `tenant_id = ?` there can filter its block (it stands in that block's `WHERE` / `ON` / `HAVING`, with no `OR`
 /// beside it nor `NOT` before any bracket around it up to the block), whether that place is a `HAVING`, and, inside
-/// the `ON` of an outer join, the name of the one table that `ON` filters (the joined table of a `LEFT JOIN`, the
-/// single table on the left of a `RIGHT JOIN`, none for a `FULL JOIN`).
+/// the `ON` of an outer join, the one table that `ON` filters (the joined table of a `LEFT JOIN`, the single table on
+/// the left of a `RIGHT JOIN`, none for a `FULL JOIN`).
 pub(super) struct Scopes {
     pub(super) block: Vec<usize>,
     pub(super) filters: Vec<bool>,
     pub(super) having: Vec<bool>,
-    pub(super) outer_on: Vec<Option<String>>,
+    /// Inside the `ON` of an outer join: the index of the name of the one table that `ON` filters (`None`: no table —
+    /// a derived table, `FULL JOIN`, a form the guard cannot read). By position, not by name: SQLite lets two `FROM`
+    /// items share a name (`FROM t AS c LEFT JOIN (…) c ON c.tenant_id = ?`), so a name could point at the kept side.
+    pub(super) outer_on: Vec<Option<Option<usize>>>,
     /// `(block, name)` for each `GROUP BY <name>.tenant_id` item.
     pub(super) grouped: Vec<(usize, String)>,
     /// The statement has joins the guard cannot read surely: nested without brackets (`a JOIN b JOIN c ON … ON …`),
@@ -81,15 +84,31 @@ const JOIN_WORDS: &[&str] = &["natural", "inner", "cross", "left", "right", "ful
 const AFTER_FILTER: &[&str] = &["for", "offset", "fetch"];
 
 // Từ mở một khối truy vấn ngay sau ngoặc mở: `(SELECT …`, `AS (DELETE …` của CTE.
-pub(super) const BLOCK: &[&str] =
-    &["select", "insert", "update", "delete", "with", "values", "table"];
+const BLOCK: &[&str] = &["select", "insert", "update", "delete", "with", "values", "table"];
+
+/// The bracket at `open` opens a query block: a subquery / CTE body (`(SELECT …`, `AS (DELETE …`), or a bracket that
+/// holds a set operation of bracketed blocks (`((SELECT …) UNION ALL (SELECT …))`, nested too).
+pub(super) fn opens_block(tokens: &[Token], open: usize) -> bool {
+    let name = |at: usize| match tokens.get(at) {
+        Some(Token::Name(name)) => Some(name.as_str()),
+        _ => None,
+    };
+    if name(open + 1).is_some_and(|word| BLOCK.contains(&word)) {
+        return true;
+    }
+    // Vế đầu của phép tập hợp trong ngoặc: ngoặc mở khối, ngay sau nó là `UNION` / `INTERSECT` / `EXCEPT`.
+    tokens.get(open + 1) == Some(&Token::Open)
+        && opens_block(tokens, open + 1)
+        && matching_close(tokens, open + 1)
+            .is_some_and(|close| matches!(name(close + 1), Some("union" | "intersect" | "except")))
+}
 
 pub(super) fn scopes(tokens: &[Token]) -> Scopes {
     let name = |index: usize| match tokens.get(index) {
         Some(Token::Name(name)) => Some(name.as_str()),
         _ => None,
     };
-    let block_open = |open: usize| name(open + 1).is_some_and(|word| BLOCK.contains(&word));
+    let block_open = |open: usize| opens_block(tokens, open);
     // Từ của `CLAUSE` thật sự mở mệnh đề: không phải `IS DISTINCT FROM`, hàm `left(…)` / `right(…)`.
     let opens_clause = |index: usize| opens_clause(tokens, index);
     // `WHERE` ngay sau `ON CONFLICT (…)` (trước `DO`) chọn index, không lọc dòng.
@@ -334,7 +353,9 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
     // Vế trái của `… RIGHT [OUTER] JOIN` (`right` ở `before`, `JOIN` ở `join`) khi nó là MỘT bảng hay bảng dẫn xuất
     // đứng ngay sau `FROM` cùng tầng: tên gắn của nó (alias, hay tên bảng). `None` khi vế trái là phép nối khác, danh
     // sách bảng, tên có schema… (không đọc chắc được bảng nào bị lọc).
-    let left_side = |join: usize, before: usize| -> Option<String> {
+    // Vế trái của RIGHT JOIN: `Some(vị trí tên bảng)` khi là một mục đọc được (`Some(None)`: bảng dẫn xuất, không phải
+    // bảng), `None` khi không đọc chắc.
+    let left_side = |join: usize, before: usize| -> Option<Option<usize>> {
         // `FROM` thật mở mệnh đề (không phải `IS DISTINCT FROM`).
         let from = (0..before)
             .rev()
@@ -344,26 +365,22 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
             at = close_of.get(&at)? + 1;
             None
         } else {
-            let table = alias_at(tokens, at)?;
+            alias_at(tokens, at)?;
             at += 1;
-            Some(table)
+            Some(at - 1)
         };
         if name(at) == Some("as") {
             at += 1;
         }
-        let alias = if at < before {
-            let alias = alias_at(tokens, at)?;
+        if at < before {
+            alias_at(tokens, at)?;
             at += 1;
-            Some(alias)
-        } else {
-            None
-        };
-        (at == before).then_some(())?;
-        alias.or(table).map(str::to_owned)
+        }
+        (at == before).then_some(table)
     };
     // `ON` ở `on` của một phép nối ngoài: mỗi token tới hết `ON` (mệnh đề kế cùng tầng, đóng ngoặc ra ngoài) chỉ lọc
-    // được bảng gắn tên `joined`.
-    let mark_on = |outer_on: &mut Vec<Option<String>>, on: usize, joined: String| {
+    // được bảng có tên ở vị trí `joined`.
+    let mark_on = |outer_on: &mut Vec<Option<Option<usize>>>, on: usize, joined: Option<usize>| {
         let mut at = on + 1;
         while at < tokens.len()
             && depth[at] >= depth[on]
@@ -371,7 +388,7 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
         {
             // Subquery trong `ON` là khối riêng: vế lọc của nó lọc bảng của nó.
             if block[at] == block[on] {
-                outer_on[at] = Some(joined.clone());
+                outer_on[at] = Some(joined);
             }
             at += 1;
         }
@@ -440,9 +457,9 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
         }
         let side = match name(before) {
             // RIGHT JOIN giữ mọi dòng của bảng bên phải: vế lọc trong ON chỉ lọc bảng duy nhất bên trái.
-            Some("right") => Some(left_side(join, before).unwrap_or_default()),
+            Some("right") => Some(left_side(join, before).flatten()),
             // FULL JOIN giữ mọi dòng của cả hai bên: vế lọc trong ON không lọc bảng nào (lọc ở WHERE).
-            Some("full") => Some(String::new()),
+            Some("full") => Some(None),
             Some("left") => None,
             _ => continue,
         };
@@ -452,7 +469,7 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
         }
         // `LEFT JOIN ONLY x k`, `LEFT JOIN LATERAL (…)`: không đọc chắc tên gắn — ON không lọc bảng nào.
         if name(join + 1).is_some_and(|word| NOT_ALIAS.contains(&word)) {
-            mark_on(&mut outer_on, index, String::new());
+            mark_on(&mut outer_on, index, None);
             continue;
         }
         // Bảng hay bảng dẫn xuất sau `JOIN`, rồi alias (có thể có `AS`).
@@ -465,20 +482,20 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
             }
             None
         } else {
-            name(alias)
+            name(alias).map(|_| alias)
         };
         alias += 1;
         if name(alias) == Some("as") {
             alias += 1;
         }
         let joined = match (alias_at(tokens, alias), tokens.get(alias)) {
-            (Some(alias_name), _) if alias < index => Some(alias_name),
+            (Some(_), _) if alias < index => table,
             // Tên gắn không đọc chắc (chuỗi, `*`, danh sách cột…): không bảng nào.
             (_, Some(token)) if alias < index && !matches!(token, Token::Name(_)) => None,
             _ => table,
         };
-        // Không xác định được bảng nối: không vế lọc nào trong ON này được tính (tên rỗng không trùng tên gắn nào).
-        mark_on(&mut outer_on, index, joined.unwrap_or("").to_owned());
+        // Không xác định được bảng nối: không vế lọc nào trong ON này được tính.
+        mark_on(&mut outer_on, index, joined);
     }
     Scopes {
         block,
@@ -496,11 +513,7 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
 /// The bracket at `open` holds an item of a `FROM` list: it follows `FROM` / `JOIN` (directly, or through other such
 /// brackets) and does not open a subquery.
 pub(super) fn from_item_paren(tokens: &[Token], open: usize) -> bool {
-    let name = |at: usize| match tokens.get(at) {
-        Some(Token::Name(name)) => Some(name.as_str()),
-        _ => None,
-    };
-    if name(open + 1).is_some_and(|word| BLOCK.contains(&word)) {
+    if opens_block(tokens, open) {
         return false;
     }
     let mut at = open;
@@ -591,10 +604,6 @@ fn matching_open(tokens: &[Token], close: usize) -> Option<usize> {
 /// inside a `FROM` item in brackets only against what that bracket holds. The guard reads the narrower of the two
 /// databases: from the start of the `FROM` item (`FROM`, a comma, an opening bracket) up to the `ON`.
 pub(super) fn on_reach(tokens: &[Token], place: usize) -> Option<(Option<usize>, usize)> {
-    let name = |at: usize| match tokens.get(at) {
-        Some(Token::Name(name)) => Some(name.as_str()),
-        _ => None,
-    };
     // Tìm `ON` chứa vế lọc: lùi qua ngoặc nhóm biểu thức; ra khỏi ngoặc khối là hết (vế ở `WHERE` / `HAVING` của khối
     // trong); ra khỏi ngoặc mục `FROM` mà chưa gặp `ON`: chỉ thấy bảng trong ngoặc đó.
     let mut depth = 0_usize;
@@ -605,7 +614,7 @@ pub(super) fn on_reach(tokens: &[Token], place: usize) -> Option<(Option<usize>,
             Token::Close => depth += 1,
             Token::Open if depth > 0 => depth -= 1,
             Token::Open => {
-                if name(at + 1).is_some_and(|word| BLOCK.contains(&word)) {
+                if opens_block(tokens, at) {
                     return None;
                 }
                 if from_item_paren(tokens, at) {

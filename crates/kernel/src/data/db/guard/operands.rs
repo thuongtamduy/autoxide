@@ -97,7 +97,8 @@ impl<F: Fn(usize) -> bool> Operands<'_, F> {
                     }
                     return None;
                 }
-                let inner = self.tenant_value_to(end - 1)?;
+                // `)` ở đầu câu: không có gì bên trong (không trừ tràn số).
+                let inner = self.tenant_value_to(end.checked_sub(1)?)?;
                 (inner >= 1 && self.tokens.get(inner - 1) == Some(&Token::Open))
                     .then_some(inner - 1)
             }

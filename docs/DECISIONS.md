@@ -1655,7 +1655,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khối (subquery, CTE, vế UNION là khối riêng; vế trong `ON` hay trong ngoặc mục `FROM` chỉ lọc bảng của chính phép
   nối / ngoặc đó, từ đầu mục `FROM` tới `ON` — database không cho nó thấy bảng ngoài), đứng một mình: không cạnh `OR` ngoài ngoặc, không dưới `NOT`, không
   trong `CASE … END` hay làm cận của `BETWEEN … AND`; `ON` của phép nối ngoài chỉ lọc bảng không được giữ dòng (LEFT
-  JOIN: bảng nối; RIGHT JOIN: bảng duy nhất bên trái; FULL JOIN: không bảng nào — lọc ở `WHERE`); `HAVING x.tenant_id
+  JOIN: bảng nối; RIGHT JOIN: bảng duy nhất bên trái; FULL JOIN: không bảng nào — lọc ở `WHERE`), xác định theo vị trí
+  của chính mục `FROM` đó, không theo tên (SQLite cho hai mục `FROM` trùng tên gắn: `FROM t AS c LEFT JOIN (…) c ON
+  c.tenant_id = ?` không lọc `t`); `HAVING x.tenant_id
   = ?` chỉ tính khi khối `GROUP BY x.tenant_id`; upsert lọc dòng đang có bằng `t.tenant_id = excluded.tenant_id` khi
   phần INSERT ghi đúng khách; chỉ được ghi đúng khách vào `tenant_id`. Đọc tên và số như database: tên trong ngoặc
   giữ chữ hoa / thường trên Postgres, Postgres cắt tên còn 63 byte, số dừng ở chữ số (`0or` là `0 or`), từ khoá mà
@@ -1663,7 +1665,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khoá đứng được (`guard/keywords.rs`). Nhận các cách viết không khớp được khách khác: `($1)`, Postgres `CAST($1 AS
   uuid)` / `::uuid`, SQLite `==` và `COLLATE BINARY | NOCASE | RTRIM`, `TABLESAMPLE`, `INDEXED BY`, `ONLY (t) n`,
   bảng trong ngoặc của mục `FROM` (có tên gắn sau ngoặc thì chỉ vế lọc trong ngoặc tính), `INSERT … WITH … SELECT`, tên
-  trích dẫn trùng từ khoá. Qua <N> lượt kiểm độc lập (18/12/2026).
+  trích dẫn trùng từ khoá, phép tập hợp của các khối trong ngoặc làm mục `FROM` (`((SELECT …) UNION (SELECT …)) u`),
+  tên gắn `AS` trong danh sách chọn của `INSERT … SELECT`, tên gắn trùng chính tên bảng (`FROM t t`). Kiểm độc lập nhiều lượt, lần cuối 20/12/2026 (kèm fuzz đối
+  chiếu dữ liệu thật trên database).
   Vì (không đổi sang bộ phân tích SQL, do AI đo 17/12/2026, bản release, cùng máy): chốt đọc chữ tốn 2,9–10,6 µs/câu
   (UPDATE 148 ký tự … SELECT có JOIN + subquery 450 ký tự); riêng bước phân tích của `sqlparser` 0.64 (bản mới nhất)
   đã 9,9–35,6 µs/câu, gấp 2,7–3,6 lần, chưa kể phần duyệt cây để tìm vế lọc (vẫn phải viết, cỡ như phần đọc chữ) —
@@ -1683,8 +1687,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đang chờ `ON` (hàm `conflict` hay `ON CONFLICT`); SQLite `CAST(? AS uuid)` (kiểu `uuid` mang affinity NUMERIC, đổi
   chuỗi uuid thành số — khớp được khách khác); Postgres `COLLATE` (không hợp lệ trên cột `uuid`) và SQLite collation
   module tự đăng ký (có thể coi mọi chuỗi bằng nhau); Postgres `MERGE` (`ON` chọn nhánh, không lọc dòng nguồn: nhánh
-  `NOT MATCHED` chép dòng khách khác); `UNION` / `INTERSECT` / `EXCEPT` trong ngoặc không mở khối (`((SELECT …) UNION
-  SELECT …)`: vế sau không còn là khối riêng); hai `DO UPDATE` trong một khối (SQLite nhận nhiều `ON CONFLICT`, mỗi nhánh
+  `NOT MATCHED` chép dòng khách khác); `UNION` / `INTERSECT` / `EXCEPT` trong ngoặc không mở khối (ngoặc mở khối:
+  subquery, thân CTE, ngoặc mà vế đầu là một khối trong ngoặc `((SELECT …) UNION …)`; ngoài ra vế sau không còn là khối
+  riêng); hai `DO UPDATE` trong một khối (SQLite nhận nhiều `ON CONFLICT`, mỗi nhánh
   cần vế lọc riêng); bảng khách sau `IN` (SQLite `x IN bảng`: đọc bảng trong biểu thức); tên gắn `values (…)` của
   Postgres (danh sách cột đổi cả `tenant_id`); từ nối không theo dạng chuẩn (SQLite nhận `LEFT OUTER OUTER`, `FULL LEFT`
   là FULL JOIN); tên gắn `fetch` / `for` / `offset` của SQLite; upsert không `WHERE` dù đích xung đột có `tenant_id`
@@ -1693,7 +1698,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   comment, chuỗi: SQLite dừng đọc câu ở đó); cột `tenant_id` ghi hai lần trong `INSERT` (SQLite ghi giá trị đầu); `*` /
   `v.*` / `(v).*` trong danh sách chọn của `INSERT … SELECT` hay một dòng `VALUES` (bung thành nhiều cột, lệch vị trí
   `tenant_id`); tên bảng khách sau `.`; Postgres `table_to_xml` / `schema_to_xml` / `database_to_xml` (cả bản
-  `*xmlschema`) và `pg_stats` / `pg_statistic` trên handle khách (đọc dòng mọi khách mà câu không ghi tên bảng). Sổ bảng
+  `*xmlschema`) và `pg_stats` / `pg_statistic` trên handle khách (đọc dòng mọi khách mà câu không ghi tên bảng), cả
+  khi ghi kèm schema (`pg_catalog.pg_stats`); hàm Postgres chạy SQL nhận ở dạng chuỗi (`query_to_xml*`,
+  `cursor_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`: chuỗi có thể là tham số, chốt chặn không thấy giá trị); hai
+  chuỗi Postgres liền nhau (database nối chúng khi cách bởi xuống dòng: tên bảng ghép từ hai chuỗi); hàm Postgres đọc
+  thẳng tệp / trang dữ liệu (`pg_read_file`, `pg_read_binary_file`, `get_raw_page`); bảng SQLite giữ mẫu hay trang thô
+  của mọi bảng (`sqlite_stat1`…`sqlite_stat4` do `ANALYZE` / `PRAGMA optimize` ghi, `sqlite_dbpage`, `dbstat`); tên
+  bảng khách dùng làm tên gắn của thứ khác (cột chọn `count(*) notes_note`: đọc như một lần dùng bảng — đặt tên khác); lối thoát trong
+  `E'…'` được giải như Postgres (`\x5f`, `\137`, `\u005f`) trước khi tìm tên bảng, lối thoát không ra ký tự thì từ chối. Sổ bảng
   khách giữ đúng chữ hoa / thường của tên trên Postgres, có cả view (và materialized view của Postgres) có cột
   `tenant_id`. Mọi tên sau `.` là tên, không phải từ khoá (`v.end`, `v.and`, `g.where`, phần giữa của `s.end.cột`);
   `WITHIN GROUP` (không mở `GROUP BY`) chỉ khi có `(` theo sau; tên bảng trong `FOR UPDATE | SHARE OF …` không phải một

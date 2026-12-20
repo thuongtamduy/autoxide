@@ -335,14 +335,21 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                     && characters.get(index) == Some(&'\'')
                 {
                     index += 1;
-                    // Giữ nội dung (bỏ dấu thoát): có thể là SQL chạy động, như chuỗi thường.
+                    // Giữ nội dung đã giải lối thoát như Postgres (`\x5f`, `\137`, `\u005f` là `_`): có thể là SQL chạy
+                    // động, như chuỗi thường — tên bảng viết bằng lối thoát vẫn phải thấy.
                     let mut text = String::new();
                     while index < characters.len() {
                         match characters[index] {
-                            '\\' => {
-                                text.extend(characters.get(index + 1));
-                                index += 2;
-                            }
+                            '\\' => match escaped(&characters, index + 1) {
+                                Some((c, end)) => {
+                                    text.push(c);
+                                    index = end;
+                                }
+                                None => {
+                                    tokens.push(Token::Unsafe);
+                                    index += 2;
+                                }
+                            },
                             '\'' if characters.get(index + 1) == Some(&'\'') => {
                                 text.push('\'');
                                 index += 2;
@@ -409,6 +416,49 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
     }
     super::keywords::classify(&mut tokens, backend);
     tokens
+}
+
+// Lối thoát sau `\` của chuỗi `E'…'` (Postgres) bắt đầu ở `at`: ký tự nó viết và chỗ kết thúc. `\xHH` (1–2 số hex),
+// `\ooo` (1–3 số bát phân), `\uXXXX`, `\UXXXXXXXX`, `\b \f \n \r \t`, còn lại là chính ký tự sau `\`. `None`: lối
+// thoát không ra một ký tự (mã sai, NUL) — chốt chặn không đọc chắc.
+fn escaped(characters: &[char], at: usize) -> Option<(char, usize)> {
+    let first = *characters.get(at)?;
+    let digits = |start: usize, radix: u32, most: usize| {
+        let mut value = 0_u32;
+        let mut end = start;
+        while end < start + most
+            && let Some(digit) = characters.get(end).and_then(|c| c.to_digit(radix))
+        {
+            value = value * radix + digit;
+            end += 1;
+        }
+        (value, end)
+    };
+    let (code, end) = match first {
+        'x' => {
+            let (value, end) = digits(at + 1, 16, 2);
+            if end == at + 1 {
+                return Some(('x', at + 1));
+            }
+            (value, end)
+        }
+        'u' | 'U' => {
+            let count = if first == 'u' { 4 } else { 8 };
+            let (value, end) = digits(at + 1, 16, count);
+            if end != at + 1 + count {
+                return None;
+            }
+            (value, end)
+        }
+        '0'..='7' => digits(at, 8, 3),
+        'b' => (0x08, at + 1),
+        'f' => (0x0c, at + 1),
+        'n' => (u32::from('\n'), at + 1),
+        'r' => (u32::from('\r'), at + 1),
+        't' => (u32::from('\t'), at + 1),
+        other => (u32::from(other), at + 1),
+    };
+    char::from_u32(code).filter(|c| *c != '\0').map(|c| (c, end))
 }
 
 // Postgres cắt tên dài hơn 63 byte (NAMEDATALEN - 1) còn 63 byte, không cắt giữa một ký tự: `notes_note…` dài hơn mà
