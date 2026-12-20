@@ -87,8 +87,12 @@ impl TenantRelocations {
             let (both, mut resolved) = self.resolve(&prepared, &from, &target, false).await?;
             let mut context =
                 self.context(row.id, &prepared, &from, &target, &both, &resolved).await?;
-            if let Err(refusal) = policies.apply_remaps(&both, &mut resolved, &mut context).await {
-                return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+            // Ánh xạ bị từ chối (dòng đích thiếu, sai hợp đồng): dừng lượt. Không hỏi được (database…): lỗi, chạy lại bước.
+            match policies.apply_remaps(&both, &mut resolved, &mut context).await {
+                Err(refusal) if super::super::remap::is_refusal(&refusal) => {
+                    return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+                }
+                other => other?,
             }
             if let Some(refusal) = policies.refusals(&context).await?.into_iter().next() {
                 return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;

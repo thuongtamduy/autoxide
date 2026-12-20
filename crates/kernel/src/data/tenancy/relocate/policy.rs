@@ -103,6 +103,21 @@ impl Policies {
                          (`{module}_…`)"
                     ));
                 }
+                // Cột `follow` của bảng con vừa là tham chiếu viết lại: dòng con bị bỏ cùng dòng được ánh xạ thay vì
+                // được viết lại (thành viên mất role mà kế hoạch không báo). Hai khai báo mâu thuẫn, từ chối.
+                for (table, column) in &remap.references {
+                    if let Some(TablePolicy::FollowParent { column: follows, .. }) =
+                        policies.tables.get(table)
+                        && follows == column
+                    {
+                        problems.push(format!(
+                            "module `{module}` lists `{table}.{column}` as a reference of the merge remap of `{}`, \
+                             but `{table}` follows its parent by that column: a following row is dropped with its \
+                             parent, not rewritten",
+                            remap.table
+                        ));
+                    }
+                }
                 if policies.remaps.iter().any(|other| other.table == remap.table) {
                     problems.push(format!("table `{}` has two merge remaps", remap.table));
                 }

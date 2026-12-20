@@ -276,6 +276,7 @@
   "tenancy.relocation_not_found": "Không có lần tách / gộp `{id}`.",
   "tenancy.relocation_org_invalid": "Nút `{org}` không phải một nút dưới gốc của khách `{tenant}`.",
   "tenancy.relocation_platform": "Không tách / gộp được khách nền tảng.",
+  "tenancy.relocation_remap_invalid": "Ánh xạ gộp của `{table}` không dùng được: {problem}. Sửa cách ánh xạ của module.",
   "tenancy.relocation_remap_missing": "{missing} dòng của `{table}` ở khách bị gộp được ánh xạ sang dòng mà khách nhận không có; sửa cách ánh xạ của module, hoặc tạo lại các dòng đó ở khách nhận.",
   "tenancy.relocation_same_database": "Vị trí dữ liệu đích `{placement}` chính là database của khách nguồn. Hãy tách sang database khác, hoặc dời một khách trước bằng `autoxide tenant move`.",
   "tenancy.relocation_schema_differs": "Database của vị trí dữ liệu `{placement}` còn thiếu {pending} migration. Chạy `autoxide migrate up --all` trước.",

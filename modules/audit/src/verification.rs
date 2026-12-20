@@ -211,7 +211,7 @@ impl AuditService {
     }
 
     /// Câu trả lời từ dòng `row`: chữ ký không khớp (dòng bị sửa ngoài chương trình) thì báo `broken`, không tin kết quả.
-    async fn answer(
+    pub(crate) async fn answer(
         &self,
         tenant: &TenantContext,
         row: Verification,
@@ -284,13 +284,26 @@ impl AuditService {
     /// thể không thấy dòng nó muốn kiểm) thì xếp thêm một lần.
     pub(crate) async fn record_check(&self, tenant: &TenantContext) -> Result<(), Error> {
         let started = Timestamp::now().truncate_to(TimeUnit::Microsecond);
-        let outcome = self.check(tenant).await?;
+        let mut outcome = self.check(tenant).await?;
         let chain = self
             .chain
             .as_ref()
             .ok_or_else(|| Error::internal("the audit chain keys are not set up"))?;
-        // Khoá lấy trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi.
-        let key = crate::chain::active_key(&chain.keys.for_tenant(tenant)).await?;
+        // Khoá lấy trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi. Khoá đang hoạt động bị
+        // sửa tay (không mở được): vẫn lưu kết quả "hỏng", không ký — job thử lại cũng không mở được, kết quả đã lưu
+        // phải nói chuỗi hỏng thay vì giữ lần kiểm cũ.
+        let key = match crate::chain::unless_tampered(
+            crate::chain::active_key(&chain.keys.for_tenant(tenant)).await,
+            crate::chain::KEY_TAMPERED,
+        )? {
+            Ok(key) => Some(key),
+            Err(reason) => {
+                tracing::warn!(tenant = %tenant.id(), "the active audit chain key does not open; the check result is stored unsigned");
+                outcome.status = "broken";
+                outcome.reason = Some(reason.to_owned());
+                None
+            }
+        };
         let id = TenantKey::new(tenant.id());
         let transaction = tenant.db().begin_write().await?;
         transaction
@@ -325,10 +338,10 @@ impl AuditService {
             broken_entry_id: outcome.broken_entry_id,
             reason: outcome.reason,
             checkpoint_sequence: outcome.checkpoint_sequence,
-            key_id: Some(key.id()),
+            key_id: key.as_ref().map(DataKey::id),
             ..blank(id)
         };
-        row.mac = Some(mac(&key, id, &row));
+        row.mac = key.as_ref().map(|key| mac(key, id, &row));
         transaction
             .update::<Verification>()
             .set(Verification::REQUESTED_AT, row.requested_at)
@@ -461,7 +474,17 @@ impl AuditService {
             // Bản sao đọc chưa tới checkpoint mà database chính đã tới: chưa so được lần này.
             return Ok((verdict, None, removed));
         }
-        let sign_keys = crate::anchor::sign_keys(keys).await?;
+        let sign_keys = match crate::anchor::sign_keys_to_verify(keys).await? {
+            Ok(sign_keys) => sign_keys,
+            Err(reason) => {
+                let broken = crate::chain::Verdict::Broken {
+                    sequence: checkpoint.sequence,
+                    id: None,
+                    reason,
+                };
+                return Ok((broken, Some(checkpoint.sequence), removed));
+            }
+        };
         if let Some(reason) = crate::anchor::check(snapshot, tenant, checkpoint, &sign_keys).await?
         {
             let broken =

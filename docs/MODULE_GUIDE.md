@@ -242,9 +242,11 @@ Two tenants that grew apart can hold the same built-in row under a unique name (
 `unique` conflict. Declare `.merge_remap("x_roles", &[("x_members", "role_id")], hook)`: on a merge, the `MergeRemap`
 hook returns one-to-one `(merged tenant's id, receiving tenant's id)` pairs read from both tenants; the kernel does not
 copy a mapped row nor the rows that follow it (the receiving row's own children win), and rewrites the listed references
-(and those of a `referenced` table on it) to the receiving tenant's row. The hook is asked by the plan, at the end of the
-freeze step and while copying, not after the switch; a pair whose target row does not exist refuses the run
-(`tenancy.relocation_remap_missing`). Contract details: `MergeRemap`.
+(and those of a `referenced` table on it) to the receiving tenant's row. Keys are compared with the receiving tenant as
+rewritten, so a rewritten reference that collides on a unique index there is a plan conflict. The hook is asked by the
+plan, at the end of the freeze step and at the copy and verify steps, not after the switch; a pair whose target row does
+not exist (`tenancy.relocation_remap_missing`) or an answer that breaks the contract
+(`tenancy.relocation_remap_invalid`) blocks the run. Contract details: `MergeRemap`.
 
 ### Sandboxes
 

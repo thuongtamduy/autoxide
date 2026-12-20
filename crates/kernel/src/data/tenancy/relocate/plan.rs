@@ -383,12 +383,22 @@ impl Keys {
             .filter(|column| column != TENANT)
             .collect();
         let target_rows = tenant_is(context.target_tenant());
-        let moving: HashSet<_> = tables
-            .values(source.write(), name, &pk, condition.clone())
-            .await
-            .map_err(transfer)?
-            .into_iter()
-            .collect();
+        // Lượt gộp có `merge_remap`: khoá của dòng nguồn so với đích theo giá trị bước chép sẽ ghi (cột viết lại trỏ
+        // dòng của khách nhận) — giá trị viết lại trùng unique / khoá chính ở đích phải lộ ở kế hoạch, không để bước
+        // chép bỏ dòng im lặng rồi bước kiểm lệch mãi.
+        let remaps = context.remaps();
+        let rewrite = |columns: &[String], mut rows: Vec<Vec<Option<String>>>| {
+            for row in &mut rows {
+                remaps.rewrite_values(name, columns, row);
+            }
+            rows
+        };
+        let moving: HashSet<_> = rewrite(
+            &pk,
+            tables.values(source.write(), name, &pk, condition.clone()).await.map_err(transfer)?,
+        )
+        .into_iter()
+        .collect();
         let existing: HashSet<_> = if moving.is_empty() {
             HashSet::new()
         } else {
@@ -427,7 +437,8 @@ impl Keys {
                         })
                         .collect::<Vec<_>>()
                 };
-                let from = split(
+                let from = split(rewrite(
+                    &wanted,
                     tables
                         .values(
                             source.write(),
@@ -437,7 +448,7 @@ impl Keys {
                         )
                         .await
                         .map_err(transfer)?,
-                );
+                ));
                 let filter = live(if scoped {
                     Condition::all().add(target_rows.clone())
                 } else {

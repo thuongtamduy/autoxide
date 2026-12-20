@@ -216,7 +216,16 @@ impl ChainProbe {
             if checkpoints.is_empty() {
                 continue;
             }
-            let sign_keys = crate::anchor::sign_keys(&self.keys.in_sweep(&all, id)).await?;
+            let sign_keys =
+                match crate::anchor::sign_keys_to_verify(&self.keys.in_sweep(&all, id)).await? {
+                    Ok(sign_keys) => sign_keys,
+                    // Khoá ký bị sửa tay: báo hỏng kèm lý do, không thành lỗi của bước kiểm.
+                    Err(reason) => {
+                        snapshot.finish().await?;
+                        checked.broken = Some(format!("tenant {}: {reason}", tenant.as_uuid()));
+                        return Ok(checked);
+                    }
+                };
             for checkpoint in &checkpoints {
                 if let Some(reason) =
                     crate::anchor::check(&snapshot, tenant, checkpoint, &sign_keys).await?

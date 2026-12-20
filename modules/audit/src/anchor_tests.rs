@@ -432,3 +432,31 @@ fn chon_noi_luu_checkpoint() {
     let error = Anchors::choose(Some(connector), Some(directory.dir.clone())).err().unwrap();
     assert!(error.to_string().contains("AUTOXIDE_AUDIT_ANCHOR_DIR is set too"), "{error}");
 }
+
+/// Khoá ký checkpoint bị sửa tay trong database (cho nghỉ mà không bọc lại): doctor báo chuỗi hỏng kèm lý do, không
+/// thành lỗi "không mở được khoá" của bước kiểm.
+#[tokio::test]
+async fn khoa_ky_checkpoint_bi_sua_tay_thi_bao_hong() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let (_scratch, anchor) = scratch();
+        let doctor = probe_with(&database, Some(anchor.clone()));
+        record(&database, 2).await;
+        assert!(take_checkpoint(&database, &anchor).await.unwrap());
+        assert_eq!(doctor.probe().await.status, Status::Ok);
+
+        sql(
+            &database,
+            "UPDATE kernel_data_keys SET retired_at = created_at WHERE retired_at IS NULL AND kind = 'sign'",
+        )
+        .await;
+        let found =
+            crate::anchor::sign_keys_to_verify(&tenant_keys(&database)).await.unwrap().unwrap_err();
+        assert_eq!(found, crate::chain::SIGN_KEY_TAMPERED);
+        let finding = doctor.probe().await;
+        assert_eq!(finding.status, Status::Failed, "{finding:?}");
+        assert!(finding.message.contains(crate::chain::SIGN_KEY_TAMPERED), "{}", finding.message);
+    })
+    .await
+    .unwrap();
+}

@@ -685,3 +685,71 @@ async fn lui_data_upgrade_bam_lai_v1_tu_choi_chuoi_bi_sua() {
     .await
     .unwrap();
 }
+
+/// Chỉ lỗi "khoá không mở được" thành lý do chuỗi hỏng; lỗi khác (database, kho khoá thiếu) vẫn là lỗi của bước kiểm.
+#[test]
+fn chi_khoa_khong_mo_duoc_moi_thanh_chuoi_hong() {
+    use autoxide_kernel::error::Error;
+    let unreadable = Error::unavailable(crate::chain::DATA_KEY_UNREADABLE, "x");
+    assert_eq!(
+        crate::chain::unless_tampered::<()>(Err(unreadable), crate::chain::KEY_TAMPERED).unwrap(),
+        Err(crate::chain::KEY_TAMPERED)
+    );
+    let missing = Error::unavailable("db.tenant_key_missing", "x");
+    assert!(crate::chain::unless_tampered::<()>(Err(missing), crate::chain::KEY_TAMPERED).is_err());
+    assert!(
+        crate::chain::unless_tampered::<()>(Err(Error::internal("db")), crate::chain::KEY_TAMPERED)
+            .is_err()
+    );
+    assert_eq!(crate::chain::unless_tampered(Ok(1), crate::chain::KEY_TAMPERED).unwrap(), Ok(1));
+}
+
+/// Giá trị bọc của khoá chuỗi ĐANG hoạt động bị sửa tay, máy chủ chưa giữ khoá đó trong bộ nhớ đệm: job kiểm không ký
+/// được kết quả, nhưng vẫn lưu kết quả `broken` (không ký) thay vì lỗi và thử lại tới dead-letter; đọc kết quả báo
+/// `broken` kèm lý do.
+#[tokio::test]
+async fn khoa_chuoi_dang_dung_bi_sua_thi_job_van_luu_ket_qua_hong() {
+    use autoxide_kernel::db::Queries as _;
+
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        record(&database, 2).await;
+        // Thêm byte vào giá trị bọc: vẫn đúng dạng, nhưng không mở được (sai xác thực).
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql(
+            "UPDATE kernel_data_keys SET sealed_key = sealed_key || 'AAAA' \
+             WHERE kind = 'chain' AND retired_at IS NULL",
+        )
+        .execute()
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        // Bộ khoá mới: bộ nhớ đệm trống, như máy chủ vừa khởi động.
+        let service = crate::service::AuditService::new(Default::default()).with_chain(
+            crate::service::ChainAccess {
+                keys: keys(&database),
+                anchors: crate::anchor::Anchors { store: None },
+            },
+        );
+        let tenant = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+            .default_tenant();
+        service.record_check(&tenant).await.unwrap();
+        let stored = tenant
+            .db()
+            .read_latest()
+            .find::<crate::entity::Verification>()
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.status.as_deref(), Some("broken"));
+        assert_eq!(stored.reason.as_deref(), Some(KEY_TAMPERED));
+        assert!(stored.mac.is_none() && stored.key_id.is_none(), "stored unsigned");
+        let answer = service.answer(&tenant, stored).await.unwrap();
+        assert_eq!(answer.status, "broken");
+        assert_eq!(answer.reason.as_deref(), Some(KEY_TAMPERED));
+    })
+    .await
+    .unwrap();
+}

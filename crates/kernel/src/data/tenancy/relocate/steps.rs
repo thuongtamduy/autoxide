@@ -330,10 +330,14 @@ impl TenantRelocations {
                 .into_iter()
                 .filter(|column| column != "tenant_id")
                 .collect();
-            let wanted = tables
+            let mut wanted = tables
                 .values(context.source().write(), &table.table, &pk, condition.clone())
                 .await
                 .map_err(transfer)?;
+            // Cột viết lại theo `merge_remap` nằm trong khoá chính (bảng nối): ở đích dòng mang khoá đã viết lại.
+            for key in &mut wanted {
+                context.remaps().rewrite_values(&table.table, &pk, key);
+            }
             if wanted.is_empty() {
                 continue;
             }

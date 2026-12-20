@@ -378,11 +378,18 @@ impl TenantRelocations {
         let mut context =
             self.context(Uuid::nil(), prepared, source, target, &tables, &resolved).await?;
         let policies = self.setup.policies()?;
-        // Ánh xạ của lượt gộp hỏng (dòng đích không có…) là lý do chặn, kế hoạch vẫn báo phần còn lại.
-        let remapped = policies.apply_remaps(&tables, &mut resolved, &mut context).await;
+        // Ánh xạ của lượt gộp bị từ chối (dòng đích không có, sai hợp đồng) là lý do chặn, kế hoạch vẫn báo phần còn
+        // lại; không hỏi được (database…) là lỗi.
+        let refused = match policies.apply_remaps(&tables, &mut resolved, &mut context).await {
+            Err(error) if super::remap::is_refusal(&error) => Some(error),
+            other => {
+                other?;
+                None
+            }
+        };
         let mut report = plan::report(&policies, &tables, &resolved, &context).await?;
         report.refusals = policies.refusals(&context).await?;
-        if let Err(error) = remapped {
+        if let Some(error) = refused {
             report.refusals.insert(0, error);
         }
         for (table, map) in &context.remaps().tables {

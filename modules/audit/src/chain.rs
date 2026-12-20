@@ -71,20 +71,34 @@ pub(crate) async fn keys_of(keys: &DataKeysOn) -> Result<ChainKeys, Error> {
     Ok(all.into_iter().map(|key| (key.id(), key)).collect())
 }
 
+/// Mã lỗi của kernel khi một khoá dữ liệu đã lưu không mở được với khoá và AAD dòng của nó nêu (dòng bị sửa tay).
+pub(crate) const DATA_KEY_UNREADABLE: &str = "kernel.data_key_unreadable";
+
 /// Lý do "chuỗi hỏng" khi một khoá chuỗi không mở được: dòng khoá bị sửa tay trong database (mốc nghỉ, trạng thái
 /// nghỉ, giá trị bọc) — bằng chứng bị sửa, không phải lỗi của bước kiểm.
 pub(crate) const KEY_TAMPERED: &str = "an audit chain key was changed in the database and no longer opens; restore its row from a backup";
 
-/// [`keys_of`] cho bước kiểm: khoá không mở được (`kernel.data_key_unreadable`) thành `Err(lý do)` để báo chuỗi hỏng; lỗi
-/// khác (database, kho khoá) vẫn là lỗi.
+/// Như [`KEY_TAMPERED`], cho khoá ký checkpoint.
+pub(crate) const SIGN_KEY_TAMPERED: &str = "an audit checkpoint key was changed in the database and no longer opens; restore its row from a backup";
+
+/// Kết quả nạp khoá cho bước kiểm: khoá không mở được ([`DATA_KEY_UNREADABLE`]) thành `Err(reason)` để báo chuỗi hỏng;
+/// lỗi khác (database, kho khoá) vẫn là lỗi.
+pub(crate) fn unless_tampered<T>(
+    loaded: Result<T, Error>,
+    reason: &'static str,
+) -> Result<std::result::Result<T, &'static str>, Error> {
+    match loaded {
+        Ok(found) => Ok(Ok(found)),
+        Err(error) if error.code() == DATA_KEY_UNREADABLE => Ok(Err(reason)),
+        Err(error) => Err(error),
+    }
+}
+
+/// [`keys_of`] cho bước kiểm ([`unless_tampered`]).
 pub(crate) async fn keys_to_verify(
     keys: &DataKeysOn,
 ) -> Result<std::result::Result<ChainKeys, &'static str>, Error> {
-    match keys_of(keys).await {
-        Ok(known) => Ok(Ok(known)),
-        Err(error) if error.code() == "kernel.data_key_unreadable" => Ok(Err(KEY_TAMPERED)),
-        Err(error) => Err(error),
-    }
+    unless_tampered(keys_of(keys).await, KEY_TAMPERED)
 }
 
 /// Khoá ký đầu chuỗi, dòng và bằng chứng: khoá đang hoạt động trong danh sách `known` vừa nạp — bản nhớ đệm của
