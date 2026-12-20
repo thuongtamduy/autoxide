@@ -161,6 +161,8 @@ pub(crate) async fn renew_hash(
         .set(Subject::LOOKUP_HASH, current.to_owned())
         .filter(Subject::ID.eq(subject.id))
         .filter(Subject::LOOKUP_HASH.eq(subject.lookup_hash.clone()))
+        // Phòng thủ: lệnh xoá hiện đổi mã băm thành `erased:…`, nhưng dòng đã xoá thì không bao giờ được ghi mã tra được.
+        .filter(Subject::ERASED_AT.is_null())
         .exec()
         .await?;
     transaction.commit().await?;

@@ -205,3 +205,65 @@ async fn dau_chan_dem_lan_doi_theo_nguong() {
     .await
     .unwrap();
 }
+
+/// Xoay khoá: ba lần dội cùng lúc khi dấu theo khoá cũ đã có — chuyển sang khoá hiện tại một lần, cộng một lần; gỡ chặn
+/// chạy cùng lúc với một lần dội không hồi lại số lần của dấu vừa gỡ (không deadlock: hai đường khoá cùng thứ tự).
+#[tokio::test]
+async fn xoay_khoa_ghi_dong_thoi() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let database = app.database().clone();
+        let log = |current: u8, previous: Vec<Vec<u8>>| {
+            MessageLog::new(Arc::new(
+                SecretKey::new(database.clone(), Some(vec![current; 32])).with_previous(previous),
+            ))
+        };
+        let (old, rotated) = (log(1, Vec::new()), log(2, vec![vec![1; 32]]));
+        let start = Timestamp::now() - Duration::from_hours(100);
+        let write = async |ids: &[Uuid], hours: i64| {
+            let tx = tenant.db().begin_write().await.unwrap();
+            crate::private::block(&tx, &tenant, ids, start + Duration::from_hours(hours))
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        };
+        let before = old.private_blocks(&tenant, "ada@example.com").await.unwrap();
+        write(&before, 0).await;
+        write(&before, 25).await;
+        let ids = rotated.private_blocks(&tenant, "ada@example.com").await.unwrap();
+        tokio::join!(write(&ids, 50), write(&ids, 50), write(&ids, 50));
+        assert_eq!(blocks(&app).await, 1);
+        assert_eq!(strikes(&tenant, ids[0]).await, 3);
+
+        // Dấu cũ có 3 lần; gỡ chặn và một lần dội (khoá mới) cùng lúc.
+        let tx = tenant.db().begin_write().await.unwrap();
+        crate::private::unblock(&tx, ids.clone()).await.unwrap();
+        tx.commit().await.unwrap();
+        for hours in [60, 85, 110] {
+            write(&before, hours).await;
+        }
+        assert_eq!(strikes(&tenant, before[0]).await, 3);
+        let release = async || {
+            let tx = tenant.db().begin_write().await.unwrap();
+            crate::private::unblock(&tx, ids.clone()).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        tokio::join!(release(), write(&ids, 120));
+        // Gỡ trước: lần dội đếm lại từ đầu (1). Dội trước: gỡ xoá hết. Không bao giờ còn 3 lần của dấu đã gỡ.
+        let left = tenant
+            .db()
+            .read_latest()
+            .find::<PrivateBlock>()
+            .all()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.strikes)
+            .collect::<Vec<_>>();
+        assert!(left.is_empty() || left == [1], "{left:?}");
+    })
+    .await
+    .unwrap();
+}

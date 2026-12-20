@@ -1959,10 +1959,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   dead-letter như mọi thư.
   Giới hạn: máy chủ không có SMTP chung (chỉ ghi file) thì thư riêng tư đi SMTP riêng của khách và tính hạn mức của
   khách như mọi thư. Phản hồi KHÔNG nêu `Message-ID` vào sổ dội theo địa chỉ như thường (không biết nói về thư nào).
-  Khiếu nại về thư riêng tư để lại dòng sổ `complaint` (và event `mail.suppressed`) cho một địa chỉ không có dòng nhật
+  Khiếu nại về thư riêng tư để lại dòng sổ `complaint` (và event `mail.address_suppressed`) cho một địa chỉ không có dòng nhật
   ký nào: luật đòi chặn, giờ do chủ địa chỉ chọn. Job thư riêng tư hết lần thử (máy chủ SMTP hỏng nhiều ngày) nằm ở
   dead-letter của kernel (`kernel.jobs.read`) với giờ tạo như mọi job. Lịch dọn coi thư `queued` / `waiting` đứng yên
   quá 7 ngày là job đã xong: worker dừng quá 7 ngày thì thư riêng tư đang chờ bị bỏ (`mail.recipient_forgotten`).
+  Kế hoạch tách / gộp khách (`GET /kernel/tenant/relocation-requests/{id}`, quyền khách `kernel.relocations.request`)
+  vẫn ghi số dòng của mọi bảng, kể cả `mail_private_recipients` / `mail_private_blocks` / `privacy_request_link`: ảnh
+  chụp lúc nhân sự nền tảng chạy, không theo giờ một yêu cầu, nhưng lộ số thư riêng tư — che số dòng bảng không xuất là
+  việc của phần tách / gộp ở kernel, chưa đóng.
   Ngoài `mail`: `notifications` vẫn giữ tin của yêu cầu ở `notifications_messages` — API nhật ký tin liệt kê (địa chỉ
   ẩn, còn loại, giờ, `dedupe_key`), bảng vào bản xuất dữ liệu khách (địa chỉ 2 ngày đầu, `recipient_key` băm không khoá
   tới hết hạn lưu) — thuộc module đó, chưa đóng.

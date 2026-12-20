@@ -259,17 +259,17 @@ pub(crate) async fn block(
     older.sort_unstable();
     older.dedup();
     let gap = at - Duration::from_hours(crate::bounces::STRIKE_GAP_HOURS);
-    let carried = if older.is_empty() {
-        None
-    } else {
-        transaction
-            .find::<Block>()
-            .filter(Block::ID.is_in(older.clone()))
-            .all()
-            .await?
-            .into_iter()
-            .max_by_key(|row| (row.strikes, row.last_strike_at))
-    };
+    // Khoá trước mọi dấu của địa chỉ đang có, theo thứ tự ID (như `unblock`): gỡ chặn, lần dội ở máy còn khoá cũ và lần
+    // này không chờ vòng nhau (deadlock), và số lần mang sang đọc từ bản mới nhất — gỡ chặn commit trước thì dấu cũ đã
+    // mất, lần này đếm lại từ đầu thay vì hồi lại dấu vừa gỡ; máy khoá cũ vừa cộng thì lần này thấy số đã cộng.
+    let mut every = older.clone();
+    every.push(current);
+    every.sort_unstable();
+    let carried = lock(transaction, every)
+        .await?
+        .into_iter()
+        .filter(|row| row.id != current)
+        .max_by_key(|row| (row.strikes, row.last_strike_at));
     // Dòng mới mang số lần đã tính (0, hay của dấu theo khoá cũ); câu cộng có điều kiện bên dưới tính lần này. Lần tính
     // "trước" của dòng chưa từng tính lùi hơn khoảng cách để lần này được tính.
     let row = Block {
@@ -335,10 +335,25 @@ pub(crate) async fn blocked(
         .await
 }
 
-/// Gỡ các dấu chặn `blocks` (quản trị gỡ / xoá dòng sổ dội của cùng địa chỉ), trong `transaction`.
-pub(crate) async fn unblock(transaction: &TenantTx, blocks: Vec<Uuid>) -> Result<(), Error> {
+/// Gỡ các dấu chặn `blocks` (quản trị gỡ / xoá dòng sổ dội của cùng địa chỉ), trong `transaction`. Khoá theo thứ tự
+/// ID trước khi xoá, như [`block`].
+pub(crate) async fn unblock(transaction: &TenantTx, mut blocks: Vec<Uuid>) -> Result<(), Error> {
+    blocks.sort_unstable();
+    blocks.dedup();
+    lock(transaction, blocks.clone()).await?;
     transaction.delete::<Block>().filter(Block::ID.is_in(blocks)).exec().await?;
     Ok(())
+}
+
+/// Khoá (`FOR UPDATE`) các dấu `ids` đang có, theo thứ tự ID: mọi đường ghi dấu của một địa chỉ khoá cùng thứ tự.
+async fn lock(transaction: &TenantTx, ids: Vec<Uuid>) -> Result<Vec<Block>, Error> {
+    transaction
+        .find::<Block>()
+        .filter(Block::ID.is_in(ids))
+        .for_update()
+        .order_asc(Block::ID)
+        .all()
+        .await
 }
 
 /// Lịch dọn của mọi khách trên database của `sweep`: xoá trắng thư không còn chờ gửi (đã xong, hay còn chờ mà không
