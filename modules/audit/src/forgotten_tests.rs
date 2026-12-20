@@ -504,3 +504,41 @@ async fn bo_ghi_giu_khoa_cu_trong_bo_nho_dem_ky_bang_khoa_moi() {
     .await
     .unwrap();
 }
+
+/// Bằng chứng bỏ dữ liệu riêng dòng (bản nâng cấp `u0003_unkeyed_hashes`) được ký lại khi xoay khoá: sau khi xoay, nó ký
+/// bằng khoá mới và chuỗi vẫn nguyên vẹn (khoá cũ không còn được nhận).
+#[tokio::test]
+async fn xoay_khoa_ky_lai_bang_chung_rieng_dong() {
+    use autoxide_kernel::migration::DataUpgrade as _;
+
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let legacy = Delivered::new(
+            tenant(&database),
+            "auth",
+            "auth.phone_verified".to_owned(),
+            json!({"after": {"phone": format!("sha256:{}", autoxide_kernel::secret::sha256("+84901234567"))}}),
+        )
+        .actor(Actor::user(Uuid::now_v7()))
+        .subject(Some(format!("auth.user:{}", Uuid::now_v7())))
+        .occurred_at(Timestamp::now());
+        recorder(&database).handle(&legacy).await.unwrap();
+        let context = autoxide_kernel::migration::UpgradeContext::new(
+            database.clone(),
+            autoxide_kernel::secret::SecretKey::new(database.clone(), None),
+        )
+        .declared_by(&crate::chain::tests::manifest());
+        crate::migration::u0003_unkeyed_hashes::UnkeyedHashes.up(&context).await.unwrap();
+        let before = proofs(&database).await;
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0].subject, entry_proof(legacy.id));
+
+        rotate_task(&database, false).await.unwrap();
+        let after = proofs(&database).await;
+        assert_eq!(after.len(), 1);
+        assert_ne!(after[0].key_id, before[0].key_id, "signed again with the new key");
+        assert_eq!(verdict(&database).await, Verdict::Intact(2), "the entry and `audit.chain_key_changed`");
+    })
+    .await
+    .unwrap();
+}

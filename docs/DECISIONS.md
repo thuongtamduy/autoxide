@@ -443,9 +443,22 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `request_id`. Khai `RetentionPolicy` `audit.request_origin` (`security`).
   Vì: nguồn trong `details` sẽ mất khi bỏ dữ liệu tài khoản (chuỗi đòi `details` trống), mà luật bắt giữ nó.
   Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
-- **Băm theo khai báo của event:** bộ ghi băm (`sha256:` của giá trị đã trim, chữ thường) các trường event khai
-  `EventInfo::hashed` (giá trị không phải chuỗi: băm văn bản JSON của nó), đọc từ danh mục event — thêm module không sửa
-  audit (`auth` khai cho hai event lời mời).
+- **Băm theo khai báo của event:** bộ ghi băm các trường event khai `EventInfo::hashed` (giá trị đã trim, chữ thường;
+  không phải chuỗi thì văn bản JSON của nó) bằng HMAC-SHA256 với khoá dẫn xuất theo khách
+  (`SecretKey::derive_for(tenant, "audit.hashed_field")`), lưu `hmac:<hex>`; đọc từ danh mục event — thêm module không
+  sửa audit (`auth` khai cho lời mời và số điện thoại). Cùng giá trị trong một khách ra cùng mã, khác khách ra mã khác.
+  Dòng bản cũ ghi SHA-256 không khoá (`sha256:<base64url>`): bản nâng cấp `u0003_unkeyed_hashes` kiểm chuỗi rồi bỏ dữ
+  liệu của dòng đó, ký bằng chứng bỏ dữ liệu riêng dòng (`audit_forgotten`, subject
+  `audit.entry:<id>`): kiểm chuỗi nhận dòng như dòng của tài khoản đã xoá, tách / gộp chép bằng chứng theo dòng.
+  Bản nâng cấp chỉ xét đúng các trường bản đã phát hành từng băm (danh sách viết cứng trong `u0003`), để nguyên khách
+  có chuỗi / khoá chuỗi không kiểm được (có log; doctor `audit.unkeyed_hashes` báo số dòng còn lại, task
+  `audit.clear_unkeyed_hashes` làm lại sau khi sửa chuỗi), và từ chối lùi khi đã bỏ dữ liệu dòng nào. Job dọn xoá bằng
+  chứng riêng dòng cùng dòng.
+  Vì: băm lại cần giá trị gốc (không còn); đổi dữ liệu dòng làm mã băm dòng gãy; băm lại cả chuỗi làm checkpoint đã
+  neo ra ngoài không khớp. Giới hạn: xoay khoá gốc thì mã mới khác mã cũ của cùng giá trị (không so khớp qua mốc xoay);
+  dòng bị bỏ dữ liệu mất cả `access` trong `details` (như dòng của tài khoản đã xoá); dòng chép sang khách khác khi
+  tách / gộp giữ mã theo khoá của khách nguồn; bản cài để khoá gốc trong database (không
+  đặt `AUTOXIDE_SECRET_KEY`) thì ai có bản sao database có cả khoá.
 - **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event; bộ ghi lấy `occurred_at`
   là lúc sớm hơn giữa `occurred_at` của event và thời điểm trong `id` khi sớm hơn quá 1 giây — event ghi bù với `id` cố
   định (bản xuất dữ liệu của kernel: `id` từ lúc đổi bản ghi, ghi bù tới 6 ngày sau) mang `occurred_at` là lúc ghi bù,

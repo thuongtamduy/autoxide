@@ -1,0 +1,223 @@
+//! Test của `u0003_unkeyed_hashes`: dòng còn giá trị băm không khoá (đúng trường bản cũ băm) bị bỏ dữ liệu, chuỗi vẫn
+//! nguyên vẹn; tài khoản còn sống không thành "đã xoá"; chuỗi đã bị sửa thì để nguyên; lùi bị từ chối. Tách / gộp:
+//! `relocation_tests.rs`.
+
+use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::event::{Actor, Delivered, EventHandler as _};
+use autoxide_kernel::migration::{DataUpgrade as _, UpgradeContext};
+use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
+use autoxide_testkit::{TestDatabase, all_tenants};
+use serde_json::json;
+use uuid::Uuid;
+
+use super::{UnkeyedHashes, holds_legacy};
+use crate::chain::Verdict;
+use crate::chain::tests::{database, manifest, recorder, verdict};
+use crate::entity::{AuditEntry, ForgottenSubject};
+
+/// Giá trị bản cũ ghi cho trường cần băm.
+fn unkeyed(text: &str) -> String {
+    format!("sha256:{}", autoxide_kernel::secret::sha256(text))
+}
+
+/// Ghi event `action` về tài khoản `user` (subject `auth.user:<id>`) với payload cho trước, như bản cũ đã lưu.
+async fn record(
+    database: &Database,
+    action: &'static str,
+    user: Uuid,
+    payload: serde_json::Value,
+) -> Uuid {
+    let module = action.split('.').next().unwrap_or_default();
+    let event = Delivered::new(
+        DatabaseRegistry::single(database.clone()).default_tenant(),
+        module,
+        action.to_owned(),
+        payload,
+    )
+    .actor(Actor::user(user))
+    .subject(Some(format!("auth.user:{user}")))
+    .occurred_at(Timestamp::now());
+    recorder(database).handle(&event).await.unwrap();
+    event.id
+}
+
+async fn row(database: &Database, id: Uuid) -> AuditEntry {
+    all_tenants(database)
+        .read_latest()
+        .find::<AuditEntry>()
+        .filter(AuditEntry::ID.eq(id))
+        .one()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+fn context(database: &Database) -> UpgradeContext {
+    UpgradeContext::new(database.clone(), SecretKey::new(database.clone(), None))
+        .declared_by(&manifest())
+}
+
+async fn proofs(database: &Database) -> Vec<String> {
+    let mut found: Vec<String> = all_tenants(database)
+        .read_latest()
+        .find::<ForgottenSubject>()
+        .filter(ForgottenSubject::TENANT_ID.eq(TenantKey::new(DEFAULT_TENANT)))
+        .select((ForgottenSubject::SUBJECT,))
+        .all()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(subject,)| subject)
+        .collect();
+    found.sort();
+    found
+}
+
+/// Chỉ đúng trường bản cũ băm của đúng event: `before` / `after` / phần còn lại (`details`); chuỗi cùng dạng ở trường
+/// khác hay event khác (ô chữ tự do) không tính.
+#[test]
+fn nhan_dung_truong_ban_cu_bam() {
+    let phone = |value: String| json!({"phone": value}).to_string();
+    let legacy = unkeyed("+84901234567");
+    assert!(holds_legacy("auth.phone_verified", None, Some(&phone(legacy.clone())), None));
+    assert!(holds_legacy("auth.phone_removed", Some(&phone(legacy.clone())), None, None));
+    let bounced = json!({"to": legacy}).to_string();
+    assert!(holds_legacy("mail.delivery_failed", None, None, Some(&bounced)));
+    assert!(
+        !holds_legacy("auth.phone_removed", None, Some(&phone(legacy.clone())), None),
+        "only `before.phone`"
+    );
+    assert!(!holds_legacy("notes.note_updated", None, Some(&phone(legacy.clone())), None));
+    let note = json!({"note": legacy}).to_string();
+    assert!(!holds_legacy("auth.phone_verified", None, Some(&note), None));
+    assert!(!holds_legacy(
+        "auth.phone_verified",
+        None,
+        Some(&phone("sha256:abc".to_owned())),
+        None
+    ));
+    assert!(!holds_legacy("auth.phone_verified", None, Some(&phone("hmac:00".to_owned())), None));
+    assert!(!holds_legacy("auth.phone_verified", None, Some("not json"), None));
+    let email = json!({"email": legacy}).to_string();
+    assert!(holds_legacy("auth.invitation_created", None, Some(&email), None));
+    assert!(holds_legacy("auth.invitation_revoked", Some(&email), None, None));
+    assert!(holds_legacy("auth.invitation_revoked", None, Some(&email), None));
+    assert!(
+        !holds_legacy("auth.invitation_created", Some(&email), None, None),
+        "only `after.email`"
+    );
+}
+
+/// Dòng còn giá trị băm không khoá (ở `after`, `before`, `details`): bỏ dữ liệu, có bằng chứng riêng dòng; dòng khác (kể
+/// cả ô chữ tự do có chuỗi cùng dạng) giữ nguyên; chuỗi nguyên vẹn với đủ số dòng; chạy lại không đổi gì; tài khoản đó
+/// vẫn còn sống — event sau của nó giữ dữ liệu; lùi bị từ chối.
+#[tokio::test]
+async fn bo_du_lieu_dong_bam_khong_khoa_chuoi_van_nguyen() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let user = Uuid::now_v7();
+        let phone = unkeyed("+84901234567");
+        let verified = record(
+            &database,
+            "auth.phone_verified",
+            user,
+            json!({"after": {"phone": phone, "by_administrator": false}}),
+        )
+        .await;
+        let removed = record(
+            &database,
+            "auth.phone_removed",
+            user,
+            json!({"before": {"phone": phone}, "after": {"reason": "user"}}),
+        )
+        .await;
+        let bounced = record(
+            &database,
+            "mail.delivery_failed",
+            user,
+            json!({"to": unkeyed("a@example.com"), "code": 550}),
+        )
+        .await;
+        let keyed =
+            record(&database, "auth.phone_verified", user, json!({"after": {"phone": "hmac:00"}}))
+                .await;
+        let typed = record(
+            &database,
+            "notes.note_updated",
+            user,
+            json!({"after": {"body": unkeyed("anything")}}),
+        )
+        .await;
+        assert_eq!(verdict(&database).await, Verdict::Intact(5));
+
+        UnkeyedHashes.up(&context(&database)).await.unwrap();
+        for id in [verified, removed, bounced] {
+            let cleared = row(&database, id).await;
+            assert_eq!((cleared.before, cleared.after, cleared.details), (None, None, None));
+        }
+        assert!(row(&database, keyed).await.after.is_some());
+        assert!(row(&database, typed).await.after.is_some());
+        assert_eq!(verdict(&database).await, Verdict::Intact(5));
+        let mut expected: Vec<String> =
+            [verified, removed, bounced].map(crate::forgotten::entry_proof).to_vec();
+        expected.sort();
+        assert_eq!(proofs(&database).await, expected, "no proof for the account itself");
+
+        UnkeyedHashes.up(&context(&database)).await.unwrap();
+        assert_eq!(proofs(&database).await, expected);
+        assert_eq!(verdict(&database).await, Verdict::Intact(5));
+        let later =
+            record(&database, "auth.phone_verified", user, json!({"after": {"phone": "hmac:01"}}))
+                .await;
+        assert!(row(&database, later).await.after.is_some(), "the account is not taken as deleted");
+        assert_eq!(verdict(&database).await, Verdict::Intact(6));
+        assert!(UnkeyedHashes.down(&context(&database)).await.is_err());
+    })
+    .await
+    .unwrap();
+}
+
+/// Chuỗi đã bị sửa: bản nâng cấp để nguyên khách đó (bỏ dữ liệu kèm bằng chứng sẽ "rửa" chỗ sửa) mà không chặn lượt
+/// nâng cấp; không có dòng bản cũ nào bị bỏ thì lùi được.
+#[tokio::test]
+async fn chuoi_bi_sua_thi_de_nguyen() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let user = Uuid::now_v7();
+        let legacy = record(
+            &database,
+            "auth.phone_verified",
+            user,
+            json!({"after": {"phone": unkeyed("+84901234567")}}),
+        )
+        .await;
+        record(
+            &database,
+            "auth.phone_verified",
+            user,
+            json!({"after": {"by_administrator": true}}),
+        )
+        .await;
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql(
+            "UPDATE audit_entry SET after = '{\"by_administrator\":false}' \
+             WHERE after = '{\"by_administrator\":true}'",
+        )
+        .execute()
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert!(matches!(verdict(&database).await, Verdict::Broken { .. }));
+
+        UnkeyedHashes.up(&context(&database)).await.unwrap();
+        assert!(row(&database, legacy).await.after.is_some());
+        assert!(proofs(&database).await.is_empty());
+        UnkeyedHashes.down(&context(&database)).await.unwrap();
+    })
+    .await
+    .unwrap();
+}

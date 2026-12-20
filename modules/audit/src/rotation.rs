@@ -1,5 +1,6 @@
 //! Task `audit.rotate_chain_key`: người vận hành xoay khoá chuỗi audit của mọi khách (lúc không máy chủ nào ghi) và ký
-//! lại bằng khoá mới các bằng chứng tài khoản đã xoá (`crate::forgotten`). Đây là đường duy nhất ký lại bằng chứng.
+//! lại bằng khoá mới các bằng chứng ở `audit_forgotten` — tài khoản đã xoá và bỏ dữ liệu riêng dòng (`crate::forgotten`).
+//! Đây là đường duy nhất ký lại bằng chứng.
 //!
 //! Trước khi xoay hay ký lại gì: mọi chuỗi phải nguyên vẹn và khớp checkpoint mới nhất ngoài database (như doctor). Khách
 //! có lượt xoay trước chưa xong (máy dừng giữa chừng) thì chỉ được làm tiếp khi người chạy nêu `resume=true`: trạng thái

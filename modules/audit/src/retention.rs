@@ -323,10 +323,13 @@ async fn prune_batch(
         let (end, hash) = (last.sequence.unwrap_or(start), last.chain_hash.clone().unwrap_or_default());
         // Đọc danh sách tài khoản đã xoá SAU các dòng: dòng đã bỏ dữ liệu mình thấy thì event xoá của nó đã commit trước.
         // Chỉ subject của dòng đã bỏ dữ liệu trong đoạn (không đọc mọi tài khoản đã xoá của khách mỗi lô).
+        // Kèm bằng chứng bỏ dữ liệu riêng từng dòng (`forgotten::entry_proof`).
         let mut cleared: Vec<String> = segment
             .iter()
             .filter(|row| row.before.is_none() && row.after.is_none() && row.details.is_none())
-            .filter_map(|row| row.subject.clone())
+            .flat_map(|row| {
+                row.subject.clone().into_iter().chain([crate::forgotten::entry_proof(row.id)])
+            })
             .collect();
         cleared.sort_unstable();
         cleared.dedup();
@@ -350,6 +353,8 @@ async fn prune_batch(
             .iter()
             .filter(|row| row.action == USER_DELETED)
             .filter_map(|row| row.subject.clone())
+            // Subject mang tiền tố bằng chứng dòng không phải tài khoản: không ghi thành bằng chứng riêng dòng đã ký.
+            .filter(|subject| !subject.starts_with(crate::forgotten::ENTRY_PROOF))
             .collect();
         crate::forgotten::remember(&transaction, id, key, erased).await?;
         let deleted = transaction
@@ -357,6 +362,15 @@ async fn prune_batch(
             .filter(ChainedEntry::TENANT_ID.eq(id))
             .filter(ChainedEntry::SEQUENCE.gt(Some(start)))
             .filter(ChainedEntry::SEQUENCE.lte(Some(end)))
+            .exec()
+            .await?;
+        // Bằng chứng bỏ dữ liệu riêng dòng của các dòng vừa xoá: không còn dòng nào cần nó.
+        let gone: Vec<String> =
+            segment.iter().map(|row| crate::forgotten::entry_proof(row.id)).collect();
+        transaction
+            .delete::<crate::entity::ForgottenSubject>()
+            .filter(crate::entity::ForgottenSubject::TENANT_ID.eq(id))
+            .filter(crate::entity::ForgottenSubject::SUBJECT.is_in(gone))
             .exec()
             .await?;
         if deleted != segment.len() as u64 {
