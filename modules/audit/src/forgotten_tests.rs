@@ -542,3 +542,111 @@ async fn xoay_khoa_ky_lai_bang_chung_rieng_dong() {
     .await
     .unwrap();
 }
+
+/// Bỏ dữ liệu dòng băm kiểu cũ (`audit.clear_unkeyed_hashes`) chạy chen giữa các lô bàn giao, ký bằng khoá đã đọc trước
+/// lượt xoay (khoá vừa nghỉ), subject đứng trước con trỏ của bàn giao: lô bàn giao cuối kiểm lại từ đầu và ký lại nó —
+/// chuỗi nguyên vẹn, không bằng chứng nào bị bỏ lại với khoá đã nghỉ.
+#[tokio::test]
+async fn ban_giao_ky_lai_bang_chung_ghi_chen_truoc_con_tro() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        forgotten_users(&database, 4).await;
+        let entry = happened(&database, "auth.user_updated", &user());
+        recorder(&database).handle(&entry).await.unwrap();
+        let (old, fresh, _) = rotate_only(&database).await;
+        let known = chain::keys_of(&tenant_keys(&database)).await.unwrap();
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        let locked = chain::lock_head(&tx, id()).await.unwrap();
+        let step =
+            hand_over_step(&tx, id(), &locked, &known[&fresh], &known, None, 2).await.unwrap();
+        let (2, Step::More(mut cursor)) = step else { panic!("{step:?}") };
+        tx.commit().await.unwrap();
+
+        // Như `clear_unkeyed_hashes` giữ khoá đầu chuỗi: bỏ dữ liệu dòng, bằng chứng riêng dòng ký bằng khoá cũ.
+        let retired = key(&database, old).await;
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        chain::lock_head(&tx, id()).await.unwrap();
+        tx.sql("UPDATE audit_entry SET before = NULL, after = NULL, details = NULL WHERE id = :id")
+            .bind("id", entry.id)
+            .execute()
+            .await
+            .unwrap();
+        remember(&tx, id(), &retired, [entry_proof(entry.id)]).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(entry_proof(entry.id).as_str() < "auth.", "the proof sorts before the cursor");
+
+        // Lượt bàn giao đi tiếp từ con trỏ của nó (như trong `hand_over`), không quay lại từ đầu.
+        loop {
+            let tx = all_tenants(&database).begin_write().await.unwrap();
+            let locked = chain::lock_head(&tx, id()).await.unwrap();
+            let step = hand_over_step(&tx, id(), &locked, &known[&fresh], &known, Some(&cursor), 2)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            match step.1 {
+                Step::More(next) => cursor = next,
+                Step::Done => break,
+            }
+        }
+        let proofs = proofs(&database).await;
+        assert_eq!(proofs.len(), 5);
+        assert!(proofs.iter().all(|proof| proof.key_id == fresh), "{proofs:?}");
+        assert!(matches!(verdict(&database).await, Verdict::Intact(_)));
+    })
+    .await
+    .unwrap();
+}
+
+/// Task xoay khoá chuỗi và bỏ dữ liệu dòng băm kiểu cũ chạy cùng lúc (lô nhỏ): xong cả hai thì không còn dòng bản cũ,
+/// mọi bằng chứng ký bằng khoá đang hoạt động, chuỗi nguyên vẹn — không bằng chứng nào bị bỏ sót.
+#[tokio::test(flavor = "multi_thread")]
+async fn xoay_khoa_dong_thoi_voi_bo_du_lieu_dong_bam_khong_khoa() {
+    use autoxide_kernel::migration::UpgradeContext;
+
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        forgotten_users(&database, 6).await;
+        for _ in 0..6 {
+            let phone = format!("sha256:{}", autoxide_kernel::secret::sha256(&user()));
+            let legacy = Delivered::new(
+                tenant(&database),
+                "auth",
+                "auth.phone_verified".to_owned(),
+                json!({"after": {"phone": phone}}),
+            )
+            .actor(Actor::user(Uuid::now_v7()))
+            .subject(Some(user()))
+            .occurred_at(Timestamp::now());
+            recorder(&database).handle(&legacy).await.unwrap();
+        }
+        let context = UpgradeContext::new(
+            database.clone(),
+            autoxide_kernel::secret::SecretKey::new(database.clone(), None),
+        )
+        .declared_by(&crate::chain::tests::manifest());
+        let sweep = context.sweep_all_tenants(&crate::cross_tenant::SIGN_CHAIN_HEADS).unwrap();
+        let data_keys = context.data_keys();
+        let (cleared, rotated) = tokio::join!(
+            crate::migration::u0003_unkeyed_hashes::clear(&sweep, &data_keys, 2),
+            rotate_task(&database, false),
+        );
+        assert!(matches!(rotated.unwrap(), Outcome::Rotated(_)));
+        let cleared = cleared.unwrap();
+        // Chuỗi đã đổi khoá giữa chừng thì lượt bỏ dữ liệu đọc lại khoá và làm lại; không khách nào bị để nguyên.
+        assert!(cleared.skipped.is_empty(), "{cleared:?}");
+        assert_eq!(crate::migration::u0003_unkeyed_hashes::remaining(&sweep, 2).await.unwrap(), 0);
+        let active = chain::keys_of(&tenant_keys(&database))
+            .await
+            .unwrap()
+            .into_values()
+            .find(|key| !key.is_retired())
+            .unwrap()
+            .id();
+        let proofs = proofs(&database).await;
+        assert_eq!(proofs.len(), 12);
+        assert!(proofs.iter().all(|proof| proof.key_id == active), "{proofs:?}");
+        assert!(matches!(verdict(&database).await, Verdict::Intact(_)));
+    })
+    .await
+    .unwrap();
+}

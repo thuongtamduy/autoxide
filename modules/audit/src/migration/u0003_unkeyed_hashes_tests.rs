@@ -14,7 +14,7 @@ use autoxide_testkit::{TestDatabase, all_tenants};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{UnkeyedHashes, holds_legacy};
+use super::{UnkeyedHashes, clear, holds_legacy, remaining};
 use crate::chain::Verdict;
 use crate::chain::tests::{database, manifest, recorder, verdict};
 use crate::entity::{AuditEntry, ForgottenSubject};
@@ -217,6 +217,45 @@ async fn chuoi_bi_sua_thi_de_nguyen() {
         assert!(row(&database, legacy).await.after.is_some());
         assert!(proofs(&database).await.is_empty());
         UnkeyedHashes.down(&context(&database)).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Theo lô keyset (`id`): lô 2 dòng ứng viên, 5 dòng bản cũ xen dòng ứng viên không phải bản cũ (có cả một lô không có
+/// dòng bản cũ nào): mọi dòng bản cũ được bỏ dữ liệu, không dừng ở lô đầu hay lô rỗng; đếm còn lại cũng theo lô.
+#[tokio::test]
+async fn bo_du_lieu_theo_lo_vuot_mot_lo() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let user = Uuid::now_v7();
+        let mut legacy = Vec::new();
+        // Bản cũ (L) và ứng viên lọc thô nhưng không phải bản cũ (N, chuỗi cùng dạng ở trường khác):
+        // L L | N N | L N | L L.
+        for kind in ["L", "L", "N", "N", "L", "N", "L", "L"] {
+            let field = if kind == "L" { "phone" } else { "note" };
+            let id = record(
+                &database,
+                "auth.phone_verified",
+                user,
+                json!({"after": {field: unkeyed(&Uuid::now_v7().to_string())}}),
+            )
+            .await;
+            if kind == "L" {
+                legacy.push(id);
+            }
+        }
+        let context = context(&database);
+        let sweep = context.sweep_all_tenants(&crate::cross_tenant::SIGN_CHAIN_HEADS).unwrap();
+        assert_eq!(remaining(&sweep, 2).await.unwrap(), 5);
+        let cleared = clear(&sweep, &context.data_keys(), 2).await.unwrap();
+        assert_eq!((cleared.rows, cleared.skipped.len()), (5, 0));
+        assert_eq!(remaining(&sweep, 2).await.unwrap(), 0);
+        let mut expected: Vec<String> =
+            legacy.iter().copied().map(crate::forgotten::entry_proof).collect();
+        expected.sort();
+        assert_eq!(proofs(&database).await, expected);
+        assert_eq!(verdict(&database).await, Verdict::Intact(8));
     })
     .await
     .unwrap();
