@@ -4484,7 +4484,8 @@ class Operations:
     ) -> TenantRelocation:
         """`GET /api/v1/kernel/tenant/relocation-requests/{id}`: Get a request of your tenant.
 
-        Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it.
+        Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your
+        tenant's data export leaves out are left out here too (no row count, conflict or warning about them).
         """
         return cast(
             'TenantRelocation',

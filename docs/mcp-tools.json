@@ -21519,7 +21519,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -21538,7 +21538,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -21777,7 +21777,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it.",
+      "description": "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it. Tables your tenant's data export leaves out are left out here too.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which split / merge, or which request of your tenant.",
@@ -21890,7 +21890,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -21909,7 +21909,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -29454,7 +29454,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -29473,7 +29473,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },
@@ -30531,7 +30531,7 @@
                 "type": "string"
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -30550,7 +30550,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/$defs/RelocationTable"
                 },

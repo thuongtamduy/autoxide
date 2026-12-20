@@ -260,6 +260,8 @@ struct Crew {
     badges: Option<Arc<ByName>>,
     /// Bảng luật bắt giữ của module.
     retained: Vec<&'static str>,
+    /// Bảng module để ngoài bản xuất dữ liệu của khách.
+    unexported: Vec<&'static str>,
 }
 
 impl Crew {
@@ -269,6 +271,7 @@ impl Crew {
             references: vec![("crew_members", "role_id"), ("crew_member_roles", "role_id")],
             badges: Some(ByName::new("crew_badges", "gold")),
             retained: Vec::new(),
+            unexported: Vec::new(),
         }
     }
 }
@@ -292,6 +295,7 @@ impl Module for Crew {
             .migrations(|| vec![Box::new(CreateCrew)])
             .relocation(relocation)
             .retained_tables(self.retained.clone())
+            .unexported_tables(self.unexported.clone())
     }
 }
 
@@ -698,6 +702,44 @@ async fn anh_xa_dong_vao_chinh_no_khong_doi_gi() {
             Some(crews.viewer)
         );
         assert_eq!(count(alpha, "crew_role_perms", crews.alpha.id()).await, 3, "all, write, read");
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách xem yêu cầu / lượt của chính mình (`get_own`): bảng module để ngoài bản xuất (`crew_member_roles`) không có số
+/// dòng ở kế hoạch hay lượt chạy, tổng không tính nó; nhân sự nền tảng (`get`) thấy đủ.
+#[tokio::test]
+async fn khach_khong_thay_so_dong_bang_khong_xuat() {
+    TestDatabase::run(async |test| {
+        let mut crew = Crew::new(Some(ByName::roles()));
+        crew.unexported.push("crew_member_roles");
+        let app = crew_app(test, crew).await;
+        let crews = crews(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let merge = merge_beta(crews.alpha.id());
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        let has = |relocation: &autoxide_kernel::unstable::tenancy::TenantRelocation| {
+            let plan = relocation.plan.as_ref().unwrap();
+            (
+                plan.tables.iter().any(|table| table.table == "crew_member_roles"),
+                relocation.tables.iter().any(|table| table.table == "crew_member_roles"),
+                plan.rows,
+            )
+        };
+        let staff = service.get(started.id).await.unwrap();
+        let own = service.get_own(&crews.beta, started.id).await.unwrap();
+        let (staff_plan, _, staff_rows) = has(&staff);
+        let (own_plan, _, own_rows) = has(&own);
+        assert!(staff_plan && !own_plan, "{own:?}");
+        assert_eq!(own_rows, staff_rows - 2, "the two member roles are not counted for the tenant");
+
+        let done = service.run(started.id, "test").await.unwrap();
+        assert_eq!(done.state, "done", "{done:?}");
+        let staff = service.get(started.id).await.unwrap();
+        let own = service.get_own(&crews.beta, started.id).await.unwrap();
+        assert!(has(&staff).1, "{staff:?}");
+        assert!(!has(&own).1, "{own:?}");
     })
     .await
     .unwrap();

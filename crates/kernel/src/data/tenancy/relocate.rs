@@ -509,12 +509,15 @@ pub struct RelocationPlan {
     /// Placement (database) of the target.
     #[schema(example = "acme-north-db")]
     pub placement: String,
-    /// `true` when nothing blocks and there is no conflict.
+    /// `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+    /// blocking reasons about tables its data export leaves out are replaced by one blocker
+    /// `tenancy.relocation_withheld` (no count; `ready` stays as it was).
     pub ready: bool,
     pub blocking: Vec<RelocationBlocker>,
     pub conflicts: Vec<RelocationConflict>,
     pub warnings: Vec<RelocationWarning>,
-    /// Every tenant-level table, in copy order.
+    /// Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+    /// out, and `rows` then counts without them).
     pub tables: Vec<RelocationTable>,
     /// Rows that move or are copied.
     pub rows: u64,

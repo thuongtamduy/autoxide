@@ -14000,7 +14000,8 @@ type Query {
 	"""
 	Get a request of your tenant.
 	
-	Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it.
+	Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your
+	tenant's data export leaves out are left out here too (no row count, conflict or warning about them).
 	
 	REST: `GET /api/v1/kernel/tenant/relocation-requests/{id}`. Permission: `kernel.relocations.request`.
 	"""
@@ -16793,7 +16794,9 @@ type RelocationPlan {
 	"""
 	placement: String
 	"""
-	`true` when nothing blocks and there is no conflict.
+	`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+	blocking reasons about tables its data export leaves out are replaced by one blocker
+	`tenancy.relocation_withheld` (no count; `ready` stays as it was).
 	"""
 	ready: Boolean
 	"""
@@ -16806,7 +16809,8 @@ type RelocationPlan {
 	"""
 	source_tenant_id: ID
 	"""
-	Every tenant-level table, in copy order.
+	Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+	out, and `rows` then counts without them).
 	"""
 	tables: [RelocationTable]
 	target: String

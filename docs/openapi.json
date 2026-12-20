@@ -9365,7 +9365,7 @@
                 "x-autoxide-untrusted": true
               },
               "ready": {
-                "description": "`true` when nothing blocks and there is no conflict.",
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
                 "type": "boolean"
               },
               "rows": {
@@ -9385,7 +9385,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Every tenant-level table, in copy order.",
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
                 "items": {
                   "$ref": "#/components/schemas/RelocationTable"
                 },
@@ -29018,7 +29018,7 @@
             "x-autoxide-untrusted": true
           },
           "ready": {
-            "description": "`true` when nothing blocks and there is no conflict.",
+            "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
             "type": "boolean"
           },
           "rows": {
@@ -29038,7 +29038,7 @@
             "type": "string"
           },
           "tables": {
-            "description": "Every tenant-level table, in copy order.",
+            "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
             "items": {
               "$ref": "#/components/schemas/RelocationTable"
             },
@@ -68744,7 +68744,7 @@
     },
     "/api/v1/kernel/tenant/relocation-requests/{id}": {
       "get": {
-        "description": "Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it.",
+        "description": "Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your\ntenant's data export leaves out are left out here too (no row count, conflict or warning about them).",
         "operationId": "kernel_get_relocation_request",
         "parameters": [
           {
