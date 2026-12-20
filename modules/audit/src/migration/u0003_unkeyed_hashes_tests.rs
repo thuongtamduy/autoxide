@@ -389,3 +389,17 @@ async fn khoa_doi_lien_tiep_thi_bao_con_viec() {
     .await
     .unwrap();
 }
+
+/// Kết quả từng khách vào đúng chỗ: số dòng cộng dồn; khoá cứ đổi → `pending` (còn việc), không vào `skipped` (chuỗi
+/// hỏng); lý do khác → `skipped`.
+#[test]
+fn ket_qua_tung_khach_vao_dung_cho() {
+    let (a, b, c) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let mut cleared = super::Cleared::default();
+    cleared.record(a, Ok(2));
+    cleared.record(b, Err(super::KEYS_KEPT_CHANGING));
+    cleared.record(c, Err(crate::chain::KEY_TAMPERED));
+    assert_eq!(cleared.rows, 2);
+    assert_eq!(cleared.pending, [b]);
+    assert_eq!(cleared.skipped, [(c, crate::chain::KEY_TAMPERED)]);
+}

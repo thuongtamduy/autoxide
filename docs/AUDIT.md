@@ -90,8 +90,9 @@ among failed events after 10 attempts.
   rotation's last batches check the proofs again from the start and sign again, a batch at a time, any proof signed with
   the key just retired; the task reads the keys again while they keep changing under it, up to five rounds, then reports
   the tenant as not finished ("run the task again", not a broken chain). On SQLite run them one after the other: the rotation waits for the
-  single write connection and can time out, leaving a rotation to finish with `resume=true`. The upgrade checks the whole chain of every tenant that has such
-  entries, so it takes longer on a large audit log, and it cannot be rolled back once it removed data. Keep the root key out of
+  single write connection and can time out, leaving a rotation to finish with `resume=true`. The upgrade checks the
+  whole chain of every tenant that has such entries, so it takes longer on a large audit log, and it cannot be rolled
+  back once it removed data. Keep the root key out of
   the database (`AUTOXIDE_SECRET_KEY`): with the key stored in the database, a copy of the database holds both.
 - Account deleted → before / after / details of every entry about it are erased; who did what and when stays, and the
   chain still checks.

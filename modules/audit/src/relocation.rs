@@ -343,18 +343,14 @@ async fn entry_proofs<H: Handle>(
 where
     Tenant: AcceptedBy<H::Access>,
 {
-    let mut cleared: Vec<String> = rows
-        .iter()
-        .filter(|row| row.before.is_none() && row.after.is_none() && row.details.is_none())
-        .flat_map(|row| {
-            [Some(crate::forgotten::entry_proof(row.id)), row.subject.clone()].into_iter().flatten()
-        })
-        .collect();
+    let cleared = crate::forgotten::needed(
+        rows.iter()
+            .filter(|row| row.before.is_none() && row.after.is_none() && row.details.is_none())
+            .map(|row| (row.id, row.subject.as_deref())),
+    );
     if cleared.is_empty() {
         return Ok(std::collections::HashSet::new());
     }
-    cleared.sort_unstable();
-    cleared.dedup();
     let tenant = TenantKey::new(context.source_tenant());
     let Some(head) = snapshot
         .find::<ChainHead>()

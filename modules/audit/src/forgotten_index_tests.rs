@@ -55,7 +55,8 @@ async fn plan(
 }
 
 // Lô bàn giao: lọc khách + khoá chờ bàn giao, sau con trỏ, sắp theo `subject`; và câu "còn bằng chứng chờ bàn giao
-// không". Cả hai đi theo index khớp, không có bước sắp (`TEMP B-TREE` của SQLite, nút `Sort` của Postgres).
+// không". Cả hai đi theo index khớp, không có bước sắp (`TEMP B-TREE` của SQLite, nút `Sort` / `Incremental Sort` của
+// Postgres).
 #[tokio::test]
 async fn ban_giao_di_theo_index_khoa() {
     TestDatabase::run(async |test| {
@@ -89,10 +90,88 @@ async fn ban_giao_di_theo_index_khoa() {
             assert!(plan.iter().any(|line| line.contains("audit_forgotten_key_idx")), "{message}");
             assert!(
                 plan.iter().all(|line| !line.contains("TEMP B-TREE")
-                    && !line.trim_start().trim_start_matches("->").trim_start().starts_with("Sort")),
+                    && !line.contains("Sort  (cost")),
                 "{message}"
             );
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Kiểm chuỗi theo lô (2 dòng): dòng về tài khoản bị bỏ dữ liệu khi xoá tài khoản, dòng `USER_DELETED` nằm ở lô SAU —
+/// vẫn được nhận (bằng chứng tra theo subject, không theo lô). Dòng `USER_DELETED` chèn ngoài chuỗi (`sequence` trống)
+/// không làm bằng chứng được: dòng bỏ dữ liệu dựa vào nó bị báo.
+#[tokio::test]
+async fn xoa_tai_khoan_o_lo_sau_van_duoc_nhan() {
+    use autoxide_kernel::event::{Actor, Delivered, EventHandler as _};
+    use serde_json::json;
+
+    use crate::chain::Verdict;
+    use crate::chain::keys_of;
+    use crate::chain::tests::{recorder, tenant_keys};
+
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let tenant = || {
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+                .default_tenant()
+        };
+        let event = |name: &str, user: Uuid, payload: serde_json::Value| {
+            Delivered::new(tenant(), "auth", name.to_owned(), payload)
+                .actor(Actor::user(user))
+                .subject(Some(format!("auth.user:{user}")))
+                .occurred_at(Timestamp::now())
+        };
+        let recorder = recorder(&database);
+        let user = Uuid::now_v7();
+        for _ in 0..3 {
+            let updated = event("auth.user_updated", user, json!({"after": {"name": "Ada"}}));
+            recorder.handle(&updated).await.unwrap();
+        }
+        for _ in 0..3 {
+            let other = event("auth.user_updated", Uuid::now_v7(), json!({"after": {"name": "Bob"}}));
+            recorder.handle(&other).await.unwrap();
+        }
+        let deleted = event(autoxide_kernel::privacy::USER_DELETED, user, json!({"before": {"id": user}}));
+        recorder.handle(&deleted).await.unwrap();
+        let known = keys_of(&tenant_keys(&database)).await.unwrap();
+        let tenant_key = TenantKey::new(DEFAULT_TENANT);
+        let check = async || {
+            crate::chain::verify_with(&all_tenants(&database).read(), tenant_key, &known, true, 2)
+                .await
+                .unwrap()
+        };
+        assert!(matches!(check().await, Verdict::Intact(7)), "{:?}", check().await);
+
+        // Tài khoản khác: dòng của nó bị bỏ dữ liệu bằng tay, "bằng chứng" là dòng xoá chèn ngoài chuỗi.
+        let victim = Uuid::now_v7();
+        let row = event("auth.user_updated", victim, json!({"after": {"name": "Eve"}}));
+        recorder.handle(&row).await.unwrap();
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql("UPDATE audit_entry SET before = NULL, after = NULL, details = NULL WHERE id = :id")
+            .bind("id", row.id)
+            .execute()
+            .await
+            .unwrap();
+        tx.sql(
+            "INSERT INTO audit_entry (tenant_id, id, module, action, subject, occurred_at, recorded_at, org_id) \
+             VALUES (:t, :id, 'auth', :action, :subject, :at, :at, :t)",
+        )
+        .bind("t", DEFAULT_TENANT.as_uuid())
+        .bind("id", Uuid::now_v7())
+        .bind("action", autoxide_kernel::privacy::USER_DELETED.to_owned())
+        .bind("subject", format!("auth.user:{victim}"))
+        .bind("at", Timestamp::now())
+        .execute()
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert!(
+            matches!(check().await, Verdict::Broken { id: Some(id), .. } if id == row.id),
+            "{:?}",
+            check().await
+        );
     })
     .await
     .unwrap();

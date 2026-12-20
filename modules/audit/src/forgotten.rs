@@ -130,6 +130,24 @@ fn trusted(head: &ChainHead, tenant: TenantKey, keys: &ChainKeys) -> HashSet<Uui
     trusted
 }
 
+/// Bằng chứng cần tra cho các dòng đã bỏ dữ liệu `cleared` (id, subject): subject của dòng (tài khoản — trừ subject mang
+/// tiền tố bằng chứng riêng dòng, không bao giờ là bằng chứng của dòng khác) và bằng chứng riêng của chính dòng; sắp,
+/// không trùng. Đầu vào của [`subjects`] cho kiểm chuỗi, dọn theo thời hạn, tách / gộp.
+pub(crate) fn needed<'a>(
+    cleared: impl IntoIterator<Item = (Uuid, Option<&'a str>)>,
+) -> Vec<String> {
+    let mut needed = Vec::new();
+    for (id, subject) in cleared {
+        if let Some(subject) = subject.filter(|subject| !subject.starts_with(ENTRY_PROOF)) {
+            needed.push(subject.to_owned());
+        }
+        needed.push(entry_proof(id));
+    }
+    needed.sort_unstable();
+    needed.dedup();
+    needed
+}
+
 /// Subject có event xoá tài khoản trong chuỗi của khách `tenant` (chỉ dòng ĐÃ nối vào chuỗi: dòng chèn ngoài chuỗi,
 /// `sequence` trống, không làm bằng chứng được), hay có bằng chứng ở `audit_forgotten` ký đúng bằng một khoá được nhận
 /// với đầu chuỗi `head` ([`trusted`]); bằng chứng khác bị bỏ qua: dòng đã bỏ dữ liệu dựa vào nó bị báo. Chỉ xét các

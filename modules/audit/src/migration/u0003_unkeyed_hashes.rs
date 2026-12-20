@@ -3,6 +3,9 @@
 //! (bản gốc không còn), đổi dữ liệu một dòng làm mã băm của dòng không khớp, còn băm lại cả chuỗi thì checkpoint đã neo
 //! ra ngoài không khớp nữa.
 //!
+//! Khoá chuỗi cứ đổi trong lúc chạy (xoay khoá liên tiếp, quá 5 vòng): khách đó "còn việc" (`Cleared::pending`), không
+//! phải chuỗi hỏng — chạy lại task là xong.
+//!
 //! `up`, mỗi khách có dòng bản cũ (đúng các trường bản cũ băm, [`LEGACY`]): kiểm khoá chuỗi và cả chuỗi — chuỗi hay
 //! khoá đã bị sửa thì để nguyên khách đó (có log; doctor `audit.unkeyed_hashes` báo, task `audit.clear_unkeyed_hashes`
 //! làm lại sau khi sửa xong), không bỏ dữ liệu để "rửa" chỗ sửa —, rồi bỏ dữ liệu (`before`, `after`, `details`) của các
@@ -79,6 +82,37 @@ pub(crate) struct Cleared {
     pub pending: Vec<Uuid>,
 }
 
+impl Cleared {
+    /// Ghi kết quả của khách `tenant`: số dòng, hay khách để nguyên (lý do) / còn việc.
+    pub(crate) fn record(&mut self, tenant: Uuid, outcome: std::result::Result<u64, &'static str>) {
+        match outcome {
+            Ok(rows) => self.rows += rows,
+            // Khoá chuỗi cứ đổi trong lúc chạy (xoay khoá liên tiếp): còn việc, không phải chuỗi hỏng.
+            Err(reason) if reason == KEYS_KEPT_CHANGING => {
+                tracing::warn!(
+                    tenant_id = %tenant,
+                    "the audit chain keys of a tenant kept changing while its entries with unkeyed hashes were being \
+                     cleared; run `autoxide task audit.clear_unkeyed_hashes` again"
+                );
+                self.pending.push(tenant);
+            }
+            // Chuỗi hay khoá chuỗi đã bị sửa (hay không kiểm trọn được: khách đã xoá hẳn mà bước bỏ dữ liệu dừng giữa
+            // chừng — job dọn sẽ bỏ dữ liệu các dòng đó; khách đã gộp mà bước dọn dừng giữa chừng — chạy lại lượt gộp
+            // thì dòng của nó bị xoá): không bỏ dữ liệu, vì bằng chứng sẽ "rửa" chỗ sửa. Để nguyên khách đó, làm tiếp
+            // khách khác: một khách không chặn cả bản cài; doctor báo chuỗi hỏng và dòng còn lại.
+            Err(reason) => {
+                tracing::warn!(
+                    tenant_id = %tenant,
+                    reason,
+                    "the audit chain of a tenant does not verify: its entries with unkeyed hashes are left as they \
+                     are; repair the chain (`autoxide doctor`), then run `autoxide task audit.clear_unkeyed_hashes`"
+                );
+                self.skipped.push((tenant, reason));
+            }
+        }
+    }
+}
+
 /// Số dòng tối đa đọc / sửa một lượt (keyset theo `id`): khách có hàng triệu dòng audit không nạp hết vào bộ nhớ.
 pub(crate) const BATCH: u64 = 500;
 
@@ -96,31 +130,8 @@ pub(crate) async fn clear(
         if !has_legacy(&sweep.read_latest(), tenant, batch).await? {
             continue;
         }
-        match clear_tenant(sweep, data_keys, tenant, batch).await? {
-            Ok(rows) => cleared.rows += rows,
-            // Chuỗi hay khoá chuỗi đã bị sửa (hay không kiểm trọn được: khách đã xoá hẳn mà bước bỏ dữ liệu dừng giữa
-            // chừng — job dọn sẽ bỏ dữ liệu các dòng đó; khách đã gộp mà bước dọn dừng giữa chừng — chạy lại lượt gộp
-            // thì dòng của nó bị xoá): không bỏ dữ liệu, vì bằng chứng sẽ "rửa" chỗ sửa. Để nguyên khách đó, làm tiếp
-            // khách khác: một khách không chặn cả bản cài; doctor báo chuỗi hỏng và dòng còn lại.
-            // Khoá chuỗi cứ đổi trong lúc chạy (xoay khoá liên tiếp): còn việc, không phải chuỗi hỏng.
-            Err(reason) if reason == KEYS_KEPT_CHANGING => {
-                tracing::warn!(
-                    tenant_id = %tenant.as_uuid(),
-                    "the audit chain keys of a tenant kept changing while its entries with unkeyed hashes were being \
-                     cleared; run `autoxide task audit.clear_unkeyed_hashes` again"
-                );
-                cleared.pending.push(tenant.as_uuid());
-            }
-            Err(reason) => {
-                tracing::warn!(
-                    tenant_id = %tenant.as_uuid(),
-                    reason,
-                    "the audit chain of a tenant does not verify: its entries with unkeyed hashes are left as they \
-                     are; repair the chain (`autoxide doctor`), then run `autoxide task audit.clear_unkeyed_hashes`"
-                );
-                cleared.skipped.push((tenant.as_uuid(), reason));
-            }
-        }
+        let outcome = clear_tenant(sweep, data_keys, tenant, batch).await?;
+        cleared.record(tenant.as_uuid(), outcome);
     }
     Ok(cleared)
 }

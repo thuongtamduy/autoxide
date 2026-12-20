@@ -3,7 +3,8 @@
 //! `occurred_at` index (time filters go by the UUIDv7 `id` range); `m0004_verification` keeps the latest chain check of
 //! each tenant; `m0005_request_origin` adds the request id, client
 //! address and source port of each entry; `m0006_entry_tenant_key` keys entries by (`tenant_id`, `id`) (a split
-//! records an entry again for the new tenant with the same id).
+//! records an entry again for the new tenant with the same id); `m0007_forgotten_key_index` indexes the proofs by
+//! (`tenant_id`, `key_id`, `subject`) for a chain key rotation's hand-over.
 
 mod m0001_create_audit;
 mod m0002_events;

@@ -324,15 +324,12 @@ async fn prune_batch(
         // Đọc danh sách tài khoản đã xoá SAU các dòng: dòng đã bỏ dữ liệu mình thấy thì event xoá của nó đã commit trước.
         // Chỉ subject của dòng đã bỏ dữ liệu trong đoạn (không đọc mọi tài khoản đã xoá của khách mỗi lô).
         // Kèm bằng chứng bỏ dữ liệu riêng từng dòng (`forgotten::entry_proof`).
-        let mut cleared: Vec<String> = segment
-            .iter()
-            .filter(|row| row.before.is_none() && row.after.is_none() && row.details.is_none())
-            .flat_map(|row| {
-                row.subject.clone().into_iter().chain([crate::forgotten::entry_proof(row.id)])
-            })
-            .collect();
-        cleared.sort_unstable();
-        cleared.dedup();
+        let cleared = crate::forgotten::needed(
+            segment
+                .iter()
+                .filter(|row| row.before.is_none() && row.after.is_none() && row.details.is_none())
+                .map(|row| (row.id, row.subject.as_deref())),
+        );
         let forgotten = crate::forgotten::subjects(&transaction, id, known, &head, cleared).await?;
         let mut walker = Walker::new(id, known, v2_from, forgotten, pruned.as_ref());
         let rows: Vec<ChainedEntry> = segment.iter().map(|row| (*row).clone()).collect();
