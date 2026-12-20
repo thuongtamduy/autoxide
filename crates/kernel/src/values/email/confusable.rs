@@ -10,15 +10,45 @@
 //! Unicode `confusables.txt` (version 18.0.0, the Unicode version of the `icu_properties` data) maps to ASCII letters
 //! or digits only.
 
+use icu_properties::props::Script;
+use icu_properties::script::ScriptWithExtensions;
+
+/// Top-level domains of the IANA root zone written in Cyrillic, Greek or Armenian (country codes and generic ones),
+/// in Unicode form: a label under one written in its script is exempt, even when every letter of the domain looks
+/// Latin (`бг`, `орг`). Data that changes over time: regenerate it from the source below; a missing one only makes the
+/// rule stricter.
+// Nguồn: https://data.iana.org/TLD/tlds-alpha-by-domain.txt, bản 2026121901, tra 20/12/2026 — giải mã mọi dòng
+// `xn--…` (punycode) ra chữ, giữ dòng có chữ Cyrillic / Greek / Armenian (20 đuôi).
+const ROOT_ZONE: &[&str] = &[
+    "бг",
+    "бел",
+    "дети",
+    "ею",
+    "католик",
+    "ком",
+    "қаз",
+    "мкд",
+    "мон",
+    "москва",
+    "онлайн",
+    "орг",
+    "рус",
+    "рф",
+    "сайт",
+    "срб",
+    "укр",
+    "ελ",
+    "ευ",
+    "հայ",
+];
+
 /// A script with letters that look Latin (Cyrillic, Greek, Armenian).
 struct Lookalikes {
+    script: Script,
     /// Letters `confusables.txt` maps to ASCII letters or digits only.
     letters: &'static str,
     /// Country-code top-level domains of countries that write the script.
     country_codes: &'static [&'static str],
-    /// Top-level domains written in the script and delegated in the IANA root zone (country codes and generic ones):
-    /// they exempt even when every letter of theirs looks Latin (`бг`, `орг`). Missing one only makes the rule stricter.
-    native: &'static [&'static str],
 }
 
 // Sinh từ confusables.txt 18.0.0: dòng một ký tự nguồn (chữ thường / hoa của hệ chữ đó) → chuỗi đích chỉ gồm chữ / số
@@ -26,38 +56,19 @@ struct Lookalikes {
 // `icu_properties`.
 const SCRIPTS: [Lookalikes; 3] = [
     Lookalikes {
+        script: Script::Cyrillic,
         letters: "ꙄЗӠбᲄаАӕӔЬВЫсᲃСԁеҽЕԌһҺНіꙇјЈКІӏӀЮМоᲂОꚙꚘѹѸрРԛԚгѕЅТѵѴѡшԝԜхХуүУҮ",
         country_codes: &[
             "ba", "bg", "by", "kg", "kz", "me", "mk", "mn", "rs", "ru", "su", "tj", "ua", "uz",
         ],
-        native: &[
-            "бг",
-            "бел",
-            "ею",
-            "қаз",
-            "мкд",
-            "мон",
-            "рф",
-            "срб",
-            "укр",
-            "дети",
-            "католик",
-            "ком",
-            "моск",
-            "москва",
-            "онлайн",
-            "орг",
-            "рус",
-            "сайт",
-        ],
     },
     Lookalikes {
+        script: Script::Greek,
         letters: "αΑΒϲϹΕϜΗιϳͿΚΙΜϺΝοσΟρϱϸΡᴦΤυνΧγΥϒΖ",
         country_codes: &["cy", "gr"],
-        native: &["ελ", "ευ"],
     },
     Lookalikes {
-        letters: "ՅքցհւյոռօՕգզՠՏսՍա", country_codes: &["am"], native: &["հայ"]
+        script: Script::Armenian, letters: "ՅքցհւյոռօՕգզՠՏսՍա", country_codes: &["am"]
     },
 ];
 
@@ -75,11 +86,14 @@ pub(super) fn looks_latin_only(label: &str, part: Part, tld: &str) -> bool {
         return false;
     }
     let tld = tld.to_lowercase();
+    let scripts = ScriptWithExtensions::new();
+    // Đuôi có thật trong root zone: một lần cho mọi hệ chữ.
+    let delegated = ROOT_ZONE.contains(&tld.as_str());
     SCRIPTS.iter().any(|lookalikes| {
         // Chỉ đuôi viết bằng hệ chữ đó có thật trong root zone (`.рф`, `.онлайн`) mới miễn: đuôi bịa (`.сом` như `.com`)
         // ai cũng viết được vào địa chỉ. Phần trước `@` chỉ được miễn dưới đuôi như vậy: nhà đăng ký `.ru` không quản tên
         // hộp thư; nhãn tên miền còn được miễn dưới mã nước ASCII của nước dùng hệ chữ đó.
-        let native = lookalikes.native.contains(&tld.as_str());
+        let native = delegated && tld.chars().all(|c| scripts.has_script(c, lookalikes.script));
         let home =
             native || (part == Part::Domain && lookalikes.country_codes.contains(&tld.as_str()));
         !home && only_lookalikes(label, lookalikes)
@@ -161,6 +175,8 @@ mod tests {
             assert!(!looks_latin_only("аре", part, "ком"));
             assert!(!looks_latin_only("сосо", part, "орг"));
             assert!(looks_latin_only("аррӏе", part, "сом"));
+            // Không có trong root zone (bản tra trong `ROOT_ZONE`): không miễn.
+            assert!(looks_latin_only("аре", part, "моск"));
         }
     }
 }

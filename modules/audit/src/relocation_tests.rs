@@ -600,3 +600,115 @@ async fn ke_hoach_tach_dem_theo_nhom_subject_bang_so_dong_chep() {
     .await
     .unwrap();
 }
+
+/// Bằng chứng riêng dòng của khách (theo id) trên `database`.
+async fn entry_proofs_of(database: &Database, tenant: TenantId) -> Vec<String> {
+    // tenant-scope: test đọc bằng chứng của một khách nêu rõ ở câu.
+    all_tenants(database)
+        .read_latest()
+        .find::<crate::entity::ForgottenSubject>()
+        .filter(crate::entity::ForgottenSubject::TENANT_ID.eq(TenantKey::new(tenant)))
+        .select((crate::entity::ForgottenSubject::SUBJECT,))
+        .all()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(subject,)| subject)
+        .collect()
+}
+
+/// Dòng bỏ dữ liệu theo bằng chứng riêng dòng (bản nâng cấp `u0003_unkeyed_hashes`, chạy trên database có hai khách,
+/// mỗi khách một dòng cũ: bằng chứng ký bằng khoá của đúng khách đó) đi theo lượt tách rồi lượt gộp sang khách thứ ba:
+/// khách nhận giữ bằng chứng của dòng (không phải của `subject`: nhớ subject là coi cả đối tượng như đã xoá), chuỗi
+/// của mọi khách kiểm xanh.
+#[tokio::test]
+async fn tach_gop_chep_bang_chung_bo_du_lieu_rieng_dong() {
+    use autoxide_kernel::migration::DataUpgrade as _;
+
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
+            .tenant("a")
+            .tenant("b")
+            .placement("spare")
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        app.skip_relocation_wait().unwrap();
+        let (a, b) = (tenant(&app, "a").await, tenant(&app, "b").await);
+        let main = a.database().clone();
+        let north = Uuid::now_v7();
+        let write = all_tenants(&main).begin_write().await.unwrap();
+        let _ = OrgTree::insert_root(&write, a.id()).await;
+        let _ = OrgTree::insert_root(&write, b.id()).await;
+        OrgTree::insert(&write, a.id(), OrgId::from_uuid(north), root_of(a.id()), 8).await.unwrap();
+        write.commit().await.unwrap();
+        let recorder = crate::recorder::Recorder::new((*app.api::<DataKeys>().unwrap()).clone());
+        // Như bản cũ đã ghi: số điện thoại băm không khoá. Dòng đi theo lượt tách khi `subject` mang ID của nhánh.
+        let legacy = |tenant: &TenantContext, subject: String| {
+            Delivered::new(
+                tenant.clone(),
+                "auth",
+                "auth.phone_verified",
+                json!({"after": {"phone": format!("sha256:{}", autoxide_kernel::secret::sha256("+84901234567"))}}),
+            )
+            .subject(Some(subject))
+            .occurred_at(Timestamp::now())
+        };
+        let moving = legacy(&a, format!("branch.unit:{north}"));
+        let at_b = legacy(&b, format!("auth.user:{}", Uuid::now_v7()));
+        recorder.handle(&moving).await.unwrap();
+        recorder.handle(&at_b).await.unwrap();
+        settle(&app).await;
+        let context = autoxide_kernel::migration::UpgradeContext::new(
+            main.clone(),
+            autoxide_kernel::secret::SecretKey::new(main.clone(), None),
+        )
+        .declared_by(&crate::chain::tests::manifest());
+        crate::migration::u0003_unkeyed_hashes::UnkeyedHashes.up(&context).await.unwrap();
+        assert_eq!(entry_proofs_of(&main, a.id()).await, [crate::forgotten::entry_proof(moving.id)]);
+        assert_eq!(entry_proofs_of(&main, b.id()).await, [crate::forgotten::entry_proof(at_b.id)]);
+        chain_intact(&app).await;
+
+        let split = RelocationInput::new(
+            RelocationKind::Split,
+            "a".to_owned(),
+            "The north branch becomes its own company.".to_owned(),
+        )
+        .org_id(Some(north))
+        .slug(Some("a-north".to_owned()))
+        .name(Some("A North".to_owned()))
+        .placement(Some("spare".to_owned()))
+        .keep_parent(false);
+        relocate(&app, &split).await;
+        let moved = tenant(&app, "a-north").await;
+        let copied = rows(moved.database(), moved.id().as_uuid()).await;
+        let row = copied.iter().find(|row| row.id == moving.id).unwrap();
+        assert_eq!((&row.before, &row.after, &row.details), (&None, &None, &None));
+        assert_eq!(
+            entry_proofs_of(moved.database(), moved.id()).await,
+            [crate::forgotten::entry_proof(moving.id)]
+        );
+        chain_intact(&app).await;
+
+        let merge = RelocationInput::new(
+            RelocationKind::Merge,
+            "a-north".to_owned(),
+            "The north branch joins b.".to_owned(),
+        )
+        .into(Some("b".to_owned()))
+        .under_org(Some(root_of(b.id()).as_uuid()));
+        relocate(&app, &merge).await;
+        let mut at_b_proofs = entry_proofs_of(&main, b.id()).await;
+        at_b_proofs.sort();
+        let mut expected =
+            vec![crate::forgotten::entry_proof(moving.id), crate::forgotten::entry_proof(at_b.id)];
+        expected.sort();
+        assert_eq!(at_b_proofs, expected);
+        chain_intact(&app).await;
+    })
+    .await
+    .unwrap();
+}
