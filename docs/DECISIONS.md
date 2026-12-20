@@ -1707,9 +1707,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thẳng tệp / trang / WAL (`pg_read_file`, `get_raw_page`, `bt_page_items` và họ `pageinspect`, `lo_import`,
   `pg_logical_slot_*_changes`, `pg_get_wal_*_info`); hàm module tự tạo mang tên từ nối (Postgres `natural(…)`,
   `full(…)`: đọc là hàm, không mở phép nối; `join(` không đứng sau một mục `FROM` thì không phân định được — từ chối);
-  chỉ mục "contains" của SQLite (`<bảng>_<cột>_text`, FTS5 chung mọi khách) chỉ đọc theo dạng kernel dựng — bảng dẫn
-  xuất riêng nối `<bảng>.rowid = m.rowid` với chính bảng khách đó (đã lọc) ở khối ngoài —, bảng phụ của nó không bao
-  giờ; vế lọc dạng khác `<tên>.tenant_id = <tham số>` (`IN ($1)`, `IS`, `IS NOT DISTINCT FROM`, `(n.tenant_id) = $1`)
+  chỉ mục "contains" của SQLite (`<bảng>_<cột>_text`, FTS5 chung mọi khách) chỉ đọc đúng dạng kernel dựng — `FROM
+  (SELECT rowid [AS rowid] FROM x WHERE x MATCH ?) [AS] m CROSS JOIN <bảng> [[AS] b] WHERE … b.rowid = m.rowid …`, không
+  mục `FROM` nào khác (phép nối ngoài, tên gắn trùng, danh sách chọn khác làm lộ `rowid` khách khác) —, không bao giờ
+  ghi tên trong chuỗi (`fts5vocab('x', …)`), bảng phụ của nó không bao giờ; CTE mang tên bảng khách; vế lọc dạng khác `<tên>.tenant_id = <tham số>` (`IN ($1)`, `IS`, `IS NOT DISTINCT FROM`, `(n.tenant_id) = $1`)
   không được đọc — viết dạng thường; tên bảng khách là một từ trong chuỗi (`'about notes_note'`) — gắn chuỗi làm tham
   số; bảng SQLite giữ mẫu hay trang thô
   của mọi bảng (`sqlite_stat1`…`sqlite_stat4` do `ANALYZE` / `PRAGMA optimize` ghi, `sqlite_dbpage`, `dbstat`); tên

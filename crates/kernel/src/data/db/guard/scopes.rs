@@ -431,7 +431,20 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
             if pending_join.is_some_and(|join| depth[join] == depth[index]) {
                 right_or_full = true;
             }
-            pending_join = (!matches!(name(before), Some("cross" | "natural"))).then_some(index);
+            // `CROSS JOIN` và `NATURAL [LEFT | …] JOIN` không có `ON`: xét mọi từ nối trước `JOIN`, không chỉ từ ngay
+            // trước (`NATURAL LEFT JOIN`).
+            let mut word = index;
+            let mut without_on = false;
+            while let Some(at) = word.checked_sub(1)
+                && matches!(
+                    name(at),
+                    Some("cross" | "natural" | "left" | "right" | "full" | "inner" | "outer")
+                )
+            {
+                without_on |= matches!(name(at), Some("cross" | "natural"));
+                word = at;
+            }
+            pending_join = (!without_on).then_some(index);
         }
         if (name(index) == Some("using") || (name(index) == Some("on") && opens_clause(index)))
             && pending_join.is_some_and(|join| depth[join] == depth[index])

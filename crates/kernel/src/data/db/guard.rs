@@ -52,8 +52,9 @@
 //! `lo_import`, `pg_logical_slot_get_changes`, `pg_get_wal_block_info`…), the SQLite tables that hold samples or raw
 //! pages of every table (`sqlite_stat1`…`sqlite_stat4`, `sqlite_dbpage`, `dbstat`), and two Postgres strings in a row
 //! (joined across a line break). The SQLite "contains" index of a tenant table (`<table>_<column>_text`, FTS5, every
-//! tenant's rows) is read only as the kernel's search reads it: alone in a derived table `(SELECT rowid … ) m` joined
-//! in the enclosing block by `<table>.rowid = m.rowid` to that tenant table; its shadow tables never.
+//! tenant's rows) is read only in the exact form the kernel's search builds — `FROM (SELECT rowid [AS rowid] FROM x
+//! WHERE x MATCH ?) [AS] m CROSS JOIN <table> [[AS] b] WHERE … b.rowid = m.rowid …`, no other `FROM` item — and never
+//! named in a string (`fts5vocab('x', …)`); its shadow tables never. A CTE named like a tenant table is refused.
 //!
 //! Only `<name>.tenant_id = <tenant parameter>` (either side, forms above) is read as a filter: `IN ($1)`, `IS`,
 //! `IS NOT DISTINCT FROM`, a bracketed column `(n.tenant_id) = $1`, `(SELECT $1)` and casts through other types are
@@ -349,10 +350,12 @@ fn problem(
         // database): chỗ tên của SQLite, hay SQL chạy động trong chuỗi / dollar-quote (`query_to_xml('SELECT … FROM
         // bảng')`, `table_to_xml('bảng', …)`) mà chốt chặn không đọc.
         let named = matches!(token, Token::Text(text)
-            if (backend == DbBackend::Sqlite && text == "tenant_id")
-                || text
-                    .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
-                    .any(|word| registered.contains(word)));
+        if (backend == DbBackend::Sqlite && text == "tenant_id")
+            || text
+                .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+                .any(|word| {
+                    registered.contains(word) || text_tables::index_of(word, registered).is_some()
+                }));
         let text = matches!(token, Token::Text(_));
         // `INSERT OR REPLACE` / `REPLACE INTO` / `UPDATE OR REPLACE` (SQLite): xoá dòng trùng khoá của bất kỳ khách
         // nào. `DO` (Postgres): khối lệnh chạy động.
@@ -419,6 +422,25 @@ fn problem(
         // `schema.bảng`: tên bảng của khách có schema đứng trước — không đọc được là bảng đích hay bảng đọc, từ chối.
         if index.checked_sub(1).is_some_and(|before| tokens.get(before) == Some(&Token::Dot)) {
             return Some(name.clone());
+        }
+        // CTE mang tên bảng khách (`WITH bảng AS (…)`, `WITH bảng(a, b) AS (…)`): tên sau đó trỏ tới CTE hay bảng tuỳ
+        // chỗ — không đọc chắc.
+        let defines_cte =
+            matches!(index.checked_sub(1).map(|before| &tokens[before]), Some(Token::Comma))
+                || matches!(index.checked_sub(1).and_then(name_at), Some("with" | "recursive"));
+        let as_at = if tokens.get(index + 1) == Some(&Token::Open) {
+            close_of(&tokens, index + 1).map(|close| close + 1)
+        } else {
+            Some(index + 1)
+        };
+        if defines_cte
+            && as_at.is_some_and(|at| {
+                name_at(at) == Some("as")
+                    && (tokens.get(at + 1) == Some(&Token::Open)
+                        || matches!(name_at(at + 1), Some("materialized" | "not")))
+            })
+        {
+            return Some(UNREADABLE.to_owned());
         }
         // `x IN bảng` (SQLite): bảng đọc trong một biểu thức, không phải mục `FROM` — vế lọc của khối không lọc nó.
         if index.checked_sub(1).and_then(name_at) == Some("in") {
@@ -534,10 +556,12 @@ fn problem(
             return Some(index);
         }
     }
-    let first = references.first()?;
+    if references.is_empty() {
+        return None;
+    }
     // Từ khoá không ngoặc mà chốt chặn không phân định được là từ khoá hay tên (`keywords::classify`).
     if tokens.contains(&Token::Ambiguous) {
-        return Some(first.table.clone());
+        return Some(UNREADABLE.to_owned());
     }
     let scope = scope.unwrap_or_else(|| scopes(&tokens));
     let is_tenant = |index: usize| matches!(values.get(index), Some(Value::Uuid(Some(value))) if *value == tenant);
@@ -555,7 +579,7 @@ fn problem(
     };
     // Phép nối không đọc chắc được (nối lồng không ngoặc, RIGHT JOIN mà vế trái không phải một bảng): từ chối.
     if scope.right_or_full {
-        return references.first().map(|reference| reference.table.clone());
+        return Some(UNREADABLE.to_owned());
     }
     let column_at = |index: usize| name_at(index) == Some("tenant_id");
     let operands = Operands { tokens: &tokens, backend, is_tenant };
@@ -581,7 +605,7 @@ fn problem(
         .enumerate()
         .any(|(n, at)| updates[n + 1..].iter().any(|other| scope.block[*other] == scope.block[*at]))
     {
-        return Some(first.table.clone());
+        return Some(UNREADABLE.to_owned());
     }
     let updates_in = |reference: &Reference| {
         updates.iter().copied().find(|at| scope.block[*at] == scope.block[reference.at])
@@ -730,6 +754,8 @@ fn problem(
 mod tests;
 #[cfg(test)]
 mod tests_attacks;
+#[cfg(test)]
+mod tests_attacks_more;
 #[cfg(test)]
 mod tests_registry;
 #[cfg(test)]
