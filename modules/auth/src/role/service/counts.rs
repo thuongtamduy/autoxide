@@ -171,13 +171,14 @@ pub(crate) async fn holds_any_role(
         .await
 }
 
-/// Bộ đếm thật cho job đối soát của `plans`: số người khác nhau giữ role ở khách.
+/// Bộ đếm thật cho job đối soát của `plans`: số người khác nhau giữ role ở khách. Đọc bản vừa commit: kernel đếm lại
+/// ngay sau khi gộp khách hay đổi ghế, bản sao trễ thì đếm thiếu và sổ hạn mức nhận số sai.
 pub(crate) struct MemberCounter;
 
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::entitlement::UsageCounter for MemberCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
-        let read = tenant.db().read();
+        let read = tenant.db().read_latest();
         // Tài khoản dịch vụ không chiếm ghế (như `with_member_limit`).
         let people =
             read.sub(UserRow::ID).filter(UserRow::KIND.eq(crate::user::entity::PERSON.to_owned()));
@@ -191,5 +192,36 @@ impl autoxide_kernel::unstable::entitlement::UsageCounter for MemberCounter {
             .map(|(user_id,)| user_id)
             .collect();
         Ok(i64::try_from(users.len()).unwrap_or(i64::MAX))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::event::Actor;
+    use autoxide_kernel::unstable::entitlement::UsageCounter as _;
+    use autoxide_testkit::TestDatabase;
+
+    use super::MemberCounter;
+    use crate::user::NewUser;
+
+    /// Bản đọc trễ (đông cứng) chưa thấy người vừa được gán role: bộ đếm vẫn đếm đủ (đọc bản vừa commit).
+    #[tokio::test]
+    async fn dem_ghe_doc_ban_vua_commit() {
+        TestDatabase::run(async |test| {
+            let services = crate::testing::services(test).await;
+            let tenant = &services.tenant;
+            let before = MemberCounter.count(tenant).await.unwrap();
+            test.freeze_reads(&services.database).await.unwrap();
+            let input = NewUser {
+                email: "seat@example.com".to_owned(),
+                name: "Seat".to_owned(),
+                password: Some("correct horse battery staple".to_owned()),
+            };
+            let user = services.users.create(tenant, Actor::system(), input).await.unwrap().id;
+            crate::testing::grant_admin(tenant, user).await;
+            assert_eq!(MemberCounter.count(tenant).await.unwrap(), before + 1);
+        })
+        .await
+        .unwrap();
     }
 }

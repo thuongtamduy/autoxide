@@ -35,6 +35,11 @@ use crate::events;
 use crate::user::UserService;
 use crate::user::entity::UserRow;
 
+#[cfg(test)]
+// Khai ở đây (không ở `lib.rs`): test hoàn lượt / đồng thời của riêng hạn mức gửi mã.
+#[path = "phone_refund_tests.rs"]
+mod refund_tests;
+
 /// Mã sống chừng này phút.
 pub(crate) const CODE_MINUTES: i64 = 10;
 /// Số mã một tài khoản xin được mỗi giờ.
@@ -159,17 +164,25 @@ impl PhoneService {
             return Err(already_verified());
         }
         let sender = self.sms.get()?.ok_or_else(sms_unavailable)?;
+        // Việc có thể lỗi mà không cần lượt (sinh mã, khoá băm, ngôn ngữ) làm TRƯỚC khi đếm: lỗi ở đây không tốn lượt.
+        let code = crate::view_as::six_digits()?;
+        let hash = self.code_hash(tenant, user_id, number.as_str(), &code).await?;
         let language = self.users.mail_language(tenant, user.id, language).await?;
-        // Hạn mức trước khi ghi: tài khoản, rồi số trong khách, rồi số trên toàn máy chủ (mỗi bậc chỉ đếm khi bậc trước
-        // còn trong hạn mức). Lượt đã đếm được hoàn lại nếu có lỗi trước khi gửi (chưa SMS nào đi) hay gửi SMS lỗi.
+        // Hạn mức trước khi ghi: tài khoản, số trong khách, khách, rồi số trên toàn máy chủ (mỗi bậc chỉ đếm khi bậc
+        // trước còn trong hạn mức). Không có trần tổng toàn máy chủ: lý do ở `docs/DECISIONS.md`.
         let counted = self.count_send(tenant, user_id, &number).await?;
-        let (code, hash, expires) = match self.save_pending(tenant, user_id, &number).await {
-            Ok(saved) => saved,
-            Err(error) => {
-                refund(&counted).await;
-                return Err(error);
+        let now = Timestamp::now();
+        let expires = now + Duration::from_mins(CODE_MINUTES);
+        // Lỗi giữa lúc đếm và lúc gửi (database chập chờn, tài khoản vừa bị xoá…): chưa SMS nào đi, nên trả lượt mọi
+        // bậc — không thì một lần database lỗi làm hao trần của cả khách và trần chung của số.
+        if let Err(error) = self.store_code(tenant, user_id, &number, &hash, now, expires).await {
+            // Commit báo lỗi mà dữ liệu đã ghi: bỏ số chờ của mã không bao giờ được gửi (cố hết sức).
+            if let Err(cleanup) = self.forget_code(tenant, user_id, &hash).await {
+                tracing::warn!(%user_id, error = %cleanup, "pending phone code not cleared after a failed write");
             }
-        };
+            refund(&counted).await;
+            return Err(error);
+        }
 
         let minutes = CODE_MINUTES.to_string();
         let text = CODE_SMS
@@ -201,19 +214,18 @@ impl PhoneService {
         })
     }
 
-    /// Sinh mã và lưu số chờ của `user_id` (mã băm, hạn). Trả mã (để gửi), mã băm và hạn.
-    async fn save_pending(
+    /// Lưu số chờ `number` cùng mã băm `hash` của `user_id` (thay mã cũ). Kiểm quyết định trong transaction: tài khoản
+    /// vẫn còn và không phải tài khoản chờ xác minh email.
+    async fn store_code(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
         number: &PhoneNumber,
-    ) -> Result<(String, String, Timestamp), Error> {
-        let code = crate::view_as::six_digits()?;
-        let hash = self.code_hash(tenant, user_id, number.as_str(), &code).await?;
-        let now = Timestamp::now();
-        let expires = now + Duration::from_mins(CODE_MINUTES);
+        hash: &str,
+        now: Timestamp,
+        expires: Timestamp,
+    ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
-        // Lần kiểm quyết định trong transaction: tài khoản vẫn còn và không phải tài khoản chờ xác minh email.
         if !transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id)).exists().await? {
             return Err(crate::user::user_not_found(user_id));
         }
@@ -227,7 +239,7 @@ impl PhoneService {
             verified_at: None,
             verified_by: None,
             pending_number: Some(number.as_str().to_owned()),
-            code_hash: Some(hash.clone()),
+            code_hash: Some(hash.to_owned()),
             code_expires_at: Some(expires),
             updated_at: now,
         };
@@ -244,8 +256,7 @@ impl PhoneService {
             )
             .exec()
             .await?;
-        transaction.commit().await?;
-        Ok((code, hash, expires))
+        transaction.commit().await
     }
 
     /// Chủ tài khoản `user_id` gõ mã `code`: đúng thì số chờ thành số đã xác minh.
