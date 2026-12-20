@@ -3444,14 +3444,21 @@ export type Data_RelocationPlan = {
     org_id: string;
     /** Placement (database) of the target. */
     placement: string;
-    /** `true` when nothing blocks and there is no conflict. */
+    /**
+     * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+     * blocking reasons about tables its data export leaves out are replaced by one blocker
+     * `tenancy.relocation_withheld` (no count; `ready` stays as it was).
+     */
     ready: boolean;
     /** Rows that move or are copied. */
     rows: number;
     source: string;
     /** Tenant whose rows go. */
     source_tenant_id: string;
-    /** Every tenant-level table, in copy order. */
+    /**
+     * Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+     * out, and `rows` then counts without them).
+     */
     tables: RelocationTable[];
     target: string;
     /** Tenant that receives them (split: the new tenant, its id is the id of the branch unit). */
@@ -10310,14 +10317,21 @@ export type RelocationPlan = {
   org_id: string;
   /** Placement (database) of the target. */
   placement: string;
-  /** `true` when nothing blocks and there is no conflict. */
+  /**
+   * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+   * blocking reasons about tables its data export leaves out are replaced by one blocker
+   * `tenancy.relocation_withheld` (no count; `ready` stays as it was).
+   */
   ready: boolean;
   /** Rows that move or are copied. */
   rows: number;
   source: string;
   /** Tenant whose rows go. */
   source_tenant_id: string;
-  /** Every tenant-level table, in copy order. */
+  /**
+   * Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+   * out, and `rows` then counts without them).
+   */
   tables: RelocationTable[];
   target: string;
   /** Tenant that receives them (split: the new tenant, its id is the id of the branch unit). */

@@ -342,7 +342,10 @@ impl Manifest {
     /// Tables left out of a tenant's data export entirely (no rows, no row count): data the tenant's own
     /// administrators must not read, such as mail whose sender hid the recipient from them. Each table must be one
     /// the module's own [`relocation`](Self::relocation) policy declares, or the modules do not start. Splitting and
-    /// merging tenants still follow that policy, whose plan lists every table with its row count.
+    /// merging tenants still follow that policy; the plan platform staff see lists every table with its row count,
+    /// while the tenant's own view of its request leaves these tables out (no row count, conflict or warning). A
+    /// table that follows one of them (`follow`, `referenced` by it) still shows its own row count: keep such tables
+    /// unexported too.
     pub fn unexported_tables(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
         self.unexported_tables.extend(tables);
         self

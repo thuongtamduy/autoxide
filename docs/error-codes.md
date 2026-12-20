@@ -225,6 +225,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="tenancy.relocation_same_database"></a>`tenancy.relocation_same_database` | [409](#status-409) | The target placement `{placement}` is the database of the source tenant. Split into another database, or move one tenant first with `autoxide tenant move`. |
 | <a id="tenancy.relocation_schema_differs"></a>`tenancy.relocation_schema_differs` | [409](#status-409) | The database of placement `{placement}` misses {pending} migrations. Run `autoxide migrate up --all` first. |
 | <a id="tenancy.relocation_tenant_exists"></a>`tenancy.relocation_tenant_exists` | [409](#status-409) | A tenant with id `{id}` already exists, so the branch cannot become a tenant with that id. |
+| <a id="tenancy.relocation_withheld"></a>`tenancy.relocation_withheld` | — | _Varies with the cause._ |
 | <a id="tenancy.sandbox_forbidden"></a>`tenancy.sandbox_forbidden` | [403](#status-403) | A sandbox cannot do `{action}`; do it in the real tenant. |
 | <a id="tenancy.sandbox_needs_tenant_access"></a>`tenancy.sandbox_needs_tenant_access` | [403](#status-403) | Making a sandbox copies data of the tenant: get a support access grant in force for it, then call with the header `Autoxide-Tenant: {tenant}`. |
 | <a id="tenancy.sandbox_nested"></a>`tenancy.sandbox_nested` | [422](#status-422) | A sandbox cannot be made from a sandbox; make it from the real tenant. |

@@ -7022,7 +7022,9 @@ class RelocationPlan(TypedDict):
     #: Placement (database) of the target.
     placement: str
 
-    #: `true` when nothing blocks and there is no conflict.
+    #: `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
+    #: blocking reasons about tables its data export leaves out are replaced by one blocker
+    #: `tenancy.relocation_withheld` (no count; `ready` stays as it was).
     ready: bool
 
     #: Rows that move or are copied.
@@ -7033,7 +7035,8 @@ class RelocationPlan(TypedDict):
     #: Tenant whose rows go.
     source_tenant_id: str
 
-    #: Every tenant-level table, in copy order.
+    #: Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
+    #: out, and `rows` then counts without them).
     tables: list[RelocationTable]
 
     target: str
