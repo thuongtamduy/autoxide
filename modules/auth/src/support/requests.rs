@@ -191,6 +191,20 @@ impl SupportService {
                 &crate::cross_tenant::SUPPORT,
             )
             .await?;
+        // Khách đã tắt hỗ trợ sau khi yêu cầu qua bước kiểm chế độ (và lần dọn của `close_all_support` đã chạy): huỷ yêu
+        // cầu, không mở việc chờ duyệt ở khách (duyệt cũng không cấp được gì).
+        if self.mode(&target).await? == super::policy::Mode::Disabled {
+            let write = platform.db().begin_write().await?;
+            write
+                .update::<SupportRequestRow>()
+                .set(SupportRequestRow::STATUS, CANCELLED.to_owned())
+                .filter(SupportRequestRow::ID.eq(row.id))
+                .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
+                .exec()
+                .await?;
+            write.commit().await?;
+            return Ok(());
+        }
         let names = self.staff_names([row.staff_user_id]).await?;
         let staff = names.get(&row.staff_user_id).cloned().unwrap_or_default();
         let role = self.role_name(&platform, row.role_id).await?;
@@ -483,11 +497,13 @@ impl SupportService {
         let transaction = platform.db().begin_write().await?;
         // Khoá yêu cầu đang chờ TRƯỚC lần cấp (cùng thứ tự với `decided`: khoá yêu cầu rồi mới tạo lần cấp), theo `id`:
         // `decided` đang giữ yêu cầu thì ở đây chờ nó commit, rồi thấy cả lần cấp nó vừa tạo. Huỷ đúng các yêu cầu đọc
-        // được, để bước rút việc chờ duyệt sau commit rút đủ chúng.
+        // được, để bước rút việc chờ duyệt sau commit rút đủ chúng. Yêu cầu đã quá hạn để lượt quét đánh dấu (không khoá
+        // chéo với câu `UPDATE` của lượt quét; `decided` cũng bỏ qua chúng, việc chờ duyệt của chúng tự hết hạn).
         let pending: Vec<Uuid> = transaction
             .find::<SupportRequestRow>()
             .filter(SupportRequestRow::TARGET_TENANT_ID.eq(target.id().as_uuid()))
             .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
+            .filter(SupportRequestRow::EXPIRES_AT.gt(now))
             .for_update()
             .order_asc(SupportRequestRow::ID)
             .all()
@@ -550,8 +566,8 @@ impl SupportService {
         // Rút việc chờ duyệt của các yêu cầu vừa huỷ (database khách, không chung transaction với nền tảng). Job mở việc
         // chờ duyệt chạy chen giữa thì tự rút khi thấy yêu cầu đã `cancelled`. Lỗi ở đây trả lỗi cho người gọi; việc chờ
         // duyệt sót lại không cấp được gì (yêu cầu đã `cancelled`: `decided` chỉ cấp cho yêu cầu còn `pending`, kể cả khi
-        // khách bật lại hỗ trợ), nhưng vẫn hiện ở khách là "chờ duyệt" — duyệt thì báo xong mà không cấp gì — tới khi
-        // hết hạn.
+        // khách bật lại hỗ trợ), nhưng vẫn hiện ở khách là "chờ duyệt" — duyệt thì báo xong mà không cấp gì — tới hạn của
+        // nó (kernel coi việc chờ duyệt quá `expires_at` là hết hạn).
         if !pending.is_empty() {
             let write = target.db().begin_write().await?;
             for id in &pending {

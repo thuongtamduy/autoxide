@@ -144,6 +144,8 @@ mod step_up;
 mod step_up_tests;
 mod support;
 #[cfg(test)]
+mod support_close_tests;
+#[cfg(test)]
 mod support_relay_tests;
 #[cfg(test)]
 mod support_request_tests;

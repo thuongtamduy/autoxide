@@ -337,9 +337,10 @@ impl SupportService {
         by_tenant: bool,
     ) -> Result<SupportGrant, Error> {
         let platform = self.platform()?;
+        // Bản vừa commit: dẫn tới lần ghi bên dưới (lần cấp vừa tạo, cờ giữ kín vừa gỡ, ảnh "trước" của event).
         let current = platform
             .db()
-            .read()
+            .read_latest()
             .find::<SupportGrantRow>()
             .filter(SupportGrantRow::ID.eq(id))
             .filter(SupportGrantRow::TARGET_TENANT_ID.eq(target.as_uuid()))
