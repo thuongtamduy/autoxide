@@ -330,3 +330,301 @@ async fn giao_event_hong_han_liet_ke_va_chay_lai_trong_khach() {
     .await
     .unwrap();
 }
+
+/// Job ẩn khỏi nhân sự của khách (`EnqueueOptions::hidden`, vd thư mà người gửi giấu người nhận): hỏng hẳn thì không
+/// có trong danh sách dead-letter (REST lẫn MCP) của người giữ `kernel.jobs.read`, chạy lại theo id trả 404 như job
+/// không có; job thường cạnh nó vẫn thấy.
+#[tokio::test]
+async fn job_an_khong_hien_o_dead_letter_cua_khach() {
+    use sea_orm::sea_query::ExprTrait as _;
+    TestDatabase::run(async |test| {
+        let (app, jobs) = app(test).await;
+        let tenant = app.default_tenant();
+        let shown = failing_job(&jobs, &tenant).await;
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let hidden = jobs
+            .enqueue(
+                &transaction,
+                &tenant,
+                &Boom,
+                EnqueueOptions::default().max_attempts(1).hidden(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let worker = app.modules().worker(1).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        // Cả hai đã hỏng hẳn thật (người vận hành thấy cả hai: `autoxide jobs failed`).
+        let failed: Vec<Uuid> = worker
+            .list("demo", autoxide_kernel::job::JobStatus::Failed, 10)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|job| job.id)
+            .collect();
+        assert!(failed.contains(&shown) && failed.contains(&hidden), "{failed:?}");
+
+        let list = app.get("/api/v1/kernel/dead-letter/jobs?module=demo").token("ops").send().await;
+        let list = list.unwrap().json();
+        assert_eq!(ids(&list), [shown.to_string()], "{list}");
+        let mcp = app.mcp("ops").await.unwrap();
+        let listed =
+            mcp.call_tool(tool("kernel.list_dead_jobs", json!({"module": "demo"}))).await.unwrap();
+        assert_eq!(ids(&listed.structured_content.unwrap()), [shown.to_string()]);
+        let retry = app
+            .post(&format!("/api/v1/kernel/dead-letter/jobs/demo/{hidden}/retry"))
+            .token("ops")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(retry.status_code(), StatusCode::NOT_FOUND, "{}", retry.json());
+
+        // Người vận hành chạy lại qua CLI (`autoxide jobs retry`): job thường ghi `kernel.job_retried` vào outbox của
+        // khách, job ẩn thì không (audit / webhook của khách không thấy dấu vết của nó).
+        worker.retry("demo", shown).await.unwrap();
+        worker.retry("demo", hidden).await.unwrap();
+        let retried = |id: Uuid| {
+            let app = &app;
+            async move {
+                let select = Query::select()
+                    .expr(sea_orm::sea_query::Expr::cust("COUNT(*)"))
+                    .from(Alias::new("kernel_events"))
+                    .and_where(
+                        sea_orm::sea_query::Expr::col(Alias::new("name")).eq("kernel.job_retried"),
+                    )
+                    .and_where(
+                        sea_orm::sea_query::Expr::col(Alias::new("subject"))
+                            .eq(format!("kernel.job:{id}")),
+                    )
+                    .to_owned();
+                let row = app.database().write().query_one(&select).await.unwrap().unwrap();
+                row.try_get_by_index::<i64>(0).unwrap()
+            }
+        };
+        assert_eq!(retried(shown).await, 1);
+        assert_eq!(retried(hidden).await, 0);
+    })
+    .await
+    .unwrap();
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Redone;
+
+impl Job for Redone {
+    const KIND: &'static str = "redo.work";
+}
+
+/// Module bỏ rồi tạo lại bảng job ở migration sau (cách làm hợp lệ): bước bảng phụ `h0003_jobs_hidden` chỉ chạy sau lần
+/// tạo đầu, bảng mới không có cột `hidden`.
+struct Redo(Arc<Mutex<Option<JobQueue>>>);
+
+impl Module for Redo {
+    fn manifest(&self) -> Manifest {
+        let jobs = || [autoxide_kernel::migration::HelperTable::Jobs];
+        Manifest::new("redo", "").migrations(move || {
+            vec![
+                autoxide_testkit::migration(
+                    "m0001_create_jobs",
+                    move |plan| autoxide_kernel::migration::helper_tables(plan, "redo", &jobs()),
+                    move |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(plan, "redo", &jobs())
+                    },
+                ),
+                autoxide_testkit::migration(
+                    "m0002_drop_jobs",
+                    move |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(plan, "redo", &jobs())
+                    },
+                    move |plan| autoxide_kernel::migration::helper_tables(plan, "redo", &jobs()),
+                ),
+                autoxide_testkit::migration(
+                    "m0003_create_jobs_again",
+                    move |plan| autoxide_kernel::migration::helper_tables(plan, "redo", &jobs()),
+                    move |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(plan, "redo", &jobs())
+                    },
+                ),
+            ]
+        })
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        *self.0.lock().unwrap() = Some(context.kernel::<JobQueue>()?);
+        context.job(JobRegistration::new(Redone::KIND, Arc::new(Explodes)))?;
+        Ok(())
+    }
+}
+
+/// Bảng job không có cột `hidden` (tạo lại sau bước bảng phụ): job thường vẫn xếp, hỏng, liệt kê và chạy lại được như
+/// trước; job ẩn bị từ chối (không lặng lẽ thành job khách thấy được).
+#[tokio::test]
+async fn bang_job_tao_lai_khong_co_cot_an_van_chay() {
+    TestDatabase::run(async |test| {
+        let queue = Arc::new(Mutex::new(None));
+        let app = TestApp::builder(test)
+            .user("ops", 1, &["kernel.jobs.read", "kernel.jobs.manage"])
+            .module(Redo(queue.clone()))
+            .build()
+            .await
+            .unwrap();
+        let jobs = queue.lock().unwrap().clone().unwrap();
+        let tenant = app.default_tenant();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let shown = jobs
+            .enqueue(&transaction, &tenant, &Redone, EnqueueOptions::default().max_attempts(1))
+            .await
+            .unwrap()
+            .unwrap();
+        let refused = jobs
+            .enqueue(&transaction, &tenant, &Redone, EnqueueOptions::default().hidden())
+            .await
+            .unwrap_err();
+        assert!(format!("{refused:?}").contains("hidden"), "{refused:?}");
+        transaction.commit().await.unwrap();
+        let worker = app.modules().worker(1).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+
+        let list = app.get("/api/v1/kernel/dead-letter/jobs?module=redo").token("ops").send().await;
+        let list = list.unwrap();
+        assert_eq!(list.status_code(), StatusCode::OK, "{}", list.json());
+        assert_eq!(ids(&list.json()), [shown.to_string()]);
+        let retry = app
+            .post(&format!("/api/v1/kernel/dead-letter/jobs/redo/{shown}/retry"))
+            .token("ops")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(retry.status_code(), StatusCode::OK, "{}", retry.json());
+
+        // Cột có ở database mà sổ đọc lúc khởi động không có (bản sao đọc trễ lúc khởi động…): nơi lọc hỏi lại database
+        // — không bao giờ coi "không có trong sổ" là "không có job ẩn". Dòng ẩn chèn tay, trước khi có gì ghi sổ bảng này.
+        app.database()
+            .write()
+            .execute_unprepared("ALTER TABLE redo_jobs ADD COLUMN hidden BOOLEAN NULL")
+            .await
+            .unwrap();
+        let planted = Uuid::now_v7();
+        let now = Timestamp::now();
+        let insert = Query::insert()
+            .into_table(Alias::new("redo_jobs"))
+            .columns(
+                [
+                    "tenant_id",
+                    "id",
+                    "kind",
+                    "payload",
+                    "run_at",
+                    "attempts",
+                    "max_attempts",
+                    "failed_at",
+                    "created_at",
+                    "hidden",
+                ]
+                .map(Alias::new),
+            )
+            .values_panic([
+                tenant.id().as_uuid().into(),
+                planted.into(),
+                Redone::KIND.into(),
+                "null".into(),
+                now.into(),
+                1.into(),
+                1.into(),
+                now.into(),
+                now.into(),
+                true.into(),
+            ])
+            .to_owned();
+        app.database().write().execute(&insert).await.unwrap();
+        let list = app.get("/api/v1/kernel/dead-letter/jobs?module=redo").token("ops").send().await;
+        let list = list.unwrap().json();
+        assert!(!ids(&list).contains(&planted.to_string()), "{list}");
+        let retry = app
+            .post(&format!("/api/v1/kernel/dead-letter/jobs/redo/{planted}/retry"))
+            .token("ops")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(retry.status_code(), StatusCode::NOT_FOUND, "{}", retry.json());
+        // Nơi xếp hỏi database qua chính transaction: giờ bảng có cột, job ẩn xếp được.
+        let transaction = tenant.db().begin_write().await.unwrap();
+        jobs.enqueue(&transaction, &tenant, &Redone, EnqueueOptions::default().hidden())
+            .await
+            .unwrap()
+            .unwrap();
+        transaction.commit().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Cột `hidden` của dòng theo khoá `key` (một dòng mỗi khoá trong khách).
+async fn hidden_of(app: &TestApp, key: &str) -> Vec<Option<bool>> {
+    use sea_orm::sea_query::ExprTrait as _;
+    let select = Query::select()
+        .column(Alias::new("hidden"))
+        .from(Alias::new("demo_jobs"))
+        .and_where(sea_orm::sea_query::Expr::col(Alias::new("unique_key")).eq(key))
+        .to_owned();
+    app.database()
+        .write()
+        .query_all(&select)
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.try_get::<Option<bool>>("", "hidden").unwrap())
+        .collect()
+}
+
+/// `unique_while_pending` dựng lại dòng cũ: job ẩn thay dòng của job thường đã hỏng thì dòng thành ẩn; hai lần xếp job
+/// ẩn cùng khoá đồng thời ra đúng một dòng, ẩn; job thường thay dòng của job ẩn đã hỏng thì dòng giữ ẩn (ẩn thừa, không
+/// lộ — doc `EnqueueOptions::hidden`).
+#[tokio::test(flavor = "multi_thread")]
+async fn dung_lai_dong_cu_dat_lai_cot_an() {
+    TestDatabase::run(async |test| {
+        let (app, jobs) = app(test).await;
+        let tenant = app.default_tenant();
+        let worker = app.modules().worker(1).unwrap();
+        let enqueue = async |options: EnqueueOptions| {
+            let transaction = tenant.db().begin_write().await.unwrap();
+            let id = jobs.enqueue(&transaction, &tenant, &Boom, options).await.unwrap();
+            transaction.commit().await.unwrap();
+            id
+        };
+
+        enqueue(EnqueueOptions::default().max_attempts(1).unique_while_pending("k1")).await;
+        while worker.run_once().await.unwrap() > 0 {}
+        assert_eq!(hidden_of(&app, "k1").await, [None]);
+        enqueue(EnqueueOptions::default().unique_while_pending("k1").hidden()).await.unwrap();
+        assert_eq!(hidden_of(&app, "k1").await, [Some(true)], "the hidden job took over the row");
+
+        let mut both = tokio::task::JoinSet::new();
+        for _ in 0..2 {
+            let (tenant, jobs) = (tenant.clone(), jobs.clone());
+            both.spawn(async move {
+                let transaction = tenant.db().begin_write().await.unwrap();
+                let options = EnqueueOptions::default().unique_while_pending("k2").hidden();
+                let id = jobs.enqueue(&transaction, &tenant, &Boom, options).await.unwrap();
+                transaction.commit().await.unwrap();
+                id
+            });
+        }
+        let queued: Vec<Option<Uuid>> = both.join_all().await;
+        assert_eq!(queued.iter().filter(|id| id.is_some()).count(), 1, "{queued:?}");
+        assert_eq!(hidden_of(&app, "k2").await, [Some(true)]);
+
+        enqueue(EnqueueOptions::default().max_attempts(1).unique_while_pending("k3").hidden())
+            .await;
+        while worker.run_once().await.unwrap() > 0 {}
+        enqueue(EnqueueOptions::default().unique_while_pending("k3")).await.unwrap();
+        assert_eq!(
+            hidden_of(&app, "k3").await,
+            [Some(true)],
+            "an ordinary job leaves the row hidden"
+        );
+    })
+    .await
+    .unwrap();
+}

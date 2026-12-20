@@ -276,8 +276,12 @@ pub(crate) struct Setup {
     pub(crate) retained_keys: Vec<&'static str>,
     /// Columns left out of tenant data exports (`Manifest::secret_columns`).
     pub(crate) secret_columns: Vec<(&'static str, &'static str)>,
-    /// Tables left out of tenant data exports (`Manifest::unexported_tables`).
+    /// Tables left out of tenant data exports (`Manifest::unexported_tables`, and the tables that `follow` them or are
+    /// `handled_by` them).
     pub(crate) unexported_tables: Vec<&'static str>,
+    /// Tables left out of a tenant's own view of its split / merge: [`unexported_tables`](Self::unexported_tables)
+    /// and the tables `referenced` by one of them.
+    pub(crate) withheld_tables: Vec<&'static str>,
     /// Split / merge policy of every module (`Manifest::relocation`).
     pub(crate) policies: super::relocate::Policies,
     /// Modules present in the binary but turned off (`AUTOXIDE_MODULES`) with their own migrations (dormant
@@ -395,6 +399,11 @@ impl MoveSetup {
     /// Tables left out of tenant data exports.
     pub(crate) fn unexported_tables(&self) -> Result<Vec<&'static str>, Error> {
         Ok(self.get()?.unexported_tables.clone())
+    }
+
+    /// Tables left out of a tenant's own view of its split / merge.
+    pub(crate) fn withheld_tables(&self) -> Result<Vec<&'static str>, Error> {
+        Ok(self.get()?.withheld_tables.clone())
     }
 
     /// The modules' hooks run before a tenant is erased for good.

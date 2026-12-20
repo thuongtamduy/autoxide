@@ -4485,7 +4485,8 @@ class Operations:
         """`GET /api/v1/kernel/tenant/relocation-requests/{id}`: Get a request of your tenant.
 
         Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your
-        tenant's data export leaves out are left out here too (no row count, conflict or warning about them).
+        tenant may not see (those its data export leaves out and the tables that follow them) and the job / event
+        queues are left out (no row count, conflict or warning about them).
         """
         return cast(
             'TenantRelocation',
@@ -4630,7 +4631,8 @@ class Operations:
         Requires `kernel.jobs.read`. The dead-letter queue of one module's job queue in your tenant: jobs
         that ran out of attempts, with the error of their last run. Fix the cause, then queue them again
         with `POST /kernel/dead-letter/jobs/{module}/{id}/retry`. Newest first unless `order=asc`; paged
-        with `limit` / `cursor`.
+        with `limit` / `cursor`. Jobs hidden from the tenant's staff (mail with a private recipient) are left out,
+        so the list can be shorter than what operators see with `autoxide jobs failed`.
         """
         return cast(
             'Page_DeadJobView',

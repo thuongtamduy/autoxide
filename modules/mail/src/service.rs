@@ -395,6 +395,11 @@ impl Mailer for MailService {
             }
             // Khoá chống trùng của bên gửi thành `unique_key` của job: chạy lại không gửi hai lần — cho từng người nhận.
             let mut options = EnqueueOptions::default().max_attempts(SEND_ATTEMPTS);
+            // Thư riêng tư: job ẩn khỏi nhân sự của khách (danh sách dead-letter, hàng đợi trong lượt tách / gộp) — đếm
+            // được job là lộ có thư tới địa chỉ người ta vừa dò qua API công khai.
+            if mail.private_recipient {
+                options = options.hidden();
+            }
             if let Some(key) = dedupe {
                 let address = crate::bounces::address_of(&recipient).unwrap_or_default();
                 // Thư riêng tư: khoá của bên gửi (vd mã yêu cầu) chỉ còn dạng HMAC theo khoá của khách trong bảng job

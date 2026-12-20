@@ -443,11 +443,12 @@ impl TenantRelocations {
         };
         model.insert(self.control().write()).await?;
         tracing::info!(relocation_id = %id, tenant_id = %tenant.id(), "tenant relocation requested");
-        Ok(store::for_tenant(self.get(id).await?, &self.setup.unexported_tables()?))
+        Ok(store::for_tenant(self.get(id).await?, &self.setup.withheld_tables()?))
     }
 
     /// Request / run `id` of tenant `tenant` (the source tenant); one of another tenant → not found. Tables the
-    /// tenant's data export leaves out (`Manifest::unexported_tables`) are left out of it too (no row count).
+    /// tenant may not see (`Manifest::unexported_tables` and the tables that follow them) and the job / event queues
+    /// are left out of it (no row count).
     pub async fn get_own(
         &self,
         tenant: &TenantContext,
@@ -457,7 +458,7 @@ impl TenantRelocations {
         if row.source_tenant_id != tenant.id().as_uuid() {
             return Err(errors::not_found(&id.to_string()));
         }
-        Ok(store::for_tenant(self.get(id).await?, &self.setup.unexported_tables()?))
+        Ok(store::for_tenant(self.get(id).await?, &self.setup.withheld_tables()?))
     }
 
     /// Requests waiting for platform staff, oldest first.

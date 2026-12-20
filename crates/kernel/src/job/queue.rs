@@ -32,6 +32,14 @@ pub struct EnqueueOptions {
     /// insert; only `unique_key` is written. Not atomic against a concurrent enqueue that writes an alias as its own key
     /// (only while servers run with different keys). An alias longer than 200 characters never matches.
     pub unique_aliases: Vec<String>,
+    /// Left out of what the tenant's own staff see of its queues (the dead-letter list, a split / merge they asked
+    /// for): work whose mere existence would disclose a person to them, such as mail whose sender hid the recipient
+    /// from the tenant's administrators. Platform operators still see it (`autoxide jobs failed`); retrying it there
+    /// records no event in the tenant. Such a job cannot be tracked (`runs::track` fails), and `enqueue` fails when
+    /// the module's job table was created again after the kernel added the `hidden` column to it. With
+    /// [`unique_while_pending`](Self::unique_while_pending), a hidden job that takes over a finished row hides it; an
+    /// ordinary job that takes over a hidden job's row leaves it hidden (give hidden jobs keys of their own).
+    pub hidden: bool,
 }
 
 /// The longest [`EnqueueOptions::unique_key`], in characters (the column is `VARCHAR(200)`).
@@ -63,6 +71,12 @@ impl EnqueueOptions {
     pub fn unique_while_pending(mut self, unique_key: impl Into<String>) -> Self {
         self.unique_key = Some(unique_key.into());
         self.unique_while_pending = true;
+        self
+    }
+
+    /// Hides the job from the tenant's own staff (see [`hidden`](Self::hidden)).
+    pub const fn hidden(mut self) -> Self {
+        self.hidden = true;
         self
     }
 
@@ -210,6 +224,25 @@ impl JobQueue {
             options.unique_key.into(),
             now.into(),
         ];
+        // Job ẩn khỏi nhân sự của khách: cột `hidden` (`NULL` = thấy được; chỉ ghi `TRUE` cho job ẩn). Job thường không
+        // nêu cột (đường nóng: không hỏi gì thêm, chạy cả với bảng không có cột). Chỉ job ẩn (hiếm: thư riêng tư) hỏi
+        // database qua chính transaction xem bảng có cột không; bảng không có cột (module bỏ rồi tạo lại bảng job): job ẩn
+        // bị từ chối — không lặng lẽ thành job khách thấy được. Job ẩn dựng lại dòng cũ (`unique_while_pending`) đặt lại
+        // `hidden = TRUE`; job thường dựng lại dòng của job ẩn thì dòng giữ `TRUE` (ẩn thừa, không lộ — khoá của job ẩn
+        // là HMAC riêng, không trùng khoá của job thường).
+        let hides =
+            options.hidden && super::migration::has_hidden_live(connection, &self.table).await?;
+        if hides {
+            columns.push(Alias::new(super::migration::HIDDEN));
+            values.push(options.hidden.then_some(true).into());
+        } else if options.hidden {
+            return Err(Error::internal(format!(
+                "job `{kind}`: table `{}` has no `{}` column (it was created again after the kernel added it), so \
+                 a job hidden from the tenant's staff cannot be queued there",
+                self.table,
+                super::migration::HIDDEN
+            )));
+        }
         // Trace của request đang xếp job: lần chạy nối span vào đó. Bảng chưa có cột: bỏ qua. Ghi cả khi không có
         // trace (`NULL`), để job dựng lại từ dòng đã xong (`unique_while_pending`) không mang trace cũ.
         let traced = crate::telemetry::carries_trace(&self.table);
@@ -233,6 +266,9 @@ impl JobQueue {
             let table = Alias::new(&self.table);
             let mut reset =
                 vec!["id", "kind", "payload", "run_at", "attempts", "max_attempts", "created_at"];
+            if hides {
+                reset.push(super::migration::HIDDEN);
+            }
             if traced {
                 reset.push(crate::telemetry::TRACEPARENT);
             }

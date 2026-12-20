@@ -310,3 +310,66 @@ async fn lenh_chay_lai_dua_dong_theo_doi_ve_queued_va_ghi_event() {
     .await
     .unwrap();
 }
+
+/// Dòng theo dõi của job đã thành job ẩn khỏi nhân sự của khách (dòng có từ trước khi `track` biết từ chối, hay job
+/// được đánh dấu sau): `POST /kernel/jobs/{id}/retry` như không có (404), không chạy lại, không ghi event — cùng câu trả
+/// lời với dead-letter.
+#[tokio::test]
+async fn chay_lai_dong_theo_doi_cua_job_an_nhu_khong_co() {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let queue = Arc::new(Mutex::new(None));
+        let app = TestApp::builder(test)
+            .user("ops", 1, &["kernel.jobs.read", "kernel.jobs.manage"])
+            .module(Demo(queue.clone()))
+            .build()
+            .await
+            .unwrap();
+        let jobs = queue.lock().unwrap().clone().unwrap();
+        let tenant = app.default_tenant();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let id = jobs
+            .enqueue(&transaction, &tenant, &Boom, EnqueueOptions::default().max_attempts(1))
+            .await
+            .unwrap()
+            .unwrap();
+        autoxide_kernel::unstable::job::runs::track(
+            &transaction,
+            &tenant,
+            "demo",
+            id,
+            Boom::KIND,
+            "Demo job",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        transaction.commit().await.unwrap();
+        let worker = app.modules().worker(1).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE demo_jobs SET hidden = TRUE WHERE id = :id")
+            .bind("id", id)
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+
+        let retry = app.post(&format!("/api/v1/kernel/jobs/{id}/retry")).token("ops").send().await;
+        let retry = retry.unwrap();
+        assert_eq!(retry.status_code(), StatusCode::NOT_FOUND, "{}", retry.json());
+        let failed = worker.list("demo", autoxide_kernel::job::JobStatus::Failed, 10).await.unwrap();
+        assert!(failed.iter().any(|job| job.id == id), "still failed, not queued again: {failed:?}");
+        let events = tenant
+            .db()
+            .read_latest()
+            .sql("SELECT name FROM kernel_events WHERE tenant_id = :tenant AND name = 'kernel.job_retried'")
+            .all::<(String,)>()
+            .await
+            .unwrap();
+        assert!(events.is_empty(), "{events:?}");
+    })
+    .await
+    .unwrap();
+}

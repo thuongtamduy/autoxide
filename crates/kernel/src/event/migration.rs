@@ -110,7 +110,7 @@ impl DataStep for OriginColumns {
 }
 
 /// The columns of `table`, from the catalog of either database.
-async fn columns_of(db: &MigrationDb<'_>, table: &str) -> Result<Vec<String>, Error> {
+pub(crate) async fn columns_of(db: &MigrationDb<'_>, table: &str) -> Result<Vec<String>, Error> {
     let query = match db.backend() {
         crate::config::DatabaseBackend::Postgres => {
             "SELECT column_name::text AS name FROM information_schema.columns \

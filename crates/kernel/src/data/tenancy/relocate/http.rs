@@ -233,7 +233,8 @@ async fn request_relocation(
 /// Get a request of your tenant.
 ///
 /// Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your
-/// tenant's data export leaves out are left out here too (no row count, conflict or warning about them).
+/// tenant may not see (those its data export leaves out and the tables that follow them) and the job / event
+/// queues are left out (no row count, conflict or warning about them).
 #[utoipa::path(
     get,
     path = "/tenant/relocation-requests/{id}",
@@ -451,7 +452,8 @@ pub(crate) fn tools(service: Arc<TenantRelocations>) -> Vec<crate::mcp::Tool> {
         Tool::new(
             "get_relocation_request",
             "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it. \
-             Tables your tenant's data export leaves out are left out here too.",
+             Tables your tenant may not see (those its data export leaves out and the tables that follow them) and \
+             the job / event queues are left out.",
             move |tenant: TenantContext, _principal: Principal, input: RelocationRef| {
                 let service = own.clone();
                 async move { service.get_own(&tenant, input.id).await }
