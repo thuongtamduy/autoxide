@@ -15,14 +15,6 @@ impl TenantRelocations {
         let source = RelocationContext::begin_on(context.source()).await?;
         let transaction = &source.transaction;
         let mut deleted = 0;
-        for table in resolved.iter().rev() {
-            if let Treatment::Select { mode: Mode::Move, condition } = &table.treatment {
-                deleted += tables
-                    .delete_matching(transaction, &table.table, condition.clone())
-                    .await
-                    .map_err(transfer)?;
-            }
-        }
         // Gộp: khách nguồn thôi tồn tại (`merged`, trạng thái cuối) — phần không đi theo (bảng `ephemeral`, `stay`,
         // hàng đợi) không ai dùng nữa, dọn như xoá hẳn khách, trừ bảng luật bắt giữ (`retained_tables`) và khoá của
         // khách (`kernel_tenant_keys`, `kernel_data_keys`): dòng còn giữ có thể được niêm phong bằng chúng, và huỷ khoá
@@ -87,6 +79,17 @@ impl TenantRelocations {
                     )
                     .to_owned();
                 sea_orm::ConnectionTrait::execute(transaction, &update).await?;
+            }
+        }
+        // Dòng đã đi (bảng `Select` chép theo lựa chọn). Lượt gộp xoá bảng không giữ ở trên TRƯỚC (theo thứ tự ngược
+        // thứ tự tạo bảng): dòng ở lại có khoá ngoại không cascade trỏ dòng đi (hay dòng `merge_remap` bỏ) không chặn
+        // lần xoá này; còn lại chỉ bảng luật bắt giữ.
+        for table in resolved.iter().rev() {
+            if let Treatment::Select { mode: Mode::Move, condition } = &table.treatment {
+                deleted += tables
+                    .delete_matching(transaction, &table.table, condition.clone())
+                    .await
+                    .map_err(transfer)?;
             }
         }
         // Tách: bản ghi rời khách nguồn, thiết bị của nó không bao giờ nhận dấu xoá — mốc "đồng bộ lại từ đầu" cho khách

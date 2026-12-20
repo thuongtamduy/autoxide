@@ -214,7 +214,7 @@ pub(crate) async fn conflicts(
             found.extend(keys.unique_conflicts(name));
         }
         // Chỉ dòng đi mà cha không đi: bước chép sẽ lỗi khoá ngoại mãi. Dòng ở lại mà cha đi (token của bảng
-        // `ephemeral`…) do bước dọn của lượt gộp xoá cùng khách, không làm lượt kẹt.
+        // `ephemeral`…): bước dọn của lượt gộp xoá bảng không giữ trước bảng đã đi, không làm lượt kẹt.
         found.extend(reference_conflicts(tables, table, &by_name, context, false).await?);
     }
     Ok(found)

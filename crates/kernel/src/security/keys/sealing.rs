@@ -45,8 +45,8 @@ impl Sealing {
         match row.try_get::<Option<String>>("", "wrapped_with")?.as_deref() {
             None => Ok(kind.wrapped_with(tenant)),
             Some(INSTALLATION) => Ok(WrapKey::Installation),
-            // Giá trị lạ chỉ có khi dòng bị sửa tay: cùng mã với khoá không mở được (kiểm chuỗi audit báo bị sửa).
-            Some(_) => Err(super::errors::data_key_unreadable()),
+            // Không coi là "bị sửa": bản mới hơn (nâng cấp dần) có thể thêm cách bọc mà bản này chưa biết.
+            Some(other) => Err(Error::internal(format!("unknown data key wrapping `{other}`"))),
         }
     }
 }

@@ -39,7 +39,9 @@ use crate::transfer::{TenantTables, tenant_is};
 /// - the table must be one the kernel copies (not `custom` / `handled_by`) and not retained by law
 ///   (`Manifest::retained_tables`): the clean step deletes the mapped rows at the merged tenant;
 /// - every declared reference to the table is rewritten to the receiving tenant's row while copying: the `references`
-///   of `merge_remap`, and the `by_table.by_column` of a [`TablePolicy::Referenced`] on it. Only UUID columns of tables
+///   of `merge_remap`, and the `by_table.by_column` of a [`TablePolicy::Referenced`] on it (a table referenced by
+///   another column than `id` cannot be remapped). A column is rewritten for one remapped table only, and not when it
+///   identifies the rows of a [`SealedColumn`](super::SealedColumn). Only UUID columns of tables
 ///   the kernel copies can be rewritten: a reference in a `custom` / `handled_by` / `must_be_empty` table is refused,
 ///   and so is the column a [`TablePolicy::FollowParent`] table follows its parent by (such rows are dropped with the
 ///   mapped row). References held by OTHER modules (they keep IDs without a foreign key) are not rewritten and are left
@@ -53,7 +55,9 @@ use crate::transfer::{TenantTables, tenant_is};
 /// declaration that breaks this contract (`tenancy.relocation_remap_invalid`). The plan lists them as blocking and the
 /// run does not start; at the end of the freeze step they stop the run and both tenants are served again (so does a
 /// conflict the receiving tenant created after the plan: the freeze step checks conflicts again). An error of the hook
-/// itself (database…) is an error of the step, which runs again.
+/// itself (database…) is an error of the step, which runs again. The stored answer is not checked against the data
+/// again; changing the module's relocation declarations while a run is between the freeze step and the switch is not
+/// supported.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -381,7 +385,9 @@ impl Policies {
                 {
                     *chosen = chosen.clone().add(condition.clone().not());
                 }
-                remaps.dropped.insert(table, condition);
+                // Bảng nằm dưới hai khai báo (ánh xạ `x_roles` và `x_role_perms`): dòng bỏ là hợp của hai điều kiện.
+                let dropped = remaps.dropped.entry(table).or_insert_with(Condition::any);
+                *dropped = dropped.clone().add(condition);
             }
             // Bảng có ánh xạ là `referenced` theo cột khác `id`: tham chiếu theo cột đó không được viết lại.
             if let Some(TablePolicy::Referenced { column, .. }) = self.tables.get(declaration.table)
@@ -420,13 +426,35 @@ impl Policies {
                     ));
                 }
                 // Cùng cột khai hai lần (`references` và bảng `referenced`): viết lại một lần, không nối A → R → S.
+                // Cột được viết lại là cột khoá AAD của cột niêm phong: mở giá trị niêm phong sau khi viết lại thì sai AAD.
+                if self
+                    .sealed
+                    .iter()
+                    .any(|sealed| sealed.table == table && sealed.row_column == column)
+                {
+                    return Err(invalid(
+                        declaration.table,
+                        format!("`{table}.{column}` identifies the rows of a sealed column"),
+                    ));
+                }
                 let columns = remaps.columns.entry(table.to_owned()).or_default();
-                if !columns.iter().any(|known| known.column == column) {
-                    columns.push(Rewritten {
+                match columns.iter().find(|known| known.column == column) {
+                    None => columns.push(Rewritten {
                         column: column.to_owned(),
                         points_to: declaration.table,
                         map: map.clone(),
-                    });
+                    }),
+                    Some(known) if known.points_to == declaration.table => {}
+                    // Cùng cột trỏ hai bảng có ánh xạ (một qua `referenced`): một bên sẽ không được viết lại.
+                    Some(known) => {
+                        return Err(invalid(
+                            declaration.table,
+                            format!(
+                                "`{table}.{column}` is also rewritten for the merge remap of `{}`",
+                                known.points_to
+                            ),
+                        ));
+                    }
                 }
             }
             remaps.tables.insert(declaration.table.to_owned(), map);

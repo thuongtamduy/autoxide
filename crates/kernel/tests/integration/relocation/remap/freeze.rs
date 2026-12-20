@@ -140,3 +140,29 @@ async fn dong_o_lai_tro_dong_duoc_anh_xa_thi_ke_hoach_bao() {
     .await
     .unwrap();
 }
+
+/// Dòng ở lại (`ephemeral`, KHÔNG cascade) khách bị gộp tạo sau kế hoạch, trỏ role sắp đi: bước đóng băng không chặn,
+/// bước dọn xoá bảng không giữ trước bảng đã đi nên không lỗi khoá ngoại; lượt xong.
+#[tokio::test]
+async fn dong_o_lai_khong_cascade_tao_sau_ke_hoach_khong_chan_buoc_don() {
+    TestDatabase::run(async |test| {
+        let app = crew_app(test, Crew::new(Some(ByName::roles()))).await;
+        let crews = crews(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let merge = merge_beta(crews.alpha.id());
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        insert(
+            crews.beta.database(),
+            "crew_role_views",
+            &["id", "tenant_id", "role_id"],
+            vec![Uuid::now_v7().into(), crews.beta.id().as_uuid().into(), crews.viewer.into()],
+        )
+        .await;
+        let done = service.run(started.id, "test").await.unwrap();
+        assert_eq!(done.state, "done", "{done:?}");
+        assert_eq!(count(crews.beta.database(), "crew_role_views", crews.beta.id()).await, 0);
+        assert_eq!(count(crews.beta.database(), "crew_roles", crews.beta.id()).await, 0);
+    })
+    .await
+    .unwrap();
+}

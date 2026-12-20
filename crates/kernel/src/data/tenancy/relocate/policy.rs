@@ -54,7 +54,7 @@ pub(crate) struct Policies {
     pub(super) tables: HashMap<&'static str, TablePolicy>,
     /// Merge remaps ([`Relocation::merge_remap`]).
     pub(super) remaps: Vec<super::remap::RemapDeclaration>,
-    sealed: Vec<SealedColumn>,
+    pub(super) sealed: Vec<SealedColumn>,
     switch_hooks: Vec<std::sync::Arc<dyn super::SwitchHook>>,
     /// Checks of the whole run ([`super::RelocationCheck`]): contributed in `start`, or registered by turned-off
     /// modules in `dormant`.

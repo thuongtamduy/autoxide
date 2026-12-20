@@ -87,6 +87,13 @@ impl TenantRelocations {
         let merge = spec.kind == RelocationKind::Merge;
         if policies.has_checks(spec.kind) || merge {
             let (from, target) = databases(&prepared)?;
+            if merge {
+                // Việc của khách nhận đã nhận trước lúc `moving` (worker còn giữ) có thể ghi sau lần kiểm xung đột dưới
+                // đây: chờ nó xong, như việc của khách nguồn ở trên.
+                let (at_target, _) = self.resolve(&prepared, &target, &target, false).await?;
+                let receiving = TenantId::from_uuid(prepared.target_id);
+                crate::tenancy::moves::wait_claims(&target, &at_target, receiving).await?;
+            }
             // Chỉ đọc (như kế hoạch): bước này chưa đưa bảng của module tắt ở đích về cùng migration.
             let (both, mut resolved) = self.resolve(&prepared, &from, &target, false).await?;
             let mut context =
