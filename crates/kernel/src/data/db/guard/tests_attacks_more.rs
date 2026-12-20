@@ -9,9 +9,14 @@ fn registered() -> BTreeSet<String> {
     ["notes_note", "notes_tag"].into_iter().map(str::to_owned).collect()
 }
 
+// Sổ chỉ mục "contains": `notes_note.title` có chỉ mục (như trigger kernel tạo).
+fn indexes() -> std::collections::BTreeMap<String, String> {
+    [("notes_note_title_text".to_owned(), "notes_note".to_owned())].into_iter().collect()
+}
+
 fn check(backend: DbBackend, sql: &str) -> Option<String> {
     let values: Vec<Value> = (0..8).map(|_| Value::Uuid(Some(TENANT))).collect();
-    problem(sql, &values, backend, TENANT, &registered())
+    problem_in(sql, &values, backend, TENANT, &registered(), &indexes())
 }
 
 fn refused(backend: DbBackend, sql: &str) {
@@ -177,5 +182,69 @@ fn natural_left_join_khong_cho_on() {
                  WHERE n.tenant_id = {p}"
             ),
         );
+    }
+}
+
+// Bảng gốc của chỉ mục đọc từ sổ (trigger), không đoán theo tiền tố: `notes` và `notes_note` cùng là bảng khách.
+#[test]
+fn chi_muc_contains_theo_so_khong_theo_tien_to() {
+    let registered: BTreeSet<String> =
+        ["notes", "notes_note"].into_iter().map(str::to_owned).collect();
+    let values: Vec<Value> = (0..8).map(|_| Value::Uuid(Some(TENANT))).collect();
+    let run =
+        |sql: &str| problem_in(sql, &values, DbBackend::Sqlite, TENANT, &registered, &indexes());
+    let kernel = r#"SELECT "notes_note".* FROM (SELECT rowid AS "rowid" FROM "notes_note_title_text" WHERE "notes_note_title_text" MATCH ?) AS "m" CROSS JOIN "notes_note" WHERE "notes_note".rowid = "m"."rowid" AND "notes_note"."tenant_id" = ?"#;
+    assert_eq!(run(kernel), None);
+    assert!(
+        run("SELECT m.rowid FROM (SELECT rowid FROM notes_note_title_text WHERE notes_note_title_text MATCH ?) m \
+             CROSS JOIN notes n WHERE n.rowid = m.rowid AND n.tenant_id = ?")
+        .is_some()
+    );
+    // Tên có dạng `<bảng>_<cột>_text` mà không có trong sổ: không phải chỉ mục (Postgres không có bảng nào như vậy).
+    accepted(
+        DbBackend::Postgres,
+        "SELECT n.id AS notes_note_body_text FROM notes_note n WHERE n.tenant_id = $1",
+    );
+}
+
+// Dạng kernel chỉ trong `SELECT` thuần; `m` chỉ ở vế nối; không `rowid` trần ở khối ngoài.
+#[test]
+fn chi_muc_contains_chi_trong_select_thuan() {
+    let sub =
+        "(SELECT rowid AS rowid FROM notes_note_title_text WHERE notes_note_title_text MATCH ?) m";
+    for sql in [
+        format!(
+            "UPDATE plain2 AS n SET v = 1 FROM {sub} CROSS JOIN notes_note n WHERE n.rowid = m.rowid AND n.tenant_id = ?"
+        ),
+        format!(
+            "INSERT INTO plain2 (v) SELECT n.id FROM {sub} CROSS JOIN notes_note n WHERE n.rowid = m.rowid \
+             AND n.tenant_id = ?"
+        ),
+        format!(
+            "SELECT n.id FROM {sub} CROSS JOIN notes_note n WHERE n.rowid = m.rowid AND n.tenant_id = ? \
+             AND CASE WHEN m.rowid = 3 THEN abs(-9223372036854775807 - 1) ELSE 1 END"
+        ),
+        format!(
+            "SELECT n.id FROM {sub} CROSS JOIN notes_note n WHERE n.rowid = m.rowid AND n.tenant_id = ? \
+             AND CASE WHEN rowid = 3 THEN abs(-9223372036854775807 - 1) ELSE 1 END"
+        ),
+        format!(
+            "SELECT m.rowid, n.id FROM {sub} CROSS JOIN notes_note n WHERE n.rowid = m.rowid AND n.tenant_id = ?"
+        ),
+    ] {
+        unreadable(DbBackend::Sqlite, &sql);
+    }
+}
+
+// Postgres: số đếm dòng của mọi khách trong catalog / thống kê, chữ câu của phiên khác.
+#[test]
+fn catalog_dem_dong_moi_khach_bi_tu_choi() {
+    for sql in [
+        "SELECT relname, reltuples FROM pg_class",
+        "SELECT relname, n_live_tup, n_tup_ins FROM pg_stat_user_tables",
+        "SELECT query FROM pg_stat_activity",
+        "SELECT * FROM pg_catalog.pg_statio_user_tables",
+    ] {
+        unreadable(DbBackend::Postgres, sql);
     }
 }

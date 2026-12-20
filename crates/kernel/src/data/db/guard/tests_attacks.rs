@@ -8,14 +8,19 @@ fn registered() -> BTreeSet<String> {
     ["notes_note", "notes_tag"].into_iter().map(str::to_owned).collect()
 }
 
+// Sổ chỉ mục "contains": `notes_note.title` có chỉ mục (như trigger kernel tạo).
+fn indexes() -> std::collections::BTreeMap<String, String> {
+    [("notes_note_title_text".to_owned(), "notes_note".to_owned())].into_iter().collect()
+}
+
 // Mọi tham số gắn khách của handle.
 fn check(backend: DbBackend, sql: &str) -> Option<String> {
     let values: Vec<Value> = (0..8).map(|_| Value::Uuid(Some(TENANT))).collect();
-    problem(sql, &values, backend, TENANT, &registered())
+    problem_in(sql, &values, backend, TENANT, &registered(), &indexes())
 }
 
 fn with(backend: DbBackend, sql: &str, values: &[Value]) -> Option<String> {
-    problem(sql, values, backend, TENANT, &registered())
+    problem_in(sql, values, backend, TENANT, &registered(), &indexes())
 }
 
 fn refused(backend: DbBackend, sql: &str) {

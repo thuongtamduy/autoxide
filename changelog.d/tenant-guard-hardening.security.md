@@ -5,7 +5,9 @@
   `get_raw_page`, `bt_page_items`, `lo_import`, `pg_logical_slot_get_changes`, `pg_get_wal_block_info`), a Postgres
   function named like a join word (`natural(…)`) read as a join, the SQLite "contains" index of a tenant table read in
   any form other than the exact one the kernel's search builds (or named in a string, as `fts5vocab` takes it) and its
-  shadow tables, a CTE named like a tenant table, the
+  shadow tables (the table of an index is read from the live schema, not guessed from its name), a CTE named like a
+  tenant table, the Postgres catalog views that count every tenant's rows (`pg_class`, `pg_stat_user_tables`) or show
+  other sessions' statements (`pg_stat_activity`), the
   SQLite tables that hold samples or raw pages of every table (`sqlite_stat4`, `sqlite_dbpage`,
   `dbstat`), and two Postgres strings in a row; decodes escapes in `E'…'` strings before looking
   for a tenant table's name; and refuses, instead of failing, a statement that starts with `)`.

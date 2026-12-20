@@ -2,40 +2,61 @@
 //! its shadow tables, see `search::text_index_name`). The index holds every tenant's rows and has no `tenant_id`: read
 //! alone, it tells which rows of other tenants contain a text. Split from `guard.rs` by responsibility.
 //!
-//! Accepted only in the exact form the kernel's search builds: `FROM (SELECT rowid [AS rowid] FROM x_text WHERE x_text
-//! MATCH ?) [AS] m CROSS JOIN <table> [[AS] b] WHERE …`, those two `FROM` items only, with `b.rowid = m.rowid`
-//! standing alone in the `WHERE`: only rows of that (filtered) table come out. Shadow tables are always refused.
+//! Which table an index belongs to is read from the live schema (the trigger `<index>_insert` the kernel creates on
+//! that table), never guessed from the name (`notes_note_title_text` could be `notes` + `note_title`).
+//!
+//! Accepted only in the exact form the kernel's search builds: a plain `SELECT` whose `FROM` is `(SELECT rowid [AS
+//! rowid] FROM x_text WHERE x_text MATCH ?) [AS] m CROSS JOIN <table> [[AS] b]`, those two items only, with
+//! `b.rowid = m.rowid` standing alone in its `WHERE`, and `m` named nowhere else (nor a bare `rowid`, which reads
+//! `m`'s column): only rows of that (filtered) table come out, and no condition runs over other tenants' matches.
+//! Shadow tables are always refused.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{OnceLock, PoisonError, RwLock};
 
 use super::scopes::{Scopes, ends_filter};
-use super::{Reference, Token, alias_at, identifier};
+use super::{Reference, Token, UNREADABLE, alias_at, identifier};
 
 // Hậu tố của bảng phụ FTS5 (danh sách cố định của SQLite, như `search::text_index`).
 const SHADOW: [&str; 5] = ["data", "idx", "content", "docsize", "config"];
 
-/// The tenant table whose "contains" index `name` is (`<table>_<column>_text`), and whether `name` is one of the
-/// index's shadow tables. `None`: not such an index (or `name` is itself a tenant table).
-pub(super) fn index_of<'r>(
+// Sổ chỉ mục "contains" của tiến trình: tên chỉ mục → bảng gốc (chữ thường), đọc từ schema thật sau migration; chỉ thêm.
+static INDEXES: OnceLock<RwLock<BTreeMap<String, String>>> = OnceLock::new();
+
+pub(super) fn indexes() -> &'static RwLock<BTreeMap<String, String>> {
+    INDEXES.get_or_init(|| RwLock::new(BTreeMap::new()))
+}
+
+/// Records "contains" indexes (`index → table`) read from the live SQLite schema.
+pub(super) fn register(found: impl IntoIterator<Item = (String, String)>) {
+    let mut map = indexes().write().unwrap_or_else(PoisonError::into_inner);
+    map.extend(found);
+}
+
+/// The live schema's query for the indexes: an FTS5 table with the kernel's trigger `<index>_insert` on its table.
+pub(super) const SQLITE_INDEXES: &str = "SELECT v.name AS name, t.tbl_name AS base FROM sqlite_master v \
+     JOIN sqlite_master t ON t.type = 'trigger' AND t.name = v.name || '_insert' \
+     WHERE v.type = 'table' AND v.sql LIKE 'CREATE VIRTUAL TABLE%'";
+
+/// The tenant table whose "contains" index `name` is, and whether `name` is one of the index's shadow tables.
+/// `None`: not the index of a tenant table.
+pub(super) fn index_of<'i>(
     name: &str,
-    registered: &'r BTreeSet<String>,
-) -> Option<(&'r str, bool)> {
+    registered: &BTreeSet<String>,
+    indexes: &'i BTreeMap<String, String>,
+) -> Option<(&'i str, bool)> {
     if registered.contains(name) {
         return None;
     }
-    let (index, shadow) = match name.rsplit_once("_text_") {
-        Some((head, suffix)) if SHADOW.contains(&suffix) => (head, true),
-        _ => (name.strip_suffix("_text")?, false),
+    let (index, shadow) = match indexes.get_key_value(name) {
+        Some((index, _)) => (index.as_str(), false),
+        None => {
+            let (head, suffix) = name.rsplit_once('_')?;
+            (SHADOW.contains(&suffix) && indexes.contains_key(head)).then_some((head, true))?
+        }
     };
-    registered
-        .iter()
-        .find(|table| {
-            index
-                .strip_prefix(table.as_str())
-                .and_then(|rest| rest.strip_prefix('_'))
-                .is_some_and(|column| !column.is_empty())
-        })
-        .map(|table| (table.as_str(), shadow))
+    let table = indexes.get(index)?;
+    registered.contains(table).then_some((table.as_str(), shadow))
 }
 
 /// The first "contains" index of a tenant table that `tokens` reads outside the accepted form; `None` when every
@@ -45,29 +66,31 @@ pub(super) fn problem(
     scope: &Scopes,
     references: &[Reference],
     registered: &BTreeSet<String>,
+    indexes: &BTreeMap<String, String>,
 ) -> Option<String> {
     for (at, token) in tokens.iter().enumerate() {
         // Cả tên sau dấu chấm (`main.x_text`: `Quoted`).
         let Some(name) = identifier(token) else { continue };
-        // Tên sau / trước dấu chấm là tiền tố hay cột, không phải lần đọc bảng — nhưng `schema.bảng` thì từ chối.
+        // Tên trước dấu chấm là tiền tố của cột, không phải lần đọc bảng.
         if tokens.get(at + 1) == Some(&Token::Dot) {
             continue;
         }
-        let Some((table, shadow)) = index_of(name, registered) else { continue };
-        if shadow || at.checked_sub(1).is_some_and(|before| tokens[before] == Token::Dot) {
-            return Some(name.to_owned());
-        }
-        if !joined_by_rowid(tokens, scope, references, at, table) {
-            return Some(name.to_owned());
+        let Some((table, shadow)) = index_of(name, registered, indexes) else { continue };
+        if shadow
+            || at.checked_sub(1).is_some_and(|before| tokens[before] == Token::Dot)
+            || !joined_by_rowid(tokens, scope, references, at, table)
+        {
+            return Some(UNREADABLE.to_owned());
         }
     }
     None
 }
 
-// Chỉ mục ở `at` đúng dạng kernel dựng, không hơn: `FROM (SELECT rowid [AS rowid] FROM x WHERE x MATCH ?) [AS] m CROSS
-// JOIN <bảng khách> [[AS] b] WHERE …`, trong đó khối ngoài chỉ có hai mục `FROM` đó (không phép nối ngoài, không tên
-// gắn trùng), `m` khác tên gắn của bảng khách, và có vế lọc đứng một mình `b.rowid = m.rowid` (hay đảo hai vế). Bảng
-// dẫn xuất chỉ trả `rowid` khớp, nên khối ngoài chỉ ra dòng của bảng khách đã lọc.
+// Chỉ mục ở `at` đúng dạng kernel dựng, không hơn: `SELECT … FROM (SELECT rowid [AS rowid] FROM x WHERE x MATCH ?)
+// [AS] m CROSS JOIN <bảng khách> [[AS] b] WHERE …`, trong đó khối ngoài là `SELECT` thuần chỉ có hai mục `FROM` đó
+// (không phép nối ngoài, không tên gắn trùng), `m` khác tên gắn của bảng khách và chỉ xuất hiện ở vế lọc đứng một mình
+// `b.rowid = m.rowid` (hay đảo hai vế). Bảng dẫn xuất chỉ trả `rowid` khớp, nên khối ngoài chỉ ra dòng của bảng khách
+// đã lọc, và không điều kiện nào chạy trên dòng khớp của khách khác.
 fn joined_by_rowid(
     tokens: &[Token],
     scope: &Scopes,
@@ -141,6 +164,28 @@ fn joined_by_rowid(
         return false;
     }
     let outer = scope.block[open];
+    // Khối ngoài là một `SELECT` thuần (không `UPDATE … FROM` thêm bảng đích trùng tên gắn, không `INSERT … SELECT`,
+    // không vế UNION): khối 0 bắt đầu ở token 0, khối của subquery bắt đầu ngay sau ngoặc mở.
+    if outer >= tokens.len() || name(outer) != Some("select") {
+        return false;
+    }
+    // `m` chỉ xuất hiện ở vế nối; không `rowid` trần ngoài thân bảng dẫn xuất (trong khối ngoài nó là cột của `m`): điều
+    // kiện khác trên `m` chạy trên dòng khớp của mọi khách trước khi phép nối lọc.
+    let mentions = tokens
+        .iter()
+        .enumerate()
+        .filter(|(at, token)| {
+            identifier(token) == Some(alias) && tokens.get(at + 1) == Some(&Token::Dot)
+        })
+        .count();
+    let bare_rowid = tokens.iter().enumerate().any(|(at, token)| {
+        !(open..=close).contains(&at)
+            && identifier(token).is_some_and(|word| matches!(word, "rowid" | "oid" | "_rowid_"))
+            && at.checked_sub(1).is_none_or(|before| tokens[before] != Token::Dot)
+    });
+    if mentions != 1 || bare_rowid {
+        return false;
+    }
     let binding = reference.binding.as_str();
     // `x . rowid` bắt đầu ở `start`: tên gắn `x`.
     let rowid_of = |start: usize| -> Option<&str> {

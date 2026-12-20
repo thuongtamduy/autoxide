@@ -323,6 +323,18 @@ pub(super) const DUMPS: &[&str] = &[
     "pg_get_wal_block_info",
     "pg_get_wal_record_info",
     "pg_get_wal_records_info",
+    // Số đếm của mọi khách (`reltuples`, `n_live_tup`…) và chữ câu đang chạy của phiên khác.
+    "pg_class",
+    "pg_stat_user_tables",
+    "pg_stat_all_tables",
+    "pg_stat_xact_user_tables",
+    "pg_stat_xact_all_tables",
+    "pg_statio_user_tables",
+    "pg_statio_all_tables",
+    "pg_stat_user_indexes",
+    "pg_stat_all_indexes",
+    "pg_stat_activity",
+    "pg_stat_statements",
 ];
 
 // Như `DUMPS`, của SQLite: bảng thống kê do `ANALYZE` (kernel chạy `PRAGMA optimize`) ghi — `sqlite_stat4` giữ mẫu

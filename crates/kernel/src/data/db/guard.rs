@@ -52,9 +52,10 @@
 //! `lo_import`, `pg_logical_slot_get_changes`, `pg_get_wal_block_info`…), the SQLite tables that hold samples or raw
 //! pages of every table (`sqlite_stat1`…`sqlite_stat4`, `sqlite_dbpage`, `dbstat`), and two Postgres strings in a row
 //! (joined across a line break). The SQLite "contains" index of a tenant table (`<table>_<column>_text`, FTS5, every
-//! tenant's rows) is read only in the exact form the kernel's search builds — `FROM (SELECT rowid [AS rowid] FROM x
-//! WHERE x MATCH ?) [AS] m CROSS JOIN <table> [[AS] b] WHERE … b.rowid = m.rowid …`, no other `FROM` item — and never
-//! named in a string (`fts5vocab('x', …)`); its shadow tables never. A CTE named like a tenant table is refused.
+//! tenant's rows; its table read from the live schema, not guessed from the name) is read only in the exact form the
+//! kernel's search builds (`guard/text_tables.rs`), never named in a string (`fts5vocab('x', …)`); its shadow tables
+//! never. A CTE named like a tenant table is refused, as are the Postgres catalog views that count every tenant's rows
+//! or show other sessions' statements (`pg_class`, `pg_stat_user_tables`, `pg_statio_*`, `pg_stat_activity`).
 //!
 //! Only `<name>.tenant_id = <tenant parameter>` (either side, forms above) is read as a filter: `IN ($1)`, `IS`,
 //! `IS NOT DISTINCT FROM`, a bracketed column `(n.tenant_id) = $1`, `(SELECT $1)` and casts through other types are
@@ -147,6 +148,24 @@ pub(crate) async fn register_live_tenant_tables(
         }
     }
     register_tenant_tables(tables);
+    // Chỉ mục "contains" của SQLite (FTS5): bảng gốc đọc từ trigger kernel tạo, không đoán theo tên.
+    if backend == DbBackend::Sqlite {
+        let rows = connection
+            .query_all_raw(crate::database::statement(
+                backend,
+                text_tables::SQLITE_INDEXES,
+                Vec::<Value>::new(),
+            ))
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut found = Vec::new();
+        for row in &rows {
+            let name = row.try_get::<String>("", "name").map_err(|error| error.to_string())?;
+            let base = row.try_get::<String>("", "base").map_err(|error| error.to_string())?;
+            found.push((name.to_ascii_lowercase(), base.to_ascii_lowercase()));
+        }
+        text_tables::register(found);
+    }
     Ok(())
 }
 
@@ -335,6 +354,19 @@ fn problem(
     tenant: Uuid,
     registered: &BTreeSet<String>,
 ) -> Option<String> {
+    let indexes = text_tables::indexes().read().unwrap_or_else(PoisonError::into_inner);
+    problem_in(sql, values, backend, tenant, registered, &indexes)
+}
+
+// `problem` với sổ chỉ mục "contains" cho sẵn (test truyền sổ riêng, không đụng sổ chung của tiến trình).
+fn problem_in(
+    sql: &str,
+    values: &[Value],
+    backend: DbBackend,
+    tenant: Uuid,
+    registered: &BTreeSet<String>,
+    indexes: &std::collections::BTreeMap<String, String>,
+) -> Option<String> {
     let tokens = tokens(sql, backend);
     let name_at = |index: usize| match tokens.get(index) {
         Some(Token::Name(name)) => Some(name.as_str()),
@@ -354,7 +386,7 @@ fn problem(
             || text
                 .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
                 .any(|word| {
-                    registered.contains(word) || text_tables::index_of(word, registered).is_some()
+                    registered.contains(word) || text_tables::index_of(word, registered, indexes).is_some()
                 }));
         let text = matches!(token, Token::Text(_));
         // `INSERT OR REPLACE` / `REPLACE INTO` / `UPDATE OR REPLACE` (SQLite): xoá dòng trùng khoá của bất kỳ khách
@@ -549,10 +581,12 @@ fn problem(
     }
     // Chỉ mục "contains" của bảng khách (SQLite FTS5, chung mọi khách, không có `tenant_id`): chỉ nhận dạng kernel dựng.
     if tokens.iter().any(|token| {
-        identifier(token).is_some_and(|name| text_tables::index_of(name, registered).is_some())
+        identifier(token)
+            .is_some_and(|name| text_tables::index_of(name, registered, indexes).is_some())
     }) {
         let scope = scope.get_or_insert_with(|| scopes(&tokens));
-        if let Some(index) = text_tables::problem(&tokens, scope, &references, registered) {
+        if let Some(index) = text_tables::problem(&tokens, scope, &references, registered, indexes)
+        {
             return Some(index);
         }
     }
