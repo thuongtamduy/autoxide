@@ -2,8 +2,9 @@
 //! mail (to, cc, bcc) and why a mail failed on our side; `m0003_bounce_suppressed_index` indexes the bounce list filtered
 //! by `suppressed`; `m0004_recipient_user` links mail and bounces to the
 //! recipient's account, so deleting the account deletes them; `m0005_message_id` keeps the mail's `Message-ID` on each
-//! row, so provider feedback naming it reaches the right tenant and mail; `m0006_private_recipients` keeps the raw
-//! address of a mail with a private recipient out of the job table, until the mail is sent.
+//! row, so provider feedback naming it reaches the right tenant and mail; `m0006_private_recipients` keeps the log
+//! of mail with a private recipient (and the mail itself while it waits) apart from the mail log, out of the job table
+//! and out of tenant exports, and blocks such an address after a hard bounce by a keyed hash only.
 
 mod m0001_create_mail;
 mod m0002_message_copies;

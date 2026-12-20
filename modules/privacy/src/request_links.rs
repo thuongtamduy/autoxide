@@ -8,8 +8,10 @@
 //!   email), đếm theo email (quá thì im lặng bỏ qua), rồi ghi lần xin vào `privacy_request_link` (email thô, chưa biết
 //!   chủ thể) và xếp job mang ID của nó, cùng transaction. KHÔNG tra chủ thể: trả 202 như nhau, cùng thời gian.
 //! - Job [`SEND_REQUEST_LINK`] (payload chỉ có ID): tra mã băm email; không khớp chủ thể email còn sống thì xoá dòng
-//!   ngay; khớp thì gắn `subject_id` vào dòng và ghi event [`crate::api::REQUEST_LINK_REQUESTED`] (chỉ ID) trong CÙNG
-//!   transaction — cập nhật có điều kiện `subject_id IS NULL`, nên job chạy lại không ghi event thứ hai.
+//!   ngay; khớp thì gắn `subject_id` vào dòng (cập nhật có điều kiện `subject_id IS NULL`). Cả hai trường hợp ghi event
+//!   [`crate::api::REQUEST_LINK_REQUESTED`] (chỉ `link_id`) trong CÙNG transaction: event chỉ khi khớp thì audit log /
+//!   webhook (nhận mọi event, có giờ) thấy "địa chỉ vừa gõ có trong sổ" ngay sau lần gọi công khai. Job chạy lại thấy
+//!   dòng đã xoá hay đã gắn chủ thể, không ghi event thứ hai.
 //! - Module gửi thư (`notifications`) nhận event, gọi [`crate::api::RequestLinks`]: token sinh lúc đó (không bao giờ nằm
 //!   trong event, job hay log). Giao lại event không gửi trùng: bên gửi chống trùng theo `link_id`.
 //! - Email thô chỉ ở dòng `privacy_request_link` — job nhắc hạn xoá mọi dòng sau [`KEEP_HOURS`] giờ, kể cả khi job gửi
@@ -31,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entity::RequestLink;
-use crate::events::{self, RequestLinkAsk, RequestLinkRequested};
+use crate::events::{RequestLinkAsk, RequestLinkRequested};
 use crate::service::{PrivacyService, now};
 use crate::subjects::{EMAIL, Identifier, normalize_email};
 
@@ -159,10 +161,13 @@ impl PrivacyService {
             return Ok(());
         };
         // Mã băm đã gồm loại: chỉ chủ thể loại `email` khớp (người dùng đăng nhập để gửi yêu cầu).
-        let found = match Identifier::parse(EMAIL, &ask.email) {
-            Ok(identifier) => self.find_subject(tenant, &identifier).await?,
-            Err(_) => None,
+        let identifier = Identifier::parse(EMAIL, &ask.email).ok();
+        let found = match &identifier {
+            Some(identifier) => self.find_subject(tenant, identifier).await?,
+            None => None,
         };
+        // Bản đọc trước transaction (mã băm có thể theo khoá cũ): sau khi gắn thì băm lại.
+        let looked_up = found.clone();
         let transaction = tenant.db().begin_write().await?;
         // Khoá chia sẻ dòng chủ thể: lệnh xoá chủ thể (khoá ghi) đang chạy xong trước; chủ thể vừa bị xoá thì như không
         // khớp — không gắn email thô vào một chủ thể đã xoá (lệnh xoá dọn các lần xin đã gắn).
@@ -172,9 +177,23 @@ impl PrivacyService {
                 .filter(|subject| subject.erased_at.is_none()),
             None => None,
         };
+        let event = RequestLinkRequested(RequestLinkAsk { link_id: ask.id });
         let Some(subject) = found else {
-            transaction.delete::<RequestLink>().filter(RequestLink::ID.eq(ask.id)).exec().await?;
-            return transaction.commit().await;
+            // Không khớp: vẫn ghi event như khi khớp (xem đầu file); bên gửi thư hỏi lại thì nhận `None`.
+            let deleted = transaction
+                .delete::<RequestLink>()
+                .filter(RequestLink::ID.eq(ask.id))
+                // Một lần chạy khác (giao lại) đã khớp và gắn chủ thể: không xoá dòng của nó, không event thứ hai.
+                .filter(RequestLink::SUBJECT_ID.is_null())
+                .exec()
+                .await?;
+            if deleted == 0 {
+                return transaction.rollback().await;
+            }
+            self.outbox.record(&transaction, tenant, Actor::public(), None, &event).await?;
+            transaction.commit().await?;
+            tracing::info!(link_id = %ask.id, "privacy request link asked for");
+            return Ok(());
         };
         // Có điều kiện: job chạy lại (giao ít nhất một lần) không ghi event thứ hai.
         let claimed = transaction
@@ -187,13 +206,19 @@ impl PrivacyService {
         if claimed == 0 {
             return transaction.rollback().await;
         }
-        let event = RequestLinkRequested(RequestLinkAsk {
-            link_id: ask.id,
-            subject_id: subject.subject_id,
-        });
-        let name = events::subject_subject(subject.subject_id);
-        self.outbox.record(&transaction, tenant, Actor::public(), name, &event).await?;
+        // Không nêu chủ thể (cũng không ở tên chủ đề event): event như nhau dù khớp hay không.
+        self.outbox.record(&transaction, tenant, Actor::public(), None, &event).await?;
         transaction.commit().await?;
+        // Chủ thể không tài khoản quay lại chỉ bằng đường này thì cũng phải được băm lại theo khoá hiện tại, không thì gỡ
+        // khoá gốc cũ là mất chủ thể. Job chạy nền: thời gian không lộ ra lần gọi công khai.
+        // Đã commit: lỗi ở đây không làm job chạy lại (lần chạy lại thấy dòng đã gắn chủ thể, không băm lại) — chỉ ghi log,
+        // lần tra / đăng ký sau thử lại.
+        if let (Some(identifier), Some(subject)) = (&identifier, looked_up)
+            && let Err(error) = self.renew_if_stale(tenant, identifier, subject).await
+        {
+            tracing::warn!(link_id = %ask.id, error = %error, "data subject hash not renewed");
+        }
+        // Cùng một dòng log như khi không khớp: log không nói địa chỉ có trong sổ.
         tracing::info!(link_id = %ask.id, "privacy request link asked for");
         Ok(())
     }

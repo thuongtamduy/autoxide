@@ -212,10 +212,14 @@ async fn phan_hoi_qua_smtp_chung_gan_dung_khach_va_thu() {
             seen(&app, "connector-a", "ada@example.com").await.0,
             ["sent".to_owned(), "bounced".to_owned()]
         );
-        // Mã thư của B ghép tiền tố của A: A không có thư đó → chỉ ghi theo địa chỉ trong sổ của chính A (như thư đã dọn
-        // khỏi nhật ký); B không đổi gì.
+        // Mã thư của B ghép tiền tố của A: A không có thư đó → dội cứng bị bỏ qua (như thư đã dọn khỏi nhật ký), trả
+        // 200 như lần dội đầu; A và B đều không đổi gì.
         let answer = post(&format!("<t{a_hex}.{b_raw}>")).await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(
+            seen(&app, "connector-a", "ada@example.com").await,
+            (vec!["sent".to_owned(), "bounced".to_owned()], false)
+        );
         assert_eq!(
             seen(&app, "reader-b", "ada@example.com").await,
             (vec!["sent".to_owned(), "complained".to_owned()], true)
@@ -266,6 +270,71 @@ async fn khach_mac_dinh_va_thu_da_don_khoi_nhat_ky() {
             let answer = post(bad).await.unwrap();
             assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", answer.text());
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Dội cứng nêu thư của chính khách mà không thấy bản thư tới địa chỉ được báo (thư thường gửi địa chỉ khác, hay dòng
+/// đã dọn): bỏ qua, không vào sổ dội theo địa chỉ — trả như lần dội cứng đầu (hạn mặc định 3 lần: chưa chặn). Khiếu nại
+/// như vậy vào sổ dội nhưng không đổi trạng thái thư nào.
+#[tokio::test]
+async fn doi_cung_neu_thu_khong_khop_dia_chi_thi_bo_qua() {
+    use crate::messages::entity::MailMessage as Row;
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let a = app.tenant("a").await.unwrap();
+        let bounce = |email: &'static str, message_id: String| {
+            app.post("/api/v1/mail/feedback")
+                .token("connector-a")
+                .json(json!({ "email": email, "kind": "hard_bounce", "message_id": message_id }))
+                .send()
+        };
+        let listed = async |email: &str| {
+            let email = email.replace('@', "%40");
+            let answer = app
+                .get(&format!("/api/v1/mail/bounces?email={email}"))
+                .token("connector-a")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+            answer.json()["data"].as_array().unwrap().len()
+        };
+
+        // Thư thường tới eve, dội báo về ở địa chỉ khác (chuyển tiếp): không ghi gì cho địa chỉ đó.
+        let sent = send(&app, &outbox, &a, "eve@example.com").await;
+        let answer = bounce("fwd@example.com", sent.clone()).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.json()["data"]["suppressed"], false);
+        assert_eq!(listed("fwd@example.com").await, 0);
+        assert_eq!(listed("eve@example.com").await, 0);
+
+        // Khiếu nại nêu thư không khớp địa chỉ: vào sổ dội của địa chỉ (chặn ngay) nhưng không đổi trạng thái thư nào —
+        // không gắn vào "thư gần nhất tới địa chỉ".
+        send(&app, &outbox, &a, "gil@example.com").await;
+        let answer = app
+            .post("/api/v1/mail/feedback")
+            .token("connector-a")
+            .json(json!({ "email": "gil@example.com", "kind": "complaint", "message_id": sent.clone() }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(
+            seen(&app, "connector-a", "gil@example.com").await,
+            (vec!["sent".to_owned()], true)
+        );
+
+        // Dòng nhật ký đã dọn: dội cứng cũng bỏ qua, trả y như trên.
+        let transaction = a.db().begin_write().await.unwrap();
+        transaction.delete::<Row>().exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        let answer = bounce("eve@example.com", sent).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.json()["data"]["suppressed"], false);
+        assert_eq!(listed("eve@example.com").await, 0);
     })
     .await
     .unwrap();

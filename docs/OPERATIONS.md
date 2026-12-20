@@ -66,8 +66,19 @@ declares as sealed (`Relocation::sealed`) and the placement connection URLs, in 
 and while servers serve. It then reports, for each key of `AUTOXIDE_SECRET_KEY_PREVIOUS`, whether a stored value still
 needs it (a value outside the declared columns, a key `autoxide keys rotate-kek` has not wrapped again); keep the old
 key while it does. After removing it, links and short-lived tokens signed with it (upload and download links, form
-tokens) stop working before their expiry, and lookups by keyed hashes made with it (the `mail` message log, privacy
-requests) no longer match. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
+tokens) stop working before their expiry, and lookups by keyed hashes made with it no longer match: the `mail`
+message log (filter by address, bounce reports, personal data export) and its blocks for mail with a private recipient,
+privacy requests. Keep an old key at least as long as those rows live: `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` (90 days
+by default) for the mail log, `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` (365) for the blocks. The address's next hard bounce
+writes a block under the current key that starts from the old block's count; a block at the limit stops private mail
+before it is sent, so it stays only under the old key until it expires. While servers restart one by one, a server
+that does not have the new key yet neither sees nor releases blocks written under it. A privacy data subject gets its hash renewed with the current key
+when it is resolved again (staff or a module registering it, `POST /subjects/resolve`) or asks for a request link by
+email; read-only lookups (consent checks) do not renew it, and subjects not renewed meanwhile are lost with the key.
+Subjects without an account have no retention period and nothing counts how many still use the old key, so while
+`privacy` keeps such subjects, keep the old key in `AUTOXIDE_SECRET_KEY_PREVIOUS` for as long as they may come back.
+Not covered: the dedupe key of a mail with a private recipient is keyed with the current key only, so a sender that
+sends the same mail again right after a rotation can send it twice. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
 `kernel.reseal_unreadable`, naming the table, column and row.
 
 Order matters: set the new `AUTOXIDE_SECRET_KEY` on every server and restart them all **before** running `reseal`.
