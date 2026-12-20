@@ -8,8 +8,11 @@
 //! Accepted only in the exact form the kernel's search builds: a plain `SELECT` whose `FROM` is `(SELECT rowid [AS
 //! rowid] FROM x_text WHERE x_text MATCH ?) [AS] m CROSS JOIN <table> [[AS] b]`, those two items only, with
 //! `b.rowid = m.rowid` standing alone in its `WHERE`, and `m` named nowhere else (nor a bare `rowid`, which reads
-//! `m`'s column): only rows of that (filtered) table come out, and no condition runs over other tenants' matches.
-//! Shadow tables are always refused.
+//! `m`'s column): only rows of that (filtered) table come out, and no condition reads `m` over other tenants'
+//! matches. (A condition on the tenant table may still be evaluated on other tenants' rows before the tenant filter,
+//! as in any statement: the guard stops mistakes, not SQL written to probe.) `MATCH` takes a parameter or a string,
+//! which is scanned for table names like any string. Shadow tables are always refused, and so is an FTS5 table
+//! whose table cannot be read from the schema (no `<index>_insert` trigger).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{OnceLock, PoisonError, RwLock};
@@ -21,6 +24,7 @@ use super::{Reference, Token, UNREADABLE, alias_at, identifier};
 const SHADOW: [&str; 5] = ["data", "idx", "content", "docsize", "config"];
 
 // Sổ chỉ mục "contains" của tiến trình: tên chỉ mục → bảng gốc (chữ thường), đọc từ schema thật sau migration; chỉ thêm.
+// Bảng gốc rỗng: bảng FTS5 không đọc được bảng gốc (thiếu trigger) — từ chối trên handle khách.
 static INDEXES: OnceLock<RwLock<BTreeMap<String, String>>> = OnceLock::new();
 
 pub(super) fn indexes() -> &'static RwLock<BTreeMap<String, String>> {
@@ -34,9 +38,10 @@ pub(super) fn register(found: impl IntoIterator<Item = (String, String)>) {
 }
 
 /// The live schema's query for the indexes: an FTS5 table with the kernel's trigger `<index>_insert` on its table.
-pub(super) const SQLITE_INDEXES: &str = "SELECT v.name AS name, t.tbl_name AS base FROM sqlite_master v \
-     JOIN sqlite_master t ON t.type = 'trigger' AND t.name = v.name || '_insert' \
-     WHERE v.type = 'table' AND v.sql LIKE 'CREATE VIRTUAL TABLE%'";
+/// Every FTS5 table counts, with an empty table when the trigger is missing.
+pub(super) const SQLITE_INDEXES: &str = "SELECT v.name AS name, coalesce(t.tbl_name, '') AS base \
+     FROM sqlite_master v LEFT JOIN sqlite_master t ON t.type = 'trigger' AND t.name = v.name || '_insert' \
+     WHERE v.type = 'table' AND lower(v.sql) LIKE 'create virtual table%using fts5%'";
 
 /// The tenant table whose "contains" index `name` is, and whether `name` is one of the index's shadow tables.
 /// `None`: not the index of a tenant table.
@@ -56,6 +61,10 @@ pub(super) fn index_of<'i>(
         }
     };
     let table = indexes.get(index)?;
+    // Không biết bảng gốc: coi như bảng phụ — luôn từ chối.
+    if table.is_empty() {
+        return Some((table.as_str(), true));
+    }
     registered.contains(table).then_some((table.as_str(), shadow))
 }
 

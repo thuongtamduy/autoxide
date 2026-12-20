@@ -335,7 +335,19 @@ pub(super) const DUMPS: &[&str] = &[
     "pg_stat_all_indexes",
     "pg_stat_activity",
     "pg_stat_statements",
+    "pg_stat_database",
+    "pg_stat_database_conflicts",
+    // Kích thước cả bảng (mọi khách).
+    "pg_relation_size",
+    "pg_total_relation_size",
+    "pg_table_size",
+    "pg_indexes_size",
+    "pg_relpages",
 ];
+
+// Tiền tố của họ hàm Postgres đọc số đếm / trang của cả bảng: `pg_stat_get_live_tuples($1::regclass)`,
+// `pg_stat_get_activity(NULL)`, `pgstattuple(…)`, `pgstatindex(…)`.
+pub(super) const DUMP_PREFIXES: &[&str] = &["pg_stat_get_", "pgstat"];
 
 // Như `DUMPS`, của SQLite: bảng thống kê do `ANALYZE` (kernel chạy `PRAGMA optimize`) ghi — `sqlite_stat4` giữ mẫu
 // giá trị cột có index của mọi khách — và bảng ảo đọc trang thô của tệp database.

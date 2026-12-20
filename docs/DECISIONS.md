@@ -1709,10 +1709,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `FROM` thì không phân định được — từ chối); chỉ mục "contains" của SQLite (`<bảng>_<cột>_text`, FTS5 chung mọi khách;
   bảng gốc đọc từ trigger `<chỉ mục>_insert` trong schema, không đoán theo tên — `notes_note_title_text` có thể là
   `notes` + `note_title`) chỉ đọc đúng dạng kernel dựng — `SELECT` thuần, `FROM (SELECT rowid [AS rowid] FROM x WHERE x
-  MATCH ?) [AS] m CROSS JOIN <bảng> [[AS] b] WHERE … b.rowid = m.rowid …`, không mục `FROM` nào khác, `m` chỉ ở vế nối,
+  MATCH <tham số | chuỗi>) [AS] m CROSS JOIN <bảng> [[AS] b] WHERE … b.rowid = m.rowid …`, không mục `FROM` nào khác, `m` chỉ ở vế nối,
   không `rowid` trần ở khối ngoài (phép nối ngoài, tên gắn trùng, `UPDATE … FROM`, danh sách chọn khác, điều kiện trên
   `m` đều lộ `rowid` khớp của khách khác) —, không bao giờ ghi tên trong chuỗi (`fts5vocab('x', …)`), bảng phụ của nó
-  không bao giờ; CTE mang tên bảng khách; Postgres `pg_class`, `pg_stat_*_tables`, `pg_statio_*`, `pg_stat_activity`,
+  không bao giờ; CTE mang tên bảng khách; bảng FTS5 không đọc được bảng gốc (thiếu trigger); Postgres `pg_class`, `pg_stat_get_*`, `pgstat*`,
+  `pg_stat_database`, `pg_*relation_size` / `pg_table_size` / `pg_indexes_size`, `pg_stat_*_tables`, `pg_statio_*`, `pg_stat_activity`,
   `pg_stat_statements` (số dòng của mọi khách, chữ câu của phiên khác); vế lọc dạng khác `<tên>.tenant_id = <tham số>`
   (`IN ($1)`, `IS`, `IS NOT DISTINCT FROM`, `(n.tenant_id) = $1`) không được đọc — viết dạng thường; tên bảng khách là
   một từ trong chuỗi (`'about notes_note'`) — gắn chuỗi làm tham số; bảng SQLite giữ mẫu hay trang thô của mọi bảng

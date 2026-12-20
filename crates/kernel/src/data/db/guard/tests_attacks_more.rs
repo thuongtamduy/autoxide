@@ -248,3 +248,36 @@ fn catalog_dem_dong_moi_khach_bi_tu_choi() {
         unreadable(DbBackend::Postgres, sql);
     }
 }
+
+// Postgres: hàm đọc số đếm / kích thước / trang của cả bảng (mọi khách) và câu của phiên khác.
+#[test]
+fn ham_dem_dong_va_kich_thuoc_bang_bi_tu_choi() {
+    for sql in [
+        "SELECT pg_stat_get_live_tuples(CAST($1 AS regclass))",
+        "SELECT pg_stat_get_tuples_inserted(CAST($1 AS regclass))",
+        "SELECT pg_relation_size(CAST($1 AS regclass)), pg_total_relation_size($1::regclass)",
+        "SELECT tup_inserted FROM pg_stat_database",
+        "SELECT query FROM pg_stat_get_activity(NULL)",
+        "SELECT * FROM pgstattuple('notes_' || 'note')",
+    ] {
+        unreadable(DbBackend::Postgres, sql);
+    }
+}
+
+// Bảng FTS5 không đọc được bảng gốc (sổ ghi bảng gốc rỗng): luôn từ chối, cả bảng phụ.
+#[test]
+fn chi_muc_khong_ro_bang_goc_bi_tu_choi() {
+    let indexes: std::collections::BTreeMap<String, String> =
+        [("orphan_text".to_owned(), String::new())].into_iter().collect();
+    let values: Vec<Value> = (0..8).map(|_| Value::Uuid(Some(TENANT))).collect();
+    for sql in [
+        "SELECT rowid FROM orphan_text WHERE orphan_text MATCH ?",
+        "SELECT * FROM orphan_text_data",
+    ] {
+        assert_eq!(
+            problem_in(sql, &values, DbBackend::Sqlite, TENANT, &registered(), &indexes).as_deref(),
+            Some(UNREADABLE),
+            "{sql}"
+        );
+    }
+}

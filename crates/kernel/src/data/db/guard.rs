@@ -404,7 +404,10 @@ fn problem_in(
         // Cả khi ghi kèm schema (`pg_catalog.pg_stats`: từ sau dấu chấm là `Quoted`) hay trong ngoặc kép.
         // SQLite: bảng thống kê / trang thô (`sqlite_stat4`, `main.sqlite_stat4`, `[sqlite_stat4]`).
         let dump = identifier(token).is_some_and(|word| match backend {
-            DbBackend::Postgres => keywords::DUMPS.contains(&word),
+            DbBackend::Postgres => {
+                keywords::DUMPS.contains(&word)
+                    || keywords::DUMP_PREFIXES.iter().any(|prefix| word.starts_with(prefix))
+            }
             _ => keywords::SQLITE_DUMPS.contains(&word),
         });
         // Postgres nối hai chuỗi liền nhau cách bởi xuống dòng (`'… notes_' \n 'note'`): tên bảng ghép từ hai chuỗi

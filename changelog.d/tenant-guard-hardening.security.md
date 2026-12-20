@@ -6,7 +6,8 @@
   function named like a join word (`natural(…)`) read as a join, the SQLite "contains" index of a tenant table read in
   any form other than the exact one the kernel's search builds (or named in a string, as `fts5vocab` takes it) and its
   shadow tables (the table of an index is read from the live schema, not guessed from its name), a CTE named like a
-  tenant table, the Postgres catalog views that count every tenant's rows (`pg_class`, `pg_stat_user_tables`) or show
+  tenant table, an FTS5 table whose table cannot be read from the schema, the Postgres catalog views and functions
+  that count or size every tenant's rows (`pg_class`, `pg_stat_user_tables`, `pg_stat_get_*`, `pg_relation_size`) or show
   other sessions' statements (`pg_stat_activity`), the
   SQLite tables that hold samples or raw pages of every table (`sqlite_stat4`, `sqlite_dbpage`,
   `dbstat`), and two Postgres strings in a row; decodes escapes in `E'…'` strings before looking
