@@ -1378,9 +1378,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   có chia sẻ tới họ kết thúc (`ended_at`) hay hết hạn (`expires_at`, tính lúc đọc) sau con trỏ (key "chỉ bản ghi đã
   chọn" chỉ theo chia sẻ cho key) — module tải lại theo quyền hiện tại (`read_latest()`, bản sao trễ sẽ giữ bản ghi
   trên thiết bị mãi), không đọc được nữa thì là dấu xoá. Con trỏ gồm vị trí dòng thay đổi và vị trí keyset (lúc kết
-  thúc, id chia sẻ) như mọi danh sách khác; câu đọc tách theo loại người nhận (người, role, nút, key), mỗi câu đi một
-  khoảng index của người nhận `(tenant_id, subject_kind, subject_id, object_kind, ended_at | expires_at, id)` (SQLite
-  không dùng index cho OR không chứa cột đầu), bên gọi gộp rồi sắp. Một trang không quá `limit` mục, mục chia sẻ kết
+  thúc, id chia sẻ) như mọi danh sách khác; câu đọc tách theo người nhận (người, từng role, nút, key), mỗi câu một
+  khoảng index đã đúng thứ tự `(tenant_id, subject_kind, subject_id, object_kind, ended_at | expires_at, id)` nên dừng
+  sau `limit` dòng (OR không chứa cột đầu thì SQLite không dùng index; IN nhiều id thì phải đọc hết rồi sắp), bên gọi
+  gộp rồi sắp. Một trang không quá `limit` mục, mục chia sẻ kết
   thúc đi trước. Phần đã qua mốc ổn định (10 giây) phân trang keyset; phần mới hơn chỉ gửi kèm chỗ còn trống, vị trí
   (cả `next`) không vượt mốc — lệnh kết thúc commit muộn vẫn tới, mục mới có thể đến lại (vô hại); trang có dòng thay
   đổi mà còn mục mới chưa vừa thì báo còn trang sau, trang không còn chỗ thì phần dư tới khi qua mốc. Rào nút xét ngay
@@ -1388,7 +1389,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nút trong rào (tra nút theo lô `ShareTarget::targets`), không lộ id ngoài rào; vị trí chỉ dừng ở mục trả ra hay ở mốc
   ổn định, nên con trỏ không nêu id hay lúc kết thúc của chia sẻ bị rào lọc. Mọi trang (kể cả rỗng) mang
   `pagination.resume_cursor` (vị trí cuối trang). Không con trỏ (thiết bị vừa tải danh sách): dòng thay đổi và chia sẻ
-  kết thúc đều từ đầu hạn giữ, không trước mốc tách / gộp khách (vị trí dòng thay đổi "từ đầu" là UUID rỗng trong
+  kết thúc đều từ đầu hạn giữ trừ giờ đầu (vị trí sát mép hạn giữ hết hạn trước khi thiết bị hỏi trang sau; danh sách
+  vừa tải đã có các thay đổi đó), không trước mốc tách / gộp khách (vị trí dòng thay đổi "từ đầu" là UUID rỗng trong
   con trỏ) — chia sẻ kết thúc giữa lúc tải
   danh sách và lúc gọi cũng tới; con trỏ chưa qua dòng nào mà vị trí chia sẻ kết thúc trước lần tách / gộp khách thì
   410 như con trỏ cũ. Vì sao không trả con trỏ bắt đầu kèm danh sách: danh sách đọc `read()` (có thể bản sao

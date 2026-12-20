@@ -368,3 +368,43 @@ async fn khong_con_tro_sau_tach_gop_khach_khong_tra_vi_tri_truoc_moc() {
     .await
     .unwrap();
 }
+
+// Dòng thay đổi cũ hơn hạn giữ mà worker chưa dọn (dọn theo giờ): lần gọi không con trỏ không đưa ra con trỏ sắp quá
+// hạn — đi theo `next_cursor` từng mục một, mọi con trỏ dùng được (không 410).
+#[tokio::test]
+async fn khong_con_tro_bo_dong_sat_het_han_giu() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let note = create(&app, "south", "south plan", tree.b).await;
+        let note: Uuid = note.parse().unwrap();
+        let write = app.default_tenant().db().begin_write().await.unwrap();
+        for minutes in [10, 20, 30] {
+            // Quá hạn giữ mặc định (30 ngày) vài phút.
+            let at = Timestamp::now() - Duration::from_hours(24 * 30) - Duration::from_mins(minutes);
+            let seconds = u64::try_from(at.as_unix_seconds()).unwrap();
+            let id = Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, seconds, 0));
+            write
+                .sql(
+                    "INSERT INTO notes_changes (tenant_id, id, resource, record_id, org_id, owner_id, deleted, changed_at) \
+                     VALUES (:tenant, :id, 'notes', :record, :org, :owner, :deleted, :at)",
+                )
+                .bind("id", id)
+                .bind("record", note)
+                .bind("org", tree.b.as_uuid())
+                .bind("owner", Uuid::from_u128(2))
+                .bind("deleted", false)
+                .bind("at", at)
+                .execute()
+                .await
+                .unwrap();
+        }
+        write.commit().await.unwrap();
+        let (items, cursors) = walk(&app, "south", None, 1).await;
+        assert!(items.iter().any(|item| item["id"] == json!(note.to_string())), "{items:?}");
+        for cursor in cursors {
+            page(&app, "south", Some(&cursor), 1).await;
+        }
+    })
+    .await
+    .unwrap();
+}

@@ -22,6 +22,10 @@ use crate::pagination::{Page, Pagination};
 use crate::tenancy::TenantContext;
 use crate::time::Timestamp;
 
+/// How much of the oldest end of the retention period a first sync (no change position yet) leaves out: a position
+/// there would expire before the device asks for the next page.
+const FIRST_SYNC_MARGIN: jiff::SignedDuration = jiff::SignedDuration::from_hours(1);
+
 /// Where a device is in the feed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Cursor {
@@ -139,8 +143,10 @@ impl SyncLog {
         // qua rào hay hết phần đã ổn định.
         // Không con trỏ: từ đầu hạn giữ, nhưng không trước mốc tách / gộp khách (danh sách tải sau mốc đã phản ánh các
         // lần kết thúc trước mốc; con trỏ trước mốc bị 410 — trả ra thì thiết bị tải lại mãi).
+        // Bỏ giờ đầu của hạn giữ: dòng ở đó (chưa tới lượt dọn) cho ra con trỏ sắp quá hạn — 410 ngay lần gọi sau, thiết
+        // bị tải lại rồi lại nhận đúng trang đó. Danh sách vừa tải đã có các thay đổi ấy.
         let origin = std::cmp::max(
-            Timestamp::now() - self.keep,
+            Timestamp::now() - self.keep + FIRST_SYNC_MARGIN,
             reset.and_then(cursor_time).unwrap_or_default(),
         );
         let start_ended = cursor.map_or((origin, Uuid::nil()), |cursor| cursor.ended);
@@ -181,9 +187,11 @@ impl SyncLog {
                 .cond_where(scope)
                 .order_by((alias.clone(), Alias::new("id")), Order::Asc)
                 .limit(room as u64 + 1);
-            if let Some(after) = passed.or(reset) {
-                select.and_where(column("id").gt(after));
-            }
+            // Chưa qua dòng nào: từ đầu hạn giữ (như vị trí chia sẻ kết thúc), không trước mốc tách / gộp khách.
+            let after = passed.unwrap_or_else(|| {
+                std::cmp::max(reset.unwrap_or_default(), settled_cursor(origin))
+            });
+            select.and_where(column("id").gt(after));
             for row in connection.query_all(&select).await? {
                 rows.push((
                     row.try_get::<Uuid>("", "id")?,

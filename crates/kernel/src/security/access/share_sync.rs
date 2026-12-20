@@ -84,7 +84,7 @@ impl Principal {
     /// (the end time and the share's id, keyset order) and before `until`, at most `limit` of each: the change
     /// feed of offline sync re-checks their records, so the devices of a former subject drop a record that is no
     /// longer shared with them (a share's end writes no change row of the module). Statements each giving
-    /// `(object_id, end, id)` in keyset order, two per kind of subject (person, role, unit, API key): shares ended
+    /// `(object_id, end, id)` in keyset order, two per subject (the person, each role, unit and API key): shares ended
     /// (revoked, withdrawn, record deleted), and shares still standing whose expiry passed. `None` when nothing can
     /// match.
     pub(crate) fn shares_ended_after(
@@ -111,22 +111,14 @@ impl Principal {
             return None;
         }
         let column = |name: &str| Expr::col((Alias::new(TABLE), Alias::new(name)));
-        // Một nhóm câu mỗi loại người nhận (`subject_kind = ? AND subject_id IN (…)`), không một câu OR mọi người nhận:
-        // SQLite không dùng index cho OR không chứa cột đầu của index, nên mỗi câu phải tự khớp tiền tố index.
-        let mut kinds: Vec<(&'static str, Vec<uuid::Uuid>)> = Vec::new();
-        for subject in &subjects {
-            match kinds.iter_mut().find(|(kind, _)| *kind == subject.kind()) {
-                Some((_, ids)) => ids.push(subject.id()),
-                None => kinds.push((subject.kind(), vec![subject.id()])),
-            }
-        }
+        // Một cặp câu mỗi người nhận (`subject_kind = ? AND subject_id = ?`), không một câu OR / IN mọi người nhận: mỗi câu là
+        // một khoảng index đã đúng thứ tự `(end, id)` nên dừng sau `limit` dòng; OR không chứa cột đầu index thì SQLite không
+        // dùng index, IN nhiều id thì phải đọc hết rồi sắp.
         let (at, id) = after;
         // Keyset `(end, id) > (at, id)`, end < `until` (mốc ổn định là `(until, nil)`: mục đúng mốc thuộc phần sau
         // mốc), theo `(end, id)`: index (tenant_id, subject_kind, subject_id, object_kind, end, id) — mỗi người nhận một
         // khoảng index từ vị trí; bên gọi gộp các câu rồi sắp (top `limit`).
-        let statement = |end: &str,
-                         extra: Condition,
-                         (kind_name, ids): &(&str, Vec<uuid::Uuid>)| {
+        let statement = |end: &str, extra: Condition, subject: &ShareSubject| {
             let past = Condition::any().add(column(end).gt(sea_orm::Value::from(at))).add(
                 Condition::all()
                     .add(column(end).eq(sea_orm::Value::from(at)))
@@ -138,8 +130,8 @@ impl Principal {
                 .and_where(column("tenant_id").eq(tenant.as_uuid()))
                 .and_where(column("object_kind").eq(kind.name()))
                 .and_where(column("relation").is_in(relations.clone()))
-                .and_where(column("subject_kind").eq(*kind_name))
-                .and_where(column("subject_id").is_in(ids.iter().copied()))
+                .and_where(column("subject_kind").eq(subject.kind()))
+                .and_where(column("subject_id").eq(subject.id()))
                 .cond_where(extra)
                 .cond_where(past)
                 // Cận dưới riêng (như `db::page`): index bắt đầu quét từ vị trí, không từ dòng cũ nhất của khách — OR
@@ -151,8 +143,8 @@ impl Principal {
                 .limit(limit)
                 .to_owned()
         };
-        let mut statements = Vec::with_capacity(kinds.len() * 2);
-        for group in &kinds {
+        let mut statements = Vec::with_capacity(subjects.len() * 2);
+        for group in &subjects {
             let ended = Condition::all().add(column("ended_at").is_not_null());
             statements.push(statement("ended_at", ended, group));
             let standing = Condition::all().add(column("ended_at").is_null());

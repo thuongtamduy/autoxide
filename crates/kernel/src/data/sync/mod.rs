@@ -212,9 +212,10 @@ pub(crate) fn logs(modules: &[crate::module::Loaded], keep: SignedDuration) -> V
 #[non_exhaustive]
 pub struct ChangesQuery {
     /// Where you stopped: the `pagination.resume_cursor` of the last page you read, or the `cursor` of the last item
-    /// you applied. Leave it out the first time: you get every change the server still keeps since the tenant was
-    /// last split or merged, and a deletion mark for every record whose share to you ended in that time (load the
-    /// list endpoint first — changes carry the current record, so applying one you already have is harmless).
+    /// you applied. Leave it out the first time: you get the changes of the retention period (since the tenant was
+    /// last split or merged, if later), and a deletion mark for every record whose share to you ended in that time
+    /// (load the list endpoint first — changes carry the current record, so applying one you already have is
+    /// harmless).
     pub cursor: Option<String>,
     /// Changes per page, 1 to 500 (default 100). The records whose share to you ended come first. Within one sync,
     /// follow `pagination.next_cursor` to read every page; for the next sync keep `pagination.resume_cursor` of the

@@ -835,7 +835,7 @@
         "operationId": "notes_list_note_changes",
         "parameters": [
           {
-            "description": "Where you stopped: the `pagination.resume_cursor` of the last page you read, or the `cursor` of the last item\nyou applied. Leave it out the first time: you get every change the server still keeps since the tenant was\nlast split or merged, and a deletion mark for every record whose share to you ended in that time (load the\nlist endpoint first — changes carry the current record, so applying one you already have is harmless).",
+            "description": "Where you stopped: the `pagination.resume_cursor` of the last page you read, or the `cursor` of the last item\nyou applied. Leave it out the first time: you get the changes of the retention period (since the tenant was\nlast split or merged, if later), and a deletion mark for every record whose share to you ended in that time\n(load the list endpoint first — changes carry the current record, so applying one you already have is\nharmless).",
             "in": "query",
             "name": "cursor",
             "required": false,

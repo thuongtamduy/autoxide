@@ -88,11 +88,13 @@ async fn chia_se_ket_thuc_doc_theo_index_nguoi_nhan() {
             connection.execute_raw(analyze).await.unwrap();
         }
 
-        let principal = Principal::new(me, [READ.name().to_owned()]);
+        // Người gọi giữ hai role: mỗi người nhận (người, từng role) một câu đi đúng index.
+        let principal = Principal::new(me, [READ.name().to_owned()])
+            .with_roles([Uuid::now_v7(), Uuid::now_v7()]);
         let after = (now - crate::time::Duration::from_hours(1), Uuid::nil());
         let statements =
             principal.shares_ended_after(tenant.id(), &READ, &NOTES, after, now, 101).unwrap();
-        assert!(!statements.is_empty());
+        assert!(statements.len() >= 6, "người, hai role: {}", statements.len());
         let indexes = ["kernel_shares_ended_idx", "kernel_shares_expires_idx"];
         for (statement, index) in statements.into_iter().zip(indexes.into_iter().cycle()) {
             let sql = if database.backend() == DatabaseBackend::Sqlite {
