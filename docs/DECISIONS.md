@@ -453,7 +453,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Bản nâng cấp chỉ xét đúng các trường bản đã phát hành từng băm (danh sách viết cứng trong `u0003`), để nguyên khách
   có chuỗi / khoá chuỗi không kiểm được (có log; doctor `audit.unkeyed_hashes` báo số dòng còn lại, task
   `audit.clear_unkeyed_hashes` làm lại sau khi sửa chuỗi), và từ chối lùi khi đã bỏ dữ liệu dòng nào. Job dọn xoá bằng
-  chứng riêng dòng cùng dòng.
+  chứng riêng dòng cùng dòng. Đọc theo lô keyset 500 dòng theo `id` (không nạp hết dòng của khách); kiểm và sửa
+  vẫn một transaction mỗi khách (kiểm phải giữ khoá đầu chuỗi). Chạy chen với task xoay khoá chuỗi không bỏ sót bằng
+  chứng: lô bàn giao cuối (giữ khoá đầu chuỗi) kiểm lại bằng chứng từ đầu và ký lại bằng chứng còn mang khoá chờ bàn
+  giao, mỗi transaction tối đa một lô rồi trả lô kế; bước bỏ dữ liệu thấy chuỗi "hỏng" mà danh sách khoá đã đổi thì đọc
+  lại khoá và làm lại một lần. Trên SQLite nên chạy lần lượt (một kết nối ghi: bên xoay khoá chờ, có thể hết giờ).
   Vì: băm lại cần giá trị gốc (không còn); đổi dữ liệu dòng làm mã băm dòng gãy; băm lại cả chuỗi làm checkpoint đã
   neo ra ngoài không khớp. Giới hạn: xoay khoá gốc thì mã mới khác mã cũ của cùng giá trị (không so khớp qua mốc xoay);
   dòng bị bỏ dữ liệu mất cả `access` trong `details` (như dòng của tài khoản đã xoá); dòng chép sang khách khác khi
