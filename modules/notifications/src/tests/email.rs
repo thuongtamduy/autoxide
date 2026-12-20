@@ -352,6 +352,15 @@ async fn moi_loi_dau_vao_bao_mot_lan() {
         body["recipient"] = json!({"email": "nope"});
         let (_, problem) = call(&fx.app, "POST", "/messages/email", "admin", Some(body)).await;
         assert_eq!(problem["errors"][0]["field"], "recipient.email", "{problem}");
+        // `КОТ` chỉ giống chữ Latin khi viết hoa: từ chối như auth, cả người nhận lẫn cc.
+        let mut body = request("k");
+        body["recipient"] = json!({"email": "\u{41A}\u{41E}\u{422}@example.com"});
+        body["cc"] = json!(["\u{41A}\u{41E}\u{422}@example.com"]);
+        let (status, problem) = call(&fx.app, "POST", "/messages/email", "admin", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        let fields: Vec<&str> =
+            problem["errors"].as_array().unwrap().iter().map(|e| e["field"].as_str().unwrap()).collect();
+        assert_eq!(fields, ["cc[0]", "recipient.email"], "{problem}");
         // Tool MCP: cùng service, cùng một lần báo.
         let admin = fx.app.mcp("admin").await.unwrap();
         let input = json!({"kind": "shop.nope", "user_id": Uuid::from_u128(2), "email": "a@example.com", "cc": ["x"], "dedupe_key": ""});

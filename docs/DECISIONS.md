@@ -958,7 +958,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chỉ giống Latin khi viết hoa; chỗ gọi có thể dùng tiếp dạng gốc). Ký tự ASCII không phải chữ (số, `-`, `!`…) không
   làm nhãn bớt giống. Đuôi tên miền thuộc chính hệ chữ đó thì bỏ qua, như cách trình duyệt hiển thị IDN: nhãn tên miền
   dưới đuôi viết bằng hệ chữ ấy có thật trong root zone của IANA (`.рф`, `.бг`, `.ελ`, `.հայ`, `.онлайн`, `.орг`… —
-  danh sách tĩnh, thiếu một đuôi chỉ làm luật chặt hơn) hoặc mã nước ASCII của nước dùng nó (`.ru`, `.bg`, `.gr`,
+  danh sách tĩnh `ROOT_ZONE` trong `values/email/confusable.rs`, ghi nguồn và ngày tra, thiếu một đuôi chỉ làm luật
+  chặt hơn) hoặc mã nước ASCII của nước dùng nó (`.ru`, `.bg`, `.gr`,
   `.am`…); phần trước `@` chỉ dưới đuôi viết bằng hệ chữ ấy (nhà đăng ký `.ru` không quản tên hộp thư). Đuôi không
   trong danh sách (`.со` như `.co`, `.сом` như `.com` — ai cũng viết được vào địa chỉ) không miễn gì, và đuôi giả chữ
   Latin bị bắt như một nhãn. Module dùng cùng một hàm (`email::checked` cho ô nhập, `email::accepts` cho chỗ khác, như

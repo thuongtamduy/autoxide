@@ -79,15 +79,14 @@ impl MailExtras {
         let mut addresses = |field: &str, list: Vec<String>| {
             let mut out: Vec<String> = Vec::new();
             for (index, raw) in list.into_iter().enumerate() {
-                let address = raw.trim().to_lowercase();
-                if !autoxide_kernel::unstable::email::is_valid(&address) {
-                    problems.push(FieldError::new(
+                match crate::recipients::accepted_email(&raw) {
+                    None => problems.push(FieldError::new(
                         format!("{field}[{index}]"),
                         "invalid",
                         "must be an email address",
-                    ));
-                } else if !out.contains(&address) {
-                    out.push(address);
+                    )),
+                    Some(address) if !out.contains(&address) => out.push(address),
+                    Some(_) => {}
                 }
             }
             out
@@ -190,12 +189,13 @@ mod tests {
         let mut problems = Vec::new();
         let request = MailExtrasRequest {
             cc: vec!["x".to_owned(), "ok@example.com".to_owned()],
-            bcc: vec!["bad".to_owned()],
+            // `КОТ` chỉ giống chữ Latin khi viết hoa: từ chối như auth.
+            bcc: vec!["bad".to_owned(), "\u{41A}\u{41E}\u{422}@example.com".to_owned()],
             attachments: Vec::new(),
         };
         MailExtras::from_request(request, &caller, &mut problems);
         let fields: Vec<&str> = problems.iter().map(|f| f.field.as_str()).collect();
-        assert_eq!(fields, ["cc[0]", "bcc[0]"]);
+        assert_eq!(fields, ["cc[0]", "bcc[0]", "bcc[1]"]);
         let mut problems = Vec::new();
 
         let file = Uuid::now_v7();
