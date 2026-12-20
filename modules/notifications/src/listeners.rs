@@ -167,8 +167,16 @@ impl EventHandler for PrivacyRequestLinkListener {
         let Some(links) = self.links.get()? else {
             return Ok(());
         };
-        let Some(reply) = links.request_link_mail(&event.tenant, link_id).await? else {
-            return Ok(());
+        // Lỗi khi hỏi `privacy` (chỉ nhánh khớp còn bước có thể lỗi: token, trang nhận link): chỉ ghi log trung tính, không
+        // để event giao lại — kết quả giao (lỗi, số lần thử, hàng chết) không được khác nhau theo địa chỉ có khớp hồ sơ
+        // không; thư mất thì người xin bấm xin lại.
+        let reply = match links.request_link_mail(&event.tenant, link_id).await {
+            Ok(Some(reply)) => reply,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                tracing::warn!(%link_id, code = error.code(), "privacy request link mail not prepared");
+                return Ok(());
+            }
         };
         // Khớp hay không, đúng một thư riêng tư tới địa chỉ người xin gõ, cùng khoá chống trùng: hai trường hợp để lại cùng
         // dấu vết (hàng đợi thư, dấu "đã gửi").

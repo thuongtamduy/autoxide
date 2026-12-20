@@ -284,7 +284,7 @@ async fn xin_link_khop_va_khong_khop_de_lai_nhu_nhau() {
         assert_eq!(before, after_match);
         assert_eq!(after_match, after_unknown);
         // Mỗi lần xin đúng một dấu "đã gửi", một thư riêng tư.
-        assert_eq!(marks_match - marks_before, marks_unknown - marks_match);
+        assert_eq!((marks_match - marks_before, marks_unknown - marks_match), (1, 1));
         assert_eq!(mails.sent().len(), 2);
         assert!(mails.sent().iter().all(|mail| mail.private_recipient));
     })

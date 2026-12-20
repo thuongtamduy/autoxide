@@ -115,7 +115,7 @@ async fn xin_link_bang_email_thu_toi_dung_nguoi_mot_lan() {
         assert_eq!(sent.len(), 1, "{:?}", mails(&dir));
         let none = mails_to(&dir, "ghost@example.com");
         assert_eq!(none.len(), 1, "{:?}", mails(&dir));
-        assert!(none[0].contains("cannot be used to get one"), "{}", none[0]);
+        assert!(none[0].contains("cannot be used"), "{}", none[0]);
         assert!(!none[0].contains("r1."), "{}", none[0]);
         let token = token_in(&sent[0]);
         let (status, page) = call(
@@ -241,11 +241,10 @@ async fn row_counts(app: &TestApp) -> std::collections::BTreeMap<String, i64> {
     counts
 }
 
-/// Loại job (`<module>_jobs.kind`) và tên event (`<module>_events.name`) của mọi module, sau mốc `resolve` của test: mỗi
-/// lần xin phải thêm cùng một tập.
-async fn labels(app: &TestApp) -> Vec<String> {
+/// Loại job (`<module>_jobs.kind`) và tên event (`<module>_events.name`) của mọi module, đếm theo nhãn.
+async fn labels(app: &TestApp) -> std::collections::BTreeMap<String, i64> {
     let schema = autoxide_testkit::schema_snapshot(app.database()).await.unwrap();
-    let mut found = Vec::new();
+    let mut found = std::collections::BTreeMap::new();
     for table in schema.table_names() {
         let column = if table.ends_with("_jobs") {
             "kind"
@@ -256,14 +255,13 @@ async fn labels(app: &TestApp) -> Vec<String> {
         };
         let rows: Vec<(String,)> = autoxide_testkit::all_tenants(app.database())
             .read_latest()
-            .sql(&format!(
-                "SELECT {column} FROM {table} WHERE {column} LIKE '%request_link%' \
-                 OR {column} IN ('mail.send', 'notifications.deliver')"
-            ))
+            .sql(&format!("SELECT {column} FROM {table}"))
             .all()
             .await
             .unwrap();
-        found.extend(rows.into_iter().map(|(label,)| format!("{table}:{label}")));
+        for (label,) in rows {
+            *found.entry(format!("{table}:{label}")).or_insert(0) += 1;
+        }
     }
     found
 }
@@ -305,31 +303,24 @@ async fn xin_link_khop_va_khong_khop_de_lai_cung_dau_vet() {
         ask(&app, "guest@example.com").await;
         settle(&app).await;
         let after_match = row_counts(&app).await;
+        let labels_match = labels(&app).await;
 
         ask(&app, "ghost@example.com").await;
         settle(&app).await;
         let after_unknown = row_counts(&app).await;
+        let labels_unknown = labels(&app).await;
 
         let matched = changed(&start, &after_match);
         let unknown = changed(&after_match, &after_unknown);
         assert!(!matched.is_empty());
         assert_eq!(matched, unknown, "matched {matched:?} / unknown {unknown:?}");
-        // Loại job và tên event: hai lần xin thêm đúng cùng một tập (mỗi nhãn một số chẵn lần).
-        let count = |list: &[String]| {
-            let mut counts = std::collections::BTreeMap::<String, i64>::new();
-            for item in list {
-                *counts.entry(item.clone()).or_insert(0) += 1;
-            }
-            counts
-        };
-        let (before, after) = (count(&labels_before), count(&labels(&app).await));
-        let added: std::collections::BTreeMap<String, i64> = after
-            .iter()
-            .map(|(label, n)| (label.clone(), n - before.get(label).copied().unwrap_or(0)))
-            .filter(|(_, n)| *n != 0)
-            .collect();
-        assert!(!added.is_empty());
-        assert!(added.values().all(|n| n % 2 == 0), "each label twice: {added:?}");
+        // Loại job và tên event: lần khớp và lần không khớp thêm đúng cùng một tập.
+        assert!(!changed(&labels_before, &labels_match).is_empty());
+        assert_eq!(
+            changed(&labels_before, &labels_match),
+            changed(&labels_match, &labels_unknown),
+            "labels"
+        );
         assert_eq!(mails_to(&dir, "guest@example.com").len(), 1, "{:?}", mails(&dir));
         assert_eq!(mails_to(&dir, "ghost@example.com").len(), 1, "{:?}", mails(&dir));
         // Nhật ký thư của khách (API) không có dòng nào của hai lần xin.

@@ -537,12 +537,12 @@ pub fn request_link_id(event: &Delivered) -> Option<Uuid> {
 pub enum RequestLinkReply {
     /// The address matched a data subject: a link with a fresh token.
     Link(RequestLinkMail),
-    /// The address matched no data subject (or the subject was erased since): tell the person nothing is on record for
-    /// that address.
+    /// The address matched no data subject: tell the person this address cannot be used to get a link (not that nothing
+    /// is held about them: the tenant may hold data elsewhere).
     NoRecords(RequestLinkNoRecords),
 }
 
-/// The "nothing on record for this address" mail of a [`RequestLinkReply`]. Its `Debug` output hides the address.
+/// The "this address cannot be used to get a link" mail of a [`RequestLinkReply`]. Its `Debug` output hides the address.
 #[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RequestLinkNoRecords {
@@ -618,8 +618,8 @@ impl RequestLinkMail {
 #[autoxide_kernel::async_trait]
 pub trait RequestLinks: Send + Sync {
     /// The mail for the ask `link_id` of a [`REQUEST_LINK_REQUESTED`] event: a link with a token issued now, or the
-    /// "nothing on record" mail when the address matched no data subject (or the subject was erased since). Send it,
-    /// whichever it is. `None` when the ask is older than a day or was cleaned up.
+    /// "cannot be used to get a link" mail when the address matched no data subject. Send it, whichever it is. `None`
+    /// when the ask is older than a day or was cleaned up (erasing the matched subject cleans up its asks).
     async fn request_link_mail(
         &self,
         tenant: &TenantContext,

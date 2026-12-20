@@ -146,9 +146,9 @@ pub(crate) const PRIVACY_REQUEST_NONE: NotificationKind = NotificationKind::new(
     NotificationTemplate::new(
         "notifications.privacy_request_none",
         "About your personal data request link",
-        "You asked for a link to make requests about your personal data. This address cannot be used to get one. \
-         If you have an account, sign in to make your requests there; if not, contact whoever sent you this mail. \
-         If you did not ask, ignore this mail.",
+        "This email address was used to ask for a link to make requests about personal data. It cannot be used \
+         to get one. If you have an account, sign in to make your requests there; if not, contact the organization \
+         that sent this mail. If you did not ask, ignore this mail.",
         "Personal data request link",
     ),
 ).server_only();

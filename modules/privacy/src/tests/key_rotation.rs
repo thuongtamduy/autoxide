@@ -205,3 +205,59 @@ async fn xin_link_bam_lai_chu_the_khoa_cu() {
     .await
     .unwrap();
 }
+
+/// Địa chỉ luật email chung của kernel nay từ chối (chữ Kirin trông như Latin: `КОТ`) mà sổ còn một chủ thể cũ lưu theo
+/// luật lỏng trước đây: không đăng ký mới, không tra theo email được nữa (chủ thể cũ vẫn ở theo ID cho nhân sự); xin link
+/// với địa chỉ đó bị từ chối chỉ theo chuỗi gõ vào — y hệt địa chỉ cùng dạng không có trong sổ, không lộ ai có hồ sơ.
+#[tokio::test]
+async fn dia_chi_nay_bi_tu_choi_nhu_nhau_du_co_trong_so() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("dpo", 0xd90, &ALL)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.default_tenant();
+        let key =
+            app.api::<SecretKey>().unwrap().derive_for(tenant.id(), LOOKUP_KEY).await.unwrap();
+        // Chủ thể cũ: mã băm của dạng chuẩn hoá theo luật lỏng trước đây.
+        let old = hash_with(
+            &key,
+            &Identifier::text(EMAIL, "\u{43a}\u{43e}\u{442}@example.com".to_owned()),
+        );
+        insert(&tenant, old, Timestamp::now()).await;
+
+        let ask = async |email: &str| {
+            let answer = app
+                .request(Method::POST, "/api/v1/privacy/subject-requests/links")
+                .json(json!({ "email": email }))
+                .send()
+                .await
+                .unwrap();
+            let body = answer.json();
+            let codes: Vec<String> = body["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|error| format!("{}:{}", error["field"], error["code"]))
+                .collect();
+            (answer.status_code(), body["code"].clone(), codes)
+        };
+        let known = ask("\u{41a}\u{41e}\u{422}@example.com").await;
+        let unknown = ask("\u{41a}\u{410}\u{422}@example.com").await;
+        assert_eq!(known.0, StatusCode::UNPROCESSABLE_ENTITY, "{known:?}");
+        assert_eq!(known, unknown);
+        assert_eq!(known.2, ["\"email\":\"email_confusable\""]);
+
+        // Nhân sự không đăng ký / tra được theo địa chỉ đó nữa: lỗi kiểm nói rõ phải sửa gì.
+        let body = json!({"kind": "email", "value": "\u{41a}\u{41e}\u{422}@example.com"});
+        let (status, found) = rest(&app, "POST", "/subjects/resolve", "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{found}");
+        assert_eq!(found["errors"][0]["code"], "email_confusable", "{found}");
+        let count = tenant.db().read_latest().find::<Subject>().count().await.unwrap();
+        assert_eq!(count, 1, "no new subject");
+    })
+    .await
+    .unwrap();
+}

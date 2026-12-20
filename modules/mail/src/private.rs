@@ -261,32 +261,36 @@ pub(crate) async fn block(
     every.sort_unstable();
     every.dedup();
     let gap = at - Duration::from_hours(crate::bounces::STRIKE_GAP_HOURS);
-    // Khoá trước mọi dấu của địa chỉ đang có, theo thứ tự ID (như `unblock`): gỡ chặn và lần dội không chờ vòng nhau, và
-    // gỡ chặn commit trước thì dấu đã mất — lần này đếm lại từ đầu thay vì hồi lại số lần của dấu vừa gỡ.
-    let carried = lock(transaction, every)
-        .await?
+    // Bước 1 — chèn dấu theo khoá hiện tại (chưa tính lần nào; lần tính "trước" lùi hơn khoảng cách để lần này được tính)
+    // nếu chưa có, TRƯỚC khi khoá gì khác. Hai lần dội cùng lúc: một bên chèn, bên kia chờ bên chèn commit rồi không làm
+    // gì. Chèn sau khi đã khoá dấu cũ thì một giao dịch bắt đầu sau lúc dòng mới commit khoá cả hai theo thứ tự ID, còn
+    // giao dịch đang giữ dấu cũ lại khoá dòng mới sau cùng: hai bên chờ vòng nhau (deadlock trên Postgres).
+    let fresh = || Block {
+        id: current,
+        tenant_id: TenantKey::new(tenant.id()),
+        strikes: 0,
+        last_strike_at: gap - Duration::from_hours(1),
+        created_at: at,
+    };
+    transaction.insert(fresh()).on_conflict_do_nothing([Block::ID.key()]).exec().await?;
+    // Bước 2 — khoá mọi dấu của địa chỉ, theo thứ tự ID (như `unblock` và lịch dọn): gỡ chặn commit trước thì dấu cũ đã
+    // mất — lần này không hồi lại số lần của dấu vừa gỡ.
+    let locked = lock(transaction, every).await?;
+    let mut mine = locked.iter().find(|row| row.id == current).cloned();
+    if mine.is_none() {
+        // Dấu hiện tại biến mất giữa bước 1 và bước 2: lịch dọn xoá nó vì hết hạn, hay gỡ chặn vừa commit. Đúng nghĩa
+        // của cả hai là đếm lại từ đầu: chèn lại dòng mới. Hiếm; nếu đúng lúc đó một lần dội khác vừa chèn dòng này và đang
+        // chờ dấu cũ ta giữ, Postgres huỷ một bên (deadlock) và job / phản hồi thử lại.
+        transaction.insert(fresh()).on_conflict_do_nothing([Block::ID.key()]).exec().await?;
+        mine = lock(transaction, vec![current]).await?.into_iter().next();
+    }
+    let carried = locked
         .into_iter()
         .filter(|row| row.id != current)
         .max_by_key(|row| (row.strikes, row.last_strike_at));
-    // Dòng mới mang số lần đã tính (0, hay lớn nhất của dấu theo khoá cũ); câu cộng có điều kiện bên dưới tính lần này.
-    // Lần tính "trước" của dòng chưa từng tính lùi hơn khoảng cách để lần này được tính.
-    let row = Block {
-        id: current,
-        tenant_id: TenantKey::new(tenant.id()),
-        strikes: carried.as_ref().map_or(0, |row| row.strikes),
-        last_strike_at: carried
-            .as_ref()
-            .map_or(gap - Duration::from_hours(1), |row| row.last_strike_at),
-        created_at: at,
-    };
-    // Hai lần dội cùng lúc: một bên chèn, bên kia không làm gì (Postgres: chờ bên chèn commit). Cả hai chạy câu cộng có
-    // điều kiện; bên sau thấy lần tính bên trước vừa ghi nên không cộng — một đợt dội chỉ tính một lần.
-    transaction.insert(row).on_conflict_do_nothing([Block::ID.key()]).exec().await?;
-    // Dấu hiện tại đã có mà ít lần hơn dấu cũ (máy còn khoá cũ vừa cộng vào dấu cũ, hay khoá cũ được đặt lại): nhận số lần
-    // lớn hơn, giữ lần tính mới hơn của hai dấu (không tính dư trong 24 giờ). Đọc lại bằng câu khoá mới (thấy cả dòng bên
-    // khác vừa chèn).
-    if let Some(carried) = &carried
-        && let Some(mine) = lock(transaction, vec![current]).await?.into_iter().next()
+    // Dấu theo khoá cũ nhiều lần hơn (xoay khoá; máy còn khoá cũ vừa cộng vào dấu cũ; khoá cũ được đặt lại): dấu hiện tại
+    // nhận số lần lớn hơn, giữ lần tính mới hơn của hai dấu (không tính dư trong 24 giờ). Dấu cũ không bị sửa hay xoá.
+    if let (Some(carried), Some(mine)) = (&carried, &mine)
         && mine.strikes < carried.strikes
     {
         transaction
@@ -297,6 +301,8 @@ pub(crate) async fn block(
             .exec()
             .await?;
     }
+    // Bước 3 — tính lần này nếu lần tính trước đã đủ xa; bên sau của hai lần cùng lúc thấy lần tính bên trước vừa ghi
+    // nên không cộng — một đợt dội chỉ tính một lần.
     transaction
         .update::<Block>()
         .adjust(Block::STRIKES, 1, Bounds::ANY)

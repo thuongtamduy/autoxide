@@ -431,7 +431,8 @@ async fn gioi_han_theo_email_va_dia_chi_mang_ke_ca_dong_thoi() {
 }
 
 /// Trần cả khách: tối đa `PER_TENANT_PER_HOUR` lần xin mỗi giờ (mỗi lần xin gửi một thư, khớp hay không), kể cả từ
-/// nhiều địa chỉ mạng và nhiều email khác nhau; quá trần thì vẫn trả như thường, không ghi lần xin, không job.
+/// nhiều địa chỉ mạng và nhiều email khác nhau; quá trần thì 429 `privacy.request_link_busy` có số giây chờ, như nhau
+/// với mọi email, không ghi lần xin, không job.
 #[tokio::test]
 async fn tran_moi_gio_cho_ca_khach() {
     TestDatabase::run(async |test| {
@@ -439,10 +440,19 @@ async fn tran_moi_gio_cho_ca_khach() {
         let service = service(&app);
         let tenant = app.default_tenant();
         let cap = crate::request_links::PER_TENANT_PER_HOUR;
-        for n in 0..cap + 5 {
+        let ip = |n: u32| std::net::IpAddr::from([198, 51, 100, u8::try_from(n % 250).unwrap()]);
+        for n in 0..cap {
             let email = format!("stranger{n}@example.com");
-            let ip = std::net::IpAddr::from([198, 51, 100, u8::try_from(n % 250).unwrap()]);
-            service.ask_request_link(&tenant, &email, Some(ip), Language::En).await.unwrap();
+            service.ask_request_link(&tenant, &email, Some(ip(n)), Language::En).await.unwrap();
+        }
+        resolve(&app, "dpo", EMAIL).await;
+        for email in ["late@example.com", EMAIL] {
+            let busy = service
+                .ask_request_link(&tenant, email, Some(ip(cap)), Language::En)
+                .await
+                .unwrap_err();
+            assert_eq!(busy.code(), "privacy.request_link_busy", "{email}");
+            assert!(busy.retry_after().is_some_and(|seconds| seconds > 0));
         }
         assert_eq!(asks(&app).await.len(), usize::try_from(cap).unwrap());
         assert_eq!(link_jobs(&app).await, usize::try_from(cap).unwrap());

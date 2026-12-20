@@ -603,6 +603,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.request_closed"></a>`privacy.request_closed` | [409](#status-409) | Request `{id}` is closed and cannot change. |
 | <a id="privacy.request_contact_missing"></a>`privacy.request_contact_missing` | [409](#status-409) | Request `{id}` has no email address waiting for confirmation: none was left with it, it was removed, or its time to confirm ran out. Record the request again with the address to send the news there. |
 | <a id="privacy.request_kind_mismatch"></a>`privacy.request_kind_mismatch` | [409](#status-409) | Request `{id}` is not a request to see or receive data; only those are answered with an export. |
+| <a id="privacy.request_link_busy"></a>`privacy.request_link_busy` | [429](#status-429) | Too many requests for a link for this organization in the last hour. Wait {seconds} seconds, then try again. |
 | <a id="privacy.request_link_rate_limited"></a>`privacy.request_link_rate_limited` | [429](#status-429) | Too many requests for a link from this network. Wait {seconds} seconds, then try again. |
 | <a id="privacy.request_not_completed"></a>`privacy.request_not_completed` | [409](#status-409) | Request `{id}` is `{status}`. Only a completed restriction or objection is lifted; close an open one as `rejected` instead. |
 | <a id="privacy.request_not_found"></a>`privacy.request_not_found` | [404](#status-404) | There is no request `{id}`. |

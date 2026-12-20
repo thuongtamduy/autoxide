@@ -71,8 +71,11 @@ entered by staff.
 
 - A **subject** is a kind and a value: `email`, `phone` (international format, `+84…`), `contact` (id of a person
   record kept by another module) or `user` (a user id). `POST /subjects/resolve` returns its id, registering it the
-  first time. Emails are trimmed and lowercased; phone numbers lose spaces, dots, dashes and parentheses, and `00`
-  becomes `+`.
+  first time. Emails are trimmed and lowercased and must pass the server's one email rule (the same as accounts and
+  mail: `email`, `email_mixed_scripts`, `email_confusable` say what to fix, also on the public request-link form, where
+  the answer depends only on what was typed); phone numbers lose spaces, dots, dashes and parentheses, and `00` becomes
+  `+`. A subject registered earlier with an address that rule now refuses keeps its id, but can no longer be found or
+  registered by that address.
 - **No email or phone number is stored or returned**: only an HMAC-SHA256 hash keyed per tenant from the server's key
   (`AUTOXIDE_SECRET_KEY`), enough to find the subject again. The same address in two tenants gives two unrelated
   subjects. Lookups also try keys kept in `AUTOXIDE_SECRET_KEY_PREVIOUS`, and a subject resolved again with an old key gets
@@ -181,8 +184,10 @@ deadlines and reminders:
     address cannot be used to get a link (`notifications.privacy_request_none`). On a server with no shared SMTP server
     the mail goes through the tenant's own SMTP server, whose operator sees which of the two it is. Limits: 10 asks per
     hour per network (`429 privacy.request_link_rate_limited` with `Retry-After`), 3 asks per day per address (the 4th
-    locks the address for 24 hours: still `202`, nothing sent), and 60 asks per hour for the whole tenant (beyond that:
-    still `202`, nothing sent). The typed address is kept one day at most (`privacy_request_link`, retention
+    locks the address for 24 hours: still `202`, nothing sent), and 60 asks per hour for the whole tenant
+    (`429 privacy.request_link_busy` with `Retry-After`, the same for every address; the tenant's asks stay locked for
+    the rest of that hour). Asks dropped there can still be served by signing in, or by staff issuing a token
+    (`GET /subjects/{id}/request-token`). The typed address is kept one day at most (`privacy_request_link`, retention
     `privacy.request_links`).
 - Staff record a request received in person, on paper, by phone or mail with `POST /requests` (`received_at` may be
   past), for a user id or the id of a subject without an account (`POST /subjects/resolve`).

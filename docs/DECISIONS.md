@@ -2750,7 +2750,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   khác, `user`), bảng `privacy_subject`; `subject_id` (duy nhất TRONG khách: khách khác nêu cùng ID người dùng không
   chiếm được) nằm ở cột `user_id` của sổ đồng ý như ID người dùng, nên quy tắc đồng ý / hạn chế / lịch sử dùng chung một
   đường. Xoá chủ thể để lại dòng đánh dấu `erased_at` (không mã băm, không ngày sinh): ID trần không nhận đồng ý nữa,
-  loại của nó vẫn biết. Email / số điện thoại chuẩn hoá rồi chỉ lưu
+  loại của nó vẫn biết. Email theo luật email chung của kernel (`email::checked`, như auth / mail / notifications); chủ
+  thể đã lưu với địa chỉ luật đó nay từ chối giữ ID, không tra / đăng ký theo địa chỉ đó nữa — lỗi kiểm chỉ theo chuỗi
+  gõ vào, nên form xin link công khai không lộ ai có hồ sơ. Email / số điện thoại chuẩn hoá rồi chỉ lưu
   HMAC-SHA256 với khoá dẫn xuất theo khách (`SecretKey::derive_for`, tra bằng `verification_keys_for`: sau khi đổi
   khoá gốc, chủ thể được đăng ký / tra lại (`resolve`) hay xin link bằng email thì băm lại theo khoá mới; chủ thể không
   quay lại trước khi gỡ khoá cũ thì mất — chủ thể không có hạn lưu nên giữ khoá cũ chừng nào họ còn có thể quay
@@ -2797,8 +2799,10 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   gồm loại, trạng thái, ngày nhận, hai hạn luật định, ngày đóng — không nội dung tự do, không người gửi thay; token sai /
   khách khác / chủ thể chưa có, đã xoá, là người dùng: cùng lỗi `privacy.invalid_request_token`. Xin link: `POST
   /privacy/subject-requests/links` `{email}` luôn `202` rỗng; request chỉ kiểm dạng email, đếm theo địa chỉ mạng (10 /
-  giờ, quá thì 429 — không phụ thuộc email), cả khách (60 / giờ, quá thì im lặng bỏ: mỗi lần xin gửi một thư qua SMTP
-  chung không tính hạn mức thư của khách, nhiều địa chỉ mạng không biến endpoint thành đường gửi thư hàng loạt) và theo
+  giờ, quá thì 429 — không phụ thuộc email), cả khách (60 / giờ, quá thì 429 `privacy.request_link_busy` — không phụ thuộc
+  email nên không lộ gì, người thật biết phải chờ; mỗi lần xin gửi một thư qua SMTP chung không tính hạn mức thư của
+  khách, nhiều địa chỉ mạng không biến endpoint thành đường gửi thư hàng loạt; đánh đổi: kẻ có vài chục địa chỉ mạng
+  khoá được kênh này của khách từng giờ — người thật vẫn đăng nhập được, hay nhờ nhân sự cấp token) và theo
   email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
   `privacy_request_link` (email thô, ngôn ngữ, chưa biết chủ thể) và xếp job `privacy.send_request_link` mang ID của nó
   — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; khớp chủ thể loại `email` còn sống thì gắn
