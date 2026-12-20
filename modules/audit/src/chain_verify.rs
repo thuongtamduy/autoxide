@@ -78,8 +78,10 @@ impl<'a> Walker<'a> {
         let data = (row.before.as_deref(), row.after.as_deref(), row.details.as_deref());
         let cleared = data == (None, None, None);
         if cleared && stored_payload != self.empty {
+            // Tài khoản đã xoá (theo `subject`), hay bằng chứng bỏ dữ liệu riêng dòng này (`forgotten::entry_proof`).
             let allowed =
-                row.subject.as_ref().is_some_and(|subject| self.forgotten.contains(subject));
+                row.subject.as_ref().is_some_and(|subject| self.forgotten.contains(subject))
+                    || self.forgotten.contains(&crate::forgotten::entry_proof(row.id));
             if !allowed {
                 return Err(broken("its data was removed without an account deletion"));
             }

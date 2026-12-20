@@ -31,6 +31,16 @@ use crate::entity::{AuditEntry, ChainHead, ChainedEntry, ForgottenSubject};
 /// `action` của dòng bàn giao: khoá chuỗi của khách đã đổi và bằng chứng đã được ký lại bằng khoá mới.
 pub(crate) const KEY_CHANGED: &str = "audit.chain_key_changed";
 
+/// "Subject" của bằng chứng bỏ dữ liệu một dòng (không phải cả tài khoản): dòng `id` ghi giá trị băm không khoá của bản
+/// cũ, đã bỏ dữ liệu bằng bản nâng cấp `u0003_unkeyed_hashes`. Kiểm chuỗi nhận dòng đã bỏ dữ liệu có bằng chứng này như
+/// dòng của tài khoản đã xoá; bộ ghi không coi nó là tài khoản đã xoá (tra đúng subject `auth.user:<id>`).
+pub(crate) fn entry_proof(id: Uuid) -> String {
+    format!("{ENTRY_PROOF}{id}")
+}
+
+/// Tiền tố của [`entry_proof`].
+pub(crate) const ENTRY_PROOF: &str = "audit.entry:";
+
 /// Số bằng chứng ký lại mỗi transaction khi bàn giao.
 pub(crate) const BATCH: u64 = 500;
 

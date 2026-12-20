@@ -272,7 +272,10 @@ impl Module for AuditModule {
         )?;
         context.subscribe(Subscription::new(
             Subscription::ALL,
-            Arc::new(Recorder::new(keys).with_catalog(context.events())),
+            Arc::new(Recorder::new(keys).with_catalog(
+                context.events(),
+                (*context.require::<autoxide_kernel::secret::SecretKey>()?).clone(),
+            )),
         ))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))

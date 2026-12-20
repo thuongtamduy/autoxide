@@ -24,25 +24,54 @@ pub(crate) struct Recorder {
     pub keys: DataKeys,
     /// Trường cần băm của từng event (`EventInfo::hashed` trong danh mục event của mọi module), theo tên event.
     hashed: std::collections::HashMap<String, &'static [&'static str]>,
+    /// Khoá gốc: khoá băm trường `hashed` dẫn xuất theo khách từ nó ([`HASH_KEY`]). `None` khi chưa có danh mục
+    /// (không trường nào cần băm).
+    secrets: Option<autoxide_kernel::secret::SecretKey>,
 }
+
+/// Mục đích của khoá băm (HMAC-SHA256) trường event khai `hashed`, dẫn xuất theo khách (`SecretKey::derive_for`):
+/// cùng giá trị trong một khách ra cùng mã (so khớp được), khác khách ra mã khác; không có khoá gốc thì không dò ngược
+/// được bằng cách thử mọi số điện thoại / email.
+pub(crate) const HASH_KEY: &str = "audit.hashed_field";
+
+/// Tiền tố của giá trị đã băm trong dòng audit.
+pub(crate) const HASH_PREFIX: &str = "hmac:";
 
 impl Recorder {
     /// Bộ ghi chưa biết event nào khai trường cần băm (test dựng tay); chương trình dùng [`with_catalog`](Self::with_catalog).
     pub(crate) fn new(keys: DataKeys) -> Self {
-        Recorder { keys, hashed: std::collections::HashMap::new() }
+        Recorder { keys, hashed: std::collections::HashMap::new(), secrets: None }
     }
 
-    /// Đọc trường cần băm từ danh mục event của mọi module: thêm module không phải sửa audit.
+    /// Đọc trường cần băm từ danh mục event của mọi module (thêm module không phải sửa audit); `secrets` là khoá gốc
+    /// để dẫn xuất khoá băm của từng khách.
     pub(crate) fn with_catalog(
         mut self,
         events: &autoxide_kernel::unstable::event::EventCatalog,
+        secrets: autoxide_kernel::secret::SecretKey,
     ) -> Self {
         self.hashed = events
             .iter()
             .filter(|event| !event.hashed_fields().is_empty())
             .map(|event| (event.name().to_owned(), event.hashed_fields()))
             .collect();
+        self.secrets = Some(secrets);
         self
+    }
+
+    /// Khoá băm của khách mang `event`, khi event có trường cần băm.
+    async fn hash_key(
+        &self,
+        event: &Delivered,
+        hashed: &[&str],
+    ) -> Result<Option<[u8; 32]>, Error> {
+        if hashed.is_empty() {
+            return Ok(None);
+        }
+        let secrets = self.secrets.as_ref().ok_or_else(|| {
+            Error::internal("the audit recorder has hashed fields but no secret key to hash them")
+        })?;
+        Ok(Some(secrets.derive_for(event.tenant.id(), HASH_KEY).await?))
     }
 }
 
@@ -61,7 +90,8 @@ impl EventHandler for Recorder {
             return Ok(());
         }
         let hashed = self.hashed.get(&event.name).copied().unwrap_or_default();
-        let (before, after, details) = split(&redacted(event, hashed));
+        let hash_key = self.hash_key(event, hashed).await?;
+        let (before, after, details) = split(&redacted(event, hashed, hash_key.as_ref()));
         let details = with_access(details, event.actor.access);
         let payload_hash =
             chain::payload_hash(before.as_deref(), after.as_deref(), details.as_deref());
@@ -355,8 +385,9 @@ fn redact_secrets(value: &mut Value) {
 
 /// Payload sẽ lưu: trường mang bí mật thay bằng [`REDACTED`]; trường event khai `EventInfo::hashed` (`hashed`: đường chấm
 /// trong payload, vd email của người được mời — người không có tài khoản, không xoá được theo `subject`) thay bằng
-/// `sha256:<hex>`. Bên nhận khác (webhook) vẫn nhận giá trị đầy đủ.
-fn redacted(event: &Delivered, hashed: &[&str]) -> Value {
+/// `hmac:<hex>`, HMAC-SHA256 bằng khoá băm của khách `key` ([`HASH_KEY`]). Thiếu khoá thì bỏ hẳn giá trị (không bao giờ
+/// để nguyên). Bên nhận khác (webhook) vẫn nhận giá trị đầy đủ.
+fn redacted(event: &Delivered, hashed: &[&str], key: Option<&[u8; 32]>) -> Value {
     let mut payload = event.payload.clone();
     redact_secrets(&mut payload);
     let paths = hashed.iter().map(|path| path.split('.').collect::<Vec<_>>());
@@ -372,10 +403,18 @@ fn redacted(event: &Delivered, hashed: &[&str]) -> Value {
             Value::String(text) => text.trim().to_lowercase(),
             other => other.to_string(),
         };
-        let hash = autoxide_kernel::secret::sha256(&text);
-        *value = Value::String(format!("sha256:{hash}"));
+        *value = match key {
+            Some(key) => Value::String(keyed_hash(key, &text)),
+            None => Value::String(REDACTED.to_owned()),
+        };
     }
     payload
+}
+
+/// Giá trị đã băm của `text` bằng khoá băm của khách `key`: `hmac:<hex>`.
+pub(crate) fn keyed_hash(key: &[u8; 32], text: &str) -> String {
+    use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
+    format!("{HASH_PREFIX}{}", hex(&hmac_sha256(key, text.as_bytes())))
 }
 
 /// Tách payload thành (trước, sau, phần còn lại), mỗi phần dạng JSON chữ.
@@ -533,8 +572,8 @@ mod database_tests {
             let tenant =
                 autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
                     .default_tenant();
-            let expected =
-                format!("sha256:{}", autoxide_kernel::secret::sha256("guest@example.com"));
+            let key = [7u8; 32];
+            let expected = keyed_hash(&key, "guest@example.com");
             let invited = json!({"email": "Guest@Example.com", "status": "pending"});
             // Đường `auth` khai bằng `EventInfo::hashed` cho hai event lời mời.
             for (name, payload, hashed) in [
@@ -550,7 +589,8 @@ mod database_tests {
                 ),
             ] {
                 let event = Delivered::new(tenant.clone(), "auth", name.to_owned(), payload);
-                let stored = redacted(&event, hashed);
+                let stored = redacted(&event, hashed, Some(&key));
+                assert!(!stored.to_string().contains("sha256"), "{stored}");
                 for side in ["before", "after"] {
                     if !stored[side].is_null() {
                         assert_eq!(stored[side]["email"], expected.as_str(), "{name} {side}");
@@ -558,6 +598,30 @@ mod database_tests {
                     }
                 }
             }
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Mã băm có khoá theo khách: cùng giá trị trong một khách ra cùng mã (so khớp được), hai khách ra hai mã khác nhau,
+    /// và không phải SHA-256 trần của giá trị (không dò ngược được khi không có khoá gốc).
+    #[tokio::test]
+    async fn ma_bam_theo_khach() {
+        TestDatabase::run(async |test| {
+            let database = database(test).await;
+            let secrets = autoxide_kernel::secret::SecretKey::new(database.clone(), None);
+            let one = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+            let other = autoxide_kernel::tenancy::TenantId::from_uuid(uuid::Uuid::now_v7());
+            let key = |tenant| {
+                let secrets = secrets.clone();
+                async move { secrets.derive_for(tenant, HASH_KEY).await.unwrap() }
+            };
+            let (first, again, elsewhere) = (key(one).await, key(one).await, key(other).await);
+            let phone = "+84901234567";
+            assert_eq!(keyed_hash(&first, phone), keyed_hash(&again, phone));
+            assert_ne!(keyed_hash(&first, phone), keyed_hash(&elsewhere, phone));
+            assert!(keyed_hash(&first, phone).starts_with(HASH_PREFIX));
+            assert!(!keyed_hash(&first, phone).contains(&autoxide_kernel::secret::sha256(phone)));
         })
         .await
         .unwrap();
@@ -579,8 +643,9 @@ mod database_tests {
             let catalog =
                 autoxide_kernel::unstable::event::EventCatalog::new(vec![("shop", vec![SENT])])
                     .unwrap();
+            let secrets = autoxide_kernel::secret::SecretKey::new(database.clone(), None);
             let recorder = crate::recorder::Recorder::new(crate::chain::tests::keys(&database))
-                .with_catalog(&catalog);
+                .with_catalog(&catalog, secrets.clone());
             let event = Delivered::new(
                 tenant.clone(),
                 "shop",
@@ -601,7 +666,9 @@ mod database_tests {
                 serde_json::from_str(row.after.as_deref().unwrap()).unwrap();
             let details: serde_json::Value =
                 serde_json::from_str(row.details.as_deref().unwrap()).unwrap();
-            let hash = |text: &str| format!("sha256:{}", autoxide_kernel::secret::sha256(text));
+            let key = secrets.derive_for(tenant.id(), HASH_KEY).await.unwrap();
+            let hash = |text: &str| keyed_hash(&key, text);
+            assert!(!row.after.as_deref().unwrap().contains("sha256"));
             assert_eq!(after["to"], hash("bo@example.com"));
             assert_eq!(after["total"], 5);
             assert_eq!(after["phone"], hash("84901234567"), "giá trị không phải chuỗi cũng băm");

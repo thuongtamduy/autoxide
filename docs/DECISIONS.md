@@ -443,9 +443,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `request_id`. Khai `RetentionPolicy` `audit.request_origin` (`security`).
   Vì: nguồn trong `details` sẽ mất khi bỏ dữ liệu tài khoản (chuỗi đòi `details` trống), mà luật bắt giữ nó.
   Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
-- **Băm theo khai báo của event:** bộ ghi băm (`sha256:` của giá trị đã trim, chữ thường) các trường event khai
-  `EventInfo::hashed` (giá trị không phải chuỗi: băm văn bản JSON của nó), đọc từ danh mục event — thêm module không sửa
-  audit (`auth` khai cho hai event lời mời).
+- **Băm theo khai báo của event:** bộ ghi băm các trường event khai `EventInfo::hashed` (giá trị đã trim, chữ thường;
+  không phải chuỗi thì văn bản JSON của nó) bằng HMAC-SHA256 với khoá dẫn xuất theo khách
+  (`SecretKey::derive_for(tenant, "audit.hashed_field")`), lưu `hmac:<hex>`; đọc từ danh mục event — thêm module không
+  sửa audit (`auth` khai cho lời mời và số điện thoại). Cùng giá trị trong một khách ra cùng mã, khác khách ra mã khác.
+  Dòng bản cũ ghi SHA-256 không khoá (`sha256:<base64url>`): bản nâng cấp `u0003_unkeyed_hashes` kiểm chuỗi (đã sửa thì
+  dừng) rồi bỏ dữ liệu của dòng đó, ký bằng chứng bỏ dữ liệu riêng dòng (`audit_forgotten`, subject
+  `audit.entry:<id>`): kiểm chuỗi nhận dòng như dòng của tài khoản đã xoá, tách / gộp chép bằng chứng theo dòng.
+  Vì: băm lại cần giá trị gốc (không còn); đổi dữ liệu dòng làm mã băm dòng gãy; băm lại cả chuỗi làm checkpoint đã
+  neo ra ngoài không khớp. Giới hạn: xoay khoá gốc thì mã mới khác mã cũ của cùng giá trị (không so khớp qua mốc xoay);
+  lùi qua `u0003` thì kiểm chuỗi của bản cũ báo các dòng đã bỏ dữ liệu.
 - **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event; bộ ghi lấy `occurred_at`
   là lúc sớm hơn giữa `occurred_at` của event và thời điểm trong `id` khi sớm hơn quá 1 giây — event ghi bù với `id` cố
   định (bản xuất dữ liệu của kernel: `id` từ lúc đổi bản ghi, ghi bù tới 6 ngày sau) mang `occurred_at` là lúc ghi bù,

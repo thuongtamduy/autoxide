@@ -270,7 +270,8 @@ impl RelocateTable for AuditRelocation {
                 if rows.is_empty() {
                     return Ok(covered);
                 }
-                covered += target.write(rows).await?;
+                let proofs = entry_proofs(&snapshot, context, &rows).await?;
+                covered += target.write(rows, &proofs).await?;
             }
         }
         .await;
@@ -330,6 +331,39 @@ impl RelocateTable for AuditRelocation {
     }
 }
 
+/// Dòng đã bỏ dữ liệu trong `rows` mà nguồn có bằng chứng bỏ dữ liệu riêng dòng (`forgotten::entry_proof`), đọc trong
+/// cùng snapshot đã kiểm chuỗi nguồn (chuỗi nguồn nhận dòng đó nhờ bằng chứng hợp lệ hay nhờ tài khoản đã xoá).
+async fn entry_proofs<H: Handle>(
+    snapshot: &H,
+    context: &RelocationContext,
+    rows: &[AuditEntry],
+) -> Result<std::collections::HashSet<Uuid>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    let cleared: Vec<String> = rows
+        .iter()
+        .filter(|row| row.before.is_none() && row.after.is_none() && row.details.is_none())
+        .map(|row| crate::forgotten::entry_proof(row.id))
+        .collect();
+    if cleared.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+    let found: Vec<(String,)> = snapshot
+        .find::<ForgottenSubject>()
+        .filter(ForgottenSubject::TENANT_ID.eq(TenantKey::new(context.source_tenant())))
+        .filter(ForgottenSubject::SUBJECT.is_in(cleared))
+        .select((ForgottenSubject::SUBJECT,))
+        .all()
+        .await?;
+    Ok(found
+        .into_iter()
+        .filter_map(|(subject,)| {
+            subject.strip_prefix(crate::forgotten::ENTRY_PROOF).and_then(|id| id.parse().ok())
+        })
+        .collect())
+}
+
 /// Chuỗi của khách nhận `tenant` (đọc qua `handle`) nguyên vẹn và không có lượt xoay khoá dở; không có đầu chuỗi
 /// (khách mới của lượt tách) thì không có gì để kiểm.
 async fn check_target(
@@ -376,7 +410,12 @@ impl Target<'_> {
     /// chuỗi, nhớ bằng chứng xoá); trả số dòng của lô đang nằm ở đích sau lần gọi (ghi lần này hay đã có). Dòng khách
     /// nhận đã có (cùng `id` ở chính khách nhận: lần chạy trước đã chép, hay bản ghi lại khi tách) bỏ qua — chạy lại sau lỗi không chép hai
     /// lần, và số báo cáo của lượt chạy lại bằng số của lượt không dừng (hợp đồng `RelocateTable::copy_into`).
-    async fn write(&self, rows: Vec<AuditEntry>) -> Result<u64, Error> {
+    /// `proofs`: dòng đã bỏ dữ liệu của lô có bằng chứng bỏ dữ liệu riêng dòng ở nguồn ([`entry_proofs`]).
+    async fn write(
+        &self,
+        rows: Vec<AuditEntry>,
+        proofs: &std::collections::HashSet<Uuid>,
+    ) -> Result<u64, Error> {
         let (tenant, key) = (self.tenant, self.key);
         let transaction = self.context.begin_target().await?;
         let locked = chain::lock_head(&transaction, tenant).await?;
@@ -410,11 +449,16 @@ impl Target<'_> {
                     row.details.as_deref(),
                 ),
             };
+            // Dòng bỏ dữ liệu theo bằng chứng riêng dòng (không phải tài khoản đã xoá): chép bằng chứng của dòng, KHÔNG
+            // nhớ subject — nhớ subject `auth.user:<id>` là coi tài khoản còn sống đó như đã xoá ở khách nhận.
             if (row.before.is_none() && row.after.is_none() && row.details.is_none())
                 && payload != empty
-                && let Some(subject) = &row.subject
             {
-                forgotten.insert(subject.clone());
+                if proofs.contains(&row.id) {
+                    forgotten.insert(crate::forgotten::entry_proof(row.id));
+                } else if let Some(subject) = &row.subject {
+                    forgotten.insert(subject.clone());
+                }
             }
             let moved = AuditEntry { tenant_id: tenant, payload_hash: Some(payload), ..row };
             let linked = chain::link(key, tenant, &head, &moved);

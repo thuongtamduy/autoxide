@@ -323,10 +323,13 @@ async fn prune_batch(
         let (end, hash) = (last.sequence.unwrap_or(start), last.chain_hash.clone().unwrap_or_default());
         // Đọc danh sách tài khoản đã xoá SAU các dòng: dòng đã bỏ dữ liệu mình thấy thì event xoá của nó đã commit trước.
         // Chỉ subject của dòng đã bỏ dữ liệu trong đoạn (không đọc mọi tài khoản đã xoá của khách mỗi lô).
+        // Kèm bằng chứng bỏ dữ liệu riêng từng dòng (`forgotten::entry_proof`).
         let mut cleared: Vec<String> = segment
             .iter()
             .filter(|row| row.before.is_none() && row.after.is_none() && row.details.is_none())
-            .filter_map(|row| row.subject.clone())
+            .flat_map(|row| {
+                row.subject.clone().into_iter().chain([crate::forgotten::entry_proof(row.id)])
+            })
             .collect();
         cleared.sort_unstable();
         cleared.dedup();
