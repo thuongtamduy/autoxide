@@ -3247,19 +3247,17 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **`/metrics` chỉ phục vụ trên `AUTOXIDE_HTTP_METRICS_ADDRESS`** (port riêng), không bao giờ trên port API, vì không có
   xác thực: bật `AUTOXIDE_HTTP_METRICS` mà thiếu địa chỉ thì `serve` và `doctor` từ chối. Nhãn số đo
   không dùng ID khách / tổ chức / người (gate `metric-labels`).
-- **TLS: rustls với provider `aws-lc-rs`, một provider duy nhất** (rà 20/12/2026): mọi thư viện TLS bật `aws-lc-rs`
-  (SeaORM chỉ `runtime-tokio`, TLS của sqlx bật riêng ở kernel); `deny.toml` cấm feature `ring` của rustls.
+- **TLS: rustls với provider `aws-lc-rs`, một provider duy nhất** (rà 20/12/2026): mọi thư viện TLS bật `aws-lc-rs`;
+  `deny.toml` cấm feature `ring` của rustls; `AWS_LC_SYS_USE_SYSTEM=0` (`.cargo/config.toml`) không link AWS-LC hệ thống.
   Vì: provider `ring` của rustls deprecated (không có trao đổi khoá hậu lượng tử); `aws-lc-rs` là mặc định của rustls,
-  đặt X25519MLKEM768 đầu danh sách. Crate `ring` vẫn dùng thẳng (AES-256-GCM, Ed25519, RS256 của OIDC).
-  Build: `aws-lc-sys` 0.48 dựng bằng `cc`, không cần CMake; Windows x86_64 dùng NASM dựng sẵn (`prebuilt-nasm`);
-  `AWS_LC_SYS_USE_SYSTEM=0` (`.cargo/config.toml`) để không link AWS-LC cài sẵn trên máy build.
-  Giới hạn: không bật FIPS — feature `fips` thêm `aws-lc-fips-sys` (CMake + Go) cho aws-lc-rs dùng; test `security::tls`
-  khẳng định `fips()` là `false`.
+  đặt X25519MLKEM768 đầu; trên các target phát hành dựng bằng `cc`, không cần CMake hay NASM. Crate `ring` vẫn dùng thẳng.
+  Giới hạn: không bật FIPS — feature `fips` thêm `aws-lc-fips-sys` (CMake + Go); test `security::tls` khẳng định
+  `fips()` là `false`.
 - **Trace OTLP qua `http://` hay `https://`**: kiểm chứng chỉ bằng kho của hệ điều hành; client của bộ xuất không theo
   redirect, để header OTLP (thường mang API key) chỉ tới đúng collector.
-  Giới hạn: timeout mỗi lần gửi cố định 10 giây (mặc định của OpenTelemetry), `OTEL_EXPORTER_OTLP_TIMEOUT` không đổi
-  được; chưa có test bắt tay TLS thật tới collector (repo không sinh chứng chỉ test, kho của hệ điều hành không thay
-  được trong test).
+  Giới hạn: timeout cố định 10 giây (mặc định của OpenTelemetry) cho mỗi lần gửi và vòng retry, đặt bằng code nên
+  `OTEL_EXPORTER_OTLP_TIMEOUT` không có tác dụng; chưa có test bắt tay TLS thật tới collector (repo không sinh chứng chỉ
+  test, kho của hệ điều hành không thay được trong test).
 - **Metrics và log qua OTLP** mặc định tắt; metrics qua cầu nối tự viết (không thêm crate), log qua
   `opentelemetry-appender-tracing`.
 - **Nhật ký request theo khách** (`kernel_request_log`): không thân / header xác thực / query. Mặc định bỏ lần đọc thành

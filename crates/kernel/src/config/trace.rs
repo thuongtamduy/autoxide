@@ -304,10 +304,15 @@ impl TraceConfig {
                         && url.password().is_none()
                         && url.query().is_none()
                         && url.fragment().is_none()
-                });
+                })
+                // Đúng phép kiểm thư viện OTLP sẽ chạy (`http::Uri` của địa chỉ đã nối đường dẫn tín hiệu): chuỗi `url`
+                // nhận mà `http` từ chối thì báo ngay ở đây, không đợi `serve` dừng lúc khởi động.
+                && format!("{raw}/v1/traces").parse::<axum::http::Uri>().is_ok()
+                // Địa chỉ của collector, không phải của một tín hiệu: bộ xuất tự nối `/v1/traces`, `/v1/metrics`…
+                && !["/v1/traces", "/v1/metrics", "/v1/logs"].iter().any(|signal| raw.ends_with(signal));
             if !valid {
                 return Err("must be an `http://host:port` or `https://host[:port]` URL of an OpenTelemetry collector \
-                            (a path is allowed; no user, query or fragment)"
+                            (a path prefix is allowed, without `/v1/<signal>`; no user, query or fragment)"
                     .to_owned());
             }
             Ok(raw.to_owned())
@@ -513,6 +518,10 @@ mod tests {
         let config =
             read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "https://gw.example.com:8443/otlp/")]).unwrap();
         assert_eq!(config.otlp_endpoint.as_deref(), Some("https://gw.example.com:8443/otlp"));
+        for endpoint in ["http://[::1]:4318", "HTTPS://otel.example.com", "http://127.0.0.1:4318"] {
+            let config = read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)]).unwrap();
+            assert_eq!(config.otlp_endpoint.as_deref(), Some(endpoint));
+        }
     }
 
     #[test]
@@ -534,6 +543,12 @@ mod tests {
             "https://#",
             "https://@",
             "https://col lector",
+            "http://h/a<b>",
+            "http://%41.com",
+            "\u{1}http://h",
+            "http://h/a\u{1}b",
+            "http://collector:4318/v1/traces",
+            "https://collector/v1/metrics/",
             "ftp://collector",
             "https://cộng.vn",
         ] {

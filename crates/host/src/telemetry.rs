@@ -118,6 +118,7 @@ impl OtlpExport {
             .with_endpoint(format!("{endpoint}/v1/traces"))
             .with_headers(header_map(config))
             .with_http_client(client.clone())
+            .with_timeout(OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT)
             .build()
             .map_err(|error| cannot_create("trace", &error))?;
         let traces = SdkTracerProvider::builder()
@@ -139,6 +140,7 @@ impl OtlpExport {
                 .with_endpoint(format!("{endpoint}/v1/metrics"))
                 .with_headers(header_map(config))
                 .with_http_client(client.clone())
+                .with_timeout(OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT)
                 .build()
                 .map_err(|error| cannot_create("metric", &error))?;
             // Thread nền đọc số đo theo chu kỳ rồi gửi một lô.
@@ -163,6 +165,7 @@ impl OtlpExport {
                 .with_endpoint(format!("{endpoint}/v1/logs"))
                 .with_headers(header_map(config))
                 .with_http_client(client.clone())
+                .with_timeout(OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT)
                 .build()
                 .map_err(|error| cannot_create("log", &error))?;
             let provider = SdkLoggerProvider::builder()
@@ -226,7 +229,8 @@ fn resource(config: &TraceConfig, instance_id: &str) -> Resource {
 
 /// The HTTP client of the three exporters. It never follows a redirect, so the OTLP headers (often an API key) are
 /// sent only to the configured collector, never to another address or over plain `http://` after a redirect. Each
-/// send times out after OpenTelemetry's default 10 seconds.
+/// send times out after OpenTelemetry's default 10 seconds; the exporters get the same value as their deadline for
+/// retries (`with_timeout`), so `OTEL_EXPORTER_OTLP_TIMEOUT` read by the library has no effect.
 fn http_client() -> Result<reqwest::blocking::Client, TelemetryError> {
     // `reqwest::blocking` mang runtime tokio riêng: dựng nó bên trong một runtime khác thì panic. Dựng ở thread riêng như
     // thư viện OTLP tự làm, để an toàn dù `start` lỡ được gọi trong runtime. `Builder::spawn` trả lỗi thay vì panic khi
