@@ -53,7 +53,6 @@ pub(crate) struct OidcClient {
 
 impl OidcClient {
     pub(crate) fn new(allow_private_networks: bool) -> Result<Self, Error> {
-        autoxide_kernel::unstable::tls::install_crypto_provider();
         let mut builder = reqwest::Client::builder()
             .timeout(TIMEOUT)
             // Địa chỉ đã kiểm là địa chỉ được gọi: không theo chuyển hướng tới chỗ khác.

@@ -2,7 +2,7 @@
 //! Autoxide — thư viện JWT kéo thêm `rsa` (lỗ hổng RUSTSEC còn mở) hay cả một bộ
 //! OIDC. Chỉ nhận hai thuật toán nhà cung cấp lớn dùng:
 //!
-//! - `RS256` kiểm bằng `ring` (đã có trong cây qua rustls và lớp mã hoá secret),
+//! - `RS256` kiểm bằng `ring` (kernel và auth khai thẳng; TLS không dùng nó — rustls chạy trên `aws-lc-rs`),
 //! - `ES256` kiểm bằng `p256` (đã dùng cho passkey).
 //!
 //! Không bao giờ nhận `none` hay `HS*` (khoá đối xứng là `client_secret` — ai biết nó cũng ký được).
