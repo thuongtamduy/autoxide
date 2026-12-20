@@ -105,13 +105,15 @@ impl TenantRelocations {
             if merge {
                 let conflicts = super::super::plan::conflicts(&both, &resolved, &context).await?;
                 if !conflicts.is_empty() {
-                    let error = errors::conflict(conflicts.len(), &row.id.to_string());
+                    let at: Vec<&str> =
+                        conflicts.iter().map(|conflict| conflict.table.as_str()).collect();
+                    tracing::warn!(relocation_id = %row.id, tables = ?at, "conflicts appeared after the plan; the merge stops");
+                    let error = errors::conflict_after_plan(conflicts.len());
                     return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
                 }
             }
             if policies.has_remaps(spec.kind) {
                 options.remaps = Some(context.remaps().answers());
-                Entity::update_options(self.control().write(), row.id, &options).await?;
             }
         }
         // Việc của module tắt không bao giờ chạy (job cũ, event chưa giao): đánh dấu thất bại kèm lý do
@@ -133,7 +135,13 @@ impl TenantRelocations {
         // Ghi SAU khi hàng đợi đã rỗng lần cuối (event này không phải chờ chính nó): giao khi khách mở lại.
         let event = Started(RelocationEvent::of(row, spec.kind, &options));
         self.record(row.source_tenant_id, actor, row.id, &event).await?;
-        self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await
+        // Bản đồ của `merge_remap` ghi cùng lần chuyển trạng thái, khi bên này còn giữ lease: bên chạy cũ đã mất lease
+        // không ghi đè được bản đồ bên đang chạy đã dùng để chép.
+        let json = options.json()?;
+        self.set_state(self.control().write(), row, runner, store::FROZEN, |query| {
+            Ok(query.col_expr(Column::Options, Expr::value(json)))
+        })
+        .await
     }
 
     /// Stops the run before anything changes: the tenant is served again, the run is `failed`. Work of turned-off

@@ -190,12 +190,12 @@ pub(crate) async fn report(
             rows,
             existing,
         });
-        report.conflicts.extend(reference_conflicts(tables, table, &by_name, context).await?);
+        report.conflicts.extend(reference_conflicts(tables, table, &by_name, context, true).await?);
     }
     Ok(report)
 }
 
-/// Unique and reference conflicts of the `resolved` tables, as [`report`] lists them (tables of custom handlers aside):
+/// Unique conflicts and rows going whose parent does not (as [`report`] lists them; tables of custom handlers aside):
 /// the freeze step checks them again once the receiving tenant of a merge stopped taking writes, since a row it wrote
 /// after the plan can collide with a row going, and the copy would then skip that row and the verify step never pass.
 pub(crate) async fn conflicts(
@@ -213,7 +213,9 @@ pub(crate) async fn conflicts(
             let keys = Keys::read(tables, name, source, target, condition, context).await?;
             found.extend(keys.unique_conflicts(name));
         }
-        found.extend(reference_conflicts(tables, table, &by_name, context).await?);
+        // Chỉ dòng đi mà cha không đi: bước chép sẽ lỗi khoá ngoại mãi. Dòng ở lại mà cha đi (token của bảng
+        // `ephemeral`…) do bước dọn của lượt gộp xoá cùng khách, không làm lượt kẹt.
+        found.extend(reference_conflicts(tables, table, &by_name, context, false).await?);
     }
     Ok(found)
 }
@@ -261,12 +263,13 @@ pub(crate) async fn source_only(
 }
 
 /// References that cross the boundary by `child`'s foreign key: a row going whose parent is not at the target,
-/// or a row staying whose parent is deleted at the source.
+/// or (`stays_too`) a row staying whose parent is deleted at the source.
 async fn reference_conflicts(
     tables: &TenantTables,
     child: &Resolved,
     by_name: &HashMap<&str, &Resolved>,
     context: &RelocationContext,
+    stays_too: bool,
 ) -> Result<Vec<RelocationConflict>, Error> {
     let source = context.source();
     let name = child.table.as_str();
@@ -323,9 +326,10 @@ async fn reference_conflicts(
                 ));
             }
         }
-        // Dòng ở lại mà cha bị xoá ở nguồn.
-        if let Treatment::Select { mode: Mode::Move, condition: parent_condition } =
-            &parent.treatment
+        // Dòng ở lại mà cha bị xoá ở nguồn (`stays_too`).
+        if stays_too
+            && let Treatment::Select { mode: Mode::Move, condition: parent_condition } =
+                &parent.treatment
         {
             let referring = tables
                 .values(

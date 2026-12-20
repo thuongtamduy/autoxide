@@ -206,6 +206,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="template.limit_exceeded"></a>`template.limit_exceeded` | [422](#status-422) | The template goes over a limit ({what}, at most {limit}). Make it shorter or simpler. |
 | <a id="template.render_failed"></a>`template.render_failed` | [422](#status-422) | The template cannot be rendered at line {line}: {reason} |
 | <a id="tenancy.relocation_conflict"></a>`tenancy.relocation_conflict` | [409](#status-409) | The split or merge cannot run: {count} conflicts, see the report of run `{id}`. |
+| <a id="tenancy.relocation_conflict_after_plan"></a>`tenancy.relocation_conflict_after_plan` | [409](#status-409) | The merge stopped before copying anything: {count} conflicts appeared after the plan (rows the receiving tenant wrote since). Ask for a dry run to see them, resolve them, then start the merge again. |
 | <a id="tenancy.relocation_count_mismatch"></a>`tenancy.relocation_count_mismatch` | [409](#status-409) | Table `{table}`: {source} rows should be in the target, {target} are. Run the split or merge again to copy again. |
 | <a id="tenancy.relocation_cycle"></a>`tenancy.relocation_cycle` | [409](#status-409) | Tenant `{tenant}` is below the tenant being merged; merge in the other direction. |
 | <a id="tenancy.relocation_drain_timeout"></a>`tenancy.relocation_drain_timeout` | [409](#status-409) | {rows} queued events or due jobs of the tenant did not run in time; the tenant works again. Try later, or raise AUTOXIDE_RELOCATION_DRAIN_SECONDS. |

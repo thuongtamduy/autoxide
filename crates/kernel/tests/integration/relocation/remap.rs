@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::migration::{ForeignKey, Index, Plan, Table};
+use autoxide_kernel::migration::{ForeignKey, ForeignKeyAction, Index, Plan, Table};
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::unstable::tenancy::{MergeRemap, Relocation, RelocationContext};
 
@@ -94,6 +94,19 @@ impl autoxide_kernel::migration::Migration for CreateCrew {
         plan.create_index(
             Index::unique("crew_rules_role").on("crew_rules", ["tenant_id", "role_id"]),
         );
+        // Phiên của thành viên (`ephemeral`): ở lại, xoá theo thành viên khi bước dọn xoá khách bị gộp.
+        plan.create_table(
+            Table::new("crew_sessions")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("member_id"))
+                .foreign_key(
+                    ForeignKey::new("crew_sessions_member_fk")
+                        .from("crew_sessions", ["member_id"])
+                        .to("crew_members", ["id"])
+                        .on_delete(ForeignKeyAction::Cascade),
+                ),
+        );
         // Bảng nối: cột viết lại nằm trong khoá chính.
         plan.create_table(
             Table::new("crew_member_roles")
@@ -109,6 +122,7 @@ impl autoxide_kernel::migration::Migration for CreateCrew {
         for table in [
             "crew_member_roles",
             "crew_rules",
+            "crew_sessions",
             "crew_members",
             "crew_badges",
             "crew_perm_notes",
@@ -229,6 +243,8 @@ struct Crew {
     roles: Option<Arc<ByName>>,
     references: Vec<(&'static str, &'static str)>,
     badges: Option<Arc<ByName>>,
+    /// Bảng luật bắt giữ của module.
+    retained: Vec<&'static str>,
 }
 
 impl Crew {
@@ -237,6 +253,7 @@ impl Crew {
             roles,
             references: vec![("crew_members", "role_id"), ("crew_member_roles", "role_id")],
             badges: Some(ByName::new("crew_badges", "gold")),
+            retained: Vec::new(),
         }
     }
 }
@@ -248,6 +265,7 @@ impl Module for Crew {
             .follow("crew_role_perms", "role_id", "crew_roles")
             .follow("crew_perm_notes", "perm_id", "crew_role_perms")
             .referenced("crew_badges", "crew_members", "badge_id")
+            .ephemeral(&["crew_sessions"])
             .by_org(&["crew_members", "crew_rules", "crew_member_roles"]);
         if let Some(remap) = &self.roles {
             relocation = relocation.merge_remap("crew_roles", &self.references, remap.clone());
@@ -255,7 +273,10 @@ impl Module for Crew {
         if let Some(remap) = &self.badges {
             relocation = relocation.merge_remap("crew_badges", &[], remap.clone());
         }
-        Manifest::new("crew", "").migrations(|| vec![Box::new(CreateCrew)]).relocation(relocation)
+        Manifest::new("crew", "")
+            .migrations(|| vec![Box::new(CreateCrew)])
+            .relocation(relocation)
+            .retained_tables(self.retained.clone())
     }
 }
 
@@ -593,7 +614,7 @@ async fn anh_xa_sang_dong_khong_co_thi_chan() {
 /// `tenancy.relocation_remap_invalid`, lượt không bắt đầu.
 #[tokio::test]
 async fn anh_xa_sai_hop_dong_bi_tu_choi() {
-    for case in ["many", "twice", "column", "onto_kept", "foreign", "flood"] {
+    for case in ["many", "twice", "column", "onto_kept", "foreign", "flood", "retained"] {
         TestDatabase::run(async |test| {
             let remap = ByName::roles();
             let mut crew = Crew::new(Some(remap.clone()));
@@ -603,6 +624,8 @@ async fn anh_xa_sai_hop_dong_bi_tu_choi() {
                 "onto_kept" => remap.onto_kept.store(true, Ordering::SeqCst),
                 "foreign" => remap.foreign.store(true, Ordering::SeqCst),
                 "flood" => remap.flood.store(true, Ordering::SeqCst),
+                // Bảng con (đi theo role) là bảng luật bắt giữ: bước dọn sẽ xoá quyền của role được ánh xạ.
+                "retained" => crew.retained.push("crew_role_perms"),
                 _ => crew.references.push(("crew_members", "no_such_column")),
             }
             let app = crew_app(test, crew).await;
@@ -717,10 +740,59 @@ async fn xung_dot_moi_sau_ke_hoach_thi_dong_bang_dung_luot() {
         rule(crews.alpha.database(), crews.alpha.id(), crews.alpha_admin).await;
         let stopped = service.run(started.id, "test").await.unwrap();
         assert_eq!(stopped.state, "failed", "{stopped:?}");
+        assert!(
+            stopped.error.as_deref().is_some_and(|error| error.contains("appeared after the plan")),
+            "{stopped:?}"
+        );
         assert!(stopped.tables.is_empty(), "nothing copied: {stopped:?}");
         assert_eq!(count(crews.alpha.database(), "crew_members", crews.alpha.id()).await, 0);
         assert_eq!(tenant(&app, SOURCE).await.status().as_str(), "active");
         assert_eq!(tenant(&app, TARGET).await.status().as_str(), "active");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượt gộp không chạm dòng được ánh xạ cũng được bước đóng băng kiểm lại: khách nhận tạo role `viewer` sau kế hoạch
+/// (trùng tên `viewer` sắp sang) thì lượt dừng. Còn phiên (`ephemeral`) khách bị gộp tạo sau kế hoạch, trỏ tới thành
+/// viên sắp đi, không chặn: bước dọn xoá nó cùng khách.
+#[tokio::test]
+async fn dong_bang_kiem_lai_xung_dot_cua_moi_luot_gop() {
+    TestDatabase::run(async |test| {
+        let app = crew_app(test, Crew::new(Some(ByName::roles()))).await;
+        let crews = crews(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let merge = merge_beta(crews.alpha.id());
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        role(crews.alpha.database(), crews.alpha.id(), "viewer", &[]).await;
+        let stopped = service.run(started.id, "test").await.unwrap();
+        assert_eq!(stopped.state, "failed", "{stopped:?}");
+        assert!(
+            stopped.error.as_deref().is_some_and(|error| error.contains("appeared after the plan")),
+            "{stopped:?}"
+        );
+        assert_eq!(tenant(&app, SOURCE).await.status().as_str(), "active");
+    })
+    .await
+    .unwrap();
+
+    TestDatabase::run(async |test| {
+        let app = crew_app(test, Crew::new(Some(ByName::roles()))).await;
+        let crews = crews(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let merge = merge_beta(crews.alpha.id());
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        insert(
+            crews.beta.database(),
+            "crew_sessions",
+            &["id", "tenant_id", "member_id"],
+            vec![Uuid::now_v7().into(), crews.beta.id().as_uuid().into(), crews.boss.into()],
+        )
+        .await;
+        let done = service.run(started.id, "test").await.unwrap();
+        assert_eq!(done.state, "done", "{done:?}");
+        assert_eq!(count(crews.beta.database(), "crew_sessions", crews.beta.id()).await, 0);
+        assert_eq!(count(crews.alpha.database(), "crew_sessions", crews.alpha.id()).await, 0);
     })
     .await
     .unwrap();

@@ -211,24 +211,32 @@ async fn check_rows(
     map: &IdMap,
     context: &RelocationContext,
 ) -> Result<(), Error> {
-    let count = |database: &crate::database::Database, condition: Condition| {
+    let transfer = |error: crate::transfer::TransferError| Error::internal(error.to_string());
+    // ID (khác nhau) của các dòng khớp `condition`: so tập, không so số dòng — `id` trùng trong khách không che dòng thiếu.
+    let ids = |database: &crate::database::Database, condition: Condition| {
         let database = database.clone();
         async move {
-            tables
-                .count_matching(&database, table, condition)
+            let rows = tables
+                .values(database.write(), table, &["id".to_owned()], condition)
                 .await
-                .map_err(|error| Error::internal(error.to_string()))
+                .map_err(transfer)?;
+            Ok::<HashSet<Option<String>>, Error>(
+                rows.into_iter().filter_map(|row| row.into_iter().next()).collect(),
+            )
         }
     };
     let id = || Expr::col(Alias::new("id"));
+    let text = |ids: &mut dyn Iterator<Item = &Uuid>| -> HashSet<Option<String>> {
+        ids.map(|id| Some(id.to_string())).collect()
+    };
     let keys: Vec<Uuid> = map.keys().copied().collect();
     let wanted: Vec<Uuid> = map.values().copied().collect();
-    let found = count(
+    let found = ids(
         context.source(),
         tenant_is(context.source_tenant()).add(id().is_in(keys.iter().copied())),
     )
     .await?;
-    if found != keys.len() as u64 {
+    if found != text(&mut keys.iter()) {
         return Err(invalid(table, "it maps rows the merged tenant does not have"));
     }
     // Dòng đích: của khách nhận, còn sống (dòng trong thùng rác không phải "dòng khách nhận đang có").
@@ -236,21 +244,19 @@ async fn check_rows(
     if tables.has_column(table, crate::db::trash::DELETED_AT) {
         exists = exists.add(Expr::col(Alias::new(crate::db::trash::DELETED_AT)).is_null());
     }
-    let found = count(context.target(), exists).await?;
-    let expected = wanted.len() as u64;
-    if found < expected {
-        return Err(missing(table, expected - found));
+    let found = ids(context.target(), exists).await?;
+    let lacking = text(&mut wanted.iter()).difference(&found).count();
+    if lacking > 0 {
+        return Err(missing(table, lacking as u64));
     }
-    if found > expected {
-        return Err(invalid(table, "column `id` is not unique within the receiving tenant"));
-    }
-    let kept = count(
+    let kept = ids(
         context.source(),
         tenant_is(context.source_tenant())
             .add(id().is_in(wanted.iter().copied()))
             .add(id().is_not_in(keys.iter().copied())),
     )
-    .await?;
+    .await?
+    .len();
     if kept > 0 {
         return Err(invalid(
             table,
@@ -296,10 +302,6 @@ impl Policies {
             };
             if pairs.is_empty() {
                 continue;
-            }
-            if retained.contains(&declaration.table) {
-                // Bước dọn xoá dòng được ánh xạ ở khách bị gộp mà không chép: bảng luật bắt giữ thì mất dòng phải giữ.
-                return Err(invalid(declaration.table, "the table is retained by law"));
             }
             let map = checked_map(declaration.table, pairs)?;
             if map.is_empty() {
@@ -356,6 +358,16 @@ impl Policies {
                     mapped.push(((*child).to_owned(), follows));
                 }
             }
+            // Bước dọn xoá dòng được ánh xạ và dòng đi theo nó ở khách bị gộp mà không chép: bảng luật bắt giữ (bảng có
+            // ánh xạ hay bảng con ở mọi tầng) thì mất dòng phải giữ.
+            if let Some((table, _)) =
+                mapped.iter().find(|(table, _)| retained.contains(&table.as_str()))
+            {
+                return Err(invalid(
+                    declaration.table,
+                    format!("`{table}`, whose mapped rows would be dropped, is retained by law"),
+                ));
+            }
             for (table, condition) in mapped {
                 if let Some(entry) = resolved.iter_mut().find(|entry| entry.table == table)
                     && let Treatment::Select { condition: chosen, .. } = &mut entry.treatment
@@ -390,11 +402,15 @@ impl Policies {
                         format!("`{table}.{column}` is not a UUID column"),
                     ));
                 }
-                remaps.columns.entry(table.to_owned()).or_default().push(Rewritten {
-                    column: column.to_owned(),
-                    points_to: declaration.table,
-                    map: map.clone(),
-                });
+                // Cùng cột khai hai lần (`references` và bảng `referenced`): viết lại một lần, không nối A → R → S.
+                let columns = remaps.columns.entry(table.to_owned()).or_default();
+                if !columns.iter().any(|known| known.column == column) {
+                    columns.push(Rewritten {
+                        column: column.to_owned(),
+                        points_to: declaration.table,
+                        map: map.clone(),
+                    });
+                }
             }
             remaps.tables.insert(declaration.table.to_owned(), map);
         }
@@ -408,7 +424,7 @@ mod tests {
     use super::*;
     use crate::tenancy::relocate::Relocation;
 
-    /// Hook không ánh xạ gì: chỉ để khai báo.
+    // Hook không ánh xạ gì: chỉ để khai báo.
     struct Nothing;
 
     #[async_trait::async_trait]
@@ -422,8 +438,8 @@ mod tests {
         Policies::collect(declared).err().unwrap_or_default()
     }
 
-    /// Khai báo ánh xạ mâu thuẫn bị từ chối lúc khởi động: cột `follow` vừa là tham chiếu viết lại, bảng của module
-    /// khác, hai ánh xạ cùng một bảng. Khai báo đúng thì qua.
+    // Khai báo ánh xạ mâu thuẫn bị từ chối lúc khởi động: cột `follow` vừa là tham chiếu viết lại, bảng của module
+    // khác, hai ánh xạ cùng một bảng. Khai báo đúng thì qua.
     #[test]
     fn khai_bao_anh_xa_sai_bi_tu_choi() {
         let hook: Arc<dyn MergeRemap> = Arc::new(Nothing);
@@ -453,8 +469,8 @@ mod tests {
         assert!(found.iter().any(|problem| problem.contains("two merge remaps")), "{found:?}");
     }
 
-    /// Giá trị khoá của dòng nguồn qua bản đồ: cột viết lại thành dòng của khách nhận, cột khác và giá trị không có
-    /// trong bản đồ giữ nguyên.
+    // Giá trị khoá của dòng nguồn qua bản đồ: cột viết lại thành dòng của khách nhận, cột khác và giá trị không có
+    // trong bản đồ giữ nguyên.
     #[test]
     fn viet_lai_gia_tri_khoa_theo_ban_do() {
         let (from, to, other) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());

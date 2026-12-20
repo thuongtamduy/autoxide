@@ -381,13 +381,17 @@ impl TenantRelocations {
         // Ánh xạ của lượt gộp bị từ chối (dòng đích không có, sai hợp đồng) là lý do chặn, kế hoạch vẫn báo phần còn
         // lại; không hỏi được (database…) là lỗi.
         let retained = self.setup.retained()?;
+        // Trên bản sao: ánh xạ bị từ chối ở khai báo sau không để lại phần đã áp của khai báo trước (số dòng, xung đột
+        // giả trong kế hoạch).
+        let mut remapped = resolved.clone();
         let refused = match policies
-            .apply_remaps(&tables, &mut resolved, &mut context, None, &retained)
+            .apply_remaps(&tables, &mut remapped, &mut context, None, &retained)
             .await
         {
             Err(error) if super::remap::is_refusal(&error) => Some(error),
             other => {
                 other?;
+                resolved = remapped;
                 None
             }
         };
@@ -402,7 +406,8 @@ impl TenantRelocations {
                 code: "relocation_merge_remap".to_owned(),
                 message: format!(
                     "{} rows of `{table}` of the merged tenant map onto rows the receiving tenant already has; they \
-                     are not copied and what points to them is pointed to the receiving tenant's rows.",
+                     and the rows that follow them are not copied (the receiving tenant's rows and their children \
+                     win), and what points to them is pointed to the receiving tenant's rows.",
                     map.len()
                 ),
             });

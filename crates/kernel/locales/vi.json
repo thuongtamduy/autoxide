@@ -267,6 +267,7 @@
   "task_refused": "Lệnh từ chối chạy: {reason}.",
   "template.limit_exceeded": "Mẫu vượt giới hạn ({what}, tối đa {limit}). Hãy viết mẫu ngắn hoặc đơn giản hơn.",
   "template.render_failed": "Không dựng được mẫu ở dòng {line}: {reason}",
+  "tenancy.relocation_conflict_after_plan": "Lượt gộp dừng trước khi chép gì: có {count} xung đột xuất hiện sau khi lập kế hoạch (dòng khách nhận ghi từ đó). Chạy thử (dry run) để xem, xử lý chúng rồi bắt đầu lại lượt gộp.",
   "tenancy.relocation_conflict": "Không tách / gộp được: {count} xung đột, xem báo cáo của lần chạy `{id}`.",
   "tenancy.relocation_count_mismatch": "Bảng `{table}`: lẽ ra có {source} dòng ở đích, đang có {target}. Chạy lại lần tách / gộp để chép lại.",
   "tenancy.relocation_cycle": "Khách `{tenant}` nằm dưới khách đang bị gộp; hãy gộp theo chiều ngược lại.",
