@@ -452,12 +452,17 @@ async fn so_cau_doc_chia_se_ket_thuc_khong_tang_theo_so_nut() {
             let (answer, statements) =
                 app.statements(app.get("/api/v1/notes/changes").token(who).send()).await;
             assert_eq!(answer.unwrap().status_code(), StatusCode::OK);
-            statements.iter().filter(|sql| sql.contains("ends_at")).count()
+            let ended: Vec<&String> =
+                statements.iter().filter(|sql| sql.contains("ends_at")).collect();
+            // Số nhánh của câu đầu: hai mỗi người nhận (50 nút tới được câu, không chỉ đếm câu).
+            let branches = ended.first().map_or(0, |sql| sql.matches(r#"AS "ends_at""#).count());
+            (ended.len(), branches)
         };
-        let one = count("one").await;
-        let many = count("many").await;
+        let (one, few) = count("one").await;
+        let (many, branches) = count("many").await;
         assert!(one >= 1, "{one}");
         assert_eq!(many, one, "50 nút: {many} câu, 1 nút: {one} câu");
+        assert!(few >= 4 && branches >= 102, "nhánh: 1 nút {few}, 50 nút {branches}");
     })
     .await
     .unwrap();

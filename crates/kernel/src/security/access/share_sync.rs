@@ -83,10 +83,10 @@ impl Principal {
     }
 
     /// The shares of kind `kind` to the caller (giving `permission`) that ended or expired after position `after`
-    /// (the end time and the share's id, keyset order) and before `until`, at most `limit` of each: the change
+    /// (the end time and the share's id, keyset order) and before `until`, at most `limit` per statement: the change
     /// feed of offline sync re-checks their records, so the devices of a former subject drop a record that is no
-    /// longer shared with them (a share's end writes no change row of the module). One statement (more only past
-    /// 1 000 subjects) giving `(object_id, end, id)` in keyset order, two branches per subject (the person, each role,
+    /// longer shared with them (a share's end writes no change row of the module). One statement (more only for
+    /// very many subjects) giving `(object_id, end, id)` in keyset order, two branches per subject (the person, each role,
     /// unit and API key): shares ended (revoked, withdrawn, record deleted), and shares still standing whose expiry
     /// passed. `None` when nothing can match.
     pub(crate) fn shares_ended_after(
@@ -148,10 +148,13 @@ impl Principal {
                 .limit(limit)
                 .to_owned()
         };
-        // Rất nhiều người nhận: chia câu để không vượt trần tham số của SQLite (32 766); người dùng bình thường một câu.
+        // Rất nhiều người nhận: chia câu theo số giá trị bind (mỗi nhánh 10 + số quan hệ), không vượt trần tham số của
+        // SQLite (32 766) — cùng trần với `db::newest`; người dùng bình thường một câu.
+        let per_subject = 2 * (10 + relations.len());
+        let size = (crate::db::BINDS_PER_STATEMENT / per_subject).clamp(1, SUBJECTS_PER_STATEMENT);
         let statements = subjects
-            .chunks(SUBJECTS_PER_STATEMENT)
-            .map(|chunk| {
+            .chunks(size)
+            .filter_map(|chunk| {
                 let mut branches = Vec::with_capacity(chunk.len() * 2);
                 for subject in chunk {
                     let ended = Condition::all().add(column("ended_at").is_not_null());
@@ -166,16 +169,19 @@ impl Principal {
     }
 }
 
-/// Tên cột lúc kết thúc (`ended_at` hay `expires_at`) trong câu gộp.
+// Tên cột lúc kết thúc (`ended_at` hay `expires_at`) trong câu gộp.
 const ENDS: &str = "ends_at";
-/// Số vế tối đa của một câu `UNION ALL` (SQLite: 500); nhiều hơn thì lồng thêm một tầng.
+// Số vế tối đa của một câu `UNION ALL` (SQLite: 500); nhiều hơn thì lồng thêm một tầng.
 const BRANCHES: usize = 200;
-/// Số người nhận tối đa của một câu (hai nhánh mỗi người, khoảng 12 tham số mỗi nhánh: dưới 32 766 của SQLite).
+// Số người nhận tối đa của một câu, kể cả khi ít quan hệ (ít giá trị bind mỗi nhánh).
 const SUBJECTS_PER_STATEMENT: usize = 1000;
 
-/// `SELECT * FROM (<nhánh 1> UNION ALL … ) AS ended ORDER BY ends_at, id LIMIT limit`: mỗi nhánh bọc trong câu con,
-/// lồng theo nhóm `BRANCHES` vế.
-fn merged(branches: Vec<SelectStatement>, limit: u64) -> SelectStatement {
+// `SELECT * FROM (<nhánh 1> UNION ALL … ) AS ended ORDER BY ends_at, id LIMIT limit`: mỗi nhánh bọc trong câu con, lồng
+// theo nhóm `BRANCHES` vế. `None` khi không có nhánh nào.
+fn merged(branches: Vec<SelectStatement>, limit: u64) -> Option<SelectStatement> {
+    if branches.is_empty() {
+        return None;
+    }
     let mut level: Vec<SelectStatement> = branches;
     let mut depth = 0;
     loop {
@@ -201,14 +207,16 @@ fn merged(branches: Vec<SelectStatement>, limit: u64) -> SelectStatement {
         }
         depth += 1;
         if groups.len() <= 1 {
-            let union = groups.pop().unwrap_or_else(Query::select);
-            return Query::select()
-                .column(Asterisk)
-                .from_subquery(union, Alias::new("ended"))
-                .order_by(Alias::new(ENDS), Order::Asc)
-                .order_by(Alias::new("id"), Order::Asc)
-                .limit(limit)
-                .to_owned();
+            let union = groups.pop()?;
+            return Some(
+                Query::select()
+                    .column(Asterisk)
+                    .from_subquery(union, Alias::new("ended"))
+                    .order_by(Alias::new(ENDS), Order::Asc)
+                    .order_by(Alias::new("id"), Order::Asc)
+                    .limit(limit)
+                    .to_owned(),
+            );
         }
         level = groups;
     }

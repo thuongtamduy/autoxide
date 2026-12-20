@@ -91,7 +91,7 @@ async fn chia_se_ket_thuc_doc_theo_index_nguoi_nhan() {
             connection.execute_raw(analyze).await.unwrap();
         }
 
-        // Người gọi giữ hai role: mỗi người nhận (người, từng role) một câu đi đúng index.
+        // Người gọi giữ hai role: mỗi người nhận (người, từng role, nút) hai nhánh của một câu, mỗi nhánh đi đúng index.
         let principal = Principal::new(me, [READ.name().to_owned()])
             .with_roles([Uuid::now_v7(), Uuid::now_v7()]);
         let after = (now - crate::time::Duration::from_hours(1), Uuid::nil());
@@ -106,12 +106,19 @@ async fn chia_se_ket_thuc_doc_theo_index_nguoi_nhan() {
             statement.to_string(PostgresQueryBuilder)
         };
         let plan = plan(&database, &sql).await;
-        // Mỗi nhánh đi index của người nhận (cả hai index đều có mặt), không quét cả bảng.
-        let on_table: Vec<&String> =
-            plan.iter().filter(|line| line.contains("kernel_shares")).collect();
-        for index in ["kernel_shares_ended_idx", "kernel_shares_expires_idx"] {
-            assert!(on_table.iter().any(|line| line.contains(index)), "{index}: {plan:#?}\n{sql}");
-        }
+        // MỌI nhánh (hai mỗi người nhận) dò index của người nhận theo `subject_id`, không quét cả bảng.
+        let branches = 2 * principal.share_subjects().len();
+        let ranged = plan
+            .iter()
+            .filter(|line| {
+                (line.contains("SEARCH kernel_shares USING INDEX kernel_shares_ended_idx")
+                    || line.contains("SEARCH kernel_shares USING INDEX kernel_shares_expires_idx"))
+                    && line.contains("subject_id=?")
+                    || line.contains("Index Scan using kernel_shares_ended_idx")
+                    || line.contains("Index Scan using kernel_shares_expires_idx")
+            })
+            .count();
+        assert_eq!(ranged, branches, "{plan:#?}\n{sql}");
         assert!(
             !plan.iter().any(|line| line.contains("SCAN kernel_shares") && !line.contains("INDEX")
                 || line.contains("Seq Scan")
@@ -141,6 +148,99 @@ async fn chia_se_ket_thuc_doc_theo_index_nguoi_nhan() {
                     .starts_with("Sort  (")),
                 "có bước Sort: {plan:#?}"
             );
+        }
+    })
+    .await
+    .unwrap();
+}
+
+// Rất nhiều người nhận: 151 (hơn 200 nhánh — lồng thêm một tầng `UNION ALL`, vẫn một câu) và 1 002 (chia hai câu theo
+// trần bind). Kết quả gộp đúng bằng sắp tham chiếu: đúng các chia sẻ tới người gọi trong khoảng, đúng thứ tự keyset,
+// đúng `limit` dòng đầu, không trùng.
+#[tokio::test]
+async fn rat_nhieu_nguoi_nhan_dung_nhu_sap_tham_chieu() {
+    use crate::access::{Grant, Scope};
+    use crate::tenancy::OrgId;
+    TestDatabase::run(async |test| {
+        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+        let mut reader = ConfigReader::new(&source);
+        let config = Config::read(&mut reader);
+        let (config, _) = reader.finish(config).unwrap();
+        let database = Database::connect(&config.database).await.unwrap();
+        Migrator::new(vec![ModuleMigrations::new("kernel", crate::ops::builtin::migrations())])
+            .unwrap()
+            .up(&database)
+            .await
+            .unwrap();
+        let tenant = TenantContext::default_on(database.clone());
+        let units: Vec<Uuid> = (0..1001).map(|_| Uuid::now_v7()).collect();
+        let now = Timestamp::now();
+        let after = (now - crate::time::Duration::from_hours(1), Uuid::nil());
+        // Chia sẻ tới 150 nút đầu, tới một nút ngoài (không phải người nhận), cả đã kết thúc lẫn hết hạn, vài cái ngoài
+        // khoảng thời gian.
+        let mut expected: Vec<(Timestamp, Uuid, Uuid)> = Vec::new();
+        let write = tenant.db().begin_write().await.unwrap();
+        for index in 0..400u32 {
+            let subject =
+                if index % 10 == 9 { Uuid::now_v7() } else { units[(index as usize * 7) % 150] };
+            let end = now - crate::time::Duration::from_secs(i64::from(index % 37) * 60 + 30);
+            let outside = index % 13 == 0;
+            let end = if outside { now - crate::time::Duration::from_hours(3) } else { end };
+            let ended = index % 2 == 0;
+            let id = Uuid::now_v7();
+            let object = Uuid::now_v7();
+            write
+                .insert(ShareRow {
+                    id,
+                    tenant_id: TenantKey::new(tenant.id()),
+                    object_kind: NOTES.name().to_owned(),
+                    object_id: object,
+                    subject_kind: "org".to_owned(),
+                    subject_id: subject,
+                    relation: "viewer".to_owned(),
+                    expires_at: (!ended).then_some(end),
+                    granted_by: Uuid::now_v7(),
+                    created_at: now,
+                    temporary_until: None,
+                    ended_at: ended.then_some(end),
+                })
+                .exec()
+                .await
+                .unwrap();
+            if index % 10 != 9 && !outside {
+                expected.push((end, id, object));
+            }
+        }
+        write.commit().await.unwrap();
+        expected.sort_by_key(|(end, id, _)| (*end, *id));
+        let limit = 101u64;
+        let expected: Vec<(Uuid, Uuid)> =
+            expected.iter().take(101).map(|(_, id, object)| (*object, *id)).collect();
+        let connection = database.fresh_connection();
+        for (count, statements_wanted) in [(150usize, 1usize), (1001, 2)] {
+            let grants: Vec<(String, Grant)> = units[..count]
+                .iter()
+                .map(|unit| {
+                    (READ.name().to_owned(), Grant::new(OrgId::from_uuid(*unit), Scope::Unit))
+                })
+                .collect();
+            let principal = Principal::with_grants(Uuid::now_v7(), grants).in_tenant(tenant.id());
+            let statements = principal
+                .shares_ended_after(tenant.id(), &READ, &NOTES, after, now, limit)
+                .unwrap();
+            assert_eq!(statements.len(), statements_wanted, "{count} nút");
+            let mut got: Vec<(Timestamp, Uuid, Uuid)> = Vec::new();
+            for statement in &statements {
+                for row in connection.query_all(statement).await.unwrap() {
+                    let object = row.try_get_by_index::<Uuid>(0).unwrap();
+                    let end = row.try_get_by_index::<Timestamp>(1).unwrap();
+                    got.push((end, row.try_get_by_index::<Uuid>(2).unwrap(), object));
+                }
+            }
+            got.sort_by_key(|(end, id, _)| (*end, *id));
+            got.truncate(101);
+            let got: Vec<(Uuid, Uuid)> = got.iter().map(|(_, id, object)| (*object, *id)).collect();
+            assert_eq!(got, expected, "{count} nút");
         }
     })
     .await

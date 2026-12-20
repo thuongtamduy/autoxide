@@ -167,6 +167,7 @@ pub use handle::{
     TenantRead, TenantTx, Tx,
 };
 pub(crate) use handle::{Raw, Via};
+pub(crate) use newest::BINDS_PER_STATEMENT;
 pub use query::{Find, HasId, Queries, Sub};
 pub use record::{
     Agg, Col, Cond, Expr, Global, Record, Selection, Tenant, count, count_distinct, max, min, sum,
