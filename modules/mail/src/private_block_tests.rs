@@ -299,3 +299,52 @@ async fn xoay_khoa_ghi_dong_thoi() {
     .await
     .unwrap();
 }
+
+/// Lịch dọn chạy cùng lúc với một lần dội khi cả dấu theo khoá cũ lẫn dấu theo khoá hiện tại đã quá hạn: cả hai xong
+/// không lỗi (cùng thứ tự khoá), và dấu lần dội vừa làm mới không bị xoá.
+#[tokio::test]
+async fn lich_don_cung_luc_voi_lan_doi() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let database = app.database().clone();
+        let log = |current: u8, previous: Vec<Vec<u8>>| {
+            MessageLog::new(Arc::new(
+                SecretKey::new(database.clone(), Some(vec![current; 32])).with_previous(previous),
+            ))
+        };
+        let (old, rotated) = (log(1, Vec::new()), log(2, vec![vec![1; 32]]));
+        let long_ago = Timestamp::now() - Duration::from_hours(24 * 400);
+        for messages in [&old, &rotated] {
+            let ids = messages.private_blocks(&tenant, "ada@example.com").await.unwrap();
+            let tx = tenant.db().begin_write().await.unwrap();
+            crate::private::block(&tx, &tenant, &ids, long_ago).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+        assert_eq!(blocks(&app).await, 2);
+        let ids = rotated.private_blocks(&tenant, "ada@example.com").await.unwrap();
+        let bounce = async || {
+            let tx = tenant.db().begin_write().await.unwrap();
+            crate::private::block(&tx, &tenant, &ids, Timestamp::now()).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        let sweep = async || {
+            crate::private::sweep(
+                autoxide_testkit::all_tenants(&database),
+                Timestamp::now(),
+                365,
+                365,
+            )
+            .await
+            .unwrap()
+        };
+        tokio::join!(bounce(), sweep());
+        // Dấu theo khoá cũ (quá hạn) có thể đã bị xoá hay chưa tuỳ thứ tự; dấu hiện tại vừa được làm mới thì luôn còn.
+        assert!(strikes(&tenant, ids[0]).await >= 1);
+        sweep().await;
+        assert_eq!(blocks(&app).await, 1);
+    })
+    .await
+    .unwrap();
+}

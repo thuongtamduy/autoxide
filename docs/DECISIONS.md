@@ -2580,7 +2580,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   loại của nó vẫn biết. Email / số điện thoại chuẩn hoá rồi chỉ lưu
   HMAC-SHA256 với khoá dẫn xuất theo khách (`SecretKey::derive_for`, tra bằng `verification_keys_for`: sau khi đổi
   khoá gốc, chủ thể được đăng ký / tra lại (`resolve`) hay xin link bằng email thì băm lại theo khoá mới; chủ thể không
-  quay lại trước khi gỡ khoá cũ thì mất — giữ khoá cũ theo `docs/OPERATIONS.md`); không lưu, không trả bản thô. Module khác dùng trait mới `api::SubjectConsents` (trait riêng: thêm
+  quay lại trước khi gỡ khoá cũ thì mất — chủ thể không có hạn lưu nên giữ khoá cũ chừng nào họ còn có thể quay
+  lại, `docs/OPERATIONS.md`); không lưu, không trả bản thô. Module khác dùng trait mới `api::SubjectConsents` (trait riêng: thêm
   hàm bắt buộc vào `Consents` làm hỏng bản giả của module khác; chữ ký cũ giữ nguyên). Rút không cần tài khoản: token
   ký HMAC theo khách trong link thư, `POST /privacy/withdrawals` công khai, không hết hạn, chỉ rút được; không còn gì
   để rút thì không ghi (bấm lại không làm phình sổ, không bắn event). Xuất / xoá theo

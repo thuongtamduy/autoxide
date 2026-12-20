@@ -171,7 +171,7 @@ async fn bam_lai_khong_ghi_de_dong_da_doi() {
 }
 
 /// Chủ thể không tài khoản ghi bằng khoá cũ chỉ quay lại bằng cách xin link qua email: job gửi link băm lại mã theo khoá
-/// hiện tại (gỡ khoá cũ sau đó vẫn tra ra), `updated_at` không đổi.
+/// hiện tại (mã theo khoá mới là thứ còn tra được sau khi gỡ khoá cũ), `updated_at` không đổi.
 #[tokio::test]
 async fn xin_link_bam_lai_chu_the_khoa_cu() {
     TestDatabase::run(async |test| {

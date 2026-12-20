@@ -75,6 +75,8 @@ before it is sent, so it stays only under the old key until it expires. While se
 that does not have the new key yet neither sees nor releases blocks written under it. A privacy data subject gets its hash renewed with the current key
 when it is resolved again (staff or a module registering it, `POST /subjects/resolve`) or asks for a request link by
 email; read-only lookups (consent checks) do not renew it, and subjects not renewed meanwhile are lost with the key.
+Subjects without an account have no retention period and nothing counts how many still use the old key, so while
+`privacy` keeps such subjects, keep the old key in `AUTOXIDE_SECRET_KEY_PREVIOUS` for as long as they may come back.
 Not covered: the dedupe key of a mail with a private recipient is keyed with the current key only, so a sender that
 sends the same mail again right after a rotation can send it twice. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
 `kernel.reseal_unreadable`, naming the table, column and row.

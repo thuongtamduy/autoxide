@@ -356,7 +356,8 @@ async fn lock(transaction: &TenantTx, ids: Vec<Uuid>) -> Result<Vec<Block>, Erro
 
 /// Lịch dọn của mọi khách trên database của `sweep`: xoá trắng thư không còn chờ gửi (đã xong, hay còn chờ mà không
 /// đổi quá [`STALE_DAYS`] ngày), xoá dòng đã xong quá `message_days` ngày, dấu chặn quá `block_days` ngày. Trả số dòng
-/// đã đổi / xoá.
+/// đã đổi / xoá. Hai transaction (nhật ký riêng, rồi dấu chặn): lỗi ở transaction sau thì phần trước đã commit, lần chạy
+/// sau xoá nốt — gọi lại vô hại.
 pub(crate) async fn sweep(
     sweep: AllTenants<'_>,
     at: Timestamp,
@@ -388,9 +389,27 @@ pub(crate) async fn sweep(
     transaction.commit().await?;
     // Dấu chặn ở transaction riêng: lần dội khoá dấu chặn rồi mới ghi dòng nhật ký riêng; cùng một transaction với các câu
     // trên (khoá dòng nhật ký trước) là hai thứ tự khoá ngược nhau.
+    // Khoá theo thứ tự ID như `block` / `unblock` (câu `DELETE` theo `created_at` khoá theo thứ tự quét index), rồi xoá
+    // đúng các dòng đã khoá.
     let transaction = sweep.begin_write().await?;
-    changed +=
-        transaction.delete::<Block>().filter(Block::CREATED_AT.lt(block_cutoff)).exec().await?;
+    let expired: Vec<Uuid> = transaction
+        .find::<Block>()
+        .filter(Block::CREATED_AT.lt(block_cutoff))
+        .for_update()
+        .order_asc(Block::ID)
+        .all()
+        .await?
+        .into_iter()
+        .map(|row| row.id)
+        .collect();
+    if !expired.is_empty() {
+        changed += transaction
+            .delete::<Block>()
+            .filter(Block::ID.is_in(expired))
+            .filter(Block::CREATED_AT.lt(block_cutoff))
+            .exec()
+            .await?;
+    }
     transaction.commit().await?;
     Ok(changed)
 }
