@@ -331,18 +331,27 @@ async fn reference_conflicts(
             && let Treatment::Select { mode: Mode::Move, condition: parent_condition } =
                 &parent.treatment
         {
+            // Cha "bị xoá ở nguồn" gồm cả dòng `merge_remap` bỏ (không chép mà bước dọn vẫn xoá).
+            let gone = |table: &str, condition: &Condition| {
+                let mut gone = Condition::any().add(condition.clone());
+                if let Some(dropped) = context.remaps().dropped.get(table) {
+                    gone = gone.add(dropped.clone());
+                }
+                gone
+            };
             let referring = tables
                 .values(
                     source.write(),
                     name,
                     &pk,
-                    mine.clone().add(parent_rows(parent_condition.clone())),
+                    mine.clone().add(parent_rows(gone(&key.parent, parent_condition))),
                 )
                 .await
                 .map_err(transfer)?;
+            // Dòng con cũng đi (hay bị `merge_remap` bỏ cùng cha: bước dọn xoá nó) thì không phải "ở lại".
             let leaving: HashSet<Vec<Option<String>>> = match &child.treatment {
                 Treatment::Select { mode: Mode::Move, condition } => tables
-                    .values(source.write(), name, &pk, condition.clone())
+                    .values(source.write(), name, &pk, gone(name, condition))
                     .await
                     .map_err(transfer)?
                     .into_iter()

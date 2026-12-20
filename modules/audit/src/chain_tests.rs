@@ -752,7 +752,7 @@ async fn khoa_chuoi_dang_dung_bi_sua_thi_job_van_luu_ket_qua_hong() {
         assert_eq!(answer.status, "broken");
         assert_eq!(answer.reason.as_deref(), Some(KEY_TAMPERED));
 
-        // Khoá khôi phục từ bản sao lưu: kết quả không ký đã lưu vẫn báo hỏng với lý do thật (chờ một lần kiểm mới).
+        // Khoá khôi phục từ bản sao lưu: kết quả không ký đã lưu vẫn báo hỏng, lý do trung tính (chờ một lần kiểm mới).
         let tx = all_tenants(&database).begin_write().await.unwrap();
         tx.sql(
             "UPDATE kernel_data_keys SET sealed_key = substr(sealed_key, 1, length(sealed_key) - 4) \
@@ -765,7 +765,26 @@ async fn khoa_chuoi_dang_dung_bi_sua_thi_job_van_luu_ket_qua_hong() {
         assert!(keys_of(&tenant_keys(&database)).await.is_ok());
         let answer = service.answer(&tenant, stored).await.unwrap();
         assert_eq!(answer.status, "broken");
-        assert_eq!(answer.reason.as_deref(), Some(KEY_TAMPERED));
+        assert_eq!(answer.reason.as_deref(), Some(UNSIGNED_RESULT));
+    })
+    .await
+    .unwrap();
+}
+
+/// Cách bọc lạ trên dòng khoá chuỗi (chỉ sửa tay mới ra): khoá không mở, bước kiểm báo khoá bị sửa.
+#[tokio::test]
+async fn cach_boc_la_cua_khoa_chuoi_thi_bao_khoa_bi_sua() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        record(&database, 1).await;
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql("UPDATE kernel_data_keys SET wrapped_with = 'bogus' WHERE kind = 'chain'")
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let found = crate::chain::keys_to_verify(&tenant_keys(&database)).await.unwrap();
+        assert_eq!(found.unwrap_err(), KEY_TAMPERED);
     })
     .await
     .unwrap();

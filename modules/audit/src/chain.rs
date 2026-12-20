@@ -78,6 +78,11 @@ pub(crate) const DATA_KEY_UNREADABLE: &str = "kernel.data_key_unreadable";
 /// nghỉ, giá trị bọc) — bằng chứng bị sửa, không phải lỗi của bước kiểm.
 pub(crate) const KEY_TAMPERED: &str = "an audit chain key was changed in the database and no longer opens; restore its row from a backup";
 
+/// Lý do khi kết quả đã lưu không ký (khoá chuỗi đang hoạt động không mở được lúc lưu) mà khoá nay đã mở được: không
+/// lặp lại lý do "khoá bị sửa" (người ghi database có thể dán nó để che dòng hỏng thật), chỉ nói phải kiểm lại.
+pub(crate) const UNSIGNED_RESULT: &str =
+    "the last check could not be signed because a chain key did not open; request a new check";
+
 /// Như [`KEY_TAMPERED`], cho khoá ký checkpoint.
 pub(crate) const SIGN_KEY_TAMPERED: &str = "an audit checkpoint key was changed in the database and no longer opens; restore its row from a backup";
 

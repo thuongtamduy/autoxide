@@ -12,7 +12,8 @@
 //!   `copied` → `verified` → `switched` → `cleaned` → `done` (or `failed`); each step is re-runnable
 //!   (`autoxide tenant split --resume <id>`, job `kernel.relocate`). There is no transaction across the two
 //!   databases: copying is ONE transaction at the target, switching is one transaction at the control
-//!   database, and cleaning deletes at the source the rows that went (on a merge, every row of the merged tenant).
+//!   database, and cleaning deletes at the source the rows that went (on a merge, the rows of the merged tenant
+//!   except tables retained by law, its keys and its queues).
 //! - Source and target must be two different databases (to move within the same database, use
 //!   `autoxide tenant move` first). On a split, the new tenant has an ID equal to the ID of the branch root
 //!   node (a tenant's root node has an ID equal to the tenant ID), so merging back returns every row
@@ -550,12 +551,12 @@ pub struct TenantRelocation {
 pub(crate) mod errors {
     use crate::error::Error;
 
-    /// The freeze step of a merge found conflicts the plan did not have: the receiving tenant wrote rows after the plan.
+    /// The freeze step of a merge found conflicts the plan did not have: a tenant wrote rows after the plan.
     pub fn conflict_after_plan(count: usize) -> Error {
         Error::conflict(
             "tenancy.relocation_conflict_after_plan",
-            "The merge stopped before copying anything: {count} conflicts appeared after the plan (rows the receiving \
-             tenant wrote since). Ask for a dry run to see them, resolve them, then start the merge again.",
+            "The merge stopped before copying anything: {count} conflicts appeared after the plan (rows either tenant \
+             wrote since). Ask for a dry run to see them, resolve them, then start the merge again.",
         )
         .with_param("count", count)
     }

@@ -97,6 +97,9 @@ pub(crate) struct Rewritten {
 pub(crate) struct Remaps {
     pub(crate) tables: HashMap<String, Arc<IdMap>>,
     pub(crate) columns: HashMap<String, Vec<Rewritten>>,
+    /// By table, the rows left out (mapped rows and the rows that follow them): the clean step still deletes them at
+    /// the merged tenant, so the plan counts them as leaving when it looks for rows staying whose parent leaves.
+    pub(crate) dropped: HashMap<String, Condition>,
 }
 
 impl Remaps {
@@ -319,7 +322,11 @@ impl Policies {
                     "the table is not one the kernel copies by a UUID column `id`",
                 ));
             }
-            check_rows(tables, declaration.table, &map, context).await?;
+            // Bản đồ đã lưu ở bước đóng băng đã qua lần kiểm này khi hai khách đã thôi nhận ghi: không kiểm lại (bị từ
+            // chối ở bước chép thì bước chạy lại mãi, mà lần chép trước có thể đã ghi ở đích).
+            if stored.is_none() {
+                check_rows(tables, declaration.table, &map, context).await?;
+            }
             let keys: Vec<Uuid> = map.keys().copied().collect();
             let map = Arc::new(map);
             // Dòng được ánh xạ và các dòng đi theo nó (mọi tầng): không chép. Điều kiện "là dòng được ánh xạ" của
@@ -372,8 +379,18 @@ impl Policies {
                 if let Some(entry) = resolved.iter_mut().find(|entry| entry.table == table)
                     && let Treatment::Select { condition: chosen, .. } = &mut entry.treatment
                 {
-                    *chosen = chosen.clone().add(condition.not());
+                    *chosen = chosen.clone().add(condition.clone().not());
                 }
+                remaps.dropped.insert(table, condition);
+            }
+            // Bảng có ánh xạ là `referenced` theo cột khác `id`: tham chiếu theo cột đó không được viết lại.
+            if let Some(TablePolicy::Referenced { column, .. }) = self.tables.get(declaration.table)
+                && *column != "id"
+            {
+                return Err(invalid(
+                    declaration.table,
+                    format!("the table is referenced by column `{column}`, not `id`"),
+                ));
             }
             let referenced = self.tables.iter().filter_map(|(by, policy)| match policy {
                 TablePolicy::Referenced { by_table, by_column, column }
@@ -463,10 +480,17 @@ mod tests {
         let twice = base().merge_remap("x_roles", &[], hook.clone()).merge_remap(
             "x_roles",
             &[("x_members", "role_id")],
-            hook,
+            hook.clone(),
         );
         let found = problems(vec![("x", twice)]);
         assert!(found.iter().any(|problem| problem.contains("two merge remaps")), "{found:?}");
+
+        let shared = base()
+            .copy_on_split(&["x_badges"])
+            .merge_remap("x_roles", &[("x_members", "role_id")], hook.clone())
+            .merge_remap("x_badges", &[("x_members", "role_id")], hook);
+        let found = problems(vec![("x", shared)]);
+        assert!(found.iter().any(|problem| problem.contains("merge remaps of both")), "{found:?}");
     }
 
     // Giá trị khoá của dòng nguồn qua bản đồ: cột viết lại thành dòng của khách nhận, cột khác và giá trị không có

@@ -118,6 +118,18 @@ impl Policies {
                         ));
                     }
                 }
+                // Một cột chỉ trỏ một bảng có ánh xạ: hai ánh xạ viết lại cùng cột thì một bên bị bỏ im lặng.
+                for (table, column) in &remap.references {
+                    let other = policies.remaps.iter().find(|other| {
+                        other.table != remap.table && other.references.contains(&(*table, *column))
+                    });
+                    if let Some(other) = other {
+                        problems.push(format!(
+                            "`{table}.{column}` is a reference of the merge remaps of both `{}` and `{}`",
+                            other.table, remap.table
+                        ));
+                    }
+                }
                 if policies.remaps.iter().any(|other| other.table == remap.table) {
                     problems.push(format!("table `{}` has two merge remaps", remap.table));
                 }

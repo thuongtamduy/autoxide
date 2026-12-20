@@ -12,6 +12,8 @@ use autoxide_kernel::unstable::tenancy::{MergeRemap, Relocation, RelocationConte
 
 use super::*;
 
+mod freeze;
+
 const TARGET: &str = "alpha";
 const SOURCE: &str = "beta";
 
@@ -94,6 +96,18 @@ impl autoxide_kernel::migration::Migration for CreateCrew {
         plan.create_index(
             Index::unique("crew_rules_role").on("crew_rules", ["tenant_id", "role_id"]),
         );
+        // Lượt xem role (`ephemeral`, không cascade): ở lại; dòng trỏ role sắp bị xoá ở khách bị gộp là xung đột.
+        plan.create_table(
+            Table::new("crew_role_views")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("role_id"))
+                .foreign_key(
+                    ForeignKey::new("crew_role_views_role_fk")
+                        .from("crew_role_views", ["role_id"])
+                        .to("crew_roles", ["id"]),
+                ),
+        );
         // Phiên của thành viên (`ephemeral`): ở lại, xoá theo thành viên khi bước dọn xoá khách bị gộp.
         plan.create_table(
             Table::new("crew_sessions")
@@ -123,6 +137,7 @@ impl autoxide_kernel::migration::Migration for CreateCrew {
             "crew_member_roles",
             "crew_rules",
             "crew_sessions",
+            "crew_role_views",
             "crew_members",
             "crew_badges",
             "crew_perm_notes",
@@ -265,7 +280,7 @@ impl Module for Crew {
             .follow("crew_role_perms", "role_id", "crew_roles")
             .follow("crew_perm_notes", "perm_id", "crew_role_perms")
             .referenced("crew_badges", "crew_members", "badge_id")
-            .ephemeral(&["crew_sessions"])
+            .ephemeral(&["crew_sessions", "crew_role_views"])
             .by_org(&["crew_members", "crew_rules", "crew_member_roles"]);
         if let Some(remap) = &self.roles {
             relocation = relocation.merge_remap("crew_roles", &self.references, remap.clone());
@@ -683,116 +698,6 @@ async fn anh_xa_dong_vao_chinh_no_khong_doi_gi() {
             Some(crews.viewer)
         );
         assert_eq!(count(alpha, "crew_role_perms", crews.alpha.id()).await, 3, "all, write, read");
-    })
-    .await
-    .unwrap();
-}
-
-/// Hook lỗi ở bước đóng băng (database của nó…): lỗi của bước, lượt không thành `failed`, chạy lại thì tiếp.
-#[tokio::test]
-async fn hook_loi_o_buoc_dong_bang_thi_chay_lai() {
-    TestDatabase::run(async |test| {
-        let remap = ByName::roles();
-        let app = crew_app(test, Crew::new(Some(remap.clone()))).await;
-        let crews = crews(&app).await;
-        let service = app.api::<TenantRelocations>().unwrap();
-        let merge = merge_beta(crews.alpha.id());
-        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
-        remap.down.store(true, Ordering::SeqCst);
-        let mut failed = None;
-        for _ in 0..10 {
-            match service.step(started.id, "test").await {
-                Ok(step) => assert_ne!(step.state, "failed", "{step:?}"),
-                Err(error) => {
-                    failed = Some(error);
-                    break;
-                }
-            }
-        }
-        assert!(failed.is_some(), "the freeze step reports the hook's error");
-        assert_ne!(service.get(started.id).await.unwrap().state, "failed");
-        remap.down.store(false, Ordering::SeqCst);
-        let done = service.run(started.id, "test").await.unwrap();
-        assert_eq!(done.state, "done", "{done:?}");
-        let alpha = crews.alpha.database();
-        assert_eq!(
-            column_of(alpha, "crew_members", "role_id", crews.boss).await,
-            Some(crews.alpha_admin)
-        );
-    })
-    .await
-    .unwrap();
-}
-
-/// Khách nhận ghi được tới lúc đóng băng: luật nó tạo sau kế hoạch trùng luật (đã viết lại) sắp sang thì bước đóng băng
-/// tính lại xung đột và dừng lượt trước khi chép gì, hai khách phục vụ lại — không để bước kiểm lệch mãi.
-#[tokio::test]
-async fn xung_dot_moi_sau_ke_hoach_thi_dong_bang_dung_luot() {
-    TestDatabase::run(async |test| {
-        let mut crew = Crew::new(Some(ByName::roles()));
-        crew.references.push(("crew_rules", "role_id"));
-        let app = crew_app(test, crew).await;
-        let crews = crews(&app).await;
-        rule(crews.beta.database(), crews.beta.id(), crews.beta_admin).await;
-        let service = app.api::<TenantRelocations>().unwrap();
-        let merge = merge_beta(crews.alpha.id());
-        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
-        rule(crews.alpha.database(), crews.alpha.id(), crews.alpha_admin).await;
-        let stopped = service.run(started.id, "test").await.unwrap();
-        assert_eq!(stopped.state, "failed", "{stopped:?}");
-        assert!(
-            stopped.error.as_deref().is_some_and(|error| error.contains("appeared after the plan")),
-            "{stopped:?}"
-        );
-        assert!(stopped.tables.is_empty(), "nothing copied: {stopped:?}");
-        assert_eq!(count(crews.alpha.database(), "crew_members", crews.alpha.id()).await, 0);
-        assert_eq!(tenant(&app, SOURCE).await.status().as_str(), "active");
-        assert_eq!(tenant(&app, TARGET).await.status().as_str(), "active");
-    })
-    .await
-    .unwrap();
-}
-
-/// Lượt gộp không chạm dòng được ánh xạ cũng được bước đóng băng kiểm lại: khách nhận tạo role `viewer` sau kế hoạch
-/// (trùng tên `viewer` sắp sang) thì lượt dừng. Còn phiên (`ephemeral`) khách bị gộp tạo sau kế hoạch, trỏ tới thành
-/// viên sắp đi, không chặn: bước dọn xoá nó cùng khách.
-#[tokio::test]
-async fn dong_bang_kiem_lai_xung_dot_cua_moi_luot_gop() {
-    TestDatabase::run(async |test| {
-        let app = crew_app(test, Crew::new(Some(ByName::roles()))).await;
-        let crews = crews(&app).await;
-        let service = app.api::<TenantRelocations>().unwrap();
-        let merge = merge_beta(crews.alpha.id());
-        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
-        role(crews.alpha.database(), crews.alpha.id(), "viewer", &[]).await;
-        let stopped = service.run(started.id, "test").await.unwrap();
-        assert_eq!(stopped.state, "failed", "{stopped:?}");
-        assert!(
-            stopped.error.as_deref().is_some_and(|error| error.contains("appeared after the plan")),
-            "{stopped:?}"
-        );
-        assert_eq!(tenant(&app, SOURCE).await.status().as_str(), "active");
-    })
-    .await
-    .unwrap();
-
-    TestDatabase::run(async |test| {
-        let app = crew_app(test, Crew::new(Some(ByName::roles()))).await;
-        let crews = crews(&app).await;
-        let service = app.api::<TenantRelocations>().unwrap();
-        let merge = merge_beta(crews.alpha.id());
-        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
-        insert(
-            crews.beta.database(),
-            "crew_sessions",
-            &["id", "tenant_id", "member_id"],
-            vec![Uuid::now_v7().into(), crews.beta.id().as_uuid().into(), crews.boss.into()],
-        )
-        .await;
-        let done = service.run(started.id, "test").await.unwrap();
-        assert_eq!(done.state, "done", "{done:?}");
-        assert_eq!(count(crews.beta.database(), "crew_sessions", crews.beta.id()).await, 0);
-        assert_eq!(count(crews.alpha.database(), "crew_sessions", crews.alpha.id()).await, 0);
     })
     .await
     .unwrap();
