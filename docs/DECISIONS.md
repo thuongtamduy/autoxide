@@ -1666,7 +1666,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   uuid)` / `::uuid`, SQLite `==` và `COLLATE BINARY | NOCASE | RTRIM`, `TABLESAMPLE`, `INDEXED BY`, `ONLY (t) n`,
   bảng trong ngoặc của mục `FROM` (có tên gắn sau ngoặc thì chỉ vế lọc trong ngoặc tính), `INSERT … WITH … SELECT`, tên
   trích dẫn trùng từ khoá, phép tập hợp của các khối trong ngoặc làm mục `FROM` (`((SELECT …) UNION (SELECT …)) u`),
-  tên gắn `AS` trong danh sách chọn của `INSERT … SELECT`, tên gắn trùng chính tên bảng (`FROM t t`). Kiểm độc lập nhiều lượt, lần cuối 20/12/2026 (kèm fuzz đối
+  tên gắn `AS` trong danh sách chọn của `INSERT … SELECT`, tên gắn trùng chính tên bảng (`FROM t t`),
+  `excluded.tenant_id = t.tenant_id` (đảo hai vế). Lỗi nói rõ phải sửa gì: câu có dạng chốt chặn không đọc (viết
+  lại), hay bảng nào thiếu vế lọc đọc được. Kiểm độc lập nhiều lượt, lần cuối 20/12/2026 (kèm fuzz đối
   chiếu dữ liệu thật trên database).
   Vì (không đổi sang bộ phân tích SQL, do AI đo 17/12/2026, bản release, cùng máy): chốt đọc chữ tốn 2,9–10,6 µs/câu
   (UPDATE 148 ký tự … SELECT có JOIN + subquery 450 ký tự); riêng bước phân tích của `sqlparser` 0.64 (bản mới nhất)
@@ -1702,7 +1704,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khi ghi kèm schema (`pg_catalog.pg_stats`); hàm Postgres chạy SQL nhận ở dạng chuỗi (`query_to_xml*`,
   `cursor_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`: chuỗi có thể là tham số, chốt chặn không thấy giá trị); hai
   chuỗi Postgres liền nhau (database nối chúng khi cách bởi xuống dòng: tên bảng ghép từ hai chuỗi); hàm Postgres đọc
-  thẳng tệp / trang dữ liệu (`pg_read_file`, `pg_read_binary_file`, `get_raw_page`); bảng SQLite giữ mẫu hay trang thô
+  thẳng tệp / trang / WAL (`pg_read_file`, `get_raw_page`, `bt_page_items` và họ `pageinspect`, `lo_import`,
+  `pg_logical_slot_*_changes`, `pg_get_wal_*_info`); hàm module tự tạo mang tên từ nối (Postgres `natural(…)`,
+  `full(…)`: đọc là hàm, không mở phép nối; `join(` không đứng sau một mục `FROM` thì không phân định được — từ chối);
+  chỉ mục "contains" của SQLite (`<bảng>_<cột>_text`, FTS5 chung mọi khách) chỉ đọc theo dạng kernel dựng — bảng dẫn
+  xuất riêng nối `<bảng>.rowid = m.rowid` với chính bảng khách đó (đã lọc) ở khối ngoài —, bảng phụ của nó không bao
+  giờ; vế lọc dạng khác `<tên>.tenant_id = <tham số>` (`IN ($1)`, `IS`, `IS NOT DISTINCT FROM`, `(n.tenant_id) = $1`)
+  không được đọc — viết dạng thường; tên bảng khách là một từ trong chuỗi (`'about notes_note'`) — gắn chuỗi làm tham
+  số; bảng SQLite giữ mẫu hay trang thô
   của mọi bảng (`sqlite_stat1`…`sqlite_stat4` do `ANALYZE` / `PRAGMA optimize` ghi, `sqlite_dbpage`, `dbstat`); tên
   bảng khách dùng làm tên gắn của thứ khác (cột chọn `count(*) notes_note`: đọc như một lần dùng bảng — đặt tên khác); lối thoát trong
   `E'…'` được giải như Postgres (`\x5f`, `\137`, `\u005f`) trước khi tìm tên bảng, lối thoát không ra ký tự thì từ chối. Sổ bảng

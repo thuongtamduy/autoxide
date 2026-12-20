@@ -367,3 +367,100 @@ fn ten_gan_trung_ten_bang_duoc_nhan() {
     refused(DbBackend::Sqlite, "SELECT * FROM notes_note notes_note");
     refused(DbBackend::Sqlite, "SELECT * FROM notes_note notes_tag WHERE notes_tag.tenant_id = ?");
 }
+
+// Postgres cho hàm do module tạo mang tên từ nối (`natural`, `full`, `inner`, `cross`, `join`): `natural(` không mở
+// phép nối, nên `OR` sau nó vẫn cạnh vế lọc. Phép nối thật với bảng dẫn xuất (`JOIN (`) vẫn đọc được.
+#[test]
+fn ham_ten_tu_noi_khong_mo_menh_de_gia() {
+    for function in ["natural", "full", "inner", "cross", "join"] {
+        for sql in [
+            format!(
+                "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND {function}(1) OR true"
+            ),
+            format!("DELETE FROM notes_note WHERE tenant_id = $1 AND {function}(1) OR true"),
+            format!(
+                "UPDATE notes_note SET title = 'x' WHERE tenant_id = $1 AND {function}(1) OR true"
+            ),
+        ] {
+            refused(DbBackend::Postgres, &sql);
+        }
+    }
+    for backend in [DbBackend::Postgres, DbBackend::Sqlite] {
+        let p = if backend == DbBackend::Postgres { "$1" } else { "?" };
+        for sql in [
+            format!(
+                "SELECT n.id FROM notes_note n JOIN (SELECT 1 AS k) x ON true WHERE n.tenant_id = {p}"
+            ),
+            format!(
+                "SELECT n.id FROM notes_note n LEFT JOIN (SELECT 1 AS k) x ON true WHERE n.tenant_id = {p}"
+            ),
+            format!("SELECT n.id FROM (SELECT 1 AS k) x JOIN notes_note n ON n.tenant_id = {p}"),
+        ] {
+            accepted(backend, &sql);
+        }
+    }
+}
+
+// Postgres: trang index / bảng (`pageinspect`), tệp qua large object, WAL và logical decoding.
+#[test]
+fn trang_index_wal_va_tep_bi_tu_choi() {
+    for sql in [
+        "SELECT itemoffset, data FROM bt_page_items('notes_note_tenant_list_idx', 1)",
+        "SELECT data FROM bt_page_items($1, 1)",
+        "SELECT lo_get(lo_import('/data/base/1/2'))",
+        "SELECT data FROM pg_logical_slot_peek_changes('slot', NULL, NULL)",
+        "SELECT block_data FROM pg_get_wal_block_info('0/0', '1/0')",
+    ] {
+        refused(DbBackend::Postgres, sql);
+    }
+}
+
+// SQLite: chỉ mục "contains" (FTS5, chung mọi khách) chỉ đọc theo dạng kernel dựng — nối `rowid` với bảng khách đã
+// lọc; bảng phụ của nó không bao giờ.
+#[test]
+fn chi_muc_contains_chi_doc_qua_bang_khach() {
+    let kernel = r#"SELECT "notes_note".* FROM (SELECT rowid AS "rowid" FROM "notes_note_title_text" WHERE "notes_note_title_text" MATCH ?) AS "m" CROSS JOIN "notes_note" WHERE "notes_note".rowid = "m"."rowid" AND "notes_note"."tenant_id" = ?"#;
+    accepted(DbBackend::Sqlite, kernel);
+    accepted(
+        DbBackend::Sqlite,
+        &format!(
+            r#"SELECT "notes_note"."id" FROM ({kernel}) AS "notes_note" WHERE "notes_note"."tenant_id" = ? ORDER BY "notes_note"."id""#
+        ),
+    );
+    for sql in [
+        "SELECT rowid FROM notes_note_title_text WHERE notes_note_title_text MATCH 'ceo 9'",
+        "SELECT block FROM notes_note_title_text_data",
+        "SELECT * FROM notes_note_title_text_idx",
+        // Không nối theo `rowid`: trả `rowid` khớp của mọi khách.
+        "SELECT m.rowid FROM (SELECT rowid FROM notes_note_title_text WHERE notes_note_title_text MATCH 'x') m \
+         CROSS JOIN notes_note n WHERE n.tenant_id = ?",
+        // `OR` cạnh vế nối.
+        "SELECT m.rowid FROM (SELECT rowid FROM notes_note_title_text WHERE notes_note_title_text MATCH 'x') m \
+         CROSS JOIN notes_note n WHERE n.rowid = m.rowid OR true AND n.tenant_id = ?",
+        // Nối với bảng khác, không phải bảng gốc của chỉ mục.
+        "SELECT m.rowid FROM (SELECT rowid FROM notes_note_title_text WHERE notes_note_title_text MATCH 'x') m \
+         CROSS JOIN notes_tag t WHERE t.rowid = m.rowid AND t.tenant_id = ?",
+        // Chỉ mục trong subquery của biểu thức, không phải bảng dẫn xuất.
+        "SELECT n.id FROM notes_note n WHERE n.tenant_id = ? AND EXISTS (SELECT 1 FROM notes_note_title_text \
+         WHERE notes_note_title_text MATCH 'x')",
+        "SELECT * FROM main.notes_note_title_text",
+    ] {
+        refused(DbBackend::Sqlite, sql);
+    }
+}
+
+// `excluded.tenant_id = t.tenant_id` đọc như chiều ngược lại.
+#[test]
+fn excluded_dao_hai_ve_duoc_nhan() {
+    accepted(
+        DbBackend::Postgres,
+        "INSERT INTO notes_note AS n (id, tenant_id, title) VALUES ($2, $1, 'x') ON CONFLICT (id) \
+         DO UPDATE SET title = excluded.title WHERE excluded.tenant_id = n.tenant_id",
+    );
+    // Không lọc dòng đang có theo cột của bảng đích thì vẫn chặn.
+    refused(
+        DbBackend::Postgres,
+        "INSERT INTO notes_note AS n (id, tenant_id, title) VALUES ($2, $1, 'x') ON CONFLICT (id) \
+         DO UPDATE SET title = excluded.title WHERE excluded.tenant_id = excluded.tenant_id",
+    );
+}

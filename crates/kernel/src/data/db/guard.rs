@@ -48,13 +48,21 @@
 //! without naming one (`table_to_xml`, `schema_to_xml`, `database_to_xml`, `pg_stats`, `pg_statistic`), also written
 //! with a schema (`pg_catalog.pg_stats`), the Postgres functions that run SQL given as a string, which may be a bound
 //! parameter the guard does not read (`query_to_xml`, `cursor_to_xml`, `ts_stat`, `ts_rewrite`, `dblink`), the Postgres
-//! functions that read data files or pages (`pg_read_file`, `pg_read_binary_file`, `get_raw_page`), the SQLite tables
-//! that hold samples or raw pages of every table (`sqlite_stat1`…`sqlite_stat4`, `sqlite_dbpage`, `dbstat`), and two
-//! Postgres strings in a row (joined across a line break). A tenant table's name used as an alias of something else
-//! (a select-list column `count(*) notes_note`) is read as a use of that table and needs its filter: name it otherwise. Escapes in a Postgres `E'…'` string are decoded before the
-//! guard looks for a tenant table's name in it; an escape that is not one character is refused. Views with a
-//! `tenant_id` column are tenant tables too. It does not see SQL assembled at run time from several
-//! strings (`'notes_' || 'note'`, `format(…)`). What it does not claim: it reads the SQL text, not a parsed tree.
+//! functions that read data files, pages, WAL or logical decoding (`pg_read_file`, `get_raw_page`, `bt_page_items`,
+//! `lo_import`, `pg_logical_slot_get_changes`, `pg_get_wal_block_info`…), the SQLite tables that hold samples or raw
+//! pages of every table (`sqlite_stat1`…`sqlite_stat4`, `sqlite_dbpage`, `dbstat`), and two Postgres strings in a row
+//! (joined across a line break). The SQLite "contains" index of a tenant table (`<table>_<column>_text`, FTS5, every
+//! tenant's rows) is read only as the kernel's search reads it: alone in a derived table `(SELECT rowid … ) m` joined
+//! in the enclosing block by `<table>.rowid = m.rowid` to that tenant table; its shadow tables never.
+//!
+//! Only `<name>.tenant_id = <tenant parameter>` (either side, forms above) is read as a filter: `IN ($1)`, `IS`,
+//! `IS NOT DISTINCT FROM`, a bracketed column `(n.tenant_id) = $1`, `(SELECT $1)` and casts through other types are
+//! not — write the plain form. A tenant table's name used as an alias of something else (a select-list column
+//! `count(*) notes_note`), or as a word inside a string (`title = 'about notes_note'`, read as SQL run dynamically),
+//! is refused: name it otherwise, or bind the string as a parameter. Escapes in a Postgres `E'…'` string are decoded
+//! before the guard looks for a tenant table's name in it; an escape that is not one character is refused. Views with
+//! a `tenant_id` column are tenant tables too. It does not see SQL assembled at run time from several strings
+//! (`'notes_' || 'note'`, `format(…)`). What it does not claim: it reads the SQL text, not a parsed tree.
 //! Module code runs in the same process and is trusted; the guard stops mistakes, not a hostile module.
 
 use std::collections::BTreeSet;
@@ -69,12 +77,17 @@ use crate::error::Error;
 mod keywords;
 mod operands;
 mod scopes;
+mod text_tables;
 mod tokens;
 mod writes;
+use keywords::{AFTER_TABLE, NOT_ALIAS};
 use operands::Operands;
 use scopes::{Scopes, ends_filter, from_item_paren, on_reach, opens_block, scopes};
 use tokens::{Token, tokens};
 use writes::{assignments, insert_select_fits, insert_tenant_values, set_problem, single_upsert};
+
+// Bảng trả về khi câu có thứ chốt chặn không đọc chắc được (không phải thiếu vế lọc của một bảng).
+const UNREADABLE: &str = "(statement the tenant guard cannot read)";
 
 // Sổ bảng cấp khách của tiến trình: bảng của mọi record `scope = tenant` mà module khai (`Manifest::records`, ghi khi
 // dựng `Modules`), cộng mọi bảng có cột `tenant_id` trong schema thật trừ bảng control-plane (ghi ở
@@ -159,10 +172,22 @@ pub(crate) fn check(tenant: Option<Uuid>, statement: &Statement) -> Result<(), E
                 sql = %sql,
                 "a statement on a tenant handle touches a tenant table without filtering by the tenant; refused"
             );
-            Err(Error::internal(format!(
-                "statement on a tenant handle reads or writes `{table}` without `tenant_id = <tenant>`; \
-                 build it with the `db` query builder or add the tenant filter: {sql}"
-            )))
+            // Lỗi nói rõ phải sửa gì: câu không đọc được, hay thiếu vế lọc đọc được cho một bảng.
+            Err(Error::internal(if table == UNREADABLE {
+                format!(
+                    "statement on a tenant handle uses SQL the tenant guard cannot read (a form it refuses, \
+                     listed in the docs of `data/db/guard.rs`); write it another way or build it with the `db` \
+                     query builder: {sql}"
+                )
+            } else {
+                format!(
+                    "statement on a tenant handle reads or writes `{table}` without a tenant filter the guard \
+                     can read: give each use of `{table}` its own `<alias>.tenant_id = <tenant parameter>` standing \
+                     alone in the `WHERE` / `ON` of its query block (an `INSERT` writes the tenant parameter into \
+                     `tenant_id`), and avoid the forms the guard refuses (listed in the docs of \
+                     `data/db/guard.rs`); or build it with the `db` query builder: {sql}"
+                )
+            }))
         }
     }
 }
@@ -199,97 +224,6 @@ pub(crate) fn check_control_plane(
         }
     }
 }
-
-// Từ không bao giờ là alias của bảng (từ khoá có thể đứng ngay sau tên bảng).
-const NOT_ALIAS: &[&str] = &[
-    "all",
-    "and",
-    "as",
-    "asc",
-    "by",
-    "case",
-    "conflict",
-    "cross",
-    "default",
-    "delete",
-    "desc",
-    "distinct",
-    "do",
-    "else",
-    "end",
-    "except",
-    "exists",
-    "fetch",
-    "for",
-    "from",
-    "full",
-    "group",
-    "having",
-    "in",
-    "indexed",
-    "inner",
-    "insert",
-    "intersect",
-    "into",
-    "is",
-    "join",
-    "lateral",
-    "left",
-    "limit",
-    "natural",
-    "not",
-    "nulls",
-    "offset",
-    "on",
-    "only",
-    "or",
-    "order",
-    "outer",
-    "returning",
-    "right",
-    "select",
-    "set",
-    "tablesample",
-    "then",
-    "union",
-    "update",
-    "using",
-    "values",
-    "when",
-    "where",
-    "window",
-    "with",
-];
-
-// Từ đứng được ngay sau một bảng (và tên gắn của nó).
-const AFTER_TABLE: &[&str] = &[
-    "cross",
-    "default",
-    "except",
-    "fetch",
-    "for",
-    "full",
-    "group",
-    "having",
-    "inner",
-    "intersect",
-    "join",
-    "left",
-    "limit",
-    "natural",
-    "offset",
-    "on",
-    "order",
-    "returning",
-    "right",
-    "select",
-    "set",
-    "union",
-    "using",
-    "values",
-    "where",
-    "window",
-];
 
 // Tên (thường hay trong ngoặc) ở một token: tiền tố của cột, tên collation.
 fn identifier(token: &Token) -> Option<&str> {
@@ -452,7 +386,7 @@ fn problem(
             || dump
             || joined_text
         {
-            return Some("(statement the tenant guard cannot read)".to_owned());
+            return Some(UNREADABLE.to_owned());
         }
     }
     let mut references = Vec::new();
@@ -591,6 +525,15 @@ fn problem(
         }
         references.push(Reference { table: name.clone(), binding, into, at: index, within });
     }
+    // Chỉ mục "contains" của bảng khách (SQLite FTS5, chung mọi khách, không có `tenant_id`): chỉ nhận dạng kernel dựng.
+    if tokens.iter().any(|token| {
+        identifier(token).is_some_and(|name| text_tables::index_of(name, registered).is_some())
+    }) {
+        let scope = scope.get_or_insert_with(|| scopes(&tokens));
+        if let Some(index) = text_tables::problem(&tokens, scope, &references, registered) {
+            return Some(index);
+        }
+    }
     let first = references.first()?;
     // Từ khoá không ngoặc mà chốt chặn không phân định được là từ khoá hay tên (`keywords::classify`).
     if tokens.contains(&Token::Ambiguous) {
@@ -673,7 +616,13 @@ fn problem(
         // Vế lọc: cột khách (có thể ghi tên gắn, `COLLATE` an toàn) so với giá trị của khách (tham số, `($1)`, Postgres
         // `CAST($1 AS uuid)`), hay đảo hai vế; vế phải là `excluded.tenant_id` (upsert) thì vế kết thúc ở token thứ ba
         // sau `=`. `first` / `last`: token đầu / cuối của cả vế.
-        let found = if let Some((column, first)) = operands.column_to(index - 1) {
+        let reversed = (index >= 3 && excluded_at(index - 3))
+            .then(|| operands.column_from(index + 1))
+            .flatten();
+        let found = if let Some((column, last)) = reversed {
+            // `excluded.tenant_id = t.tenant_id` (đảo hai vế).
+            Some((column, index - 3, last, true))
+        } else if let Some((column, first)) = operands.column_to(index - 1) {
             if let Some(last) = operands.tenant_value_from(index + 1) {
                 Some((column, first, last, false))
             } else if excluded_at(index + 1) {

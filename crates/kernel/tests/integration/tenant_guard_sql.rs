@@ -321,7 +321,7 @@ async fn cau_lot_bi_chan_cau_hop_le_duoc_nhan_tren_hai_khach() {
             let refused = read.sql(leak.sql).all::<(String,)>().await;
             let message = format!("{refused:?}");
             assert!(
-                message.contains("without `tenant_id = <tenant>`"),
+                message.contains("statement on a tenant handle"),
                 "not refused by the guard: {} → {message}",
                 leak.sql
             );

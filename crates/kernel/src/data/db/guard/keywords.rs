@@ -122,6 +122,31 @@ pub(super) fn classify(tokens: &mut [Token], backend: DbBackend) {
                     && matches!(next, Some(Token::Name(_) | Token::Quoted(_)))
                     && next_word(2) == Some("as"),
             ),
+            // Postgres: `full`, `inner`, `cross`, `natural`, `outer` là tên hàm được (module tự tạo); từ khoá không bao
+            // giờ đứng ngay trước `(` — `natural(1)` là hàm, không mở phép nối (để `OR` sau nó lộ ra). `left(…)` /
+            // `right(…)`: `opens_clause` đã coi là hàm.
+            (DbBackend::Postgres, word)
+                if JOIN_WORDS.contains(&word)
+                    && !matches!(word, "left" | "right")
+                    && next == Some(&Token::Open) =>
+            {
+                Class::Name
+            }
+            // `join(` (cả hai database): phép nối với bảng dẫn xuất ngay sau một mục `FROM` (tên bảng / tên gắn, ngoặc
+            // đóng, từ nối), hay hàm tên `join` (Postgres cho phép) trong một biểu thức — sau từ khoá / phép toán /
+            // toán hạng khác. Không đọc chắc thì từ chối.
+            (_, "join") if next == Some(&Token::Open) => {
+                let after_item = match before {
+                    Some(Token::Close | Token::Quoted(_)) => true,
+                    Some(Token::Name(name)) => {
+                        JOIN_WORDS.contains(&name.as_str())
+                            || !(BEFORE_OPERAND.contains(&name.as_str())
+                                || NOT_ALIAS.contains(&name.as_str()))
+                    }
+                    _ => false,
+                };
+                if named || !after_item { Class::Ambiguous } else { continue }
+            }
             (DbBackend::Sqlite, word) if JOIN_WORDS.contains(&word) => {
                 // `left(…)` / `right(…)`: hàm — giữ nguyên, `opens_clause` không coi là mệnh đề.
                 if !named && matches!(word, "left" | "right") && next == Some(&Token::Open) {
@@ -188,7 +213,7 @@ fn update_sets(tokens: &[Token], backend: DbBackend) -> Vec<usize> {
     // Tên bảng / tên gắn: tên thường không phải từ khoá mà chốt chặn đọc (và không phải `COLLATE`, nhận một tên sau nó).
     let ident = |index: usize| match tokens.get(index) {
         Some(Token::Quoted(_)) => true,
-        Some(Token::Name(name)) => !super::NOT_ALIAS.contains(&name.as_str()) && name != "collate",
+        Some(Token::Name(name)) => !NOT_ALIAS.contains(&name.as_str()) && name != "collate",
         _ => false,
     };
     let mut sets = Vec::new();
@@ -276,9 +301,122 @@ pub(super) const DUMPS: &[&str] = &[
     "pg_read_file",
     "pg_read_binary_file",
     "get_raw_page",
+    // `pageinspect`: trang của bảng / index (khoá index gồm `tenant_id` và cột kế của mọi khách).
+    "bt_page_items",
+    "bt_page_stats",
+    "bt_multi_page_stats",
+    "bt_metap",
+    "heap_page_items",
+    "heap_page_item_attrs",
+    "tuple_data_split",
+    "brin_page_items",
+    "gin_leafpage_items",
+    "gist_page_items",
+    "gist_page_items_bytea",
+    "hash_page_items",
+    // Đọc tệp của máy chủ vào large object; WAL và logical decoding (nội dung dòng của mọi khách).
+    "lo_import",
+    "pg_logical_slot_peek_changes",
+    "pg_logical_slot_get_changes",
+    "pg_logical_slot_peek_binary_changes",
+    "pg_logical_slot_get_binary_changes",
+    "pg_get_wal_block_info",
+    "pg_get_wal_record_info",
+    "pg_get_wal_records_info",
 ];
 
 // Như `DUMPS`, của SQLite: bảng thống kê do `ANALYZE` (kernel chạy `PRAGMA optimize`) ghi — `sqlite_stat4` giữ mẫu
 // giá trị cột có index của mọi khách — và bảng ảo đọc trang thô của tệp database.
 pub(super) const SQLITE_DUMPS: &[&str] =
     &["sqlite_stat1", "sqlite_stat2", "sqlite_stat3", "sqlite_stat4", "sqlite_dbpage", "dbstat"];
+
+// Từ không bao giờ là alias của bảng (từ khoá có thể đứng ngay sau tên bảng).
+pub(super) const NOT_ALIAS: &[&str] = &[
+    "all",
+    "and",
+    "as",
+    "asc",
+    "by",
+    "case",
+    "conflict",
+    "cross",
+    "default",
+    "delete",
+    "desc",
+    "distinct",
+    "do",
+    "else",
+    "end",
+    "except",
+    "exists",
+    "fetch",
+    "for",
+    "from",
+    "full",
+    "group",
+    "having",
+    "in",
+    "indexed",
+    "inner",
+    "insert",
+    "intersect",
+    "into",
+    "is",
+    "join",
+    "lateral",
+    "left",
+    "limit",
+    "natural",
+    "not",
+    "nulls",
+    "offset",
+    "on",
+    "only",
+    "or",
+    "order",
+    "outer",
+    "returning",
+    "right",
+    "select",
+    "set",
+    "tablesample",
+    "then",
+    "union",
+    "update",
+    "using",
+    "values",
+    "when",
+    "where",
+    "window",
+    "with",
+];
+
+// Từ đứng được ngay sau một bảng (và tên gắn của nó).
+pub(super) const AFTER_TABLE: &[&str] = &[
+    "cross",
+    "default",
+    "except",
+    "fetch",
+    "for",
+    "full",
+    "group",
+    "having",
+    "inner",
+    "intersect",
+    "join",
+    "left",
+    "limit",
+    "natural",
+    "offset",
+    "on",
+    "order",
+    "returning",
+    "right",
+    "select",
+    "set",
+    "union",
+    "using",
+    "values",
+    "where",
+    "window",
+];
