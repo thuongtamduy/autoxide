@@ -4,3 +4,5 @@
   was in the records, right after a public call. `RequestLinks::request_link_mail` answers `None` for an address that
   matched no one. The table of asks (`privacy_request_link`) is left out of the tenant data export: a row stays only
   for an address that matched.
+  The message the mailing module (`notifications`) sends on a match still shows in its send log and its part of the
+  tenant data export.

@@ -444,8 +444,8 @@ impl Bounces {
         Ok(Bounce { row })
     }
 
-    /// `address` có dấu chặn thư riêng tư (`crate::private::block`) ở khách `tenant`. Đọc `read_latest()`: quyết định
-    /// gửi hay bỏ thư.
+    /// `address` có dấu chặn thư riêng tư (`crate::private::block`) đã đủ ngưỡng dội ở khách `tenant`. Đọc
+    /// `read_latest()`: quyết định gửi hay bỏ thư.
     pub(crate) async fn private_blocked(
         &self,
         tenant: &TenantContext,
@@ -453,7 +453,7 @@ impl Bounces {
     ) -> Result<bool, Error> {
         let Some(messages) = &self.messages else { return Ok(false) };
         let blocks = messages.private_blocks(tenant, address).await?;
-        let blocked = crate::private::blocked(tenant, blocks).await?;
+        let blocked = crate::private::blocked(tenant, blocks, self.hard_limit).await?;
         if blocked {
             metrics::counter!("mail_skipped_suppressed_total").increment(1);
         }

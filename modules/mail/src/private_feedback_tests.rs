@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_testkit::http::{Method, StatusCode};
@@ -12,7 +13,8 @@ use serde_json::json;
 
 use crate::api::{Feedback, FeedbackKind, MailFeedback};
 use crate::private_tests::{
-    Outbox, admin_view, app, blocks, bounce_book, count, drain, kept, private, private_rows, sql,
+    Outbox, admin_view, app, app_with, blocks, bounce_book, count, drain, kept, private,
+    private_rows, sql,
 };
 
 /// `Message-ID` của thư `.eml` gửi tới `to` trong `outbox`.
@@ -31,7 +33,8 @@ fn message_id_to(outbox: &Outbox, to: &str) -> String {
 async fn doi_cung_neu_thu_rieng_tu() {
     TestDatabase::run(async |test| {
         let outbox = Outbox::new();
-        let app = app(test, &outbox).await;
+        // Ngưỡng một lần dội: lần dội đầu chặn cả thư thường lẫn thư riêng tư, `suppressed` của hai bên vẫn như nhau.
+        let app = app_with(test, &outbox, &[("AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT", "1")]).await;
         let tenant = app.tenant("a").await.unwrap();
         let mailer = app.api::<dyn Mailer>().unwrap();
         let feedback = app.api::<dyn MailFeedback>().unwrap();
@@ -201,7 +204,7 @@ async fn ban_xuat_khach_khong_co_thu_rieng_tu() {
         );
         let block = messages.private_block(&tenant, "ghost@example.com").await.unwrap();
         let tx = tenant.db().begin_write().await.unwrap();
-        crate::private::block(&tx, &tenant, block).await.unwrap();
+        crate::private::block(&tx, &tenant, block, Timestamp::now()).await.unwrap();
         tx.commit().await.unwrap();
         assert_eq!((kept(&app).await, blocks(&app).await), (1, 1));
         let ids: Vec<(uuid::Uuid,)> = autoxide_testkit::all_tenants(app.database())

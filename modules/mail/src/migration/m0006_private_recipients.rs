@@ -4,8 +4,9 @@
 //!   (người nhận, tiêu đề, thân) khi còn chờ gửi, theo ID job; không vào bản xuất dữ liệu khách. Phản hồi dội tìm theo
 //!   `(tenant_id, message_id)`; xoá tài khoản theo `(tenant_id, user_id)`; lịch dọn theo `created_at` (lần xoá
 //!   trắng thư theo trạng thái / `updated_at` chỉ chạm dòng còn thư — ít).
-//! - `mail_private_blocks`: dấu chặn của thư riêng tư dội cứng; ID là HMAC của địa chỉ, không mang giờ. Hết theo hạn
-//!   sổ dội (index `created_at`).
+//! - `mail_private_blocks`: dấu chặn của thư riêng tư dội cứng; ID là HMAC của địa chỉ, không mang giờ. Đếm lần dội
+//!   như sổ dội (`strikes`, `last_strike_at`: chặn khi đủ `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`). Hết theo hạn sổ dội tính
+//!   từ lần dội cuối (index `created_at`).
 //!
 //! Chạy trên cả SQLite và Postgres.
 
@@ -45,6 +46,8 @@ impl autoxide_kernel::migration::Migration for Migration {
             Table::new(BLOCKS)
                 .column(schema::pk_uuid("id"))
                 .column(schema::uuid("tenant_id"))
+                .column(schema::integer("strikes"))
+                .column(schema::timestamp_with_time_zone("last_strike_at"))
                 .column(schema::timestamp_with_time_zone("created_at")),
         );
         plan.create_index(Index::new(BY_USER).on(TABLE, ["tenant_id", "user_id"]));

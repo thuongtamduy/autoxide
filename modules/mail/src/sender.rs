@@ -384,7 +384,13 @@ impl Sender {
                         // Thư riêng tư: dấu chặn theo HMAC, không vào sổ dội (giờ trên sổ trùng giờ dòng nhật ký đổi
                         // sang `bounced` là lộ địa chỉ của dòng đó). Khoá tính sẵn ở trên, trước transaction.
                         if let Some(block) = block {
-                            crate::private::block(&transaction, tenant, block).await?;
+                            crate::private::block(
+                                &transaction,
+                                tenant,
+                                block,
+                                autoxide_kernel::time::Timestamp::now(),
+                            )
+                            .await?;
                         }
                     } else {
                         let label =

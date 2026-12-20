@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{ALL, rest};
 use crate::api::{Subject as ApiSubject, SubjectConsents};
 use crate::entity::Subject;
-use crate::subjects::{EMAIL, Identifier, LOOKUP_KEY, hash_with};
+use crate::subjects::{EMAIL, Identifier, LOOKUP_KEY, hash_with, renew_hash};
 
 const OLD: &str = "old-root-key-for-the-rotation-test-0123456789";
 const NEW: &str = "new-root-key-for-the-rotation-test-0123456789";
@@ -122,6 +122,49 @@ async fn chu_the_ghi_bang_khoa_cu_duoc_bam_lai_khi_tra_lai() {
         assert_eq!(resolve(&app, "twin@example.com").await, current.to_string());
         let twin = hash_under(&app, &tenant, OLD, "twin@example.com").await;
         assert_eq!(row(&tenant, stale).await.lookup_hash, twin);
+    })
+    .await
+    .unwrap();
+}
+
+/// Băm lại có điều kiện (`renew_hash`): dòng đã đổi mã băm (bên khác vừa băm lại, hay chủ thể vừa bị xoá thành
+/// `erased:…`) thì không chạm — chủ thể đã xoá không sống lại, lần băm lại trễ không ghi đè lần mới hơn.
+#[tokio::test]
+async fn bam_lai_khong_ghi_de_dong_da_doi() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_SECRET_KEY", NEW)
+            .setting("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD)
+            .user("dpo", 0xd90, &ALL)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.default_tenant();
+        let at = Timestamp::now();
+        let old = hash_under(&app, &tenant, OLD, "late@example.com").await;
+        let new = hash_under(&app, &tenant, NEW, "late@example.com").await;
+        let late = insert(&tenant, old, at).await;
+        let stale = row(&tenant, late).await;
+
+        assert_eq!(renew_hash(&tenant, &stale, &new).await.unwrap(), 1);
+        // Lần thứ hai với bản đọc cũ: dòng đã mang mã mới, không đổi gì.
+        assert_eq!(renew_hash(&tenant, &stale, &new).await.unwrap(), 0);
+        assert_eq!(row(&tenant, late).await.lookup_hash, new);
+
+        // Chủ thể bị xoá sau lần đọc: không ghi mã băm tra được lên dòng đã xoá.
+        let erased = format!("erased:{}", stale.id.simple());
+        let tx = tenant.db().begin_write().await.unwrap();
+        tx.update::<Subject>()
+            .set(Subject::LOOKUP_HASH, erased.clone())
+            .filter(Subject::ID.eq(stale.id))
+            .exec()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let fresh = Subject { lookup_hash: new.clone(), ..stale };
+        assert_eq!(renew_hash(&tenant, &fresh, "another").await.unwrap(), 0);
+        assert_eq!(row(&tenant, late).await.lookup_hash, erased);
     })
     .await
     .unwrap();

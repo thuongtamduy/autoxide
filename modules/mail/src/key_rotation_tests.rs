@@ -28,7 +28,7 @@ async fn tra_duoc_dong_ghi_bang_khoa_goc_cu() {
         let rotated = log(2, vec![vec![1; 32]]);
         let removed = log(2, Vec::new());
 
-        // Ghi bằng khoá cũ: một thư thường, một thư riêng tư, một dấu chặn.
+        // Ghi bằng khoá cũ: một thư thường, một thư riêng tư, một dấu chặn (một lần dội; tra với ngưỡng 1).
         let (user, sent, private) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let entry = old
             .entry(&tenant, "Ada@Example.com", None, Status::Sent, Role::To, Some(user), sent)
@@ -45,14 +45,16 @@ async fn tra_duoc_dong_ghi_bang_khoa_goc_cu() {
         crate::private::keep(&tx, &tenant, Uuid::now_v7(), kept, &SendMail::placeholder())
             .await
             .unwrap();
-        crate::private::block(&tx, &tenant, block).await.unwrap();
+        crate::private::block(&tx, &tenant, block, autoxide_kernel::time::Timestamp::now())
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
 
         // Khoá cũ đã gỡ: không tra ra gì.
         assert_eq!(removed.find_copy(&tenant, sent, "ada@example.com").await.unwrap(), None);
         assert_eq!(removed.find_copy(&tenant, private, "bob@example.com").await.unwrap(), None);
         let blocks = removed.private_blocks(&tenant, "bob@example.com").await.unwrap();
-        assert!(!crate::private::blocked(&tenant, blocks).await.unwrap());
+        assert!(!crate::private::blocked(&tenant, blocks, 1).await.unwrap());
 
         // Khoá cũ còn trong `AUTOXIDE_SECRET_KEY_PREVIOUS`: tra ra cả ba.
         let copy = rotated.find_copy(&tenant, sent, "ada@example.com").await.unwrap();
@@ -61,7 +63,7 @@ async fn tra_duoc_dong_ghi_bang_khoa_goc_cu() {
         assert!(matches!(copy, Some((_, true))), "{copy:?}");
         let blocks = rotated.private_blocks(&tenant, "bob@example.com").await.unwrap();
         assert_eq!(blocks.len(), 2);
-        assert!(crate::private::blocked(&tenant, blocks.clone()).await.unwrap());
+        assert!(crate::private::blocked(&tenant, blocks.clone(), 1).await.unwrap());
         // Phản hồi theo địa chỉ (không nêu thư) trúng thư ghi bằng khoá cũ, trả tài khoản nhận của nó.
         let hashes = rotated.recipient_hashes(&tenant, "ada@example.com").await.unwrap();
         let tx = tenant.db().begin_write().await.unwrap();
@@ -70,7 +72,7 @@ async fn tra_duoc_dong_ghi_bang_khoa_goc_cu() {
         crate::private::unblock(&tx, blocks.clone()).await.unwrap();
         tx.commit().await.unwrap();
         assert_eq!(found, Some(user));
-        assert!(!crate::private::blocked(&tenant, blocks).await.unwrap());
+        assert!(!crate::private::blocked(&tenant, blocks, 1).await.unwrap());
     })
     .await
     .unwrap();

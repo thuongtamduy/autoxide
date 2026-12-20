@@ -190,7 +190,7 @@ impl Bounces {
         {
             let block = messages.private_block(tenant, address).await?;
             let transaction = tenant.db().begin_write().await?;
-            crate::private::block(&transaction, tenant, block).await?;
+            crate::private::block(&transaction, tenant, block, at).await?;
             crate::private::reported(&transaction, id, status).await?;
             transaction.commit().await?;
             // Như lần dội cứng đầu của một địa chỉ mới ở thư thường (`record_hard_at`): không nói địa chỉ đã từng dội

@@ -385,7 +385,7 @@ async fn lich_don_giu_thu_rieng_tu_con_cho() {
         );
         let block = messages.private_block(&tenant, "dan@example.com").await.unwrap();
         let tx = tenant.db().begin_write().await.unwrap();
-        crate::private::block(&tx, &tenant, block).await.unwrap();
+        crate::private::block(&tx, &tenant, block, Timestamp::now()).await.unwrap();
         tx.commit().await.unwrap();
         assert_eq!(sweep(365, 1).await, 0);
         let tx = all_tenants(app.database()).begin_write().await.unwrap();
@@ -404,8 +404,8 @@ async fn lich_don_giu_thu_rieng_tu_con_cho() {
 }
 
 /// Máy chủ SMTP từ chối hẳn thư riêng tư (`550 5.1.1`): người giữ cả `mail.bounces.read` lẫn `mail.messages.read` thấy
-/// mọi API mail y như chưa có thư (không dòng nhật ký, sổ dội, event, lần dùng kết nối), thư bị xoá, dấu chặn ẩn giữ cho
-/// thư riêng tư sau không gửi lại. Thư thường tới cùng địa chỉ dội thì vào sổ như thường; xoá dòng sổ
+/// mọi API mail y như chưa có thư (không dòng nhật ký, sổ dội, event, lần dùng kết nối), thư bị xoá, dấu chặn ẩn (ngưỡng
+/// một lần dội) giữ cho thư riêng tư sau không gửi lại. Thư thường tới cùng địa chỉ dội thì vào sổ như thường; xoá dòng sổ
 /// đó thì gỡ cả dấu chặn.
 #[tokio::test]
 async fn smtp_tu_choi_thu_rieng_tu() {
@@ -413,7 +413,9 @@ async fn smtp_tu_choi_thu_rieng_tu() {
         let (port, _) = crate::tests::fake_smtp_answering(b"550 5.1.1 no such user\r\n").await;
         let outbox = Outbox::new();
         let url = format!("smtp://127.0.0.1:{port}");
-        let app = app_with(test, &outbox, &[("AUTOXIDE_MAIL_SMTP_URL", url.as_str())]).await;
+        let extra =
+            [("AUTOXIDE_MAIL_SMTP_URL", url.as_str()), ("AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT", "1")];
+        let app = app_with(test, &outbox, &extra).await;
         let tenant = app.tenant("a").await.unwrap();
         let mailer = app.api::<dyn Mailer>().unwrap();
         let before = admin_view(&app).await;
@@ -529,7 +531,7 @@ async fn thu_rieng_tu_bi_bo_va_phan_hoi_theo_dia_chi() {
         );
         let block = messages.private_block(&tenant, "bob@example.com").await.unwrap();
         let tx = tenant.db().begin_write().await.unwrap();
-        crate::private::block(&tx, &tenant, block).await.unwrap();
+        crate::private::block(&tx, &tenant, block, Timestamp::now()).await.unwrap();
         tx.commit().await.unwrap();
         assert_eq!(blocks(&app).await, 1);
         let id = suppressed.json()["data"]["id"].as_str().unwrap().to_owned();
@@ -654,29 +656,6 @@ async fn tach_khach_thu_rieng_tu_dang_cho_van_gui() {
         assert_eq!(written.len(), 1, "{written:?}");
         assert!(written[0].contains("ada@example.com"));
         assert_eq!(kept(&app).await, 0);
-    })
-    .await
-    .unwrap();
-}
-
-/// Ba lần dội cứng về cùng địa chỉ của thư riêng tư cùng lúc: một dấu chặn.
-#[tokio::test]
-async fn dau_chan_dong_thoi() {
-    TestDatabase::run(async |test| {
-        let outbox = Outbox::new();
-        let app = app(test, &outbox).await;
-        let tenant = app.tenant("a").await.unwrap();
-        let messages = crate::messages::MessageLog::new(
-            app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
-        );
-        let block = messages.private_block(&tenant, "ada@example.com").await.unwrap();
-        let write = async || {
-            let tx = tenant.db().begin_write().await.unwrap();
-            crate::private::block(&tx, &tenant, block).await.unwrap();
-            tx.commit().await.unwrap();
-        };
-        tokio::join!(write(), write(), write());
-        assert_eq!(blocks(&app).await, 1);
     })
     .await
     .unwrap();

@@ -24,8 +24,10 @@
 //! - **Dấu chặn** (`mail_private_blocks`): dội cứng của thư riêng tư (lúc gửi, hay phản hồi nêu `Message-ID`) KHÔNG
 //!   vào sổ dội (giờ ghi trên sổ khớp giờ một yêu cầu qua API công khai là lộ địa chỉ), mà thành dấu chặn chỉ có ID là
 //!   HMAC của địa chỉ ([`MessageLog::private_block`](crate::messages::MessageLog::private_block)) — không API nào liệt
-//!   kê, không đảo ra địa chỉ. Thư riêng tư sau tới địa chỉ đó bị bỏ; thư thường không bị ảnh hưởng. Hết sau
-//!   `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS`. Gỡ chặn / xoá dòng sổ dội của địa chỉ gỡ cả dấu chặn.
+//!   kê, không đảo ra địa chỉ. Đếm lần dội cùng luật với sổ dội (`AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`, mỗi lần tính cách
+//!   nhau ít nhất 24 giờ): một lần dội do hộp thư cấu hình sai tạm thời không chặn im lặng thư trả lời chủ thể. Đủ
+//!   ngưỡng thì thư riêng tư sau tới địa chỉ đó bị bỏ; thư thường không bị ảnh hưởng. Hết sau
+//!   `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` tính từ lần dội cuối. Gỡ chặn / xoá dòng sổ dội của địa chỉ gỡ cả dấu chặn.
 //! - **Khiếu nại** về thư riêng tư (phản hồi nêu `Message-ID`) vào sổ dội như mọi khiếu nại: chặn mọi thư tới địa chỉ
 //!   đó, kể cả quảng cáo (NĐ 91/2020/NĐ-CP Điều 13 khoản 4). Giờ khiếu nại do chính chủ địa chỉ quyết, không theo giờ
 //!   một yêu cầu, và khiếu nại như vậy cũng đến với thư thường — sổ dội không nói được nó về thư nào.
@@ -38,7 +40,7 @@
 //! - Tách khách: job không đi theo (kernel chỉ chờ job tới hạn chạy xong), bảng này cũng ở lại khách nguồn — job chạy
 //!   tiếp ở đó, đủ địa chỉ. Gộp khách: kernel đưa mọi job chưa xong của khách bị gộp vào dead-letter, như mọi thư.
 
-use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey, TenantTx};
+use autoxide_kernel::db::{AllTenants, Bounds, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
@@ -84,6 +86,10 @@ pub(crate) mod entity {
         #[record(primary_key)]
         pub id: Uuid,
         pub tenant_id: TenantKey,
+        /// Số lần dội đã tính, như cột `strikes` của sổ dội: chặn khi đạt `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`.
+        pub strikes: i32,
+        /// Lần dội cuối được tính (cách lần trước ít nhất `STRIKE_GAP_HOURS` giờ).
+        pub last_strike_at: Timestamp,
         /// Lần dội cuối: hạn giữ tính từ đây. Không API nào đọc.
         pub created_at: Timestamp,
     }
@@ -229,19 +235,37 @@ pub(crate) async fn reported(
     Ok(())
 }
 
-/// Đặt (hay làm mới) dấu chặn `block` ([`MessageLog::private_block`](crate::messages::MessageLog::private_block)),
-/// trong `transaction` của lần dội cứng.
+/// Ghi một lần dội cứng vào dấu chặn `block` ([`MessageLog::private_block`](crate::messages::MessageLog::private_block)),
+/// trong `transaction` của lần dội: tạo dấu (một lần tính) hay cộng một lần tính khi lần tính trước đã cách ít nhất
+/// [`STRIKE_GAP_HOURS`](crate::bounces::STRIKE_GAP_HOURS) giờ — cùng luật với sổ dội (`Bounces::record_hard_at`).
+/// Mọi lần dội đều làm mới giờ hết hạn.
 pub(crate) async fn block(
     transaction: &TenantTx,
     tenant: &TenantContext,
     block: Uuid,
+    at: Timestamp,
 ) -> Result<(), Error> {
-    let at = Timestamp::now();
-    let row = Block { id: block, tenant_id: TenantKey::new(tenant.id()), created_at: at };
-    // Hai lần dội cùng lúc: chỗ chèn không đụng nhau, bên sau chỉ làm mới giờ.
+    let row = Block {
+        id: block,
+        tenant_id: TenantKey::new(tenant.id()),
+        strikes: 1,
+        last_strike_at: at,
+        created_at: at,
+    };
+    // Hai lần dội cùng lúc: chỗ chèn không đụng nhau; bên sau rơi vào câu cộng có điều kiện bên dưới, mà lần tính của
+    // bên trước vừa ghi nên không cộng — một đợt dội chỉ tính một lần.
     let inserted =
         transaction.insert(row).on_conflict_do_nothing([Block::ID.key()]).exec().await? > 0;
     if !inserted {
+        let gap = at - Duration::from_hours(crate::bounces::STRIKE_GAP_HOURS);
+        transaction
+            .update::<Block>()
+            .adjust(Block::STRIKES, 1, Bounds::ANY)
+            .set(Block::LAST_STRIKE_AT, at)
+            .filter(Block::ID.eq(block))
+            .filter(Block::LAST_STRIKE_AT.lte(gap))
+            .exec()
+            .await?;
         transaction
             .update::<Block>()
             .set(Block::CREATED_AT, at)
@@ -253,10 +277,22 @@ pub(crate) async fn block(
     Ok(())
 }
 
-/// Có một trong các dấu chặn `blocks` (mọi khoá của một địa chỉ) ở khách `tenant`. Đọc `read_latest()`: quyết định gửi
-/// hay bỏ thư.
-pub(crate) async fn blocked(tenant: &TenantContext, blocks: Vec<Uuid>) -> Result<bool, Error> {
-    tenant.db().read_latest().find::<Block>().filter(Block::ID.is_in(blocks)).exists().await
+/// Một trong các dấu chặn `blocks` (mọi khoá của một địa chỉ) ở khách `tenant` đã đủ `limit` lần dội. Đọc
+/// `read_latest()`: quyết định gửi hay bỏ thư.
+pub(crate) async fn blocked(
+    tenant: &TenantContext,
+    blocks: Vec<Uuid>,
+    limit: u32,
+) -> Result<bool, Error> {
+    let limit = i32::try_from(limit).unwrap_or(i32::MAX);
+    tenant
+        .db()
+        .read_latest()
+        .find::<Block>()
+        .filter(Block::ID.is_in(blocks))
+        .filter(Block::STRIKES.gte(limit))
+        .exists()
+        .await
 }
 
 /// Gỡ các dấu chặn `blocks` (quản trị gỡ / xoá dòng sổ dội của cùng địa chỉ), trong `transaction`.

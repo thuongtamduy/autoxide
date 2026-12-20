@@ -1939,8 +1939,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   còn dạng HMAC theo khoá của khách trong `unique_key` của job. Không cc / bcc.
   Dội cứng (lúc gửi, hay phản hồi nêu `Message-ID`) không vào sổ dội (dội về vài giây / phút sau khi gửi, giờ trên sổ
   khớp giờ một yêu cầu) mà thành dấu chặn `mail_private_blocks` (ID = HMAC địa chỉ, không API nào đọc, hết theo hạn sổ
-  dội; gỡ / xoá dòng sổ của địa chỉ thì gỡ theo): chỉ chặn thư riêng tư; kết quả `suppressed` trả như lần dội cứng đầu
-  của thư thường. Khiếu nại về thư riêng tư vào sổ dội như mọi khiếu nại, chặn mọi thư tới địa chỉ kể cả quảng cáo —
+  dội tính từ lần dội cuối; gỡ / xoá dòng sổ của địa chỉ thì gỡ theo): đếm lần dội cùng luật với sổ dội
+  (`AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`, mỗi lần tính cách nhau ít nhất 24 giờ) — một lần dội do hộp thư cấu hình sai tạm
+  thời không chặn im lặng thư trả lời chủ thể mà không ai gỡ được; đủ ngưỡng thì chỉ chặn thư riêng tư; kết quả
+  `suppressed` trả như lần dội cứng đầu của thư thường. Dội cứng nêu `Message-ID` của khách mà không còn bản thư tới
+  địa chỉ được báo (dòng đã dọn, gửi địa chỉ khác, chưa ghi `sent`) bị bỏ qua, trả như lần dội cứng đầu: có thể là thư
+  riêng tư đã dọn, ghi vào sổ theo địa chỉ là lộ người nhận. Khiếu nại về thư riêng tư vào sổ dội như mọi khiếu nại, chặn mọi thư tới địa chỉ kể cả quảng cáo —
   NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi); giờ khiếu nại do chủ địa chỉ quyết, không theo
   giờ yêu cầu, và khiếu nại như vậy cũng đến với thư thường. Thư riêng tư tới địa chỉ đang chặn (sổ dội hay dấu chặn)
   bị bỏ lúc xếp hàng và cả lúc gửi (khiếu nại / chặn tay sau khi xếp hàng), chỉ đọc sổ, không ghi gì lên sổ. Thư riêng
@@ -1958,7 +1962,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ký nào: luật đòi chặn, giờ do chủ địa chỉ chọn. Job thư riêng tư hết lần thử (máy chủ SMTP hỏng nhiều ngày) nằm ở
   dead-letter của kernel (`kernel.jobs.read`) với giờ tạo như mọi job. Lịch dọn coi thư `queued` / `waiting` đứng yên
   quá 7 ngày là job đã xong: worker dừng quá 7 ngày thì thư riêng tư đang chờ bị bỏ (`mail.recipient_forgotten`).
-  Ngoài `mail`: `notifications` vẫn liệt kê tin của yêu cầu (địa chỉ ẩn) cho người đọc nhật ký tin — thuộc module đó.
+  Ngoài `mail`: `notifications` vẫn giữ tin của yêu cầu ở `notifications_messages` — API nhật ký tin liệt kê (địa chỉ
+  ẩn, còn loại, giờ, `dedupe_key`), bảng vào bản xuất dữ liệu khách (địa chỉ 2 ngày đầu, `recipient_key` băm không khoá
+  tới hết hạn lưu) — thuộc module đó, chưa đóng.
 - **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
   `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
   header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤
@@ -2624,6 +2630,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   ở hàng chết) hay log; bảng riêng giữ nó tối đa 1 ngày (job `privacy.remind` xoá; hạn lưu `privacy.request_links`).
   Bảng không vào bản xuất dữ liệu khách (`Manifest::unexported_tables`): dòng khớp ở lại kèm `subject_id`, dòng không
   khớp bị xoá ngay — bản xuất chụp lúc đó là lộ địa chỉ có trong sổ.
+  Giới hạn (ngoài `privacy`): tin `notifications.privacy_request_link` / `…_request_token` chỉ có khi khớp, và vẫn hiện
+  ở nhật ký tin (loại, giờ, `dedupe_key` mang `link_id`) cùng bản xuất dữ liệu khách của `notifications` — ghép với event
+  là biết lần xin nào khớp; thuộc module `notifications`, chưa đóng.
   Căn cứ (do AI rà 16/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972 ngày 24/7/2025
   (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo
   Điều 38) Điều 4 khoản 1 điểm a (được biết về hoạt động xử lý), c, d (xem, yêu cầu cung cấp…), khoản 4 (tạo điều kiện

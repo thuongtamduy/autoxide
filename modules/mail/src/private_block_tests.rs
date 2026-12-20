@@ -1,0 +1,97 @@
+//! Test dấu chặn thư riêng tư (`crate::private::block`): đếm lần dội cùng luật với sổ dội, ghi đồng thời. Chạy trên
+//! database gate đang chọn (SQLite và Postgres).
+
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::mail::{Mail, Mailer};
+use autoxide_testkit::TestDatabase;
+use uuid::Uuid;
+
+use crate::private::entity::PrivateBlock;
+use crate::private_tests::{Outbox, app, blocks, kept, list, private};
+
+/// Ba lần dội cứng về cùng địa chỉ của thư riêng tư cùng lúc: một dấu chặn, một lần tính.
+#[tokio::test]
+async fn dau_chan_dong_thoi() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let messages = crate::messages::MessageLog::new(
+            app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
+        );
+        let block = messages.private_block(&tenant, "ada@example.com").await.unwrap();
+        let at = Timestamp::now();
+        let write = async || {
+            let tx = tenant.db().begin_write().await.unwrap();
+            crate::private::block(&tx, &tenant, block, at).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        tokio::join!(write(), write(), write());
+        assert_eq!(blocks(&app).await, 1);
+        assert_eq!(strikes(&tenant, block).await, 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Số lần dội đã tính của dấu chặn `block`.
+async fn strikes(tenant: &TenantContext, block: Uuid) -> i32 {
+    let row = tenant
+        .db()
+        .read_latest()
+        .find::<PrivateBlock>()
+        .filter(PrivateBlock::ID.eq(block))
+        .one()
+        .await
+        .unwrap()
+        .expect("a block");
+    row.strikes
+}
+
+/// Dấu chặn thư riêng tư đếm lần dội cùng luật với sổ dội (`AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`, mặc định 3, mỗi lần tính
+/// cách nhau ít nhất 24 giờ): một lần dội không chặn im lặng thư trả lời chủ thể; đủ ngưỡng thì chặn.
+#[tokio::test]
+async fn dau_chan_dem_lan_doi_theo_nguong() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let mailer = app.api::<dyn Mailer>().unwrap();
+        let messages = crate::messages::MessageLog::new(
+            app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
+        );
+        let block = messages.private_block(&tenant, "ada@example.com").await.unwrap();
+        let start = Timestamp::now() - Duration::from_hours(100);
+        let bounce = async |hours: i64| {
+            let tx = tenant.db().begin_write().await.unwrap();
+            let at = start + Duration::from_hours(hours);
+            crate::private::block(&tx, &tenant, block, at).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        let queued = async || {
+            let before = kept(&app).await;
+            mailer.send(&tenant, private("ada@example.com")).await.unwrap();
+            kept(&app).await > before
+        };
+
+        bounce(0).await;
+        assert_eq!(strikes(&tenant, block).await, 1);
+        assert!(queued().await, "one bounce does not suppress");
+        // Cùng đợt (chưa đủ 24 giờ): không tính thêm.
+        bounce(1).await;
+        assert_eq!(strikes(&tenant, block).await, 1);
+        bounce(25).await;
+        assert_eq!(strikes(&tenant, block).await, 2);
+        assert!(queued().await, "two bounces do not suppress");
+        bounce(50).await;
+        assert_eq!(strikes(&tenant, block).await, 3);
+        assert!(!queued().await, "the third bounce suppresses private mail");
+        // Thư thường không bị dấu chặn ảnh hưởng.
+        mailer.send(&tenant, Mail::new("ada@example.com", "Hi", "Ordinary.")).await.unwrap();
+        assert_eq!(list(&app, "?status=queued").await["data"].as_array().unwrap().len(), 1);
+    })
+    .await
+    .unwrap();
+}

@@ -271,6 +271,54 @@ async fn khach_mac_dinh_va_thu_da_don_khoi_nhat_ky() {
     .unwrap();
 }
 
+/// Dội cứng nêu thư của chính khách mà không thấy bản thư tới địa chỉ được báo (thư thường gửi địa chỉ khác, hay dòng
+/// đã dọn): bỏ qua, không vào sổ dội theo địa chỉ — trả như lần dội cứng đầu (hạn mặc định 3 lần: chưa chặn).
+#[tokio::test]
+async fn doi_cung_neu_thu_khong_khop_dia_chi_thi_bo_qua() {
+    use crate::messages::entity::MailMessage as Row;
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let a = app.tenant("a").await.unwrap();
+        let bounce = |email: &'static str, message_id: String| {
+            app.post("/api/v1/mail/feedback")
+                .token("connector-a")
+                .json(json!({ "email": email, "kind": "hard_bounce", "message_id": message_id }))
+                .send()
+        };
+        let listed = async |email: &str| {
+            let email = email.replace('@', "%40");
+            let answer = app
+                .get(&format!("/api/v1/mail/bounces?email={email}"))
+                .token("connector-a")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+            answer.json()["data"].as_array().unwrap().len()
+        };
+
+        // Thư thường tới eve, dội báo về ở địa chỉ khác (chuyển tiếp): không ghi gì cho địa chỉ đó.
+        let sent = send(&app, &outbox, &a, "eve@example.com").await;
+        let answer = bounce("fwd@example.com", sent.clone()).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.json()["data"]["suppressed"], false);
+        assert_eq!(listed("fwd@example.com").await, 0);
+        assert_eq!(listed("eve@example.com").await, 0);
+
+        // Dòng nhật ký đã dọn: dội cứng cũng bỏ qua, trả y như trên.
+        let transaction = a.db().begin_write().await.unwrap();
+        transaction.delete::<Row>().exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        let answer = bounce("eve@example.com", sent).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.json()["data"]["suppressed"], false);
+        assert_eq!(listed("eve@example.com").await, 0);
+    })
+    .await
+    .unwrap();
+}
+
 /// Gói giả: `locked` → khách chỉ đọc.
 #[derive(Default)]
 struct Plan {

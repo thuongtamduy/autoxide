@@ -271,6 +271,8 @@
 + table mail_private_blocks
     column id uuid NOT NULL
     column tenant_id uuid NOT NULL
+    column strikes integer NOT NULL
+    column last_strike_at timestamp with time zone NOT NULL
     column created_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (id)
     index mail_private_blocks_created_at_sweep_idx (created_at)

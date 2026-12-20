@@ -63,7 +63,9 @@ impl Feedback {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FeedbackOutcome {
-    /// Whether this report made the address suppressed (it was not before).
+    /// Whether this report made the address suppressed (it was not before). A hard bounce that is not recorded in
+    /// the list (see [`MailFeedback::record`]) answers as a first hard bounce of an address would: `true` only when
+    /// one hard bounce suppresses.
     pub suppressed: bool,
 }
 
@@ -76,9 +78,10 @@ pub trait MailFeedback: Send + Sync {
     /// Records `feedback` for `tenant`. Errors with `validation_failed` (field `email`) when the address is
     /// malformed, with `validation_failed` (field `message_id`) when [`Feedback::message_id`] is not a `Message-ID`,
     /// and with `mail.message_not_found` when it names another tenant or is not of the form this server writes: nothing
-    /// is recorded then. When it names `tenant` but no mail of `tenant` to `email` delivered under it is in the log
-    /// (deleted after its retention, or sent to another address), the report is recorded by address, like one without
-    /// `message_id`.
+    /// is recorded then. When it names `tenant` but no mail of `tenant` to `email` sent under it is in the log
+    /// (deleted after its retention, sent to another address, or not marked sent yet): a complaint is recorded by
+    /// address, like one without `message_id`; a hard bounce is ignored (it may be about a mail whose recipient must
+    /// not show), and the outcome is the one of a first hard bounce of an address.
     async fn record(
         &self,
         tenant: &TenantContext,

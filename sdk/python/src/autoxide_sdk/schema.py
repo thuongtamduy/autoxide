@@ -3407,8 +3407,8 @@ class FeedbackRequest(TypedDict):
     #: The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
     #: the bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another
     #: tenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming
-    #: this tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail
-    #: delivered to `email`.
+    #: this tenant but no mail to `email` sent under it still in the log: a complaint is recorded by address, a hard
+    #: bounce is ignored (answered as a first hard bounce). Unset: the most recent mail delivered to `email`.
     message_id: NotRequired[str | None]
 
 
@@ -3416,7 +3416,8 @@ class FeedbackResponse(TypedDict):
     """What recording a report did."""
 
     #: Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a
-    #: private recipient (by `message_id`), what a first hard bounce of an address answers.
+    #: private recipient, or one naming a mail of this tenant to `email` no longer in the log (by `message_id`), what a
+    #: first hard bounce of an address answers.
     suppressed: bool
 
 
