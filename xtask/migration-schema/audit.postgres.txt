@@ -270,3 +270,5 @@
     index audit_entry_subject_action_idx (tenant_id, subject, action)
     index audit_entry_subject_idx (tenant_id, subject, id)
     index audit_entry_tenant_list_idx (tenant_id, id)
+
+## u0003_unkeyed_hashes (no schema change)
