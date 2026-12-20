@@ -217,7 +217,7 @@ sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
 Build inside this repository: its `.cargo/config.toml` sets `LIBSQLITE3_FLAGS="-DSQLITE_ENABLE_QPSG"` (SQLite reuses
 compiled statements: about half the CPU per request) and `AWS_LC_SYS_USE_SYSTEM=0` (the TLS crypto library is built from
 the bundled source, never linked from a copy installed on the machine). A binary built elsewhere (your own workspace,
-`cargo install`) needs the same: copy that file or set the variables. `autoxide doctor` warns when the SQLite flag is
+`cargo install`) should use the same: copy that file or set the variables. `autoxide doctor` warns when the SQLite flag is
 missing.
 
 ### 2. Prepare a directory

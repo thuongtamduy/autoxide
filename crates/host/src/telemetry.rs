@@ -229,7 +229,7 @@ fn resource(config: &TraceConfig, instance_id: &str) -> Resource {
 
 /// The HTTP client of the three exporters. It never follows a redirect, so the OTLP headers (often an API key) are
 /// sent only to the configured collector, never to another address or over plain `http://` after a redirect. Each
-/// send times out after OpenTelemetry's default 10 seconds; the exporters get the same value (`with_timeout`) as the
+/// send times out after OpenTelemetry's default 10 seconds (until the response headers arrive); the exporters get the same value (`with_timeout`) as the
 /// time after which no retry starts, so one batch takes at most about 20 seconds and `OTEL_EXPORTER_OTLP_TIMEOUT` has
 /// no effect.
 fn http_client() -> Result<reqwest::blocking::Client, TelemetryError> {

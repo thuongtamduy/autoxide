@@ -574,7 +574,8 @@ for AI agents; [`examples/external-module`](../examples/external-module) is its 
   When the download fails the command warns and cargo resolves the versions fresh: copy the tag's `Cargo.lock` and run
   `cargo update --workspace` yourself. Without a committed lock `--locked` checks stop with `[cargo-lock]`.
 - **Copy** the example's lints, profile, `clippy.toml` and `.cargo/config.toml` (bundled SQLite with
-  `SQLITE_ENABLE_QPSG`; without it `autoxide doctor` warns of about twice the CPU per request).
+  `SQLITE_ENABLE_QPSG`, without which `autoxide doctor` warns of about twice the CPU per request; AWS-LC, the TLS crypto
+  library, built from its bundled source).
 - `[package.metadata.autoxide] module = "<name>"` in the module's `Cargo.toml` lets `#[derive(Record)]` check table
   names. Pick a name no official module has; use your own settings prefix.
 - **Server** (`server/src/main.rs`):
@@ -643,7 +644,7 @@ name. What differs:
 
 1. **Build** (needs a C compiler; SQLite is bundled): `cargo build --release --locked -p acme-server` makes
    `target/release/acme`. `--locked` needs the `Cargo.lock` you committed. Keep `.cargo/config.toml` (SQLite
-   `QPSG`; `acme doctor` warns without it). `[profile.release]` of the example turns on `overflow-checks`, which the
+   `QPSG`, `acme doctor` warns without it; AWS-LC from its bundled source). `[profile.release]` of the example turns on `overflow-checks`, which the
    core's own binary also uses: an `i64` overflow becomes a logged panic instead of wrong data.
 2. **Image**: `cargo autoxide new` writes a `Dockerfile` and `.dockerignore`. `docker build -t acme .` builds the
    binary in the pinned Rust image and copies it to a distroless image that runs as user `10001` with no shell;

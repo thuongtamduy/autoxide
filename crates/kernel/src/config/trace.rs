@@ -314,8 +314,8 @@ impl TraceConfig {
                 && !SIGNAL_PATHS.iter().any(|signal| raw.ends_with(signal));
             if !valid {
                 return Err("must be an `http://host[:port]` or `https://host[:port]` URL of an OpenTelemetry collector \
-                            (a path prefix is allowed, without `/v1/<signal>`; no user, query or fragment; an \
-                            international domain name in its ASCII `xn--` form)"
+                            (a path prefix is allowed, without `/v1/<signal>`; no user, query or fragment; \
+                            ASCII only: write an international domain name in its `xn--` form and percent-encode the path)"
                     .to_owned());
             }
             Ok(raw.to_owned())
