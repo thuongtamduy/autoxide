@@ -2105,10 +2105,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ký nào: luật đòi chặn, giờ do chủ địa chỉ chọn. Job thư riêng tư hết lần thử (máy chủ SMTP hỏng nhiều ngày) nằm ở
   dead-letter của kernel (`kernel.jobs.read`) với giờ tạo như mọi job. Lịch dọn coi thư `queued` / `waiting` đứng yên
   quá 7 ngày là job đã xong: worker dừng quá 7 ngày thì thư riêng tư đang chờ bị bỏ (`mail.recipient_forgotten`).
-  Kế hoạch tách / gộp khách (`GET /kernel/tenant/relocation-requests/{id}`, quyền khách `kernel.relocations.request`)
-  vẫn ghi số dòng của mọi bảng, kể cả `mail_private_recipients` / `mail_private_blocks` / `privacy_request_link`: ảnh
-  chụp lúc nhân sự nền tảng chạy, không theo giờ một yêu cầu, nhưng lộ số thư riêng tư — che số dòng bảng không xuất là
-  việc của phần tách / gộp ở kernel, chưa đóng.
+  Kế hoạch tách / gộp khách mà khách thấy (`GET /kernel/tenant/relocation-requests/{id}`, tool
+  `kernel.get_relocation_request`) bỏ hẳn các bảng không xuất (`mail_private_recipients`, `mail_private_blocks`,
+  `privacy_request_link`): không số dòng ở kế hoạch hay lượt chạy, không xung đột / cảnh báo về chúng, tổng tính lại
+  không có chúng, câu lỗi nhắc tên chúng thay bằng câu chung; nhân sự nền tảng vẫn thấy đủ (họ chạy lượt).
 - **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
   `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
   header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤

@@ -142,3 +142,154 @@ pub(crate) fn describe(row: Model, placement: Option<String>) -> Result<TenantRe
 pub(crate) fn new_id() -> Uuid {
     Uuid::now_v7()
 }
+
+/// What tenant `relocation`'s own administrators see of it (`get_own`, `request`): the tables a module leaves out of the
+/// tenant's data export (`Manifest::unexported_tables`, `unexported`) are left out here too — no row count in the plan
+/// or the run, no conflict or warning about them, the plan's total without them — and a sentence that names one is
+/// replaced. Platform staff see every table ([`describe`]).
+//
+// Số dòng của bảng không xuất (thư riêng tư mà người gửi giấu khỏi quản trị khách) là chính thứ bản xuất không cho khách
+// thấy: tổng cũng tính lại, không để "tổng trừ phần còn lại" lộ ra.
+pub(crate) fn for_tenant(
+    mut relocation: TenantRelocation,
+    unexported: &[&str],
+) -> TenantRelocation {
+    if unexported.is_empty() {
+        return relocation;
+    }
+    let hidden = |table: &str| unexported.contains(&table);
+    let names = |text: &str| unexported.iter().any(|table| text.contains(&format!("`{table}`")));
+    const WITHHELD: &str =
+        "This concerns data your tenant's export leaves out; ask the platform staff.";
+    relocation.tables.retain(|table| !hidden(&table.table));
+    if let Some(error) = &relocation.error
+        && names(error)
+    {
+        relocation.error = Some(WITHHELD.to_owned());
+    }
+    if let Some(plan) = &mut relocation.plan {
+        plan.tables.retain(|table| !hidden(&table.table));
+        plan.conflicts.retain(|conflict| !hidden(&conflict.table) && !names(&conflict.message));
+        plan.warnings.retain(|warning| !hidden(&warning.table) && !names(&warning.message));
+        for blocker in &mut plan.blocking {
+            if names(&blocker.message) {
+                blocker.message = WITHHELD.to_owned();
+            }
+        }
+        plan.rows = plan
+            .tables
+            .iter()
+            .filter(|table| table.action == "move" || table.action == "copy")
+            .map(|table| table.rows)
+            .sum();
+    }
+    relocation
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tenancy::relocate::{
+        RelocationBlocker, RelocationConflict, RelocationTable, RelocationWarning,
+    };
+
+    fn table(name: &str, action: &str, rows: u64) -> RelocationTable {
+        RelocationTable {
+            table: name.to_owned(),
+            policy: "by_org".to_owned(),
+            action: action.to_owned(),
+            rows,
+            existing: 0,
+        }
+    }
+
+    // Bảng không xuất biến mất khỏi mọi chỗ khách thấy (số dòng kế hoạch và lượt chạy, xung đột, cảnh báo); câu nhắc tên
+    // nó thay bằng câu chung; tổng tính lại; bảng khác giữ nguyên.
+    #[test]
+    fn khach_khong_thay_bang_khong_xuat() {
+        let plan = RelocationPlan {
+            kind: RelocationKind::Merge,
+            source_tenant_id: Uuid::nil(),
+            source: "beta".to_owned(),
+            target_tenant_id: Uuid::nil(),
+            target: "alpha".to_owned(),
+            org_id: Uuid::nil(),
+            placement: "main".to_owned(),
+            ready: false,
+            blocking: vec![
+                RelocationBlocker {
+                    code: "x.refused".to_owned(),
+                    message: "`mail_private` is full".to_owned(),
+                },
+                RelocationBlocker { code: "y.refused".to_owned(), message: "plain".to_owned() },
+            ],
+            conflicts: vec![
+                RelocationConflict::new(
+                    "mail_private",
+                    "unique",
+                    "taken".to_owned(),
+                    vec!["1".to_owned()],
+                ),
+                RelocationConflict::new(
+                    "notes",
+                    "reference",
+                    "points to `mail_private`".to_owned(),
+                    vec![],
+                ),
+                RelocationConflict::new(
+                    "notes",
+                    "unique",
+                    "taken".to_owned(),
+                    vec!["2".to_owned()],
+                ),
+            ],
+            warnings: vec![RelocationWarning {
+                table: "mail_private".to_owned(),
+                code: "custom".to_owned(),
+                message: "w".to_owned(),
+            }],
+            tables: vec![
+                table("mail_private", "move", 7),
+                table("notes", "move", 3),
+                table("logs", "stay", 9),
+            ],
+            rows: 10,
+        };
+        let relocation = TenantRelocation {
+            id: Uuid::nil(),
+            kind: RelocationKind::Merge,
+            state: "failed".to_owned(),
+            source_tenant_id: Uuid::nil(),
+            target_tenant_id: None,
+            org_id: None,
+            placement: None,
+            reason: String::new(),
+            plan: Some(plan),
+            tables: vec![
+                TenantTableRows { table: "mail_private".to_owned(), rows: 7 },
+                TenantTableRows { table: "notes".to_owned(), rows: 3 },
+            ],
+            error: Some("`mail_private`: expected 7 rows, found 6".to_owned()),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
+            finished_at: None,
+        };
+        let seen = for_tenant(relocation.clone(), &["mail_private"]);
+        let plan = seen.plan.unwrap();
+        assert_eq!(
+            plan.tables.iter().map(|table| table.table.as_str()).collect::<Vec<_>>(),
+            ["notes", "logs"]
+        );
+        assert_eq!(plan.rows, 3);
+        assert_eq!(plan.conflicts.len(), 1);
+        assert_eq!(plan.conflicts[0].table, "notes");
+        assert!(plan.warnings.is_empty());
+        assert!(!plan.blocking[0].message.contains("mail_private"));
+        assert_eq!(plan.blocking[0].code, "x.refused");
+        assert_eq!(plan.blocking[1].message, "plain");
+        assert_eq!(seen.tables, [TenantTableRows { table: "notes".to_owned(), rows: 3 }]);
+        assert!(!seen.error.unwrap().contains("mail_private"));
+        // Không bảng nào không xuất: như nhân sự nền tảng thấy.
+        assert_eq!(for_tenant(relocation.clone(), &[]), relocation);
+    }
+}

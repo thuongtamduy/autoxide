@@ -21777,7 +21777,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it.",
+      "description": "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it. Tables your tenant's data export leaves out are left out here too.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which split / merge, or which request of your tenant.",

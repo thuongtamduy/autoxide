@@ -68744,7 +68744,7 @@
     },
     "/api/v1/kernel/tenant/relocation-requests/{id}": {
       "get": {
-        "description": "Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it.",
+        "description": "Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your\ntenant's data export leaves out are left out here too (no row count, conflict or warning about them).",
         "operationId": "kernel_get_relocation_request",
         "parameters": [
           {
