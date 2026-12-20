@@ -58,6 +58,13 @@ pub(crate) async fn address_key(
     Ok(format!("{scheme}:{mac}"))
 }
 
+/// `raw` (người gọi viết) chuẩn hoá để lưu và tra, khi luật email của kernel nhận cả dạng gốc lẫn dạng chữ thường
+/// (`email::accepts`, cùng luật với auth); `None` khi sai dạng. Mọi chỗ nhận địa chỉ email của module dùng hàm này.
+pub(crate) fn accepted_email(raw: &str) -> Option<String> {
+    autoxide_kernel::unstable::email::accepts(raw)
+        .then(|| autoxide_kernel::unstable::email::normalize(raw))
+}
+
 /// Khoá người nhận đã chuẩn hoá của một người nhận đơn (email viết thường, số E.164; địa chỉ chỉ giữ bản băm có khoá);
 /// `None` khi địa chỉ sai dạng hay là nhóm người nhận (nhóm được mở thành từng người trước khi ghi).
 pub(crate) async fn recipient_key(
@@ -68,13 +75,10 @@ pub(crate) async fn recipient_key(
 ) -> Result<Option<String>, Error> {
     match recipient {
         Recipient::User(id) => Ok(Some(user_key(*id))),
-        Recipient::Email(raw) => {
-            let email = raw.trim().to_lowercase();
-            if !autoxide_kernel::unstable::email::is_valid(&email) {
-                return Ok(None);
-            }
-            address_key(secret, tenant, "email", &email).await.map(Some)
-        }
+        Recipient::Email(raw) => match accepted_email(raw) {
+            Some(email) => address_key(secret, tenant, "email", &email).await.map(Some),
+            None => Ok(None),
+        },
         Recipient::Phone(raw) => match parse_phone(raw, country) {
             Some(phone) => address_key(secret, tenant, "phone", phone.as_str()).await.map(Some),
             None => Ok(None),
@@ -90,5 +94,19 @@ pub(crate) fn throttle_key(dedupe_key: &str, recipient_key: &str) -> String {
     match dedupe_key.strip_prefix('~').and_then(|rest| rest.split_once(':')) {
         Some((selection, _)) => format!("~{selection}|{recipient_key}"),
         None => recipient_key.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accepted_email;
+
+    // `КОТ` chỉ giống chữ Latin khi viết hoa: từ chối như auth, dù dạng chữ thường (`кот`) hợp lệ.
+    #[test]
+    fn email_kiem_ca_dang_goc() {
+        assert_eq!(accepted_email(" Ada@Example.com ").as_deref(), Some("ada@example.com"));
+        assert_eq!(accepted_email("\u{41A}\u{41E}\u{422}@example.com"), None);
+        assert_eq!(accepted_email("\u{212A}ot@example.com"), None);
+        assert_eq!(accepted_email("nope"), None);
     }
 }

@@ -89,13 +89,32 @@ pub(crate) const TENANT_FROM: TenantSetting = TenantSetting::new(
 .group(CONNECTION_GROUP)
 .checked(check_mailbox);
 
-/// Kiểm lúc khách lưu: một hộp thư đọc được. Giá trị khác từng được lưu rồi làm mọi thư của khách lỗi lúc gửi.
+/// Kiểm lúc khách lưu: một hộp thư đọc được, địa chỉ theo luật email chung (`email::accepts`). Giá trị khác từng được
+/// lưu rồi làm mọi thư của khách lỗi lúc gửi.
 fn check_mailbox(raw: &str) -> Result<(), FieldError> {
-    raw.trim().parse::<Mailbox>().map(|_| ()).map_err(|_| {
+    let accepted = raw
+        .trim()
+        .parse::<Mailbox>()
+        .is_ok_and(|mailbox| autoxide_kernel::unstable::email::accepts(mailbox.email.as_ref()));
+    accepted.then_some(()).ok_or_else(|| {
         FieldError::new(
             "value",
             "email",
             "must be a mailbox, like `Shop <no-reply@shop.example>` or `no-reply@shop.example`",
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_mailbox;
+
+    // Người gửi của khách theo cùng luật email với người nhận: `КОТ` chỉ giống chữ Latin khi viết hoa, bị từ chối.
+    #[test]
+    fn nguoi_gui_theo_luat_email_chung() {
+        assert!(check_mailbox("Shop <no-reply@shop.example>").is_ok());
+        assert!(check_mailbox(" no-reply@shop.example ").is_ok());
+        assert!(check_mailbox("not a mailbox").is_err());
+        assert!(check_mailbox("Shop <\u{41A}\u{41E}\u{422}@shop.example>").is_err());
+    }
 }
