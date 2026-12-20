@@ -331,26 +331,30 @@ impl RelocateTable for AuditRelocation {
     }
 }
 
-/// Dòng đã bỏ dữ liệu trong `rows` mà nguồn có bằng chứng bỏ dữ liệu riêng dòng (`forgotten::entry_proof`) ký đúng bằng
-/// một khoá được nhận (`keys`: khoá chuỗi của nguồn), đọc trong cùng snapshot đã kiểm chuỗi nguồn. Bằng chứng không ký
-/// đúng không tính: dòng đó được chuỗi nguồn nhận nhờ tài khoản đã xoá, và khách nhận phải nhớ tài khoản đó.
+/// Bằng chứng nguồn tin cho các dòng đã bỏ dữ liệu trong `rows`: bằng chứng bỏ dữ liệu riêng dòng
+/// (`forgotten::entry_proof`) và subject tài khoản đã xoá, ký đúng bằng một khoá được nhận (`keys`: khoá chuỗi của
+/// nguồn; `forgotten::subjects`), đọc trong cùng snapshot đã kiểm chuỗi nguồn. Bằng chứng không ký đúng không tính.
 async fn entry_proofs<H: Handle>(
     snapshot: &H,
     context: &RelocationContext,
     keys: &chain::ChainKeys,
     rows: &[AuditEntry],
-) -> Result<std::collections::HashSet<Uuid>, Error>
+) -> Result<std::collections::HashSet<String>, Error>
 where
     Tenant: AcceptedBy<H::Access>,
 {
-    let cleared: Vec<String> = rows
+    let mut cleared: Vec<String> = rows
         .iter()
         .filter(|row| row.before.is_none() && row.after.is_none() && row.details.is_none())
-        .map(|row| crate::forgotten::entry_proof(row.id))
+        .flat_map(|row| {
+            [Some(crate::forgotten::entry_proof(row.id)), row.subject.clone()].into_iter().flatten()
+        })
         .collect();
     if cleared.is_empty() {
         return Ok(std::collections::HashSet::new());
     }
+    cleared.sort_unstable();
+    cleared.dedup();
     let tenant = TenantKey::new(context.source_tenant());
     let Some(head) = snapshot
         .find::<ChainHead>()
@@ -361,13 +365,7 @@ where
     else {
         return Ok(std::collections::HashSet::new());
     };
-    let trusted = crate::forgotten::subjects(snapshot, tenant, keys, &head, Some(cleared)).await?;
-    Ok(trusted
-        .into_iter()
-        .filter_map(|subject| {
-            subject.strip_prefix(crate::forgotten::ENTRY_PROOF).and_then(|id| id.parse().ok())
-        })
-        .collect())
+    crate::forgotten::subjects(snapshot, tenant, keys, &head, Some(cleared)).await
 }
 
 /// Chuỗi của khách nhận `tenant` (đọc qua `handle`) nguyên vẹn và không có lượt xoay khoá dở; không có đầu chuỗi
@@ -420,7 +418,7 @@ impl Target<'_> {
     async fn write(
         &self,
         rows: Vec<AuditEntry>,
-        proofs: &std::collections::HashSet<Uuid>,
+        proofs: &std::collections::HashSet<String>,
     ) -> Result<u64, Error> {
         let (tenant, key) = (self.tenant, self.key);
         let transaction = self.context.begin_target().await?;
@@ -460,12 +458,18 @@ impl Target<'_> {
             if (row.before.is_none() && row.after.is_none() && row.details.is_none())
                 && payload != empty
             {
-                if proofs.contains(&row.id) {
-                    forgotten.insert(crate::forgotten::entry_proof(row.id));
-                } else if let Some(subject) = row
+                let entry = crate::forgotten::entry_proof(row.id);
+                let by_entry = proofs.contains(&entry);
+                if by_entry {
+                    forgotten.insert(entry);
+                }
+                // Subject: khi dòng không có bằng chứng riêng (chuỗi nguồn nhận nó nhờ tài khoản đã xoá), hay khi nguồn
+                // cũng tin tài khoản đó đã xoá — để event tới muộn về tài khoản đó ở khách nhận cũng ghi như đã xoá.
+                if let Some(subject) = row
                     .subject
                     .as_ref()
                     .filter(|subject| !subject.starts_with(crate::forgotten::ENTRY_PROOF))
+                    .filter(|subject| !by_entry || proofs.contains(*subject))
                 {
                     forgotten.insert(subject.clone());
                 }

@@ -456,7 +456,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chứng riêng dòng cùng dòng.
   Vì: băm lại cần giá trị gốc (không còn); đổi dữ liệu dòng làm mã băm dòng gãy; băm lại cả chuỗi làm checkpoint đã
   neo ra ngoài không khớp. Giới hạn: xoay khoá gốc thì mã mới khác mã cũ của cùng giá trị (không so khớp qua mốc xoay);
-  dòng chép sang khách khác khi tách / gộp giữ mã theo khoá của khách nguồn; bản cài để khoá gốc trong database (không
+  dòng bị bỏ dữ liệu mất cả `access` trong `details` (như dòng của tài khoản đã xoá); dòng chép sang khách khác khi
+  tách / gộp giữ mã theo khoá của khách nguồn; bản cài để khoá gốc trong database (không
   đặt `AUTOXIDE_SECRET_KEY`) thì ai có bản sao database có cả khoá.
 - **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event; bộ ghi lấy `occurred_at`
   là lúc sớm hơn giữa `occurred_at` của event và thời điểm trong `id` khi sớm hơn quá 1 giây — event ghi bù với `id` cố

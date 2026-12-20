@@ -28,7 +28,8 @@ pub(crate) const VERIFY_CHAINS: CrossTenant = CrossTenant::new(
 /// không khoá.
 pub(crate) const SIGN_CHAIN_HEADS: CrossTenant = CrossTenant::new(
     "audit.sign_chain_heads",
-    "The data upgrades of the audit hash chain go through every tenant on the database being upgraded: \
+    "The data upgrades of the audit hash chain go through every tenant on the database being upgraded (the task \
+     named below, through every tenant on every database): \
      `u0001_sign_chain_heads` signs each chain head (going back: turns every chain back to the unkeyed format), \
      `u0002_origin_out_of_chain` (going back) hashes chains again without request origins, and \
      `u0003_unkeyed_hashes` (and the operator task `audit.clear_unkeyed_hashes`, which does it again) removes the \

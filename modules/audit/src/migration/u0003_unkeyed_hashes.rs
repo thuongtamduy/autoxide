@@ -88,9 +88,10 @@ pub(crate) async fn clear(sweep: &AllTenants<'_>, data_keys: &DataKeys) -> Resul
         }
         match clear_tenant(sweep, data_keys, tenant).await? {
             Ok(rows) => cleared.rows += rows,
-            // Chuỗi hay khoá chuỗi đã bị sửa (hay không kiểm trọn được: khách đã xoá hẳn / đã gộp mà bước dọn dừng giữa
-            // chừng — job dọn sẽ bỏ dữ liệu các dòng đó): không bỏ dữ liệu, vì bằng chứng sẽ "rửa" chỗ sửa. Để nguyên
-            // khách đó, làm tiếp khách khác: một khách không chặn cả bản cài; doctor báo chuỗi hỏng và dòng còn lại.
+            // Chuỗi hay khoá chuỗi đã bị sửa (hay không kiểm trọn được: khách đã xoá hẳn mà bước bỏ dữ liệu dừng giữa
+            // chừng — job dọn sẽ bỏ dữ liệu các dòng đó; khách đã gộp mà bước dọn dừng giữa chừng — chạy lại lượt gộp
+            // thì dòng của nó bị xoá): không bỏ dữ liệu, vì bằng chứng sẽ "rửa" chỗ sửa. Để nguyên khách đó, làm tiếp
+            // khách khác: một khách không chặn cả bản cài; doctor báo chuỗi hỏng và dòng còn lại.
             Err(reason) => {
                 tracing::warn!(
                     tenant_id = %tenant.as_uuid(),

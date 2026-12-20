@@ -621,3 +621,28 @@ async fn don_doan_co_dong_bo_du_lieu_rieng_dong() {
     .await
     .unwrap();
 }
+
+/// Dòng xoá tài khoản mang subject có tiền tố bằng chứng dòng (`audit.entry:<id>`): khi dọn, job không ghi nó thành
+/// bằng chứng bỏ dữ liệu riêng dòng đã ký.
+#[tokio::test]
+async fn dong_xoa_tai_khoan_mang_tien_to_bang_chung_dong_khong_thanh_bang_chung() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let forged = format!("{}{}", crate::forgotten::ENTRY_PROOF, Uuid::now_v7());
+        let deleted = happened(&database, USER_DELETED, &forged, json!({"before": {"id": 1}}));
+        recorder(&database).handle(&deleted).await.unwrap();
+        let cutoff = now_cutoff().await;
+        record(&database, 1).await;
+        assert_eq!(run(&database, cutoff, BATCH).await.unwrap(), 1);
+        let proofs = all_tenants(&database)
+            .read_latest()
+            .find::<crate::entity::ForgottenSubject>()
+            .count()
+            .await
+            .unwrap();
+        assert_eq!(proofs, 0);
+        assert_eq!(verdict(&database).await, Verdict::Intact(2));
+    })
+    .await
+    .unwrap();
+}
