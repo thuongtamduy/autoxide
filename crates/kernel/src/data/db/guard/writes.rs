@@ -1,7 +1,8 @@
 //! What the runtime tenant guard checks on writes: assignments in `SET`, the `tenant_id` an `INSERT` writes (`VALUES`,
 //! `INSERT … SELECT`), upserts. Split from `guard.rs` by responsibility.
 
-use super::{Reference, Token};
+use super::operands::Operands;
+use super::{Reference, Token, identifier};
 
 // Với mỗi token: có phải dấu `=` của một phép gán trong `SET` (cùng độ sâu ngoặc với `SET`, tới WHERE / FROM /
 // RETURNING / hết câu hay đóng ngoặc ra ngoài) không. Subquery trong `SET` sâu hơn nên lọc trong nó vẫn được tính.
@@ -53,7 +54,13 @@ fn insert_column(tokens: &[Token], table_at: usize) -> Option<(usize, usize)> {
         match tokens.get(index)? {
             Token::Close => break,
             Token::Comma => position += 1,
-            Token::Name(name) if name == "tenant_id" => column = Some(position),
+            // `tenant_id` ghi hai lần: SQLite ghi giá trị đầu, Postgres báo lỗi — không đọc chắc, từ chối.
+            Token::Name(name) if name == "tenant_id" => {
+                if column.is_some() {
+                    return None;
+                }
+                column = Some(position);
+            }
             _ => {}
         }
         index += 1;
@@ -72,7 +79,45 @@ pub(super) fn insert_select_fits(
     is_tenant: impl Fn(usize) -> bool,
 ) -> bool {
     let word = |index: usize, words: &[&str]| matches!(tokens.get(index), Some(Token::Name(name)) if words.contains(&name.as_str()));
-    let Some((column, start)) = insert_column(tokens, table_at) else { return false };
+    let Some((column, mut start)) = insert_column(tokens, table_at) else { return false };
+    // `INSERT INTO t (…) WITH c AS (…), … SELECT …`: bỏ qua các CTE (thân CTE là khối riêng, xét riêng); phần SELECT
+    // sau đó xét như không có CTE.
+    if word(start, &["with"]) {
+        start += 1;
+        if word(start, &["recursive"]) {
+            start += 1;
+        }
+        loop {
+            // Tên CTE, danh sách cột tuỳ chọn, `AS [NOT] [MATERIALIZED] (…)`.
+            if !matches!(tokens.get(start), Some(Token::Name(_) | Token::Quoted(_))) {
+                return false;
+            }
+            start += 1;
+            if tokens.get(start) == Some(&Token::Open) {
+                let Some(close) = super::close_of(tokens, start) else { return false };
+                start = close + 1;
+            }
+            if !word(start, &["as"]) {
+                return false;
+            }
+            start += 1;
+            if word(start, &["not"]) {
+                start += 1;
+            }
+            if word(start, &["materialized"]) {
+                start += 1;
+            }
+            if tokens.get(start) != Some(&Token::Open) {
+                return false;
+            }
+            let Some(close) = super::close_of(tokens, start) else { return false };
+            start = close + 1;
+            if tokens.get(start) != Some(&Token::Comma) {
+                break;
+            }
+            start += 1;
+        }
+    }
     if !word(start, &["select"]) {
         return false;
     }
@@ -113,6 +158,10 @@ pub(super) fn insert_select_fits(
     while index < end {
         let token = &tokens[index];
         if at(index) == 0 {
+            // `*`, `v.*`: bung thành nhiều cột, vị trí của `tenant_id` lệch — không đọc chắc.
+            if *token == Token::Star {
+                return false;
+            }
             if word(index, &["from", "where", "group", "order", "limit", "on", "returning"]) {
                 from = word(index, &["from"]).then_some(index);
                 break;
@@ -144,10 +193,19 @@ pub(super) fn insert_select_fits(
                 && reference.binding == binding
         })
     };
-    match part.as_slice() {
+    // Tên gắn `AS x` của phần chọn không đổi giá trị (không nhận tên gắn thiếu `AS`: Postgres `$1 isnull` là phép toán).
+    let part = match part.as_slice() {
+        [operand @ .., Token::Name(as_word), alias]
+            if as_word == "as" && identifier(alias).is_some() =>
+        {
+            operand
+        }
+        operand => operand,
+    };
+    match part {
         [Token::Placeholder(value)] => is_tenant(*value),
-        [Token::Name(qualifier), Token::Dot, Token::Name(name)] => {
-            name == "tenant_id" && read_here(qualifier)
+        [qualifier, Token::Dot, Token::Name(name)] => {
+            name == "tenant_id" && identifier(qualifier).is_some_and(read_here)
         }
         _ => false,
     }
@@ -157,11 +215,11 @@ pub(super) fn insert_select_fits(
 // `tenant_id = X` phải có X là tham số gắn khách (phép gán thì X đứng một mình), hay `excluded.tenant_id` trong `DO
 // UPDATE` của một upsert duy nhất mà phần INSERT ghi đúng khách; gán theo bộ (`SET (…, tenant_id) = …`) bị từ chối.
 // Xét cả vế không phải phép gán: nếu việc tách vùng `SET` sai, một phép gán bị coi là lọc vẫn không lọt.
-pub(super) fn set_problem(
+pub(super) fn set_problem<F: Fn(usize) -> bool>(
     tokens: &[Token],
     references: &[Reference],
     assignments: &[bool],
-    bound_at: &impl Fn(usize) -> bool,
+    operands: &Operands<'_, F>,
     single_upsert: bool,
 ) -> Option<String> {
     let name_at = |index: usize| match tokens.get(index) {
@@ -204,7 +262,10 @@ pub(super) fn set_problem(
         if *token != Token::Equals || index == 0 || !column_at(index - 1) {
             continue;
         }
-        let own_tenant = bound_at(index + 1) && (!assignments[index] || ends(index + 2));
+        // Phép gán chỉ nhận đúng một tham số của khách; vế lọc nhận mọi cách viết giá trị khách (`($1)`…).
+        let own_tenant = operands
+            .tenant_value_from(index + 1)
+            .is_some_and(|end| !assignments[index] || (end == index + 1 && ends(index + 2)));
         // Vế lọc (không phải phép gán) so cột với cột: `tenant_id = g.tenant_id` không ghi gì.
         let column_pair = !assignments[index]
             && matches!(tokens.get(index + 1), Some(Token::Name(_)))
@@ -278,6 +339,8 @@ pub(super) fn insert_tenant_values(
                     position += 1;
                     parts.push(Vec::new());
                 }
+                // Postgres `(v).*` trong một dòng: bung thành nhiều cột, vị trí của `tenant_id` lệch.
+                Token::Star if depth == 1 => return None,
                 _ => {}
             }
             if depth > 0
@@ -296,9 +359,10 @@ pub(super) fn insert_tenant_values(
             index += 1;
         }
     }
-    // Sau các dòng chỉ được là hết câu, `ON CONFLICT …` hay `RETURNING …`: không `UNION` / `SELECT` thêm dòng.
+    // Sau các dòng chỉ được là hết câu, ngoặc đóng của CTE chứa lệnh (`WITH x AS (INSERT … VALUES (…)) …`), `ON
+    // CONFLICT …` hay `RETURNING …`: không `UNION` / `SELECT` thêm dòng.
     match tokens.get(index) {
-        None => Some(rows),
+        None | Some(Token::Close) => Some(rows),
         Some(Token::Name(name)) if name == "on" || name == "returning" => Some(rows),
         _ => None,
     }
