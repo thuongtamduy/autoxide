@@ -182,7 +182,7 @@ impl Invitations {
         let org_id = input.org_id.unwrap_or(root_of(tenant.id()).as_uuid());
         let roles: BTreeSet<Uuid> = input.role_ids.into_iter().collect();
         let mut problems: Vec<FieldError> =
-            crate::user::check_email_field("email", &email).into_iter().collect();
+            crate::user::check_email_field("email", &input.email).into_iter().collect();
         if name.chars().count() > 200 {
             problems.push(
                 FieldError::new("name", "length", "must be at most {max} characters long")

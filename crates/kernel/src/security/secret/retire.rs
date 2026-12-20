@@ -32,7 +32,8 @@ impl SecretKey {
     /// naming where; encrypt those values again (`autoxide secrets reseal`, `autoxide keys rotate-kek`) and call
     /// it again. Leaves a mark, so that a start without `AUTOXIDE_SECRET_KEY` fails instead of generating a new
     /// key. Returns `false` when no key was stored. Processes already running keep the old key in memory until
-    /// they restart. Every server must run with `AUTOXIDE_SECRET_KEY` before this is called.
+    /// they restart. Every server must run with `AUTOXIDE_SECRET_KEY` before this is called. Refused with
+    /// `kernel.secret_key_retired` when `AUTOXIDE_SECRET_KEY` is a retired key.
     #[autoxide_macros::unstable_pub]
     pub async fn retire_stored_key(
         &self,
@@ -46,6 +47,9 @@ impl SecretKey {
                  cannot be removed. Set AUTOXIDE_SECRET_KEY on every server first.",
             ));
         };
+        // Khoá hiện tại đã bị `reseal` cho nghỉ (shell còn biến cũ): từ chối, không gỡ khoá tự sinh mà máy chủ khác có
+        // thể đang dùng.
+        self.master().await?;
         let control = registry.control();
         let Some(stored) = read_key(control.write()).await? else { return Ok(false) };
         // Cùng giá trị với khoá đang cấu hình (người vận hành chép khoá cũ sang biến môi trường): không giá trị nào cần
