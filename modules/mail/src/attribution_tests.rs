@@ -244,40 +244,17 @@ async fn khach_mac_dinh_va_thu_da_don_khoi_nhat_ky() {
         let report = Feedback::new("cy@example.com", FeedbackKind::Complaint).message_id(plain);
         assert!(feedback.record_for_message(report).await.unwrap().expect("attributed").suppressed);
 
-        // Thư của A không còn dòng nhật ký (dọn theo hạn giữ): đường SMTP chung bỏ cả dội cứng lẫn khiếu nại (token
-        // không có chữ ký: không gì chứng minh báo cáo thuộc A); REST của chính A vẫn ghi khiếu nại theo địa chỉ.
+        // Thư của A không còn dòng nhật ký (dọn theo hạn giữ): đường không biết khách bỏ qua; REST của chính A vẫn ghi
+        // theo địa chỉ — khiếu nại phải chặn ngay.
         let a = app.tenant("a").await.unwrap();
         let gone = send(&app, &outbox, &a, "dan@example.com").await;
         let transaction = a.db().begin_write().await.unwrap();
         transaction.delete::<Row>().exec().await.unwrap();
         transaction.commit().await.unwrap();
-        for kind in [FeedbackKind::HardBounce, FeedbackKind::Complaint] {
-            let report = Feedback::new("dan@example.com", kind).message_id(gone.clone());
-            assert_eq!(feedback.record_for_message(report).await.unwrap(), None);
-        }
-        assert_eq!(seen(&app, "connector-a", "dan@example.com").await, (vec![], false));
-        // Khiếu nại kèm `Message-ID` ghép khách A với một UUID bất kỳ, hay dạng UUID của hệ thống khác (rơi vào khách
-        // mặc định): không ghi vào khách nào.
-        let forged = format!("<t{}.{}>", hex(&a), uuid::Uuid::now_v7());
-        let foreign = format!("<{}@other.example>", uuid::Uuid::now_v7());
-        for message_id in [forged, foreign] {
-            let report =
-                Feedback::new("eve@example.com", FeedbackKind::Complaint).message_id(message_id);
-            assert_eq!(feedback.record_for_message(report).await.unwrap(), None);
-        }
-        assert_eq!(seen(&app, "connector-a", "eve@example.com").await, (vec![], false));
-        // Thư có thật của A, khiếu nại từ địa chỉ khác (chuyển tiếp): vào sổ dội của A theo địa chỉ, không đổi thư nào;
-        // khách khác không bị chạm.
-        let real = send(&app, &outbox, &a, "fay@example.com").await;
         let report =
-            Feedback::new("fwd@example.com", FeedbackKind::Complaint).message_id(real.clone());
-        assert!(feedback.record_for_message(report).await.unwrap().expect("attributed").suppressed);
-        assert_eq!(seen(&app, "connector-a", "fwd@example.com").await, (vec![], true));
-        assert_eq!(
-            seen(&app, "connector-a", "fay@example.com").await,
-            (vec!["sent".to_owned()], false)
-        );
-        assert_eq!(seen(&app, "reader-b", "fwd@example.com").await, (vec![], false));
+            Feedback::new("dan@example.com", FeedbackKind::Complaint).message_id(gone.clone());
+        assert_eq!(feedback.record_for_message(report).await.unwrap(), None);
+        assert_eq!(seen(&app, "connector-a", "dan@example.com").await, (vec![], false));
         let post = |message_id: &str| {
             app.post("/api/v1/mail/feedback")
                 .token("connector-a")

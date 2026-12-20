@@ -6,13 +6,11 @@
 //!
 //! **Gán về đúng khách và đúng thư:** `Message-ID` của thư máy chủ gửi là `<token@tên miền gửi>`, `token` dựng như token
 //! trong link (`link_token`: khách mặc định chỉ UUID của thư, khách khác `t<ID khách>.<UUID thư>`). Phản hồi nêu
-//! `message_id` thì áp vào thư khi khách trong token đúng là khách được ghi VÀ khách đó có bản của thư ấy gửi tới đúng
-//! địa chỉ được báo (tra theo `message_id` + mã băm người nhận). Không có bản đó: đường REST của khách (khách gọi chính nó)
-//! vẫn ghi khiếu nại theo địa chỉ; đường SMTP chung chỉ ghi khiếu nại khi thư có thật ở khách (gửi tới địa chỉ khác —
-//! chuyển tiếp), dội cứng thì cả hai bỏ. Bộ nối của máy chủ SMTP chung (không biết khách) gọi
-//! `MailFeedback::record_for_message`: khách lấy từ token qua sổ khách của kernel (lý do xuyên khách
-//! [`FEEDBACK_ROUTING`]). Token chỉ là định danh, không phải chữ ký: người nhận thấy `Message-ID` của thư mình nhận (và
-//! địa chỉ `to` / `cc`), nên một bên nhận giả được phản hồi về chính thư đó — như mọi luồng phản hồi; bộ nối vẫn phải
+//! `message_id` thì chỉ áp khi khách trong token đúng là khách được ghi VÀ khách đó có bản của thư ấy gửi tới đúng địa chỉ
+//! được báo (tra theo `message_id` + mã băm người nhận); không thì không áp vào khách nào. Bộ nối của máy chủ SMTP chung
+//! (không biết khách) gọi `MailFeedback::record_for_message`: khách lấy từ token qua sổ khách của kernel (lý do xuyên
+//! khách [`FEEDBACK_ROUTING`]). Token chỉ là định danh, không phải chữ ký: người nhận thấy `Message-ID` của thư mình nhận
+//! (và địa chỉ `to` / `cc`), nên một bên nhận giả được phản hồi về chính thư đó — như mọi luồng phản hồi; bộ nối vẫn phải
 //! tự kiểm nguồn (chữ ký webhook của nhà cung cấp).
 
 use autoxide_kernel::access::{Permission, Principal, Risk};
@@ -36,9 +34,7 @@ pub(crate) const FEEDBACK_WRITE: Permission = Permission::new(
 pub(crate) const FEEDBACK_ROUTING: CrossTenant = CrossTenant::new(
     "mail.feedback_routing",
     "A bounce or spam complaint about a mail sent through the server's shared SMTP server is recorded in the tenant \
-     named in that mail's Message-ID, and only when that tenant's log still has that mail: a bounce only for a copy \
-     to the reported address, a complaint (a refusal the law says must stop mail at once) also when the mail went to \
-     another address (forwarded).",
+     named in that mail's Message-ID, and only when that tenant sent that mail to the reported address.",
 );
 
 /// Phần trước `@` của `Message-ID` (`<token@tên miền>`, ngoặc nhọn không bắt buộc), chữ thường (token máy chủ dựng chỉ
@@ -145,26 +141,12 @@ impl Bounces {
             }
             return Err(error);
         }
+        // Dòng nhật ký đã dọn (không kiểm được địa chỉ thuộc thư đó): bỏ qua, như không gán được.
         let Ok(message) = Uuid::try_parse(part) else { return Ok(None) };
-        let copy = self.copy_of(&tenant, message, &address).await?;
-        // Thư có thật ở khách nhưng không có bản tới địa chỉ được báo (thư chuyển tiếp tới địa chỉ khác): khiếu nại vẫn
-        // vào sổ dội theo địa chỉ, không đổi trạng thái thư nào, như đường REST (`record_feedback`) — lời từ chối nhận
-        // phải chặn ngay (NĐ 91/2020/NĐ-CP Điều 13 khoản 4). Thư không còn ở khách (dọn theo hạn giữ, hay `Message-ID`
-        // của hệ thống khác mang dạng UUID): bỏ — token không có chữ ký, chỉ nêu khách thì ai cũng ghép được, ghi là để
-        // một báo cáo nhầm / giả chặn địa chỉ bất kỳ ở khách bất kỳ. Dội cứng không khớp bản nào thì luôn bỏ (có thể là
-        // thư riêng tư, ghi vào sổ là lộ người nhận).
-        if copy.is_none() {
-            let messages = self
-                .messages
-                .as_ref()
-                .ok_or_else(|| Error::internal("mail feedback has no mail log"))?;
-            if matches!(feedback.kind, FeedbackKind::HardBounce)
-                || !messages.knows_message(&tenant, message).await?
-            {
-                return Ok(None);
-            }
-        }
-        self.apply(&tenant, &address, &feedback, copy, true).await.map(Some)
+        let Some(copy) = self.copy_of(&tenant, message, &address).await? else {
+            return Ok(None);
+        };
+        self.apply(&tenant, &address, &feedback, Some(copy), true).await.map(Some)
     }
 
     /// Dòng nhật ký của bản thư `message` gửi tới `address` ở `tenant`, và có phải thư riêng tư không.

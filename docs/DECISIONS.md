@@ -537,7 +537,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `unique_while_pending` = "không xếp trùng khi đang chờ". Lịch định kỳ "mỗi N giây" với
   `unique_key = schedule:<tên>:<số khoảng>` để nhiều worker chỉ sinh một job; không cron. `unique_aliases`: cách viết
   khác của cùng khoá (khoá làm bằng HMAC theo khoá gốc cũ) cũng tính là đã có, đọc ngay trước lần chèn — xoay khoá gốc
-  không làm việc đã xếp bị xếp lại.
+  không làm việc đã xếp bị xếp lại, khi khoá cũ còn cấu hình.
 - **Vai tiến trình** `AUTOXIDE_PROCESS_ROLE`: `all` (mặc định), `api`, `worker`.
 - **Tắt máy**: quá hạn `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` thì job dừng và về hàng đợi ngay (vẫn tính lượt). Thời gian chờ
   của orchestrator (`terminationGracePeriodSeconds`, `stop_grace_period`) phải ≥ rút + `AUTOXIDE_HTTP_SHUTDOWN_SECONDS`
@@ -2025,10 +2025,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   áp vào khách nào (REST / `record`: `404 mail.message_not_found`; `record_for_message`: `None`). Riêng REST / `record`
   khi token đúng là khách gọi mà nhật ký không còn bản đã gửi tới địa chỉ đó (đã dọn theo hạn giữ, thư xếp hàng trước
   bản này): ghi theo địa chỉ như phản hồi không nêu thư, vì khiếu nại là lời từ chối phải chặn ngay (NĐ 91/2020 Điều 13 khoản 4) và chỉ chạm
-  sổ của chính khách gọi, không đổi trạng thái thư nào; `record_for_message` chỉ ghi khiếu nại như vậy khi thư có thật ở
-  khách (bản gửi tới địa chỉ khác — chuyển tiếp): token không có chữ ký, thư không còn ở khách thì không có gì chứng
-  minh báo cáo thuộc khách đó (vd `Message-ID` dạng UUID của hệ thống khác dùng chung tài khoản SMTP rơi vào khách mặc
-  định); dội cứng không khớp bản nào thì cả hai bỏ (có thể là thư riêng tư). `record_for_message` không ghi vào
+  sổ của chính khách gọi; `record_for_message` thì bỏ (không kiểm được địa chỉ thuộc thư). `record_for_message` không ghi vào
   khách chỉ đọc (`ensure_writable_from_token`, như không gán được) và chỉ dành cho bộ nối của SMTP chung của server;
   bộ nối của nhà cung cấp thuộc một khách gọi `record(khách)`. Bộ nối SMTP chung (không
   biết khách) gọi `MailFeedback::record_for_message` trong process, khách lấy qua `TenantDirectory::resolve_link_token`

@@ -362,6 +362,11 @@ async fn khoa_cu_van_chan_trung() {
             .unique_aliases(["avif:w:old".to_owned()]);
         assert_eq!(enqueue(&database, "waiting again", waiting).await, None);
 
+        // Bí danh dài hơn cột (200 ký tự): không khớp gì, không lỗi trên database nào.
+        let long =
+            EnqueueOptions::default().unique_key("mail:long:new").unique_aliases(["x".repeat(250)]);
+        assert!(enqueue(&database, "long alias", long).await.is_some());
+
         // Khách khác: khoá cũ của khách mặc định không chặn.
         let other = TenantContext::new(
             autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),

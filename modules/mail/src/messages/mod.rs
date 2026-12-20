@@ -331,7 +331,8 @@ impl MessageLog {
     }
 
     /// Mã của địa chỉ `address` (đã chuẩn hoá) trong khoá chống trùng của bản cc / bcc: 12 byte đầu (hex) của HMAC theo
-    /// khoá riêng của khách — bảng job không giữ địa chỉ đọc được hay băm trần (ai đoán được địa chỉ thử là ra). Theo mọi
+    /// khoá riêng của khách — `unique_key` của job (giữ 7 ngày sau khi xong, khi payload đã xoá) không chứa địa chỉ đọc
+    /// được hay băm trần (ai đoán được địa chỉ thử là ra). Theo mọi
     /// khoá còn kiểm được, khoá hiện tại trước, như [`private_dedupes`](Self::private_dedupes).
     pub(crate) async fn dedupe_recipients(
         &self,
@@ -549,24 +550,6 @@ impl MessageLog {
         }
         let hashes = self.private_hashes(tenant, message_id, address).await?;
         Ok(crate::private::find(tenant, message_id, hashes).await?.map(|id| (id, true)))
-    }
-
-    /// Khách `tenant` còn bản nào của thư `message_id` (tới bất kỳ địa chỉ nào, nhật ký chung hay riêng): phản hồi qua
-    /// SMTP chung về một địa chỉ không khớp bản nào chỉ được ghi khi thư đó có thật ở khách — token trong `Message-ID`
-    /// không có chữ ký, chỉ nêu khách thì không đủ để ghi vào sổ của khách đó.
-    pub(crate) async fn knows_message(
-        &self,
-        tenant: &TenantContext,
-        message_id: Uuid,
-    ) -> Result<bool, Error> {
-        let public = tenant
-            .db()
-            .read_latest()
-            .find::<Row>()
-            .filter(Row::MESSAGE_ID.eq(Some(message_id)))
-            .exists()
-            .await?;
-        Ok(public || crate::private::knows(tenant, message_id).await?)
     }
 
     /// Như [`reported`](Self::reported), cho đúng dòng `id` đã tìm bằng [`find_copy`](Self::find_copy): đổi sang `status`
