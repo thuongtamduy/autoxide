@@ -11,6 +11,7 @@ mod m0003_drop_occurred_index;
 mod m0004_verification;
 mod m0005_request_origin;
 mod m0006_entry_tenant_key;
+mod m0007_forgotten_key_index;
 pub(crate) mod u0001_sign_chain_heads;
 mod u0002_origin_out_of_chain;
 pub(crate) mod u0003_unkeyed_hashes;
@@ -25,6 +26,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0004_verification::Migration),
         Box::new(m0005_request_origin::Migration),
         Box::new(m0006_entry_tenant_key::Migration),
+        Box::new(m0007_forgotten_key_index::Migration),
     ]
 }
 

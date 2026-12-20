@@ -54,6 +54,34 @@ impl<'a> Walker<'a> {
         }
     }
 
+    /// Bằng chứng cần tra cho lô `rows`: subject (tài khoản) và bằng chứng riêng dòng của các dòng đã bỏ dữ liệu — chỉ
+    /// chúng cần [`forgotten`](crate::forgotten::subjects). Tra theo lô thay vì nạp mọi bằng chứng của khách: bộ nhớ
+    /// theo cỡ lô, không theo số bằng chứng.
+    pub(crate) fn proofs_needed(&self, rows: &[ChainedEntry]) -> Vec<String> {
+        let mut needed = Vec::new();
+        for row in rows {
+            let cleared = (row.before.as_deref(), row.after.as_deref(), row.details.as_deref())
+                == (None, None, None);
+            if !cleared || row.payload_hash.as_deref() == Some(self.empty.as_str()) {
+                continue;
+            }
+            if let Some(subject) = &row.subject
+                && !subject.starts_with(crate::forgotten::ENTRY_PROOF)
+            {
+                needed.push(subject.clone());
+            }
+            needed.push(crate::forgotten::entry_proof(row.id));
+        }
+        needed.sort_unstable();
+        needed.dedup();
+        needed
+    }
+
+    /// Thay tập subject đã quên dùng cho các lô sau (đọc theo lô: [`proofs_needed`](Self::proofs_needed)).
+    pub(crate) fn use_forgotten(&mut self, forgotten: HashSet<String>) {
+        self.forgotten = forgotten;
+    }
+
     /// Kiểm `row` là dòng kế tiếp; khớp thì tiến một bước, không thì trả lý do hỏng (không tiến).
     /// `origin_mac`: cột cùng tên của dòng ([`origin_macs`]).
     pub(crate) fn step(
@@ -129,7 +157,7 @@ pub(crate) async fn verify<H: Handle>(
 where
     Tenant: AcceptedBy<H::Access>,
 {
-    verify_with(handle, tenant, keys, true).await
+    verify_with(handle, tenant, keys, true, BATCH).await
 }
 
 /// [`verify`] ở schema của `m0001_create_audit` (chưa có cột nguồn request): cho data upgrade `u0001_sign_chain_heads`,
@@ -143,14 +171,16 @@ pub(crate) async fn verify_without_origins<H: Handle>(
 where
     Tenant: AcceptedBy<H::Access>,
 {
-    verify_with(handle, tenant, keys, false).await
+    verify_with(handle, tenant, keys, false, BATCH).await
 }
 
-async fn verify_with<H: Handle>(
+/// [`verify`], đọc `batch` dòng một lượt (cùng cỡ lô cho bằng chứng của các dòng đó).
+pub(crate) async fn verify_with<H: Handle>(
     handle: &H,
     tenant: TenantKey,
     keys: &ChainKeys,
     origins: bool,
+    batch: u64,
 ) -> Result<Verdict, Error>
 where
     Tenant: AcceptedBy<H::Access>,
@@ -171,8 +201,8 @@ where
     };
     // Đầu chuỗi chưa ký thì coi mọi dòng là `v1` để còn chỉ ra dòng hỏng; đầu chuỗi vẫn bị báo ở cuối.
     let v2_from = head.v2_from.unwrap_or(i64::MAX);
-    let forgotten = crate::forgotten::subjects(handle, tenant, keys, &head, None).await?;
-    let mut walker = Walker::new(tenant, keys, v2_from, forgotten, pruned.as_ref());
+    // Bằng chứng tra theo từng lô dòng (chỉ subject của dòng đã bỏ dữ liệu trong lô): bộ nhớ theo cỡ lô.
+    let mut walker = Walker::new(tenant, keys, v2_from, HashSet::new(), pruned.as_ref());
     let first = walker.expected;
     // Dòng còn sót trước mốc neo (đáng lẽ đã xoá cùng đoạn): ai đó chèn lại — chuỗi không còn khớp.
     if let Some(pruned) = &pruned
@@ -196,17 +226,20 @@ where
             .filter(ChainedEntry::TENANT_ID.eq(tenant))
             .filter(ChainedEntry::SEQUENCE.gte(Some(walker.expected)))
             .order_asc(ChainedEntry::SEQUENCE)
-            .limit(BATCH)
+            .limit(batch)
             .all()
             .await?;
         let count = rows.len();
         let macs = if origins { origin_macs(handle, tenant, &rows).await? } else { HashMap::new() };
+        let needed = walker.proofs_needed(&rows);
+        walker
+            .use_forgotten(crate::forgotten::subjects(handle, tenant, keys, &head, needed).await?);
         for row in &rows {
             if let Err(broken) = walker.step(row, macs.get(&row.id).map(String::as_str)) {
                 return Ok(broken);
             }
         }
-        if (count as u64) < BATCH {
+        if (count as u64) < batch {
             break;
         }
     }

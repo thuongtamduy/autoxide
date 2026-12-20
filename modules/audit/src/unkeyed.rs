@@ -41,10 +41,11 @@ impl TaskRun for ClearUnkeyedHashes {
                 "removing the data of audit entries with SHA-256 hashes needs `confirm=true`",
             ));
         }
-        let (mut rows, mut skipped) = (0, Vec::new());
+        let (mut rows, mut skipped, mut pending) = (0, Vec::new(), Vec::new());
         for sweep in self.tenants.every_database(&SIGN_CHAIN_HEADS).await? {
             let cleared = clear(&sweep.all_tenants(), &self.keys, BATCH).await?;
             rows += cleared.rows;
+            pending.extend(cleared.pending.into_iter().map(|tenant| format!("tenant {tenant}")));
             skipped.extend(
                 cleared
                     .skipped
@@ -52,12 +53,24 @@ impl TaskRun for ClearUnkeyedHashes {
                     .map(|(tenant, reason)| format!("tenant {tenant}: {reason}")),
             );
         }
-        let report = format!("{rows} audit entries with SHA-256 hashes had their data removed.");
+        let mut report =
+            format!("{rows} audit entries with SHA-256 hashes had their data removed.");
         if !skipped.is_empty() {
-            return Err(Error::internal(format!(
-                "{report} Left as they are, because the audit chain does not verify (run `autoxide doctor`): {}",
+            report.push_str(&format!(
+                " Left as they are, because the audit chain does not verify (run `autoxide doctor`): {}.",
                 skipped.join("; ")
-            )));
+            ));
+        }
+        // Còn việc (khoá đổi liên tiếp trong lúc chạy): không phải lỗi của chuỗi — báo rõ để chạy lại (lỗi: lịch chạy
+        // lại thấy được).
+        if !pending.is_empty() {
+            report.push_str(&format!(
+                " Not finished, because the audit chain keys kept changing meanwhile (run the task again): {}.",
+                pending.join(", ")
+            ));
+        }
+        if !skipped.is_empty() || !pending.is_empty() {
+            return Err(Error::internal(report));
         }
         Ok(report)
     }
@@ -92,8 +105,8 @@ impl Probe for UnkeyedProbe {
         }
         Finding::warning(format!(
             "{total} audit entries still hold SHA-256 hashes written by an older version (their tenant's audit chain \
-             or chain key did not verify when the data upgrade ran, or the tenant was deleted or merged and its \
-             entries are not cleared yet)."
+             or chain key did not verify when the data upgrade ran, its chain keys kept changing while the task \
+             ran, or the tenant was deleted or merged and its entries are not cleared yet)."
         ))
         .with_hint(
             "For a deleted tenant, the daily `audit.purge` job clears them; for a merged tenant whose merge stopped \

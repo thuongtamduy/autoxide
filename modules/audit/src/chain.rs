@@ -607,6 +607,8 @@ where
 // Kiểm chuỗi (đọc lại cả audit log của khách theo lô): file riêng (chỉ tách theo trách nhiệm).
 #[path = "chain_verify.rs"]
 mod verify;
+#[cfg(test)]
+pub(crate) use verify::verify_with;
 pub(crate) use verify::{
     VERIFY_TIMEOUT, Verdict, Walker, origin_macs, verify, verify_without_origins,
 };

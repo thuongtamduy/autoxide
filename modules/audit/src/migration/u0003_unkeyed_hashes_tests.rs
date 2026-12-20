@@ -327,3 +327,65 @@ async fn khoa_doi_giua_chung_thi_doc_lai_va_lam_lai() {
     .await
     .unwrap();
 }
+
+/// Khoá chuỗi đọc lần lẻ là bản trước lượt xoay, lần chẵn là bản hiện tại: như mỗi lần làm lại lại có một lượt xoay khoá
+/// trọn vẹn chen vào.
+struct Rotating<'a> {
+    stale: super::Keys,
+    store: &'a autoxide_kernel::unstable::security::DataKeysOn,
+    reads: u32,
+}
+
+#[autoxide_kernel::async_trait]
+impl super::ReadKeys for Rotating<'_> {
+    async fn read(&mut self) -> Result<super::Keys, autoxide_kernel::error::Error> {
+        self.reads += 1;
+        if self.reads % 2 == 1 {
+            return Ok(self.stale.clone());
+        }
+        super::chain_keys(self.store).await
+    }
+}
+
+/// Khoá chuỗi cứ đổi trong lúc bỏ dữ liệu (xoay khoá liên tiếp): làm lại tới trần rồi báo "còn việc" — lý do riêng,
+/// không phải chuỗi hỏng (doctor / task không báo nhầm), không đổi dữ liệu nào; khoá đứng yên thì chạy lại là xong.
+#[tokio::test]
+async fn khoa_doi_lien_tiep_thi_bao_con_viec() {
+    use autoxide_kernel::tenancy::TenantId;
+
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let legacy = record(
+            &database,
+            "auth.phone_verified",
+            Uuid::now_v7(),
+            json!({"after": {"phone": unkeyed("+84901234567")}}),
+        )
+        .await;
+        let context = context(&database);
+        let sweep = context.sweep_all_tenants(&crate::cross_tenant::SIGN_CHAIN_HEADS).unwrap();
+        let data_keys = context.data_keys();
+        let keys = data_keys.in_sweep(&sweep, TenantId::from_uuid(DEFAULT_TENANT.as_uuid()));
+        let stale = super::chain_keys(&keys).await.unwrap();
+        let tenant = DatabaseRegistry::single(database.clone()).default_tenant();
+        crate::rotation::rotate(&tenant, &context.data_keys().for_tenant(&tenant), false)
+            .await
+            .unwrap();
+        let id = TenantKey::new(DEFAULT_TENANT);
+
+        let mut reads = Rotating { stale, store: &keys, reads: 0 };
+        let pending = super::clear_tenant_with(&sweep, id, 2, &mut reads).await.unwrap();
+        assert_eq!(pending, Err(super::KEYS_KEPT_CHANGING));
+        assert_eq!(
+            reads.reads,
+            2 * super::KEY_ROUNDS,
+            "a read and a check per round, up to the cap"
+        );
+        assert!(row(&database, legacy).await.after.is_some(), "nothing changed");
+
+        let cleared = clear(&sweep, &context.data_keys(), 2).await.unwrap();
+        assert_eq!((cleared.rows, cleared.skipped.len(), cleared.pending.len()), (1, 0, 0));
+    })
+    .await
+    .unwrap();
+}

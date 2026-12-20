@@ -365,7 +365,7 @@ where
     else {
         return Ok(std::collections::HashSet::new());
     };
-    crate::forgotten::subjects(snapshot, tenant, keys, &head, Some(cleared)).await
+    crate::forgotten::subjects(snapshot, tenant, keys, &head, cleared).await
 }
 
 /// Chuỗi của khách nhận `tenant` (đọc qua `handle`) nguyên vẹn và không có lượt xoay khoá dở; không có đầu chuỗi

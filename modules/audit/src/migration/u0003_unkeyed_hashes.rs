@@ -75,6 +75,8 @@ pub(crate) struct Cleared {
     pub rows: u64,
     /// Khách để nguyên (chuỗi hay khoá chuỗi không kiểm được): (khách, lý do).
     pub skipped: Vec<(Uuid, &'static str)>,
+    /// Khách còn việc vì khoá chuỗi cứ đổi trong lúc chạy (xoay khoá liên tiếp): chạy lại là xong.
+    pub pending: Vec<Uuid>,
 }
 
 /// Số dòng tối đa đọc / sửa một lượt (keyset theo `id`): khách có hàng triệu dòng audit không nạp hết vào bộ nhớ.
@@ -100,6 +102,15 @@ pub(crate) async fn clear(
             // chừng — job dọn sẽ bỏ dữ liệu các dòng đó; khách đã gộp mà bước dọn dừng giữa chừng — chạy lại lượt gộp
             // thì dòng của nó bị xoá): không bỏ dữ liệu, vì bằng chứng sẽ "rửa" chỗ sửa. Để nguyên khách đó, làm tiếp
             // khách khác: một khách không chặn cả bản cài; doctor báo chuỗi hỏng và dòng còn lại.
+            // Khoá chuỗi cứ đổi trong lúc chạy (xoay khoá liên tiếp): còn việc, không phải chuỗi hỏng.
+            Err(reason) if reason == KEYS_KEPT_CHANGING => {
+                tracing::warn!(
+                    tenant_id = %tenant.as_uuid(),
+                    "the audit chain keys of a tenant kept changing while its entries with unkeyed hashes were being \
+                     cleared; run `autoxide task audit.clear_unkeyed_hashes` again"
+                );
+                cleared.pending.push(tenant.as_uuid());
+            }
             Err(reason) => {
                 tracing::warn!(
                     tenant_id = %tenant.as_uuid(),
@@ -152,6 +163,13 @@ pub(super) async fn chain_keys(keys: &DataKeysOn) -> Result<Keys, Error> {
     Ok(key.map(|key| (known, key)))
 }
 
+/// Số lần đọc lại khoá khi chúng đổi dưới chân bước bỏ dữ liệu (mỗi lần là một lượt xoay khoá trọn vẹn chen vào).
+const KEY_ROUNDS: u32 = 5;
+
+/// Lý do để nguyên khách khi khoá chuỗi cứ đổi trong lúc chạy: không phải chuỗi hỏng — chạy lại task.
+pub(crate) const KEYS_KEPT_CHANGING: &str =
+    "the audit chain keys kept changing while it ran (rotations in a row); run the task again";
+
 /// Khoá chuỗi đã đọc (danh sách để kiểm, khoá ký), hay lý do không đọc được.
 pub(super) type Keys = std::result::Result<(ChainKeys, DataKey), &'static str>;
 
@@ -162,10 +180,11 @@ pub(super) async fn clear_tenant_with(
     batch: u64,
     read: &mut dyn ReadKeys,
 ) -> Result<std::result::Result<u64, &'static str>, Error> {
-    // Hai lượt: task xoay khoá chuỗi (`audit.rotate_chain_key`) chạy chen có thể đổi khoá và bàn giao xong giữa lúc đọc
-    // khoá và lúc khoá đầu chuỗi — kiểm chuỗi bằng danh sách khoá cũ thì dòng bàn giao (ký bằng khoá mới) như chuỗi hỏng.
-    // Danh sách khoá đã đổi thì đọc lại và làm lại; vẫn hỏng thì là hỏng thật (xoay khoá hai lần liên tiếp trong lúc
-    // này: khách bị để nguyên, chạy lại task là xong).
+    // Task xoay khoá chuỗi (`audit.rotate_chain_key`) chạy chen có thể đổi khoá và bàn giao xong giữa lúc đọc khoá và
+    // lúc khoá đầu chuỗi — kiểm chuỗi bằng danh sách khoá cũ thì dòng bàn giao (ký bằng khoá mới) như chuỗi hỏng. Danh
+    // sách khoá đã đổi thì đọc lại và làm lại (xoay nhiều lần liên tiếp: làm lại tới khi khoá đứng yên); danh sách không
+    // đổi mà vẫn hỏng thì là hỏng thật. Quá [`KEY_ROUNDS`] lần khoá vẫn đổi: không gọi là chuỗi hỏng (doctor không báo
+    // nhầm) mà là "còn việc" — lý do riêng, chạy lại task là xong.
     let mut attempt = 0;
     loop {
         attempt += 1;
@@ -185,10 +204,13 @@ pub(super) async fn clear_tenant_with(
                 Err(reason) => return Ok(Err(reason)),
             };
             let same = now.len() == known.len() && now.keys().all(|id| known.contains_key(id));
-            if !same && attempt < 2 {
-                continue;
+            if same {
+                return Ok(Err(reason));
             }
-            return Ok(Err(reason));
+            if attempt >= KEY_ROUNDS {
+                return Ok(Err(KEYS_KEPT_CHANGING));
+            }
+            continue;
         }
         // Lượt xoay khoá chuỗi dở (máy dừng giữa chừng) không cản: bước này không dời đầu chuỗi (bằng chứng chờ bàn giao
         // vẫn được nhận) và ký bằng chứng mới bằng khoá đang hoạt động lúc đọc khoá. Task xoay khoá chạy chen thì khoá đó

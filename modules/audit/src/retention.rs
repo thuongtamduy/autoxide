@@ -333,7 +333,7 @@ async fn prune_batch(
             .collect();
         cleared.sort_unstable();
         cleared.dedup();
-        let forgotten = crate::forgotten::subjects(&transaction, id, known, &head, Some(cleared)).await?;
+        let forgotten = crate::forgotten::subjects(&transaction, id, known, &head, cleared).await?;
         let mut walker = Walker::new(id, known, v2_from, forgotten, pruned.as_ref());
         let rows: Vec<ChainedEntry> = segment.iter().map(|row| (*row).clone()).collect();
         let origins = chain::origin_macs(&transaction, id, &rows).await?;

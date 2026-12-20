@@ -132,36 +132,33 @@ fn trusted(head: &ChainHead, tenant: TenantKey, keys: &ChainKeys) -> HashSet<Uui
 
 /// Subject có event xoá tài khoản trong chuỗi của khách `tenant` (chỉ dòng ĐÃ nối vào chuỗi: dòng chèn ngoài chuỗi,
 /// `sequence` trống, không làm bằng chứng được), hay có bằng chứng ở `audit_forgotten` ký đúng bằng một khoá được nhận
-/// với đầu chuỗi `head` ([`trusted`]); bằng chứng khác bị bỏ qua: dòng đã bỏ dữ liệu dựa vào nó bị báo. `among`: chỉ xét
-/// các subject này (lô dọn theo thời hạn: subject của các dòng đã bỏ dữ liệu trong đoạn, theo index
-/// `(tenant_id, subject, action)` và khoá chính của `audit_forgotten`); `None`: mọi subject.
+/// với đầu chuỗi `head` ([`trusted`]); bằng chứng khác bị bỏ qua: dòng đã bỏ dữ liệu dựa vào nó bị báo. Chỉ xét các
+/// subject `among` (subject và bằng chứng riêng dòng của các dòng đã bỏ dữ liệu trong một lô — kiểm chuỗi, dọn theo thời
+/// hạn, tách / gộp), theo index `(tenant_id, subject, action)` và khoá chính của `audit_forgotten`: bộ nhớ theo cỡ lô,
+/// không bao giờ nạp mọi bằng chứng của khách.
 pub(crate) async fn subjects<H: Handle>(
     handle: &H,
     tenant: TenantKey,
     keys: &ChainKeys,
     head: &ChainHead,
-    among: Option<Vec<String>>,
+    among: Vec<String>,
 ) -> Result<HashSet<String>, Error>
 where
     Tenant: AcceptedBy<H::Access>,
 {
-    let mut proofs =
-        handle.find::<ForgottenSubject>().filter(ForgottenSubject::TENANT_ID.eq(tenant));
-    if let Some(subjects) = &among {
-        proofs = proofs.filter(ForgottenSubject::SUBJECT.is_in(subjects.iter().cloned()));
+    if among.is_empty() {
+        return Ok(HashSet::new());
     }
-    let mut query = handle
+    let proofs = handle
+        .find::<ForgottenSubject>()
+        .filter(ForgottenSubject::TENANT_ID.eq(tenant))
+        .filter(ForgottenSubject::SUBJECT.is_in(among.iter().cloned()));
+    let query = handle
         .find::<ChainedEntry>()
         .filter(ChainedEntry::TENANT_ID.eq(tenant))
         .filter(ChainedEntry::ACTION.eq(USER_DELETED.to_owned()))
-        .filter(ChainedEntry::SEQUENCE.is_not_null());
-    match among {
-        Some(subjects) if subjects.is_empty() => return Ok(HashSet::new()),
-        Some(subjects) => {
-            query = query.filter(ChainedEntry::SUBJECT.is_in(subjects.into_iter().map(Some)));
-        }
-        None => query = query.filter(ChainedEntry::SUBJECT.is_not_null()),
-    }
+        .filter(ChainedEntry::SEQUENCE.is_not_null())
+        .filter(ChainedEntry::SUBJECT.is_in(among.into_iter().map(Some)));
     let mut forgotten: HashSet<String> = query
         .select((ChainedEntry::SUBJECT,))
         .all()
@@ -424,3 +421,7 @@ pub(crate) async fn hand_over(
 #[cfg(test)]
 #[path = "forgotten_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "forgotten_index_tests.rs"]
+mod index_tests;
