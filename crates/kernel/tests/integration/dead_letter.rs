@@ -498,32 +498,63 @@ async fn bang_job_tao_lai_khong_co_cot_an_van_chay() {
             .unwrap();
         assert_eq!(retry.status_code(), StatusCode::OK, "{}", retry.json());
 
-        // Cột có ở database mà sổ đọc lúc khởi động không có (bản sao đọc trễ lúc khởi động…): nơi xếp và nơi lọc hỏi lại
-        // database — job ẩn xếp được và không hiện với khách; không bao giờ coi "không có trong sổ" là "không có job ẩn".
+        // Cột có ở database mà sổ đọc lúc khởi động không có (bản sao đọc trễ lúc khởi động…): nơi lọc hỏi lại database
+        // — không bao giờ coi "không có trong sổ" là "không có job ẩn". Dòng ẩn chèn tay, trước khi có gì ghi sổ bảng này.
         app.database()
             .write()
             .execute_unprepared("ALTER TABLE redo_jobs ADD COLUMN hidden BOOLEAN NULL")
             .await
             .unwrap();
-        let transaction = tenant.db().begin_write().await.unwrap();
-        let hidden = jobs
-            .enqueue(
-                &transaction,
-                &tenant,
-                &Redone,
-                EnqueueOptions::default().max_attempts(1).hidden(),
+        let planted = Uuid::now_v7();
+        let now = Timestamp::now();
+        let insert = Query::insert()
+            .into_table(Alias::new("redo_jobs"))
+            .columns(
+                [
+                    "tenant_id",
+                    "id",
+                    "kind",
+                    "payload",
+                    "run_at",
+                    "attempts",
+                    "max_attempts",
+                    "failed_at",
+                    "created_at",
+                    "hidden",
+                ]
+                .map(Alias::new),
             )
+            .values_panic([
+                tenant.id().as_uuid().into(),
+                planted.into(),
+                Redone::KIND.into(),
+                "null".into(),
+                now.into(),
+                1.into(),
+                1.into(),
+                now.into(),
+                now.into(),
+                true.into(),
+            ])
+            .to_owned();
+        app.database().write().execute(&insert).await.unwrap();
+        let list = app.get("/api/v1/kernel/dead-letter/jobs?module=redo").token("ops").send().await;
+        let list = list.unwrap().json();
+        assert!(!ids(&list).contains(&planted.to_string()), "{list}");
+        let retry = app
+            .post(&format!("/api/v1/kernel/dead-letter/jobs/redo/{planted}/retry"))
+            .token("ops")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(retry.status_code(), StatusCode::NOT_FOUND, "{}", retry.json());
+        // Nơi xếp hỏi database qua chính transaction: giờ bảng có cột, job ẩn xếp được.
+        let transaction = tenant.db().begin_write().await.unwrap();
+        jobs.enqueue(&transaction, &tenant, &Redone, EnqueueOptions::default().hidden())
             .await
             .unwrap()
             .unwrap();
         transaction.commit().await.unwrap();
-        while worker.run_once().await.unwrap() > 0 {}
-        let list = app.get("/api/v1/kernel/dead-letter/jobs?module=redo").token("ops").send().await;
-        let list = list.unwrap().json();
-        assert!(!ids(&list).contains(&hidden.to_string()), "{list}");
-        let failed =
-            worker.list("redo", autoxide_kernel::job::JobStatus::Failed, 10).await.unwrap();
-        assert!(failed.iter().any(|job| job.id == hidden), "{failed:?}");
     })
     .await
     .unwrap();

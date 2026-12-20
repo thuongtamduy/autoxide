@@ -81,20 +81,23 @@ pub(crate) fn dead_letter_index(table: &str) -> String {
     format!("{table}_dead_letter_idx")
 }
 
-// Sổ bảng job có cột `hidden`, đọc từ schema thật ở `Modules::check_records` (sau migration); chỉ thêm. Bước `h0003`
-// thêm cột ngay sau lần tạo bảng ĐẦU TIÊN; module (có thể ở repo khác) bỏ rồi tạo lại bảng job ở migration sau thì bảng
-// mới không có cột — kernel khi đó không ghi, không lọc theo cột (như cột nguồn của event), và từ chối xếp job ẩn vào
-// bảng đó (không lặng lẽ xếp thành job khách thấy được).
-static HIDDEN_TABLES: std::sync::OnceLock<std::sync::RwLock<std::collections::BTreeSet<String>>> =
-    std::sync::OnceLock::new();
+// Sổ (database, bảng job) có cột `hidden`, theo từng database đang mở (`Database::instance`): hai placement cùng bộ
+// migration vẫn có thể khác schema (module bỏ rồi tạo lại bảng job: database cũ nâng lên thì bảng tạo lại có cột,
+// placement mới thì không). Đọc database chính lúc khởi động (`Modules::check_records`), thêm dần khi nơi lọc hỏi lại
+// database; chỉ ghi kết quả dương — "không có trong sổ" luôn hỏi lại, không bao giờ nghĩa là "không có job ẩn".
+static HIDDEN_TABLES: std::sync::OnceLock<
+    std::sync::RwLock<std::collections::BTreeSet<(u64, String)>>,
+> = std::sync::OnceLock::new();
 
-fn hidden_tables() -> &'static std::sync::RwLock<std::collections::BTreeSet<String>> {
+fn hidden_tables() -> &'static std::sync::RwLock<std::collections::BTreeSet<(u64, String)>> {
     HIDDEN_TABLES.get_or_init(Default::default)
 }
 
-/// Whether the job table `table` has the [`HIDDEN`] column (per the live schema read at startup).
-pub(crate) fn carries_hidden(table: &str) -> bool {
-    hidden_tables().read().unwrap_or_else(std::sync::PoisonError::into_inner).contains(table)
+fn remember(database: &crate::database::Database, table: &str) {
+    hidden_tables()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert((database.instance(), table.to_owned()));
 }
 
 /// Registers every job table of the live schema of `database` that has the [`HIDDEN`] column. Called by
@@ -103,9 +106,7 @@ pub(crate) async fn register_live_hidden_tables(
     database: &crate::database::Database,
 ) -> Result<(), String> {
     use sea_orm::ConnectionTrait as _;
-    // Database chính (`fresh_connection`), không pool đọc: bản sao đọc trễ chưa có cột vừa thêm thì bảng lọt khỏi sổ.
-    // Sổ thiếu bảng thì nơi lọc job ẩn hỏi lại database ([`visible`]) — không bao giờ coi "không có trong sổ" là
-    // "không có job ẩn".
+    // Database chính (`fresh_connection`), không pool đọc: bản sao đọc trễ chưa có cột vừa thêm.
     let connection = database.fresh_connection();
     let backend = connection.get_database_backend();
     let sql = match backend {
@@ -122,26 +123,21 @@ pub(crate) async fn register_live_hidden_tables(
         .query_all_raw(crate::database::statement(backend, sql, Vec::<sea_orm::Value>::new()))
         .await
         .map_err(|error| error.to_string())?;
-    let mut tables = hidden_tables().write().unwrap_or_else(std::sync::PoisonError::into_inner);
     for row in &rows {
         let name: String = row.try_get("", "name").map_err(|error| error.to_string())?;
         if name.ends_with("_jobs") {
-            tables.insert(name);
+            remember(database, &name);
         }
     }
     Ok(())
 }
 
-/// Whether the job table `table` has the [`HIDDEN`] column: per the register, and when it is not there, asked of the
-/// database through `connection` (a table registered late, or read on a lagging replica at startup); a positive answer
-/// is registered.
-pub(crate) async fn has_hidden<C: sea_orm::ConnectionTrait>(
+/// Whether job table `table` has the [`HIDDEN`] column, asked of the database through `connection` (no register:
+/// the caller's transaction, for a write that needs to know).
+pub(crate) async fn has_hidden_live<C: sea_orm::ConnectionTrait>(
     connection: &C,
     table: &str,
 ) -> Result<bool, Error> {
-    if carries_hidden(table) {
-        return Ok(true);
-    }
     let backend = connection.get_database_backend();
     let sql = match backend {
         sea_orm::DbBackend::Postgres => {
@@ -150,32 +146,68 @@ pub(crate) async fn has_hidden<C: sea_orm::ConnectionTrait>(
         }
         _ => "SELECT 1 AS found FROM pragma_table_info(?) WHERE name = 'hidden'",
     };
-    let found = connection
+    Ok(connection
         .query_one_raw(crate::database::statement(backend, sql, [table.into()]))
         .await?
-        .is_some();
+        .is_some())
+}
+
+/// Whether job table `table` of `database` has the [`HIDDEN`] column: per the register of that database, else asked of
+/// its primary (a positive answer is registered).
+pub(crate) async fn has_hidden(
+    database: &crate::database::Database,
+    table: &str,
+) -> Result<bool, Error> {
+    let known = hidden_tables()
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .contains(&(database.instance(), table.to_owned()));
+    if known {
+        return Ok(true);
+    }
+    let found = has_hidden_live(database.fresh_connection(), table).await?;
     if found {
-        hidden_tables()
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(table.to_owned());
+        remember(database, table);
     }
     Ok(found)
 }
 
-/// The condition "the job is not hidden" on job table `table` read through `connection`: `hidden` is `NULL` or
-/// `FALSE` (only `TRUE` hides); `None` when the table has no such column (no job there can be hidden — see
-/// [`has_hidden`]).
-pub(crate) async fn visible<C: sea_orm::ConnectionTrait>(
-    connection: &C,
+/// The condition "the job is not hidden" on job table `table` of `database`: `hidden` is `NULL` or `FALSE` (only
+/// `TRUE` hides); `None` when the table has no such column (no job there can be hidden — see [`has_hidden`]).
+pub(crate) async fn visible(
+    database: &crate::database::Database,
     table: &str,
 ) -> Result<Option<sea_orm::sea_query::Condition>, Error> {
     use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _};
-    Ok(has_hidden(connection, table).await?.then(|| {
+    Ok(has_hidden(database, table).await?.then(|| {
         Condition::any()
             .add(Expr::col(Alias::new(HIDDEN)).is_null())
             .add(Expr::col(Alias::new(HIDDEN)).eq(false))
     }))
+}
+
+/// Whether job `id` of tenant `tenant` in table `table` is hidden from the tenant's staff, read through `connection`
+/// (the caller's transaction): `false` when the table has no [`HIDDEN`] column or no such row.
+pub(crate) async fn is_hidden<C: sea_orm::ConnectionTrait>(
+    connection: &C,
+    table: &str,
+    tenant: uuid::Uuid,
+    id: uuid::Uuid,
+) -> Result<bool, Error> {
+    use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
+    if !has_hidden_live(connection, table).await? {
+        return Ok(false);
+    }
+    let select = Query::select()
+        .column(Alias::new(HIDDEN))
+        .from(Alias::new(table))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .to_owned();
+    Ok(match connection.query_one(&select).await? {
+        Some(row) => row.try_get::<Option<bool>>("", HIDDEN)? == Some(true),
+        None => false,
+    })
 }
 
 /// Helper upgrade `h0003_jobs_hidden`: the [`HIDDEN`] column (nullable: rows of a running older version stay visible).
@@ -212,5 +244,51 @@ impl DataStep for HiddenColumn {
         };
         db.sql(&statement).execute().await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use autoxide_testkit::TestDatabase;
+    use sea_orm::ConnectionTrait as _;
+
+    async fn connect(test: &TestDatabase) -> crate::database::Database {
+        let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+        let mut reader = crate::config::ConfigReader::new(&source);
+        let config = crate::config::Config::read(&mut reader);
+        let (config, _) = reader.finish(config).unwrap();
+        crate::database::Database::connect(&config.database).await.unwrap()
+    }
+
+    // Sổ cột `hidden` theo từng database đang mở: database này thấy cột thì không làm database khác (cùng tên bảng,
+    // schema khác — bảng job tạo lại) bị coi là có cột. Không có trong sổ thì hỏi lại database.
+    #[tokio::test]
+    async fn so_cot_an_theo_tung_database() {
+        TestDatabase::run(async |test| {
+            let first = connect(test).await;
+            let second = connect(test).await;
+            assert_ne!(first.instance(), second.instance());
+            let create =
+                "CREATE TABLE hide_test_jobs (id INTEGER PRIMARY KEY, hidden BOOLEAN NULL)";
+            first.write().execute_unprepared(create).await.unwrap();
+            assert!(has_hidden(&first, "hide_test_jobs").await.unwrap());
+            first.write().execute_unprepared("DROP TABLE hide_test_jobs").await.unwrap();
+            first
+                .write()
+                .execute_unprepared("CREATE TABLE hide_test_jobs (id INTEGER PRIMARY KEY)")
+                .await
+                .unwrap();
+            assert!(
+                !has_hidden(&second, "hide_test_jobs").await.unwrap(),
+                "asked again, not taken from the other"
+            );
+            assert!(visible(&second, "hide_test_jobs").await.unwrap().is_none());
+            first.write().execute_unprepared("DROP TABLE hide_test_jobs").await.unwrap();
+            first.close().await.unwrap();
+            second.close().await.unwrap();
+        })
+        .await
+        .unwrap();
     }
 }

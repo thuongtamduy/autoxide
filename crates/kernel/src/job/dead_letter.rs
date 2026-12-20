@@ -204,11 +204,9 @@ impl DeadLetter {
             .and_where(Expr::col(Alias::new("failed_at")).is_not_null());
         // Job ẩn khỏi nhân sự của khách (thư mà người gửi giấu người nhận…): không liệt kê, không đếm.
         let read = tenant.db().read();
-        if let Some(visible) = crate::job::migration::visible(
-            tenant.database().fresh_connection(),
-            &crate::job::table_name(module),
-        )
-        .await?
+        if let Some(visible) =
+            crate::job::migration::visible(tenant.database(), &crate::job::table_name(module))
+                .await?
         {
             select.cond_where(visible);
         }
@@ -252,11 +250,9 @@ impl DeadLetter {
         principal.require(&JOBS_MANAGE)?;
         let module = self.job_module(Some(module)).map_err(|_| dead_job_not_found(module, id))?;
         // Đọc trước khi mở transaction ghi (trên SQLite chỉ một kết nối ghi).
-        let visible = crate::job::migration::visible(
-            tenant.database().fresh_connection(),
-            &crate::job::table_name(module),
-        )
-        .await?;
+        let visible =
+            crate::job::migration::visible(tenant.database(), &crate::job::table_name(module))
+                .await?;
         let transaction = tenant.db().begin_write().await?;
         let mut select = Query::select()
             .column(Alias::new("kind"))

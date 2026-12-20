@@ -1972,11 +1972,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`EnqueueOptions::hidden`, cột `hidden` thêm bằng bước bảng phụ `h0003_jobs_hidden`; `mail` dùng cho thư riêng tư):
   không có trong dead-letter (`kernel.jobs.read` là quyền của khách), chạy lại theo id trả 404, không theo dõi được
   (`runs::track` từ chối); người vận hành vẫn thấy và chạy lại (`autoxide jobs failed` / `retry`, không ghi event vào
-  khách). Sổ bảng có cột đọc từ database chính lúc khởi động; bảng không có trong sổ thì nơi lọc / xếp job ẩn hỏi lại
-  database (không coi "thiếu sổ" là "không có job ẩn"). Giới hạn: module bỏ rồi tạo lại bảng job thì bảng mới không có
-  cột — job thường vẫn chạy, job ẩn bị từ chối; sổ là của cả tiến trình theo tên bảng (mọi database cùng migration —
-  placement chưa nâng `h0003` thì job xếp vào nó lỗi tới khi nâng); câu `tenancy.relocation_withheld` luôn tiếng Anh như
-  phần còn lại của kế hoạch đã lưu.
+  khách). Sổ (database, bảng) có cột, theo từng database đang mở, đọc database chính lúc khởi động; không có trong sổ
+  thì nơi lọc hỏi lại database (không coi "thiếu sổ" là "không có job ẩn"); job thường không nêu cột (luôn chạy), job
+  ẩn và job `unique_while_pending` hỏi database qua chính transaction. Giới hạn: module bỏ rồi tạo lại bảng job thì
+  bảng mới không có cột — job thường vẫn chạy, job ẩn bị từ chối; binary cũ còn chạy sau khi `h0003` áp dụng (triển
+  khai cuốn chiếu) hay `migrate down` gỡ `h0003` thì dead-letter của khách lại thấy job ẩn; job của `privacy` cho bảng
+  không xuất `privacy_request_link` không xếp ẩn (xếp như nhau dù địa chỉ khớp hay không, event của nó đã công khai cùng
+  thông tin); câu `tenancy.relocation_withheld` luôn tiếng Anh như phần còn lại của kế hoạch đã lưu.
 - **Gộp ánh xạ dòng dựng sẵn trùng nhau** (`Relocation::merge_remap(table, references, hook)`, trait `MergeRemap`):
   hai khách độc lập cùng có dòng dựng sẵn mang tên duy nhất (role `admin`), gộp thì trùng unique. Module trả cặp một-một
   (id ở khách bị gộp, id dòng sống ở khách nhận mà khách bị gộp không giữ) theo cột `id`, tối đa 1000; cặp `X → X`

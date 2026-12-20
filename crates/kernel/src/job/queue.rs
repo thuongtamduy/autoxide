@@ -222,11 +222,12 @@ impl JobQueue {
             options.unique_key.into(),
             now.into(),
         ];
-        // Job ẩn khỏi nhân sự của khách: cột `hidden` (`NULL` = thấy được; chỉ ghi `TRUE` cho job ẩn). Bảng chưa có cột
-        // (module bỏ rồi tạo lại bảng job): job thường vẫn xếp được, job ẩn thì không — không để nó thành job khách thấy.
-        // Sổ thiếu bảng mà job cần ẩn: hỏi lại database (sổ đọc lúc khởi động có thể thiếu bảng) trước khi từ chối.
-        let hides = super::migration::carries_hidden(&self.table)
-            || (options.hidden && super::migration::has_hidden(connection, &self.table).await?);
+        // Job ẩn khỏi nhân sự của khách: cột `hidden` (`NULL` = thấy được; chỉ ghi `TRUE` cho job ẩn). Job thường không
+        // nêu cột (luôn chạy, kể cả bảng không có cột); job ẩn và job dựng lại dòng cũ (`unique_while_pending`: dòng cũ
+        // có thể là job ẩn, phải đặt lại) hỏi database qua chính transaction xem bảng có cột không. Bảng không có cột
+        // (module bỏ rồi tạo lại bảng job): job ẩn bị từ chối — không lặng lẽ thành job khách thấy được.
+        let hides = (options.hidden || options.unique_while_pending)
+            && super::migration::has_hidden_live(connection, &self.table).await?;
         if hides {
             columns.push(Alias::new(super::migration::HIDDEN));
             values.push(options.hidden.then_some(true).into());

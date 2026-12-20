@@ -82,22 +82,10 @@ pub async fn track<C: crate::db::Executor>(
     // Job ẩn khỏi nhân sự của khách (`EnqueueOptions::hidden`) không có dòng theo dõi: dòng đó hiện ở
     // `GET /api/v1/kernel/jobs` và chạy lại được qua `POST /jobs/{id}/retry`, trong khi dead-letter giấu nó.
     let table = crate::job::table_name(module);
-    if crate::job::migration::has_hidden(connection, &table).await? {
-        let select = SqlQuery::select()
-            .column(Alias::new(crate::job::migration::HIDDEN))
-            .from(Alias::new(&table))
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-            .and_where(Expr::col(Alias::new("id")).eq(id))
-            .to_owned();
-        let hidden = match connection.query_one(&select).await? {
-            Some(row) => row.try_get::<Option<bool>>("", crate::job::migration::HIDDEN)?,
-            None => None,
-        };
-        if hidden == Some(true) {
-            return Err(Error::internal(format!(
-                "job {id} of `{module}` is hidden from the tenant's staff, so it cannot be tracked"
-            )));
-        }
+    if crate::job::migration::is_hidden(connection, &table, tenant.id().as_uuid(), id).await? {
+        return Err(Error::internal(format!(
+            "job {id} of `{module}` is hidden from the tenant's staff, so it cannot be tracked"
+        )));
     }
     let now = crate::job::queue::now();
     let insert = SqlQuery::insert()

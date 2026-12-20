@@ -15,6 +15,9 @@
 //! - **Đường gửi:** máy chủ SMTP chung của người vận hành khi máy chủ có (`AUTOXIDE_MAIL_SMTP_URL`), kể cả khi khách
 //!   đặt SMTP riêng — người đặt `mail.connection.smtp.url` đọc được người nhận ở log máy chủ của họ. Máy chủ chỉ ghi
 //!   file (không có SMTP): thư đi SMTP riêng của khách như mọi thư (giới hạn ghi ở `docs/DECISIONS.md`).
+//! - **Job ẩn khỏi nhân sự của khách** (`EnqueueOptions::hidden`): job của thư riêng tư không có trong danh sách
+//!   dead-letter, không chạy lại được qua API của khách (404), không có trong hàng đợi khách thấy khi tách / gộp; người
+//!   vận hành vẫn thấy và chạy lại (`autoxide jobs failed` / `retry`, không ghi event vào khách).
 //! - **Nội dung thư** không nằm trong payload job (bảng job giữ 7 ngày sau khi xong; payload chỉ còn cờ `private`).
 //!   Cột `mail` bị xoá trắng khi job xong (gửi, dội, bỏ qua, lỗi vĩnh viễn) hay bỏ cuộc. Lịch dọn hằng ngày xoá trắng
 //!   thư mà trạng thái đã qua `queued` / `waiting` (job xong mà lần xoá lỗi) hay còn chờ mà không đổi quá
