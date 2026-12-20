@@ -450,9 +450,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Dòng bản cũ ghi SHA-256 không khoá (`sha256:<base64url>`): bản nâng cấp `u0003_unkeyed_hashes` kiểm chuỗi (đã sửa thì
   dừng) rồi bỏ dữ liệu của dòng đó, ký bằng chứng bỏ dữ liệu riêng dòng (`audit_forgotten`, subject
   `audit.entry:<id>`): kiểm chuỗi nhận dòng như dòng của tài khoản đã xoá, tách / gộp chép bằng chứng theo dòng.
+  Bản nâng cấp chỉ xét đúng các trường bản đã phát hành từng băm (danh sách viết cứng trong `u0003`), để nguyên khách
+  có chuỗi không kiểm được (có log), và từ chối lùi khi đã bỏ dữ liệu dòng nào.
   Vì: băm lại cần giá trị gốc (không còn); đổi dữ liệu dòng làm mã băm dòng gãy; băm lại cả chuỗi làm checkpoint đã
   neo ra ngoài không khớp. Giới hạn: xoay khoá gốc thì mã mới khác mã cũ của cùng giá trị (không so khớp qua mốc xoay);
-  lùi qua `u0003` thì kiểm chuỗi của bản cũ báo các dòng đã bỏ dữ liệu.
+  dòng chép sang khách khác khi tách / gộp giữ mã theo khoá của khách nguồn; bản cài để khoá gốc trong database (không
+  đặt `AUTOXIDE_SECRET_KEY`) thì ai có bản sao database có cả khoá.
 - **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event; bộ ghi lấy `occurred_at`
   là lúc sớm hơn giữa `occurred_at` của event và thời điểm trong `id` khi sớm hơn quá 1 giây — event ghi bù với `id` cố
   định (bản xuất dữ liệu của kernel: `id` từ lúc đổi bản ghi, ghi bù tới 6 ngày sau) mang `occurred_at` là lúc ghi bù,

@@ -385,8 +385,9 @@ fn redact_secrets(value: &mut Value) {
 
 /// Payload sẽ lưu: trường mang bí mật thay bằng [`REDACTED`]; trường event khai `EventInfo::hashed` (`hashed`: đường chấm
 /// trong payload, vd email của người được mời — người không có tài khoản, không xoá được theo `subject`) thay bằng
-/// `hmac:<hex>`, HMAC-SHA256 bằng khoá băm của khách `key` ([`HASH_KEY`]). Thiếu khoá thì bỏ hẳn giá trị (không bao giờ
-/// để nguyên). Bên nhận khác (webhook) vẫn nhận giá trị đầy đủ.
+/// `hmac:<hex>`, HMAC-SHA256 bằng khoá băm của khách `key` ([`HASH_KEY`]; bộ ghi luôn có khoá khi có trường cần băm —
+/// `None` chỉ ở lời gọi không băm gì, và khi đó giá trị bị bỏ hẳn chứ không để nguyên). Bên nhận khác (webhook) vẫn
+/// nhận giá trị đầy đủ.
 fn redacted(event: &Delivered, hashed: &[&str], key: Option<&[u8; 32]>) -> Value {
     let mut payload = event.payload.clone();
     redact_secrets(&mut payload);

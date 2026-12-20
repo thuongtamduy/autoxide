@@ -58,7 +58,8 @@ Checks (all read-only):
 **Rotate the chain key** of every tenant: stop every server writing to the database, then
 `autoxide task audit.rotate_chain_key confirm=true`. It first checks every chain and the latest checkpoint (any
 mismatch → changes nothing); then per tenant retires the key, re-signs with the new key the proofs kept for deleted
-accounts (records, kept past retention, that their entries were erased on purpose) and adds `audit.chain_key_changed`.
+accounts (records, kept past retention, that their entries were erased on purpose) and the proofs of entries whose data
+the upgrade `u0003_unkeyed_hashes` removed, and adds `audit.chain_key_changed`.
 Afterwards only proofs signed with the current key count. If it stopped half way, new entries and the retention purge
 are refused and `autoxide doctor` reports it: rerun with `resume=true` — only if you started that rotation yourself
 (with no checkpoint store, also `without_checkpoints=true`). Audit events refused meanwhile are redelivered and land
@@ -73,7 +74,13 @@ among failed events after 10 attempts.
   `password_hash`, `pin_code`). Kept: a name whose last word only describes the secret (`id`, `ids`, `at`, `count`,
   `changed`, `kind`, `type`, `name`, `expires`, `hint`, `set`, `enabled`: `token_id`, `password_changed_at`) and
   `true` / `false` / `null` values. This is a safety net: modules must never put secrets in events.
-- Emails of people without an account (invitations) are stored only as a SHA-256 hash.
+- Fields an event declares `hashed` (emails of people without an account in invitations, verified phone numbers) are
+  stored only as a keyed hash per tenant: `hmac:<hex>`, HMAC-SHA256 with a key derived from the server's root key for
+  that tenant. The same value gives the same hash within a tenant (entries can be matched), another value or tenant
+  another hash. Entries an older version wrote with a plain SHA-256 (`sha256:`) have their data removed by the data
+  upgrade `u0003_unkeyed_hashes`, which keeps the chain checkable (a signed proof per entry); a tenant whose chain does
+  not verify is left as it is, and the upgrade cannot be rolled back once it removed data. Keep the root key out of
+  the database (`AUTOXIDE_SECRET_KEY`): with the key stored in the database, a copy of the database holds both.
 - Account deleted → before / after / details of every entry about it are erased; who did what and when stays, and the
   chain still checks.
 - **Request origin:** an entry recorded during an API request keeps its request id, client IP address and source port

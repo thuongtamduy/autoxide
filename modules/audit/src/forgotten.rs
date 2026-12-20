@@ -1,4 +1,6 @@
 //! Bằng chứng "tài khoản đã bị xoá" (`audit_forgotten`, [`ForgottenSubject`]) và việc ký lại chúng khi xoay khoá chuỗi.
+//! Cùng bảng giữ bằng chứng bỏ dữ liệu riêng một dòng ([`entry_proof`], bản nâng cấp `u0003_unkeyed_hashes`): ký, nhận
+//! và bàn giao như nhau, nhưng không phải tài khoản đã xoá.
 //!
 //! Bằng chứng ký HMAC (khách, id khoá, subject) bằng khoá chuỗi của khách. Nó không gắn với vị trí nào trong chuỗi, nên
 //! khác dòng chuỗi (khoá đã nghỉ chỉ ký được tới mốc nghỉ của nó), một khoá đã nghỉ bị lộ ký được bằng chứng giả vào bất
@@ -59,8 +61,9 @@ fn signed_by(key: &DataKey, tenant: TenantKey, proof: &ForgottenSubject) -> bool
 }
 
 /// Ghi bằng chứng đã xoá tài khoản cho từng subject trong `subjects` (đã có thì giữ), ký bằng `key`. Gọi trong
-/// transaction xoá dòng xoá tài khoản theo thời hạn lưu (`crate::retention`) và chép dòng đã bỏ dữ liệu sang khách
-/// nhận khi tách / gộp (`crate::relocation`); `key` là khoá sẽ ký đầu chuỗi trong cùng transaction.
+/// transaction xoá dòng xoá tài khoản theo thời hạn lưu (`crate::retention`), chép dòng đã bỏ dữ liệu sang khách
+/// nhận khi tách / gộp (`crate::relocation`) và bỏ dữ liệu dòng băm kiểu cũ (`u0003_unkeyed_hashes`, với
+/// [`entry_proof`]); `key` là khoá sẽ ký đầu chuỗi trong cùng transaction (khoá đang hoạt động).
 pub(crate) async fn remember<A: Access>(
     transaction: &Tx<A>,
     tenant: TenantKey,

@@ -270,7 +270,7 @@ impl RelocateTable for AuditRelocation {
                 if rows.is_empty() {
                     return Ok(covered);
                 }
-                let proofs = entry_proofs(&snapshot, context, &rows).await?;
+                let proofs = entry_proofs(&snapshot, context, &known, &rows).await?;
                 covered += target.write(rows, &proofs).await?;
             }
         }
@@ -331,11 +331,13 @@ impl RelocateTable for AuditRelocation {
     }
 }
 
-/// Dòng đã bỏ dữ liệu trong `rows` mà nguồn có bằng chứng bỏ dữ liệu riêng dòng (`forgotten::entry_proof`), đọc trong
-/// cùng snapshot đã kiểm chuỗi nguồn (chuỗi nguồn nhận dòng đó nhờ bằng chứng hợp lệ hay nhờ tài khoản đã xoá).
+/// Dòng đã bỏ dữ liệu trong `rows` mà nguồn có bằng chứng bỏ dữ liệu riêng dòng (`forgotten::entry_proof`) ký đúng bằng
+/// một khoá được nhận (`keys`: khoá chuỗi của nguồn), đọc trong cùng snapshot đã kiểm chuỗi nguồn. Bằng chứng không ký
+/// đúng không tính: dòng đó được chuỗi nguồn nhận nhờ tài khoản đã xoá, và khách nhận phải nhớ tài khoản đó.
 async fn entry_proofs<H: Handle>(
     snapshot: &H,
     context: &RelocationContext,
+    keys: &chain::ChainKeys,
     rows: &[AuditEntry],
 ) -> Result<std::collections::HashSet<Uuid>, Error>
 where
@@ -349,16 +351,20 @@ where
     if cleared.is_empty() {
         return Ok(std::collections::HashSet::new());
     }
-    let found: Vec<(String,)> = snapshot
-        .find::<ForgottenSubject>()
-        .filter(ForgottenSubject::TENANT_ID.eq(TenantKey::new(context.source_tenant())))
-        .filter(ForgottenSubject::SUBJECT.is_in(cleared))
-        .select((ForgottenSubject::SUBJECT,))
-        .all()
-        .await?;
-    Ok(found
+    let tenant = TenantKey::new(context.source_tenant());
+    let Some(head) = snapshot
+        .find::<ChainHead>()
+        .filter(ChainHead::TENANT_ID.eq(tenant))
+        .filter(ChainHead::NAME.eq(chain::HEAD.to_owned()))
+        .one()
+        .await?
+    else {
+        return Ok(std::collections::HashSet::new());
+    };
+    let trusted = crate::forgotten::subjects(snapshot, tenant, keys, &head, Some(cleared)).await?;
+    Ok(trusted
         .into_iter()
-        .filter_map(|(subject,)| {
+        .filter_map(|subject| {
             subject.strip_prefix(crate::forgotten::ENTRY_PROOF).and_then(|id| id.parse().ok())
         })
         .collect())
