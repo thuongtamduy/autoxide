@@ -116,12 +116,9 @@ async fn ban_xuat_bo_bang_follow_giu_bang_referenced() {
     use autoxide_kernel::unstable::storage::Storage;
 
     for (hidden, gone, kept) in [
-        (
-            "crew_roles",
-            ["crew_roles", "crew_role_perms", "crew_perm_notes"].as_slice(),
-            "crew_badges",
-        ),
-        ("crew_members", ["crew_members"].as_slice(), "crew_badges"),
+        ("crew_roles", ["crew_roles", "crew_role_perms", "crew_perm_notes"].as_slice(), None),
+        // `crew_badges` là bảng `referenced` bởi `crew_members`: vẫn vào bản xuất.
+        ("crew_members", ["crew_members"].as_slice(), Some("crew_badges")),
     ] {
         TestDatabase::run(async |test| {
             let mut crew = Crew::new(Some(ByName::roles()));
@@ -156,7 +153,9 @@ async fn ban_xuat_bo_bang_follow_giu_bang_referenced() {
             for table in gone {
                 assert!(!tables.contains(*table), "{hidden} hides {table}: {tables:?}");
             }
-            assert!(tables.contains(kept), "{hidden} keeps {kept}: {tables:?}");
+            if let Some(kept) = kept {
+                assert!(tables.contains(kept), "{hidden} keeps {kept}: {tables:?}");
+            }
         })
         .await
         .unwrap();

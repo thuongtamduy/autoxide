@@ -4630,7 +4630,8 @@ class Operations:
         Requires `kernel.jobs.read`. The dead-letter queue of one module's job queue in your tenant: jobs
         that ran out of attempts, with the error of their last run. Fix the cause, then queue them again
         with `POST /kernel/dead-letter/jobs/{module}/{id}/retry`. Newest first unless `order=asc`; paged
-        with `limit` / `cursor`.
+        with `limit` / `cursor`. Jobs hidden from the tenant's staff (mail with a private recipient) are left out,
+        so the list can be shorter than what operators see with `autoxide jobs failed`.
         """
         return cast(
             'Page_DeadJobView',

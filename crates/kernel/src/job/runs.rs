@@ -82,7 +82,15 @@ pub async fn track<C: crate::db::Executor>(
     // Job ẩn khỏi nhân sự của khách (`EnqueueOptions::hidden`) không có dòng theo dõi: dòng đó hiện ở
     // `GET /api/v1/kernel/jobs` và chạy lại được qua `POST /jobs/{id}/retry`, trong khi dead-letter giấu nó.
     let table = crate::job::table_name(module);
-    if crate::job::migration::is_hidden(connection, &table, tenant.id().as_uuid(), id).await? {
+    if crate::job::migration::is_hidden(
+        tenant.database(),
+        connection,
+        &table,
+        tenant.id().as_uuid(),
+        id,
+    )
+    .await?
+    {
         return Err(Error::internal(format!(
             "job {id} of `{module}` is hidden from the tenant's staff, so it cannot be tracked"
         )));

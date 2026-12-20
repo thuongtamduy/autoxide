@@ -1,4 +1,5 @@
-//! The job table of a module, `<module>_jobs` (job queue), in its current shape.
+//! The job table of a module, `<module>_jobs` (job queue): the shape its first migration creates; the kernel's helper
+//! upgrades (`h0001_jobs_dead_letter_idx`, `h0003_jobs_hidden`, `crate::migration::helpers`) add to it afterwards.
 
 use crate::db::{MigrationDb, SqlQueries as _};
 use crate::error::Error;
@@ -93,11 +94,16 @@ fn hidden_tables() -> &'static std::sync::RwLock<std::collections::BTreeSet<(u64
     HIDDEN_TABLES.get_or_init(Default::default)
 }
 
+/// Most entries the register holds: a placement closed and opened again (`AUTOXIDE_TENANCY_MAX_OPEN_DATABASES`) comes
+/// back under a new instance; past this the register starts over (it only spares a question to the database).
+const REGISTER_MAX: usize = 4096;
+
 fn remember(database: &crate::database::Database, table: &str) {
-    hidden_tables()
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert((database.instance(), table.to_owned()));
+    let mut tables = hidden_tables().write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if tables.len() >= REGISTER_MAX {
+        tables.clear();
+    }
+    tables.insert((database.instance(), table.to_owned()));
 }
 
 /// Registers every job table of the live schema of `database` that has the [`HIDDEN`] column. Called by
@@ -140,9 +146,11 @@ pub(crate) async fn has_hidden_live<C: sea_orm::ConnectionTrait>(
 ) -> Result<bool, Error> {
     let backend = connection.get_database_backend();
     let sql = match backend {
+        // `pg_attribute` theo `to_regclass` (bảng theo `search_path`, như câu lệnh của kernel): rẻ hơn view
+        // `information_schema.columns`.
         sea_orm::DbBackend::Postgres => {
-            "SELECT 1 AS found FROM information_schema.columns \
-             WHERE table_schema = current_schema() AND table_name = $1 AND column_name = 'hidden'"
+            "SELECT 1 AS found FROM pg_attribute \
+             WHERE attrelid = to_regclass($1) AND attname = 'hidden' AND NOT attisdropped"
         }
         _ => "SELECT 1 AS found FROM pragma_table_info(?) WHERE name = 'hidden'",
     };
@@ -186,16 +194,17 @@ pub(crate) async fn visible(
     }))
 }
 
-/// Whether job `id` of tenant `tenant` in table `table` is hidden from the tenant's staff, read through `connection`
-/// (the caller's transaction): `false` when the table has no [`HIDDEN`] column or no such row.
+/// Whether job `id` of tenant `tenant` in table `table` of `database` is hidden from the tenant's staff, read through
+/// `connection` (the caller's transaction): `false` when the table has no [`HIDDEN`] column or no such row.
 pub(crate) async fn is_hidden<C: sea_orm::ConnectionTrait>(
+    database: &crate::database::Database,
     connection: &C,
     table: &str,
     tenant: uuid::Uuid,
     id: uuid::Uuid,
 ) -> Result<bool, Error> {
     use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
-    if !has_hidden_live(connection, table).await? {
+    if !has_hidden(database, table).await? {
         return Ok(false);
     }
     let select = Query::select()

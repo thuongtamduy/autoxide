@@ -1965,18 +1965,22 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kế hoạch hay lượt chạy, không xung đột / cảnh báo về chúng, tổng tính lại; câu nhắc tên chúng (kể cả câu thô của
   database), lỗi nội bộ và số xung đột sau kế hoạch thay bằng câu chung; xung đột / lý do chặn bị che thay bằng đúng
   một lý do chặn `tenancy.relocation_withheld` (không số; `ready` giữ nguyên). Nhân sự nền tảng thấy đủ (họ chạy lượt).
-  Bảng theo bảng ẩn (mọi tầng) tự ẩn theo, tính lúc khởi động (không bắt module khai): bảng `follow` bảng ẩn — khỏi
-  bản xuất lẫn góc nhìn này; bảng `referenced` bởi / `handled_by` bảng ẩn — chỉ khỏi góc nhìn này (là dữ liệu riêng,
-  vẫn vào bản xuất). Hàng đợi job / event (`must_be_empty`) cũng ẩn (số việc chờ gồm job ẩn), cùng lỗi nêu số việc chờ
+  Bảng theo bảng ẩn (mọi tầng) tự ẩn theo, tính lúc khởi động (không bắt module khai): bảng `follow` / `handled_by`
+  bảng ẩn (dòng con, dẫn xuất) — khỏi bản xuất lẫn góc nhìn này; bảng `referenced` bởi bảng ẩn — chỉ khỏi góc nhìn này
+  (là dữ liệu riêng, như tài khoản, vẫn vào bản xuất). Hàng đợi job / event (`must_be_empty`) cũng ẩn (số việc chờ gồm job ẩn), cùng lỗi nêu số việc chờ
   (`tenancy.relocation_drain_timeout`, `tenant_move_busy` → câu "chạy lại sau"). Job ẩn khỏi nhân sự của khách
   (`EnqueueOptions::hidden`, cột `hidden` thêm bằng bước bảng phụ `h0003_jobs_hidden`; `mail` dùng cho thư riêng tư):
   không có trong dead-letter (`kernel.jobs.read` là quyền của khách), chạy lại theo id trả 404, không theo dõi được
   (`runs::track` từ chối); người vận hành vẫn thấy và chạy lại (`autoxide jobs failed` / `retry`, không ghi event vào
   khách). Sổ (database, bảng) có cột, theo từng database đang mở, đọc database chính lúc khởi động; không có trong sổ
-  thì nơi lọc hỏi lại database (không coi "thiếu sổ" là "không có job ẩn"); job thường không nêu cột (luôn chạy), job
-  ẩn và job `unique_while_pending` hỏi database qua chính transaction. Giới hạn: module bỏ rồi tạo lại bảng job thì
-  bảng mới không có cột — job thường vẫn chạy, job ẩn bị từ chối; binary cũ còn chạy sau khi `h0003` áp dụng (triển
-  khai cuốn chiếu) hay `migrate down` gỡ `h0003` thì dead-letter của khách lại thấy job ẩn; job của `privacy` cho bảng
+  thì nơi lọc hỏi lại database (không coi "thiếu sổ" là "không có job ẩn"; sổ có trần, quá thì làm lại); job thường
+  không nêu cột (đường nóng không hỏi thêm), chỉ job ẩn hỏi database qua chính transaction. Job ẩn dựng lại dòng cũ
+  (`unique_while_pending`) đặt lại `hidden`; job thường dựng lại dòng của job ẩn thì dòng giữ ẩn (ẩn thừa, không lộ —
+  job ẩn dùng khoá riêng). Giới hạn: module bỏ rồi tạo lại bảng job thì bảng mới không có cột (hàm tạo bảng phụ của
+  migration đã phát hành không sửa) — job thường vẫn chạy, job ẩn bị từ chối, và dời khách từ database cũ (bảng tạo lại
+  có cột) sang placement dựng mới (không có) lỗi ở bước chép; binary cũ còn chạy sau khi `h0003` áp dụng (triển khai
+  cuốn chiếu) hay `migrate down` gỡ `h0003` thì dead-letter của khách lại thấy job ẩn (gỡ cột khi máy chủ đang chạy:
+  dead-letter lỗi 500 tới khi khởi động lại; bản sao đọc trễ ngay sau `h0003`: lỗi 500 một lúc); job của `privacy` cho bảng
   không xuất `privacy_request_link` không xếp ẩn (xếp như nhau dù địa chỉ khớp hay không, event của nó đã công khai cùng
   thông tin); câu `tenancy.relocation_withheld` luôn tiếng Anh như phần còn lại của kế hoạch đã lưu.
 - **Gộp ánh xạ dòng dựng sẵn trùng nhau** (`Relocation::merge_remap(table, references, hook)`, trait `MergeRemap`):

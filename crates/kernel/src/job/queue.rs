@@ -36,7 +36,9 @@ pub struct EnqueueOptions {
     /// for): work whose mere existence would disclose a person to them, such as mail whose sender hid the recipient
     /// from the tenant's administrators. Platform operators still see it (`autoxide jobs failed`); retrying it there
     /// records no event in the tenant. Such a job cannot be tracked (`runs::track` fails), and `enqueue` fails when
-    /// the module's job table was created again after the kernel added the `hidden` column to it.
+    /// the module's job table was created again after the kernel added the `hidden` column to it. With
+    /// [`unique_while_pending`](Self::unique_while_pending), a hidden job that takes over a finished row hides it; an
+    /// ordinary job that takes over a hidden job's row leaves it hidden (give hidden jobs keys of their own).
     pub hidden: bool,
 }
 
@@ -223,11 +225,13 @@ impl JobQueue {
             now.into(),
         ];
         // Job ẩn khỏi nhân sự của khách: cột `hidden` (`NULL` = thấy được; chỉ ghi `TRUE` cho job ẩn). Job thường không
-        // nêu cột (luôn chạy, kể cả bảng không có cột); job ẩn và job dựng lại dòng cũ (`unique_while_pending`: dòng cũ
-        // có thể là job ẩn, phải đặt lại) hỏi database qua chính transaction xem bảng có cột không. Bảng không có cột
-        // (module bỏ rồi tạo lại bảng job): job ẩn bị từ chối — không lặng lẽ thành job khách thấy được.
-        let hides = (options.hidden || options.unique_while_pending)
-            && super::migration::has_hidden_live(connection, &self.table).await?;
+        // nêu cột (đường nóng: không hỏi gì thêm, chạy cả với bảng không có cột). Chỉ job ẩn (hiếm: thư riêng tư) hỏi
+        // database qua chính transaction xem bảng có cột không; bảng không có cột (module bỏ rồi tạo lại bảng job): job ẩn
+        // bị từ chối — không lặng lẽ thành job khách thấy được. Job ẩn dựng lại dòng cũ (`unique_while_pending`) đặt lại
+        // `hidden = TRUE`; job thường dựng lại dòng của job ẩn thì dòng giữ `TRUE` (ẩn thừa, không lộ — khoá của job ẩn
+        // là HMAC riêng, không trùng khoá của job thường).
+        let hides =
+            options.hidden && super::migration::has_hidden_live(connection, &self.table).await?;
         if hides {
             columns.push(Alias::new(super::migration::HIDDEN));
             values.push(options.hidden.then_some(true).into());

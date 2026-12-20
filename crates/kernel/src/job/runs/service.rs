@@ -135,7 +135,14 @@ impl JobRuns {
         // Dòng theo dõi của job ẩn khỏi nhân sự của khách (`track` từ chối, nhưng dòng có thể có từ trước): như không có.
         let table = crate::job::table_name(&row.module);
         let via = crate::db::Via::of(&transaction);
-        if crate::job::migration::is_hidden(&via, &table, tenant.id().as_uuid(), id).await? {
+        let hidden = crate::job::migration::is_hidden(
+            tenant.database(),
+            &via,
+            &table,
+            tenant.id().as_uuid(),
+            id,
+        );
+        if hidden.await? {
             transaction.rollback().await?;
             return Err(job_not_found(id));
         }

@@ -559,3 +559,72 @@ async fn bang_job_tao_lai_khong_co_cot_an_van_chay() {
     .await
     .unwrap();
 }
+
+/// Cột `hidden` của dòng theo khoá `key` (một dòng mỗi khoá trong khách).
+async fn hidden_of(app: &TestApp, key: &str) -> Vec<Option<bool>> {
+    use sea_orm::sea_query::ExprTrait as _;
+    let select = Query::select()
+        .column(Alias::new("hidden"))
+        .from(Alias::new("demo_jobs"))
+        .and_where(sea_orm::sea_query::Expr::col(Alias::new("unique_key")).eq(key))
+        .to_owned();
+    app.database()
+        .write()
+        .query_all(&select)
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.try_get::<Option<bool>>("", "hidden").unwrap())
+        .collect()
+}
+
+/// `unique_while_pending` dựng lại dòng cũ: job ẩn thay dòng của job thường đã hỏng thì dòng thành ẩn; hai lần xếp job
+/// ẩn cùng khoá đồng thời ra đúng một dòng, ẩn; job thường thay dòng của job ẩn đã hỏng thì dòng giữ ẩn (ẩn thừa, không
+/// lộ — doc `EnqueueOptions::hidden`).
+#[tokio::test(flavor = "multi_thread")]
+async fn dung_lai_dong_cu_dat_lai_cot_an() {
+    TestDatabase::run(async |test| {
+        let (app, jobs) = app(test).await;
+        let tenant = app.default_tenant();
+        let worker = app.modules().worker(1).unwrap();
+        let enqueue = async |options: EnqueueOptions| {
+            let transaction = tenant.db().begin_write().await.unwrap();
+            let id = jobs.enqueue(&transaction, &tenant, &Boom, options).await.unwrap();
+            transaction.commit().await.unwrap();
+            id
+        };
+
+        enqueue(EnqueueOptions::default().max_attempts(1).unique_while_pending("k1")).await;
+        while worker.run_once().await.unwrap() > 0 {}
+        assert_eq!(hidden_of(&app, "k1").await, [None]);
+        enqueue(EnqueueOptions::default().unique_while_pending("k1").hidden()).await.unwrap();
+        assert_eq!(hidden_of(&app, "k1").await, [Some(true)], "the hidden job took over the row");
+
+        let mut both = tokio::task::JoinSet::new();
+        for _ in 0..2 {
+            let (tenant, jobs) = (tenant.clone(), jobs.clone());
+            both.spawn(async move {
+                let transaction = tenant.db().begin_write().await.unwrap();
+                let options = EnqueueOptions::default().unique_while_pending("k2").hidden();
+                let id = jobs.enqueue(&transaction, &tenant, &Boom, options).await.unwrap();
+                transaction.commit().await.unwrap();
+                id
+            });
+        }
+        let queued: Vec<Option<Uuid>> = both.join_all().await;
+        assert_eq!(queued.iter().filter(|id| id.is_some()).count(), 1, "{queued:?}");
+        assert_eq!(hidden_of(&app, "k2").await, [Some(true)]);
+
+        enqueue(EnqueueOptions::default().max_attempts(1).unique_while_pending("k3").hidden())
+            .await;
+        while worker.run_once().await.unwrap() > 0 {}
+        enqueue(EnqueueOptions::default().unique_while_pending("k3")).await.unwrap();
+        assert_eq!(
+            hidden_of(&app, "k3").await,
+            [Some(true)],
+            "an ordinary job leaves the row hidden"
+        );
+    })
+    .await
+    .unwrap();
+}

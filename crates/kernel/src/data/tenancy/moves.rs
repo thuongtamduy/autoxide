@@ -276,10 +276,11 @@ pub(crate) struct Setup {
     pub(crate) retained_keys: Vec<&'static str>,
     /// Columns left out of tenant data exports (`Manifest::secret_columns`).
     pub(crate) secret_columns: Vec<(&'static str, &'static str)>,
-    /// Tables left out of tenant data exports (`Manifest::unexported_tables`, and the tables that `follow` them).
+    /// Tables left out of tenant data exports (`Manifest::unexported_tables`, and the tables that `follow` them or are
+    /// `handled_by` them).
     pub(crate) unexported_tables: Vec<&'static str>,
     /// Tables left out of a tenant's own view of its split / merge: [`unexported_tables`](Self::unexported_tables)
-    /// and the tables `referenced` by or `handled_by` one of them.
+    /// and the tables `referenced` by one of them.
     pub(crate) withheld_tables: Vec<&'static str>,
     /// Split / merge policy of every module (`Manifest::relocation`).
     pub(crate) policies: super::relocate::Policies,

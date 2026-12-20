@@ -252,9 +252,10 @@ impl Modules {
             }
         }
         // Bảng đi theo bảng không xuất tự ẩn theo, không bắt module nhớ khai (tới khi không thêm được, mọi tầng):
-        // - bản xuất dữ liệu khách bỏ bảng `follow` (dòng con của dòng ẩn);
-        // - góc nhìn của khách về lượt tách / gộp bỏ cả bảng `referenced` bởi bảng ẩn và bảng `handled_by` nó: số dòng
-        //   chép theo bảng ẩn lộ số dòng của bảng ẩn. Bảng `referenced` là thực thể riêng (tài khoản…): vẫn vào bản xuất.
+        // - bản xuất dữ liệu khách bỏ bảng `follow` (dòng con của dòng ẩn) và bảng `handled_by` (dẫn xuất từ nó: đầu
+        //   chuỗi băm, bộ đếm);
+        // - góc nhìn của khách về lượt tách / gộp bỏ thêm bảng `referenced` bởi bảng ẩn: số dòng chép theo bảng ẩn lộ số
+        //   dòng của bảng ẩn. Bảng `referenced` là thực thể riêng (tài khoản…): vẫn vào bản xuất.
         let policies: Vec<(&'static str, crate::tenancy::relocate::TablePolicy)> =
             every().flat_map(|module| module.manifest().relocation.tables().to_vec()).collect();
         let withheld_tables = follow_hidden(unexported_tables.clone(), &policies, true);
@@ -318,8 +319,9 @@ impl Modules {
     }
 }
 
-/// `hidden` and every table that follows one of them (at any depth): `follow` a hidden table, and with `counted` also
-/// `referenced` by one or `handled_by` one (their row counts in a split / merge plan follow the hidden table's rows).
+/// `hidden` and every table that follows one of them (at any depth): `follow` a hidden table or `handled_by` one (rows
+/// derived from its rows), and with `counted` also `referenced` by one (its row count in a split / merge plan follows the
+/// hidden table's rows; its rows are data of their own and stay in the export).
 fn follow_hidden(
     mut hidden: Vec<&'static str>,
     policies: &[(&'static str, crate::tenancy::relocate::TablePolicy)],
@@ -335,7 +337,8 @@ fn follow_hidden(
             let follows = match policy {
                 TablePolicy::FollowParent { parent_table, .. } => hidden.contains(parent_table),
                 TablePolicy::Referenced { by_table, .. } => counted && hidden.contains(by_table),
-                TablePolicy::HandledBy { by } => counted && hidden.contains(by),
+                // Bảng dẫn xuất xử lý cùng bảng ẩn (đầu chuỗi băm, bộ đếm…): lộ số dòng của nó ở cả hai nơi.
+                TablePolicy::HandledBy { by } => hidden.contains(by),
                 _ => false,
             };
             if follows {
@@ -353,7 +356,7 @@ mod tests {
     use super::follow_hidden;
     use crate::tenancy::relocate::TablePolicy;
 
-    // Bản xuất kéo theo chuỗi `follow` (mọi tầng); góc nhìn tách / gộp kéo thêm `referenced` và `handled_by` (và bảng
+    // Bản xuất kéo theo chuỗi `follow` và bảng `handled_by` (mọi tầng); góc nhìn tách / gộp kéo thêm `referenced` (và bảng
     // `follow` những bảng đó); bảng khác giữ nguyên.
     #[test]
     fn bang_di_theo_bang_an_an_theo() {
@@ -374,7 +377,7 @@ mod tests {
             ("x_other", TablePolicy::ByOrg { column: "org_id" }),
         ];
         let exported = follow_hidden(vec!["x_private"], &policies, false);
-        assert_eq!(exported, ["x_private", "x_items", "x_notes"]);
+        assert_eq!(exported, ["x_private", "x_items", "x_notes", "x_head"]);
         let mut counted = follow_hidden(vec!["x_private"], &policies, true);
         counted.sort_unstable();
         assert_eq!(
