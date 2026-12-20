@@ -588,9 +588,35 @@ async fn don_doan_co_dong_bo_du_lieu_rieng_dong() {
         crate::migration::u0003_unkeyed_hashes::UnkeyedHashes.up(&context).await.unwrap();
         assert_eq!(verdict(&database).await, Verdict::Intact(3));
 
+        // Một tài khoản đã xoá có bằng chứng ở `audit_forgotten`: job dọn không đụng tới nó.
+        let user = format!("auth.user:{}", Uuid::now_v7());
+        // Khoá lấy trước transaction ghi (SQLite: transaction giữ kết nối ghi duy nhất).
+        let key = crate::chain::active_key(&crate::chain::tests::tenant_keys(&database)).await.unwrap();
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        crate::forgotten::remember(&tx, TenantKey::new(DEFAULT_TENANT), &key, [user.clone()]).await.unwrap();
+        tx.commit().await.unwrap();
+        let subjects = async || -> Vec<String> {
+            let mut found: Vec<String> = all_tenants(&database)
+                .read_latest()
+                .find::<crate::entity::ForgottenSubject>()
+                .select((crate::entity::ForgottenSubject::SUBJECT,))
+                .all()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|(subject,)| subject)
+                .collect();
+            found.sort();
+            found
+        };
+        let mut both = vec![crate::forgotten::entry_proof(legacy.id), user.clone()];
+        both.sort();
+        assert_eq!(subjects().await, both);
+
         assert_eq!(run(&database, cutoff, BATCH).await.unwrap(), 2);
         assert_eq!(sequences(&database).await, [3]);
         assert_eq!(verdict(&database).await, Verdict::Intact(3));
+        assert_eq!(subjects().await, [user], "the entry's proof goes with it; the account's stays");
     })
     .await
     .unwrap();

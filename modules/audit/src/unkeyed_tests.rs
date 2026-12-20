@@ -36,6 +36,14 @@ async fn after_of(database: &Database, tenant: TenantId, id: Uuid) -> Option<Str
         .after
 }
 
+/// Khoá chuỗi của khách `tenant` trên `database` (bộ khoá mới, bộ nhớ đệm trống).
+fn keys_b(
+    database: &Database,
+    tenant: TenantId,
+) -> autoxide_kernel::unstable::security::DataKeysOn {
+    crate::chain::tests::keys(database).in_sweep(&all_tenants(database), tenant)
+}
+
 /// Câu sửa tay chạy trên dòng của khách `tenant` (`:t`).
 async fn edit(database: &Database, statement: &str, tenant: TenantId) {
     let tx = all_tenants(database).begin_write().await.unwrap();
@@ -121,6 +129,16 @@ async fn khach_hong_de_nguyen_roi_task_lam_lai() {
         assert!(after_of(&main, c, legacy[2]).await.is_some());
         let finding = probe.probe().await;
         assert!(finding.message.starts_with("1 audit entries"), "{}", finding.message);
+        // Chuỗi của `b` nguyên vẹn sau task; chạy lại không đổi gì.
+        let known = crate::chain::keys_of(&keys_b(&main, b)).await.unwrap();
+        let tenant_b = TenantKey::new(b);
+        assert!(matches!(
+            crate::chain::verify(&all_tenants(&main).read(), tenant_b, &known).await.unwrap(),
+            crate::chain::Verdict::Intact(2)
+        ));
+        assert!(clear.run(&task.parse(&["confirm=true".to_owned()]).unwrap()).await.is_err());
+        assert_eq!(after_of(&main, b, legacy[1]).await, None);
+        assert!(probe.probe().await.message.starts_with("1 audit entries"));
     })
     .await
     .unwrap();

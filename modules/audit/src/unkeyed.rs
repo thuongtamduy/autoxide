@@ -16,7 +16,9 @@ pub(crate) const TASK: &str = "clear_unkeyed_hashes";
 
 pub(crate) const DESCRIPTION: &str = "Remove the data of audit entries an older version wrote with SHA-256 hashes \
      (as the data upgrade `u0003_unkeyed_hashes` does), for tenants whose audit chain did not verify when it ran and \
-     has been repaired since. A tenant whose chain still does not verify is left as it is. Changes data.";
+     has been repaired since. A tenant whose chain still does not verify is left as it is. Stop every server first \
+     and do not run it with `audit.rotate_chain_key`: it checks each such tenant's whole chain while holding its chain \
+     head (on SQLite, every write waits). Changes data.";
 
 pub(crate) fn arguments() -> [TaskArgument; 1] {
     [TaskArgument::required(
@@ -90,11 +92,13 @@ impl Probe for UnkeyedProbe {
         }
         Finding::warning(format!(
             "{total} audit entries still hold SHA-256 hashes written by an older version (their tenant's audit chain \
-             did not verify when the data upgrade ran)."
+             or chain key did not verify when the data upgrade ran, or the tenant was deleted and its entries are not \
+             cleared yet)."
         ))
         .with_hint(
-            "Repair that audit chain (see the `audit.chain` check), then run \
-             `autoxide task audit.clear_unkeyed_hashes confirm=true`.",
+            "For a deleted tenant, the daily `audit.purge` job clears them. Otherwise repair that audit chain (see the \
+             `audit.chain` check), then stop every server and run `autoxide task audit.clear_unkeyed_hashes \
+             confirm=true`.",
         )
     }
 }

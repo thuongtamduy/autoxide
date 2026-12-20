@@ -462,7 +462,11 @@ impl Target<'_> {
             {
                 if proofs.contains(&row.id) {
                     forgotten.insert(crate::forgotten::entry_proof(row.id));
-                } else if let Some(subject) = &row.subject {
+                } else if let Some(subject) = row
+                    .subject
+                    .as_ref()
+                    .filter(|subject| !subject.starts_with(crate::forgotten::ENTRY_PROOF))
+                {
                     forgotten.insert(subject.clone());
                 }
             }

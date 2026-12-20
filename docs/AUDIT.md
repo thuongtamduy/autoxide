@@ -81,8 +81,10 @@ among failed events after 10 attempts.
   hash of the tenant they came from. Entries an older version wrote with a plain SHA-256 (`sha256:`) have their data
   removed by the data upgrade `u0003_unkeyed_hashes`, which keeps the chain checkable (a signed proof per entry). A
   tenant whose chain or chain key does not verify is left as it is: the `audit.unkeyed_hashes` doctor check counts
-  what remains; once the chain is repaired, run `autoxide task audit.clear_unkeyed_hashes confirm=true`. The upgrade
-  cannot be rolled back once it removed data. Keep the root key out of
+  what remains; once the chain is repaired, stop every server and run
+  `autoxide task audit.clear_unkeyed_hashes confirm=true` (not together with `audit.rotate_chain_key`; it checks each
+  such tenant's whole chain while holding its head). The upgrade checks the whole chain of every tenant that has such
+  entries, so it takes longer on a large audit log, and it cannot be rolled back once it removed data. Keep the root key out of
   the database (`AUTOXIDE_SECRET_KEY`): with the key stored in the database, a copy of the database holds both.
 - Account deleted → before / after / details of every entry about it are erased; who did what and when stays, and the
   chain still checks.

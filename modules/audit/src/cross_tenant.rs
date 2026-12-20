@@ -12,12 +12,14 @@ pub(crate) const ANCHOR_CHECKPOINTS: CrossTenant = CrossTenant::new(
 );
 
 /// Bước kiểm `audit.chain` của `autoxide doctor` và task `audit.verify_anchors`: đọc chuỗi của mọi khách trên mọi
-/// database, đối chiếu với sổ khách và checkpoint ngoài database. Chỉ đọc.
+/// database, đối chiếu với sổ khách và checkpoint ngoài database; bước kiểm `audit.unkeyed_hashes` đếm dòng còn giá trị
+/// băm kiểu cũ. Chỉ đọc.
 pub(crate) const VERIFY_CHAINS: CrossTenant = CrossTenant::new(
     "audit.verify_chains",
     "The `audit.chain` doctor check and the `audit.verify_anchors` task read the audit hash chain of every tenant \
-     on every database and compare it with the tenant registry and the checkpoints kept outside the database. They \
-     change nothing.",
+     on every database and compare it with the tenant registry and the checkpoints kept outside the database; the \
+     `audit.unkeyed_hashes` doctor check reads the entries of every tenant to count those that still hold hashes \
+     written by an older version. They change nothing.",
 );
 
 /// Bản nâng cấp dữ liệu của chuỗi audit, chạy qua mọi khách trên database đang nâng cấp: `u0001_sign_chain_heads` ký
@@ -44,12 +46,12 @@ pub(crate) const PURGE_EXPIRED: CrossTenant = CrossTenant::new(
      erase the personal details of the entries it keeps.",
 );
 
-/// Task `audit.rotate_chain_key` (người vận hành chạy): xoay khoá chuỗi của từng khách và ký lại bằng chứng đã xoá của
-/// khách đó bằng khoá mới.
+/// Task `audit.rotate_chain_key` (người vận hành chạy): xoay khoá chuỗi của từng khách và ký lại bằng khoá mới các
+/// bằng chứng của khách đó (tài khoản đã xoá, bỏ dữ liệu riêng dòng).
 pub(crate) const ROTATE_CHAIN_KEYS: CrossTenant = CrossTenant::new(
     "audit.rotate_chain_keys",
     "The operator task `audit.rotate_chain_key` rotates the audit chain key of every tenant and signs again, with \
-     the new key, the proofs of deleted accounts kept in that tenant.",
+     the new key, the proofs kept in that tenant (deleted accounts, entries whose data was removed).",
 );
 
 pub(crate) fn all() -> [CrossTenant; 5] {

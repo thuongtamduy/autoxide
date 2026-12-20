@@ -353,6 +353,8 @@ async fn prune_batch(
             .iter()
             .filter(|row| row.action == USER_DELETED)
             .filter_map(|row| row.subject.clone())
+            // Subject mang tiền tố bằng chứng dòng không phải tài khoản: không ghi thành bằng chứng riêng dòng đã ký.
+            .filter(|subject| !subject.starts_with(crate::forgotten::ENTRY_PROOF))
             .collect();
         crate::forgotten::remember(&transaction, id, key, erased).await?;
         let deleted = transaction

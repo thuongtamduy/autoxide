@@ -134,8 +134,10 @@ async fn clear_tenant(
         transaction.rollback().await?;
         return Ok(Err(reason));
     }
-    // Lượt xoay khoá chuỗi dở không cản: bước này không dời đầu chuỗi (bằng chứng chờ bàn giao vẫn được nhận) và ký bằng
-    // chứng mới bằng khoá đang hoạt động, khoá luôn được nhận.
+    // Lượt xoay khoá chuỗi dở (máy dừng giữa chừng) không cản: bước này không dời đầu chuỗi (bằng chứng chờ bàn giao vẫn
+    // được nhận) và ký bằng chứng mới bằng khoá đang hoạt động lúc đọc khoá. KHÔNG chạy song song với task xoay khoá:
+    // khoá đọc trước khi khoá đầu chuỗi, task xoay có thể đổi khoá và bàn giao xen giữa, bằng chứng ký bằng khoá cũ bị
+    // bỏ sót (bản nâng cấp chạy khi mọi máy chủ dừng; task `audit.clear_unkeyed_hashes` ghi rõ điều này).
     for ids in legacy.chunks(500) {
         transaction
             .update::<AuditEntry>()
