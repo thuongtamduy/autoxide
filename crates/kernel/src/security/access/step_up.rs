@@ -170,9 +170,11 @@ impl Principal {
     /// An API key or OAuth client (also in a job it started) is refused (403 `step_up_not_delegable`): it can never
     /// re-confirm, and letting it through would let a credential switch off what protects the people who made it;
     /// an agent's command a person approved passes (the approver re-confirmed). A job a person started (no
-    /// credential, no `StepUp`) is not asked: it was checked when they asked. An action of an automation rule is
-    /// refused (403 `step_up_not_automatable`): the rule was checked against the permissions its tools declare when
-    /// it was saved, not against this check inside the service, so it must not become a way around it.
+    /// credential, no `StepUp`) is not asked: it was checked when they asked (so an importer does not write rows
+    /// that need this check, see `ImportHandler`). Someone viewing as another person is refused (403
+    /// `step_up_viewing`): they carry no confirmation of their own. An action of an automation rule is refused (403
+    /// `step_up_not_automatable`): the rule was checked against the permissions its tools declare when it was
+    /// saved, not against this check inside the service, so it must not become a way around it.
     pub fn require_fresh<P: AsRef<Permission> + ?Sized>(
         &self,
         permission: &P,
@@ -201,6 +203,16 @@ impl Principal {
                 "step_up_not_automatable",
                 "`{permission}` needs a person who confirmed it is them a moment ago; an automation rule \
                  cannot do it. Do it yourself over REST or MCP.",
+            )
+            .with_param("permission", name));
+        }
+        // "Xem như": người xem nhìn bằng mắt người được xem, không mang lần xác nhận nào của chính họ — cho qua thì việc
+        // đòi xác nhận lại mà chỉ đọc (tải bản xuất toàn bộ dữ liệu khách) chạy bằng phiên đã mở từ lâu.
+        if self.viewer.is_some() {
+            return Err(Error::forbidden(
+                "step_up_viewing",
+                "`{permission}` needs a person who confirmed it is them a moment ago; it cannot be done while \
+                 viewing as someone else. Stop viewing and do it in your own session.",
             )
             .with_param("permission", name));
         }
@@ -346,6 +358,11 @@ mod tests {
             ),
         );
         assert_eq!(oauth.require_fresh(&READ).unwrap_err().code(), "step_up_not_delegable");
+        // "Xem như": người xem không mang lần xác nhận của chính họ, dù phiên người được xem vừa xác nhận.
+        let viewed = Principal::with_all_permissions(uuid::Uuid::now_v7())
+            .with_step_up(StepUp::new(Some(Timestamp::now()), window))
+            .viewed_by(uuid::Uuid::now_v7());
+        assert_eq!(viewed.require_fresh(&READ).unwrap_err().code(), "step_up_viewing");
         // Phiên của người, khách tắt xác nhận lại: qua (lựa chọn của khách).
         let person = Principal::with_all_permissions(uuid::Uuid::now_v7());
         assert!(

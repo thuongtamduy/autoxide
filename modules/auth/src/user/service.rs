@@ -123,11 +123,12 @@ pub(crate) struct UserService {
     outbox: Outbox,
     /// `auth.require_mfa` của khách: bắt mọi nhân sự bật MFA.
     mfa_policy: crate::mfa::MfaPolicy,
+    shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
 }
 
 impl UserService {
     pub(crate) fn new(passwords: Passwords, outbox: Outbox) -> Self {
-        UserService { passwords, outbox, mfa_policy: Default::default() }
+        UserService { passwords, outbox, mfa_policy: Default::default(), shares: None }
     }
 
     /// Đọc `auth.require_mfa` của khách qua `policy` (mặc định: luôn tắt).

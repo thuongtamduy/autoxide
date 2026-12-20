@@ -12,6 +12,16 @@ use super::{UserService, not_a_person, revoke_durable_grants_in, user_not_found}
 use crate::events;
 
 impl UserService {
+    /// Chia sẻ bản ghi của kernel (`None`: chương trình không có): xoá tài khoản kết thúc quyền tạm của nó, rút luôn
+    /// chia sẻ người đó làm lúc giữ quyền tạm.
+    pub(crate) fn with_shares(
+        mut self,
+        shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
+    ) -> Self {
+        self.shares = shares;
+        self
+    }
+
     /// Xoá hẳn người dùng `id` (người thật) cùng mọi dữ liệu của nó trong module `auth` (phiên, key,
     /// passkey, MFA… xoá theo foreign key; token đặt lại mật khẩu và xác minh email trong
     /// bảng `auth_tokens` của kernel thì xoá ở đây, cùng transaction). Phát event [`USER_DELETED`] trong cùng
@@ -98,8 +108,15 @@ impl UserService {
             .forget(&transaction, tenant, &id.to_string())
             .await?;
         // Lần kích hoạt role: không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ.
-        crate::role::activation::end_all_of_user(&transaction, tenant, &self.outbox, actor, id)
-            .await?;
+        crate::role::activation::end_all_of_user(
+            &transaction,
+            tenant,
+            &self.outbox,
+            self.shares.as_deref(),
+            actor,
+            id,
+        )
+        .await?;
         // Liên kết đăng nhập ngoài: không có foreign key, xoá cùng transaction.
         crate::oidc::identity::delete_for_user(&transaction, id).await?;
         // Liên kết SCIM: không có foreign key, xoá cùng transaction.

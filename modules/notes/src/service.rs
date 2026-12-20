@@ -622,13 +622,16 @@ async fn forget_user(sync: &SyncLog, event: &Delivered) -> Result<Vec<Uuid>, Err
     let deleted = transaction.delete::<Note>().filter(Note::OWNER_ID.eq(user_id)).exec().await?;
     for note in &notes {
         // App ngoại tuyến của người khác (vd quản lý thấy ghi chú cả nút) nhận dấu xoá; ghi chú trong thùng rác đã
-        // có dấu xoá lúc vào thùng rác.
+        // có dấu xoá lúc vào thùng rác. Dấu xoá ghi theo nút, không mang id người đã xoá.
         if note.deleted_at.is_none() {
-            sync.deleted(&transaction, tenant, &NOTES_SYNC, note.id, target(note)).await?;
+            let at = OrgTarget::unowned(OrgId::from_uuid(note.org_id));
+            sync.deleted(&transaction, tenant, &NOTES_SYNC, note.id, at).await?;
         }
         // Chia sẻ của ghi chú đi cùng ghi chú, như xoá vĩnh viễn.
         Shares::forget_object(&transaction, tenant, &NOTE_SHARES, note.id).await?;
     }
+    // Dòng thay đổi cũ của ghi chú họ (và dòng của ghi chú họ từng sở hữu) không giữ id người đã xoá.
+    sync.forget_owner(&transaction, tenant, user_id).await?;
     transaction.commit().await?;
     tracing::info!(user_id = %user_id, notes = deleted, "notes of a deleted user removed");
     Ok(notes.into_iter().map(|note| note.id).collect())

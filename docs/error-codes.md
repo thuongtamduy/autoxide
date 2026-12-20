@@ -200,6 +200,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="step_up_not_automatable"></a>`step_up_not_automatable` | [403](#status-403) | `{permission}` needs a person who confirmed it is them a moment ago; an automation rule cannot do it. Do it yourself over REST or MCP. |
 | <a id="step_up_not_delegable"></a>`step_up_not_delegable` | [403](#status-403) | `{permission}` needs a person who confirmed it is them a moment ago; an API key or an OAuth client cannot do it. Do it yourself in a signed-in session. |
 | <a id="step_up_required"></a>`step_up_required` | [401](#status-401) | `{permission}` is a sensitive permission: confirm it is you again with `POST /api/v1/auth/me/reauth` using one of the `method`s {methods}, then retry with the access token it returns. A confirmation lasts {minutes} minutes. |
+| <a id="step_up_viewing"></a>`step_up_viewing` | [403](#status-403) | `{permission}` needs a person who confirmed it is them a moment ago; it cannot be done while viewing as someone else. Stop viewing and do it in your own session. |
 | <a id="sync_cursor_expired"></a>`sync_cursor_expired` | [410](#status-410) | This cursor is older than the changes the server keeps, or than a split or merge of this tenant. Load the list again, then ask for changes without `cursor`. |
 | <a id="task_argument_invalid"></a>`task_argument_invalid` | [400](#status-400) | The task argument `{name}` must be `true` or `false`, not `{value}`. |
 | <a id="task_refused"></a>`task_refused` | [400](#status-400) | The task refused to run: {reason}. |

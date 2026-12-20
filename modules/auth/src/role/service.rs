@@ -138,6 +138,8 @@ pub(crate) struct RoleService {
     entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// `auth.require_mfa` của khách: bắt mọi nhân sự bật MFA.
     mfa_policy: crate::mfa::MfaPolicy,
+    /// Chia sẻ bản ghi của kernel: kết thúc sớm quyền tạm thì rút chia sẻ làm lúc giữ nó.
+    shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
 }
 
 impl RoleService {
@@ -148,7 +150,21 @@ impl RoleService {
             translations: Default::default(),
             entitlements: Default::default(),
             mfa_policy: Default::default(),
+            shares: None,
         }
+    }
+
+    /// Chia sẻ bản ghi của kernel (`None`: chương trình không có).
+    pub(crate) fn with_shares(
+        mut self,
+        shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
+    ) -> Self {
+        self.shares = shares;
+        self
+    }
+
+    pub(crate) fn shares(&self) -> Option<&autoxide_kernel::unstable::access::Shares> {
+        self.shares.as_deref()
     }
 
     /// Đọc `auth.require_mfa` của khách qua `policy` (mặc định: luôn tắt).

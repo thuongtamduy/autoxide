@@ -534,10 +534,11 @@ impl OrgService {
         // Đọc trong transaction này sau khoá cài đặt (thứ tự khoá: cây rồi cài đặt), không qua cache hay bản sao: máy khác
         // vừa đặt cài đặt cần step-up thì quyết theo giá trị mới.
         let moved = (id, before.parent_id, parent_id);
-        let watched = self
-            .catalog
-            .iter()
-            .any(|setting| setting.requires_step_up() || setting.guard().is_some());
+        let watched = self.has_cross_rules()
+            || self
+                .catalog
+                .iter()
+                .any(|setting| setting.requires_step_up() || setting.guard().is_some());
         let values =
             if watched { self.locked_values(&transaction, tenant).await? } else { Vec::new() };
         for setting in self.catalog.iter().filter(|setting| setting.requires_step_up()) {
@@ -564,6 +565,8 @@ impl OrgService {
             self.config.max_depth,
         )
         .await?;
+        // Luật chéo của cài đặt theo nút, xét trên cây đã dời (cùng transaction): như lưu thẳng giá trị.
+        self.check_moved(&transaction, tenant, &values, id).await?;
         let after = transaction
             .update::<UnitRow>()
             .set(UnitRow::PARENT_ID, Some(parent_id))

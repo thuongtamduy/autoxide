@@ -237,8 +237,10 @@ impl SettingSystem {
     }
 
     /// Takes the per-tenant settings lock until `transaction` ends: a saver of a cross-checked per-node setting
-    /// calls it first in its write transaction, before reading the values it passes to
-    /// [`check_org_change`](Self::check_org_change).
+    /// calls it in its write transaction before reading the values it passes to
+    /// [`check_org_change`](Self::check_org_change). Lock order: the unit tree (`OrgTree::lock`, and the row locks
+    /// of a permission check at a unit such as `require_write_at`) comes BEFORE this lock, never after — a unit move
+    /// locks the tree then the settings, so the other order deadlocks on Postgres.
     pub async fn lock(
         &self,
         transaction: &impl crate::db::Executor,

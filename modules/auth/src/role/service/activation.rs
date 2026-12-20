@@ -506,7 +506,7 @@ impl RoleService {
         row: ActivationRow,
         now: Timestamp,
     ) -> Result<ActivationRow, Error> {
-        end_one(transaction, tenant, &self.outbox, actor, row, now).await
+        end_one(transaction, tenant, &self.outbox, self.shares(), actor, row, now).await
     }
 
     /// Kết thúc trong `transaction` mọi lần kích hoạt còn sống của role `role_id` (luật kích hoạt vừa bị bỏ, role bị
@@ -557,11 +557,13 @@ pub(super) fn own_eligible_role() -> Error {
 }
 
 // Kết thúc một lần kích hoạt còn sống (đang chờ duyệt → `cancelled`, đang chạy → `ended`) trong `transaction`: rút
-// yêu cầu duyệt còn chờ của kernel (không ai duyệt được nữa), ghi event `auth.role_activation_ended`.
+// yêu cầu duyệt còn chờ của kernel (không ai duyệt được nữa), rút chia sẻ người đó làm lúc giữ quyền tạm (chúng vốn
+// hết cùng hạn quyền tạm; kết thúc sớm thì cũng hết ngay), ghi event `auth.role_activation_ended`.
 async fn end_one(
     transaction: &autoxide_kernel::db::TenantTx,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,
+    shares: Option<&autoxide_kernel::unstable::access::Shares>,
     actor: Actor,
     mut row: ActivationRow,
     now: Timestamp,
@@ -579,6 +581,9 @@ async fn end_one(
     if pending && let Some(approval) = row.approval_id {
         autoxide_kernel::unstable::approvals::withdraw(transaction, tenant, approval).await?;
     }
+    if !pending && let Some(shares) = shares {
+        shares.withdraw_temporary(transaction, tenant, actor, row.user_id).await?;
+    }
     let event = events::RoleActivationEnded(Change::created(summary(&row, "")));
     let subject = events::user_subject(row.user_id);
     outbox.record(transaction, tenant, actor, subject, &event).await?;
@@ -591,6 +596,7 @@ pub(crate) async fn end_all_of_user(
     transaction: &autoxide_kernel::db::TenantTx,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,
+    shares: Option<&autoxide_kernel::unstable::access::Shares>,
     actor: Actor,
     user_id: Uuid,
 ) -> Result<(), Error> {
@@ -603,7 +609,7 @@ pub(crate) async fn end_all_of_user(
         .all()
         .await?;
     for row in rows {
-        end_one(transaction, tenant, outbox, actor, row, now).await?;
+        end_one(transaction, tenant, outbox, shares, actor, row, now).await?;
     }
     Ok(())
 }

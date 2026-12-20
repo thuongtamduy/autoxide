@@ -23,7 +23,10 @@ use crate::time::{Date, Timestamp};
 /// If writing the batch fails because of one row (an error that is not a server error), the kernel writes the rows of
 /// that batch one at a time, so the bad row is reported and the others are kept.
 ///
-/// Write through the same service functions REST uses, so an import can do nothing REST cannot. A run that resumes
+/// Write through the same service functions REST uses, so an import can do nothing REST cannot. Rows run as the
+/// person who started the import, restored in a job without their sign-in: a re-confirmation the service asks
+/// ([`Principal::require_fresh`]) passes there, so an importer does not write actions that need one (a person does
+/// those one by one over REST). A run that resumes
 /// after a crash calls `before_write` again for the batch that did not commit, with the same
 /// [`ImportBatch::reference`].
 #[async_trait::async_trait]

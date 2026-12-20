@@ -96,6 +96,20 @@ async fn granted(app: &TestApp) -> usize {
     rows.len()
 }
 
+/// Đặt hạn mọi chia sẻ tới `subject` về một mốc đã qua.
+async fn expire(app: &TestApp, subject: Uuid) {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    let write = app.default_tenant().db().begin_write().await.unwrap();
+    write
+        .sql("UPDATE kernel_shares SET expires_at = :past WHERE tenant_id = :tenant AND subject_id = :subject")
+        .bind("past", Timestamp::now() - Duration::from_mins(1))
+        .bind("subject", subject)
+        .execute()
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+}
+
 fn at(value: &serde_json::Value) -> Timestamp {
     Timestamp::parse_rfc3339(value["expires_at"].as_str().unwrap()).unwrap()
 }
@@ -142,10 +156,12 @@ async fn chia_bang_quyen_tam_khong_vuot_han_va_rut_khi_ket_thuc_som() {
         // Chia sẻ lâu dài ĐÃ HẾT HẠN không còn cho quyền gì: chia lại bằng quyền tạm là chia sẻ mới (201, hạn quyền tạm),
         // không trả lại bản ghi hết hạn.
         let lapsed = Uuid::now_v7();
-        let soon = Timestamp::now() + Duration::from_secs(1);
-        let (status, short) = share_with(&app, "lasting", lapsed, Some(soon)).await;
+        let (status, short) =
+            share_with(&app, "lasting", lapsed, Some(Timestamp::now() + Duration::from_hours(1)))
+                .await;
         assert_eq!(status, StatusCode::CREATED, "{short}");
-        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        // Cho hết hạn bằng cách ghi thẳng hạn đã qua (không đợi giờ thật).
+        expire(&app, lapsed).await;
         let (status, renewed) = share_with(&app, "temp", lapsed, None).await;
         assert_eq!(status, StatusCode::CREATED, "{renewed}");
         assert_eq!(renewed["granted_by"], json!(Uuid::from_u128(TEMP)));
@@ -179,6 +195,115 @@ async fn chia_bang_quyen_tam_khong_vuot_han_va_rut_khi_ket_thuc_som() {
             .unwrap();
         transaction.commit().await.unwrap();
         assert_eq!(again, 0);
+    })
+    .await
+    .unwrap();
+}
+
+// Chia lại và thu hồi cùng lúc (Postgres: hai transaction song song): không có chuyện thu hồi báo xong mà chia sẻ vẫn
+// sống trong khi lượt chia báo "không mới" — lượt chia khoá dòng trước khi quyết. Lặp vài lần để hai bên chen nhau.
+#[tokio::test]
+async fn chia_lai_va_thu_hoi_cung_luc_khong_hoi_sinh_chia_se() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .principal("lasting", manager(LASTING))
+            .module(Probe(Arc::new(OnceLock::new())))
+            .build()
+            .await
+            .unwrap();
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, NODE, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        for _ in 0..8 {
+            let subject = Uuid::now_v7();
+            let (status, shared) = share_with(&app, "lasting", subject, None).await;
+            assert_eq!(status, StatusCode::CREATED, "{shared}");
+            let id = shared["id"].as_str().unwrap().to_owned();
+            let revoke = async {
+                app.delete(&format!("/api/v1/kernel/shares/{id}"))
+                    .token("lasting")
+                    .send()
+                    .await
+                    .unwrap()
+                    .status_code()
+            };
+            let ((granted, body), revoked) =
+                tokio::join!(share_with(&app, "lasting", subject, None), revoke);
+            // Hai lượt cùng tạo dòng gặp khoá duy nhất thì 409 — không xảy ra ở đây (dòng đã có), nhưng chấp nhận được.
+            if granted == StatusCode::CONFLICT {
+                continue;
+            }
+            assert!(granted.is_success(), "{granted}: {body}");
+            let listed = app
+                .get(&format!("/api/v1/kernel/shares?object_kind=probe.item&object_id={ITEM}"))
+                .token("lasting")
+                .send()
+                .await
+                .unwrap()
+                .json();
+            let live = listed["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|share| share["subject_id"] == json!(subject));
+            if revoked == StatusCode::NO_CONTENT && live {
+                // Thu hồi trước, chia lại sau: chia sẻ mới (201), không phải dòng cũ "sống lại" (200).
+                assert_eq!(granted, StatusCode::CREATED, "{body}");
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+// Rút quyền tạm (theo người chia) và xoá bản ghi (theo bản ghi) cùng lúc, trên nhiều dòng chung: hai bên khoá theo cùng
+// thứ tự nên không deadlock trên Postgres; mọi chia sẻ đều kết thúc.
+#[tokio::test]
+async fn rut_quyen_tam_va_xoa_ban_ghi_cung_luc_khong_deadlock() {
+    TestDatabase::run(async |test| {
+        let until = Timestamp::now() + Duration::from_hours(1);
+        let temp = manager(TEMP).with_temporary_access(Some(until), false, [], []);
+        let shares = Arc::new(OnceLock::new());
+        let app = TestApp::builder(test)
+            .principal("temp", temp)
+            .module(Probe(shares.clone()))
+            .build()
+            .await
+            .unwrap();
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, NODE, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let tenant = app.default_tenant();
+        let shares = shares.get().unwrap().clone();
+        for _ in 0..4 {
+            for _ in 0..6 {
+                share(&app, "temp", None).await;
+            }
+            let withdraw = async {
+                let write = tenant.db().begin_write().await?;
+                let actor = Actor::from(&manager(LASTING));
+                shares.withdraw_temporary(&write, &tenant, actor, Uuid::from_u128(TEMP)).await?;
+                write.commit().await
+            };
+            let forget = async {
+                let write = tenant.db().begin_write().await?;
+                Shares::forget_object(&write, &tenant, &ITEMS, ITEM).await?;
+                write.commit().await
+            };
+            let (withdrawn, forgotten) = tokio::join!(withdraw, forget);
+            withdrawn.unwrap();
+            forgotten.unwrap();
+            let listed = app
+                .get(&format!("/api/v1/kernel/shares?object_kind=probe.item&object_id={ITEM}"))
+                .token("temp")
+                .send()
+                .await
+                .unwrap()
+                .json();
+            assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
+        }
     })
     .await
     .unwrap();

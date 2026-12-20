@@ -527,9 +527,9 @@ struct Upserted {
     changed: bool,
 }
 
-// Một dòng cho (bản ghi, chủ thể, quan hệ): chia lại thì chỉ đổi hạn, người chia và dấu quyền tạm. Đọc rồi ghi trong
-// CÙNG transaction ghi (SQLite: một bên ghi; Postgres: hai lệnh cùng lúc thì bên sau gặp khoá duy nhất và nhận 409, gửi
-// lại là xong).
+// Một dòng cho (bản ghi, chủ thể, quan hệ): chia lại thì chỉ đổi hạn, người chia và dấu quyền tạm. Đọc (khoá dòng) rồi
+// ghi trong CÙNG transaction ghi (SQLite: một bên ghi; Postgres: hai lệnh cùng lúc tạo dòng mới thì bên sau gặp khoá duy
+// nhất và nhận 409, gửi lại là xong).
 async fn upsert(
     transaction: &crate::db::TenantTx,
     tenant: &TenantContext,
@@ -547,6 +547,10 @@ async fn upsert(
         .filter(ShareRow::SUBJECT_KIND.eq(subject.kind().to_owned()))
         .filter(ShareRow::SUBJECT_ID.eq(subject.id()))
         .filter(ShareRow::RELATION.eq(relation.to_owned()))
+        // Khoá dòng: thu hồi cùng lúc (Postgres) chờ hay được chờ, không lọt giữa lúc đọc và lúc ghi — không thì lượt chia
+        // này đọc dòng còn sống, thu hồi kết thúc nó, rồi lượt chia ghi `ended_at = NULL`: chia sẻ vừa thu hồi sống lại
+        // mà báo là "không mới". Sau khoá, Postgres trả bản mới nhất của dòng.
+        .for_update()
         .one()
         .await?;
     if let Some(mut row) = existing {

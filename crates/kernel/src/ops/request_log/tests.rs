@@ -217,15 +217,16 @@ async fn hang_day_dong_co_dau_vet_cho_co_han() {
     assert_eq!(receiver.recv().await.unwrap().access, AccessPath::Direct);
     let waited = receiver.recv().await.unwrap();
     assert_eq!(waited.access, AccessPath::Support(Uuid::from_u128(7)));
-    tokio::time::sleep(StdDuration::from_millis(100)).await;
+    // Task chờ trả chỗ chờ khi xong: lấy được chỗ là nó đã kết thúc (không đo giờ).
+    drop(log.waiters.acquire().await.unwrap());
     assert!(receiver.try_recv().is_err(), "the plain row and the second traced row were dropped");
 
     // Hạn chờ ngắn, hàng đầy suốt hạn: dòng có dấu vết ("xem như") bị bỏ, task chờ kết thúc.
     let (log, mut receiver) = log_with(StdDuration::from_millis(20));
     call(&log, direct());
     call(&log, direct().viewed_by(Uuid::now_v7()));
-    // Chờ chắc chắn quá hạn (không đo giờ: chỉ cần qua hạn chờ của task).
-    tokio::time::sleep(StdDuration::from_millis(500)).await;
+    // Task chờ trả chỗ chờ khi bỏ cuộc: lấy được chỗ là nó đã kết thúc, lúc hàng vẫn đầy (chưa ai lấy dòng nào).
+    drop(log.waiters.acquire().await.unwrap());
     assert_eq!(receiver.recv().await.unwrap().access, AccessPath::Direct);
     assert!(receiver.try_recv().is_err(), "the traced row gave up after the wait");
 }

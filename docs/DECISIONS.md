@@ -1150,7 +1150,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đi đường duyệt.
 - **Việc service đòi xác nhận riêng (`Principal::require_fresh`) từ chối API key và client OAuth** (403
   `step_up_not_delegable`, kể cả job chúng bắt đầu và khi khách tắt step-up); lệnh agent đã có người duyệt
-  (`x-approval`, người duyệt vừa step-up) thì qua. Job do một người bắt đầu không bị hỏi (đã kiểm lúc xin).
+  (`x-approval`, người duyệt vừa step-up) thì qua. Job do một người bắt đầu không bị hỏi (đã kiểm lúc xin), nên bộ nhập
+  hàng loạt không ghi dòng đòi xác nhận riêng. "Xem như" bị từ chối (403 `step_up_viewing`): người xem không mang lần
+  xác nhận nào của chính họ, kể cả việc chỉ đọc như tải bản xuất dữ liệu khách.
   Vì: chương trình không bao giờ xác nhận lại được; cho qua thì key giữ `kernel.settings.manage` tắt được chính
   step-up của khách, trao quyền, đổi nơi nhận tiền mà không người nào xác nhận.
 - **`sensitive_data` không tự đòi:** phần lớn là XEM dữ liệu cá nhân, người làm cả ngày, còn client OAuth (MCP) không bao
@@ -1272,8 +1274,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chia do AI agent gọi chờ người duyệt.
 - **Chia sẻ lúc đang giữ quyền tạm** (role kích hoạt có hạn): MỌI chia sẻ (cho mình, người khác, key "chỉ bản ghi đã
   chọn") có hạn không vượt hạn quyền tạm và mang dấu `kernel_shares.temporary_until`; quyền tạm kết thúc sớm thì module
-  xác thực gọi `Shares::withdraw_temporary` trong transaction kết thúc đó (rút mọi chia sẻ có dấu của người đó, event
-  `kernel.share_revoked`). Vì: không biết permission nào đến từ role tạm — đóng thay vì mở. Chia bằng quyền tạm không
+  xác thực gọi `Shares::withdraw_temporary` trong transaction kết thúc đó — người giữ tự kết thúc, gỡ membership / luật
+  kích hoạt, xoá tài khoản (rút mọi chia sẻ có dấu của người đó, event `kernel.share_revoked`; khoá dòng theo id tăng
+  dần trước khi kết thúc, như xoá bản ghi kết thúc chia sẻ của nó, nên hai bên không khoá chéo trên Postgres). Chia
+  lại khoá dòng chia sẻ trước khi quyết, nên thu hồi cùng lúc không bị "hồi sinh". Vì: không biết permission nào đến từ role tạm — đóng thay vì mở. Chia bằng quyền tạm không
   đè chia sẻ lâu dài đã có (cùng bản ghi, người nhận, quan hệ): rút quyền tạm không được lấy mất chia sẻ người khác
   đã cho.
   Giới hạn: tách / gộp khách thì chia sẻ ở lại khách nguồn.
@@ -1285,7 +1289,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   có chia sẻ tới họ kết thúc hay hết hạn sau con trỏ (tới dòng cuối trang, key "chỉ bản ghi đã chọn" chỉ theo chia sẻ
   cho key, rào nút áp như mục thường) — module tải lại theo quyền hiện tại (`read_latest()`, bản sao trễ sẽ giữ bản
   ghi trên thiết bị mãi; tải theo khúc 500 id), không đọc được nữa thì là dấu xoá; trang vì thế có thể dài hơn
-  `limit`. Worker
+  `limit`. Các mục này đứng ĐẦU trang, mang con trỏ thiết bị gửi lên (trang không có dòng thay đổi thì mục cuối mang
+  con trỏ cuối trang): thiết bị lưu con trỏ sau từng mục rồi dừng giữa trang vẫn nhận lại chúng lần sau. Worker
   dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn thế đã phải tải lại). Xoá chủ thể (người
   dùng, API key, role, nút) thì xoá thẳng mọi dòng của chủ thể đó.
   Vì: dòng thay đổi cũ của bản ghi nằm ở nút của chủ, người hết được chia không còn thấy; đọc thẳng từ chia sẻ không
@@ -1293,6 +1298,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: mất phạm vi (đổi nút, mất role, role / nút được chia bị xoá) không gửi dấu xoá — luồng thay đổi theo bản
   ghi, không giữ ai từng là thành viên role / nút; app tải lại danh sách để dọn. Theo role / nút HIỆN TẠI: người vừa
   vào role có thể nhận dấu xoá (chỉ id, cùng khách, qua rào nút) của bản ghi từng chia cho role mà họ chưa từng thấy.
+  Key "chỉ bản ghi đã chọn" chỉ theo chia sẻ cho key: chủ key chỉ chọn được bản ghi mình quản lý bằng phạm vi của chính
+  mình (không qua chia sẻ), nên key mất bản ghi theo chủ là mất phạm vi — cùng giới hạn trên.
 - **Ai giữ permission X ở nút Y** (`unstable::access::PermissionHolders`, `auth` cung cấp; module dùng khai
   `Manifest::optional`): trang keyset theo user id, chỉ tài khoản của khách. Người có trong kết quả khi và chỉ khi
   `require_at(X, OrgTarget::unowned(Y))` (X không theo nút: `require`) qua với quyền chạy nền của họ (X phải có trong

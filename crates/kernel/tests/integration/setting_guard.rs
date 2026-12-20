@@ -135,3 +135,80 @@ async fn bo_kiem_cai_dat_nhan_khach_va_gia_tri() {
     .await
     .unwrap();
 }
+
+const FIRST: TenantSetting = TenantSetting::new("guardx.first", "First of two exclusive modes.");
+const SECOND: TenantSetting = TenantSetting::new("guardx.second", "Second of two exclusive modes.");
+
+/// Bật `name` bị từ chối khi cài đặt kia (`other`) đang bật — đọc thẳng giá trị đã lưu trong transaction ghi.
+struct Exclusive(&'static str);
+
+#[async_trait::async_trait]
+impl SettingGuard for Exclusive {
+    async fn check(
+        &self,
+        transaction: &autoxide_kernel::db::TenantTx,
+        _: &TenantContext,
+        value: Option<&str>,
+    ) -> Result<(), Error> {
+        use autoxide_kernel::unstable::db::SqlQueries as _;
+        if value != Some("on") {
+            return Ok(());
+        }
+        let sql = "SELECT value FROM kernel_tenant_settings WHERE tenant_id = :tenant AND name = :name";
+        let rows: Vec<(String,)> =
+            transaction.sql(sql).bind("name", self.0.to_owned()).all().await?;
+        if rows.iter().any(|(value,)| value == "on") {
+            return Err(Error::conflict("guardx.exclusive", "The other mode is on."));
+        }
+        Ok(())
+    }
+}
+
+struct Guardx;
+
+impl Module for Guardx {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("guardx", "").tenant_settings([FIRST, SECOND])
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        let system = context.require::<SettingSystem>()?;
+        system.guard(FIRST.name(), Arc::new(Exclusive(SECOND.name())))?;
+        system.guard(SECOND.name(), Arc::new(Exclusive(FIRST.name())))
+    }
+}
+
+// Hai lần lưu cài đặt có bộ kiểm của cùng khách chạy lần lượt (khoá cài đặt của khách): bật cùng lúc hai chế độ loại trừ
+// nhau thì đúng một lần qua — không có khoá thì cả hai đọc "đang tắt" và cùng qua (Postgres). Lặp vài lần để hai bên chen
+// nhau.
+#[tokio::test]
+async fn hai_lan_luu_co_bo_kiem_chay_lan_luot() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .module(Guardx)
+            .user("admin", 1, &["kernel.settings.manage"])
+            .build()
+            .await
+            .unwrap();
+        let send = async |method: Method, name: &str| {
+            let uri = format!("/api/v1/kernel/settings/{name}");
+            let mut request = app.request(method.clone(), &uri).token("admin").unchecked();
+            if method == Method::PUT {
+                request = request.json(json!({"value": "on"}));
+            }
+            request.send().await.unwrap().status_code()
+        };
+        for _ in 0..6 {
+            let (first, second) =
+                tokio::join!(send(Method::PUT, FIRST.name()), send(Method::PUT, SECOND.name()));
+            let mut outcomes = [first, second];
+            outcomes.sort();
+            assert_eq!(outcomes, [StatusCode::OK, StatusCode::CONFLICT]);
+            for name in [FIRST.name(), SECOND.name()] {
+                assert!(send(Method::DELETE, name).await.is_success());
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

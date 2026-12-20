@@ -550,7 +550,7 @@ pub struct UnstableManifest {
 #[cfg(feature = "unstable")]
 impl UnstableManifest {
     /// Record kinds an offline app can sync: the module creates its `<module>_changes` table
-    /// (`sync::create_table`) in its migration and records changes with the `SyncLog` in the write transaction.
+    /// (`sync::create_table`, `sync::create_record_index`) in its migration and records changes with the `SyncLog` in the write transaction.
     pub fn sync_resources(
         mut self,
         resources: impl IntoIterator<Item = crate::sync::SyncResource>,

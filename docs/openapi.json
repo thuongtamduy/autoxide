@@ -80421,7 +80421,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), the move would widen your own access (`organizations.move_widens_access`), or it changes such a setting with an API key or OAuth client (`step_up_not_delegable`)."
+            "description": "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), the move would widen your own access (`organizations.move_widens_access`), or it changes such a setting with an API key or OAuth client (`step_up_not_delegable`) or from an automation rule (`step_up_not_automatable`)."
           },
           "404": {
             "content": {
@@ -80451,7 +80451,7 @@
                 }
               }
             },
-            "description": "The new parent is the unit itself or below it (`org_cycle`), or the tree would be too deep (`org_depth_exceeded`)."
+            "description": "The new parent is the unit itself or below it (`org_cycle`), the tree would be too deep (`org_depth_exceeded`), or the values the moved branch would inherit break a rule between settings (`validation_failed`, as when saving them)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

@@ -39,15 +39,13 @@ impl Shares {
         kind: &ShareKind,
         id: Uuid,
     ) -> Result<(), Error> {
-        transaction
-            .update::<ShareRow>()
-            .set(ShareRow::ENDED_AT, Some(Timestamp::now()))
-            .set(ShareRow::GRANTED_BY, Uuid::nil())
-            .filter(ShareRow::OBJECT_KIND.eq(kind.name().to_owned()))
-            .filter(ShareRow::OBJECT_ID.eq(id))
-            .filter(ShareRow::ENDED_AT.is_null())
-            .exec()
-            .await?;
+        let live = || {
+            crate::db::Cond::all()
+                .with(ShareRow::OBJECT_KIND.eq(kind.name().to_owned()))
+                .with(ShareRow::OBJECT_ID.eq(id))
+                .with(ShareRow::ENDED_AT.is_null())
+        };
+        end_live(transaction, live).await?;
         Ok(())
     }
 
@@ -102,25 +100,15 @@ impl Shares {
         actor: crate::event::Actor,
         user: Uuid,
     ) -> Result<u64, Error> {
-        let rows = transaction
-            .find::<ShareRow>()
-            .filter(ShareRow::GRANTED_BY.eq(user))
-            .filter(ShareRow::TEMPORARY_UNTIL.is_not_null())
-            .filter(ShareRow::ENDED_AT.is_null())
-            .all()
-            .await?;
-        if rows.is_empty() {
-            return Ok(0);
-        }
-        transaction
-            .update::<ShareRow>()
-            .set(ShareRow::ENDED_AT, Some(Timestamp::now()))
-            .set(ShareRow::GRANTED_BY, Uuid::nil())
-            .filter(ShareRow::GRANTED_BY.eq(user))
-            .filter(ShareRow::TEMPORARY_UNTIL.is_not_null())
-            .filter(ShareRow::ENDED_AT.is_null())
-            .exec()
-            .await?;
+        let live = || {
+            crate::db::Cond::all()
+                .with(ShareRow::GRANTED_BY.eq(user))
+                .with(ShareRow::TEMPORARY_UNTIL.is_not_null())
+                .with(ShareRow::ENDED_AT.is_null())
+        };
+        // Event ghi theo đúng các dòng câu UPDATE đã kết thúc (`returning`): dòng vừa được chia lại bằng quyền thường
+        // trực giữa lúc đọc và lúc ghi không bị ghi nhầm là đã rút, dòng mới thêm cũng không thiếu event.
+        let rows = end_live(transaction, live).await?;
         for row in &rows {
             self.outbox
                 .record(
@@ -134,6 +122,29 @@ impl Shares {
         }
         Ok(rows.len() as u64)
     }
+}
+
+// Kết thúc các chia sẻ còn sống khớp `live()` trong `transaction`; trả các dòng đã kết thúc (sau khi ghi).
+//
+// Khoá các dòng trước theo thứ tự id (`ORDER BY id FOR UPDATE`) rồi mới UPDATE: hai lần kết thúc chồng nhau theo hai
+// trục khác nhau (theo bản ghi khi purge, theo người chia khi rút quyền tạm) khoá cùng thứ tự nên không deadlock trên
+// Postgres; UPDATE nhiều dòng trần khoá theo thứ tự quét index, mỗi bên một kiểu. SQLite khoá cả database, không lo.
+async fn end_live(
+    transaction: &crate::db::TenantTx,
+    live: impl Fn() -> crate::db::Cond<ShareRow>,
+) -> Result<Vec<ShareRow>, Error> {
+    let locked =
+        transaction.find::<ShareRow>().filter(live()).order_asc(ShareRow::ID).for_update().all().await?;
+    if locked.is_empty() {
+        return Ok(Vec::new());
+    }
+    transaction
+        .update::<ShareRow>()
+        .set(ShareRow::ENDED_AT, Some(Timestamp::now()))
+        .set(ShareRow::GRANTED_BY, Uuid::nil())
+        .filter(live())
+        .returning()
+        .await
 }
 
 #[cfg(test)]

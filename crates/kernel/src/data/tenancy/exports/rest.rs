@@ -382,7 +382,8 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             "export_tenant",
             "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, \
              in the background; follow it with `kernel.get_tenant_export` until it is `ready`, \
-             then get a download link with `kernel.create_tenant_export_link`.",
+             then get a download link with `kernel.create_tenant_export_link`. Needs a person who signed in a \
+             moment ago: an API key or OAuth client is always refused (`step_up_not_delegable`).",
             move |_tenant: TenantContext, principal: Principal, input: ExportTenantInput| {
                 let exports = start.clone();
                 async move {
@@ -466,7 +467,8 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             "create_tenant_export_link",
             "Create a download link for a `ready` data export of a tenant: it works without signing in for 24 \
              hours, and a new link replaces the previous one. This is how to get the file's content. An AI agent's \
-             call waits for a person's approval.",
+             call waits for a person's approval; any other API key or OAuth client is refused \
+             (`step_up_not_delegable`).",
             move |_tenant: TenantContext, principal: Principal, input: ExportRef| {
                 let exports = link.clone();
                 async move {

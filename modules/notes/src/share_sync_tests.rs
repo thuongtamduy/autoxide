@@ -4,6 +4,7 @@
 
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::unstable::access::Shares;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestApp;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
@@ -137,13 +138,21 @@ async fn chia_se_ket_thuc_gui_dau_xoa_toi_thiet_bi() {
         assert!(seen.contains(&note), "{seen:?}");
         assert!(dropped(&app, "south", &before).await.is_empty());
 
-        // Hết hạn: không ai ghi gì lúc hết hạn — luồng vẫn báo xoá.
-        let soon = autoxide_kernel::time::Timestamp::now()
-            + autoxide_kernel::time::Duration::from_millis(1500);
-        share_to_south(&app, &note, Some(soon)).await;
+        // Hết hạn: không ai ghi gì lúc hết hạn — luồng vẫn báo xoá. Hạn ghi thẳng về một mốc vừa qua (không đợi giờ
+        // thật): như chia sẻ tự hết hạn sau con trỏ.
+        let later = autoxide_kernel::time::Timestamp::now() + autoxide_kernel::time::Duration::from_hours(1);
+        share_to_south(&app, &note, Some(later)).await;
         let before = cursor().await;
         assert!(dropped(&app, "south", &before).await.is_empty());
-        tokio::time::sleep(std::time::Duration::from_millis(2000)).await;
+        let write = app.default_tenant().db().begin_write().await.unwrap();
+        write
+            .sql("UPDATE kernel_shares SET expires_at = :now WHERE tenant_id = :tenant AND object_id = :object")
+            .bind("now", autoxide_kernel::time::Timestamp::now())
+            .bind("object", note.parse::<Uuid>().unwrap())
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
         assert_eq!(dropped(&app, "south", &before).await, std::slice::from_ref(&note));
 
         // Chủ xoá ghi chú: dấu xoá ghi ở nút của chủ không tới `south`; chia sẻ kết thúc theo ghi chú thì tới.
@@ -225,7 +234,7 @@ async fn dau_xoa_khong_lot_giua_hai_trang() {
         for title in ["one", "two", "three"] {
             create(&app, "south", title, tree.b).await;
         }
-        let mut cursor = before;
+        let mut cursor = before.clone();
         let mut deleted = Vec::new();
         for _ in 0..10 {
             let uri = format!("/notes/changes?cursor={cursor}&limit=1");
@@ -242,36 +251,73 @@ async fn dau_xoa_khong_lot_giua_hai_trang() {
             }
         }
         assert!(deleted.contains(&note), "{deleted:?}");
+
+        // Thiết bị lưu con trỏ sau từng mục (như tài liệu bảo) rồi dừng giữa trang: dừng ở mục nào thì lần sau vẫn nhận
+        // dấu xoá — trừ khi đã áp nó trước chỗ dừng.
+        let uri = format!("/notes/changes?cursor={before}");
+        let (status, page) = call(&app, "GET", &uri, "south", None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let items = page["data"].as_array().unwrap().clone();
+        assert!(items.len() > 1, "{page}");
+        for (stop, item) in items.iter().enumerate() {
+            let applied = items[..=stop].iter().any(|seen| seen["id"] == json!(note));
+            let saved = item["cursor"].as_str().unwrap();
+            assert!(applied || dropped(&app, "south", saved).await.contains(&note), "stop {stop}: {page}");
+        }
     })
     .await
     .unwrap();
 }
 
-// Xoá tài khoản chủ ghi chú, hay xoá vĩnh viễn ghi chú khỏi thùng rác: thiết bị của người chỉ được chia (nhánh khác)
-// nhận dấu xoá — dữ liệu của người bị xoá không nằm lại trên thiết bị.
+// Xoá tài khoản chủ ghi chú, hay xoá vĩnh viễn ghi chú khỏi thùng rác: chia sẻ của ghi chú kết thúc (kể cả ghi chú đang
+// trong thùng rác lúc xoá tài khoản), thiết bị của người chỉ được chia (nhánh khác) nhận dấu xoá — dữ liệu của người bị
+// xoá không nằm lại trên thiết bị — và luồng thay đổi không còn giữ id người đã xoá.
 #[tokio::test]
 async fn xoa_tai_khoan_hay_xoa_vinh_vien_gui_dau_xoa() {
     use autoxide_kernel::event::{Delivered, EventHandler as _, Outbox};
+
+    // Số chia sẻ còn sống của ghi chú `note` (đọc thẳng bảng: dấu xoá trong luồng còn có thể đến từ lúc vào thùng rác,
+    // nên chỉ luồng thì không chứng minh được chia sẻ đã kết thúc).
+    async fn live(app: &TestApp, note: &str) -> usize {
+        let sql = "SELECT id FROM kernel_shares WHERE tenant_id = :tenant AND object_id = :object AND ended_at IS NULL";
+        let rows: Vec<(Uuid,)> = app
+            .default_tenant()
+            .db()
+            .read_latest()
+            .sql(sql)
+            .bind("object", note.parse::<Uuid>().unwrap())
+            .all()
+            .await
+            .unwrap();
+        rows.len()
+    }
 
     TestDatabase::run(async |test| {
         let (app, tree) = app(test).await;
         create(&app, "south", "south own", tree.b).await;
 
-        // Xoá vĩnh viễn từ thùng rác.
+        // Xoá vĩnh viễn từ thùng rác: vào thùng rác giữ chia sẻ, xoá vĩnh viễn thì kết thúc nó.
         let purged = create(&app, "north", "north purged", tree.a).await;
         share_to_south(&app, &purged, None).await;
         let before = feed(&app, "south", None).await.1.unwrap();
         let (status, _) = call(&app, "DELETE", &format!("/notes/{purged}"), "north", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(live(&app, &purged).await, 1);
         let (status, body) =
             call(&app, "DELETE", &format!("/notes/trash/{purged}"), "north", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assert_eq!(live(&app, &purged).await, 0);
         assert_eq!(dropped(&app, "south", &before).await, std::slice::from_ref(&purged));
 
-        // Xoá tài khoản chủ (`north`, user 1).
+        // Xoá tài khoản chủ (`north`, user 1): một ghi chú còn sống, một ghi chú đang trong thùng rác.
         let note = create(&app, "north", "north plan", tree.a).await;
         share_to_south(&app, &note, None).await;
+        let trashed = create(&app, "north", "north trashed", tree.a).await;
+        share_to_south(&app, &trashed, None).await;
+        let (status, _) = call(&app, "DELETE", &format!("/notes/{trashed}"), "north", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
         let before = feed(&app, "south", None).await.1.unwrap();
+        assert_eq!((live(&app, &note).await, live(&app, &trashed).await), (1, 1));
         let service = crate::service::NoteService::new(
             Outbox::standalone("notes", crate::events::all()),
             Default::default(),
@@ -285,9 +331,22 @@ async fn xoa_tai_khoan_hay_xoa_vinh_vien_gui_dau_xoa() {
             json!({"before": {"id": Uuid::from_u128(1)}}),
         );
         service.handle(&deleted).await.unwrap();
+        assert_eq!((live(&app, &note).await, live(&app, &trashed).await), (0, 0));
         // Con trỏ thiết bị không vượt mốc ổn định (10 giây): dấu xoá của ghi chú trên có thể đến lại — vô hại.
         let marks = dropped(&app, "south", &before).await;
-        assert!(marks.contains(&note), "{marks:?}");
+        assert!(marks.contains(&note) && marks.contains(&trashed), "{marks:?}");
+        // Luồng thay đổi không giữ id người đã xoá.
+        let sql = "SELECT id FROM notes_changes WHERE tenant_id = :tenant AND owner_id = :owner";
+        let kept: Vec<(Uuid,)> = app
+            .default_tenant()
+            .db()
+            .read_latest()
+            .sql(sql)
+            .bind("owner", Uuid::from_u128(1))
+            .all()
+            .await
+            .unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
     })
     .await
     .unwrap();

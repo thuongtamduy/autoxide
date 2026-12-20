@@ -20,10 +20,15 @@ use crate::tenancy::TenantContext;
 ///   its translation): usually 422 [`Error::validation`] on field `value`, or 409 when the tenant's data must change
 ///   first. Nothing is stored then.
 /// - Keep it short: no network call, no password hashing (it holds the tenant's write transaction).
+/// - It only reads, and takes no lock: above all no lock on the unit tree
+///   ([`OrgTree::lock`](crate::tenancy::OrgTree::lock), or a permission check at a unit such as `require_write_at`,
+///   which locks the tree's rows). The tree comes BEFORE the settings lock (a unit move locks the tree, then the
+///   settings); taking it after would deadlock on Postgres.
 /// - It does not see changes made another way (a module's own tables changing later): the module also checks there,
-///   e.g. refuses to remove the last account the setting needs. That opposite check takes the same lock first —
-///   [`SettingSystem::lock`](super::SettingSystem::lock) in its own write transaction, then reads the setting there
-///   — so a save of the setting and the opposite change cannot both pass at the same moment.
+///   e.g. refuses to remove the last account the setting needs. That opposite check, in its own write transaction,
+///   takes the tree locks it needs (permission checks at a unit) first, then
+///   [`SettingSystem::lock`](super::SettingSystem::lock), then reads the setting — so a save of the setting and the
+///   opposite change cannot both pass at the same moment.
 /// - Copying a tenant's settings into a new sandbox does not run it: the values passed it in the source tenant. A
 ///   module whose check depends on data it does not copy into the sandbox fixes the copied value in its own sandbox
 ///   copy step ([`SandboxCopy`](crate::data::tenancy::sandbox::SandboxCopy)).

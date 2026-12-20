@@ -27,6 +27,14 @@ async fn app_step_up(test: &TestDatabase) -> TestApp {
             )),
         )
         .principal_in("acme", "key", person(13).via_api_key(Uuid::from_u128(0x6b)))
+        // "Xem như": người xem nhìn qua phiên vừa xác nhận của người khác.
+        .principal_in(
+            "acme",
+            "viewer",
+            person(16)
+                .with_step_up(StepUp::new(Some(Timestamp::now()), window))
+                .viewed_by(Uuid::from_u128(17)),
+        )
         // Agent chạy bằng API key: tạo link tải chờ người duyệt.
         .principal_in(
             "acme",
@@ -108,6 +116,9 @@ async fn xuat_du_lieu_doi_xac_nhan_lai_va_api_key_khong_lam_duoc() {
             .await;
             assert!(shown.contains(code), "MCP link {who}: {shown}");
         }
+        // "Xem như" (chỉ đọc): tải về là đọc, nhưng vẫn đòi chính người xem vừa xác nhận.
+        let (got, body) = call(&app, Method::GET, &format!("{base}/{id}/content"), "viewer", None).await;
+        assert_eq!((got, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_viewing")), "{body}");
         let (status, body) =
             call(&app, Method::POST, &format!("{base}/{id}/link"), "fresh", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -141,6 +152,16 @@ async fn agent_xin_link_xuat_qua_nguoi_duyet_mot_lan() {
         let (status, asked) = call(&app, Method::POST, &link, "agent_key", None).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{asked}");
         let approval = asked["data"]["id"].as_str().unwrap().to_owned();
+        // Người duyệt phiên cũ: không duyệt được (duyệt cũng đòi vừa xác nhận lại).
+        let refused = app
+            .post(&format!("/api/v1/kernel/approvals/{approval}/approve"))
+            .token("stale")
+            .json(serde_json::json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(refused.status_code(), StatusCode::UNAUTHORIZED, "{}", refused.json());
+        assert_eq!(refused.json()["code"], "step_up_required");
         let approved = app
             .post(&format!("/api/v1/kernel/approvals/{approval}/approve"))
             .token("fresh")

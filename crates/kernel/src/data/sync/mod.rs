@@ -44,7 +44,7 @@ use crate::error::{Error, ErrorKind, FieldError};
 use crate::pagination::{Page, Pagination};
 use crate::tenancy::TenantContext;
 
-pub use migration::{create_table, drop_table};
+pub use migration::{create_record_index, create_table, drop_record_index, drop_table};
 
 /// Number of days the change feed is kept.
 pub const RETENTION_DAYS: Setting = Setting::new(
@@ -212,7 +212,8 @@ pub struct ChangesQuery {
     /// endpoint first — changes carry the current record, so applying one you already have is
     /// harmless).
     pub cursor: Option<String>,
-    /// Changes per page, 1 to 500 (default 100).
+    /// Changes per page, 1 to 500 (default 100). A page may hold more: the records whose share to you
+    /// ended come first, on top of `limit`.
     pub limit: Option<u32>,
 }
 
@@ -321,6 +322,26 @@ impl SyncLog {
     ) -> Result<(), Error> {
         let connection = &crate::db::Via::of(connection);
         self.insert(connection, tenant, resource, id, target, true).await
+    }
+
+    /// User `owner` has just been deleted: clears them as owner from every change row of `tenant` (the rows stay, for
+    /// the devices that read the records by node). Call it with the transaction that deletes their records, after
+    /// [`deleted`](Self::deleted): the change feed then keeps no id of the deleted person.
+    pub async fn forget_owner<C: crate::db::Executor>(
+        &self,
+        connection: &C,
+        tenant: &TenantContext,
+        owner: Uuid,
+    ) -> Result<(), Error> {
+        let connection = &crate::db::Via::of(connection);
+        let mut update = Query::update();
+        update
+            .table(Alias::new(&*self.table))
+            .value(Alias::new("owner_id"), None::<Uuid>)
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("owner_id")).eq(owner));
+        connection.execute(&update).await?;
+        Ok(())
     }
 
     async fn insert<C: ConnectionTrait>(
@@ -477,9 +498,10 @@ impl SyncLog {
             && let Some(select) =
                 principal.shares_ended_between(tenant.id(), &resource.read, kind, from, upper)
         {
+            let mut seen = HashSet::new();
             for row in connection.query_all(&select).await? {
                 let record = row.try_get_by_index::<Uuid>(0)?;
-                if !last.contains_key(&record) && !ended.contains(&record) {
+                if !last.contains_key(&record) && seen.insert(record) {
                     ended.push(record);
                 }
             }
@@ -500,6 +522,29 @@ impl SyncLog {
             }
         }
         let mut items = Vec::with_capacity(last.len() + ended.len());
+        // Mục của chia sẻ đã kết thúc đi TRƯỚC, mang con trỏ thiết bị gửi lên (không đẩy con trỏ tới): thiết bị lưu con
+        // trỏ sau từng mục (như tài liệu bảo) rồi dừng giữa trang thì lần sau vẫn nhận lại chúng — đặt sau các dòng thay
+        // đổi thì con trỏ của dòng thay đổi đã vượt lúc chia sẻ kết thúc, dấu xoá mất hẳn. Trang không có dòng thay đổi
+        // nào thì mục cuối mang con trỏ cuối trang: áp xong là thiết bị tới đúng chỗ trang này dừng.
+        let held = cursor.map(|cursor| cursor.to_string()).unwrap_or_default();
+        let ended_count = ended.len();
+        for (index, record) in ended.into_iter().enumerate() {
+            let cursor = if rows.is_empty() && index + 1 == ended_count {
+                page_end.to_string()
+            } else {
+                held.clone()
+            };
+            items.push(match loaded.remove(&record) {
+                Some((version, data)) => SyncChange {
+                    id: record,
+                    cursor,
+                    deleted: false,
+                    version: Some(crate::version::etag(version)),
+                    data: Some(data),
+                },
+                None => SyncChange { id: record, cursor, deleted: true, version: None, data: None },
+            });
+        }
         for (index, (change_id, record, _)) in rows.iter().enumerate() {
             if last.get(record) != Some(&index) {
                 continue;
@@ -518,20 +563,6 @@ impl SyncLog {
                 }
             };
             items.push(item);
-        }
-        // Sau mọi mục của trang, với con trỏ cuối trang: áp xong là thiết bị tới đúng chỗ trang này dừng.
-        for record in ended {
-            let cursor = page_end.to_string();
-            items.push(match loaded.remove(&record) {
-                Some((version, data)) => SyncChange {
-                    id: record,
-                    cursor,
-                    deleted: false,
-                    version: Some(crate::version::etag(version)),
-                    data: Some(data),
-                },
-                None => SyncChange { id: record, cursor, deleted: true, version: None, data: None },
-            });
         }
         Ok(Page { data: items, pagination: Pagination::new(limit, next) })
     }
@@ -698,7 +729,10 @@ mod tests {
                     "notes",
                     vec![crate::migration::test_migration(
                         "m0001_changes",
-                        |plan| create_table(plan, "notes"),
+                        |plan| {
+                            create_table(plan, "notes");
+                            create_record_index(plan, "notes");
+                        },
                         |plan| drop_table(plan, "notes"),
                     )],
                 )])

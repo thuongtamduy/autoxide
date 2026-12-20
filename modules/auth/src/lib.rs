@@ -259,9 +259,13 @@ impl Module for AuthModule {
         let mfa_policy = mfa::MfaPolicy::new(
             context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
         );
+        // Chia sẻ bản ghi của kernel (thiếu ở chương trình rút gọn): key "chỉ bản ghi đã chọn", và rút chia sẻ làm lúc
+        // giữ quyền tạm khi quyền tạm kết thúc sớm (người dùng tự kết thúc, membership bị bỏ, tài khoản bị xoá).
+        let shares = context.require::<autoxide_kernel::unstable::access::Shares>().ok();
         let users = Arc::new(
             UserService::new(Passwords::new().with_policy(policy.clone()), outbox.clone())
-                .with_mfa_policy(mfa_policy.clone()),
+                .with_mfa_policy(mfa_policy.clone())
+                .with_shares(shares.clone()),
         );
         let secrets = context.require::<autoxide_kernel::secret::SecretKey>()?;
         // Không đặt `AUTOXIDE_AUTH_TOKEN_SECRET`: khoá dẫn từ khoá gốc của kernel, chung cho mọi máy chủ.
@@ -333,7 +337,8 @@ impl Module for AuthModule {
             RoleService::new(context.permissions().clone(), outbox.clone())
                 .with_translations(context.translations().clone())
                 .with_entitlements(entitlements.clone())
-                .with_mfa_policy(mfa_policy.clone()),
+                .with_mfa_policy(mfa_policy.clone())
+                .with_shares(shares.clone()),
         );
         context.usage_counter(&crate::role::MEMBERS_LIMIT, Arc::new(crate::role::MemberCounter))?;
         let mut api_keys = ApiKeyService::new(
@@ -348,8 +353,7 @@ impl Module for AuthModule {
         if let Ok(settings) = context.require::<dyn autoxide_kernel::tenancy::TenantSettings>() {
             api_keys = api_keys.with_settings(settings);
         }
-        // Chia sẻ bản ghi của kernel: key "chỉ bản ghi đã chọn".
-        if let Ok(shares) = context.require::<autoxide_kernel::unstable::access::Shares>() {
+        if let Some(shares) = shares.clone() {
             api_keys = api_keys.with_shares(shares);
         }
         let api_keys = Arc::new(api_keys);

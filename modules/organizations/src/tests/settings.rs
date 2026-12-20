@@ -310,6 +310,14 @@ async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
             (StatusCode::UNAUTHORIZED, Some("step_up_required")),
             "{body}"
         );
+        // Luật tự động không dời được nhánh như vậy (dời không làm được qua luật điều lưu thẳng không làm được).
+        let (status, body) =
+            call(&app, "POST", &uri, "rule", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("step_up_not_automatable")),
+            "{body}"
+        );
         let (status, body) =
             call(&app, "POST", &uri, "fresh", Some(json!({"parent_id": tree.r2}))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -435,6 +443,77 @@ async fn cai_dat_co_permission_canh_rieng() {
         let (status, body) = put(&app, "approver", &tree.s1, key, json!(1)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let (status, body) = call(&app, "POST", &uri, "editor", Some(back)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    })
+    .await
+    .unwrap();
+}
+
+const LIMIT: autoxide_kernel::unstable::tenancy::OrgSetting =
+    autoxide_kernel::unstable::tenancy::OrgSetting::new("capped.limit", "Items per order.")
+        .with_default("0")
+        .with_schema(r#"{"type":"integer"}"#);
+const CAP: autoxide_kernel::unstable::tenancy::OrgSetting =
+    autoxide_kernel::unstable::tenancy::OrgSetting::new("capped.cap", "Most items per order.")
+        .with_default("0")
+        .with_schema(r#"{"type":"integer"}"#);
+
+/// Module thử: hai cài đặt theo nút và luật chéo "mức tại nút không vượt trần hiệu lực tại nút đó".
+struct Capped;
+
+impl autoxide_kernel::module::Module for Capped {
+    fn manifest(&self) -> autoxide_kernel::module::Manifest {
+        autoxide_kernel::module::Manifest::new("capped", "").org_settings([LIMIT, CAP])
+    }
+
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        use autoxide_kernel::unstable::tenancy::{SettingRule, SettingSystem};
+        let system = context.require::<SettingSystem>()?;
+        system.rule(SettingRule::new(&[LIMIT.key(), CAP.key()], |view| {
+            let number = |key| view.value(key).and_then(Value::as_i64).unwrap_or(0);
+            if number(LIMIT.key()) <= number(CAP.key()) {
+                Ok(())
+            } else {
+                Err(autoxide_kernel::error::FieldError::new(
+                    "value",
+                    "invalid",
+                    "the limit must not be above the cap",
+                ))
+            }
+        }))
+    }
+}
+
+/// Dời nhánh chạy luật chéo của cài đặt theo nút như lưu thẳng: nhánh mang mức 5 không dời được sang dưới nút có trần 3
+/// (nút dời kế thừa trần mới); nút tự đặt trần của mình thì dời được.
+#[tokio::test]
+async fn doi_nut_chay_luat_cheo_cua_cai_dat() {
+    TestDatabase::run(async |test| {
+        let app = build(test, |builder| builder.module(Capped)).await;
+        let tree = tree(&app).await;
+        for (unit, key, value) in [
+            (&tree.r1, CAP.key(), 10),
+            (&tree.r2, CAP.key(), 3),
+            (&tree.s1, LIMIT.key(), 5),
+        ] {
+            let (status, body) = put(&app, "admin", unit, key, json!(value)).await;
+            assert_eq!(status, StatusCode::OK, "{key} at {unit}: {body}");
+        }
+        let uri = format!("/units/{}/move", tree.s1);
+        let (status, body) =
+            call(&app, "POST", &uri, "admin", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        // Không dời gì: nút vẫn dưới cha cũ.
+        let unit = expect(&app, "GET", &format!("/units/{}", tree.s1), "admin", None, StatusCode::OK).await;
+        assert_eq!(unit["data"]["parent_id"], json!(tree.r1), "{unit}");
+        // Nút tự đặt trần: dời được.
+        let (status, body) = put(&app, "admin", &tree.s1, CAP.key(), json!(5)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) =
+            call(&app, "POST", &uri, "admin", Some(json!({"parent_id": tree.r2}))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
     })
     .await
