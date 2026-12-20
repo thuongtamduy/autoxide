@@ -208,8 +208,12 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         let id = from_new.body["data"]["id"].as_str().unwrap();
         let seen = old_api.get(&format!("/api/v1/auth/roles/{id}"), &old_access).await;
         assert_eq!(seen.status, 200, "the old release reads what the new one wrote: {}", seen.body);
-        // Cập nhật cuốn chiếu: request của người dùng đã sang bản mới có thể rơi lại vào bản cũ; phiên vẫn đi tiếp.
-        assert_old_release_keeps_session(&old_api, old_version, &access, &new_refresh).await;
+        // Cập nhật cuốn chiếu: request của người dùng đã sang bản mới có thể rơi lại vào bản cũ; phiên vẫn đi tiếp. Cặp
+        // token đổi ở bản mới (không đăng nhập: TOTP có thể đã bật ở bản cũ), để chắc là token bản mới cấp, kể cả khi
+        // `tokens_after_upgrade` trả lại cặp cũ.
+        let (new_access, new_refresh) =
+            tokens::refreshed(&new_api, &new_refresh, "on the new release").await;
+        assert_old_release_keeps_session(&old_api, old_version, &new_access, &new_refresh).await;
         drop(server);
         drop(container);
     })

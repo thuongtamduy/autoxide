@@ -70,7 +70,7 @@ pub(super) async fn assert_old_release_keeps_session(
 }
 
 /// Đổi `refresh` ở `api` (đòi 200), kiểm access token vừa cấp gọi được `/auth/me`; trả cặp token mới.
-async fn refreshed(api: &Api, refresh: &str, when: &str) -> (String, String) {
+pub(super) async fn refreshed(api: &Api, refresh: &str, when: &str) -> (String, String) {
     let answer = api.post("/api/v1/auth/refresh", None, json!({"refresh_token": refresh})).await;
     assert_eq!(answer.status, 200, "refresh token {when}: {}", answer.body);
     let data = &answer.body["data"];
@@ -82,11 +82,18 @@ async fn refreshed(api: &Api, refresh: &str, when: &str) -> (String, String) {
 }
 
 /// `token` (`header.payload.chữ ký`) với chữ ký làm lại bằng khoá bản mới dùng cho khách `tid` của nó: HMAC-SHA256 với
-/// khoá `HMAC-SHA256(TOKEN_SECRET, "auth.access_token\0tenant\0<tid>")`, như `modules/auth/src/token.rs`.
+/// khoá `HMAC-SHA256(TOKEN_SECRET, "auth.access_token\0tenant\0<tid>")`, như `modules/auth/src/token.rs`. Claim giữ
+/// nguyên, trừ `exp` đặt lại 10 phút từ lúc ký: từ lần đăng nhập ở bản cũ tới đây (sao lưu, nâng, khởi động) token có
+/// thể đã hết hạn.
 fn resigned(token: &str) -> String {
-    let (signing_input, _) = token.rsplit_once('.').unwrap();
-    let (_, payload) = signing_input.split_once('.').unwrap();
-    let claims: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap();
+    let (header, rest) = token.split_once('.').unwrap();
+    let (payload, _) = rest.split_once('.').unwrap();
+    let mut claims: Value =
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap();
+    let now = autoxide_kernel::time::Timestamp::now().as_unix_seconds();
+    claims["exp"] = json!(now + 600);
+    let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap());
+    let signing_input = format!("{header}.{payload}");
     let tenant = claims["tid"].as_str().unwrap();
     let mut derive = HmacSha256::new_from_slice(TOKEN_SECRET.as_bytes()).unwrap();
     derive.update(format!("auth.access_token\0tenant\0{tenant}").as_bytes());
