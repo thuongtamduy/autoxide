@@ -22,6 +22,10 @@
 //! - Old master keys (`AUTOXIDE_SECRET_KEY_PREVIOUS`, and the key the kernel generated earlier in the database
 //!   once `AUTOXIDE_SECRET_KEY` is set) keep opening what they sealed and verifying what they signed
 //!   ([`SecretKey::verification_keys`]) until the data is encrypted again.
+//! - Once `autoxide secrets reseal` succeeds, every old master key is marked retired: a process whose current key
+//!   is retired refuses every use of it (`kernel.secret_key_retired`), so a server restarted with the old key does not
+//!   seal with it again. `autoxide secrets reinstate-key` returns to a retired key on purpose
+//!   ([`SecretKey::reinstate_current`]).
 //! - Once `AUTOXIDE_SECRET_KEY` is set, `autoxide secrets remove-generated-key` removes the generated key from the
 //!   database when no encrypted value needs it any more ([`SecretKey::retire_stored_key`]); without `AUTOXIDE_SECRET_KEY` every use of the key then fails
 //!   (`kernel.secret_key_required`) instead of generating a new key.
@@ -57,6 +61,7 @@ const SIGNING_KEY_RETIRED: &str = "signing_key_retired";
 
 pub(crate) mod reseal;
 mod retire;
+mod retired;
 
 pub(crate) const SECRET_KEY: Setting = Setting::new(
     "AUTOXIDE_SECRET_KEY",
@@ -137,6 +142,9 @@ pub struct SecretKey {
     // một lần cho cả tiến trình: `verification_keys` nằm trên đường nóng (kiểm token mỗi request), không được
     // thêm một truy vấn mỗi lần gọi. Khoá lưu bị gỡ thì tiến trình đang chạy vẫn giữ tới khi khởi động lại.
     old_masters: Arc<OnceCell<Vec<Vec<u8>>>>,
+    // Khoá gốc hiện tại đã bị `secrets reseal` đánh dấu nghỉ chưa: đọc một lần mỗi tiến trình (mọi `SecretKey` dựng
+    // từ cùng `KeyConfig` dùng chung ô này), ở lần dùng khoá đầu hay lúc `serve` kiểm trước khi mở port.
+    current_checked: Arc<OnceCell<()>>,
 }
 
 impl std::fmt::Debug for SecretKey {
@@ -159,6 +167,7 @@ impl SecretKey {
             sealer: Arc::new(OnceCell::new()),
             master: Arc::new(OnceCell::new()),
             old_masters: Arc::new(OnceCell::new()),
+            current_checked: Arc::new(OnceCell::new()),
         }
     }
 
@@ -224,7 +233,7 @@ impl SecretKey {
             .get_or_try_init(|| async {
                 let mut old: Vec<Vec<u8>> = self.previous.iter().cloned().collect();
                 if let Some(configured) = &self.configured
-                    && let Some(stored) = read_key(self.database.read()).await?
+                    && let Some(stored) = read_key(self.database.fresh_connection()).await?
                     && stored.as_slice() != configured.as_slice()
                 {
                     old.push(stored);
@@ -271,7 +280,17 @@ impl SecretKey {
         derive_from(self.master().await?, &tenant_label(tenant, purpose))
     }
 
+    /// The current master key, refused with `kernel.secret_key_retired` when `autoxide secrets reseal` retired it.
     async fn master(&self) -> Result<&[u8], Error> {
+        let master = self.master_unchecked().await?;
+        self.current_checked
+            .get_or_try_init(|| retired::refuse_if_retired(&self.database, master))
+            .await?;
+        Ok(master)
+    }
+
+    /// The master key, without the retired-mark check (to lift its mark).
+    async fn master_unchecked(&self) -> Result<&[u8], Error> {
         if let Some(configured) = &self.configured {
             return Ok(configured.as_slice());
         }
@@ -291,6 +310,9 @@ pub(crate) struct KeyConfig(Arc<std::sync::RwLock<Keys>>);
 struct Keys {
     configured: Option<Vec<u8>>,
     previous: Vec<Vec<u8>>,
+    // Kết quả kiểm "khoá hiện tại đã nghỉ chưa", chung cho mọi `SecretKey` của tiến trình: `serve` kiểm một lần trước
+    // khi mở port, sổ database / migrator dùng lại kết quả, không tự đọc lại sau đó.
+    checked: Arc<OnceCell<()>>,
 }
 
 impl std::fmt::Debug for KeyConfig {
@@ -304,7 +326,7 @@ impl KeyConfig {
     pub(crate) fn set(&self, configured: Option<Vec<u8>>, previous: Vec<Vec<u8>>) {
         // Khoá hỏng (một luồng panic khi đang giữ) vẫn ghi được dữ liệu bên trong.
         let mut keys = self.0.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-        *keys = Keys { configured, previous };
+        *keys = Keys { configured, previous, checked: Arc::new(OnceCell::new()) };
     }
 
     /// Whether `AUTOXIDE_SECRET_KEY` is set (if not, the master key is generated and stored in the database).
@@ -324,8 +346,10 @@ impl KeyConfig {
     /// The program's `SecretKey` on `database`.
     pub(crate) fn key_for(&self, database: &Database) -> SecretKey {
         let keys = self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-        SecretKey::new(database.clone(), keys.configured.clone())
-            .with_previous(keys.previous.clone())
+        let mut key = SecretKey::new(database.clone(), keys.configured.clone())
+            .with_previous(keys.previous.clone());
+        key.current_checked = keys.checked.clone();
+        key
     }
 }
 

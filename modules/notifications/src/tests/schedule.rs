@@ -114,7 +114,7 @@ async fn gio_yen_lang_giu_tin_day_toi_luc_het() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
         fx.notifier.declare(SECURITY_PUSH).unwrap();
-        let subscription = json!({"endpoint": "https://push.example/send/abc", "keys": {"p256dh": "B".repeat(87), "auth": "a".repeat(22)}});
+        let subscription = json!({"endpoint": "https://fcm.googleapis.com/send/abc", "keys": {"p256dh": "B".repeat(87), "auth": "a".repeat(22)}});
         let (status, _) =
             call(&fx.app, "POST", "/me/push-subscriptions", "alice", Some(subscription)).await;
         assert_eq!(status, StatusCode::CREATED);

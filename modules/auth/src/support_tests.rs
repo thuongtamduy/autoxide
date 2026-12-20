@@ -41,6 +41,18 @@ async fn person(
     services.users.create(tenant, Actor::system(), input).await.unwrap().id
 }
 
+/// Chạy hết event và job đang chờ (event hỗ trợ tới khách qua bộ chuyển ở outbox khách nền tảng).
+pub(crate) async fn settle(app: &TestApp) {
+    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let dispatcher = app.modules().dispatcher().unwrap();
+    for _ in 0..10 {
+        let events = dispatcher.run_once().await.unwrap();
+        if worker.run_once().await.unwrap() + events == 0 {
+            break;
+        }
+    }
+}
+
 async fn sign_in(app: &TestApp, slug: Option<&str>, email: &str) -> String {
     let body = json!({"email": email, "password": PASSWORD});
     let mut request = app.post("/api/v1/auth/login");
@@ -132,6 +144,21 @@ pub(crate) async fn call(
     (status, if response.body().is_empty() { Value::Null } else { response.json() })
 }
 
+/// `SupportService` dựng tay cho test gọi thẳng service (kết quả duyệt, lượt quét, tắt hỗ trợ).
+pub(crate) fn service(
+    setup: &Setup,
+    services: &crate::testing::Services,
+) -> crate::support::SupportService {
+    crate::support::SupportService {
+        tenants: setup.app.tenant_directory(&crate::testing::manifest()),
+        outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+        max_hours: 8,
+        catalog: services.roles.catalog().clone(),
+        jobs: autoxide_kernel::job::JobQueue::new("auth"),
+        mfa_policy: Default::default(),
+    }
+}
+
 pub(crate) fn grant_body(setup: &Setup, basis: &str, hours: u32) -> Value {
     json!({
         "tenant_id": setup.shop.id().as_uuid(),
@@ -203,6 +230,7 @@ async fn ho_tro_het_han_thi_mat_quyen() {
         let (_, seen) = call(&setup, "GET", "/support-access", &setup.shop_admin, None, None).await;
         assert_eq!(seen["data"][0]["id"], id.as_str(), "{seen}");
         assert!(seen["data"][0]["first_used_at"].is_string());
+        settle(&setup.app).await;
         let names: Vec<String> = setup
             .shop
             .db()
@@ -295,14 +323,7 @@ async fn khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen() {
     TestDatabase::run(async |test| {
         let (setup, services) = setup(test).await;
         set_mode(&setup, "disabled").await;
-        let support = crate::support::SupportService {
-            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            max_hours: 8,
-            catalog: services.roles.catalog().clone(),
-            jobs: autoxide_kernel::job::JobQueue::new("auth"),
-            mfa_policy: Default::default(),
-        };
+        let support = service(&setup, &services);
         let boss = autoxide_kernel::access::Principal::with_all_permissions(uuid::Uuid::now_v7())
             .in_tenant(services.tenant.id());
         let input = |basis: &str| crate::support::NewSupportGrant {
@@ -412,14 +433,7 @@ async fn vao_ho_tro_theo_dieu_kien_membership_o_khach_nen_tang() {
         let (status, saved) =
             call(&setup, "PUT", &path, &setup.platform_admin, None, Some(memberships)).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
-        let support = crate::support::SupportService {
-            tenants: setup.app.tenant_directory(&crate::testing::manifest()),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            max_hours: 8,
-            catalog: services.roles.catalog().clone(),
-            jobs: autoxide_kernel::job::JobQueue::new("auth"),
-            mfa_policy: Default::default(),
-        };
+        let support = service(&setup, &services);
         let agent = autoxide_kernel::access::Principal::new(setup.agent_id, [])
             .in_tenant(services.tenant.id());
         let from = |ip: &str| RequestFacts::new(Some(ip.parse().unwrap()));
@@ -464,6 +478,7 @@ pub(crate) async fn turn_on_totp(app: &TestApp, slug: &str, token: &str) {
 
 /// Số event `auth.support_access_started` khách `shop` đã nhận.
 async fn support_started(setup: &Setup) -> usize {
+    settle(&setup.app).await;
     let sql = "SELECT id FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.support_access_started'";
     let rows: Vec<(uuid::Uuid,)> = setup.shop.db().read().sql(sql).all().await.unwrap();
     rows.len()

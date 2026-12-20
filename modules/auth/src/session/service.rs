@@ -485,6 +485,20 @@ impl SessionService {
         self.start_session(tenant, user_id, "passkey", user_agent, proof).await
     }
 
+    /// Hạn phiên (chính sách của khách, mức của máy chủ) cho "phiên còn sống" mỗi request (`RoleService`).
+    pub(crate) fn limits(&self) -> crate::role::SessionLimits {
+        crate::role::SessionLimits {
+            policy: self.policy.clone(),
+            idle: self.refresh_token_ttl,
+            max: self.session_max,
+        }
+    }
+
+    /// Sổ khách (mở khách khác cho kiểm tra xuyên khách, như uỷ quyền).
+    pub(crate) fn tenants(&self) -> &TenantDirectory {
+        &self.tenants
+    }
+
     /// Kiểm mật khẩu hiện tại của người dùng `user_id` trước một việc nhạy cảm (đổi mật
     /// khẩu, đổi email). Sai thì `auth.wrong_password` và tính vào login throttling.
     ///

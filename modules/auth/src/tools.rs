@@ -778,7 +778,7 @@ fn memberships(state: &Arc<HttpState>) -> Vec<Tool> {
                         .map(|entry| crate::role::MembershipWrite {
                             org_id: entry.org_id,
                             role_ids: entry.role_ids,
-                            conditions: entry.conditions.unwrap_or_default(),
+                            conditions: entry.conditions.map(Option::unwrap_or_default),
                             eligible: entry.eligible_role_ids,
                         })
                         .collect();

@@ -916,10 +916,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Trần chung mỗi số toàn máy chủ (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`, mặc định 10/giờ) đếm ở khách nền tảng (lý do
   `auth.platform`): nhiều khách không nhân được SMS tới một số; sandbox (SMS giả lập) không đếm bậc này. Bậc sau từ
   chối thì hoàn bậc trước. Gửi SMS lỗi thì bỏ số chờ; `Validation` (tin chắc không đi) hoàn mọi bậc, lỗi khác chỉ hoàn
-  bậc tài khoản (tin có thể đã đi và tính tiền).
-  Giới hạn: chưa có trần SMS tổng mỗi khách; người dùng ở khách này làm số hết trần chung thì số đó bị chặn ở mọi khách
-  tới hết giờ; bảng `auth_throttle` của khách nền tảng giữ HMAC số điện thoại của mọi khách (~25 giờ, không vào xuất /
-  xoá dữ liệu khách); database của khách nền tảng hỏng thì không khách nào gửi được mã.
+  bậc tài khoản (tin có thể đã đi và tính tiền); lỗi giữa lúc đếm và lúc gửi (database, tài khoản vừa xoá) hay bộ
+  đếm một bậc lỗi thì hoàn mọi bậc đã đếm (chưa tin nào đi). Trần tổng mỗi khách (`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`, mặc định
+  200/giờ, tới mọi số): nhiều tài khoản xin mã cho nhiều số không đẩy được hoá đơn SMS.
+  Giới hạn (đánh đổi của trần chung, bỏ thì mất chính tác dụng chống SMS pumping): người dùng ở khách này làm số hết trần
+  chung thì số đó bị chặn ở mọi khách tới hết giờ; bảng `auth_throttle` của khách nền tảng giữ HMAC số của mọi khách
+  (~25 giờ, không vào xuất / xoá dữ liệu khách — không đọc ngược ra số); database của khách nền tảng hỏng thì không khách
+  nào gửi được mã (cố ý đóng: mở khi lỗi là bỏ trần đúng lúc không đếm được); ở khách cho tự đăng ký, ~40 tài khoản
+  giả dùng hết trần khách, người dùng thật của khách không xác minh được số tới hết giờ (đánh đổi để chặn hoá đơn SMS;
+  nhà vận hành nâng trần nếu cần).
+  Không có trần tổng toàn máy chủ (mọi khách, mọi số): tổng SMS tối đa ≈ số khách × trần khách mỗi giờ; kẻ gian rải
+  yêu cầu qua nhiều khách cho tự đăng ký tài khoản thì hoá đơn lên tới mức đó. Vì: một trần chung thì một khách dùng
+  hết là chặn xác minh số của mọi khách (chống hoá đơn thành cách đánh sập); chỉ nhà vận hành tạo khách
+  (`kernel.tenants.manage`), sandbox chỉ giả lập SMS; trần chi tiêu thuộc bộ nối SMS.
   Căn cứ: NĐ 147/2024/NĐ-CP (ký 09/11/2024, hiệu lực 25/12/2024 theo Điều 83) buộc nhà cung cấp mạng xã hội xác thực
   tài khoản bằng số di động tại Việt Nam — nước ngoài xuyên biên giới ở Điều 23 khoản 3 điểm e, trong nước ở Điều 27
   khoản 3 điểm b (chỉ tài khoản đã xác thực mới đăng bài). Core không phải mạng xã hội: chỉ cung cấp số đã xác minh
@@ -938,8 +947,22 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chỉ thật hầu như không trộn như vậy. Phần trước `@` có chữ ngoài ASCII phải giữ nguyên qua NFKC (như tên miền qua
   IDNA): chữ toán học / fullwidth / kiểu ký hiệu (`𝐚`, `ｐ`, `ℓ`) thuộc nhóm "chung mọi hệ chữ" nên phép kiểm hệ chữ
   không bắt được.
-  Giới hạn: nhãn trọn một hệ chữ mà trông như chữ Latin (`аре` toàn Cyrillic, như `ape`) vẫn hợp lệ: chặn cần bảng
-  confusables (không có trong thư viện đang dùng) và sẽ chặn nhầm địa chỉ thật của người dùng hệ chữ đó.
+  Nhãn trọn một hệ chữ mà mọi chữ trông như chữ Latin hay chữ số (`аре` toàn Cyrillic, như `ape`; "whole-script
+  confusable" của UTS #39) bị từ chối, lỗi ô `email_confusable`: bảng nhỏ tự viết (chữ Cyrillic / Greek / Armenian cả
+  hai dạng hoa thường mà `confusables.txt` bản 18.0.0 — bản Unicode của dữ liệu `icu_properties` — đổi ra chỉ chữ / số
+  ASCII; không thêm thư viện), áp cho cả phần trước `@` và nhãn tên miền, kiểm cả dạng gốc lẫn dạng chữ thường (`КОТ`
+  chỉ giống Latin khi viết hoa; chỗ gọi có thể dùng tiếp dạng gốc). Ký tự ASCII không phải chữ (số, `-`, `!`…) không
+  làm nhãn bớt giống. Đuôi tên miền thuộc chính hệ chữ đó thì bỏ qua, như cách trình duyệt hiển thị IDN: nhãn tên miền
+  dưới đuôi viết bằng hệ chữ ấy có thật trong root zone của IANA (`.рф`, `.бг`, `.ελ`, `.հայ`, `.онлайн`, `.орг`… —
+  danh sách tĩnh, thiếu một đuôi chỉ làm luật chặt hơn) hoặc mã nước ASCII của nước dùng nó (`.ru`, `.bg`, `.gr`,
+  `.am`…); phần trước `@` chỉ dưới đuôi viết bằng hệ chữ ấy (nhà đăng ký `.ru` không quản tên hộp thư). Đuôi không
+  trong danh sách (`.со` như `.co`, `.сом` như `.com` — ai cũng viết được vào địa chỉ) không miễn gì, và đuôi giả chữ
+  Latin bị bắt như một nhãn. Module dùng cùng một hàm (`email::checked` cho ô nhập, `email::accepts` cho chỗ khác, như
+  `#[validate(email)]`) nên lỗi ô nói đúng phải sửa gì (`email`, `email_mixed_scripts`, `email_confusable`).
+  Giới hạn: từ thật chỉ gồm các chữ đó bị chặn dưới đuôi khác — không hiếm với Armenian (17 chữ trong bảng, vd `հաց`) và
+  Cyrillic (`шах`, `ухо`, `сор`), ít hơn với Greek (`ς` cuối từ không trong bảng); nhãn có một chữ không trông như Latin
+  (`иван`) vẫn qua. Chấp nhận vì hộp thư có phần trước `@` ngoài ASCII (EAI) hiếm, tên miền hệ chữ đó thường nằm dưới đuôi
+  của nước dùng nó, và lỗi nói rõ phải sửa gì.
 - **Mật khẩu:** Argon2id (`argon2`, tham số OWASP); luật NIST SP 800-63B-4 — 15–128 code point, không luật ghép ký tự,
   không bắt đổi định kỳ, chặn danh sách phổ biến / đã lộ nhúng binary, kiểm offline (SecLists xato 10M, MIT, ghi ở
   `THIRD-PARTY-LICENSES`). Đổi `MIN_LENGTH` thì dựng lại danh sách theo cách ghi đầu `breached.rs`.
@@ -964,9 +987,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Đường chỉ cần hộp thư không gỡ yếu tố thứ hai:** đặt lại mật khẩu, báo "không phải tôi" sau đổi email, link đăng nhập
   giữ TOTP, và giữ passkey khi nó là yếu tố thứ hai duy nhất của role đòi MFA (`role::passkey_required_on`).
   Vì: gỡ thì người giữ hộp thư (kẻ chiếm, hay người giữ hộp thư cũ) vào thẳng không cần mã — đường vượt MFA.
-  Giới hạn: TOTP của kẻ chiếm còn lại thì chủ nhờ quản trị viên tắt MFA; passkey của kẻ chiếm (trên tài khoản giữ role
-  đòi MFA) còn lại và kẻ chiếm VẪN đăng nhập được, tới khi chủ đăng nhập bằng passkey của mình rồi gỡ, hay nhờ quản trị
-  viên gỡ (`auth.passkeys.manage`).
+  Giới hạn (giữ có chủ ý): TOTP của kẻ chiếm còn lại thì chủ nhờ quản trị viên tắt MFA; passkey của kẻ chiếm (trên tài
+  khoản giữ role đòi MFA) còn lại và kẻ chiếm VẪN đăng nhập được, tới khi chủ đăng nhập bằng passkey của mình rồi gỡ, hay
+  nhờ quản trị viên gỡ (`auth.passkeys.manage`, `autoxide user reset-mfa`). Vì: hộp thư không phải yếu tố thứ hai —
+  đường chỉ cần hộp thư mà gỡ được TOTP / passkey thì kẻ chiếm hộp thư vào thẳng tài khoản đòi MFA; máy chủ không phân
+  biệt được passkey nào của chủ, passkey nào của kẻ chiếm (gỡ "yếu tố thêm trong N ngày" cũng cho người giữ hộp thư
+  vượt MFA mới bật). Gỡ chọn lọc cần chứng minh bằng chính yếu tố thứ hai hay quyền quản trị.
 - **Đổi email báo địa chỉ cũ** kèm link "không phải tôi" 7 ngày: báo thì email về địa chỉ cũ, khoá mọi cửa vào (trừ yếu tố
   thứ hai), gửi mail đặt lại tới đó. Vì: kẻ biết mật khẩu đổi email thì chủ mất cả đường đặt lại.
 - **Chống chiếm trước (pre-hijacking):** tài khoản tự đăng ký mang dấu `auth_pending_registration`. Lần xác minh email
@@ -974,12 +1000,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   cửa vào, gửi link đặt mật khẩu); link đăng nhập và đặt lại mật khẩu cũng vậy. Chưa xác minh thì không bật TOTP /
   passkey / liên kết OIDC; xác nhận email mới cần đăng nhập. Đăng ký bỏ dở bị xoá sau
   `AUTOXIDE_AUTH_UNVERIFIED_SIGNUP_DAYS` (mặc định 7) nếu chưa xác minh, chưa đăng nhập, không role.
-  Giới hạn: nhân viên do quản trị tạo (không qua đăng ký công khai) vẫn bật được TOTP / passkey khi chưa xác minh.
+  Tài khoản do quản trị viên / người vận hành (CLI) tạo vẫn bật được TOTP / passkey khi chưa xác minh email. Vì: chiếm
+  trước cần kẻ gian tự đăng ký bằng email của nạn nhân; tài khoản do người có quyền tạo thì email do người đó chọn, không
+  có kẻ chiếm trước. Chặn ở đây thì quản trị viên đầu tiên (email chưa xác minh, role `admin` đòi MFA, có thể chưa có
+  SMTP) không bật được MFA nên không dùng được permission nào — khoá chết bản cài mới.
 - **Cấp credential kiểm lại điều vừa chứng minh dưới khoá dòng người dùng** trong transaction cấp (`session/service/
   proof.rs`, `lock_grant`); cửa vào bền (duyệt client OAuth / MCP, tạo / duyệt API key, tự liên kết nhà cung cấp đăng
   nhập) còn kiểm phiên của access token còn sống; duyệt client OAuth đòi step-up với mọi client.
   Vì: đổi mật khẩu / đăng xuất / khoá xen giữa thì không cấp được gì.
-  Giới hạn: nhân sự nền tảng vào khách khác không bị kiểm phiên ở khách được vào (phiên ở khách nhà).
+  Giới hạn (giữ có chủ ý): duyệt API key của người vào từ khách khác (nhân sự nền tảng, uỷ quyền) chỉ dựa lần kiểm phiên
+  lúc xác thực request (phiên ở khách nhà, `read_latest`), không kiểm lại dưới khoá trong transaction ghi; các cửa vào
+  bền khác (OAuth, SCIM, lời mời) đã từ chối họ. Vì: phiên nằm ở khách nhà, transaction duyệt ở khách được vào; kiểm dưới
+  khoá phải giữ hai transaction ghi cùng lúc — trên SQLite mặc định (hai khách chung một file) là hai writer trên cùng
+  database: lệnh thứ hai chờ `busy_timeout` rồi lỗi. Khoảng hở chỉ là vài ms giữa lúc xác thực request và lúc commit.
 - **Credential tự mang khách** (token SCIM, link token, state OIDC) qua `ensure_writable_from_token` trước khi ghi. Token
   SCIM và lời mời dùng quyền của người tạo / người mời LÚC DÙNG (mất quyền hay bị khoá → từ chối).
 - **Khách chỉ đọc vẫn cho đăng nhập** theo mọi đường (kể cả ghi sổ của credential: phiên, `last_used_at`…), xác nhận
@@ -1012,23 +1045,24 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   động làm nhiều máy sau load balancer từ chối token của nhau (401 ngẫu nhiên) và mọi token chết khi khởi động lại;
   khoá gốc đã bắt buộc khi `https://` / nhiều khách, không thì kernel giữ nó trong database, nên chung mọi tiến trình.
   Xoay: `AUTOXIDE_SECRET_KEY_PREVIOUS` (khoá dẫn), hay `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` (khoá cấu hình).
-- **Khoá ký theo khách**, dẫn xuất từ khoá ký ở trên: đổi `tid` thì chữ ký không khớp. Xoay khoá qua
-  `…_PREVIOUS` (một vòng sống access token); khoá bị lộ thì không đưa vào.
-  Giới hạn: khách mặc định ký bằng chính khoá cấu hình.
+- **Khoá ký theo khách**, dẫn xuất từ khoá ký ở trên cho mọi khách, kể cả khách mặc định (khoá ký không ký trực tiếp):
+  đổi `tid` thì chữ ký không khớp. Xoay khoá qua `…_PREVIOUS` (một vòng sống access token); khoá bị lộ thì không đưa vào.
 - **Quyền không nằm trong token:** mỗi request nạp người dùng + role + permission + "phiên còn sống" bằng MỘT câu, nên đổi
   role / khoá / đăng xuất có hiệu lực ở request kế. `GET /me` tổng 3 câu (chủ dự án). Cache quyền chỉ khi đo thấy đáng.
 - **Đường xác thực đọc `read_latest()`**, không `read()`: phiên, API key, token OAuth / SCIM, uỷ quyền, lần cấp hỗ trợ,
   mật khẩu hiện tại. Vì: thu hồi phải có hiệu lực ngay cả khi bản sao đọc trễ; cùng số câu, chỉ khác kết nối.
-  Giới hạn: đường nóng không giảm tải được sang bản sao đọc.
+  Giới hạn (giữ có chủ ý): đường xác thực không giảm tải được sang bản sao đọc. Vì: bản sao trễ thì phiên / API key vừa
+  thu hồi còn dùng được tới hết độ trễ (giây tới phút khi bản sao tụt), trong khi chuẩn thu hồi (OWASP ASVS V7) đòi hiệu
+  lực ngay; chi phí đúng MỘT câu mỗi request trên primary, mọi đọc dữ liệu khác vẫn sang bản sao.
 - **Refresh token xoay vòng theo họ (họ = phiên):** gửi lại token đã dùng → thu hồi cả họ, không thời gian ân hạn.
 - **Phiên có hạn tuyệt đối** tính từ lần đăng nhập mở họ (`session_started_at`): `AUTOXIDE_AUTH_SESSION_MAX_DAYS`, mặc
   định 30; khách chỉ siết được (`auth.session_max_days`), như `auth.session_idle_minutes` (theo phút; đổi tên từ `auth.session_days`, giá trị đã lưu chuyển × 1440 qua `OrgSetting::renamed_from`). Refresh token mới, access token cấp
   kèm (cả lúc xác nhận lại) không hết hạn sau mốc; refresh hay xác nhận lại quá mốc → 401 `auth.session_expired` và thu
   hồi cả họ, ghi event `auth.session_expired`. "Phiên còn sống" (mỗi request, kể cả phiên "xem như" của người xem) đòi
-  token cuối của họ chưa hết hạn. Giới hạn: khách (hay máy chủ) siết hạn giữa chừng thì hạn đã lưu không đổi ngay — access
-  token cấp trước (tối đa `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`, mặc định 15 phút) và phiên "xem như" / hỗ trợ (tối đa 30
-  phút) dùng tới hết hạn của chúng; họ bị thu hồi ở lần refresh / xác nhận lại kế. Chấp nhận: cùng khoảng hở như đổi
-  quyền giữa chừng, không thêm đọc cài đặt khách ở mỗi request. Dòng
+  token cuối của họ chưa hết hạn VÀ còn trong hạn HIỆN TẠI của khách: tạo trong `auth.session_idle_minutes`, phiên mở
+  trong `auth.session_max_days` (đọc qua cache cài đặt, trúng cache thì không thêm câu nào; thêm điều kiện vào chính câu
+  "phiên còn sống"). Khách siết giữa chừng thì access token cấp trước, phiên "xem như" / hỗ trợ dừng ở request kế (máy
+  chủ khác thấy cài đặt mới sau tối đa một chu kỳ cache khách); họ bị thu hồi ở lần refresh / xác nhận lại kế. Dòng
   cũ thiếu `session_started_at` tính từ `created_at` của chính dòng đó rồi ghi mốc ấy vào token mới (phiên cũ sống tối
   đa thêm một hạn). Hạn mỗi refresh token (`AUTOXIDE_AUTH_SESSION_IDLE_MINUTES`, theo phút để đặt được ~1 giờ cho AAL2; biến cũ theo ngày còn đặt thì từ chối khởi động) vẫn là hạn không hoạt động.
   Vì: NIST SP 800-63B-4 §2.1.3 (AAL1) — phải có hạn xác thực lại tổng thể, nên không quá 30 ngày; AAL2 là 24 giờ
@@ -1036,7 +1070,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   sống mãi.
   Grant OAuth là loại khác (người dùng duyệt riêng một client, tối đa `AUTOXIDE_AUTH_OAUTH_GRANT_DAYS`): refresh token
   của nó vốn hết hạn đúng `expires_at` cố định của grant, token-exchange không quá grant cha; không theo hạn phiên đăng
-  nhập. Giới hạn: refresh đọc hai cài đặt khách (`auth.session_idle_minutes`, `auth.session_max_days`).
+  nhập. Refresh đọc `auth.session_idle_minutes`, `auth.session_max_days` qua cache cài đặt của kernel (đọc song song;
+  trúng cache thì không thêm câu nào).
 - **Token một lần dùng chung `OneTimeTokens`** (kernel; chỉ lưu SHA-256, tiêu bằng `UPDATE` có điều kiện); token trong link
   mail mang khách (`tenancy::link_token`).
 
@@ -1048,8 +1083,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khoá dòng; 5 lần sai liền thì ngừng kiểm 5 phút, mỗi lần sai sau gấp đôi tới 24 giờ (429 `auth.mfa_locked`, event
   `auth.mfa_locked` mỗi lần khoá); đúng thì về 0; quản trị viên xoá MFA thì hết khoá.
   Vì: giới hạn theo cửa sổ / theo lượt đăng nhập bị lách bằng lượt mới hay xen kẽ đường.
-  Giới hạn: người biết mật khẩu khoá được MFA của chủ tới 24 giờ; đặt lại mật khẩu không gỡ khoá (không thì hộp thư mở
-  thêm lượt đoán). Chủ tài khoản nhận thư cảnh báo (tối đa một thư mỗi giờ, mục dưới).
+  Đang khoá vẫn nhận recovery code ở đường cho phép nó (bước hai của đăng nhập, xác nhận lại bằng mã, tắt TOTP): không đếm, đúng
+  thì về 0, sai thì vẫn 429 `auth.mfa_locked` (không lộ đúng / sai). Vì: mỗi mã 80 bit ngẫu nhiên nên trần lần sai
+  không cần cho nó, và người chỉ biết mật khẩu không khoá được chủ khỏi chính tài khoản. Ô mã TOTP vẫn khoá được tới 24
+  giờ: chủ vào bằng recovery code hay passkey (passkey không qua bộ đếm này); đặt lại mật khẩu không gỡ khoá (không thì
+  hộp thư mở thêm lượt đoán). Chủ tài khoản nhận thư cảnh báo (tối đa một thư mỗi giờ, mục dưới).
 - **Thư cảnh báo bảo mật tới chủ tài khoản** (`security_mail.rs`) khi bật / tắt TOTP (quản trị viên tắt: thư riêng),
   thay mã dự phòng, dùng một mã dự phòng (đăng nhập hay xác nhận; thư nêu số mã còn lại), thêm passkey, tạo API key
   (key của tài khoản dịch vụ: thư tới người tạo), liên kết OIDC (trừ lúc tự đăng ký bằng chính nhà cung cấp đó), dùng
@@ -1066,13 +1104,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   từng phiên không làm ngập hộp thư); token của phiên đã kết thúc một khoá riêng, cùng nhịp. Giờ tính từ thư gần nhất,
   không theo khung giờ đồng hồ (hai event vài giây hai bên mốc xx:00 từng ra hai thư): `Throttle::take` của kernel trên
   `auth_throttle`, một câu "thêm hay cộng" nên event giao đồng thời chỉ một lượt nhận suất; gửi lỗi thì `clear` để lần
-  giao lại gửi được. Giới hạn: tiến trình chết giữa lúc lấy suất và lúc gửi thì lần giao lại không có suất, thư đó mất
-  (tối đa một giờ không có thư loại đó cho người đó). Thư không mang token,
+  giao lại gửi được. Giới hạn (giữ có chủ ý): tiến trình chết giữa lúc lấy suất và lúc gửi thì lần giao lại không có
+  suất, thư đó mất (tối đa một giờ không có thư loại đó cho người đó; event vẫn trong audit). Vì: khoảng hở là một lượt
+  khứ hồi database (~1 ms) giữa hai commit; đóng hẳn cần `Mailer::send` trong transaction của bên gọi và `Throttle::take`
+  trên transaction — đổi hợp đồng kernel và module `mail` cho một ca hiếm. Thư không mang token,
   mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
   tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
   ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
-  bỏ `://`), vì người đã chiếm phiên đặt được tên đó trong một thư bảo mật thật. Giới hạn: số điện thoại trong tên vẫn
-  có thể bị trình đọc thư biến thành link gọi.
+  bỏ `://`; dãy từ 7 chữ số trở lên — số điện thoại, kể cả xen dấu cách / `-` / `.` / `()` / `+` / `/` / `_`, gạch
+  Unicode, dấu và chữ số rộng — che phần giữa bằng `*`, giữ hai chữ số đầu và cuối, để trình đọc thư không biến thành link gọi), vì
+  người đã chiếm phiên đặt được tên đó trong một thư bảo mật thật.
   `User-Agent` không vào thư (client tự khai); chỉ mã quốc gia hai chữ. Không thư cho tài khoản bị khoá, đã xoá, tài
   khoản dịch vụ, và tài khoản tự đăng ký chưa xác minh email (không thì ai cũng dùng địa chỉ người khác để bắn thư
   "cảnh báo" tới đó). Người nhận đọc `read_latest`.
@@ -1080,10 +1121,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trước, rồi xoá và đếm phần còn lại — không kiểm rồi xoá), dưới khoá dòng người dùng như `start_totp` /
   `confirm_totp`, nên lần cài / xác nhận chen giữa không làm mất hay làm giả event. Gỡ trong lúc
   khoá mọi cửa vào mang `after.locked_out = true` và không có thư (chủ không tự tắt, mật khẩu cũng đã bị gỡ).
-  Giới hạn: event không mang IP / thiết bị (core không lưu IP), nên "từ đâu" chỉ là quốc gia lúc mở phiên trong thư
-  dùng lại refresh token; thư khác chỉ tới danh sách phiên. Hai tab làm mới cùng lúc cũng ra thư dùng lại token (lời
-  thư nêu khả năng này). Không thư cho: duyệt key đang chờ; key tài khoản dịch vụ do nhân sự nền tảng (quyền hỗ trợ)
-  tạo (người tạo ở khách khác). Người chưa đặt ngôn ngữ nhận tiếng Anh (event không mang ngôn ngữ của request).
+  Event không mang IP / thiết bị, nên "từ đâu" chỉ là quốc gia lúc mở phiên trong thư dùng lại refresh token; thư khác
+  chỉ tới danh sách phiên. Vì: IP là dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP); lưu nó vào event bền (7 ngày tới 12
+  tháng) chỉ để hiện trong thư là mở rộng mục đích xử lý, quốc gia đủ để chủ nhận ra lần đăng nhập lạ. Key đang chờ
+  duyệt có thư lúc tạo (`auth.api_key_created`); duyệt (người khác làm) không gửi thêm. Người chưa chọn ngôn ngữ nhận
+  thư theo `organizations.language` ở nút gốc của khách (qua cache cài đặt), chưa đặt thì tiếng Anh.
+  Giới hạn: hai tab làm mới cùng lúc cũng ra thư dùng lại token (lời thư nêu khả năng này); key tài khoản dịch vụ do
+  nhân sự nền tảng (quyền hỗ trợ) tạo không có thư (người tạo ở khách khác).
 - **Refresh token của phiên đã kết thúc bị gửi lại** (`auth.revoked_refresh_token_used` + thư): chỉ khi token chưa hết
   hạn, phiên chưa quá hạn tuyệt đối, và phiên KHÔNG kết thúc vì chính người giữ token sống đăng xuất bằng nó (cột
   `auth_refresh_token.signed_out`, chỉ `logout` đặt, chỉ khi token gửi tới chưa dùng và chưa thu hồi, chỉ trên dòng
@@ -1098,9 +1142,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   cũng vô dụng (thiết bị để lâu). Thiết bị của chính người dùng sau khi đổi mật khẩu / "đăng xuất mọi nơi" vẫn ra thư —
   lời thư nêu khả năng này, giới hạn một thư mỗi giờ. Dòng cũ (trước m0008) là `signed_out = false`: báo thừa chứ
   không bỏ sót.
-  Giới hạn: mỗi lần gửi lại ghi một event (như dùng lại token): kẻ cầm token làm sinh được dòng event, chặn bằng giới
-  hạn tần suất chung của HTTP. Tab cũ đăng xuất bằng token đã đổi (tab khác vừa làm mới) không đặt `signed_out`, nên
-  token mới nhất gửi lại sau đó ra thư — đổi lấy việc người cầm token cũ không tắt được cảnh báo.
+  Mỗi phiên tối đa một event mỗi giờ (`Throttle` khoá `revoked-use:<phiên>`; ghi lỗi thì trả suất): gửi lại liên tục
+  không làm phình bảng event, client vẫn nhận 401 như cũ. Tab cũ đăng xuất bằng token đã đổi (tab khác vừa làm mới)
+  không đặt `signed_out`, nên token mới nhất gửi lại sau đó ra thư. Vì: máy chủ không phân biệt được tab cũ của chủ với
+  kẻ cầm token cũ đã xoay; cho token cũ đặt `signed_out` thì kẻ trộm tắt được cảnh báo cho token mới nhất. Cái giá là
+  tối đa một thư báo thừa mỗi giờ, lời thư đã nêu khả năng này.
 - **Việc đổi cửa vào cần chứng minh lại** (bật TOTP, thêm passkey, tạo API key, đổi email, xoá tài khoản): đúng MỘT trong
   `current_password` / `reauth_token`, chỉ trong phiên — API key không làm được.
 - **Khôi phục do quản trị viên** (xoá MFA, gỡ passkey) không đổi mật khẩu, không đăng xuất; không có tool MCP cho khôi phục
@@ -1110,8 +1156,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khách thì passkey không được dùng cho khách cũ.
 - **Role đòi MFA** (`requires_mfa`): tài khoản chưa có yếu tố thứ hai vẫn đăng nhập để bật MFA nhưng permission của role
   bị giữ (403 `mfa_enrollment_required`); yếu tố hai duy nhất là passkey thì đăng nhập không qua nó bị từ chối. Áp cả uỷ
-  quyền / hỗ trợ.
-  Giới hạn: uỷ quyền xuống khách con báo `permission_denied` thay `mfa_enrollment_required`.
+  quyền / hỗ trợ; uỷ quyền xuống khách con cũng báo `mfa_enrollment_required` cho permission của role bị giữ.
 - **Role `admin` đòi MFA mặc định** (căn cứ: OWASP ASVS 5.0 L2 V6.3.3, NIST SP 800-63B-4 AAL2 cho quyền quản trị):
   khách mới được gieo `requires_mfa = true`; migration `auth/m0011_admin_requires_mfa` bật cho role toàn quyền của mọi
   khách có sẵn (cả khách mặc định do m0001 tạo). Không khoá chết: quản trị viên chưa có MFA vẫn đăng nhập, `GET /me`
@@ -1128,10 +1173,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tính lần sai). Bật xong có thư bảo mật như thường. Vì: kẻ chỉ biết mật khẩu của quản trị viên chưa bật MFA không
   được tự bật TOTP của chúng rồi giữ toàn quyền; mail là kênh ngoài đơn giản nhất core đã có, không thêm endpoint.
   Đổi email lúc đó cũng đòi token qua mail (không thì kẻ có mật khẩu đổi email sang hộp thư của chúng rồi qua bước này).
-  Giới hạn: chỉ xét role ở khách nhà — role được uỷ quyền bị khách con giữ vì `auth.require_mfa` không tính.
-  Giới hạn: email CHƯA xác minh (tài khoản người vận hành tạo — có thể chưa có SMTP) thì mật khẩu vẫn đủ: đòi hộp thư
-  thì khoá chết quản trị viên đầu tiên. Với họ: bật MFA ngay khi tạo (`autoxide demo` tạo kèm TOTP); nghi lộ thì
-  `autoxide user reset-mfa` và đổi mật khẩu.
+  Role được uỷ quyền bị giữ ở khách con (role đòi MFA, `auth.require_mfa` của khách nhà HAY khách con — cùng luật với
+  lúc vào) cũng tính (`delegation::delegated_mfa_pending`).
+  Giới hạn (giữ có chủ ý): email CHƯA xác minh (tài khoản người vận hành tạo — có thể chưa có SMTP) thì mật khẩu vẫn
+  đủ. Vì: không có kênh ngoài nào đã được chứng minh, mật khẩu là bằng chứng duy nhất; đòi hộp thư thì khoá chết quản
+  trị viên đầu tiên (email gõ sai hay chưa có SMTP thì kẹt tới khi người vận hành sửa bằng CLI). Với họ: bật MFA ngay khi
+  tạo (`autoxide demo` tạo kèm TOTP); nghi lộ thì `autoxide user reset-mfa` và đổi mật khẩu.
 - **`autoxide demo` bật sẵn TOTP cho quản trị viên demo** (điều phối, 16/12/2026): MFA của role `admin` vẫn bật; file
   `demo-state` giữ thêm secret TOTP (160 bit), `serve` của demo tạo quản trị viên KÈM TOTP bằng secret đó trong MỘT
   transaction (`AccountRecovery::create_with_totp`: lỗi thì không tạo gì, không còn quản trị viên thiếu TOTP mà lần
@@ -1261,10 +1308,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   "ngang admin" và cấp được thứ mình không giữ, có hiệu lực khi rào nới.
 - **Điều kiện ngữ cảnh trên membership** (IP, khung giờ): kiểm mỗi request, áp mọi credential của người đó; không thoả thì
   bỏ grant, cấm vẫn áp; cột hỏng → không thoả. Người có membership có điều kiện không tự cấp role, không tự đổi điều kiện.
-  Giới hạn: là rào thao tác, không thay tách nhiệm vụ — tạo tài khoản thứ hai vẫn mở rộng được quyền (có audit); người
-  gán được role thì đặt / gỡ được điều kiện cho người khác (không có permission riêng); `PUT` thiếu `conditions` là gỡ
-  điều kiện (có audit). Việc chạy thay (luật tự động): khung giờ xét theo lúc chạy, IP coi là thoả (không có địa chỉ);
-  việc xét VỀ một người (người mời, chủ token SCIM, `require_covers`) tính là thoả.
+  Là rào thao tác (NƠI và LÚC dùng quyền), không thay tách nhiệm vụ: tạo tài khoản thứ hai vẫn mở rộng được quyền (có
+  audit), như Conditional Access của Entra ID. Người gán được role thì đặt / gỡ được điều kiện cho người khác, không có
+  permission riêng: người đó đã trao được role KHÔNG kèm điều kiện, permission riêng không chặn thêm được gì. Việc chạy
+  thay (luật tự động): khung giờ xét theo lúc chạy, IP coi là thoả — job không có địa chỉ client, coi là không thoả thì
+  mọi luật tự động của người có điều kiện IP chết hẳn; IP đã được kiểm lúc lưu luật. Việc xét VỀ một người (người mời,
+  chủ token SCIM, `require_covers`) tính là thoả.
+  `PUT` membership thiếu `conditions` giữ điều kiện đang có ở nút đó (nút mới: không điều kiện); chỉ `null` mới gỡ. Vì:
+  client đọc rồi gửi lại danh sách mà quên trường này không được lặng lẽ gỡ rào.
 - **Role đủ điều kiện (`eligible`, nâng quyền đúng lúc):** chỉ có hiệu lực trong lần kích hoạt còn hạn (phiên, step-up,
   lý do, có thể cần duyệt). Cấm của nó luôn áp; không mở uỷ quyền xuống khách con; người giữ membership giới hạn không tự
   cấp role, không sửa role mình giữ; khi so "bao trùm" người bị tác động thì tính như đang có. Không có tool MCP.
@@ -1286,8 +1337,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   cuối, tài khoản khoá; tài khoản dịch vụ chỉ khi hỏi (`with_service_accounts`). Khách không phục vụ → lỗi như request;
   nút không có → 404; permission ngoài danh mục hay rào → không ai. Test `holders_tests.rs` đối chiếu với `require_at`.
   Vì: module nghiệp vụ không phụ thuộc `auth` mà vẫn gửi / giao việc theo quyền; trả người vào từ khách khác là lộ
-  danh tính ngoài khách. Giới hạn: ngoài câu trang (và câu đếm khi xin `total`), mỗi lần gọi đọc chuỗi nút cha, lần
-  kích hoạt đang chạy của role cấp X (có thì thêm membership đủ điều kiện của những người đó), rào quyền qua cache.
+  danh tính ngoài khách. Chi phí: ngoài câu trang (và câu đếm khi xin `total`), mỗi lần gọi đọc chuỗi nút cha, lần
+  kích hoạt đang chạy của role cấp X (có thì thêm membership đủ điều kiện của những người đó), rào quyền qua cache —
+  3–5 câu cố định, không tăng theo số người hay số trang. Gộp lần kích hoạt vào câu trang bằng chuỗi OR thì SQLite từ
+  chối biểu thức sâu quá 1000 tầng (vài trăm lần kích hoạt), lý do đã ghi ở `activated_memberships`.
 - **Thành viên của nút Y** (`PermissionHolders::members` + `MemberQuery`, cùng trait, cùng bên cung cấp): tài khoản có
   ít nhất một membership (`auth_user_role`) ở chính Y — `including_below`: ở nút trong nhánh Y; gốc tính cả `org_id`
   NULL. Role nào cũng tính, kể cả role chỉ có dòng cấm, role chờ MFA, role đủ điều kiện chưa kích hoạt; quyền kế thừa từ
@@ -1310,8 +1363,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   3,4 s (1,6 ms/trang) / Postgres 1,8–2,2 s (0,8–1,0 ms/trang); nút 5 người trong khách 100k: SQLite 0,5–0,75 ms,
   Postgres 1,6–2,2 ms một trang. Lượt quét hết bằng `EXISTS` đi qua mỗi tài khoản một lần (tuyến tính).
   Giới hạn: gốc ít thành viên trong khách lớn (mọi người xếp ở nút con) vẫn `EXISTS`: trang đầu đi qua gần cả khách
-  (tuyến tính, một lần); nút đông thêm câu dò mỗi trang (~2 ms ở 1000 dòng). Câu dò đếm cả membership của tài khoản
-  đã khoá / người dùng cuối / tài khoản dịch vụ: nút nhiều dòng như vậy mà ít người hoạt động cũng đi `EXISTS`.
+  (tuyến tính, một lần). Nút đông thêm câu dò mỗi trang (~2 ms ở 1000 dòng), giữ có chủ ý: con trỏ trang là của kernel,
+  không mang được trạng thái "nút đông", câu dò rẻ hơn rủi ro chọn sai đường (25 ms / trang với `EXISTS` cho nút ít
+  người). Câu dò đếm cả membership của tài khoản đã khoá / người dùng cuối / tài khoản dịch vụ, giữ có chủ ý: lọc trạng
+  thái trong câu dò phải ghép `auth_user` từng dòng, nặng hơn đúng ở nút đông; đếm thừa chỉ làm đi `EXISTS` (kết quả vẫn
+  đúng, tuyến tính).
 - **Quy ước permission danh sách quản trị:** `<module>.<việc>.read` (vd `auth.users.read`) riêng cho danh sách / xem của
   quản trị; `manage` không đủ để đọc (người chỉ có `manage` bị 403) ở users, end-users, roles, memberships. Chỗ module
   nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu
@@ -1330,8 +1386,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tới bản ghi chia cho nó VÀ chủ còn với tới. Đóng khi không chắc: mọi đường không xét chia sẻ (`check`, `scope`,
   `default_unit`, SSE, tìm kiếm, bản chụp `bounded_by`) từ chối permission của loại đó. `Principal::grant_map()` trả
   grant thô của role, KHÔNG áp rào nút hay rào bản ghi: module lọc bằng nó phải tự áp (nên dùng `check` / `scope`).
-  Giới hạn: đóng theo TÊN permission, nên permission của quan hệ còn gác thứ khác thì key mất luôn thứ đó; loại không khai
-  chia sẻ không bị rào (thu hẹp bằng danh sách permission của key).
+  Giới hạn: đóng theo TÊN permission, nên permission của quan hệ còn gác thứ khác thì key mất luôn thứ đó — giữ có chủ
+  ý: đóng theo loại bản ghi cần mọi đường kiểm (`check`, `scope`, SSE, tìm kiếm…) mang loại bản ghi, sửa toàn kernel và
+  module; đóng theo tên an toàn (thiếu quyền chứ không lộ), cần quyền khác thì tạo key thứ hai. Loại không khai chia sẻ
+  không bị rào (thu hẹp bằng danh sách permission của key).
 - **Duyệt key** (`auth.api_keys.require_approval`, mặc định tắt): người có `auth.api_keys.approve` duyệt, chỉ bằng phiên,
   có step-up, không tool MCP; key người đó tự tạo chỉ chạy ngay nếu phiên qua được step-up như khi duyệt. Tính năng gói
   `auth.api_keys` kiểm khi tạo, duyệt và mỗi lần dùng.
@@ -1345,12 +1403,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bị duyệt lệnh. Tạo key: phiên + step-up + người tạo bao trùm quyền tài khoản dịch vụ, permission key ⊆ quyền cả hai —
   kiểm lại dưới khoá bằng quyền LÂU DÀI của người tạo (role kích hoạt tạm không tính; người có membership có điều kiện
   bị từ chối `auth.service_account_key_conditions`); không `records`; không có tool MCP tạo key.
-  Giới hạn: key ghi tên permission, độ sâu theo tài khoản dịch vụ lúc dùng (nới role của nó thì key nới theo).
+  Key ghi tên permission, độ sâu theo tài khoản dịch vụ lúc dùng (nới role của nó thì key nới theo) — như mọi key
+  (quyền key = permission của key ∩ quyền HIỆN TẠI của chủ). Vì: chụp độ sâu lúc tạo phải lưu bản đồ grant cho từng key
+  và chạy hai luật song song; nới role của tài khoản dịch vụ đã đòi người gán bao trùm, step-up (role rủi ro cao), audit.
 - **Giới hạn tài khoản dịch vụ**: không giữ role `admin` hay role đòi MFA (422 `auth.service_account_role_not_allowed`);
   không tính ghế `auth.members`, trần cố định 50 mỗi khách (đếm dưới khoá role toàn quyền); không cột chủ sở hữu; không
   tính vào admin cuối / `TenantAdmins`; khoá hay xoá thu hồi mọi key trong cùng transaction.
   Bật `requires_mfa` cho role tài khoản dịch vụ đang giữ: 409 `auth.role_held_by_service_account`.
-  Giới hạn: gộp khách không kiểm trần 50 (khách nhận có thể vượt; chỉ không tạo thêm được tới khi xoá bớt).
+  Gộp khách đưa khách nhận quá 50 thì `auth` từ chối cả lượt (`RelocationCheck`: kế hoạch, lúc bắt đầu, cuối bước đóng
+  băng) với 409 `auth.merge_service_account_cap` nêu số phải xoá. Vì: bỏ bớt lặng lẽ thì mất key và quyền; để vượt thì
+  khách giữ hơn mức máy chủ hứa.
 
 ### Rate limit, throttling, địa chỉ client
 
@@ -1377,7 +1439,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ∈ `wrong_password`, `throttled`, `busy`. Event ghi trên task riêng SAU khi trả lời: transaction ghi thêm chỉ cho tài
   khoản có thật thì thời gian trả lời lộ email nào đã đăng ký. Email lạ: chỉ log không email và số đo, không event (không có tài khoản để
   gắn; người lạ không đẻ được dòng event tuỳ ý — số event bị chặn bởi chính trần lần sai). Response không đổi. Ghi
-  event lỗi thì chỉ log. Giới hạn: lần gõ lúc đang khoá chỉ có log + số đo (event đã ghi lúc khoá bật).
+  event lỗi thì chỉ log. Lần gõ lúc đang khoá chỉ có log + số đo `auth_login_failures_total{reason=throttled}` (event
+  `auth.login_throttled` đã ghi lúc khoá bật). Vì: lúc khoá, lần gõ không bị giới hạn số lần; ghi event mỗi lần thì kẻ
+  tấn công đẻ dòng audit không giới hạn.
 - **Địa chỉ client** giải một lần mỗi request (`ClientInfo` / `ClientIp`); sau proxy dùng `AUTOXIDE_HTTP_CLIENT_IP_HEADER`
   + `AUTOXIDE_HTTP_TRUSTED_PROXIES` (nên dùng hơn `_TRUSTED_PROXY_COUNT`). `X-Forwarded-Host` chỉ đọc từ dải tin cậy.
 
@@ -1397,6 +1461,24 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khai (mọi module, cả cài đặt secret của khách) và URL placement, ở mọi database, lô 200 dòng chưa mang dấu khoá hiện
   tại, mỗi dòng chỉ ghi khi giá trị chưa đổi từ lúc đọc (chạy lại / chạy song song / chạy khi máy chủ phục vụ đều an
   toàn). Giá trị không khoá nào mở → dừng, `kernel.reseal_unknown_key` / `kernel.reseal_unreadable` nêu bảng.cột và dòng.
+  Lượt quét trọn và thành công (không lỗi, không lượt dời khách nào chen vào) và dò lại sau lượt quét không còn giá trị
+  nào của cột đã khai mang khoá khác (máy chủ còn khoá cũ ghi sau con trỏ, dòng đổi dưới lượt quét — còn thì báo chỗ,
+  không đánh dấu) mới đánh dấu nghỉ mọi khoá gốc cũ
+  (`kernel_secrets` của database điều khiển, dòng `root_key_retired:<HMAC của khoá>`, không lưu khoá): khoá cũ vẫn mở /
+  kiểm được thứ nó làm từ `_PREVIOUS`, chỉ không được làm khoá hiện tại nữa — tiến trình có khoá hiện tại mang dấu từ
+  chối mọi việc dùng khoá (`kernel.secret_key_retired`; `serve` từ chối khởi động, `doctor` báo lỗi, `reseal` và
+  `remove-generated-key` cũng từ chối; `reseal` liệt kê khoá đã cho nghỉ). Kiểm một lần mỗi
+  tiến trình, chung cho mọi `SecretKey` dựng từ cùng cấu hình, đọc từ kết nối thấy bản commit mới nhất: máy chủ đang
+  chạy từ trước giữ khoá tới khi khởi động lại (trình tự: đổi khoá ở mọi máy, khởi động lại, rồi `reseal`; giá trị lọt
+  bằng khoá cũ thì báo cáo khoá cũ bắt được, chạy lại `reseal`). Quay lại khoá đã nghỉ là bước riêng có chủ đích
+  (`autoxide secrets reinstate-key` gỡ dấu, rồi `reseal`), `reseal` với khoá hiện tại đã nghỉ bị từ chối trước khi ghi:
+  shell còn biến cũ không lặng lẽ niêm phong lại bằng khoá cũ. Mọi lần đổi dấu giữ trước một dòng chung
+  (`root_key_retired`) trong transaction ghi, `reseal` không đánh dấu khi khoá hiện tại của nó vừa bị đánh dấu
+  (`kernel.reseal_superseded`): hai lượt đổi chỗ khoá không bao giờ cho cả hai khoá nghỉ.
+  Giới hạn: `AUTOXIDE_MIGRATE_ON_START` chạy migration schema trước bước kiểm khoá của `serve` (schema không cần khoá);
+  bước dữ liệu cần khoá thì từ chối cùng lỗi, không ghi là đã chạy, chạy ở lần khởi động sau với khoá đúng. Giá trị máy
+  chủ khoá cũ ghi đúng lúc giữa lần dò lại và lúc đánh dấu vẫn lọt (khoá cũ ở `_PREVIOUS` vẫn mở được, báo cáo khoá cũ bắt
+  được): chặn hẳn cần khoá mọi lần ghi giá trị niêm phong, không đáng trên đường nóng.
   Rồi báo từng khoá `_PREVIOUS` còn được cần ở đâu (`SecretKey::previous_key_uses`, cùng cách quét dấu `key_id` với việc
   gỡ khoá tự sinh); chỉ gỡ khoá cũ khi lệnh báo hết cần.
   Vì: module không phải viết task riêng (một cách làm; module ngoài repo khai cột là đủ), quét dấu bắt cả giá trị ngoài
@@ -1458,7 +1540,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Giới hạn form `auth`:** theo khối IP (30 / giờ) → 429 `auth.form_rate_limited` + `Retry-After`, không bỏ im lặng
   như kernel vì người thật cần biết phải chờ; đếm trước khi tra tài khoản nên không lộ email. Luôn giới hạn theo mạng
   (IPv4 /24, IPv6 /64) và theo email (mặc định 10 / giờ / form, `AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR`), kể cả khi
-  `AUTOXIDE_AUTH_ANTISPAM` tắt. Giới hạn: người lạ làm chậm mail của chủ hộp thư tới hết giờ.
+  `AUTOXIDE_AUTH_ANTISPAM` tắt. Giới hạn (giữ có chủ ý): người lạ làm chậm mail của chủ hộp thư tới hết giờ. Vì: trần
+  theo người nhận mà ai cũng gửi được email người khác thì luôn bị người lạ dùng hết; bỏ trần thì hộp thư nạn nhân bị
+  dội thư; tách khoá theo (email, mạng) chỉ buộc kẻ phá dùng thêm vài dải /24 (botnet, IP cloud) mà mỗi request thêm một
+  lần ghi. Tác hại có trần: chờ ≤ 1 giờ (`Retry-After`), người thật vẫn vào bằng phiên đang mở, passkey hay OIDC.
 
 ### Truy cập xuyên khách
 
@@ -1479,10 +1564,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   gỡ; `Principal::concealed` bỏ qua nhật ký request, `kernel.sensitive_data_read`, "online / đang gõ". Chỉ dựng cơ chế,
   không mặc định giữ kín.
   Căn cứ: do AI rà 03/12/2026, chưa tra được văn bản quy định trường hợp được giữ kín và thời hạn.
-  Giới hạn: `auth.support_access_requested` báo mọi quản trị viên của khách (`TenantAdmins`, mục `notifications`), không
-  lọc theo người duyệt được: chỉ người giữ role toàn quyền mới duyệt được (người duyệt phải có mọi permission của role
-  được xin), người khác chỉ nhận tin.
-  Giới hạn: event ghi sang khách sau commit ở database nền tảng (không qua job) — lỗi ghi lúc đó mất event đó.
+  `auth.support_access_requested` báo đúng người duyệt được: người giữ `auth.support_access.approve` ở gốc của khách
+  (`PermissionHolders`, `not_inherited`, như nhắc hạn của `privacy`); không có bên tra hay không ai giữ thì quản trị
+  viên của khách nhận thay.
+- **Event hỗ trợ tới khách qua outbox khách nền tảng:** cấp, lần vào đầu, thu hồi (bởi nền tảng), hết hạn, gỡ cờ giữ
+  kín (`auth.support_access_disclosed`, chỉ ở khách nền tảng) ghi vào outbox khách nền tảng cùng transaction với việc
+  đó; subscriber `support::relay` của `auth` ghi bản cho khách đích (gỡ cờ thành `auth.support_access_granted`), bỏ qua
+  khi payload `withhold_notice = true` và event không ở khách nền tảng (bản đã chuyển không chuyển lại). Khách tự thu
+  hồi (từng lần cấp, hay mọi lần khi chuyển `disabled`) cũng đi đường này. Vì: database khách có thể khác database nền tảng, không chung được
+  transaction; ghi thẳng sau commit thì lỗi lúc đó mất event. Dispatcher giao ít nhất một lần: khách có thể nhận trùng
+  (bên nhận chịu được nhận lại), không mất.
+  Giới hạn (cần kernel): bản ở khách mang `occurred_at` lúc chuyển và không có nguồn request (IP, request id) — bản ở
+  khách nền tảng giữ đủ; giao lại sau khi khách đã commit tạo bản trùng với id event mới. Sửa cần `Outbox` cho subscriber
+  ghi kèm nguồn / thời điểm của event gốc và id cố định (`record_once` đang `pub(crate)`) — đã báo điều phối.
 - **"Đăng nhập thay" chỉ là "xem như", chỉ đọc** (`POST /auth/view-as`, step-up), người dùng cấp phép: người mua tạo mã
   đồng ý; nhân viên — người xem bao trùm mọi quyền, không ai xem chủ khách; nhân sự nền tảng chỉ qua `support`. Token
   ký bằng khoá dẫn riêng `auth.view_as_token`, để bản cũ chạy song song lúc nâng cấp không đọc thành access token
@@ -1510,7 +1604,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Quyền tạm không tự kéo dài bằng chia sẻ bản ghi:** chia cho chính mình / role / nút của mình thì hạn không vượt
   hạn kích hoạt; membership có điều kiện IP / giờ → 403 `kernel.share_self_temporary`. Giới hạn hạn thay vì cấm để người
   đang kích hoạt vẫn làm việc được.
-  Giới hạn: kết thúc kích hoạt sớm không rút ngắn chia sẻ đã cắt; automation coi điều kiện IP là thoả.
+  Giới hạn: kết thúc kích hoạt sớm không rút ngắn chia sẻ đã cắt (cần cột đánh dấu ở `kernel_shares`, việc của kernel).
+  Automation dùng được permission có điều kiện IP (không có địa chỉ để xét; khung giờ vẫn xét; tự chia sẻ vẫn bị từ
+  chối): coi là không thoả thì mọi luật của người bị giới hạn IP ngừng chạy; luật chỉ tạo / sửa được từ request có điều
+  kiện thoả và chạy trên máy chủ, không từ mạng lạ.
 - **Xuất dữ liệu, tạo sandbox khách khác** cần đã vào khách đó; mỗi lần ghi event vào outbox của khách bị xuất.
   Xuất dữ liệu kiểm trạng thái phục vụ của khách (`tenant_suspended` / `tenant_maintenance` nếu không), trừ nhân sự nền
   tảng đã vào khách đó được xuất khách tạm khoá (để trả dữ liệu trước khi xoá); `maintenance` / `moving` thì không ai
@@ -1579,11 +1676,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Thu hồi đúng lúc client đang làm mới: dấu vết đọc bằng `UPDATE … RETURNING` (khoá dòng token) nên không ghi "chưa
   dùng" cho token vừa xoay vòng; token đã đánh dấu dùng mà client không nhận được cặp mới (grant bị thu hồi trước khi
   cấp) được ghi lại "chưa dùng". Thư "đã thu hồi" có khoá giới hạn riêng (không đốt suất của thư dùng lại thật).
-  Giới hạn: token đã hết hạn, grant thu hồi vì chính lần dùng lại, hay lần gửi lại thứ hai trở đi của một grant không
-  ra thư mới; gửi lại token đã dùng của grant đã thu hồi trước khi có m0010 cũng không (không có dấu vết). Client thật
-  mất câu trả lời của một lần làm mới đã cấp xong, rồi người dùng thu hồi và client thử lại token cũ: thư "đã thu hồi"
-  báo nhầm (cùng bản chất chính sách không ân hạn). Grant con (đổi token) giữ dấu vết riêng: một sự cố có thể ra hai
-  event (thư vẫn một mỗi giờ).
+  Giới hạn (giữ có chủ ý): token đã hết hạn, grant thu hồi vì chính lần dùng lại, hay lần gửi lại thứ hai trở đi của
+  một grant không ra thư mới — token hết hạn không dùng được nữa và dấu vết bị xoá theo hạn để bảng không phình; grant
+  thu hồi vì dùng lại đã ra thư; thư thứ hai không cho người dùng việc gì mới. Gửi lại token đã dùng của grant đã thu
+  hồi trước khi có m0010 cũng không (không có dữ liệu để dựng lại; tự hết sau tối đa `AUTOXIDE_AUTH_SESSION_MAX_DAYS`
+  ngày kể từ lúc nâng cấp). Client thật mất câu trả lời của một lần làm mới đã cấp xong, rồi người dùng thu hồi và
+  client thử lại token cũ: thư "đã thu hồi" báo nhầm — máy chủ không phân biệt được với kẻ trộm đã dùng token (hai
+  trường hợp để lại đúng một trạng thái), bỏ thư thì giấu luôn vụ trộm thật (RFC 9700 §4.14.2). Grant con (đổi token)
+  giữ dấu vết riêng: một sự cố có thể ra hai event (thư vẫn một mỗi giờ) — mỗi event ứng với một token khác nhau bị gửi
+  lại, gộp thì mất chi tiết kiểm toán.
 - **`/authorize` không chuyển hướng khi lỗi:** mọi lỗi tham số trả 400 tại chỗ, chỉ quyết định của người dùng mới
   chuyển hướng (kèm `state`, `iss`).
   Vì: client tự đăng ký (CIMD / DCR) tự chọn `redirect_uri`; chuyển hướng lỗi về đó biến máy chủ thành bộ chuyển hướng
@@ -1593,7 +1694,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Quyền token** = permission của grant ∩ quyền hiện tại, đọc mỗi request; scope = tên permission, không `*`. Grant
   thu hồi khi khoá, rời khách, xoá khách, đổi mật khẩu, "đăng xuất khắp nơi".
 - **Token exchange RFC 8693:** grant con một tầng, tập con scope, ≤ 20 con sống, chết theo cha.
-  Giới hạn: hạn mức tính theo grant nên một client giữ tối đa 21 hạn mức.
+  Hạn mức tính theo grant nên một client giữ tối đa 21 hạn mức — có chủ ý: agent con chạy vòng lặp không làm agent cha
+  hết hạn mức. Tổng lưu lượng đã có trần theo khách (`AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE`) và theo địa chỉ; một
+  người vốn giữ được 100 API key (100 hạn mức). Không gộp `credential_id`: nó cũng là phạm vi của idempotency key, gộp
+  thì agent con nhận được câu trả lời đã lưu của agent khác.
 - **Wire format RFC** cho endpoint OAuth và `/.well-known/*` thay envelope chung.
 
 ### HTTP và hạ tầng
@@ -1985,8 +2089,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bị bỏ lúc xếp hàng và cả lúc gửi (khiếu nại / chặn tay sau khi xếp hàng), chỉ đọc sổ, không ghi gì lên sổ. Thư riêng
   tư qua SMTP chung không tính hạn mức gửi của khách (khách tự hạ được hạn mức rồi xem thư của mình có phải chờ là dò
   ra); số thư này do API công khai của module gửi giới hạn.
-  Vì: thư về yêu cầu dữ liệu cá nhân tới người không tài khoản / người giám hộ (`notifications` trả `address: null`,
-  xoá địa chỉ sau 2 ngày). API công khai tạo yêu cầu (`POST /privacy/subject-requests/links`) chỉ xếp thư khi địa chỉ
+  Vì: thư về yêu cầu dữ liệu cá nhân tới người không tài khoản / người giám hộ (`notifications` không ghi
+  dòng nhật ký gửi cho thư đó: `crate::private_mail` của module đó). API công khai tạo yêu cầu (`POST /privacy/subject-requests/links`) chỉ xếp thư khi địa chỉ
   khớp chủ thể: một dòng nhật ký, một dòng sổ dội, một dòng trong bản xuất hay một event mới ngay sau lần gọi đó là lộ
   địa chỉ có trong hệ thống (Luật 91/2025/QH15 Điều 3 khoản 2, 3, căn cứ như mục trên). Tách khách: job không đi theo
   (kernel chỉ chờ job tới hạn), bảng ở lại khách nguồn nên job chạy tiếp đủ thư; gộp: kernel đưa job chưa xong vào
@@ -2001,9 +2105,6 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   vẫn ghi số dòng của mọi bảng, kể cả `mail_private_recipients` / `mail_private_blocks` / `privacy_request_link`: ảnh
   chụp lúc nhân sự nền tảng chạy, không theo giờ một yêu cầu, nhưng lộ số thư riêng tư — che số dòng bảng không xuất là
   việc của phần tách / gộp ở kernel, chưa đóng.
-  Ngoài `mail`: `notifications` vẫn giữ tin của yêu cầu ở `notifications_messages` — API nhật ký tin liệt kê (địa chỉ
-  ẩn, còn loại, giờ, `dedupe_key`), bảng vào bản xuất dữ liệu khách (địa chỉ 2 ngày đầu, `recipient_key` băm không khoá
-  tới hết hạn lưu) — thuộc module đó, chưa đóng.
 - **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
   `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
   header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤
@@ -2283,13 +2384,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lại. Giao lại không gửi trùng (khoá tin mỗi người theo ID event, cùng dạng với nhánh quản trị viên); riêng khi nhóm
   vừa đổi từ có người sang rỗng giữa hai lần giao, quản trị viên nhận thêm một tin — thừa còn hơn mất hạn. Tên
   permission viết thẳng trong `notifications` (không phụ thuộc phần riêng của `privacy`): đổi tên mà quên sửa thì rơi về
-  quản trị viên kèm cảnh báo trong log. Yêu cầu hỗ trợ của nền tảng vẫn gửi `TenantAdmins` (người duyệt là người giữ
-  role mang mọi permission). Giới hạn: tối đa 100 người giữ quyền nhận một nhắc (hay
+  quản trị viên kèm cảnh báo trong log. Yêu cầu hỗ trợ của nền tảng (`auth.support_access_requested`) đi cùng đường:
+  người giữ `auth.support_access.approve` ở gốc (đúng người `auth` cho duyệt), khoá tin theo ID yêu cầu. Giới hạn: tối đa 100 người giữ quyền nhận một nhắc (hay
   `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` nếu nhỏ hơn), vì gửi ngay trong lượt nhận event, mà mọi bên nhận một
   event dùng chung quỹ thời gian của bộ phát.
 - **Báo chủ thể khi yêu cầu được gia hạn / đóng** (`privacy.request_outcome`): `notifications` gửi một tin bảo mật
   (trong ứng dụng và email, không tắt được) cho mỗi kết quả `extended` / `completed` / `rejected`, khoá chống trùng
-  theo ID yêu cầu + kết quả (giao lại, hay hai event cùng kết quả, không gửi hai lần). Event không mang chữ tự do nên
+  theo ID yêu cầu + kết quả (giao lại, hay hai event cùng kết quả, không gửi hai lần — tới địa chỉ thô thì trong một ngày, xem Giới hạn của mục "Địa chỉ nhận tin của yêu cầu"). Event không mang chữ tự do nên
   tin chỉ nêu ID yêu cầu, hạn mới hay giờ đóng và trỏ về yêu cầu: lý do gia hạn / căn cứ từ chối đọc ở chính yêu cầu
   (người có tài khoản sau đăng nhập; người không tài khoản ở trang trạng thái theo token), không đi qua email. Căn cứ:
   Nghị định 356/2025/NĐ-CP Điều 5 (hiệu lực 01/01/2026; gia hạn tối đa một lần cho mỗi yêu cầu và bên kiểm soát phải
@@ -2311,9 +2412,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   yêu cầu (`contact_email`, `contact_locale`) đến 24 giờ sau khi yêu cầu đóng (`request_contact::CONTACT_KEEP_HOURS`, đủ cho
   bên gửi thư nhận event kể cả giao lại), job nhắc hạn hằng giờ xoá; xoá ngay khi chủ thể bị xoá hay tài khoản bị xoá.
   Yêu cầu bị huỷ không phát event nên địa chỉ cũng xoá theo hạn đó. Yêu cầu còn mở giữ địa chỉ đến khi đóng (cần cho
-  tin gia hạn và kết quả). Job xoá chạy cả khi module tắt (chế độ nghỉ) và có index `(closed_at, id)`. Bản sao trong
-  nhật ký gửi của `notifications` (cột địa chỉ của tin tới địa chỉ thô) bị xoá sau 2 ngày thay vì 90 ngày của nhật ký,
-  và không bao giờ ra API đọc nhật ký gửi (REST, MCP: `address` luôn `null` với tin kết quả không gắn tài khoản).
+  tin gia hạn và kết quả). Job xoá chạy cả khi module tắt (chế độ nghỉ) và có index `(closed_at, id)`. Tin `privacy` tới
+  địa chỉ thô (kết quả, link / token yêu cầu, xác nhận địa chỉ) không ghi nhật ký gửi của `notifications`: đi thẳng
+  sang `mail` dạng người nhận riêng tư (`notifications/src/private_mail.rs`); chống gửi trùng khi event giao lại bằng một
+  dấu "đã gửi" một ngày trong bảng throttle (kernel lưu HMAC theo khoá khách), đặt SAU khi thư vào hàng đợi — lỗi không
+  để lại dấu nên lần giao lại luôn gửi được. Lỗi (kiểm dấu, dựng nội dung, đưa vào hàng đợi): với link / token yêu cầu
+  chỉ ghi log, không làm event thử lại; với kết quả và xác nhận địa chỉ thì trả lỗi để event được giao lại; máy chủ không có bên gửi mail thì chỉ ghi log. Dòng ghi trước thay đổi này bị migration `m0007_drop_private_address_messages` xoá.
+  Vì: dòng nhật ký mang địa chỉ, token, link còn hạn và khoá chống trùng chứa ID event — người đọc nhật ký lấy
+  ID từ event (audit, webhook) rồi thấy dòng là biết địa chỉ có trong hồ sơ; bản xuất khách cũng chép dòng; event thử
+  lại chỉ ở nhánh địa chỉ khớp cũng lộ điều đó. Thông báo kết quả là nghĩa vụ luật định (không được mất lặng lẽ) và
+  người xử lý yêu cầu vốn biết yêu cầu có địa chỉ liên hệ, nên loại đó không cần giấu lỗi.
+  Giới hạn: link yêu cầu mất nếu hàng đợi `mail` hỏng đúng lúc đó (người xin lại); event giao lại sau hơn một ngày
+  (khoá throttle tối đa một ngày), hai lần giao đồng thời hay đặt dấu lỗi có thể gửi thêm một thư; tin riêng tư còn chờ
+  gửi đúng lúc nâng cấp (migration xoá dòng cũ) không đi — tin gia hạn / kết quả là thông báo, thư trùng vô hại hơn
+  thư mất.
   Xác minh: người cầm link không có người giám hộ chỉ được để lại địa chỉ email của CHÍNH chủ thể (khớp mã băm trong sổ),
   nếu không 422 `contact_email` — để không ai gắn địa chỉ người khác vào yêu cầu rồi gửi thư tới đó. Mọi địa chỉ khác
   (người giám hộ, nhân sự ghi thay, người dùng gửi thay trẻ; trừ địa chỉ khớp chính chủ thể trong sổ khi không có người
@@ -2393,8 +2505,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   sửa mẫu sau khi duyệt không đổi được thư. Giới hạn và quyền đọc file kiểm qua `autoxide_mail::api::MailCheck` (một chỗ
   giữ luật, ở module mail) lúc nhận yêu cầu, và mail kiểm lại lúc gửi.
 - **Khoá chống trùng duy nhất theo loại tin và người nhận** (`(tenant_id, kind, dedupe_key, recipient_key, channel)`,
-  migration `m0006_dedupe_per_recipient`; `recipient_key` = `user:<id>` / `email:` / `phone:` + SHA-256 của địa chỉ đã
-  chuẩn hoá; quá hạn lưu job dọn thay khoá băm thành `purged:<id tin>` vì băm số điện thoại dò ngược được). Gửi `tenant_admins` ghi cho mỗi quản trị viên khoá
+  migration `m0006_dedupe_per_recipient`; `recipient_key` = `user:<id>` / `email:` / `phone:` + HMAC-SHA256 của địa chỉ đã
+  chuẩn hoá theo khoá của khách (`SecretKey::derive_for`, mục đích `notifications.recipient`; 192 bit đầu, hex) — băm
+  trần thì người đọc cột (bản xuất khách) băm thử địa chỉ đoán trước là biết người đó đã nhận tin; đổi khoá gốc thì tin
+  cũ không còn khớp chống trùng (giao lại event cũ có thể gửi thêm một lần); quá hạn lưu job dọn thay khoá băm thành
+  `purged:<id tin>` (dữ liệu cá nhân không giữ quá hạn lưu); migration `m0008_rekey_plain_recipient_keys` thay luôn
+  khoá băm trần ghi trước đó bằng `purged:<id tin>` — chọn bỏ thay vì tính lại (cần bước nâng cấp dữ liệu có khoá gốc,
+  và chỉ làm được cho dòng còn địa chỉ; cái được chỉ là chống trùng cho event cũ giao lại): giao lại event cũ tới địa
+  chỉ thô sau nâng cấp có thể gửi thêm một lần. Gửi `tenant_admins` ghi cho mỗi quản trị viên khoá
   `~admins:<khoá>` (tiền tố `~` người gọi không đặt được). Giới hạn mỗi giờ của tin gửi nhiều người (`~admins`, `~group`)
   đếm ở ngăn riêng mỗi cách chọn (nếu chung ngăn với gửi thẳng thì `throttled` lộ ai trong nhóm; đổi lại một người có thể
   nhận tới 3 lần trần mỗi giờ). `POST /messages/{id}/retry` cần thêm `notifications.messages.read` (kết quả là dòng nhật
@@ -2492,9 +2610,23 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không dùng nhất (`last_used_at`, chưa dùng thì `created_at`; sắp trong Rust vì hai database xếp NULL khác nhau), cùng
   transaction, event `push_subscription_removed` lý do `limit`; đầu transaction đăng ký khoá các dòng của người đó (lệnh
   ghi không đổi gì) nên hai đăng ký đồng thời không vượt trần trên Postgres. Job gửi đọc tới trần, mới tạo trước.
-  Vì: endpoint web push do người dùng gửi (URL https công khai bất kỳ) — không trần thì một người khiến máy chủ gọi hàng
+  Vì: endpoint web push do người dùng gửi (đường dẫn tuỳ ý trên dịch vụ đẩy) — không trần thì một người khiến máy chủ gọi hàng
   nghìn URL mỗi tin; và đọc có giới hạn mà không trần thì có thiết bị lặng lẽ không nhận.
-  Giới hạn: chưa có danh sách host dịch vụ đẩy cho phép (endpoint vẫn là URL công khai bất kỳ, đã chặn mạng nội bộ).
+- **Endpoint web push chỉ trên dịch vụ đẩy được phép** (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`; host trùng hay host con
+  sau dấu chấm), ngoài việc chặn mạng nội bộ; khác → 422 `notifications.push_subscription_invalid`. Một hàm kiểm dùng
+  chung lúc đăng ký và lúc gửi (`me::allowed_push_endpoint`): `https`, không userinfo, host là tên miền (không IP, không
+  dấu chấm cuối), cổng mặc định; lưu và gửi URL đã chuẩn hoá, không lưu chuỗi gốc (`\` là `/` với URL https — kiểm một
+  chuỗi mà gửi chuỗi khác thì bộ phân tích khác ra host khác). Mục cấu hình phải có ít nhất hai nhãn, không IP, không
+  cổng; mô tả cảnh báo đuôi rộng (`googleapis.com`). Bộ gửi không theo redirect (hợp đồng `WebPushSender`). Đăng ký đã
+  lưu trên host không còn được phép không được gửi và bị gỡ trước tiên khi đủ trần thiết bị.
+  Mặc định `fcm.googleapis.com`, `jmt17.google.com`, `push.services.mozilla.com`, `notify.windows.com`, `push.apple.com`
+  (do AI rà 18/12/2026): Apple yêu cầu cho phép `*.push.apple.com` (developer.apple.com, "Sending web push notifications
+  in web apps and browsers"; WWDC22 phiên 10098); Firebase liệt kê `fcm.googleapis.com` (firebase.google.com/docs/
+  cloud-messaging, network configuration); Firefox dùng `updates.push.services.mozilla.com`; Edge dùng
+  `*.notify.windows.com`; danh sách dịch vụ đẩy đã biết của pushpad.xyz có thêm `jmt17.google.com` (Chrome còn cấp) và
+  `android.googleapis.com` (GCM cũ, Google đã tắt — không thêm).
+  Vì: endpoint do người dùng gửi, chỉ đòi "URL công khai" thì máy chủ gọi URL bất kỳ thay người dùng. Trình duyệt dùng
+  dịch vụ khác: nhà vận hành thêm host.
 - **Số điện thoại không đoán nước:** `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` (mã gọi, vd `84`) cho số dạng trong
   nước; không đặt thì chỉ nhận số quốc tế (`+…`, `00…`), số dạng trong nước → 422 `recipient.phone`. Vì: core trung lập,
   không gắn một nước. Địa chỉ đã lưu là E.164 nên lúc gửi đọc lại không cần mã nước.
@@ -2671,9 +2803,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   ở hàng chết) hay log; bảng riêng giữ nó tối đa 1 ngày (job `privacy.remind` xoá; hạn lưu `privacy.request_links`).
   Bảng không vào bản xuất dữ liệu khách (`Manifest::unexported_tables`): dòng khớp ở lại kèm `subject_id`, dòng không
   khớp bị xoá ngay — bản xuất chụp lúc đó là lộ địa chỉ có trong sổ.
-  Giới hạn (ngoài `privacy`): tin `notifications.privacy_request_link` / `…_request_token` chỉ có khi khớp, và vẫn hiện
-  ở nhật ký tin (loại, giờ, `dedupe_key` mang `link_id`) cùng bản xuất dữ liệu khách của `notifications` — ghép với event
-  là biết lần xin nào khớp; thuộc module `notifications`, chưa đóng.
+  Tin `notifications.privacy_request_link` / `…_request_token` (chỉ gửi khi khớp) không ghi dòng nhật ký gửi của
+  `notifications` và đi `mail` dạng người nhận riêng tư; dấu chống gửi trùng nằm ở bảng throttle (khoá HMAC theo khách).
   Căn cứ (do AI rà 16/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972 ngày 24/7/2025
   (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo
   Điều 38) Điều 4 khoản 1 điểm a (được biết về hoạt động xử lý), c, d (xem, yêu cầu cung cấp…), khoản 4 (tạo điều kiện
@@ -2684,9 +2815,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   của Điều 4 khoản 1 Luật), khoản 2–3 (phản hồi 02 ngày làm việc, cung cấp đầy đủ thông tin về thủ tục). Văn bản sửa
   đổi: trang văn bản của NĐ 356 trên chinhphu.vn không liệt kê văn bản sửa đổi / thay thế; NĐ 392/2026/NĐ-CP (như mục
   "Căn cứ và phạm vi") không sửa Điều 5; tìm văn bản mới hơn không thấy.
-  Giới hạn: thư mang token và địa chỉ nằm ở chỗ cần để giao: cột `params` của tin `notifications` (không trả qua API,
-  xoá theo hạn lưu của `notifications`) và payload job gửi của `mail` (job lỗi hẳn giữ ở hàng chết tới 90 ngày, lâu hơn
-  hạn 30 ngày của token); xoá chủ thể xoá luôn các lần xin của họ; chủ thể loại `phone` / `contact` không tự xin được (không gửi SMS); người cầm token thấy mọi yêu cầu
+  Giới hạn: thư mang token nằm ở payload job gửi của `mail` (job lỗi hẳn giữ ở hàng chết tới 90 ngày, lâu hơn
+  hạn 30 ngày của token; hàng job không vào bản xuất khách, API hàng chết không trả payload); địa chỉ ở
+  `mail_private_recipients` tới khi job xong; xoá chủ thể xoá luôn các lần xin của họ; chủ thể loại `phone` / `contact` không tự xin được (không gửi SMS); người cầm token thấy mọi yêu cầu
   của chủ thể, kể cả yêu cầu nhân sự ghi thay; quá 3 lần xin / ngày cho một email thì khoá email đó 24 giờ — người lạ
   xin 4 lần mỗi ngày là chặn được việc tự xin của chủ thể (người đó vẫn liên hệ nhân sự), và lần xin bị khoá trả nhanh
   hơn (chỉ lộ "email này vừa bị xin nhiều", không lộ có trong sổ); khách đặt / bỏ trang

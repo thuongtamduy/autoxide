@@ -249,3 +249,59 @@ async fn upgrade_du_lieu_chay_mot_lan_va_serve_tu_choi_khi_con_cho() {
     .await
     .unwrap();
 }
+
+/// Bước dữ liệu cần khoá gốc mà khoá đang dùng đã bị `reseal` cho nghỉ: từ chối với `kernel.secret_key_retired`, không
+/// ghi là đã chạy; chạy lại với khoá hiện tại thì xong. Trên cả hai database.
+#[tokio::test]
+async fn upgrade_du_lieu_voi_khoa_da_nghi_tu_choi_roi_chay_lai_duoc() {
+    const NEW_KEY: &str = "q8Vt0m3nYc2Lw9Rk5Jx1Hb7Df4Gs6Pa0Ze2Ui8Oy";
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let runs = Arc::new(AtomicUsize::new(0));
+        let mut old =
+            Modules::new(vec![Box::new(Vault { upgraded: false, runs: runs.clone() })]).unwrap();
+        old.migrator().unwrap().up(&database).await.unwrap();
+        let backend = database.write().get_database_backend();
+        let insert = "INSERT INTO vault_items (id, value) VALUES ('a', 'alpha')";
+        database
+            .write()
+            .execute_raw(autoxide_kernel::database::statement(backend, insert, []))
+            .await
+            .unwrap();
+        // Khoá tự sinh có trong database, rồi `reseal` với NEW cho nó nghỉ.
+        SecretKey::new(database.clone(), None).sealer().await.unwrap();
+        old.start(&database).unwrap();
+        SecretKey::new(database.clone(), Some(NEW_KEY.as_bytes().to_vec()))
+            .reseal_stored(&old.tenancy().unwrap(), &[])
+            .await
+            .unwrap();
+
+        // Bản mới chạy không đặt biến môi trường (khoá tự sinh đã nghỉ): bước dữ liệu từ chối, chưa ghi là đã chạy.
+        let unset = Modules::new(vec![Box::new(Vault { upgraded: true, runs: runs.clone() })]);
+        let migrator = unset.unwrap().migrator().unwrap();
+        let error = migrator.up(&database).await.unwrap_err();
+        assert!(error.to_string().contains("retired"), "{error}");
+        let pending = migrator.pending(&database).await.unwrap();
+        assert_eq!(
+            pending.iter().map(|state| state.name.as_str()).collect::<Vec<_>>(),
+            ["u0001_seal_values"]
+        );
+
+        // Đặt khoá hiện tại: chạy lại được, xong.
+        let source = ConfigSource::from_pairs([
+            ("DATABASE_URL", test.url()),
+            ("AUTOXIDE_SECRET_KEY", NEW_KEY),
+        ]);
+        let mut reader = ConfigReader::new(&source);
+        let mut current =
+            Modules::new(vec![Box::new(Vault { upgraded: true, runs: runs.clone() })]).unwrap();
+        let configured = current.configure(&mut reader);
+        reader.finish(configured).unwrap();
+        let migrator = current.migrator().unwrap();
+        migrator.up(&database).await.unwrap();
+        assert!(migrator.pending(&database).await.unwrap().is_empty());
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
+    })
+    .await
+    .unwrap();
+}

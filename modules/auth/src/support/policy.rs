@@ -137,8 +137,10 @@ impl SupportService {
             Ok(policy) => policy,
         };
         if mode == Mode::Disabled {
-            // Chế độ đã commit nên `enter` từ chối ngay; phần này dọn dòng ở database nền tảng. Đặt lại `disabled`
-            // cũng chạy lại nó (không hại), để lần dọn trước lỡ lỗi được làm nốt.
+            // Chế độ đã commit nên `enter` và `decided` từ chối ngay; phần này thu hồi lần cấp, huỷ yêu cầu ở database
+            // nền tảng rồi rút việc chờ duyệt ở khách. Đặt lại `disabled` chạy lại nó (không hại): transaction nền tảng
+            // lỡ lỗi thì được làm nốt; bước rút việc chờ duyệt lỡ lỗi thì không (yêu cầu đã huỷ): việc chờ duyệt sót lại
+            // không cấp được gì (xem `close_all_support`) và tự hết hạn theo `expires_at` của nó.
             self.close_all_support(tenant, principal).await?;
         }
         Ok(policy)

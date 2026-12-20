@@ -137,8 +137,7 @@ fn address_of(to: &str) -> Option<String> {
         (None, None) => to,
         _ => return None,
     };
-    let email = crate::values::email::normalize(raw);
-    crate::values::email::is_valid(&email).then_some(email)
+    crate::values::email::accepts(raw).then(|| crate::values::email::normalize(raw))
 }
 
 /// Records a simulated partner call in the fake mailbox.

@@ -81,6 +81,30 @@ Not covered: the dedupe key of a mail with a private recipient is keyed with the
 sends the same mail again right after a rotation can send it twice. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
 `kernel.reseal_unreadable`, naming the table, column and row.
 
+Order matters: set the new `AUTOXIDE_SECRET_KEY` on every server and restart them all **before** running `reseal`.
+A server still running with only the old key keeps sealing new values with it; `reseal` refuses nothing for that,
+but its report of old keys (and `autoxide secrets remove-generated-key`) finds such values: run `reseal` again then.
+
+Once a `reseal` run succeeds and, checked again after its pass, every declared value is encrypted with the current key,
+each old key (`AUTOXIDE_SECRET_KEY_PREVIOUS`, a key generated earlier in the database) is marked retired in the
+database; the command lists them. A run that stops on an error or on a tenant move marks nothing; a run that finds
+values another key sealed during its pass names those columns, marks nothing and exits with an error (restart that
+server with the current key, run `reseal` again). A value an old-key server writes in the instant between that check and
+the marking still gets through: the old key keeps opening it from `AUTOXIDE_SECRET_KEY_PREVIOUS`, and its report of old
+keys finds it. An old key still opens and verifies what it made from `AUTOXIDE_SECRET_KEY_PREVIOUS`;
+it can no longer be the current key: a server that starts with a retired key as `AUTOXIDE_SECRET_KEY` (or with it unset,
+when the retired key is the generated one) refuses to start with `kernel.secret_key_retired`, `autoxide doctor` reports
+it, and every other command refuses to use it (`reseal` and `remove-generated-key` too: a shell that still holds the
+old value changes nothing). A server already running when the mark is set keeps its key until it restarts. With
+`AUTOXIDE_MIGRATE_ON_START`, schema migrations run before the server checks its key; data upgrades that need the key
+refuse with the same error, are not recorded as applied, and run at the next start with the current key.
+
+To return to an old key on purpose: set it as `AUTOXIDE_SECRET_KEY` with the newer key in
+`AUTOXIDE_SECRET_KEY_PREVIOUS`, run `autoxide secrets reinstate-key` (lifts its mark), then `autoxide secrets reseal`
+(encrypts every stored secret with it and retires the newer key). Two `reseal` runs with the keys swapped never retire
+both keys: the one that finishes second fails with `kernel.reseal_superseded` and marks nothing; run `reseal` again with
+the key that won.
+
 ### Keys for encrypted data and the audit log
 
 - **Audit chain.** Each tenant's audit log is an HMAC chain keyed per tenant (table `kernel_data_keys`, wrapped with
@@ -647,11 +671,12 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   subjects that go: about 1 s per million entries on SQLite, 0.5 s on PostgreSQL. A merge's dry run counts with one
   query. A merge that would leave the receiving tenant above `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` webhook endpoints is
   blocked (`webhooks.merge_endpoint_cap`, or `webhooks.merge_endpoint_limit` for its plan, with how many to delete);
-  checked again at the end of the freeze step — an endpoint created after the plan ends the run as `failed` before
-  anything is copied, and both tenants are served again. The check holds while `webhooks` is turned off too. The plan usage
-  (`GET /api/v1/kernel/tenants/{id}/plan`) is counted again from the records: the receiving tenant's right after the
-  switch, a split's source tenant once its moved rows are cleaned. Limits of a turned-off module keep their old usage
-  until the first upkeep after it is turned back on.
+  so is one that would leave it above 50 service accounts (`auth.merge_service_account_cap`). Both are checked again at
+  the end of the freeze step — an endpoint or service account created after the plan ends the run as `failed` before
+  anything is copied, and both tenants are served again. The webhook check holds while `webhooks` is turned off too.
+  The plan usage (`GET /api/v1/kernel/tenants/{id}/plan`) is counted again from the records: the receiving tenant's
+  right after the switch, a split's source tenant once its moved rows are cleaned. Limits of a turned-off module keep
+  their old usage until the first upkeep after it is turned back on.
 - A merge of two tenants that both hold a module's built-in row (same unique name) needs that module to map the row
   (`relocation_merge_remap` warning in the plan); without it the plan lists a `unique` conflict.
 - The receiving tenant of a merge serves until the freeze step, which checks conflicts again (it reads the keys of every
