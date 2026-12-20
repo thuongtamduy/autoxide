@@ -21,7 +21,8 @@ use opentelemetry::metrics::{Meter, MeterProvider};
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use opentelemetry_otlp::{
-    LogExporter, MetricExporter, SpanExporter, WithExportConfig, WithHttpConfig,
+    LogExporter, MetricExporter, OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT, SpanExporter,
+    WithExportConfig, WithHttpConfig,
 };
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
@@ -108,6 +109,7 @@ impl OtlpExport {
             return Ok(None);
         };
         autoxide_kernel::unstable::tls::install_crypto_provider();
+        let client = http_client()?;
         let resource = resource(config, instance_id);
         // Địa chỉ đưa vào bằng code được dùng nguyên văn, nên tự nối đường dẫn chuẩn
         // của từng tín hiệu (`/v1/traces`, `/v1/metrics`, `/v1/logs`).
@@ -115,6 +117,7 @@ impl OtlpExport {
             .with_http()
             .with_endpoint(format!("{endpoint}/v1/traces"))
             .with_headers(header_map(config))
+            .with_http_client(client.clone())
             .build()
             .map_err(|error| cannot_create("trace", &error))?;
         let traces = SdkTracerProvider::builder()
@@ -135,6 +138,7 @@ impl OtlpExport {
                 .with_http()
                 .with_endpoint(format!("{endpoint}/v1/metrics"))
                 .with_headers(header_map(config))
+                .with_http_client(client.clone())
                 .build()
                 .map_err(|error| cannot_create("metric", &error))?;
             // Thread nền đọc số đo theo chu kỳ rồi gửi một lô.
@@ -158,6 +162,7 @@ impl OtlpExport {
                 .with_http()
                 .with_endpoint(format!("{endpoint}/v1/logs"))
                 .with_headers(header_map(config))
+                .with_http_client(client.clone())
                 .build()
                 .map_err(|error| cannot_create("log", &error))?;
             let provider = SdkLoggerProvider::builder()
@@ -219,6 +224,22 @@ fn resource(config: &TraceConfig, instance_id: &str) -> Resource {
         .build()
 }
 
+/// The HTTP client of the three exporters. It never follows a redirect, so the OTLP headers (often an API key) are
+/// sent only to the configured collector, never to another address or over plain `http://` after a redirect.
+fn http_client() -> Result<reqwest::blocking::Client, TelemetryError> {
+    // `reqwest::blocking` mang runtime tokio riêng: dựng nó bên trong một runtime khác thì panic. Dựng ở thread riêng như
+    // thư viện OTLP tự làm, để an toàn dù `start` lỡ được gọi trong runtime.
+    std::thread::spawn(|| {
+        reqwest::blocking::Client::builder()
+            .timeout(OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+    })
+    .join()
+    .map_err(|_| TelemetryError("the thread building the OTLP HTTP client panicked".to_owned()))?
+    .map_err(|error| cannot_create("HTTP client for the", &error))
+}
+
 fn cannot_create(signal: &str, error: &impl fmt::Display) -> TelemetryError {
     TelemetryError(format!("cannot create the OTLP {signal} exporter: {error}"))
 }
@@ -233,6 +254,28 @@ fn from_exporter(target: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_khong_theo_redirect() {
+        // Collector giả trả 307 sang đường khác (đường đó trả 200): client phải dừng ở 307, không mang header đi theo.
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = axum::Router::new()
+            .route(
+                "/v1/traces",
+                axum::routing::post(|| async { axum::response::Redirect::temporary("/elsewhere") }),
+            )
+            .route("/elsewhere", axum::routing::post(|| async { "followed" }));
+        runtime.spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let response = http_client()
+            .unwrap()
+            .post(format!("http://{address}/v1/traces"))
+            .header("api-key", "secret")
+            .send()
+            .unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
+    }
 
     #[test]
     fn resource_mang_thuoc_tinh_cau_hinh_va_ten_dich_vu_thang() {

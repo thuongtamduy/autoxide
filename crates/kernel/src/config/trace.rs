@@ -289,12 +289,13 @@ impl TraceConfig {
     pub fn read(reader: &mut ConfigReader) -> Result<Self, Invalid> {
         let otlp_endpoint = reader.optional_with(&OTLP_ENDPOINT, |raw| {
             // `https://`: TLS bằng rustls + `aws-lc-rs` như mọi kết nối ra ngoài (`security/tls.rs`).
+            let raw = raw.trim_end_matches('/');
             let host = raw.strip_prefix("http://").or_else(|| raw.strip_prefix("https://"));
-            if host.is_none_or(str::is_empty) || !raw.is_ascii() {
+            if host.is_none_or(|host| host.is_empty() || host.starts_with('/')) || !raw.is_ascii() {
                 return Err("must be an `http://host:port` or `https://host[:port]` URL of an OpenTelemetry collector"
                     .to_owned());
             }
-            Ok(raw.trim_end_matches('/').to_owned())
+            Ok(raw.to_owned())
         });
         let service_name = reader.get::<String>(&SERVICE_NAME);
         let mut export_metrics = reader.get_with(&OTLP_METRICS, parse_bool);
@@ -497,9 +498,15 @@ mod tests {
 
     #[test]
     fn dia_chi_la_bi_tu_choi_kem_cach_sua() {
-        for endpoint in
-            ["collector:4318", "http://", "https://", "ftp://collector", "https://cộng.vn"]
-        {
+        for endpoint in [
+            "collector:4318",
+            "http://",
+            "https://",
+            "https:///",
+            "http:////",
+            "ftp://collector",
+            "https://cộng.vn",
+        ] {
             let message = read(&[("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)]).unwrap_err();
             assert!(
                 message.contains(

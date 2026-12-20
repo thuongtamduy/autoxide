@@ -2154,7 +2154,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `summary` khi `public = false`.
 
 ### mail
-- **Gửi qua job.** `Mailer::send` chỉ kiểm rồi xếp job `mail.send` trên database của khách; `lettre` (rustls / `ring`)
+- **Gửi qua job.** `Mailer::send` chỉ kiểm rồi xếp job `mail.send` trên database của khách; `lettre` (rustls / `aws-lc-rs`)
   khi có `AUTOXIDE_MAIL_SMTP_URL`, không thì ghi `.eml`. Khách dùng SMTP riêng qua `mail.connection.smtp.*`. Không gửi
   mật khẩu qua mail.
 - **Lỗi người nhận** chỉ là SMTP 5xx mã `5.1.x` / `5.2.x` (không retry, phát `mail.delivery_failed`); 5xx khác retry.
@@ -3231,17 +3231,19 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   không dùng ID khách / tổ chức / người (gate `metric-labels`).
 - **TLS: rustls với provider `aws-lc-rs`, một provider duy nhất** (rà 20/12/2026): `rustls` (`aws-lc-rs`), `sqlx`
   (`tls-rustls-aws-lc-rs`; SeaORM chỉ `runtime-tokio` vì `runtime-tokio-rustls` bật TLS `ring` của sqlx), `lettre`
-  (`aws-lc-rs`), `reqwest` (`rustls`); `cargo tree -e features -i rustls` không được có feature `ring`.
+  (`aws-lc-rs`), `reqwest` (`rustls`); `deny.toml` cấm feature `ring` của rustls (`[[bans.features]]`).
   `security/tls.rs` cài `rustls::crypto::aws_lc_rs::default_provider()` làm mặc định của tiến trình.
   Vì: provider `ring` của rustls deprecated (không có trao đổi khoá hậu lượng tử); `aws-lc-rs` là mặc định của rustls,
   đặt X25519MLKEM768 đầu danh sách. `ring` vẫn dùng thẳng (`Sealer` AES-256-GCM, RS256 của OIDC), không qua rustls.
   Build: `aws-lc-sys` 0.48 dựng bằng `cc` (không cần CMake) trên mọi nền tảng phát hành; Windows x86_64 dùng NASM dựng
   sẵn (feature `prebuilt-nasm` rustls bật), nên `Dockerfile` và workflow không thêm công cụ. License của nó (ISC, MIT,
-  Apache-2.0, BSD-3-Clause) đã nằm trong `deny.toml`.
-  Giới hạn: không bật FIPS — feature `fips` bắt `aws-lc-sys` dựng bằng CMake + Go; test `security::tls` khẳng định
-  `fips()` là `false`, bật FIPS thì sửa test đó cùng lúc.
+  Apache-2.0, BSD-3-Clause) đã nằm trong `deny.toml`. `AWS_LC_SYS_USE_SYSTEM=0` (`.cargo/config.toml`): không link
+  AWS-LC cài sẵn trên máy build.
+  Giới hạn: không bật FIPS — feature `fips` thay `aws-lc-sys` bằng `aws-lc-fips-sys`, dựng bằng CMake + Go; test
+  `security::tls` khẳng định `fips()` là `false`, bật FIPS thì sửa test đó cùng lúc.
 - **Trace OTLP qua `http://` hay `https://`**: `https://` đi bằng reqwest + rustls (`aws-lc-rs`) như mọi kết nối ra ngoài,
-  kiểm chứng chỉ bằng kho của hệ điều hành.
+  kiểm chứng chỉ bằng kho của hệ điều hành. Client của bộ xuất không theo redirect (`crates/host/src/telemetry.rs`), để
+  header OTLP (thường mang API key) chỉ tới đúng collector đã cấu hình.
   Giới hạn: chưa có test bắt tay TLS thật tới collector (repo không có công cụ sinh chứng chỉ test, và kho chứng chỉ
   của hệ điều hành không thay được trong test); test chỉ phủ đọc cấu hình.
 - **Metrics và log qua OTLP** mặc định tắt; metrics qua cầu nối tự viết (không thêm crate), log qua
