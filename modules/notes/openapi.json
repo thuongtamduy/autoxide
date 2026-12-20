@@ -398,6 +398,14 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "resume_cursor": {
+            "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "total": {
             "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
             "example": 1234,
@@ -823,11 +831,11 @@
     },
     "/api/v1/notes/changes": {
       "get": {
-        "description": "For offline apps (see `GET /api/v1/kernel/sync/resources`): each item is the note as it is\nnow, or `deleted` when it was deleted, left your scope, or a share that gave it to you ended. Keep\nthe `cursor` of the last item you applied and send it next time; an old cursor answers `410`\n(`sync_cursor_expired`): load the list again. Requires `notes.read`: you get the notes its scope\ncovers and the notes shared with you (an API key for selected records: only those).",
+        "description": "For offline apps (see `GET /api/v1/kernel/sync/resources`): each item is the note as it is\nnow, or `deleted` when it was deleted, left your scope, or a share that gave it to you ended. Keep\n`pagination.resume_cursor` of the last page (or the `cursor` of the last item you applied) and send\nit next time; an old cursor answers `410` (`sync_cursor_expired`): load the list again. Requires\n`notes.read`: you get the notes its scope covers and the notes shared with you (an API key for\nselected records: only those).",
         "operationId": "notes_list_note_changes",
         "parameters": [
           {
-            "description": "The `cursor` of the last change you applied. Leave it out the first time: you get every\nchange the server still keeps since the tenant was last split or merged (load the list\nendpoint first — changes carry the current record, so applying one you already have is\nharmless).",
+            "description": "Where you stopped: the `pagination.resume_cursor` of the last page you read, or the `cursor` of the last item\nyou applied. Leave it out the first time: you get every change the server still keeps since the tenant was\nlast split or merged, and a deletion mark for every record whose share to you ended in that time (load the\nlist endpoint first — changes carry the current record, so applying one you already have is harmless).",
             "in": "query",
             "name": "cursor",
             "required": false,
@@ -836,7 +844,7 @@
             }
           },
           {
-            "description": "Changes per page, 1 to 500 (default 100). The records whose share to you ended come first. Within one sync,\nfollow `pagination.next_cursor` to read every page; for the next sync keep the `cursor` of the last item you\napplied.",
+            "description": "Changes per page, 1 to 500 (default 100). The records whose share to you ended come first. Within one sync,\nfollow `pagination.next_cursor` to read every page; for the next sync keep `pagination.resume_cursor` of the\nlast page (set on every page, also an empty one).",
             "in": "query",
             "name": "limit",
             "required": false,

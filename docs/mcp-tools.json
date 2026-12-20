@@ -278,6 +278,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -449,6 +456,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -586,6 +600,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -849,6 +870,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -1558,6 +1586,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -1831,6 +1866,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -2579,6 +2621,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -2687,6 +2736,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -5499,6 +5555,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -5833,6 +5896,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -6223,6 +6293,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -6451,6 +6528,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -6598,6 +6682,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -6797,6 +6888,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -6930,6 +7028,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -7124,6 +7229,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -7275,6 +7387,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -7475,6 +7594,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -7659,6 +7785,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -7823,6 +7956,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -8022,6 +8162,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -8231,6 +8378,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -8340,6 +8494,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -8565,6 +8726,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -8809,6 +8977,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -8940,6 +9115,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -9163,6 +9345,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -9311,6 +9500,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -9468,6 +9664,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -9787,6 +9990,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -9895,6 +10105,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -10053,6 +10270,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -10257,6 +10481,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -14788,6 +15019,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -15087,6 +15325,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -15280,6 +15525,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -15395,6 +15647,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -15679,6 +15938,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -15839,6 +16105,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -21355,6 +21628,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -23110,6 +23390,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -23247,6 +23534,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -23435,6 +23729,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -23614,6 +23915,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -23722,6 +24030,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -23986,6 +24301,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -24148,6 +24470,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -24331,6 +24660,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -24598,6 +24934,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -24816,6 +25159,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -25461,6 +25811,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -25586,6 +25943,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -25884,6 +26248,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -26016,6 +26387,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -26238,6 +26616,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -26430,6 +26815,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -26566,6 +26958,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -26731,6 +27130,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -26913,6 +27319,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -27117,6 +27530,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -27295,6 +27715,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -27462,6 +27889,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -27641,6 +28075,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -27850,6 +28291,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -30311,6 +30759,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -33439,6 +33894,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -33652,6 +34114,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -35162,6 +35631,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -35412,6 +35888,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -35558,6 +36041,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -35769,6 +36259,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -35937,6 +36434,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -36117,6 +36621,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -38792,6 +39303,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -39104,6 +39622,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -39265,6 +39790,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -39437,6 +39969,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -39552,6 +40091,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -39690,6 +40236,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -39913,6 +40466,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -44671,6 +45231,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -44913,6 +45480,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -45103,6 +45677,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -45283,6 +45864,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -45389,6 +45977,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -45926,6 +46521,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -46238,6 +46840,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -46409,6 +47018,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -46623,6 +47239,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -47040,6 +47663,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -47224,6 +47854,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -47426,6 +48063,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -47610,6 +48254,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -52048,6 +52699,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -52264,6 +52922,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"
@@ -52534,6 +53199,13 @@
                   "null"
                 ]
               },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "total": {
                 "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
                 "example": 1234,
@@ -52692,6 +53364,13 @@
               },
               "next_cursor": {
                 "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
                 "type": [
                   "string",
                   "null"

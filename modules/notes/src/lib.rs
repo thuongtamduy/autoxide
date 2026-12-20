@@ -40,6 +40,8 @@ mod share_sync_tests;
 #[cfg(test)]
 mod share_tests;
 #[cfg(test)]
+mod sync_cursor_tests;
+#[cfg(test)]
 mod sync_tests;
 #[cfg(test)]
 mod tenancy_tests;

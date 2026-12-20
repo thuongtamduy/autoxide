@@ -27218,6 +27218,14 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "resume_cursor": {
+            "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "total": {
             "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
             "example": 1234,
@@ -44204,7 +44212,7 @@
                 }
               }
             },
-            "description": "Called with an API key or a token given to an app (`auth.session_required`), you are not eligible for this role in this unit (`auth.role_not_eligible`), or the account is disabled (`auth.user_disabled`)."
+            "description": "Called with an API key or a token given to an app (`auth.session_required`), you are not eligible for this role in this unit (`auth.role_not_eligible`), the role requires two-step sign-in and your account has no second factor (`auth.role_requires_mfa`), or the account is disabled (`auth.user_disabled`)."
           },
           "409": {
             "content": {

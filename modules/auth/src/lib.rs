@@ -77,6 +77,7 @@ mod me_statements_tests;
 mod member_seat_tests;
 mod mfa;
 mod migration;
+mod navigation;
 mod oauth;
 mod oidc;
 #[cfg(test)]
@@ -231,7 +232,7 @@ impl Module for AuthModule {
         ])
         .body_limits(http::oauth::body_limits())
         .translation("vi", include_str!("../locales/vi.json"))
-        .navigation(navigation())
+        .navigation(navigation::navigation())
         // Tách / gộp khách: chính sách ở `relocation.rs`; hook chép rào quyền đóng góp trong `start`.
         .relocation(relocation::relocation())
     }
@@ -306,7 +307,8 @@ impl Module for AuthModule {
 
         let mfa = Arc::new(
             MfaService::new(secrets.as_ref().clone(), config.totp_issuer.clone(), outbox.clone())
-                .with_policy(policy.clone()),
+                .with_policy(policy.clone())
+                .with_shares(shares.clone()),
         );
         let sessions = Arc::new(
             SessionService::new(
@@ -772,27 +774,6 @@ impl AuthModule {
             ),
         ]
     }
-}
-
-// Menu của giao diện quản trị.
-fn navigation() -> autoxide_kernel::unstable::module::navigation::Navigation {
-    use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
-    Navigation::default()
-        .group(NavGroup::new("organization", "Organization", "sitemap", 90))
-        .group(NavGroup::new("end_users", "End users", "users", 60))
-        .group(NavGroup::new("settings", "Settings", "gear", 110))
-        .item(
-            NavItem::new("organization.access", "organization", "People and roles", 20)
-                .permissions(&[crate::permissions::USERS_READ, crate::permissions::ROLES_READ]),
-        )
-        .item(
-            NavItem::new("end_users.accounts", "end_users", "End-user accounts", 10)
-                .permissions(&[crate::permissions::END_USERS_READ]),
-        )
-        .item(
-            NavItem::new("settings.api_keys", "settings", "API keys", 20)
-                .mobile(autoxide_kernel::unstable::module::navigation::MobilePlacement::Hidden, 20),
-        )
 }
 
 #[cfg(test)]

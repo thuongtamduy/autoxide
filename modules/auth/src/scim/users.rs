@@ -516,14 +516,13 @@ impl ScimService {
             self.users.lock_out_in(tenant, transaction, actor, id).await?;
             tracing::info!(user_id = %id, "SCIM email change: sign-in credentials revoked");
         }
-        if was_active && !input.active {
+        // `lock_out_in` ở trên đã đóng mọi thứ dưới đây (phiên, quyền tạm, thứ đang chờ, API key, quyền lâu dài kèm một
+        // event `auth.access_revoked`): làm lại thì ghi event thứ hai, và kết thúc quyền tạm sau khi giữ khoá chia sẻ là
+        // ngược thứ tự khoá (dòng kích hoạt trước khoá chia sẻ).
+        if was_active && !input.active && !locked_out {
             // Nhân viên nghỉ: mọi đường vào đóng ngay, cùng transaction với việc khoá; quyền tạm đang chạy cũng hết.
             crate::session::SessionService::revoke_user(transaction, id).await?;
-            // `lock_out_in` ở trên đã kết thúc quyền tạm; gọi lại sau khi giữ khoá chia sẻ là ngược thứ tự khoá (dòng
-            // kích hoạt trước khoá chia sẻ).
-            if !locked_out {
-                self.users.end_temporary_access(transaction, tenant, actor, id).await?;
-            }
+            self.users.end_temporary_access(transaction, tenant, actor, id).await?;
             crate::user::revoke_pending_in(transaction, tenant, id).await?;
             crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, id).await?;
             // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập của nhân viên nghỉ: thu hồi như
@@ -537,6 +536,8 @@ impl ScimService {
                 "disabled",
             )
             .await?;
+        }
+        if was_active && !input.active {
             if admins_before > 0 && crate::role::count_active_admins(transaction).await? == 0 {
                 return Err(ScimError::from(crate::role::last_admin()));
             }

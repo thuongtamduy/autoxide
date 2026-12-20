@@ -6229,6 +6229,10 @@ class Pagination(TypedDict):
     #: page.
     next_cursor: NotRequired[str | None]
 
+    #: Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to
+    #: continue after everything read so far; set on every page, also an empty one. Left out on other lists.
+    resume_cursor: NotRequired[str | None]
+
     #: Number of items matching the filters, over all pages. Only on the first page of a request
     #: with `count=true`; left out otherwise.
     total: NotRequired[int | None]

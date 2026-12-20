@@ -21,7 +21,9 @@
 //!   tenant (`relocation`).
 //!
 //! The cursor is the UUIDv7 of the change row (generated in the application, increasing with time, compared the same
-//! way on SQLite and Postgres) and the keyset position (end time, share id) among the shares that ended (`feed`).
+//! way on SQLite and Postgres) and the keyset position (end time, share id) among the shares that ended (`feed`). It
+//! only ever stops at an entry returned to the caller or at the settle mark, never at a share the caller's unit fence
+//! hides. Every page carries `pagination.resume_cursor`, where it ends.
 
 mod feed;
 mod migration;
@@ -209,14 +211,14 @@ pub(crate) fn logs(modules: &[crate::module::Loaded], keep: SignedDuration) -> V
 #[into_params(parameter_in = Query)]
 #[non_exhaustive]
 pub struct ChangesQuery {
-    /// The `cursor` of the last change you applied. Leave it out the first time: you get every
-    /// change the server still keeps since the tenant was last split or merged (load the list
-    /// endpoint first — changes carry the current record, so applying one you already have is
-    /// harmless).
+    /// Where you stopped: the `pagination.resume_cursor` of the last page you read, or the `cursor` of the last item
+    /// you applied. Leave it out the first time: you get every change the server still keeps since the tenant was
+    /// last split or merged, and a deletion mark for every record whose share to you ended in that time (load the
+    /// list endpoint first — changes carry the current record, so applying one you already have is harmless).
     pub cursor: Option<String>,
     /// Changes per page, 1 to 500 (default 100). The records whose share to you ended come first. Within one sync,
-    /// follow `pagination.next_cursor` to read every page; for the next sync keep the `cursor` of the last item you
-    /// applied.
+    /// follow `pagination.next_cursor` to read every page; for the next sync keep `pagination.resume_cursor` of the
+    /// last page (set on every page, also an empty one).
     pub limit: Option<u32>,
 }
 

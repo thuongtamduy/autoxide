@@ -1348,7 +1348,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chia sẻ lúc đang giữ quyền tạm** (role kích hoạt có hạn): MỌI chia sẻ (cho mình, người khác, key "chỉ bản ghi đã
   chọn") có hạn không vượt hạn quyền tạm và mang dấu `kernel_shares.temporary_until`; quyền tạm kết thúc sớm thì module
   xác thực gọi `Shares::withdraw_temporary` trong transaction kết thúc đó — người giữ tự kết thúc, gỡ membership / luật
-  kích hoạt, xoá role, xoá / tắt / khoá hết cửa vào tài khoản, SCIM cho nghỉ: rút mọi chia sẻ có dấu của người đó
+  kích hoạt, xoá role, xoá / tắt / khoá hết cửa vào tài khoản, SCIM cho nghỉ, mất yếu tố thứ hai cuối cùng (tự tắt
+  TOTP, quản trị tắt MFA, gỡ passkey cuối — mọi lần kích hoạt, vì chia sẻ không gắn với lần kích hoạt nào): rút mọi
+  chia sẻ có dấu của người đó
   (event `kernel.share_revoked`); bật lại tài khoản không làm quyền tạm sống lại. Vì: không
   biết permission nào đến từ role tạm — đóng thay vì mở. Chia bằng quyền tạm không đè chia sẻ lâu dài đã có (cùng bản
   ghi, người nhận, quan hệ): rút quyền tạm không được lấy mất chia sẻ người khác đã cho.
@@ -1357,14 +1359,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   quyền tạm khoá lần kích hoạt trước: chúng chạy lần lượt trong một khách, không khoá chéo — kể cả transaction đụng dòng
   chia sẻ qua nhiều lượt (xoá role, xoá tài khoản). Chia lại khoá dòng chia sẻ trước khi quyết, nên thu hồi cùng lúc
   không bị "hồi sinh".
-  Kích hoạt kiểm dưới khoá dòng người dùng rằng tài khoản chưa bị tắt và phiên còn sống: lần tắt / khoá chen trước thì
-  không kích hoạt được (bật lại không làm quyền tạm sống lại).
+  Kích hoạt kiểm dưới khoá dòng người dùng rằng tài khoản chưa bị tắt, phiên còn sống, và role cần MFA (`requires_mfa`,
+  hay `auth.require_mfa` với nhân sự) thì tài khoản còn yếu tố thứ hai (`auth.role_requires_mfa`): lần tắt / khoá / gỡ
+  yếu tố chen trước thì không kích hoạt được (bật lại không làm quyền tạm sống lại). Lệnh gỡ TOTP / passkey khoá dòng
+  người dùng trước khi gỡ. Dùng hết recovery code không tắt TOTP nên không tính là mất MFA.
   Thu hồi một key khoá dòng chủ key trước dòng key, như xoá / khoá tài khoản: thứ tự người dùng → key → khoá ghi chia
   sẻ ở mọi đường.
   Giới hạn: lệnh chia đang chạy đúng lúc quyền tạm kết thúc sớm (quyền đọc lúc xác thực) có thể ra chia sẻ sống tới hạn
   cũ của quyền tạm; lệnh chia chạy đúng lúc bản ghi bị xoá có thể để lại dòng chia sẻ còn sống của bản ghi không còn
-  (không ai đọc được gì qua nó); mất MFA không kết thúc lần kích hoạt nên không rút chia sẻ. Chia sẻ đó vẫn hết theo hạn
-  quyền tạm (trần `max_minutes` của luật kích hoạt).
+  (không ai đọc được gì qua nó). Chia sẻ đó vẫn hết theo hạn quyền tạm (trần `max_minutes` của luật kích hoạt).
   Giới hạn: tách / gộp khách thì chia sẻ ở lại khách nguồn.
 - **Sync ngoại tuyến xét chia sẻ** khi tài nguyên khai `SyncResource::shared_as(kind)`: luồng thay đổi lọc như
   `scope_on` (phạm vi HOẶC được chia, key "chỉ bản ghi đã chọn" chỉ thấy bản ghi chia cho key); chia sẻ ghi một dòng
@@ -1374,13 +1377,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   có chia sẻ tới họ kết thúc (`ended_at`) hay hết hạn (`expires_at`, tính lúc đọc) sau con trỏ (key "chỉ bản ghi đã
   chọn" chỉ theo chia sẻ cho key) — module tải lại theo quyền hiện tại (`read_latest()`, bản sao trễ sẽ giữ bản ghi
   trên thiết bị mãi), không đọc được nữa thì là dấu xoá. Con trỏ gồm vị trí dòng thay đổi và vị trí keyset (lúc kết
-  thúc, id chia sẻ) như mọi danh sách khác (index `(tenant_id, ended_at, id)`, `(tenant_id, expires_at, id)`); một
-  trang không quá `limit` mục, mục chia sẻ kết thúc đi trước. Phần đã qua mốc ổn định (10 giây) phân trang keyset; phần
-  mới hơn chỉ gửi kèm chỗ còn trống, vị trí (cả `next`) không vượt mốc — lệnh kết thúc commit muộn vẫn tới, mục mới có
-  thể đến lại (vô hại); trang có dòng thay đổi mà còn mục mới chưa vừa thì báo còn trang sau, trang không còn chỗ thì
-  phần dư tới khi qua mốc. Rào nút: báo bản ghi có dòng thay đổi trong rào
-  hay đang ở nút trong rào (tra nút theo lô `ShareTarget::targets`, rào xét gộp), không lộ id ngoài rào. Worker dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn
-  thế đã phải tải lại). Xoá chủ thể (người dùng, API key, role) thì xoá thẳng mọi dòng của chủ thể đó (nút không bị
+  thúc, id chia sẻ) như mọi danh sách khác; câu đọc tách theo loại người nhận (người, role, nút, key), mỗi câu đi một
+  khoảng index của người nhận `(tenant_id, subject_kind, subject_id, object_kind, ended_at | expires_at, id)` (SQLite
+  không dùng index cho OR không chứa cột đầu), bên gọi gộp rồi sắp. Một trang không quá `limit` mục, mục chia sẻ kết
+  thúc đi trước. Phần đã qua mốc ổn định (10 giây) phân trang keyset; phần mới hơn chỉ gửi kèm chỗ còn trống, vị trí
+  (cả `next`) không vượt mốc — lệnh kết thúc commit muộn vẫn tới, mục mới có thể đến lại (vô hại); trang có dòng thay
+  đổi mà còn mục mới chưa vừa thì báo còn trang sau, trang không còn chỗ thì phần dư tới khi qua mốc. Rào nút xét ngay
+  lúc đọc, trước khi tính vị trí (đọc tiếp từng lô tới khi đủ mục): báo bản ghi có dòng thay đổi trong rào hay đang ở
+  nút trong rào (tra nút theo lô `ShareTarget::targets`), không lộ id ngoài rào; vị trí chỉ dừng ở mục trả ra hay ở mốc
+  ổn định, nên con trỏ không nêu id hay lúc kết thúc của chia sẻ bị rào lọc. Mọi trang (kể cả rỗng) mang
+  `pagination.resume_cursor` (vị trí cuối trang). Không con trỏ (thiết bị vừa tải danh sách): dòng thay đổi và chia sẻ
+  kết thúc đều từ đầu hạn giữ (vị trí dòng thay đổi "từ đầu" là UUID rỗng trong con trỏ) — chia sẻ kết thúc giữa lúc tải
+  danh sách và lúc gọi cũng tới. Vì sao không trả con trỏ bắt đầu kèm danh sách: danh sách đọc `read()` (có thể bản sao
+  trễ), mốc tính lúc tải có thể đi trước dữ liệu bản sao đã thấy; đọc lại từ đầu hạn giữ không cần giả định độ trễ.
+  Worker dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn thế đã phải tải lại). Xoá chủ thể (người dùng, API key, role) thì xoá thẳng mọi dòng của chủ thể đó (nút không bị
   xoá, chỉ đổi trạng thái). Xoá tài khoản người chia: chia sẻ người đó làm ở lại (của bản ghi) nhưng bỏ id họ
   (`granted_by` = UUID rỗng).
   Vì: dòng thay đổi cũ của bản ghi nằm ở nút của chủ, người hết được chia không còn thấy; đọc thẳng từ chia sẻ không
@@ -1390,13 +1400,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   vào role có thể nhận dấu xoá (chỉ id, cùng khách, qua rào nút) của bản ghi từng chia cho role mà họ chưa từng thấy.
   Key "chỉ bản ghi đã chọn" chỉ theo chia sẻ cho key: chủ key chỉ chọn được bản ghi mình quản lý bằng phạm vi của chính
   mình (không qua chia sẻ), nên key mất bản ghi theo chủ là mất phạm vi — cùng giới hạn trên.
-  Giới hạn: không con trỏ (vừa tải danh sách) thì vị trí chia sẻ kết thúc bắt đầu ở mốc ổn định — app gọi luồng thay
-  đổi ngay sau khi tải danh sách; chia sẻ kết thúc giữa lúc tải và lúc gọi, quá 10 giây, không tới. Lần gọi đầu không
-  ra mục nào thì không có con trỏ (`next_cursor` chỉ báo còn trang): thiết bị gọi tiếp không con trỏ, chia sẻ kết thúc
-  trong lúc đó không tới tới khi có mục đầu tiên hay app tải lại danh sách.
-  Giới hạn: index theo khách, không theo người nhận — mỗi lần đồng bộ quét các chia sẻ đã kết thúc của khách sau con trỏ
-  rồi lọc người nhận; transaction kết thúc chia sẻ chạy lâu hơn mốc ổn định (10 giây) có thể lọt thiết bị đồng bộ giữa
-  chừng (như dòng thay đổi).
+  Giới hạn: transaction kết thúc chia sẻ chạy lâu hơn mốc ổn định (10 giây) có thể lọt thiết bị đồng bộ giữa chừng
+  (như dòng thay đổi) — bản chất của mốc ổn định.
+  Giới hạn: vị trí chia sẻ kết thúc cũ hơn hạn giữ trả 410 như dòng thay đổi (dòng kết thúc sau nó có thể đã bị dọn):
+  thiết bị dừng giữa lần đồng bộ đầu ở mục kết thúc gần hết hạn giữ rồi lâu sau mới đi tiếp thì tải lại danh sách.
 - **Ai giữ permission X ở nút Y** (`unstable::access::PermissionHolders`, `auth` cung cấp; module dùng khai
   `Manifest::optional`): trang keyset theo user id, chỉ tài khoản của khách. Người có trong kết quả khi và chỉ khi
   `require_at(X, OrgTarget::unowned(Y))` (X không theo nút: `require`) qua với quyền chạy nền của họ (X phải có trong

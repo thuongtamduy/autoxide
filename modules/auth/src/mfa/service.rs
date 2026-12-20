@@ -53,16 +53,27 @@ pub(crate) struct MfaService {
     outbox: Outbox,
     /// Tên trong app xác thực theo khách (`auth.totp_issuer`).
     policy: crate::policy::TenantPolicy,
+    /// Chia sẻ bản ghi của kernel: tắt TOTP làm mất yếu tố thứ hai cuối cùng thì rút chia sẻ làm lúc giữ quyền tạm.
+    shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
 }
 
 impl MfaService {
     pub(crate) fn new(secrets: SecretKey, issuer: String, outbox: Outbox) -> Self {
-        MfaService { secrets, issuer, outbox, policy: Default::default() }
+        MfaService { secrets, issuer, outbox, policy: Default::default(), shares: None }
     }
 
     /// Đọc tên trong app xác thực theo khách.
     pub(crate) fn with_policy(mut self, policy: crate::policy::TenantPolicy) -> Self {
         self.policy = policy;
+        self
+    }
+
+    /// Chia sẻ bản ghi của kernel (thiếu ở chương trình rút gọn).
+    pub(crate) fn with_shares(
+        mut self,
+        shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
+    ) -> Self {
+        self.shares = shares;
         self
     }
 
@@ -461,6 +472,17 @@ impl MfaService {
             let event = super::cascade::disabled(by_admin, false);
             let subject = events::user_subject(user_id);
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+            // Không còn yếu tố thứ hai nào (không passkey): quyền tạm kết thúc, chia sẻ làm bằng nó bị rút.
+            let shares = self.shares.as_deref();
+            crate::role::activation::end_if_second_factor_lost(
+                &transaction,
+                tenant,
+                &self.outbox,
+                shares,
+                actor,
+                user_id,
+            )
+            .await?;
         }
         transaction.commit().await?;
         tracing::info!(user_id = %user_id, "two-step sign-in turned off");

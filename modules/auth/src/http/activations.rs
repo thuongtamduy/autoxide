@@ -290,7 +290,7 @@ async fn remove_activation_rule(
     responses(
         (status = 201, description = "Activated (`active`) or waiting for approval (`pending`).", body = Data<ActivationResponse>),
         (status = 401, description = "Not signed in, no recent confirmation (code `step_up_required`: confirm with `POST /api/v1/auth/me/reauth` and retry), or the session ended meanwhile (`auth.session_ended`).", body = Problem),
-        (status = 403, description = "Called with an API key or a token given to an app (`auth.session_required`), you are not eligible for this role in this unit (`auth.role_not_eligible`), or the account is disabled (`auth.user_disabled`).", body = Problem),
+        (status = 403, description = "Called with an API key or a token given to an app (`auth.session_required`), you are not eligible for this role in this unit (`auth.role_not_eligible`), the role requires two-step sign-in and your account has no second factor (`auth.role_requires_mfa`), or the account is disabled (`auth.user_disabled`).", body = Problem),
         (status = 409, description = "The role is already active or waiting for approval for you in this unit; code `auth.role_activation_exists`.", body = Problem),
         (status = 422, description = "The role cannot be activated, the reason is too short or long, or `minutes` is out of range; see `errors`.", body = Problem),
     )
