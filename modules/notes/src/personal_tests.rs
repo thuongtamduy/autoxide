@@ -174,11 +174,9 @@ async fn trang_tron_chu_pham_vi_va_chia_se() {
         ];
         let check = |page: &Value, what: &str| {
             let rows = page["data"].as_array().unwrap();
-            // Luồng đồng bộ chỉ theo phạm vi (không có ghi chú chỉ được chia sẻ): bỏ dòng đó khỏi kỳ vọng.
-            let wanted: Vec<_> =
-                expect.iter().filter(|(id, _)| what != "changes" || *id != shared).collect();
-            assert_eq!(rows.len(), wanted.len(), "{what}: {page}");
-            for (id, want) in wanted.iter().map(|(id, want)| (*id, *want)) {
+            // Luồng đồng bộ cũng xét chia sẻ (`SyncResource::shared_as`): cùng ba dòng như danh sách.
+            assert_eq!(rows.len(), expect.len(), "{what}: {page}");
+            for (id, want) in expect.iter().map(|(id, want)| (*id, *want)) {
                 let row =
                     rows.iter().find(|row| row["id"] == id).unwrap_or_else(|| panic!("{what}"));
                 assert_eq!(texts(row), want, "{what}");

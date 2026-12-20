@@ -14,8 +14,12 @@
 //!   business, and logging them would make the table grow with page views.
 //! - Writing is **asynchronous**: the HTTP layer pushes rows into a bounded in-memory queue ([`QUEUE`] rows),
 //!   and a background task gathers and writes them in batches. When the queue is full the row is dropped
-//!   (counted by `kernel_request_log_dropped_total`) rather than slowing the request. When the server stops,
-//!   rows still in the queue may be lost; this is a log, not business data.
+//!   (counted by `kernel_request_log_dropped_total`) rather than slowing the request — except the row of a call under
+//!   a delegation, a support grant or a "view as" session, which the tenant must be able to trace: it waits for room
+//!   in the background, up to [`TRACED_WAIT`] (the request does not wait; at most [`TRACED_WAITERS`] rows wait at once),
+//!   and only then is dropped, counted by
+//!   `kernel_request_log_traced_dropped_total` with a warning in the server log. When the server stops, rows still in
+//!   the queue may be lost; this is a log, not business data.
 //! - Successful reads (`GET`, `HEAD`, `OPTIONS`) follow `AUTOXIDE_REQUEST_LOG_READS`: by default (`auto`) they are not
 //!   logged for a tenant whose database is SQLite, where every row waits for the one writer; writes, errors,
 //!   MCP tool calls and every REST call or MCP tool call under a delegation, a support grant or a "view as" session
@@ -65,6 +69,14 @@ const QUEUE: usize = 10_000;
 const BATCH: usize = 200;
 /// Expired rows of every database are deleted at startup and then this often.
 const PRUNE_EVERY: StdDuration = StdDuration::from_secs(3600);
+/// How long the row of a call under a delegation, a support grant or a "view as" session waits for room in a full
+/// queue before it is dropped. A full queue means the database writes slower than calls arrive; the writer frees
+/// [`BATCH`] rows per `INSERT` (a few milliseconds each), so a few seconds cover a passing stall, while a database that
+/// stays stuck does not pile up waiting rows without end.
+const TRACED_WAIT: StdDuration = StdDuration::from_secs(5);
+/// At most this many such rows wait at once; one more is dropped at once (counted the same way). Bounds the waiting
+/// tasks when a database stays stuck under many delegated calls: a tenth of [`QUEUE`], a few hundred KB.
+const TRACED_WAITERS: usize = QUEUE / 10;
 /// Method of the row that records an MCP command.
 pub(crate) const MCP_METHOD: &str = "MCP";
 
@@ -185,6 +197,15 @@ pub(crate) struct Finished {
     pub trace_id: Option<String>,
 }
 
+/// Counts and reports a traced row (delegation, support, "view as") the full queue did not take.
+fn traced_dropped(access: &str) {
+    metrics::counter!("kernel_request_log_traced_dropped_total").increment(1);
+    tracing::warn!(
+        access,
+        "request log row of a delegated, support or view-as call dropped: the queue stayed full"
+    );
+}
+
 /// Queue that writes the log; cheap to clone (only increments the channel's reference count).
 #[derive(Clone)]
 pub struct RequestLog {
@@ -192,6 +213,10 @@ pub struct RequestLog {
     reads: RequestLogReads,
     /// Backend of the main database: decides `auto` for a row whose tenant is not known in full.
     main_backend: crate::config::DatabaseBackend,
+    /// [`TRACED_WAIT`]; shorter in tests.
+    traced_wait: StdDuration,
+    /// Free places for a waiting row ([`TRACED_WAITERS`]).
+    waiters: Arc<tokio::sync::Semaphore>,
 }
 
 impl RequestLog {
@@ -211,7 +236,13 @@ impl RequestLog {
             receiver,
             SignedDuration::from_hours(24 * (i64::from(days))),
         ));
-        Some(RequestLog { sender, reads, main_backend })
+        Some(RequestLog {
+            sender,
+            reads,
+            main_backend,
+            traced_wait: TRACED_WAIT,
+            waiters: Arc::new(tokio::sync::Semaphore::new(TRACED_WAITERS)),
+        })
     }
 
     /// Whether a successful read of `tenant` is kept.
@@ -234,13 +265,14 @@ impl RequestLog {
     /// "view as" session.
     pub(crate) fn record(&self, slot: &CallerSlot, finished: Finished) {
         let read = matches!(finished.method.as_str(), "GET" | "HEAD" | "OPTIONS");
+        let mut traced = false;
         let Some(entry) = slot.0.lock().ok().and_then(|caller| {
             // Thao tác của người vào bằng đường khác người vào thẳng (uỷ quyền, lần cấp hỗ trợ, "xem như") luôn ghi, kể
             // cả lần đọc: khách phải truy được từng thao tác của từng lần cấp. Lần cấp hỗ trợ và phiên xem hiếm; uỷ
             // quyền dùng hằng ngày thì thêm dòng cho người ghi duy nhất của SQLite — chấp nhận, vì người được uỷ quyền
             // làm thay người khác nên cần truy được như nhau. Bám `viewing` (không chỉ id phiên): module xác thực quên
             // đặt phiên thì lần đọc của người xem vẫn được ghi.
-            let traced = caller.access != AccessPath::Direct || caller.viewing;
+            traced = caller.access != AccessPath::Direct || caller.viewing;
             if caller.concealed
                 || (read
                     && finished.status < 400
@@ -275,8 +307,27 @@ impl RequestLog {
         }) else {
             return;
         };
-        if self.sender.try_send(entry).is_err() {
-            metrics::counter!("kernel_request_log_dropped_total").increment(1);
+        match self.sender.try_send(entry) {
+            Ok(()) => {}
+            // Dòng có dấu vết (uỷ quyền, hỗ trợ, "xem như"): khách phải truy được từng thao tác — chờ chỗ trống ở nền, có
+            // hạn, request không chờ. Hết hạn mới bỏ, có số đo và log cảnh báo riêng.
+            Err(mpsc::error::TrySendError::Full(entry)) if traced => {
+                let access = entry.access.as_str();
+                // Số dòng chờ có trần: database kẹt hẳn dưới nhiều lời gọi uỷ quyền thì không dồn task vô hạn.
+                let Ok(place) = Arc::clone(&self.waiters).try_acquire_owned() else {
+                    traced_dropped(access);
+                    return;
+                };
+                let sender = self.sender.clone();
+                let wait = self.traced_wait;
+                tokio::spawn(async move {
+                    if !matches!(tokio::time::timeout(wait, sender.send(entry)).await, Ok(Ok(()))) {
+                        traced_dropped(access);
+                    }
+                    drop(place);
+                });
+            }
+            Err(_) => metrics::counter!("kernel_request_log_dropped_total").increment(1),
         }
     }
 

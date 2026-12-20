@@ -12083,7 +12083,7 @@
               "maxProperties": 1000,
               "properties": {
                 "conditions": {
-                  "description": "When the roles here take effect (IP ranges, working hours); leave out for always.",
+                  "description": "When the roles here take effect (IP ranges, working hours); `null` for always; left out keeps\nwhat the membership at this unit has (none for a new unit).",
                   "maxItems": 1000,
                   "maxProperties": 1000,
                   "oneOf": [
@@ -12791,7 +12791,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Add or change your phone number: sends a 6-digit code by SMS to it, valid 10 minutes; then call `confirm_phone` with the code. Your current verified number stays until then. At most 5 codes per hour for an account and 5 per hour to one number (fewer across the server). If the SMS fails, nothing is kept and the try does not count for your account. Needs a password session.",
+      "description": "Add or change your phone number: sends a 6-digit code by SMS to it, valid 10 minutes; then call `confirm_phone` with the code. Your current verified number stays until then. At most 5 codes per hour for an account and 5 per hour to one number in the tenant; the server also caps codes per hour to one number across all tenants and per tenant in total (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`, `AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`). If the SMS fails, nothing is kept and the try does not count for your account. Needs a password session.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A phone number for your account, and the language of the SMS.",
@@ -18646,7 +18646,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Create a download link for a `ready` data export of a tenant: it works without signing in for 24 hours, and a new link replaces the previous one. This is how to get the file's content. An AI agent's call waits for a person's approval.",
+      "description": "Create a download link for a `ready` data export of a tenant: it works without signing in for 24 hours, and a new link replaces the previous one. This is how to get the file's content. An AI agent's call waits for a person's approval; any other API key or OAuth client is refused (`step_up_not_delegable`).",
       "input_schema": {
         "additionalProperties": false,
         "maxProperties": 1000,
@@ -19472,7 +19472,7 @@
         "status_tool": "kernel.get_tenant_export"
       },
       "deprecation": null,
-      "description": "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with `kernel.get_tenant_export` until it is `ready`, then get a download link with `kernel.create_tenant_export_link`.",
+      "description": "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with `kernel.get_tenant_export` until it is `ready`, then get a download link with `kernel.create_tenant_export_link`. Needs a person who signed in a moment ago: an API key or OAuth client is always refused (`step_up_not_delegable`).",
       "input_schema": {
         "additionalProperties": false,
         "maxProperties": 1000,
@@ -27499,7 +27499,7 @@
                 ]
               },
               "granted_by": {
-                "description": "Who shared it.",
+                "description": "Who shared it; the nil UUID once the sharer's account is deleted.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -31917,7 +31917,7 @@
                 ]
               },
               "granted_by": {
-                "description": "Who shared it.",
+                "description": "Who shared it; the nil UUID once the sharer's account is deleted.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -34677,7 +34677,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+                "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
                 "type": [
                   "string",
                   "null"
@@ -35281,7 +35281,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+                "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
                 "type": [
                   "string",
                   "null"
@@ -36472,7 +36472,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
+                "description": "Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a\nperson without an account or a guardian (a data request's outcome, a request link, an address confirmation)\nleave no row in the send log.",
                 "type": [
                   "string",
                   "null"

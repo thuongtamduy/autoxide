@@ -3184,9 +3184,10 @@ class Operations:
         your account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.
         Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
         most 5 codes per hour for an account, 5 per hour to one number in this tenant, and
-        `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server. When the SMS
+        `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server; a tenant sends at most
+        `AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` (default 200) codes per hour in all. When the SMS
         provider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still
-        counts for the number unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
+        counts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
         you.
         """
         return cast(
@@ -4000,6 +4001,10 @@ class Operations:
         permission. Sharing again with the same subject and relation returns the share with `200` and its new expiry.
         Only someone who reaches the record through their own scope can share it: a person who reaches it through a share
         cannot share it on, renew their own share, or revoke others'.
+
+        While you hold temporary access (an activated role), the share ends with it at the latest (`expires_at` is cut to
+        its end) and is withdrawn if it ends early; sharing again then leaves a lasting share someone made as it is
+        (`200`, unchanged). Sharing a relation that gives a sensitive permission needs a recent sign-in.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
@@ -5231,7 +5236,8 @@ class Operations:
 
         An administrator of the tenant itself with `kernel.data.export`, or platform staff with
         `kernel.tenants.operate` who entered the tenant under a support access grant in force (header
-        `Autoxide-Tenant`). The request and every download are recorded in the tenant's own audit
+        `Autoxide-Tenant`). Starting an export, downloading it and making a download link need a recent sign-in
+        (`step_up_required`); an API key or OAuth client cannot do them. The request and every download are recorded in the tenant's own audit
         events (`kernel.tenant_export_requested`, `kernel.tenant_export_accessed`). The export runs in the background into one JSON Lines file (one line per
         record, `{"table": …, "row": {…}}`; password hashes and secrets left out; uploaded file contents
         are not included). Poll `GET …/exports/{export_id}` until it is `ready`. If an export is already
@@ -5921,7 +5927,8 @@ class Operations:
     ) -> NotificationPushSubscription:
         """`POST /api/v1/notifications/me/push-subscriptions`: Register this browser for push notifications.
 
-        Any signed-in user. Registering the same browser again updates it.
+        Any signed-in user. Registering the same browser again updates it. The endpoint must be on a push service the server
+        allows (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`), else 422 `notifications.push_subscription_invalid`.
         """
         return cast(
             'NotificationPushSubscription',

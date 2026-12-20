@@ -154,7 +154,7 @@ impl TenantSetting {
         self
     }
 
-    /// A link in mail the tenant may point at its own page (group [`LINK_GROUP`], see [`SiteLinks::link`]):
+    /// A link in mail the tenant may point at its own page (group `LINK_GROUP`, see [`SiteLinks::link`]):
     /// the value is a whole `https://` address on one of the tenant's hosts that contains every one of
     /// `placeholders` (e.g. `{token}`). Name it `<module>.link.<key>`.
     pub const fn link(
@@ -168,7 +168,7 @@ impl TenantSetting {
         setting
     }
 
-    /// A domain of the tenant's own (group [`DOMAIN_GROUP`], see [`SiteLinks::own_domain`]): a bare domain name
+    /// A domain of the tenant's own (group `DOMAIN_GROUP`, see [`SiteLinks::own_domain`]): a bare domain name
     /// that, in multi-tenant mode, this tenant has verified (`POST /api/v1/kernel/domains`) — checked when set
     /// and again every time it is used, so a domain the tenant loses or that moves to another tenant stops
     /// counting at once. Name it `<module>.<key>`.
@@ -704,12 +704,15 @@ impl TenantSettings for SettingsService {
 }
 
 mod catalog;
+mod guard;
 pub(crate) mod links;
 mod rest;
 mod stale;
 pub(crate) mod system;
 mod tools;
 pub(crate) use catalog::{Catalog, copy_plain, declaration_problems};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub use guard::SettingGuard;
 pub(crate) use links::LinkTrust;
 pub use links::{DOMAIN_GROUP, LINK_GROUP, SiteLinks};
 pub(crate) use rest::{PlatformSettings, routes};

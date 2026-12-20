@@ -68,7 +68,8 @@ impl MfaService {
 
     /// Kiểm mã lớp thứ hai của chính người dùng `user_id` — mọi đường (đăng nhập, xác nhận lại, tắt TOTP, sinh lại
     /// recovery code) qua đây: đếm vào trần lần sai theo tài khoản (`guard`) TRƯỚC khi kiểm, đúng thì về 0; đang khoá
-    /// thì 429 `auth.mfa_locked`. `allow_recovery`: nhận cả recovery code. `false` khi sai hay chưa bật TOTP.
+    /// thì 429 `auth.mfa_locked` — trừ recovery code đúng khi `allow_recovery`. `allow_recovery`: nhận cả recovery
+    /// code. `false` khi sai hay chưa bật TOTP.
     pub(crate) async fn check_second_factor(
         &self,
         tenant: &TenantContext,
@@ -76,7 +77,29 @@ impl MfaService {
         code: &str,
         allow_recovery: bool,
     ) -> Result<bool, Error> {
-        let Some(claim) = super::guard::claim(tenant, user_id).await? else {
+        let claim = match super::guard::claim(tenant, user_id).await {
+            Ok(claim) => claim,
+            // Đang khoá: recovery code vẫn được kiểm (không đếm — 80 bit ngẫu nhiên, đoán không nổi), để người chỉ
+            // biết mật khẩu không khoá được chủ tài khoản tới 24 giờ. TOTP vẫn bị khoá; mã sai vẫn trả lỗi khoá, không
+            // lộ đúng / sai.
+            Err(locked)
+                if allow_recovery
+                    && locked.code() == "auth.mfa_locked"
+                    && recovery::looks_like_code(code) =>
+            {
+                if self.verify_second_factor(tenant, user_id, code).await? {
+                    // Code đã dùng (đã commit): gỡ khoá hỏng thì chỉ ghi log, không trả lỗi — trả lỗi là mất code mà
+                    // vẫn không vào được. Khoá còn lại tự hết hạn.
+                    if let Err(error) = super::guard::clear(tenant, user_id).await {
+                        tracing::warn!(user_id = %user_id, error = %error, "could not clear the MFA lock after a recovery code");
+                    }
+                    return Ok(true);
+                }
+                return Err(locked);
+            }
+            Err(error) => return Err(error),
+        };
+        let Some(claim) = claim else {
             return Ok(false);
         };
         // Lỗi giữa chừng (database): lượt đã đếm như một lần sai, không hoàn lại.
@@ -303,6 +326,9 @@ impl MfaService {
             return Ok(false);
         }
         if recovery::looks_like_code(code) {
+            if !recovery::is_unused(tenant, user_id, code).await? {
+                return Ok(false);
+            }
             let transaction = tenant.db().begin_write().await?;
             let used = recovery::redeem(&transaction, user_id, code, now()).await?;
             if used {

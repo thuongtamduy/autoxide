@@ -310,6 +310,13 @@ pub(crate) const PHONE_CODES_PER_NUMBER: Setting = Setting::new(
 )
 .with_default("10");
 
+pub(crate) const PHONE_CODES_PER_TENANT: Setting = Setting::new(
+    "AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT",
+    "Most phone verification codes one tenant sends by SMS per hour, to any numbers (1 to 100000), so the accounts \
+     of one tenant cannot run up the SMS bill by asking codes for many numbers.",
+)
+.with_default("200");
+
 pub(crate) const PASSKEY_RP_ID: Setting = Setting::new(
     "AUTOXIDE_AUTH_PASSKEY_RP_ID",
     "Domain that passkeys belong to (the WebAuthn relying party id), usually your site's \
@@ -362,6 +369,8 @@ pub(crate) struct AuthConfig {
     pub phone_country_code: Option<String>,
     /// Số mã xác minh gửi tới một số mỗi giờ trên toàn máy chủ.
     pub phone_codes_per_number: u32,
+    /// Số mã xác minh một khách gửi mỗi giờ, tới mọi số.
+    pub phone_codes_per_tenant: u32,
     /// `None`: passkey tắt.
     pub passkey: Option<PasskeyConfig>,
     /// Hạn của token xác nhận lại.
@@ -528,6 +537,8 @@ impl AuthConfig {
         });
         let phone_codes_per_number =
             reader.get_with(&PHONE_CODES_PER_NUMBER, |raw| parse_in_range(raw, 1u32, 1000));
+        let phone_codes_per_tenant =
+            reader.get_with(&PHONE_CODES_PER_TENANT, |raw| parse_in_range(raw, 1u32, 100_000));
         let rp_id = reader.optional_with(&PASSKEY_RP_ID, |raw| {
             let domain = raw.trim().to_ascii_lowercase();
             let valid = !domain.is_empty()
@@ -582,6 +593,7 @@ impl AuthConfig {
             country_header: country_header?,
             phone_country_code: phone_country_code?,
             phone_codes_per_number: phone_codes_per_number?,
+            phone_codes_per_tenant: phone_codes_per_tenant?,
             passkey: passkey_config(reader, rp_id?, origins?)?,
             reauth_ttl: Duration::from_secs(reauth? * 60),
             antispam: antispam?,

@@ -214,6 +214,19 @@ impl Authenticator for FakeAuthenticator {
             _ => Ok(true),
         }
     }
+
+    // Người giả không có phiên nào kết thúc: phiên gắn vào người giả (nếu có) luôn còn.
+    async fn session_active(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        session: Uuid,
+    ) -> Result<bool, Error> {
+        match (self.known_user(tenant, user_id), &self.fallback) {
+            (None, Some(fallback)) => fallback.session_active(tenant, user_id, session).await,
+            _ => Ok(true),
+        }
+    }
 }
 
 fn invalid_token() -> Error {

@@ -374,12 +374,44 @@ impl TenantRelocations {
     /// The plan of the tables (when both databases are usable).
     pub(super) async fn report(&self, prepared: &Prepared) -> Result<Option<Report>, Error> {
         let Some((source, target)) = &prepared.databases else { return Ok(None) };
-        let (tables, resolved) = self.resolve(prepared, source, target, false).await?;
-        let context =
+        let (tables, mut resolved) = self.resolve(prepared, source, target, false).await?;
+        let mut context =
             self.context(Uuid::nil(), prepared, source, target, &tables, &resolved).await?;
         let policies = self.setup.policies()?;
-        let mut report = plan::report(&policies, &tables, &resolved, &context).await?;
+        // Ánh xạ của lượt gộp bị từ chối (dòng đích không có, sai hợp đồng) là lý do chặn, kế hoạch vẫn báo phần còn
+        // lại; không hỏi được (database…) là lỗi.
+        let retained = self.setup.retained()?;
+        // Trên bản sao: ánh xạ bị từ chối ở khai báo sau không để lại phần đã áp của khai báo trước (số dòng, xung đột
+        // giả trong kế hoạch).
+        let mut remapped = resolved.clone();
+        let refused = match policies
+            .apply_remaps(&tables, &mut remapped, &mut context, None, &retained)
+            .await
+        {
+            Err(error) if super::remap::is_refusal(&error) => Some(error),
+            other => {
+                other?;
+                resolved = remapped;
+                None
+            }
+        };
+        let mut report = plan::report(&policies, &tables, &resolved, &context, &retained).await?;
         report.refusals = policies.refusals(&context).await?;
+        if let Some(error) = refused {
+            report.refusals.insert(0, error);
+        }
+        for (table, map) in &context.remaps().tables {
+            report.warnings.push(super::RelocationWarning {
+                table: table.clone(),
+                code: "relocation_merge_remap".to_owned(),
+                message: format!(
+                    "{} rows of `{table}` of the merged tenant map onto rows the receiving tenant already has; they \
+                     and the rows that follow them are not copied (the receiving tenant's rows and their children \
+                     win), and what points to them is pointed to the receiving tenant's rows.",
+                    map.len()
+                ),
+            });
+        }
         // Module tắt chỉ có bảng ở nguồn (chế độ "nghỉ"): kế hoạch không tạo bảng ở đích, chỉ đếm dòng ở nguồn.
         let (_, source_only) = self.setup.dry_run_modules(source, target).await?;
         if !source_only.is_empty() {

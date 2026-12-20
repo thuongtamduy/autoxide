@@ -421,3 +421,22 @@ async fn dung_lai_dong_thoi_voi_refresh_thu_hoi_ca_token_moi() {
     .await
     .unwrap();
 }
+
+/// Token của phiên bị kết thúc (không phải đăng xuất bằng chính nó) gửi lại nhiều lần: mỗi lần vẫn 401, nhưng chỉ MỘT
+/// event cảnh báo mỗi giờ cho phiên đó — gửi lại liên tục không làm phình bảng event.
+#[tokio::test]
+async fn gui_lai_token_phien_da_ket_thuc_mot_event_moi_gio() {
+    TestDatabase::run(async |test| {
+        let (sessions, _, user, tenant) = setup(test).await;
+        let tokens =
+            sessions.login(&tenant, "ada@example.com", PASSWORD, None).await.unwrap().tokens();
+        sessions.revoke_sessions(&tenant, Actor::system(), user.id, None).await.unwrap();
+        for _ in 0..5 {
+            let refused = sessions.refresh(Some(&tenant), &tokens.refresh_token).await.unwrap_err();
+            assert_eq!(refused.code(), "auth.invalid_refresh_token");
+        }
+        assert_eq!(alerts(&tenant).await, (0, 1));
+    })
+    .await
+    .unwrap();
+}

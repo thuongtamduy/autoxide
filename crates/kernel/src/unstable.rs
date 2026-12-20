@@ -267,10 +267,10 @@ pub mod tenancy {
         ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_URL,
     };
     pub use crate::data::tenancy::relocate::{
-        Merge, RelocateTable, Relocation, RelocationBlocker, RelocationCheck, RelocationConflict,
-        RelocationContext, RelocationInput, RelocationKind, RelocationPlan, RelocationSwitch,
-        RelocationTable, RelocationWarning, SealedColumn, Split, StrayUnit, SwitchHook,
-        TablePolicy, TableReport, TenantRelocation, TenantRelocations,
+        Merge, MergeRemap, RelocateTable, Relocation, RelocationBlocker, RelocationCheck,
+        RelocationConflict, RelocationContext, RelocationInput, RelocationKind, RelocationPlan,
+        RelocationSwitch, RelocationTable, RelocationWarning, SealedColumn, Split, StrayUnit,
+        SwitchHook, TablePolicy, TableReport, TenantRelocation, TenantRelocations,
     };
     pub use crate::data::tenancy::request::{SignedInTenant, TenantHint};
     pub use crate::data::tenancy::sandbox::{
@@ -282,7 +282,7 @@ pub mod tenancy {
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,
     };
     pub use crate::data::tenancy::settings::{
-        CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
+        CONNECTION_GROUP, SettingGuard, StaleReport, StaleSetting, StaleTenantSettings,
     };
     pub use crate::data::tenancy::status::{
         DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,

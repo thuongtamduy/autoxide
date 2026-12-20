@@ -1,12 +1,56 @@
-//! Nhân sự nền tảng xin vào dữ liệu của khách (`auth.support_access_requested`, `auth` giả): mỗi quản trị viên của khách
-//! nhận một tin mỗi yêu cầu (event ghi hai lần cho cùng yêu cầu vẫn một tin), yêu cầu đã hết hạn thì không báo; loại tự
-//! động không gửi tay được. Chạy trên SQLite và Postgres.
+//! Nhân sự nền tảng xin vào dữ liệu của khách (`auth.support_access_requested`, `auth` giả): mỗi người giữ
+//! `auth.support_access.approve` ở gốc nhận một tin mỗi yêu cầu (người chỉ giữ ở nhánh thì không); không có bên tra hay
+//! không ai giữ thì quản trị viên (event ghi hai lần cho cùng yêu cầu vẫn một tin), yêu cầu đã hết hạn thì không báo;
+//! loại tự động không gửi tay được. Chạy trên SQLite và Postgres.
 
 use super::*;
 
 use autoxide_kernel::event::Delivered;
 
-use super::listeners::{Raw, Setup, deliver, inbox, mails_to, record, setup, twice};
+use autoxide_kernel::tenancy::OrgId;
+use autoxide_kernel::unstable::access::{HolderKind, PermissionHolders};
+use autoxide_testkit::FakeHolders;
+
+use super::listeners::{
+    Raw, SUPPORT_APPROVE, Setup, deliver, hold_at_root, inbox, mails_to, record, setup, setup_with,
+    twice,
+};
+
+/// Người giữ quyền duyệt ở gốc (không phải quản trị viên) nhận tin thay quản trị viên; người chỉ giữ ở một nhánh (không
+/// duyệt được) không nhận.
+#[tokio::test]
+async fn yeu_cau_ho_tro_bao_nguoi_duyet_duoc() {
+    TestDatabase::run(async |test| {
+        let holders = Arc::new(FakeHolders::new());
+        let Setup { app, mails, .. } =
+            setup_with(test, Some(holders.clone() as Arc<dyn PermissionHolders>), None).await;
+        let tenant = app.default_tenant();
+        // alice (2) giữ ở gốc; dpo (3) chỉ giữ ở một nhánh.
+        hold_at_root(&holders, tenant.id(), &SUPPORT_APPROVE, 2);
+        let branch = OrgId::from_uuid(Uuid::now_v7());
+        holders.hold(tenant.id(), &SUPPORT_APPROVE, branch, Uuid::from_u128(3), HolderKind::Person);
+        let payload = json!({"after": {
+            "request_id": Uuid::now_v7(),
+            "staff_name": "Sam Support",
+            "scope": "read",
+            "hours": 4,
+            "reason": "Customer reported a broken invoice",
+            "expires_at": "2999-12-11T09:00:00Z",
+        }});
+        record(&tenant, "auth", None, &Raw::<1>(payload)).await;
+        deliver(&app).await;
+
+        let rows = inbox(&app, "alice").await;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0]["title"], "Platform support asks to enter your workspace");
+        assert_eq!(mails_to(&mails, "alice@example.com").len(), 1);
+        assert!(inbox(&app, "dpo").await.is_empty());
+        assert!(inbox(&app, "admin").await.is_empty());
+        assert!(mails_to(&mails, "admin@example.com").is_empty());
+    })
+    .await
+    .unwrap();
+}
 
 #[tokio::test]
 async fn yeu_cau_ho_tro_bao_quan_tri_vien_mot_lan_moi_yeu_cau() {

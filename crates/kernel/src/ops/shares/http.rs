@@ -178,6 +178,10 @@ async fn list_shares(
 /// Only someone who reaches the record through their own scope can share it: a person who reaches it through a share
 /// cannot share it on, renew their own share, or revoke others'.
 ///
+/// While you hold temporary access (an activated role), the share ends with it at the latest (`expires_at` is cut to
+/// its end) and is withdrawn if it ends early; sharing again then leaves a lasting share someone made as it is
+/// (`200`, unchanged). Sharing a relation that gives a sensitive permission needs a recent sign-in.
+///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
@@ -188,10 +192,11 @@ async fn list_shares(
     request_body = ShareInput,
     responses(
         (status = 201, description = "Shared.", body = Data<Share>, headers(("Location" = String, description = "Path of the record's shares."))),
-        (status = 200, description = "Already shared with this subject and relation; the expiry is updated.", body = Data<Share>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "You lack the kind's manage permission (`permission_denied`) a permission of the relation on this record (`kernel.share_escalation`), or, for a kind with a guard and a record that is not yours, the guard permission (`kernel.share_guard_missing`).", body = Problem),
+        (status = 200, description = "Already shared with this subject and relation; the expiry is updated (with temporary access, a lasting share is returned unchanged).", body = Data<Share>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes. The relation gives a sensitive permission and the sign-in is not recent: `step_up_required`.", body = Problem),
+        (status = 403, description = "You lack the kind's manage permission (`permission_denied`) a permission of the relation on this record (`kernel.share_escalation`), or, for a kind with a guard and a record that is not yours, the guard permission (`kernel.share_guard_missing`). Part of your permissions holds only from some addresses or at some hours and the subject is you, a role you hold or your unit (`kernel.share_self_temporary`). A relation that gives a sensitive permission cannot be shared with an API key or OAuth client (`step_up_not_delegable`).", body = Problem),
         (status = 404, description = "There is no such record for you. Code `kernel.share_object_not_found`.", body = Problem),
+        (status = 409, description = "Another request is sharing the same record with the same subject and relation right now; code `kernel.share_busy`. Send it again.", body = Problem),
         (status = 422, description = "`object_kind` (code `kind_unknown`: the kind cannot be shared), `subject_kind`, `subject_id`, `relation` or `expires_at` is invalid; see `errors`.", body = Problem),
     )
 )]

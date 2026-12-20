@@ -95,6 +95,10 @@ mod permissions;
 mod personal_fields_tests;
 mod phone;
 #[cfg(test)]
+mod phone_placement_tests;
+#[cfg(test)]
+mod phone_refund_tests;
+#[cfg(test)]
 mod phone_tests;
 mod policy;
 mod privacy;
@@ -116,6 +120,8 @@ mod resource;
 mod revocation_reads_tests;
 mod role;
 mod sandbox;
+#[cfg(test)]
+mod sandbox_recipients_tests;
 mod scim;
 mod security_mail;
 #[cfg(test)]
@@ -137,6 +143,10 @@ mod step_up;
 #[cfg(test)]
 mod step_up_tests;
 mod support;
+#[cfg(test)]
+mod support_close_tests;
+#[cfg(test)]
+mod support_relay_tests;
 #[cfg(test)]
 mod support_request_tests;
 #[cfg(test)]
@@ -217,7 +227,7 @@ impl Module for AuthModule {
         .schedules([
             cleanup::schedule(),
             role::activation::sweep_schedule(),
-            support::requests::sweep_schedule(),
+            support::sweep::sweep_schedule(),
         ])
         .body_limits(http::oauth::body_limits())
         .translation("vi", include_str!("../locales/vi.json"))
@@ -239,6 +249,10 @@ impl Module for AuthModule {
         context.contribute::<dyn autoxide_kernel::tenancy::TenantSeed>(Arc::new(
             role::AdminRoleSeed,
         ))?;
+        // Gộp khách không đưa khách nhận vượt trần tài khoản dịch vụ.
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
+            service_account::merge_cap::MergeCap,
+        ))?;
         let config = self
             .config
             .clone()
@@ -259,9 +273,13 @@ impl Module for AuthModule {
         let mfa_policy = mfa::MfaPolicy::new(
             context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
         );
+        // Chia sẻ bản ghi của kernel (thiếu ở chương trình rút gọn): key "chỉ bản ghi đã chọn", và rút chia sẻ làm lúc
+        // giữ quyền tạm khi quyền tạm kết thúc sớm (người dùng tự kết thúc, membership bị bỏ, tài khoản bị xoá).
+        let shares = context.require::<autoxide_kernel::unstable::access::Shares>().ok();
         let users = Arc::new(
             UserService::new(Passwords::new().with_policy(policy.clone()), outbox.clone())
-                .with_mfa_policy(mfa_policy.clone()),
+                .with_mfa_policy(mfa_policy.clone())
+                .with_shares(shares.clone()),
         );
         let secrets = context.require::<autoxide_kernel::secret::SecretKey>()?;
         // Không đặt `AUTOXIDE_AUTH_TOKEN_SECRET`: khoá dẫn từ khoá gốc của kernel, chung cho mọi máy chủ.
@@ -281,6 +299,7 @@ impl Module for AuthModule {
             country: config.phone_country_code.clone(),
             tenants: tenants.clone(),
             server_per_number: config.phone_codes_per_number,
+            tenant_per_hour: config.phone_codes_per_tenant,
         });
         // Số điện thoại đã xác minh, cho module gửi SMS tới người dùng (`notifications`).
         context.provide::<dyn api::VerifiedPhones>(phones.clone())?;
@@ -333,7 +352,9 @@ impl Module for AuthModule {
             RoleService::new(context.permissions().clone(), outbox.clone())
                 .with_translations(context.translations().clone())
                 .with_entitlements(entitlements.clone())
-                .with_mfa_policy(mfa_policy.clone()),
+                .with_mfa_policy(mfa_policy.clone())
+                .with_shares(shares.clone())
+                .with_session_limits(sessions.limits()),
         );
         context.usage_counter(&crate::role::MEMBERS_LIMIT, Arc::new(crate::role::MemberCounter))?;
         let mut api_keys = ApiKeyService::new(
@@ -348,8 +369,7 @@ impl Module for AuthModule {
         if let Ok(settings) = context.require::<dyn autoxide_kernel::tenancy::TenantSettings>() {
             api_keys = api_keys.with_settings(settings);
         }
-        // Chia sẻ bản ghi của kernel: key "chỉ bản ghi đã chọn".
-        if let Ok(shares) = context.require::<autoxide_kernel::unstable::access::Shares>() {
+        if let Some(shares) = shares.clone() {
             api_keys = api_keys.with_shares(shares);
         }
         let api_keys = Arc::new(api_keys);
@@ -640,10 +660,17 @@ impl AuthModule {
             Arc::new(support::requests::ApprovalOpener(state.support.clone())),
         ))?;
         context.job(JobRegistration::new(
-            support::requests::SWEEP,
-            Arc::new(support::requests::SupportSweep(state.support.clone())),
+            support::sweep::SWEEP,
+            Arc::new(support::sweep::SupportSweep(state.support.clone())),
         ))?;
         for subscription in support::requests::subscriptions(state.support.clone()) {
+            context.subscribe(subscription)?;
+        }
+        // Event hỗ trợ ghi ở khách nền tảng → bản cho khách được vào.
+        for subscription in support::relay::subscriptions(
+            state.support.tenants.clone(),
+            state.support.outbox.clone(),
+        ) {
             context.subscribe(subscription)?;
         }
         context
@@ -661,6 +688,7 @@ impl AuthModule {
             users: verifications.users.clone(),
             mailer: verifications.mailer.clone(),
             translations: verifications.translations.clone(),
+            orgs: state.orgs.clone(),
         };
         for subscription in security_mail::subscriptions(alerts) {
             context.subscribe(subscription)?;

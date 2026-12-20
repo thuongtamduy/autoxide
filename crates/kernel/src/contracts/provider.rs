@@ -3,7 +3,7 @@
 //!
 //! - **A provider account belongs to each tenant.** A connector declares each account field as a
 //!   per-tenant setting in the `connection` group (`<module>.connection.<kind>.<field>`, secret fields
-//!   with `.secret()` — see [`crate::tenancy::settings`]). A tenant sets / clears them with
+//!   with `.secret()` — see `crate::tenancy::settings`). A tenant sets / clears them with
 //!   `PUT` / `DELETE /api/v1/kernel/settings/{name}` and tests them with `POST …/settings/{name}/test`
 //!   (`ConnectionProbe`). No environment variable exists for
 //!   anything that belongs to a tenant.

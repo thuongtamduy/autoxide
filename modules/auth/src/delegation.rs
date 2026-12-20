@@ -526,11 +526,20 @@ impl DelegationService {
         // Lệnh cấm của mọi role người này giữ ở khách nhà, không chỉ của role được uỷ quyền.
         let mut denied = home_bans(principal, &self.catalog);
         let mut everything = false;
+        // Permission của role bị giữ vì chưa bật MFA: thiếu thì lỗi nói rõ phải bật MFA (`mfa_enrollment_required`),
+        // như ở khách nhà, thay vì `permission_denied`.
+        let mut awaiting_mfa: Vec<String> = Vec::new();
         for delegation in &delegations {
             let org = OrgId::from_uuid(delegation.org_id);
             let Some((all, rules)) = granted.get(&delegation.role_id) else { continue };
             denied.extend(rules.denies.iter().cloned());
             if blocked.contains(&delegation.role_id) {
+                if *all {
+                    awaiting_mfa
+                        .extend(self.catalog.iter().map(|permission| permission.name().to_owned()));
+                } else {
+                    awaiting_mfa.extend(rules.grants.iter().map(|(name, _)| name.clone()));
+                }
                 continue;
             }
             // Role toàn quyền của khách cha chỉ uỷ quyền được ở nút gốc của khách con (`grant`).
@@ -549,6 +558,7 @@ impl DelegationService {
             .in_tenant(home.id())
             .operating(target.id())
             .without(denied, &self.catalog)
+            .awaiting_mfa(awaiting_mfa)
             .with_access(access);
         Ok(Some(entered))
     }
@@ -567,6 +577,66 @@ pub(crate) fn home_bans(
         .filter(|name| principal.is_denied(name) && !principal.outside_guardrail(name))
         .map(str::to_owned)
         .collect()
+}
+
+/// Người dùng `user_id` của khách nhà `home` có uỷ quyền còn hiệu lực mà role bị giữ vì chưa bật MFA ở ít nhất một khách
+/// con — cùng luật với lúc vào (role đòi MFA, `auth.require_mfa` của khách nhà HAY khách con). Dùng khi bật yếu tố thứ
+/// hai đầu tiên (`reauth`): người chỉ biết mật khẩu không được tự bật MFA rồi dùng uỷ quyền. Khách con không mở được
+/// (đã xoá) thì bỏ qua.
+pub(crate) async fn delegated_mfa_pending(
+    tenants: &TenantDirectory,
+    policy: &crate::mfa::MfaPolicy,
+    home: &TenantContext,
+    user_id: Uuid,
+) -> Result<bool, Error> {
+    if home.is_platform() {
+        return Ok(false);
+    }
+    let roles = root_roles(home, user_id, None).await?;
+    if roles.is_empty() {
+        return Ok(false);
+    }
+    let delegations = home
+        .db()
+        .read_latest()
+        .find::<DelegationRow>()
+        .filter(DelegationRow::ROLE_ID.is_in(roles))
+        .filter(live(now()))
+        .all()
+        .await?;
+    if delegations.is_empty() {
+        return Ok(false);
+    }
+    let home_all = policy.all_staff(home).await?;
+    let mut children: Vec<Uuid> = delegations.iter().map(|row| row.child_tenant_id).collect();
+    children.sort_unstable();
+    children.dedup();
+    for child_id in children {
+        let roles: Vec<Uuid> = delegations
+            .iter()
+            .filter(|row| row.child_tenant_id == child_id)
+            .map(|row| row.role_id)
+            .collect();
+        let all_staff = home_all
+            || match tenants
+                .open_other_tenant(TenantId::from_uuid(child_id), &crate::cross_tenant::DELEGATION)
+                .await
+            {
+                Ok(child) => policy.all_staff(&child).await?,
+                // Khách con không còn trong sổ (dòng khách hay nơi đặt đã gỡ): uỷ quyền ở đó không dùng được nữa.
+                // Lỗi khác (database tạm hỏng, database riêng của khách đã xoá không mở được) trả về — đóng chặt: coi là
+                // "không cần hộp thư" thì người chỉ biết mật khẩu lọt bước chứng minh hộp thư; đổi lại người đó phải
+                // chờ database lên lại hay uỷ quyền bị thu hồi.
+                Err(error) if error.kind() == autoxide_kernel::error::ErrorKind::NotFound => {
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+        if !crate::role::roles_blocked_by_mfa(home, user_id, &roles, all_staff).await?.is_empty() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Role người dùng `user_id` giữ ở nút gốc của khách `tenant` (uỷ quyền theo cây khách hàng). Với `facts` (request

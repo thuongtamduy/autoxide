@@ -353,7 +353,7 @@ async fn lo_ghi_chi_nhan_duong_dan_dong_bo_va_quyen_nhu_rest() {
             resources.json()["data"],
             json!([{"name": "notes.notes", "path": "/api/v1/notes",
                     "changes": "/api/v1/notes/changes", "read_permission": "notes.read",
-                    "description": "Your notes, in your scope of `notes.read`."}])
+                    "description": "Your notes, in your scope of `notes.read`, and the notes shared with you."}])
         );
     })
     .await

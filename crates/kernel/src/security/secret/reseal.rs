@@ -34,6 +34,13 @@ pub type KeyUses = Vec<(String, u64)>;
 pub struct ResealReport {
     /// Values encrypted again, by `database: table.column`.
     pub resealed: BTreeMap<String, u64>,
+    /// Old master keys now retired (a process with one as its current key refuses to use it): `old key <n> of
+    /// AUTOXIDE_SECRET_KEY_PREVIOUS` or `the key generated earlier in the database`. Empty when [`Self::left`] is not.
+    pub retired: Vec<String>,
+    /// `database: table.column` still holding a value sealed with another key once the pass ended (written meanwhile
+    /// by a server that still runs with an old key): no key was retired; run it again once every server runs with the
+    /// current key.
+    pub left: Vec<String>,
 }
 
 impl ResealReport {
@@ -83,14 +90,20 @@ impl SecretKey {
     /// serve. Fails on a value no configured key opens, naming its table and column, and with
     /// `kernel.stored_root_key_busy` when a tenant move, split or merge runs before or during it (run it again once
     /// that ends); values already done stay done. A server still running with only the old key may seal a value
-    /// with it again after this pass: [`Self::previous_key_uses`] finds it.
+    /// with it again after this pass: [`Self::previous_key_uses`] finds it. Only once the pass succeeds, marks every
+    /// old master key retired: a process started with one as its current key refuses to use it
+    /// (`kernel.secret_key_retired`, also what this call fails with when its own current key is retired; lift the
+    /// mark first with [`Self::reinstate_current`] to return to it on purpose).
     #[autoxide_macros::unstable_pub]
     pub async fn reseal_stored(
         &self,
         registry: &DatabaseRegistry,
         columns: &[SealedColumn],
     ) -> Result<ResealReport, Error> {
+        // Khoá hiện tại đã nghỉ (vd shell còn biến cũ): từ chối trước khi ghi gì; quay lại khoá cũ là bước riêng. Đọc
+        // lại dấu (không dùng kết quả đã kiểm của tiến trình): một lượt khác vừa cho khoá này nghỉ thì dừng ngay.
         let sealer = self.sealer().await?;
+        super::retired::refuse_if_retired(&self.database, self.master().await?).await?;
         let current = format!("sealed:v1:{}:", sealer.current_key_id());
         let mut places: Vec<Place> = columns
             .iter()
@@ -109,21 +122,10 @@ impl SecretKey {
         // kiểm của lượt chuyển thấy nguồn đổi — từ chối, chạy lại sau.
         let mark = retire::refuse_while_moving(registry.control()).await?;
         let mut report = ResealReport::default();
-        for (index, (name, database)) in
-            retire::every_database(registry).await?.into_iter().enumerate()
-        {
-            let transfer =
-                |error: crate::data::transfer::TransferError| Error::internal(error.to_string());
-            let tables =
-                crate::data::transfer::all_tables(database.write()).await.map_err(transfer)?;
-            for place in &places {
-                // Bảng của module chưa cài ở database này (module tắt), hay bảng chỉ có ở database điều khiển.
-                if !tables.iter().any(|table| table == place.table)
-                    || (place.control_only && index > 0)
-                {
-                    continue;
-                }
-                let done = reseal_place(&database, place, &sealer, &current).await?;
+        let databases = retire::every_database(registry).await?;
+        for (index, (name, database)) in databases.iter().enumerate() {
+            for place in present(database, &places, index).await? {
+                let done = reseal_place(database, place, &sealer, &current).await?;
                 if done > 0 {
                     *report
                         .resealed
@@ -133,6 +135,7 @@ impl SecretKey {
             }
         }
         retire::refuse_if_moved_since(registry.control(), mark).await?;
+        self.retire_if_done(&databases, &places, &current, &mut report).await?;
         if report.total() > 0 {
             tracing::info!(
                 values = report.total(),
@@ -140,6 +143,35 @@ impl SecretKey {
             );
         }
         Ok(report)
+    }
+
+    /// After a whole pass (no error, no tenant move during it): marks every old master key retired, only when no
+    /// declared value of `databases` still carries another key than `current` (a server still running with an old key
+    /// may have sealed one behind the pass, or a row changed under the pass); otherwise names those places in
+    /// [`ResealReport::left`] and marks nothing.
+    async fn retire_if_done(
+        &self,
+        databases: &[(String, Database)],
+        places: &[Place],
+        current: &str,
+        report: &mut ResealReport,
+    ) -> Result<(), Error> {
+        for (index, (name, database)) in databases.iter().enumerate() {
+            for place in present(database, places, index).await? {
+                if other_key_left(database, place, current).await? {
+                    report.left.push(format!("{name}: {}.{}", place.table, place.column));
+                }
+            }
+        }
+        if !report.left.is_empty() {
+            tracing::warn!(
+                places = report.left.join(", "),
+                "values sealed with an old root key were written during the pass: old keys stay usable"
+            );
+            return Ok(());
+        }
+        report.retired = self.retire_old_masters().await?;
+        Ok(())
     }
 
     /// For each key of `AUTOXIDE_SECRET_KEY_PREVIOUS`, in order: where stored values still need it (values it sealed,
@@ -171,6 +203,48 @@ impl SecretKey {
         retire::refuse_if_moved_since(registry.control(), mark).await?;
         Ok(all)
     }
+}
+
+/// The places of `places` whose table `database` (the `index`-th of the pass, 0 the control database) has: a module
+/// turned off has no table there, and the kernel's placement URLs live only in the control database.
+async fn present<'p>(
+    database: &Database,
+    places: &'p [Place],
+    index: usize,
+) -> Result<Vec<&'p Place>, Error> {
+    let transfer = |error: crate::data::transfer::TransferError| Error::internal(error.to_string());
+    let tables = crate::data::transfer::all_tables(database.write()).await.map_err(transfer)?;
+    Ok(places
+        .iter()
+        .filter(|place| {
+            tables.iter().any(|table| table == place.table) && !(place.control_only && index > 0)
+        })
+        .collect())
+}
+
+/// Whether `place` on `database` still holds a sealed value that does not start with `current`. Compares prefixes with
+/// `=` (exact on both databases; SQLite `LIKE` ignores case).
+async fn other_key_left(database: &Database, place: &Place, current: &str) -> Result<bool, Error> {
+    use sea_orm::sea_query::Func;
+    let prefix = |length: usize| -> Expr {
+        Func::cust("SUBSTR")
+            .arg(Expr::col(Alias::new(place.column)))
+            .arg(1_i32)
+            .arg(i32::try_from(length).unwrap_or(i32::MAX))
+            .into()
+    };
+    // tenant-scope: kiểm giá trị của mọi khách — lệnh vận hành sau khi đổi khoá gốc.
+    let mut select = Query::select();
+    select
+        .column(Alias::new(place.column))
+        .from(Alias::new(place.table))
+        .and_where(prefix("sealed:".len()).eq("sealed:"))
+        .and_where(prefix(current.len()).ne(current))
+        .limit(1);
+    if let Some(flag) = place.when {
+        select.and_where(Expr::col(Alias::new(flag)).eq(true));
+    }
+    Ok(database.fresh_connection().query_one(&select).await?.is_some())
 }
 
 /// Encrypts again the values of `place` on `database` not starting with `current`: the number written. Walks the
@@ -307,4 +381,117 @@ pub(super) fn markers_of(master: &[u8]) -> Result<[String; 2], Error> {
             crate::security::keys::KEK_PURPOSE,
         )?),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::retired::tests::{NEW, OLD, database};
+    use super::*;
+    use crate::time::Timestamp;
+    use autoxide_testkit::TestDatabase;
+
+    // Sau lượt quét mà cột đã khai còn giá trị mang khoá khác (máy chủ còn chạy khoá cũ ghi sau con trỏ, hay dòng đổi
+    // dưới lượt quét): không khoá nào bị cho nghỉ, báo chỗ còn; hết giá trị đó thì mới đánh dấu. Dấu `SEALED:` viết hoa
+    // không phải giá trị niêm phong. Trên cả hai database.
+    #[tokio::test]
+    async fn con_gia_tri_khoa_cu_sau_luot_quet_thi_khong_danh_dau() {
+        TestDatabase::run(async |test| {
+            let database = database(test).await;
+            let old = SecretKey::new(database.clone(), Some(OLD.to_vec()));
+            let new = SecretKey::new(database.clone(), Some(NEW.to_vec()))
+                .with_previous(vec![OLD.to_vec()]);
+            let id = uuid::Uuid::now_v7();
+            let sealed = old.sealer().await.unwrap().seal(
+                NO_TENANT,
+                crate::tenancy::registry::PLACEMENT_READ_URL,
+                &id.to_string(),
+                b"postgres://replica",
+            );
+            let now = Timestamp::now();
+            let insert = Query::insert()
+                .into_table(Alias::new("kernel_placements"))
+                .columns(
+                    [
+                        "id",
+                        "name",
+                        "kind",
+                        "backend",
+                        "read_url_sealed",
+                        "schema_state",
+                        "created_at",
+                        "updated_at",
+                    ]
+                    .map(Alias::new),
+                )
+                .values_panic([
+                    id.into(),
+                    "late".into(),
+                    "dedicated".into(),
+                    "sqlite".into(),
+                    sealed.unwrap().into(),
+                    "ready".into(),
+                    now.into(),
+                    now.into(),
+                ])
+                .to_owned();
+            database.write().execute(&insert).await.unwrap();
+            let upper = Query::insert()
+                .into_table(Alias::new("kernel_placements"))
+                .columns(
+                    [
+                        "id",
+                        "name",
+                        "kind",
+                        "backend",
+                        "storage_sealed",
+                        "schema_state",
+                        "created_at",
+                        "updated_at",
+                    ]
+                    .map(Alias::new),
+                )
+                .values_panic([
+                    uuid::Uuid::now_v7().into(),
+                    "upper".into(),
+                    "dedicated".into(),
+                    "sqlite".into(),
+                    "SEALED:v1:not ours".into(),
+                    "ready".into(),
+                    now.into(),
+                    now.into(),
+                ])
+                .to_owned();
+            database.write().execute(&upper).await.unwrap();
+
+            let current = format!("sealed:v1:{}:", new.sealer().await.unwrap().current_key_id());
+            let databases = vec![("main".to_owned(), database.clone())];
+            let places = kernel_places();
+            let mut report = ResealReport::default();
+            new.retire_if_done(&databases, &places, &current, &mut report).await.unwrap();
+            assert_eq!(report.left, vec!["main: kernel_placements.read_url_sealed".to_owned()]);
+            assert!(report.retired.is_empty());
+            SecretKey::new(database.clone(), Some(OLD.to_vec())).check_current().await.unwrap();
+
+            let delete = Query::delete()
+                .from_table(Alias::new("kernel_placements"))
+                .and_where(Expr::col(Alias::new("id")).eq(id))
+                .to_owned();
+            database.write().execute(&delete).await.unwrap();
+            let mut report = ResealReport::default();
+            new.retire_if_done(&databases, &places, &current, &mut report).await.unwrap();
+            assert!(report.left.is_empty(), "{report:?}");
+            assert_eq!(
+                report.retired,
+                vec!["old key 1 of AUTOXIDE_SECRET_KEY_PREVIOUS".to_owned()]
+            );
+            let error = SecretKey::new(database.clone(), Some(OLD.to_vec()))
+                .check_current()
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), "kernel.secret_key_retired");
+            database.close().await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
 }

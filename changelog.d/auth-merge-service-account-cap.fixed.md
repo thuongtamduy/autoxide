@@ -1,0 +1,1 @@
+- Merging a tenant into another is refused (409 `auth.merge_service_account_cap`) when the receiving tenant would end up with more than 50 service accounts; the plan says how many to delete.

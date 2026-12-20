@@ -273,6 +273,7 @@ async fn event_giao_lai_khong_sinh_thu_thu_hai() {
             users: services.users.clone(),
             mailer: services.mails.clone(),
             translations: services.verifications.translations.clone(),
+            orgs: None,
         };
         let event = Delivered::new(
             services.tenant.clone(),

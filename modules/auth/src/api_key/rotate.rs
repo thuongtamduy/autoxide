@@ -125,6 +125,7 @@ pub(super) async fn retire(
         .find::<KeyRow>()
         .filter(KeyRow::ID.eq(replacing.id))
         .filter(KeyRow::USER_ID.eq(owner))
+        .for_update()
         .one()
         .await?
         .ok_or_else(|| api_key_not_found(replacing.id))?;

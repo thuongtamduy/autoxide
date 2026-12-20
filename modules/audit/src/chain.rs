@@ -17,7 +17,8 @@
 //! `details` của các dòng về tài khoản đó nhưng giữ `payload_hash` (chuỗi chỉ băm `payload_hash`,
 //! không băm dữ liệu). Lúc kiểm, dòng đã bỏ dữ liệu chỉ được chấp nhận khi chuỗi có event xoá tài
 //! khoản cùng `subject` (hay bằng chứng đã ký của nó ở `audit_forgotten`, giữ lại khi dòng xoá đã bị dọn theo thời hạn
-//! lưu; ký bằng khoá đang dùng — xoay khoá thì ký lại, xem `crate::forgotten`) — bỏ dữ liệu của dòng khác vẫn bị báo.
+//! lưu; ký bằng khoá đang dùng — xoay khoá thì ký lại, xem `crate::forgotten`), hay có bằng chứng đã ký bỏ dữ liệu
+//! riêng dòng đó (`crate::forgotten::entry_proof`) — bỏ dữ liệu của dòng khác vẫn bị báo.
 //!
 //! **Chuỗi có khoá `audit-v2`**: `v1` không có khoá, nên ai ghi được database thì tính lại được cả
 //! chuỗi. Từ `v2`, mỗi dòng mới là HMAC-SHA256 dưới khoá chuỗi của khách (`kernel_data_keys`, loại `chain`, purpose
@@ -69,6 +70,41 @@ pub(crate) async fn active_key(keys: &DataKeysOn) -> Result<DataKey, Error> {
 pub(crate) async fn keys_of(keys: &DataKeysOn) -> Result<ChainKeys, Error> {
     let all = keys.all(KEY_PURPOSE, KeyKind::Chain).await?;
     Ok(all.into_iter().map(|key| (key.id(), key)).collect())
+}
+
+/// Mã lỗi của kernel khi một khoá dữ liệu đã lưu không mở được với khoá và AAD dòng của nó nêu (dòng bị sửa tay).
+pub(crate) const DATA_KEY_UNREADABLE: &str = "kernel.data_key_unreadable";
+
+/// Lý do "chuỗi hỏng" khi một khoá chuỗi không mở được: dòng khoá bị sửa tay trong database (mốc nghỉ, trạng thái
+/// nghỉ, giá trị bọc) — bằng chứng bị sửa, không phải lỗi của bước kiểm.
+pub(crate) const KEY_TAMPERED: &str = "an audit chain key was changed in the database and no longer opens; restore its row from a backup";
+
+/// Lý do khi kết quả đã lưu không ký (khoá chuỗi đang hoạt động không mở được lúc lưu) mà khoá nay đã mở được: không
+/// lặp lại lý do "khoá bị sửa" (người ghi database có thể dán nó để che dòng hỏng thật), chỉ nói phải kiểm lại.
+pub(crate) const UNSIGNED_RESULT: &str =
+    "the last check could not be signed because a chain key did not open; request a new check";
+
+/// Như [`KEY_TAMPERED`], cho khoá ký checkpoint.
+pub(crate) const SIGN_KEY_TAMPERED: &str = "an audit checkpoint key was changed in the database and no longer opens; restore its row from a backup";
+
+/// Kết quả nạp khoá cho bước kiểm: khoá không mở được ([`DATA_KEY_UNREADABLE`]) thành `Err(reason)` để báo chuỗi hỏng;
+/// lỗi khác (database, kho khoá) vẫn là lỗi.
+pub(crate) fn unless_tampered<T>(
+    loaded: Result<T, Error>,
+    reason: &'static str,
+) -> Result<std::result::Result<T, &'static str>, Error> {
+    match loaded {
+        Ok(found) => Ok(Ok(found)),
+        Err(error) if error.code() == DATA_KEY_UNREADABLE => Ok(Err(reason)),
+        Err(error) => Err(error),
+    }
+}
+
+/// [`keys_of`] cho bước kiểm ([`unless_tampered`]).
+pub(crate) async fn keys_to_verify(
+    keys: &DataKeysOn,
+) -> Result<std::result::Result<ChainKeys, &'static str>, Error> {
+    unless_tampered(keys_of(keys).await, KEY_TAMPERED)
 }
 
 /// Khoá ký đầu chuỗi, dòng và bằng chứng: khoá đang hoạt động trong danh sách `known` vừa nạp — bản nhớ đệm của

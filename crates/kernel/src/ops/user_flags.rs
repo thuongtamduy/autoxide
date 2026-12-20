@@ -302,10 +302,11 @@ impl EventHandler for UserFlags {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         if let Some(user_id) = deleted_user(event) {
             let count = self.forget(&event.tenant, user_id).await?;
-            // Chia sẻ bản ghi cho người bị xoá.
+            // Chia sẻ bản ghi cho người bị xoá; chia sẻ người đó làm còn đó (của bản ghi, không của họ) nhưng bỏ id họ.
             let write = event.tenant.db().begin_write().await?;
             let subject = crate::access::ShareSubject::User(user_id);
             crate::access::Shares::forget_subject(&write, &event.tenant, subject).await?;
+            crate::access::Shares::forget_granter(&write, &event.tenant, user_id).await?;
             write.commit().await?;
             tracing::info!(user_id = %user_id, count, "interface flags of a deleted user removed");
         }

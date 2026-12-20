@@ -6,7 +6,7 @@
 //!   urgency and then due date. Each source has a timeout ([`SOURCE_TIMEOUT`]); a slow or failing source is
 //!   skipped and recorded in `incomplete`, without breaking the whole inbox.
 //! - `GET /api/v1/kernel/work/counts` returns `{source: count}` for the menu counters (`NavItem::counter`),
-//!   cached in memory ([`COUNT_CACHE`]) under a key made of tenant, caller and node.
+//!   cached in memory (`COUNT_CACHE`) under a key made of tenant, caller and node.
 //! - Different from the `notifications` inbox (messages already sent to one person).
 
 use crate::time::Timestamp;

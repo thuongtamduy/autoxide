@@ -313,8 +313,9 @@ async fn khoa_nguoi_nhan_chuan_hoa_va_khong_giu_dia_chi() {
         assert_eq!(phones, SHIPPED.channels.len(), "{rows:?}");
         assert!(
             rows.iter()
+                // Cả chuỗi số (khoá là hex: một mẩu ngắn như "912" có thể trùng tình cờ).
                 .all(|row| !row.recipient_key.contains("example")
-                    && !row.recipient_key.contains("912")),
+                    && !row.recipient_key.contains("912345678")),
             "{rows:?}"
         );
         // Số viết dạng trong nước: máy chủ không đặt mã nước (`AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE`) thì không đoán.

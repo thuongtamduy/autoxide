@@ -8,7 +8,9 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use super::policy::{Mode, Policies, Resolved, Treatment};
-use super::{RelocationConflict, RelocationContext, RelocationTable, RelocationWarning};
+use super::{
+    RelocationConflict, RelocationContext, RelocationKind, RelocationTable, RelocationWarning,
+};
 use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::{OrgId, TenantId};
@@ -98,6 +100,16 @@ async fn warn_left_behind(
     Ok(())
 }
 
+/// Whether the clean step of a merge keeps the rows of `table` at the merged tenant: tables retained by law
+/// (`retained`), the tenant's keys (rows still kept may be sealed with them) and queues (unfinished work becomes dead
+/// letters). Every other row of the merged tenant is deleted.
+pub(crate) fn kept_on_merge(tables: &TenantTables, retained: &[&'static str], table: &str) -> bool {
+    retained.contains(&table)
+        || tables.kind(table) != TableKind::Data
+        || [crate::security::keys::schema::TENANT_KEYS, crate::security::keys::schema::DATA_KEYS]
+            .contains(&table)
+}
+
 /// The plan result for every table.
 pub(crate) struct Report {
     pub(crate) tables: Vec<RelocationTable>,
@@ -113,7 +125,12 @@ pub(crate) async fn report(
     tables: &TenantTables,
     resolved: &[Resolved],
     context: &RelocationContext,
+    retained: &[&'static str],
 ) -> Result<Report, Error> {
+    // Dòng ở lại mà cha đi chỉ là xung đột khi dòng đó còn sau bước dọn: lượt tách (khách nguồn còn), lượt gộp chỉ bảng
+    // bước dọn giữ (bảng không giữ bị xoá trước bảng đã đi, kể cả token có cascade).
+    let split = context.kind() == RelocationKind::Split;
+    let outlives = |table: &str| split || kept_on_merge(tables, retained, table);
     let (source, target) = (context.source(), context.target());
     let mut report = Report {
         tables: Vec::new(),
@@ -190,9 +207,38 @@ pub(crate) async fn report(
             rows,
             existing,
         });
-        report.conflicts.extend(reference_conflicts(tables, table, &by_name, context).await?);
+        report
+            .conflicts
+            .extend(reference_conflicts(tables, table, &by_name, context, &outlives).await?);
     }
     Ok(report)
+}
+
+/// Unique and reference conflicts of a merge (as [`report`] lists them; tables of custom handlers aside):
+/// the freeze step checks them again once the receiving tenant of a merge stopped taking writes, since a row it wrote
+/// after the plan can collide with a row going, and the copy would then skip that row and the verify step never pass.
+pub(crate) async fn conflicts(
+    tables: &TenantTables,
+    resolved: &[Resolved],
+    context: &RelocationContext,
+    retained: &[&'static str],
+) -> Result<Vec<RelocationConflict>, Error> {
+    let outlives = |table: &str| kept_on_merge(tables, retained, table);
+    let (source, target) = (context.source(), context.target());
+    let by_name: HashMap<&str, &Resolved> =
+        resolved.iter().map(|table| (table.table.as_str(), table)).collect();
+    let mut found = Vec::new();
+    for table in resolved {
+        let name = table.table.as_str();
+        if let Treatment::Select { condition, .. } = &table.treatment {
+            let keys = Keys::read(tables, name, source, target, condition, context).await?;
+            found.extend(keys.unique_conflicts(name));
+        }
+        // Dòng đi mà cha không đi (bước chép sẽ lỗi khoá ngoại mãi), và dòng ở lại mà cha đi của bảng bước dọn giữ (lỗi
+        // khoá ngoại ở bước dọn, hay cascade xoá dòng luật bắt giữ). Bảng không giữ thì bước dọn xoá trước, không kẹt.
+        found.extend(reference_conflicts(tables, table, &by_name, context, &outlives).await?);
+    }
+    Ok(found)
 }
 
 /// Rows of the `resolved` tables of turned-off modules that have tables only at the source (dry run, dormant
@@ -238,12 +284,13 @@ pub(crate) async fn source_only(
 }
 
 /// References that cross the boundary by `child`'s foreign key: a row going whose parent is not at the target,
-/// or a row staying whose parent is deleted at the source.
+/// or a row staying past the clean step (`outlives`) whose parent is deleted at the source.
 async fn reference_conflicts(
     tables: &TenantTables,
     child: &Resolved,
     by_name: &HashMap<&str, &Resolved>,
     context: &RelocationContext,
+    outlives: &(dyn Fn(&str) -> bool + Sync),
 ) -> Result<Vec<RelocationConflict>, Error> {
     let source = context.source();
     let name = child.table.as_str();
@@ -277,6 +324,15 @@ async fn reference_conflicts(
             if let Treatment::Select { condition: parent_condition, .. } = &parent.treatment {
                 orphans = orphans.add(parent_rows(parent_condition.clone()).not());
             }
+            // Tham chiếu được viết lại sang dòng của khách nhận (`merge_remap`): không mồ côi.
+            for rewritten in context.remaps().columns(name) {
+                if rewritten.column == key.column && rewritten.points_to == key.parent {
+                    orphans = orphans.add(
+                        Expr::col(Alias::new(rewritten.column.as_str()))
+                            .is_not_in(rewritten.map.keys().copied()),
+                    );
+                }
+            }
             let rows = tables.values(source.write(), name, &pk, orphans).await.map_err(transfer)?;
             if !rows.is_empty() {
                 found.push(RelocationConflict::new(
@@ -291,22 +347,32 @@ async fn reference_conflicts(
                 ));
             }
         }
-        // Dòng ở lại mà cha bị xoá ở nguồn.
-        if let Treatment::Select { mode: Mode::Move, condition: parent_condition } =
-            &parent.treatment
+        // Dòng ở lại (còn sau bước dọn: `outlives`) mà cha bị xoá ở nguồn.
+        if outlives(name)
+            && let Treatment::Select { mode: Mode::Move, condition: parent_condition } =
+                &parent.treatment
         {
+            // Cha "bị xoá ở nguồn" gồm cả dòng `merge_remap` bỏ (không chép mà bước dọn vẫn xoá).
+            let gone = |table: &str, condition: &Condition| {
+                let mut gone = Condition::any().add(condition.clone());
+                if let Some(dropped) = context.remaps().dropped.get(table) {
+                    gone = gone.add(dropped.clone());
+                }
+                gone
+            };
             let referring = tables
                 .values(
                     source.write(),
                     name,
                     &pk,
-                    mine.clone().add(parent_rows(parent_condition.clone())),
+                    mine.clone().add(parent_rows(gone(&key.parent, parent_condition))),
                 )
                 .await
                 .map_err(transfer)?;
+            // Dòng con cũng đi (hay bị `merge_remap` bỏ cùng cha: bước dọn xoá nó) thì không phải "ở lại".
             let leaving: HashSet<Vec<Option<String>>> = match &child.treatment {
                 Treatment::Select { mode: Mode::Move, condition } => tables
-                    .values(source.write(), name, &pk, condition.clone())
+                    .values(source.write(), name, &pk, gone(name, condition))
                     .await
                     .map_err(transfer)?
                     .into_iter()
@@ -374,12 +440,22 @@ impl Keys {
             .filter(|column| column != TENANT)
             .collect();
         let target_rows = tenant_is(context.target_tenant());
-        let moving: HashSet<_> = tables
-            .values(source.write(), name, &pk, condition.clone())
-            .await
-            .map_err(transfer)?
-            .into_iter()
-            .collect();
+        // Lượt gộp có `merge_remap`: khoá của dòng nguồn so với đích theo giá trị bước chép sẽ ghi (cột viết lại trỏ
+        // dòng của khách nhận) — giá trị viết lại trùng unique / khoá chính ở đích phải lộ ở kế hoạch, không để bước
+        // chép bỏ dòng im lặng rồi bước kiểm lệch mãi.
+        let remaps = context.remaps();
+        let rewrite = |columns: &[String], mut rows: Vec<Vec<Option<String>>>| {
+            for row in &mut rows {
+                remaps.rewrite_values(name, columns, row);
+            }
+            rows
+        };
+        let moving: HashSet<_> = rewrite(
+            &pk,
+            tables.values(source.write(), name, &pk, condition.clone()).await.map_err(transfer)?,
+        )
+        .into_iter()
+        .collect();
         let existing: HashSet<_> = if moving.is_empty() {
             HashSet::new()
         } else {
@@ -418,7 +494,8 @@ impl Keys {
                         })
                         .collect::<Vec<_>>()
                 };
-                let from = split(
+                let from = split(rewrite(
+                    &wanted,
                     tables
                         .values(
                             source.write(),
@@ -428,7 +505,7 @@ impl Keys {
                         )
                         .await
                         .map_err(transfer)?,
-                );
+                ));
                 let filter = live(if scoped {
                     Condition::all().add(target_rows.clone())
                 } else {

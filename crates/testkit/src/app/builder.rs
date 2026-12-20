@@ -179,7 +179,7 @@ impl<'a> TestAppBuilder<'a> {
 
     /// Attaches the (verified) domain `domain` to tenant `slug` (declared with [`tenant`](Self::tenant), or
     /// `default` for the platform tenant): a request carrying `Host: <domain>` reaches that tenant. Goes the
-    /// real way — add, set the TXT record on [`FakeDns`], verify. Turns on multi-tenant mode.
+    /// real way — add, set the TXT record on `FakeDns`, verify. Turns on multi-tenant mode.
     pub fn domain(mut self, slug: &str, domain: &str) -> Self {
         self.multi = true;
         self.domains.push((slug.to_owned(), domain.to_owned()));

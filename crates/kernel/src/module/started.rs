@@ -139,7 +139,7 @@ impl StartContext<'_> {
     }
 
     /// A handle of the kernel for this module: `context.kernel::<Outbox>()?`, `context.kernel::<SyncLog>()?`,
-    /// `context.kernel::<EntitlementsHandle>()?`… (the types that implement [`KernelHandle`]).
+    /// `context.kernel::<EntitlementsHandle>()?`… (the types that implement `KernelHandle`).
     pub fn kernel<H: KernelHandle>(&self) -> Result<H, Error> {
         H::from_context(self)
     }

@@ -471,7 +471,7 @@ impl TablePlan {
 /// - Leaves out `<module>_migrations` tables and control-plane tables (only the control database holds data).
 /// - Every other table must have a `tenant_id` column (the tenant-level table rule); if missing it
 ///   is an error instead of copying the whole table.
-/// - The tenant's rows are read through a connection that always sees the latest data ([`fresh`]): the read pool
+/// - The tenant's rows are read through a connection that always sees the latest data (`fresh`): the read pool
 ///   (on SQLite it does not hold the single write connection; on Postgres without a read replica it reaches the
 ///   main database without taking a write connection), or — when the read pool is a Postgres read replica that may
 ///   lag — a separate read-only pool on the main database.

@@ -2938,9 +2938,9 @@ export type Data_NotificationMessage = {
   /** One message of the send log (one notification on one channel). */
   data: {
     /**
-     * Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
-     * `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
-     * or a guardian.
+     * Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a
+     * person without an account or a guardian (a data request's outcome, a request link, an address confirmation)
+     * leave no row in the send log.
      */
     address?: string | null;
     /** Ids of the files attached to an email sent with `POST /messages/email`. */
@@ -3689,7 +3689,7 @@ export type Data_Share = {
     created_at: string;
     /** When the share ends; `null`: until revoked. */
     expires_at?: string | null;
-    /** Who shared it. */
+    /** Who shared it; the nil UUID once the sharer's account is deleted. */
     granted_by: string;
     id: string;
     /** Id of the shared record. */
@@ -6597,9 +6597,9 @@ export type NotificationKindSchema = {
 /** One message of the send log (one notification on one channel). */
 export type NotificationMessage = {
   /**
-   * Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
-   * `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
-   * or a guardian.
+   * Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a
+   * person without an account or a guardian (a data request's outcome, a request link, an address confirmation)
+   * leave no row in the send log.
    */
   address?: string | null;
   /** Ids of the files attached to an email sent with `POST /messages/email`. */
@@ -8434,9 +8434,9 @@ export type Page_NotificationMessage = {
   /** The items of this page, in the requested order. */
   data: {
     /**
-     * Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
-     * `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
-     * or a guardian.
+     * Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a
+     * person without an account or a guardian (a data request's outcome, a request link, an address confirmation)
+     * leave no row in the send log.
      */
     address?: string | null;
     /** Ids of the files attached to an email sent with `POST /messages/email`. */
@@ -9083,7 +9083,7 @@ export type Page_Share = {
     created_at: string;
     /** When the share ends; `null`: until revoked. */
     expires_at?: string | null;
-    /** Who shared it. */
+    /** Who shared it; the nil UUID once the sharer's account is deleted. */
     granted_by: string;
     id: string;
     /** Id of the shared record. */
@@ -11058,7 +11058,7 @@ export type Share = {
   created_at: string;
   /** When the share ends; `null`: until revoked. */
   expires_at?: string | null;
-  /** Who shared it. */
+  /** Who shared it; the nil UUID once the sharer's account is deleted. */
   granted_by: string;
   id: string;
   /** Id of the shared record. */

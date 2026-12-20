@@ -5248,9 +5248,9 @@ class NotificationKindSchema(TypedDict):
 class NotificationMessage(TypedDict):
     """One message of the send log (one notification on one channel)."""
 
-    #: Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
-    #: `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
-    #: or a guardian.
+    #: Email or phone number; `null` for push and in-app, and after the retention time. Mails of module `privacy` to a
+    #: person without an account or a guardian (a data request's outcome, a request link, an address confirmation)
+    #: leave no row in the send log.
     address: NotRequired[str | None]
 
     #: Ids of the files attached to an email sent with `POST /messages/email`.
@@ -7895,7 +7895,7 @@ class Share(TypedDict):
     #: When the share ends; `null`: until revoked.
     expires_at: NotRequired[str | None]
 
-    #: Who shared it.
+    #: Who shared it; the nil UUID once the sharer's account is deleted.
     granted_by: str
 
     id: str

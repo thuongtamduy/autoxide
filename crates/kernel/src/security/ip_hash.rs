@@ -62,7 +62,7 @@ pub(crate) fn client(ip: IpAddr) -> IpAddr {
     }
 }
 
-/// Like [`fingerprint`], for the client [`client`] groups `ip` into (one IPv4 address, or one IPv6 /64)
+/// Like [`fingerprint`], for the client `client` groups `ip` into (one IPv4 address, or one IPv6 /64)
 /// instead of its /24 or /64 block: to tell clients apart where an IPv4 /24 is too coarse.
 pub async fn client_fingerprint(
     secret: &SecretKey,

@@ -18,7 +18,7 @@ use crate::error::Error;
 /// tenant handle, a row of another tenant — reported the same way, so the other tenant stays invisible).
 pub const UNIQUE_VIOLATION: &str = "db.unique_violation";
 
-/// Whether `error` is a unique violation of an `insert` / `update` ([`UNIQUE_VIOLATION`]); the service turns
+/// Whether `error` is a unique violation of an `insert` / `update` (`UNIQUE_VIOLATION`); the service turns
 /// it into its own code (`notes.title_taken`).
 pub fn is_unique_violation(error: &Error) -> bool {
     error.code() == UNIQUE_VIOLATION
@@ -237,7 +237,7 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
 
     /// `ON CONFLICT (target) DO UPDATE SET <update> = excluded.<update>`. On a tenant handle the kernel adds
     /// the condition "the existing row belongs to this tenant": a unique key without `tenant_id` can never
-    /// let one tenant overwrite another tenant's row — such a collision is [`UNIQUE_VIOLATION`]. `update`
+    /// let one tenant overwrite another tenant's row — such a collision is `UNIQUE_VIOLATION`. `update`
     /// lists settable columns (`R::X.updated()`), so `tenant_id` cannot be in it:
     ///
     /// ```compile_fail,E0599
@@ -283,7 +283,7 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
     /// value of its expression, whose columns read the existing row — a counter that adds up without a prior read
     /// (`[R::FAILURES.set_to(R::FAILURES.expr() + Expr::value(1))]`); concurrent upserts of the same key all count.
     /// The tenant rule is the one of [`on_conflict_update`](Self::on_conflict_update): on a tenant handle the update
-    /// only touches a row of this tenant, and a collision with a row of another tenant is [`UNIQUE_VIOLATION`]. An
+    /// only touches a row of this tenant, and a collision with a row of another tenant is `UNIQUE_VIOLATION`. An
     /// empty `set` is an error when the insert runs (use [`on_conflict_do_nothing`](Self::on_conflict_do_nothing)).
     #[must_use]
     pub fn on_conflict_set<const N: usize, const M: usize>(
@@ -490,7 +490,7 @@ impl<A: Access, R: Record> Update<'_, A, R> {
         self.shown = super::trash::Shown::All;
     }
 
-    /// `SET column = value`. Only [`Settable`] values: the tenant column is not, so it cannot move a row
+    /// `SET column = value`. Only `Settable` values: the tenant column is not, so it cannot move a row
     /// to another tenant:
     ///
     /// ```compile_fail,E0277

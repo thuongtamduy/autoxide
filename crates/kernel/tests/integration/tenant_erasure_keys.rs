@@ -173,9 +173,12 @@ async fn xoa_khach_giu_khoa_cua_bang_giu_lai_va_huy_khoa_khac() {
         let opened = keys.all(&database, a.id(), DOCS, KeyKind::Index).await.unwrap();
         assert_eq!(opened.iter().map(|key| *key.bytes()).collect::<Vec<_>>(), [*index.bytes()]);
         assert!(keys.all(&database, a.id(), NOTES, KeyKind::Data).await.unwrap().is_empty());
-        // Lùi migration thêm cột `wrapped_with` khi còn khoá đã bọc lại: từ chối (khoá sẽ không mở được nữa).
-        let refused =
-            app.modules().migrator().unwrap().down(&database, "kernel", 1).await.unwrap_err();
+        // Lùi migration thêm cột `wrapped_with` khi còn khoá đã bọc lại: từ chối (khoá sẽ không mở được nữa). Lùi
+        // trước các migration kernel mới hơn để chạm đúng migration đó.
+        let migrator = app.modules().migrator().unwrap();
+        let newer = migrator.down(&database, "kernel", 1).await.unwrap();
+        assert_eq!(newer[0].name, "m0008_share_lifecycle", "{newer:?}");
+        let refused = migrator.down(&database, "kernel", 1).await.unwrap_err();
         assert!(refused.to_string().contains("retained tables"), "{refused}");
         for (table, kept) in [("vault_docs", 1), ("vault_notes", 0)] {
             // tenant-scope: test đếm dòng của một khách nêu rõ ở câu.

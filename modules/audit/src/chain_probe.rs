@@ -97,8 +97,20 @@ impl ChainProbe {
             {
                 continue;
             }
-            let keys =
-                keys_of(&self.keys.in_sweep(&all, TenantId::from_uuid(tenant.as_uuid()))).await?;
+            let keys = match crate::chain::keys_to_verify(
+                &self.keys.in_sweep(&all, TenantId::from_uuid(tenant.as_uuid())),
+            )
+            .await?
+            {
+                Ok(keys) => keys,
+                // Khoá chuỗi bị sửa tay: báo hỏng kèm lý do, không thành lỗi của bước kiểm.
+                Err(reason) => {
+                    let tenant = tenant.as_uuid();
+                    snapshot.finish().await?;
+                    checked.broken = Some(format!("tenant {tenant}: {reason}"));
+                    return Ok(checked);
+                }
+            };
             // Mốc neo của đoạn đã xoá theo thời hạn lưu: số dòng đếm chỉ phần còn giữ; dòng chưa neo tìm sau mốc.
             let pruned = snapshot
                 .find::<ChainHead>()
@@ -204,7 +216,16 @@ impl ChainProbe {
             if checkpoints.is_empty() {
                 continue;
             }
-            let sign_keys = crate::anchor::sign_keys(&self.keys.in_sweep(&all, id)).await?;
+            let sign_keys =
+                match crate::anchor::sign_keys_to_verify(&self.keys.in_sweep(&all, id)).await? {
+                    Ok(sign_keys) => sign_keys,
+                    // Khoá ký bị sửa tay: báo hỏng kèm lý do, không thành lỗi của bước kiểm.
+                    Err(reason) => {
+                        snapshot.finish().await?;
+                        checked.broken = Some(format!("tenant {}: {reason}", tenant.as_uuid()));
+                        return Ok(checked);
+                    }
+                };
             for checkpoint in &checkpoints {
                 if let Some(reason) =
                     crate::anchor::check(&snapshot, tenant, checkpoint, &sign_keys).await?

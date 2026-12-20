@@ -315,7 +315,7 @@ impl BacklogMonitor {
     }
 
     /// Runs until `shutdown` completes: each interval one [`collect`](Self::collect) round and then
-    /// [`publish`].
+    /// `publish`.
     pub async fn run(self, shutdown: impl Future<Output = ()>) {
         tokio::pin!(shutdown);
         let mut ticks = tokio::time::interval(self.every);

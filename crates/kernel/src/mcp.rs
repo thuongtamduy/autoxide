@@ -284,7 +284,7 @@ impl Tool {
 
     /// When a call leaves out any of `fields` (plain text, number, yes/no or choice fields of the input) and
     /// the client can show a form, the user is asked for them with the English sentence `message` before
-    /// the tool runs (MCP elicitation, see [`Elicitation`]). A client that cannot ask gets the usual
+    /// the tool runs (MCP elicitation, see `Elicitation`). A client that cannot ask gets the usual
     /// validation error. Never for passwords, keys or payment details.
     pub fn asks_for(mut self, fields: &'static [&'static str], message: &'static str) -> Self {
         self.elicitation = Some(Elicitation::new(fields, message, &self.input_schema));
