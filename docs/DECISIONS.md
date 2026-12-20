@@ -1446,7 +1446,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   → `db.tenant_key_missing`, không sinh lại; không tạo lười (provision khách hay `autoxide keys init`). Kho có bit quyền
   "other" → từ chối khởi động; bit nhóm chỉ `doctor` báo (Kubernetes `fsGroup`). Chi tiết: doc `security/keys*.rs`.
 - **Khoá nghỉ** bọc với AAD gồm việc nghỉ + `retired_sequence`; chỉ mở bằng đúng AAD các cột của dòng nêu (sửa tay
-  `retired_at` / `retired_sequence` thì khoá không mở). Chuỗi audit từ chối chữ ký khoá nghỉ sau mốc. Xoay khoá
+  `retired_at` / `retired_sequence` thì khoá không mở, mã `kernel.data_key_unreadable`). Kiểm chuỗi audit (doctor, job,
+  API) coi khoá chuỗi / khoá ký checkpoint không mở được là chuỗi `broken` kèm lý do, không phải lỗi; job không ký được
+  kết quả thì lưu kết quả không ký (đọc lại vẫn báo `broken`). Mã 503 như `db.tenant_key_missing`: người vận hành khôi
+  phục dòng / kho khoá; cách bọc lạ (`wrapped_with`) vẫn là lỗi nội bộ (bản mới hơn có thể thêm cách bọc). Chuỗi audit từ chối chữ ký khoá nghỉ sau mốc. Xoay khoá
   chuỗi chỉ bằng `audit.rotate_chain_key` khi không máy chủ nào ghi (`ACTIVE_TTL` = 60 s).
   Giới hạn (chỉ checkpoint neo ra ngoài bắt được): kẻ có khoá nghỉ bị lộ + quyền ghi database cắt chuỗi về ≤ mốc,
   băm lại `v1`, ký đầu chuỗi với `v2_from` mới.
@@ -1753,6 +1756,25 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kiểm này, lý do ghi ID lượt; lượt `failed` ở bước đóng băng gỡ đúng dấu của lượt đó trước khi đổi trạng thái — tiến
   trình chết sau lúc đánh dấu mà lần chạy lại bị từ chối thì việc vẫn chờ module bật lại. `applies(kind)` bỏ hẳn check
   không liên quan (webhooks chỉ xét gộp) để bước đóng băng của lượt tách không đọc thêm gì.
+- **Gộp ánh xạ dòng dựng sẵn trùng nhau** (`Relocation::merge_remap(table, references, hook)`, trait `MergeRemap`):
+  hai khách độc lập cùng có dòng dựng sẵn mang tên duy nhất (role `admin`), gộp thì trùng unique. Module trả cặp một-một
+  (id ở khách bị gộp, id dòng sống ở khách nhận mà khách bị gộp không giữ) theo cột `id`, tối đa 1000; cặp `X → X`
+  (tách rồi gộp lại) bỏ qua nhưng vẫn tính một-một.
+  Kernel bỏ dòng được ánh xạ và các dòng `follow` nó (mọi tầng; điều kiện thêm vào lựa chọn của từng bảng nên chép và
+  kiểm cùng một tập), viết lại cột UUID khai trong `references` và cột `by_column` của bảng `referenced` trên nó khi
+  chép; kế hoạch so khoá unique / khoá chính, bước kiểm so khoá chính SAU khi viết lại, nên giá trị viết lại trùng ở
+  khách nhận là xung đột `unique` của kế hoạch, không phải dòng bị bỏ im lặng. Hook hỏi ở kế hoạch và cuối bước đóng
+  băng (như `RelocationCheck`); câu trả lời lúc đó lưu vào lượt (`options.remaps`), bước chép và kiểm dùng bản đã lưu
+  (cùng một bản đồ dù hook không tất định); bước dọn của lượt gộp xoá hết dòng của khách bị gộp, không cần bản đồ.
+  Cuối bước đóng băng của MỌI lượt gộp tính lại xung đột unique / tham chiếu (khách nhận ghi được tới lúc đó; dòng mới
+  trùng thì bước chép bỏ dòng, bước kiểm lệch mãi): có thì dừng lượt. Từ chối: dòng đích thiếu
+  (`tenancy.relocation_remap_missing`), sai hợp đồng (`tenancy.relocation_remap_invalid`: nhiều-một, một dòng sang hai,
+  dòng nguồn không có, cột không phải UUID hay là cột khoá AAD của cột niêm phong, một cột trỏ hai bảng có ánh xạ, bảng
+  kernel không chép, bảng `referenced` theo cột khác `id`, bảng luật bắt giữ ở mọi tầng `follow`); khai cột `follow` làm
+  tham chiếu thì báo lúc khởi động. Lỗi của hook (database) là lỗi của bước, chạy lại được. Bước dọn của lượt gộp xoá
+  bảng không giữ trước bảng đã đi (dòng ở lại có khoá ngoại không cascade không chặn).
+  Vì: đổi tên một bên bằng tay làm mất ý nghĩa "role hệ thống"; ánh xạ giữ dòng của khách nhận (khách nhận quyết quyền).
+  Giới hạn: module khác không được giữ ID của bảng có ánh xạ (không ai viết lại cho nó). Tách không dùng.
 - **Tách / gộp đếm lại sổ dùng hạn mức** (`Entitlements::recount`; gói của kernel gọi đối soát của khách đó): khách
   nhận ngay sau bước chuyển (nó phục vụ từ đó; bước dọn có thể lâu) và lần nữa trước `done`; khách nguồn của lượt tách
   sau bước dọn; khách bị gộp thì không (sổ của khách `merged` bị dọn). Vì: lượt chuyển bản ghi (endpoint, người dùng…)

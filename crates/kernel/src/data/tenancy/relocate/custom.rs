@@ -122,6 +122,8 @@ pub struct RelocationContext {
     target: Database,
     org: OrgId,
     moved: Arc<HashSet<Uuid>>,
+    /// Merge remaps of the run (filled once the hooks answered).
+    remaps: Arc<super::remap::Remaps>,
 }
 
 impl RelocationContext {
@@ -145,7 +147,16 @@ impl RelocationContext {
             target,
             org,
             moved: Arc::new(moved),
+            remaps: Arc::default(),
         }
+    }
+
+    pub(crate) fn set_remaps(&mut self, remaps: super::remap::Remaps) {
+        self.remaps = Arc::new(remaps);
+    }
+
+    pub(crate) fn remaps(&self) -> &super::remap::Remaps {
+        &self.remaps
     }
 
     /// ID of the split / merge run.

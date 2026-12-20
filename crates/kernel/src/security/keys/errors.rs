@@ -40,3 +40,13 @@ pub(crate) fn data_key_changed() -> Error {
          rotate-kek`); retry.",
     )
 }
+
+/// A stored data key does not open with the key and AAD its row names: the row (its sealed value, or a column bound into
+/// the AAD such as `retired_at`) was changed, copied from another tenant, or wrapped with another key.
+pub(crate) fn data_key_unreadable() -> Error {
+    Error::unavailable(
+        "kernel.data_key_unreadable",
+        "A stored data key cannot be opened: its row was changed, copied from another tenant or wrapped with another \
+         key. Restore the row from a backup.",
+    )
+}
