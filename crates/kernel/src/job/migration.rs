@@ -103,7 +103,10 @@ pub(crate) async fn register_live_hidden_tables(
     database: &crate::database::Database,
 ) -> Result<(), String> {
     use sea_orm::ConnectionTrait as _;
-    let connection = database.read();
+    // Database chính (`fresh_connection`), không pool đọc: bản sao đọc trễ chưa có cột vừa thêm thì bảng lọt khỏi sổ.
+    // Sổ thiếu bảng thì nơi lọc job ẩn hỏi lại database ([`visible`]) — không bao giờ coi "không có trong sổ" là
+    // "không có job ẩn".
+    let connection = database.fresh_connection();
     let backend = connection.get_database_backend();
     let sql = match backend {
         sea_orm::DbBackend::Postgres => {
@@ -129,15 +132,50 @@ pub(crate) async fn register_live_hidden_tables(
     Ok(())
 }
 
-/// The condition "the job is not hidden" on a job table with the [`HIDDEN`] column: `NULL` or `FALSE` (only `TRUE`
-/// hides); `None` for a table without it (no job there is hidden).
-pub(crate) fn visible(table: &str) -> Option<sea_orm::sea_query::Condition> {
+/// Whether the job table `table` has the [`HIDDEN`] column: per the register, and when it is not there, asked of the
+/// database through `connection` (a table registered late, or read on a lagging replica at startup); a positive answer
+/// is registered.
+pub(crate) async fn has_hidden<C: sea_orm::ConnectionTrait>(
+    connection: &C,
+    table: &str,
+) -> Result<bool, Error> {
+    if carries_hidden(table) {
+        return Ok(true);
+    }
+    let backend = connection.get_database_backend();
+    let sql = match backend {
+        sea_orm::DbBackend::Postgres => {
+            "SELECT 1 AS found FROM information_schema.columns \
+             WHERE table_schema = current_schema() AND table_name = $1 AND column_name = 'hidden'"
+        }
+        _ => "SELECT 1 AS found FROM pragma_table_info(?) WHERE name = 'hidden'",
+    };
+    let found = connection
+        .query_one_raw(crate::database::statement(backend, sql, [table.into()]))
+        .await?
+        .is_some();
+    if found {
+        hidden_tables()
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(table.to_owned());
+    }
+    Ok(found)
+}
+
+/// The condition "the job is not hidden" on job table `table` read through `connection`: `hidden` is `NULL` or
+/// `FALSE` (only `TRUE` hides); `None` when the table has no such column (no job there can be hidden — see
+/// [`has_hidden`]).
+pub(crate) async fn visible<C: sea_orm::ConnectionTrait>(
+    connection: &C,
+    table: &str,
+) -> Result<Option<sea_orm::sea_query::Condition>, Error> {
     use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _};
-    carries_hidden(table).then(|| {
+    Ok(has_hidden(connection, table).await?.then(|| {
         Condition::any()
             .add(Expr::col(Alias::new(HIDDEN)).is_null())
             .add(Expr::col(Alias::new(HIDDEN)).eq(false))
-    })
+    }))
 }
 
 /// Helper upgrade `h0003_jobs_hidden`: the [`HIDDEN`] column (nullable: rows of a running older version stay visible).

@@ -203,7 +203,13 @@ impl DeadLetter {
             .and_where(Expr::col(Alias::new("completed_at")).is_null())
             .and_where(Expr::col(Alias::new("failed_at")).is_not_null());
         // Job ẩn khỏi nhân sự của khách (thư mà người gửi giấu người nhận…): không liệt kê, không đếm.
-        if let Some(visible) = crate::job::migration::visible(&crate::job::table_name(module)) {
+        let read = tenant.db().read();
+        if let Some(visible) = crate::job::migration::visible(
+            tenant.database().fresh_connection(),
+            &crate::job::table_name(module),
+        )
+        .await?
+        {
             select.cond_where(visible);
         }
         if let Some(kind) = trimmed(kind) {
@@ -212,7 +218,6 @@ impl DeadLetter {
         // Index `<module>_jobs_dead_letter_idx` `(tenant_id, id) WHERE failed_at IS NOT NULL AND completed_at IS NULL`
         // (nâng cấp bảng phụ `h0001_jobs_dead_letter_idx` của kernel, `migration::helpers`): đúng các job hỏng của khách,
         // sẵn thứ tự id cho keyset; điều kiện của index phải có nguyên văn trong `WHERE` ở trên để SQLite dùng được.
-        let read = tenant.db().read();
         let rows = crate::pagination::fetch_statement_page(
             select,
             Alias::new("id"),
@@ -246,6 +251,12 @@ impl DeadLetter {
     ) -> Result<RequeuedJob, Error> {
         principal.require(&JOBS_MANAGE)?;
         let module = self.job_module(Some(module)).map_err(|_| dead_job_not_found(module, id))?;
+        // Đọc trước khi mở transaction ghi (trên SQLite chỉ một kết nối ghi).
+        let visible = crate::job::migration::visible(
+            tenant.database().fresh_connection(),
+            &crate::job::table_name(module),
+        )
+        .await?;
         let transaction = tenant.db().begin_write().await?;
         let mut select = Query::select()
             .column(Alias::new("kind"))
@@ -255,7 +266,7 @@ impl DeadLetter {
             .and_where(Expr::col(Alias::new("failed_at")).is_not_null())
             .to_owned();
         // Job ẩn: như không có (404), cùng câu với job không tồn tại.
-        if let Some(visible) = crate::job::migration::visible(&crate::job::table_name(module)) {
+        if let Some(visible) = visible {
             select.cond_where(visible);
         }
         let row = {

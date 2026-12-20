@@ -143,8 +143,9 @@ pub(crate) fn new_id() -> Uuid {
     Uuid::now_v7()
 }
 
-/// What tenant `relocation`'s own administrators see of it (`get_own`, `request`): the tables a module leaves out of the
-/// tenant's data export (`Manifest::unexported_tables`, `unexported`) are left out here too — no row count in the plan
+/// What tenant `relocation`'s own administrators see of it (`get_own`, `request`): the tables in `withheld` (those a
+/// module leaves out of the tenant's data export, `Manifest::unexported_tables`, and the tables that `follow`, are
+/// `referenced` by or `handled_by` one of them) are left out — no row count in the plan
 /// or the run, no conflict or warning about them, the plan's total without them — and a sentence that names one is
 /// replaced. Job / event queues (`must_be_empty`) are left out the same way, with an error that counts their waiting
 /// work: that count includes work hidden from the tenant's staff (`EnqueueOptions::hidden`). Platform staff see every
@@ -152,23 +153,20 @@ pub(crate) fn new_id() -> Uuid {
 //
 // Số dòng của bảng không xuất (thư riêng tư mà người gửi giấu khỏi quản trị khách) là chính thứ bản xuất không cho khách
 // thấy: tổng cũng tính lại, không để "tổng trừ phần còn lại" lộ ra.
-pub(crate) fn for_tenant(
-    mut relocation: TenantRelocation,
-    unexported: &[&str],
-) -> TenantRelocation {
+pub(crate) fn for_tenant(mut relocation: TenantRelocation, withheld: &[&str]) -> TenantRelocation {
     // Hàng đợi job / event (chính sách `must_be_empty`) cũng không vào bản xuất dữ liệu khách: số việc chờ gồm job ẩn
     // khỏi nhân sự của khách (thư mà người gửi giấu người nhận) — khách không thấy bảng hàng đợi nào.
     let queues: Vec<String> = relocation
         .plan
         .iter()
         .flat_map(|plan| &plan.tables)
-        .filter(|table| table.policy == QUEUE_POLICY)
+        .filter(|table| table.policy == QUEUE_POLICY || table.action == QUEUE_ACTION)
         .map(|table| table.table.clone())
         .collect();
     let hidden =
-        |table: &str| unexported.contains(&table) || queues.iter().any(|queue| queue == table);
+        |table: &str| withheld.contains(&table) || queues.iter().any(|queue| queue == table);
     let names = |text: &str| {
-        unexported.iter().any(|table| names_table(text, table))
+        withheld.iter().any(|table| names_table(text, table))
             || queues.iter().any(|table| names_table(text, table))
     };
     relocation.tables.retain(|table| !hidden(&table.table));
@@ -217,15 +215,17 @@ pub(crate) fn for_tenant(
 }
 
 /// The sentence a tenant sees in place of an error that counts the work waiting in its queues.
-const QUEUE_WITHHELD: &str = "Work queued for the tenants did not finish in time, so the run stopped and the tenants \
-     work again; try again later.";
+const QUEUE_WITHHELD: &str = "Work still queued for the tenants held up the run; try again later.";
 
 /// The policy name of a queue table (`TablePolicy::MustBeEmpty`) in a plan.
 const QUEUE_POLICY: &str = "must_be_empty";
 
-/// The sentence a tenant sees in place of one about data its export leaves out.
+/// The action of a queue table in a plan (its due work must run first).
+const QUEUE_ACTION: &str = "drain";
+
+/// The sentence a tenant sees in place of one about data or queued work it may not see.
 const WITHHELD: &str =
-    "This concerns data your tenant's export leaves out; ask the platform staff.";
+    "This concerns data or queued work your tenant cannot see; ask the platform staff.";
 
 /// Code of the blocker a tenant sees when conflicts or reasons about data its export leaves out were left out.
 pub(crate) const WITHHELD_CODE: &str = "tenancy.relocation_withheld";

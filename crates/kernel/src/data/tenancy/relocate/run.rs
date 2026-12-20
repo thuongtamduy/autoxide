@@ -447,7 +447,8 @@ impl TenantRelocations {
     }
 
     /// Request / run `id` of tenant `tenant` (the source tenant); one of another tenant → not found. Tables the
-    /// tenant's data export leaves out (`Manifest::unexported_tables`) are left out of it too (no row count).
+    /// tenant may not see (`Manifest::unexported_tables` and the tables that follow them) and the job / event queues
+    /// are left out of it (no row count).
     pub async fn get_own(
         &self,
         tenant: &TenantContext,

@@ -587,7 +587,7 @@ impl Worker {
                 .and_where(Expr::col(Alias::new("id")).eq(id))
                 .and_where(Expr::col(Alias::new("failed_at")).is_not_null())
                 .to_owned();
-            let hides = super::migration::carries_hidden(&table);
+            let hides = super::migration::has_hidden(database.fresh_connection(), &table).await?;
             if hides {
                 select.column(Alias::new(super::migration::HIDDEN));
             }

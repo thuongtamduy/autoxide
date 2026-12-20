@@ -497,6 +497,33 @@ async fn bang_job_tao_lai_khong_co_cot_an_van_chay() {
             .await
             .unwrap();
         assert_eq!(retry.status_code(), StatusCode::OK, "{}", retry.json());
+
+        // Cột có ở database mà sổ đọc lúc khởi động không có (bản sao đọc trễ lúc khởi động…): nơi xếp và nơi lọc hỏi lại
+        // database — job ẩn xếp được và không hiện với khách; không bao giờ coi "không có trong sổ" là "không có job ẩn".
+        app.database()
+            .write()
+            .execute_unprepared("ALTER TABLE redo_jobs ADD COLUMN hidden BOOLEAN NULL")
+            .await
+            .unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let hidden = jobs
+            .enqueue(
+                &transaction,
+                &tenant,
+                &Redone,
+                EnqueueOptions::default().max_attempts(1).hidden(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        transaction.commit().await.unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let list = app.get("/api/v1/kernel/dead-letter/jobs?module=redo").token("ops").send().await;
+        let list = list.unwrap().json();
+        assert!(!ids(&list).contains(&hidden.to_string()), "{list}");
+        let failed =
+            worker.list("redo", autoxide_kernel::job::JobStatus::Failed, 10).await.unwrap();
+        assert!(failed.iter().any(|job| job.id == hidden), "{failed:?}");
     })
     .await
     .unwrap();

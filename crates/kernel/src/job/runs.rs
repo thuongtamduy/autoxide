@@ -64,7 +64,8 @@ impl crate::event::Event for JobRetried {
 }
 
 /// Records the tracking row for job `id` of module `module` that was just queued (in the same transaction
-/// as `enqueue`). `label`: an English sentence for the viewer (e.g. "Export of the submissions of
+/// as `enqueue`). A job queued hidden from the tenant's staff (`EnqueueOptions::hidden`) cannot be tracked: the
+/// call fails. `label`: an English sentence for the viewer (e.g. "Export of the submissions of
 /// “Contact”").
 #[allow(clippy::too_many_arguments)]
 pub async fn track<C: crate::db::Executor>(
@@ -78,6 +79,26 @@ pub async fn track<C: crate::db::Executor>(
     org_id: Option<Uuid>,
 ) -> Result<(), Error> {
     let connection = &crate::db::Via::of(connection);
+    // Job ẩn khỏi nhân sự của khách (`EnqueueOptions::hidden`) không có dòng theo dõi: dòng đó hiện ở
+    // `GET /api/v1/kernel/jobs` và chạy lại được qua `POST /jobs/{id}/retry`, trong khi dead-letter giấu nó.
+    let table = crate::job::table_name(module);
+    if crate::job::migration::has_hidden(connection, &table).await? {
+        let select = SqlQuery::select()
+            .column(Alias::new(crate::job::migration::HIDDEN))
+            .from(Alias::new(&table))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("id")).eq(id))
+            .to_owned();
+        let hidden = match connection.query_one(&select).await? {
+            Some(row) => row.try_get::<Option<bool>>("", crate::job::migration::HIDDEN)?,
+            None => None,
+        };
+        if hidden == Some(true) {
+            return Err(Error::internal(format!(
+                "job {id} of `{module}` is hidden from the tenant's staff, so it cannot be tracked"
+            )));
+        }
+    }
     let now = crate::job::queue::now();
     let insert = SqlQuery::insert()
         .into_table(Alias::new(TABLE))
@@ -285,6 +306,7 @@ mod tests {
     use super::*;
     use crate::config::{ConfigReader, ConfigSource, DatabaseConfig};
     use crate::database::Database;
+    use crate::job::EnqueueOptions;
     use crate::migration::{Migrator, ModuleMigrations};
     use autoxide_testkit::TestDatabase;
 
@@ -331,6 +353,61 @@ mod tests {
             let found =
                 runs.get(&tenant, &crate::access::Principal::new(user, []), id).await.unwrap();
             assert_eq!(found.id, id);
+        })
+        .await
+        .unwrap();
+    }
+
+    // Job ẩn khỏi nhân sự của khách không có dòng theo dõi (dòng đó hiện ở `GET /kernel/jobs` và chạy lại được ở
+    // đó): `track` từ chối; job thường thì theo dõi được.
+    #[tokio::test]
+    async fn job_an_khong_theo_doi_duoc() {
+        TestDatabase::run(async |test| {
+            migrated(test.url()).await;
+            let database = connect(&[("DATABASE_URL", test.url())]).await;
+            let tenant = TenantContext::default_on(database.clone());
+            let queue = crate::job::JobQueue::new("kernel");
+            let transaction = tenant.db().begin_write().await.unwrap();
+            let via = crate::db::Via::of(&transaction);
+            let mut ids = Vec::new();
+            for options in [EnqueueOptions::default(), EnqueueOptions::default().hidden()] {
+                let id = queue
+                    .enqueue_value(
+                        &via,
+                        tenant.id(),
+                        "kernel.test_job",
+                        serde_json::json!({}),
+                        options,
+                    )
+                    .await
+                    .unwrap()
+                    .unwrap();
+                ids.push(id);
+            }
+            let shown = track(
+                &transaction,
+                &tenant,
+                "kernel",
+                ids[0],
+                "kernel.test_job",
+                "Shown",
+                None,
+                None,
+            );
+            shown.await.unwrap();
+            let hidden = track(
+                &transaction,
+                &tenant,
+                "kernel",
+                ids[1],
+                "kernel.test_job",
+                "Hidden",
+                None,
+                None,
+            );
+            let refused = hidden.await.unwrap_err();
+            assert!(format!("{refused:?}").contains("hidden"), "{refused:?}");
+            transaction.rollback().await.unwrap();
         })
         .await
         .unwrap();

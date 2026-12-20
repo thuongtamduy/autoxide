@@ -1965,12 +1965,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kế hoạch hay lượt chạy, không xung đột / cảnh báo về chúng, tổng tính lại; câu nhắc tên chúng (kể cả câu thô của
   database), lỗi nội bộ và số xung đột sau kế hoạch thay bằng câu chung; xung đột / lý do chặn bị che thay bằng đúng
   một lý do chặn `tenancy.relocation_withheld` (không số; `ready` giữ nguyên). Nhân sự nền tảng thấy đủ (họ chạy lượt).
-  Bảng `follow` / `referenced` theo bảng ẩn (mọi tầng) tự ẩn theo, lúc khởi động (không bắt module khai). Hàng đợi job
-  / event (`must_be_empty`) cũng ẩn (số việc chờ gồm job ẩn), cùng lỗi nêu số việc chờ (`tenancy.relocation_drain_timeout`,
-  `tenant_move_busy`). Job ẩn khỏi nhân sự của khách (`EnqueueOptions::hidden`, cột `hidden` thêm bằng bước bảng phụ
-  `h0003_jobs_hidden`; `mail` dùng cho thư riêng tư): không có trong dead-letter (`kernel.jobs.read` là quyền của khách),
-  chạy lại theo id trả 404; người vận hành vẫn thấy (`autoxide jobs failed`). Giới hạn: câu `tenancy.relocation_withheld`
-  luôn tiếng Anh như phần còn lại của kế hoạch đã lưu.
+  Bảng theo bảng ẩn (mọi tầng) tự ẩn theo, tính lúc khởi động (không bắt module khai): bảng `follow` bảng ẩn — khỏi
+  bản xuất lẫn góc nhìn này; bảng `referenced` bởi / `handled_by` bảng ẩn — chỉ khỏi góc nhìn này (là dữ liệu riêng,
+  vẫn vào bản xuất). Hàng đợi job / event (`must_be_empty`) cũng ẩn (số việc chờ gồm job ẩn), cùng lỗi nêu số việc chờ
+  (`tenancy.relocation_drain_timeout`, `tenant_move_busy` → câu "chạy lại sau"). Job ẩn khỏi nhân sự của khách
+  (`EnqueueOptions::hidden`, cột `hidden` thêm bằng bước bảng phụ `h0003_jobs_hidden`; `mail` dùng cho thư riêng tư):
+  không có trong dead-letter (`kernel.jobs.read` là quyền của khách), chạy lại theo id trả 404, không theo dõi được
+  (`runs::track` từ chối); người vận hành vẫn thấy và chạy lại (`autoxide jobs failed` / `retry`, không ghi event vào
+  khách). Sổ bảng có cột đọc từ database chính lúc khởi động; bảng không có trong sổ thì nơi lọc / xếp job ẩn hỏi lại
+  database (không coi "thiếu sổ" là "không có job ẩn"). Giới hạn: module bỏ rồi tạo lại bảng job thì bảng mới không có
+  cột — job thường vẫn chạy, job ẩn bị từ chối; sổ là của cả tiến trình theo tên bảng (mọi database cùng migration —
+  placement chưa nâng `h0003` thì job xếp vào nó lỗi tới khi nâng); câu `tenancy.relocation_withheld` luôn tiếng Anh như
+  phần còn lại của kế hoạch đã lưu.
 - **Gộp ánh xạ dòng dựng sẵn trùng nhau** (`Relocation::merge_remap(table, references, hook)`, trait `MergeRemap`):
   hai khách độc lập cùng có dòng dựng sẵn mang tên duy nhất (role `admin`), gộp thì trùng unique. Module trả cặp một-một
   (id ở khách bị gộp, id dòng sống ở khách nhận mà khách bị gộp không giữ) theo cột `id`, tối đa 1000; cặp `X → X`

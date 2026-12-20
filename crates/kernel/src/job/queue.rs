@@ -34,7 +34,9 @@ pub struct EnqueueOptions {
     pub unique_aliases: Vec<String>,
     /// Left out of what the tenant's own staff see of its queues (the dead-letter list, a split / merge they asked
     /// for): work whose mere existence would disclose a person to them, such as mail whose sender hid the recipient
-    /// from the tenant's administrators. Platform operators still see it (`autoxide jobs failed`).
+    /// from the tenant's administrators. Platform operators still see it (`autoxide jobs failed`); retrying it there
+    /// records no event in the tenant. Such a job cannot be tracked (`runs::track` fails), and `enqueue` fails when
+    /// the module's job table was created again after the kernel added the `hidden` column to it.
     pub hidden: bool,
 }
 
@@ -222,7 +224,9 @@ impl JobQueue {
         ];
         // Job ẩn khỏi nhân sự của khách: cột `hidden` (`NULL` = thấy được; chỉ ghi `TRUE` cho job ẩn). Bảng chưa có cột
         // (module bỏ rồi tạo lại bảng job): job thường vẫn xếp được, job ẩn thì không — không để nó thành job khách thấy.
-        let hides = super::migration::carries_hidden(&self.table);
+        // Sổ thiếu bảng mà job cần ẩn: hỏi lại database (sổ đọc lúc khởi động có thể thiếu bảng) trước khi từ chối.
+        let hides = super::migration::carries_hidden(&self.table)
+            || (options.hidden && super::migration::has_hidden(connection, &self.table).await?);
         if hides {
             columns.push(Alias::new(super::migration::HIDDEN));
             values.push(options.hidden.then_some(true).into());
