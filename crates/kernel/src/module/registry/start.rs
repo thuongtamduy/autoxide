@@ -251,6 +251,15 @@ impl Modules {
                 unexported_tables.push(table);
             }
         }
+        // Bảng đi theo bảng không xuất tự ẩn theo, không bắt module nhớ khai (tới khi không thêm được, mọi tầng):
+        // - bản xuất dữ liệu khách bỏ bảng `follow` (dòng con của dòng ẩn) và bảng `handled_by` (dẫn xuất từ nó: đầu
+        //   chuỗi băm, bộ đếm);
+        // - góc nhìn của khách về lượt tách / gộp bỏ thêm bảng `referenced` bởi bảng ẩn: số dòng chép theo bảng ẩn lộ số
+        //   dòng của bảng ẩn. Bảng `referenced` là thực thể riêng (tài khoản…): vẫn vào bản xuất.
+        let policies: Vec<(&'static str, crate::tenancy::relocate::TablePolicy)> =
+            every().flat_map(|module| module.manifest().relocation.tables().to_vec()).collect();
+        let withheld_tables = follow_hidden(unexported_tables.clone(), &policies, true);
+        let unexported_tables = follow_hidden(unexported_tables, &policies, false);
         let mut control_plane = self.control_plane_tables();
         control_plane
             .extend(self.dormant.iter().flat_map(|module| module.manifest().control_plane_tables));
@@ -300,11 +309,80 @@ impl Modules {
             retained_keys,
             secret_columns,
             unexported_tables,
+            withheld_tables,
             policies,
             dormant,
             erase_hooks,
         });
         self.backlog.fill(self.job_modules(), self.events.modules());
         Ok(())
+    }
+}
+
+/// `hidden` and every table that follows one of them (at any depth): `follow` a hidden table or `handled_by` one (rows
+/// derived from its rows), and with `counted` also `referenced` by one (its row count in a split / merge plan follows the
+/// hidden table's rows; its rows are data of their own and stay in the export).
+fn follow_hidden(
+    mut hidden: Vec<&'static str>,
+    policies: &[(&'static str, crate::tenancy::relocate::TablePolicy)],
+    counted: bool,
+) -> Vec<&'static str> {
+    use crate::tenancy::relocate::TablePolicy;
+    loop {
+        let before = hidden.len();
+        for (table, policy) in policies {
+            if hidden.contains(table) {
+                continue;
+            }
+            let follows = match policy {
+                TablePolicy::FollowParent { parent_table, .. } => hidden.contains(parent_table),
+                TablePolicy::Referenced { by_table, .. } => counted && hidden.contains(by_table),
+                // Bảng dẫn xuất xử lý cùng bảng ẩn (đầu chuỗi băm, bộ đếm…): lộ số dòng của nó ở cả hai nơi.
+                TablePolicy::HandledBy { by } => hidden.contains(by),
+                _ => false,
+            };
+            if follows {
+                hidden.push(table);
+            }
+        }
+        if hidden.len() == before {
+            return hidden;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::follow_hidden;
+    use crate::tenancy::relocate::TablePolicy;
+
+    // Bản xuất kéo theo chuỗi `follow` và bảng `handled_by` (mọi tầng); góc nhìn tách / gộp kéo thêm `referenced` (và bảng
+    // `follow` những bảng đó); bảng khác giữ nguyên.
+    #[test]
+    fn bang_di_theo_bang_an_an_theo() {
+        let follow = |parent| TablePolicy::FollowParent {
+            parent_table: parent,
+            column: "p",
+            parent_column: "id",
+        };
+        let policies = vec![
+            ("x_items", follow("x_private")),
+            ("x_notes", follow("x_items")),
+            (
+                "x_people",
+                TablePolicy::Referenced { by_table: "x_private", by_column: "p", column: "id" },
+            ),
+            ("x_people_tags", follow("x_people")),
+            ("x_head", TablePolicy::HandledBy { by: "x_private" }),
+            ("x_other", TablePolicy::ByOrg { column: "org_id" }),
+        ];
+        let exported = follow_hidden(vec!["x_private"], &policies, false);
+        assert_eq!(exported, ["x_private", "x_items", "x_notes", "x_head"]);
+        let mut counted = follow_hidden(vec!["x_private"], &policies, true);
+        counted.sort_unstable();
+        assert_eq!(
+            counted,
+            ["x_head", "x_items", "x_notes", "x_people", "x_people_tags", "x_private"]
+        );
     }
 }

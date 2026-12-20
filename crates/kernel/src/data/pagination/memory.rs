@@ -68,7 +68,7 @@ pub fn page_of<T, K: AsRef<str>>(
     });
     Ok(Page {
         data: rest.into_iter().map(|(_, item)| item).collect(),
-        pagination: Pagination { limit: request.limit, next_cursor, total },
+        pagination: Pagination { limit: request.limit, next_cursor, total, resume_cursor: None },
     })
 }
 

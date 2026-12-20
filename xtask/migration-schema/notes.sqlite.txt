@@ -130,6 +130,30 @@
     index notes_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
     index notes_events_recipient_idx (tenant_id, recipient_user_id, id)
 
+## h0003_jobs_hidden
+~ table notes_jobs
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column kind varchar(128) NOT NULL
+    column payload text NOT NULL
+    column run_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column max_attempts integer NOT NULL
+    column claimed_by varchar(64) NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column completed_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column unique_key varchar(200) NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column traceparent varchar(64) NULL
+    column hidden boolean NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index (auto) (tenant_id, unique_key)
+    index notes_jobs_dead_letter_idx (tenant_id, id)
+    index notes_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
+    index notes_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
 ## m0002_changes_record_index
 ~ table notes_changes
     column id uuid_text NOT NULL

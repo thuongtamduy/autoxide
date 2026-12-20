@@ -22,6 +22,10 @@ use crate::pagination::{Page, Pagination};
 use crate::tenancy::TenantContext;
 use crate::time::Timestamp;
 
+/// How much of the oldest end of the retention period a first sync (no change position yet) leaves out: a position
+/// there would expire before the device asks for the next page.
+const FIRST_SYNC_MARGIN: jiff::SignedDuration = jiff::SignedDuration::from_hours(1);
+
 /// Where a device is in the feed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Cursor {
@@ -42,14 +46,17 @@ impl Cursor {
     fn parse(raw: &str) -> Option<Self> {
         let mut parts = raw.split('.');
         let change = Uuid::parse_str(parts.next()?).ok()?;
-        let at = cursor_time(change)?;
         let ended = match (parts.next(), parts.next(), parts.next()) {
-            (None, _, _) => (at, Uuid::nil()),
+            (None, _, _) => (cursor_time(change)?, Uuid::nil()),
             (Some(nanos), Some(id), None) => {
                 (Timestamp::from_unix_nanos(nanos.parse().ok()?)?, Uuid::parse_str(id).ok()?)
             }
             _ => return None,
         };
+        // UUID rỗng: chưa qua dòng thay đổi nào (lần gọi không con trỏ); còn lại phải là UUIDv7 của một dòng.
+        if !change.is_nil() {
+            cursor_time(change)?;
+        }
         Some(Cursor { change, ended })
     }
 }
@@ -102,10 +109,18 @@ impl SyncLog {
         // Mốc tách / gộp khách (`relocation`): con trỏ cũ hơn mốc → tải lại từ đầu; không con trỏ thì đọc sau mốc (thiết
         // bị vừa tải lại danh sách), và không trả con trỏ nào cũ hơn mốc.
         let reset = relocation::last_reset(connection, &self.table, tenant.id()).await?;
-        if let (Some(cursor), Some(reset)) = (cursor, reset)
-            && cursor.change < reset
-        {
-            return Err(expired());
+        // Vị trí dòng thay đổi của con trỏ; UUID rỗng = "từ đầu" (lần gọi không con trỏ chưa qua dòng nào).
+        let passed = cursor.map(|cursor| cursor.change).filter(|change| !change.is_nil());
+        // Con trỏ trước lần tách / gộp khách: dòng thay đổi trước mốc, hay (chưa qua dòng nào — lần đồng bộ đầu) vị trí
+        // chia sẻ kết thúc trước mốc: danh sách thiết bị đã tải cũ hơn mốc.
+        if let (Some(cursor), Some(reset)) = (cursor, reset) {
+            let before = match passed {
+                Some(change) => change < reset,
+                None => cursor_time(reset).is_some_and(|at| cursor.ended.0 < at),
+            };
+            if before {
+                return Err(expired());
+            }
         }
         // Không bao giờ dưới mốc: mọi dòng trả ra đều sau mốc, và dòng trước mốc đều đã commit (khách đứng yên
         // `moving` lúc tách / gộp), nên nâng con trỏ lên mốc không bỏ sót gì.
@@ -116,27 +131,42 @@ impl SyncLog {
 
         // Chia sẻ cho người gọi đã kết thúc / hết hạn sau con trỏ: kết thúc không ghi dòng thay đổi của module, và dòng
         // thay đổi cũ của bản ghi giờ bị lọc khỏi luồng của họ — kiểm lại bản ghi (tải lại theo quyền hiện tại; không còn
-        // đọc được thì là dấu xoá). Không con trỏ thì thiết bị vừa tải lại danh sách: không cần (vị trí bắt đầu ở mốc ổn
-        // định).
+        // đọc được thì là dấu xoá). Không con trỏ (thiết bị vừa tải danh sách): từ đầu hạn giữ, như dòng thay đổi — chia
+        // sẻ kết thúc giữa lúc tải danh sách và lúc gọi cũng tới, dù danh sách đọc bản sao trễ.
         //
-        // Hai phần. Đã ổn định (tới mốc ổn định): phân trang keyset, vị trí đi qua chúng. Mới (sau mốc): chỉ gửi kèm phần
+        // Hai phần. Đã ổn định (trước mốc ổn định): phân trang keyset, vị trí đi qua chúng. Mới (từ mốc): chỉ gửi kèm phần
         // trang còn trống, vị trí KHÔNG vượt mốc — lệnh kết thúc commit muộn (lúc kết thúc trước một mục đã gửi) vẫn tới,
         // mục mới có thể đến lại (vô hại), và gửi ngay chứ không chờ mốc.
-        let start_ended = cursor.map_or(floor, |cursor| cursor.ended);
-        let shared = resource.shares.is_some() && cursor.is_some();
+        //
+        // Rào nút xét NGAY khi đọc, trước khi tính vị trí: vị trí chỉ dừng ở mục trả ra hay ở mốc ổn định, không bao giờ
+        // ở chia sẻ bị rào lọc (con trỏ không lộ id hay lúc kết thúc của nó). Đọc tiếp từng lô tới khi đủ `limit + 1` mục
+        // qua rào hay hết phần đã ổn định.
+        // Không con trỏ: từ đầu hạn giữ, nhưng không trước mốc tách / gộp khách (danh sách tải sau mốc đã phản ánh các
+        // lần kết thúc trước mốc; con trỏ trước mốc bị 410 — trả ra thì thiết bị tải lại mãi).
+        // Bỏ giờ đầu của hạn giữ: dòng ở đó (chưa tới lượt dọn) cho ra con trỏ sắp quá hạn — 410 ngay lần gọi sau, thiết
+        // bị tải lại rồi lại nhận đúng trang đó. Danh sách vừa tải đã có các thay đổi ấy.
+        let origin = std::cmp::max(
+            Timestamp::now() - self.keep + FIRST_SYNC_MARGIN,
+            reset.and_then(cursor_time).unwrap_or_default(),
+        );
+        let start_ended = cursor.map_or((origin, Uuid::nil()), |cursor| cursor.ended);
+        let shared = resource.shares.is_some();
+        let take = u64::from(limit) + 1;
         let mut ended = Vec::new();
         if shared {
-            let take = u64::from(limit) + 1;
-            ended = self
-                .ended_shares(
-                    connection,
-                    tenant,
-                    principal,
-                    resource,
-                    (start_ended, settled_at),
-                    take,
-                )
-                .await?;
+            let mut from = start_ended;
+            loop {
+                let span = (from, settled_at);
+                let batch =
+                    self.ended_shares(connection, tenant, principal, resource, span, take).await?;
+                let Some((_, last)) = batch.last() else { break };
+                from = *last;
+                let exhausted = (batch.len() as u64) < take;
+                ended.extend(self.shown(connection, tenant, principal, resource, batch).await?);
+                if exhausted || ended.len() > size {
+                    break;
+                }
+            }
         }
         let more_ended = ended.len() > size;
         ended.truncate(size);
@@ -157,9 +187,13 @@ impl SyncLog {
                 .cond_where(scope)
                 .order_by((alias.clone(), Alias::new("id")), Order::Asc)
                 .limit(room as u64 + 1);
-            if let Some(after) = cursor.map(|cursor| cursor.change).or(reset) {
-                select.and_where(column("id").gt(after));
-            }
+            // Chưa qua dòng nào: từ đầu hạn giữ (như vị trí chia sẻ kết thúc), không trước mốc tách / gộp khách. Mép này
+            // tính lại ở mỗi lần gọi: con trỏ chưa qua dòng nào (trang đầu chỉ có chia sẻ kết thúc) đi tiếp sau đó thì
+            // dòng trong khoảng mép dịch đi (gần hết hạn giữ, danh sách vừa tải đã có) không gửi — chủ ý.
+            let after = passed.unwrap_or_else(|| {
+                std::cmp::max(reset.unwrap_or_default(), settled_cursor(origin))
+            });
+            select.and_where(column("id").gt(after));
             for row in connection.query_all(&select).await? {
                 rows.push((
                     row.try_get::<Uuid>("", "id")?,
@@ -171,14 +205,14 @@ impl SyncLog {
             rows.truncate(room);
         }
         let mut more = more_ended || more_rows;
-        // Chia sẻ kết thúc sau mốc: chỉ trong chỗ trống còn lại (không làm trang dài hơn `limit`, không chiếm chỗ của dòng
+        // Chia sẻ kết thúc từ mốc: chỉ trong chỗ trống còn lại (không làm trang dài hơn `limit`, không chiếm chỗ của dòng
         // thay đổi — không thì `next` đọc lại chúng mãi), chỉ khi phần đã ổn định đã hết. Trang cuối hết chỗ mà còn mục
         // như vậy: báo còn trang sau — trang đó không còn dòng thay đổi nên có chỗ (vị trí dòng thay đổi đã tiến, không
         // lặp); quá `limit` mục thì phần dư chờ qua mốc rồi tới theo trang như thường.
         if shared && !more {
             let left = size - ended.len() - rows.len();
             let after = std::cmp::max(start_ended, floor);
-            let mut recent = self
+            let recent = self
                 .ended_shares(
                     connection,
                     tenant,
@@ -188,6 +222,7 @@ impl SyncLog {
                     left as u64 + 1,
                 )
                 .await?;
+            let mut recent = self.shown(connection, tenant, principal, resource, recent).await?;
             if recent.len() > left && !rows.is_empty() {
                 more = true;
             }
@@ -195,13 +230,14 @@ impl SyncLog {
             ended.extend(recent);
         }
 
-        // Vị trí sau trang này. Dòng thay đổi: dòng cuối (còn trang sau), hay mốc ổn định (đã đọc hết). Chia sẻ kết thúc:
-        // mục đã ổn định cuối (còn mục sau), hay mốc ổn định (đã đọc hết) — không bao giờ vượt mốc, kể cả `next`. Vị trí
-        // trong con trỏ của từng mục cũng không vượt mốc.
+        // Vị trí sau trang này. Dòng thay đổi: dòng cuối (còn trang sau), giữ nguyên (trang chỉ có chia sẻ kết thúc), hay
+        // mốc ổn định (đã đọc hết). Chia sẻ kết thúc: mục đã ổn định cuối (còn mục sau), hay mốc ổn định (đã đọc hết) —
+        // không bao giờ vượt mốc, kể cả `next`. Vị trí trong con trỏ của từng mục cũng không vượt mốc.
+        let held = passed.unwrap_or_default();
         let change_end = match rows.last() {
             Some((id, _, _)) if more => std::cmp::min(*id, settled),
-            None if more => cursor.map_or(settled, |cursor| cursor.change),
-            _ => std::cmp::max(settled, cursor.map(|cursor| cursor.change).unwrap_or_default()),
+            None if more => held,
+            _ => std::cmp::max(settled, held),
         };
         let ended_end = match ended.last() {
             Some((_, position)) if more_ended => *position,
@@ -228,11 +264,6 @@ impl SyncLog {
             .copied()
             .collect();
         gone.reverse();
-        if !gone.is_empty() {
-            let ids: Vec<Uuid> = gone.iter().map(|(record, _)| *record).collect();
-            let shown = self.through_fence(connection, tenant, principal, resource, &ids).await?;
-            gone.retain(|(record, _)| shown.contains(record));
-        }
 
         let mut alive: Vec<Uuid> = gone.iter().map(|(record, _)| *record).collect();
         alive.extend(
@@ -261,8 +292,7 @@ impl SyncLog {
         let mut items = Vec::with_capacity(gone.len() + last.len());
         // Mục chia sẻ đã kết thúc đi trước, mỗi mục mang vị trí của chính nó (dòng thay đổi chưa qua): thiết bị lưu con
         // trỏ sau từng mục rồi dừng giữa trang thì lần sau tiếp đúng chỗ.
-        // Mục chia sẻ kết thúc chỉ có khi có con trỏ: vị trí dòng thay đổi của chúng là con trỏ đó.
-        let held = cursor.map_or(change_end, |cursor| cursor.change);
+        // Vị trí dòng thay đổi của chúng là của con trỏ (UUID rỗng khi chưa qua dòng nào).
         for (record, position) in &gone {
             let at = Cursor { change: held, ended: std::cmp::min(*position, floor) };
             items.push(item(*record, at, false));
@@ -280,7 +310,9 @@ impl SyncLog {
         {
             final_item.cursor = end.encode();
         }
-        Ok(Page { data: items, pagination: Pagination::new(limit, next) })
+        // Mọi trang mang vị trí cuối trang, kể cả trang rỗng: lần đồng bộ sau đi tiếp từ đây.
+        let pagination = Pagination::new(limit, next).with_resume_cursor(Some(end.encode()));
+        Ok(Page { data: items, pagination })
     }
 
     /// The shares of the kind of `resource` to `principal` that ended or expired after position `after` and before
@@ -295,22 +327,27 @@ impl SyncLog {
         take: u64,
     ) -> Result<Vec<(Uuid, (Timestamp, Uuid))>, Error> {
         let Some(kind) = resource.shares else { return Ok(Vec::new()) };
-        let Some(statements) =
-            principal.shares_ended_after(tenant.id(), &resource.read, &kind, after, until, take)
-        else {
-            return Ok(Vec::new());
-        };
-        let mut ended = Vec::new();
-        for statement in statements {
-            for row in connection.query_all(&statement).await? {
-                let record = row.try_get_by_index::<Uuid>(0)?;
-                let at = row.try_get_by_index::<Timestamp>(1)?;
-                ended.push((record, (at, row.try_get_by_index::<Uuid>(2)?)));
-            }
+        principal
+            .shares_ended(connection, (tenant.id(), &resource.read, &kind), (after, until), take)
+            .await
+    }
+
+    /// The entries of `batch` whose record the caller's unit fence lets the feed name ([`through_fence`](Self::through_fence)),
+    /// in the same order.
+    async fn shown<C: ConnectionTrait>(
+        &self,
+        connection: &C,
+        tenant: &TenantContext,
+        principal: &Principal,
+        resource: &SyncResource,
+        batch: Vec<(Uuid, (Timestamp, Uuid))>,
+    ) -> Result<Vec<(Uuid, (Timestamp, Uuid))>, Error> {
+        if batch.is_empty() {
+            return Ok(batch);
         }
-        ended.sort_by_key(|(_, position)| *position);
-        ended.truncate(usize::try_from(take).unwrap_or(usize::MAX));
-        Ok(ended)
+        let ids: Vec<Uuid> = batch.iter().map(|(record, _)| *record).collect();
+        let shown = self.through_fence(connection, tenant, principal, resource, &ids).await?;
+        Ok(batch.into_iter().filter(|(record, _)| shown.contains(record)).collect())
     }
 
     /// The records among `ids` the caller's unit fence lets the feed name (every one when there is no fence): with a

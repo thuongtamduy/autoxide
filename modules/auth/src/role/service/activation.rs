@@ -302,6 +302,8 @@ impl RoleService {
             return Err(Error::validation(problems));
         }
         let user_id = principal.user_id();
+        // Ngoài transaction: cài đặt khách (có cache) không đọc trong transaction ghi.
+        let all_staff = self.mfa_policy.all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người dùng: hai lần kích hoạt đồng thời của cùng người nối đuôi nhau (không tạo hai lần sống).
         let locked = transaction
@@ -399,6 +401,15 @@ impl RoleService {
         }
         let role =
             transaction.find::<RoleRow>().filter(RoleRow::ID.eq(input.role_id)).one().await?;
+        // Dưới khoá dòng người dùng (như lệnh gỡ yếu tố thứ hai): role cần MFA mà tài khoản không còn yếu tố thứ hai
+        // nào thì không kích hoạt — lệnh gỡ chạy trước thì ở đây thấy; chạy sau thì nó kết thúc lần kích hoạt này.
+        if let Some(role) = &role
+            && super::activation_needs_mfa(&transaction, role, user_id, all_staff).await?
+            && !super::has_second_factor(&transaction, user_id).await?
+        {
+            transaction.rollback().await?;
+            return Err(super::role_requires_mfa());
+        }
         let role_name = role.map(|role| role.name).unwrap_or_default();
         let id = Uuid::now_v7();
         let mut row = ActivationRow {
@@ -644,6 +655,23 @@ pub(crate) async fn end_all_of_user(
         withdraw(shares, transaction, tenant, actor, &[user_id]).await?;
     }
     Ok(())
+}
+
+/// Kết thúc mọi lần kích hoạt của `user_id` (và rút chia sẻ làm lúc giữ quyền tạm) khi tài khoản vừa mất yếu tố thứ hai
+/// cuối cùng (TOTP đã xác nhận, passkey), trong `transaction` của lệnh gỡ — bên gọi đã khoá dòng người dùng trước khi gỡ,
+/// nên thứ tự khoá như mọi đường kết thúc: người dùng → lần kích hoạt → chia sẻ. Còn yếu tố khác thì không làm gì.
+pub(crate) async fn end_if_second_factor_lost(
+    transaction: &autoxide_kernel::db::TenantTx,
+    tenant: &TenantContext,
+    outbox: &autoxide_kernel::event::Outbox,
+    shares: Option<&autoxide_kernel::unstable::access::Shares>,
+    actor: Actor,
+    user_id: Uuid,
+) -> Result<(), Error> {
+    if super::has_second_factor(transaction, user_id).await? {
+        return Ok(());
+    }
+    end_all_of_user(transaction, tenant, outbox, shares, actor, user_id).await
 }
 
 // Rút trong `transaction` chia sẻ những người `users` làm lúc giữ quyền tạm (quyền tạm của họ vừa kết thúc sớm): chúng

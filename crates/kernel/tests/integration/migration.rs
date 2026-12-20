@@ -271,7 +271,12 @@ async fn helper_tables_tao_bang_event_va_job_dung_luat() {
         let names: Vec<&str> = applied.iter().map(|state| state.name.as_str()).collect();
         assert_eq!(
             names,
-            ["m0001_create_demo", "h0001_jobs_dead_letter_idx", "h0002_events_request_origin"]
+            [
+                "m0001_create_demo",
+                "h0001_jobs_dead_letter_idx",
+                "h0002_events_request_origin",
+                "h0003_jobs_hidden"
+            ]
         );
         assert!(has_table(&db, "demo_events").await);
         assert!(has_table(&db, "demo_jobs").await);
@@ -281,7 +286,7 @@ async fn helper_tables_tao_bang_event_va_job_dung_luat() {
             Vec::<String>::new()
         );
 
-        migrator.down(&db, "demo", 3).await.unwrap();
+        migrator.down(&db, "demo", 4).await.unwrap();
         assert!(!has_table(&db, "demo_events").await);
         assert!(!has_table(&db, "demo_jobs").await);
     })

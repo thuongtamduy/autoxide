@@ -154,7 +154,6 @@ pub(crate) struct ClientDirectory {
 
 impl ClientDirectory {
     pub(crate) fn new(allow_private_networks: bool, issuer: String) -> Result<Self, Error> {
-        autoxide_kernel::unstable::tls::install_crypto_provider();
         let mut builder = reqwest::Client::builder()
             .timeout(FETCH_TIMEOUT)
             // Địa chỉ đã kiểm là địa chỉ được gọi: không theo chuyển hướng (CIMD -03 §6).

@@ -27218,6 +27218,14 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "resume_cursor": {
+            "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "total": {
             "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
             "example": 1234,
@@ -44204,7 +44212,7 @@
                 }
               }
             },
-            "description": "Called with an API key or a token given to an app (`auth.session_required`), you are not eligible for this role in this unit (`auth.role_not_eligible`), or the account is disabled (`auth.user_disabled`)."
+            "description": "Called with an API key or a token given to an app (`auth.session_required`), you are not eligible for this role in this unit (`auth.role_not_eligible`), the role requires two-step sign-in and your account has no second factor (`auth.role_requires_mfa`), or the account is disabled (`auth.user_disabled`)."
           },
           "409": {
             "content": {
@@ -61436,7 +61444,7 @@
     },
     "/api/v1/kernel/dead-letter/jobs": {
       "get": {
-        "description": "Requires `kernel.jobs.read`. The dead-letter queue of one module's job queue in your tenant: jobs\nthat ran out of attempts, with the error of their last run. Fix the cause, then queue them again\nwith `POST /kernel/dead-letter/jobs/{module}/{id}/retry`. Newest first unless `order=asc`; paged\nwith `limit` / `cursor`.",
+        "description": "Requires `kernel.jobs.read`. The dead-letter queue of one module's job queue in your tenant: jobs\nthat ran out of attempts, with the error of their last run. Fix the cause, then queue them again\nwith `POST /kernel/dead-letter/jobs/{module}/{id}/retry`. Newest first unless `order=asc`; paged\nwith `limit` / `cursor`. Jobs hidden from the tenant's staff (mail with a private recipient) are left out,\nso the list can be shorter than what operators see with `autoxide jobs failed`.",
         "operationId": "kernel_list_dead_jobs",
         "parameters": [
           {
@@ -68744,7 +68752,7 @@
     },
     "/api/v1/kernel/tenant/relocation-requests/{id}": {
       "get": {
-        "description": "Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your\ntenant's data export leaves out are left out here too (no row count, conflict or warning about them).",
+        "description": "Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your\ntenant may not see (those its data export leaves out and the tables that follow them) and the job / event\nqueues are left out (no row count, conflict or warning about them).",
         "operationId": "kernel_get_relocation_request",
         "parameters": [
           {

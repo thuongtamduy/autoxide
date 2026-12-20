@@ -272,6 +272,9 @@ impl PasskeyService {
         user_id: Uuid,
     ) -> Result<u64, Error> {
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng người dùng trước (như kích hoạt quyền tạm): mất yếu tố thứ hai cuối cùng và kích hoạt role cần MFA
+        // xét lần lượt.
+        crate::user::lock_row_in(&transaction, user_id).await?;
         let rows =
             transaction.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).all().await?;
         for row in &rows {
@@ -279,6 +282,11 @@ impl PasskeyService {
             let event = removed_event(&row.name, true);
             let subject = events::user_subject(user_id);
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        }
+        if !rows.is_empty() {
+            self.users
+                .end_temporary_access_if_no_second_factor(&transaction, tenant, actor, user_id)
+                .await?;
         }
         transaction.commit().await?;
         let removed = rows.len() as u64;
@@ -295,6 +303,8 @@ impl PasskeyService {
         by_admin: bool,
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng người dùng trước, như `remove_all_for`.
+        crate::user::lock_row_in(&transaction, user_id).await?;
         let row = transaction
             .find::<PasskeyRow>()
             .filter(PasskeyRow::ID.eq(id))
@@ -311,6 +321,10 @@ impl PasskeyService {
         let event = removed_event(&row.name, by_admin);
         self.outbox
             .record(&transaction, tenant, actor, events::user_subject(user_id), &event)
+            .await?;
+        // Passkey cuối và không TOTP: quyền tạm kết thúc, chia sẻ làm bằng nó bị rút.
+        self.users
+            .end_temporary_access_if_no_second_factor(&transaction, tenant, actor, user_id)
             .await?;
         transaction.commit().await?;
         Ok(())

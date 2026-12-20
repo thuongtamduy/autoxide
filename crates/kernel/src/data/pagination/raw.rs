@@ -39,7 +39,10 @@ where
         (true, Some(row)) => Some(super::id_cursor(id_of(row)?, request.order)),
         _ => None,
     };
-    Ok(Page { data: rows, pagination: Pagination { limit: request.limit, next_cursor, total } })
+    Ok(Page {
+        data: rows,
+        pagination: Pagination { limit: request.limit, next_cursor, total, resume_cursor: None },
+    })
 }
 
 /// Converts every row of a page, keeping the page information; the first failing row fails the page.
@@ -152,7 +155,10 @@ pub(crate) async fn fetch_statement_page_filtered<C: ConnectionTrait>(
     } else {
         None
     };
-    Ok(Page { data: found, pagination: Pagination { limit: request.limit, next_cursor, total } })
+    Ok(Page {
+        data: found,
+        pagination: Pagination { limit: request.limit, next_cursor, total, resume_cursor: None },
+    })
 }
 
 /// What one walk over a filtered list needs.

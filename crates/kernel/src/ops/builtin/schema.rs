@@ -273,15 +273,23 @@ impl Migration for ShareLifecycle {
             Index::new("kernel_shares_granted_by_idx")
                 .on("kernel_shares", ["tenant_id", "granted_by", "id"]),
         );
-        // Luồng sync đọc chia sẻ đã kết thúc / đã hết hạn của một khách theo keyset (lúc kết thúc, id).
+        // Luồng sync đọc chia sẻ đã kết thúc / đã hết hạn TỚI một người nhận (người, role, nút, key) của một loại bản ghi
+        // theo keyset (lúc kết thúc, id): mỗi người nhận một khoảng index, không quét chia sẻ của cả khách.
         plan.create_index(
             Index::new("kernel_shares_ended_idx")
-                .on("kernel_shares", ["tenant_id", "ended_at", "id"])
+                .on(
+                    "kernel_shares",
+                    ["tenant_id", "subject_kind", "subject_id", "object_kind", "ended_at", "id"],
+                )
                 .filter("\"ended_at\" IS NOT NULL"),
         );
         plan.create_index(
             Index::new("kernel_shares_expires_idx")
-                .on("kernel_shares", ["tenant_id", "expires_at", "id"]),
+                .on(
+                    "kernel_shares",
+                    ["tenant_id", "subject_kind", "subject_id", "object_kind", "expires_at", "id"],
+                )
+                .filter("\"ended_at\" IS NULL AND \"expires_at\" IS NOT NULL"),
         );
         // Worker dọn dòng đã kết thúc quá hạn giữ của sync (mọi khách): chỉ các dòng đó.
         plan.create_index(

@@ -365,6 +365,7 @@
   "auth.role_activation_exists": "Role này đang có hiệu lực hoặc đang chờ duyệt cho bạn ở nút này; hãy kết thúc nó trước bằng `DELETE /api/v1/auth/me/role-activations/{id}`.",
   "auth.role_activation_not_found": "Không có lần kích hoạt role `{id}` nào của bạn.",
   "auth.role_activation_rule_not_found": "Role `{role_id}` chưa có luật kích hoạt.",
+  "auth.role_requires_mfa": "Role này cần đăng nhập hai bước mà tài khoản của bạn chưa có yếu tố thứ hai nào: bật bằng `POST /api/v1/auth/me/mfa/totp` hoặc thêm passkey bằng `POST /api/v1/auth/me/passkeys/registration`, rồi kích hoạt role lại.",
   "auth.role_not_eligible": "Bạn không đủ điều kiện cho role này ở nút này; quản trị viên đặt bạn đủ điều kiện bằng `PUT /api/v1/auth/users/{id}/memberships` (`eligible_role_ids`).",
   "field:is not a role that can be activated": "không phải role kích hoạt được",
   "field:must be 10 to 500 characters: say why you need the role now": "phải dài 10 đến 500 ký tự: nói vì sao bạn cần role này lúc này",

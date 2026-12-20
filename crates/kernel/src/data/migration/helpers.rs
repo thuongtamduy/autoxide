@@ -111,6 +111,12 @@ pub(crate) const UPGRADES: &[HelperUpgrade] = &[
         up: crate::event::migration::add_origin_columns,
         down: crate::event::migration::drop_origin_columns,
     },
+    HelperUpgrade {
+        name: "h0003_jobs_hidden",
+        table: HelperTable::Jobs,
+        up: crate::job::migration::add_hidden_column,
+        down: crate::job::migration::drop_hidden_column,
+    },
 ];
 
 /// The helper upgrades that follow `migration` of a module: those of the helper tables it creates (in the order of
@@ -166,7 +172,12 @@ mod tests {
     fn nang_cap_bang_phu_dung_ngay_sau_migration_tao_bang() {
         assert_eq!(
             demo().names(),
-            ["demo/m0001_jobs", "demo/h0001_jobs_dead_letter_idx", "demo/m0002_later"]
+            [
+                "demo/m0001_jobs",
+                "demo/h0001_jobs_dead_letter_idx",
+                "demo/h0003_jobs_hidden",
+                "demo/m0002_later"
+            ]
         );
         // Bảng tạo ở migration sau: nâng cấp theo sau đúng migration đó; module không có bảng phụ: không có gì thêm.
         let later = Migrator::new(vec![
@@ -176,7 +187,13 @@ mod tests {
         .unwrap();
         assert_eq!(
             later.names(),
-            ["late/m0001_a", "late/m0002_jobs", "late/h0001_jobs_dead_letter_idx", "bare/m0001_a"]
+            [
+                "late/m0001_a",
+                "late/m0002_jobs",
+                "late/h0001_jobs_dead_letter_idx",
+                "late/h0003_jobs_hidden",
+                "bare/m0001_a"
+            ]
         );
         // Tạo hai lần (bỏ rồi tạo lại): nâng cấp chỉ một lần, sau lần tạo đầu.
         let twice = Migrator::new(vec![ModuleMigrations::new(
@@ -235,7 +252,7 @@ mod tests {
 
             let done = migrator.up(&database).await.unwrap();
             let names: Vec<&str> = done.iter().map(|state| state.name.as_str()).collect();
-            assert_eq!(names, ["h0001_jobs_dead_letter_idx"]);
+            assert_eq!(names, ["h0001_jobs_dead_letter_idx", "h0003_jobs_hidden"]);
             assert!(has_index(&database, INDEX).await);
             assert!(migrator.pending(&database).await.unwrap().is_empty());
             // Đúng một lần: chạy `up` lại không còn gì.
@@ -256,7 +273,7 @@ mod tests {
                 let reverted =
                     crate::migration::rollback::rollback(&migrator, &database, &old).await.unwrap();
                 let names: Vec<&str> = reverted.iter().map(|state| state.name.as_str()).collect();
-                assert_eq!(names, ["h0001_jobs_dead_letter_idx"]);
+                assert_eq!(names, ["h0003_jobs_hidden", "h0001_jobs_dead_letter_idx"]);
                 assert!(!has_index(&database, INDEX).await);
                 migrator.up(&database).await.unwrap();
 
@@ -269,7 +286,7 @@ mod tests {
                         .await
                         .unwrap();
                 let names: Vec<&str> = reverted.iter().map(|state| state.name.as_str()).collect();
-                assert_eq!(names, ["h0001_jobs_dead_letter_idx"]);
+                assert_eq!(names, ["h0003_jobs_hidden", "h0001_jobs_dead_letter_idx"]);
                 migrator.up(&database).await.unwrap();
 
                 // Bản đích của kernel có `h0001` nhưng gỡ migration tạo bảng: bước h đi theo, không để dòng `h…` khi
@@ -280,13 +297,24 @@ mod tests {
                         .await
                         .unwrap();
                 let names: Vec<&str> = reverted.iter().map(|state| state.name.as_str()).collect();
-                assert_eq!(names, ["m0002_later", "h0001_jobs_dead_letter_idx", "m0001_jobs"]);
-                assert_eq!(migrator.pending(&database).await.unwrap().len(), 3);
+                assert_eq!(
+                    names,
+                    [
+                        "m0002_later",
+                        "h0003_jobs_hidden",
+                        "h0001_jobs_dead_letter_idx",
+                        "m0001_jobs"
+                    ]
+                );
+                assert_eq!(migrator.pending(&database).await.unwrap().len(), 4);
                 migrator.up(&database).await.unwrap();
             }
-            let reverted = migrator.down(&database, "demo", 3).await.unwrap();
+            let reverted = migrator.down(&database, "demo", 4).await.unwrap();
             let names: Vec<&str> = reverted.iter().map(|state| state.name.as_str()).collect();
-            assert_eq!(names, ["m0002_later", "h0001_jobs_dead_letter_idx", "m0001_jobs"]);
+            assert_eq!(
+                names,
+                ["m0002_later", "h0003_jobs_hidden", "h0001_jobs_dead_letter_idx", "m0001_jobs"]
+            );
             assert!(!has_index(&database, INDEX).await);
             // Lên lại từ đầu: bảng và index như database mới.
             migrator.up(&database).await.unwrap();
@@ -315,6 +343,7 @@ mod tests {
                 [
                     "demo/m0001_jobs",
                     "demo/h0001_jobs_dead_letter_idx",
+                    "demo/h0003_jobs_hidden",
                     "demo/m0002_later",
                     "demo/m0003_newest"
                 ]
@@ -337,11 +366,17 @@ mod tests {
                 assert!(has_index(&database, INDEX).await);
                 newer.up(&database).await.unwrap();
             }
-            let reverted = newer.down(&database, "demo", 4).await.unwrap();
+            let reverted = newer.down(&database, "demo", 5).await.unwrap();
             let names: Vec<&str> = reverted.iter().map(|state| state.name.as_str()).collect();
             assert_eq!(
                 names,
-                ["m0003_newest", "m0002_later", "h0001_jobs_dead_letter_idx", "m0001_jobs"]
+                [
+                    "m0003_newest",
+                    "m0002_later",
+                    "h0003_jobs_hidden",
+                    "h0001_jobs_dead_letter_idx",
+                    "m0001_jobs"
+                ]
             );
             assert!(!has_index(&database, INDEX).await);
             database.close().await.unwrap();
