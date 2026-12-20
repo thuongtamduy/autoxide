@@ -3246,6 +3246,12 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Khi chuyển (một bước riêng, trước 1.x): feature `aws-lc-rs` cho `rustls`, `sqlx`, `lettre`, `reqwest`; `deny.toml`
   thêm license `OpenSSL`; `Dockerfile` có thể cần `cmake`, Windows MSVC cần NASM; kiểm musl, `aarch64`, cỡ binary, thời
   gian build (`native-binaries.yml`). `ring` dùng trực tiếp (`Sealer`, RS256 của OIDC) giữ nguyên.
+  Trong lúc còn `ring`: không còn hàm công khai nào dựng sẵn provider `ring` mà không deprecated (`ring::default_provider`
+  từ rustls 0.23.48, `ClientConfig::builder` từ 0.23.49), nên kernel tự ghép provider đó (`security/tls.rs`, thuật toán
+  chữ ký từ `rustls-webpki`, luật `single-copy` giữ đúng bản rustls dùng), chép đúng `default_provider()`; chuyển
+  `aws-lc-rs` thì gỡ.
+  Giới hạn: test không so được với `default_provider()` (deprecated), nên rustls đổi provider `ring` ở bản vá sau thì
+  không test nào đỏ — nâng rustls (kể cả PR Dependabot) phải đối chiếu tay `src/crypto/ring/mod.rs` với `security/tls.rs`.
 - **Trace OTLP chỉ qua `http://`** (cần TLS thì chạy collector cạnh máy chủ), vì TLS kéo `aws-lc-rs` xung đột `ring`.
 - **Metrics và log qua OTLP** mặc định tắt; metrics qua cầu nối tự viết (không thêm crate), log qua
   `opentelemetry-appender-tracing`.

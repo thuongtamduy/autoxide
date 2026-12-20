@@ -34,6 +34,7 @@ reqwest.workspace = true
 minijinja.workspace = true
 opentelemetry.workspace = true
 rustls.workspace = true
+rustls-webpki.workspace = true
 sea-orm.workspace = true
 sea-query-sqlx.workspace = true
 serde.workspace = true
