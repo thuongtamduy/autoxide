@@ -1,1 +1,0 @@
-- `--help` of `demo` and `user create` now shows the program's own name in its example commands.

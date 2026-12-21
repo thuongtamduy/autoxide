@@ -8,6 +8,17 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-21
+
+### Changed
+
+- `--help` of `demo` and `user create` now shows the program's own name in its example commands.
+- Messages that tell the operator which command to run (errors and their Vietnamese translations, `doctor` hints,
+  CLI output, logs) now use the program's own name: a server built with `autoxide::Autoxide::new().name("acme")`
+  says `acme migrate up`, not `autoxide migrate up`. Error messages and translations write the command as
+  `{program} …`; other text builds it with `autoxide_kernel::program::command("…")`. `cargo autoxide check` adds the
+  rule `program-name`, which refuses a command written as `` `autoxide …` `` in module code or `locales/`.
+
 ## [0.0.9] - 2026-12-20
 
 ### Upgrade notes
@@ -2027,7 +2038,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.9...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/thuongtamduy/autoxide/compare/v0.0.9...v0.1.0
 [0.0.9]: https://github.com/thuongtamduy/autoxide/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/thuongtamduy/autoxide/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/thuongtamduy/autoxide/compare/v0.0.6...v0.0.7
