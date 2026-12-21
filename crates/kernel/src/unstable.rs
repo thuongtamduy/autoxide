@@ -185,8 +185,8 @@ pub mod module {
 }
 
 /// The experimental part of the HTTP layer: assembling the whole app (the test kit and the binary use it), answers
-/// whose shape another standard fixes, cache and download headers, uploads, raw bodies, webhooks a module documents.
-/// The stable part (declaring routes, input and output types) stays in [`crate::http`].
+/// whose shape another standard fixes, download headers, uploads, raw bodies, webhooks a module documents.
+/// The stable part (declaring routes, input and output types, cache headers) stays in [`crate::http`].
 pub mod http {
     pub use crate::http::app::{API_PREFIX, Api, AppRouter, build};
     pub use crate::http::body_limit::BodyLimit;
@@ -197,7 +197,7 @@ pub mod http {
     pub use crate::http::llms::LLMS_PATH;
     pub use crate::http::mcp::MCP_PATH;
     pub use crate::http::openapi::lint;
-    pub use crate::http::output::{NoStore, PublicCache, Replayed};
+    pub use crate::http::output::Replayed;
     pub use crate::http::raw_body::RawBody;
     pub use crate::http::reply::Reply;
     pub use crate::http::security_headers::{API_CSP, DOCS_CSP};

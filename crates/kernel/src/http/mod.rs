@@ -138,7 +138,7 @@ pub(crate) use oauth::admit_audience;
 pub use openapi::OpenApiDocument;
 pub(crate) use openapi::untranslated_text;
 pub(crate) use openapi::{DOCS_PATH, OPENAPI_PATH};
-pub use output::{Download, NoContent, Queued, Redirect};
+pub use output::{Download, NoContent, NoStore, PublicCache, Queued, Redirect};
 pub(crate) use problem::StandardErrorBody;
 pub(crate) use request_id::REQUEST_ID_HEADER;
 pub use schema::Schema;

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::NoStore;
 use autoxide_kernel::http::{
     ClientInfo, Path, Query, Queued, Schema, State, ValidJson, Validate, endpoint,
 };
@@ -12,7 +13,6 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::http::NoStore;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

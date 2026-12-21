@@ -289,6 +289,12 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   every problem into one `Error::validation(…)`.
 - **Output**: `Data<T>`, `Created::new("/<name>/<id>", …)` (201 + `Location`), `Page<T>` for every list, or an
   `Error` (RFC 9457).
+- **Public reads and secrets**: a `public` endpoint whose answer any caller may cache returns
+  `PublicCache::revalidate(body).with_etag(Some(format!("\"{version}\"")))` (`autoxide_kernel::http`): the kernel turns
+  it into the operator's CDN policy with `Vary`, answers `304` when `If-None-Match` matches, and never serves `public`
+  to a signed-in request. `PublicCache::new(body, seconds)` picks the age itself (only for bodies independent of the
+  language). Do not use it for data that depends on who asks. An answer holding a secret shown once is
+  `NoStore(Created::new(…))`: `Cache-Control: no-store`, and the idempotency layer does not keep it.
 - **Lists**: keyset pagination — `Find::page` + `PageQuery`, `Find::page_by` (other sort column, index on
   `(column, id)`), `SortChoicePageQuery` for `sort` (`modules/notes/src/listing.rs`: sort choice + title search, each
   sort with its index in `migration/m0001_create_note.rs`). No `OFFSET`. The `q` box filters titles with `LIKE`: [Search](#search).

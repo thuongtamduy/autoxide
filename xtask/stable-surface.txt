@@ -147,6 +147,8 @@ autoxide_kernel::http::NoContent
 autoxide_kernel::http::Download
 autoxide_kernel::http::Disposition
 autoxide_kernel::http::Redirect
+autoxide_kernel::http::NoStore
+autoxide_kernel::http::PublicCache
 autoxide_kernel::http::Queued
 
 # ---- event, job ----

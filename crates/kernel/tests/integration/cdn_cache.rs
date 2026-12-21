@@ -5,6 +5,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::config::ConfigReader;
+use autoxide_kernel::http::{NoStore, PublicCache};
+use autoxide_kernel::response::Data;
 use autoxide_kernel::unstable::config::{ConfigSource, HttpConfig};
 use autoxide_kernel::unstable::http::Api;
 use axum::Router;
@@ -38,6 +40,19 @@ async fn plain() -> &'static str {
     "ok"
 }
 
+// Ba kiểu bọc ở đường ổn định `autoxide_kernel::http`: module không cần feature `unstable`.
+async fn revalidate() -> PublicCache<Data<u32>> {
+    PublicCache::revalidate(Data { data: 7 }).with_etag(Some("\"v1\"".to_owned()))
+}
+
+async fn fixed_age() -> PublicCache<Data<u32>> {
+    PublicCache::new(Data { data: 7 }, 120)
+}
+
+async fn secret() -> NoStore<Data<u32>> {
+    NoStore(Data { data: 7 })
+}
+
 fn app(seconds: &str) -> Router {
     let source = ConfigSource::from_pairs([("AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS", seconds)]);
     let mut reader = ConfigReader::new(&source);
@@ -47,7 +62,10 @@ fn app(seconds: &str) -> Router {
         .route("/public", axum::routing::get(public))
         .route("/media", axum::routing::get(media))
         .route("/preview", axum::routing::get(preview))
-        .route("/plain", axum::routing::get(plain).post(plain));
+        .route("/plain", axum::routing::get(plain).post(plain))
+        .route("/revalidate", axum::routing::get(revalidate))
+        .route("/fixed-age", axum::routing::get(fixed_age))
+        .route("/secret", axum::routing::get(secret));
     let Api { router, .. } = autoxide_kernel::unstable::http::build(
         &config,
         autoxide_kernel::http::Routes::new(),
@@ -129,5 +147,34 @@ async fn preview_no_store() {
     let response = call(&app, "GET", "/preview", &[]).await;
     assert_eq!(cache_control(&response), "no-store");
     let response = call(&app, "GET", "/preview", &[("authorization", "Bearer abc")]).await;
+    assert_eq!(cache_control(&response), "no-store");
+}
+
+#[tokio::test]
+async fn public_cache_va_no_store_tu_duong_on_dinh() {
+    let app = app("60");
+    // `revalidate`: lớp cache của kernel đổi `public, no-cache` thành chính sách CDN đã cấu hình, thêm `Vary`;
+    // ETag do handler đặt được giữ nguyên và khớp `If-None-Match` thì trả 304.
+    let response = call(&app, "GET", "/revalidate", &[]).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        cache_control(&response),
+        "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
+    );
+    assert_eq!(response.headers()[header::ETAG], "\"v1\"");
+    let vary = vary(&response);
+    assert!(vary.contains("accept-language") && vary.contains("accept-encoding"), "{vary}");
+    let response = call(&app, "GET", "/revalidate", &[("if-none-match", "\"v1\"")]).await;
+    assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+    let response = call(&app, "GET", "/revalidate", &[("if-none-match", "\"other\"")]).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    // Request đăng nhập không bao giờ nhận `public`: cache công khai không chứa dữ liệu riêng.
+    let response = call(&app, "GET", "/revalidate", &[("authorization", "Bearer abc")]).await;
+    assert_eq!(cache_control(&response), "private, no-cache");
+    // `new`: thời hạn do handler chọn.
+    let response = call(&app, "GET", "/fixed-age", &[]).await;
+    assert_eq!(cache_control(&response), "public, max-age=120");
+    // `NoStore`: không proxy hay trình duyệt nào giữ bản trả lời.
+    let response = call(&app, "GET", "/secret", &[]).await;
     assert_eq!(cache_control(&response), "no-store");
 }

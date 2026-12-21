@@ -289,7 +289,7 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
 
     /// Every response of the routes added so far — errors included — carries `Cache-Control: no-store`: no proxy,
     /// browser or idempotency layer keeps it. For routes whose answers may hold a secret shown once (tokens,
-    /// new keys, recovery codes). `unstable::http::NoStore` does the same for one success response. Routes added
+    /// new keys, recovery codes). `http::NoStore` does the same for one success response. Routes added
     /// after this call are not marked.
     #[must_use]
     pub fn no_store(self) -> Self {

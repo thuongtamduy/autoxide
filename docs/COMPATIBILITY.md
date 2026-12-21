@@ -276,7 +276,7 @@ The unstable tier holds:
   (`WithStatus`, `problem_type`), `unstable::db::is_transient`, `unstable::pagination::text_key_cursor` (with
   `PageRequest::text_key_after`: lists ordered by an aggregate);
 - the non-stable parts of `http`, `access`, `mcp`: `unstable::http` (assembling the app: `build`, `Extras`,
-  `AppRouter`, `lint`; cache and download headers, uploads, raw bodies, webhooks), `unstable::access` (permission
+  `AppRouter`, `lint`; download headers, uploads, raw bodies, webhooks), `unstable::access` (permission
   catalog, the `Authenticator` a sign-in module publishes, OAuth access, step-up, sharing), `unstable::mcp`
   (background tools, tool deprecations). Serving the app (`serve`, health routes) is internal (`autoxide_host::http`);
 - the non-stable parts of the data paths: hand-written SQL (`unstable::db::SqlQueries` gives every handle `sql(…)`;
