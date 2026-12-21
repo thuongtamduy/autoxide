@@ -418,7 +418,8 @@ impl TestDatabase {
     /// rows as with 300.
     ///
     /// Only statements of `work` itself count, not those of background tasks (or of `tokio::spawn`ed work);
-    /// with nested measurements the inner one takes its statements. Same log as [`TestApp::statements`].
+    /// with nested measurements the inner one takes its statements; two measurements must nest, not overlap
+    /// (`tokio::join!` of two). Same log as [`TestApp::statements`].
     ///
     /// ```no_run
     /// # async fn example(test: &autoxide_testkit::TestDatabase, app: &autoxide_testkit::TestApp) {

@@ -3548,7 +3548,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Test nâng cấp của một module** (không cần image cũ, chạy cùng test thường trên hai database):
   `TestDatabase::run_upgrade(module, released, seed, check)`. `released` là tên migration của bản đã phát hành do test
   ghi tay (module repo ngoài không có bảng `migration-releases.json`); lùi bằng đúng hàm của `autoxide rollback --to`,
-  rồi nâng lại và `check` lần hai, nên `down` hỏng trên dữ liệu thật cũng lộ.
+  so schema với lúc dựng (phải khớp hẳn), rồi nâng lại và `check` lần hai, nên `down` hỏng trên dữ liệu thật cũng lộ.
+  Bước `h…` của kernel: `rollback` hỏi chung cho mọi module, nên lúc dựng cũng bỏ bước `h…` mà module có và `released`
+  chưa có trên cả bảng phụ của kernel — hai chiều dùng một vị từ.
 - **Website tài liệu:** mdBook từ Markdown có sẵn (tiếng Anh), mỗi tag một thư mục + `/latest/`, nhánh `gh-pages`; bật
   Pages là việc của chủ dự án.
 - **Đăng gói** (npm, PyPI, crates.io) chỉ khi `PUBLISH_PACKAGES` = `true` (đang tắt, xem "Chỉ phát hành trên GitHub"). Khi

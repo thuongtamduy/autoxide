@@ -12,19 +12,24 @@ impl TestDatabase {
     /// Checks that the migrations `module` added since a released version keep the data of that version, on a
     /// fresh database (SQLite or Postgres, like [`run`](Self::run)):
     ///
-    /// 1. migrates the kernel fully and `module` only up to `released`: the names of its migrations (and data
-    ///    upgrades, kernel helper upgrades `h…`) that the released version applied, e.g. every entry of
-    ///    `<module>/…` in the release table of that version;
+    /// 1. migrates the kernel and `module` to the released state: `released` names the migrations of `module` (with
+    ///    its data upgrades `u…` and kernel helper upgrades `h…`) applied at that version — the rows of
+    ///    `<module>_migrations` in a database of that version, or for this repository's modules every `<module>/…`
+    ///    entry of `crates/app/migration-releases.json` introduced at or before it. Kernel helper upgrades the module
+    ///    declares but `released` lacks are left out on the kernel's own tables too, as they would be at that
+    ///    version;
     /// 2. runs `seed`, which writes rows in the released shape (hand-written SQL, or records declaring only the
     ///    columns of that version) and returns whatever `check` needs (ids…);
     /// 3. applies every newer migration, then runs `check`;
-    /// 4. reverts the newer migrations the way `autoxide rollback --to <released version>` does (newest first),
-    ///    applies them again and runs `check` a second time: `down` must work on real data and `up` must run
-    ///    again. Returns what the second `check` returned.
+    /// 4. reverts the newer migrations the way `autoxide rollback --to <released version>` does (newest first) and
+    ///    requires the schema to be exactly the one of step 1 — a `down` that leaves a column, an index or a table
+    ///    behind fails here;
+    /// 5. applies them again and runs `check` a second time: `down` must work on real data and `up` must run again.
     ///
-    /// `check` therefore runs twice on the same data: keep it read-only. A name in `released` that `module` does
-    /// not declare, or a `released` that lists every migration (nothing to upgrade), is an error, as is any
-    /// failing migration.
+    /// Returns what the two `check` calls returned (after step 3, after step 5), so a `check` that returns a value
+    /// or a `Result` can be asserted on both. `check` runs twice on the same data: keep it read-only. A name in
+    /// `released` that `module` does not declare, a `released` that lists every migration (nothing to upgrade), a
+    /// failing migration or a schema that differs after the rollback is an error.
     ///
     /// ```no_run
     /// # use autoxide_kernel::database::Database;
@@ -49,8 +54,8 @@ impl TestDatabase {
         released: &[&str],
         seed: impl AsyncFnOnce(&Database) -> S,
         check: impl AsyncFn(&Database, &S) -> R,
-    ) -> Result<R, TestDatabaseError> {
-        // `run` trả `Result<Result<R, …>, …>`: lớp ngoài là lỗi dựng / xoá database, lớp trong là lỗi của lần nâng.
+    ) -> Result<(R, R), TestDatabaseError> {
+        // `run` trả `Result<Result<…>, …>`: lớp ngoài là lỗi dựng / xoá database, lớp trong là lỗi của lần nâng.
         Self::run(async |test| upgrade(test, Box::new(module), released, seed, check).await).await?
     }
 }
@@ -61,25 +66,17 @@ async fn upgrade<S, R>(
     released: &[&str],
     seed: impl AsyncFnOnce(&Database) -> S,
     check: impl AsyncFn(&Database, &S) -> R,
-) -> Result<R, TestDatabaseError> {
+) -> Result<(R, R), TestDatabaseError> {
     let name = module.manifest().name();
     let modules = Modules::new(vec![module]).map_err(|error| fail("modules", error))?;
     let migrator = modules.migrator().map_err(|error| fail("migrations", error))?;
     let own = own_names(&migrator, name);
     validate(name, &own, released)?;
-    // Module khác (kernel) nâng hết; module được thử chỉ tới bản đã phát hành.
-    let in_released =
-        |module: &str, migration: &str| module != name || released.contains(&migration);
-
-    let database = test.connect().await?;
-    migrator.up_where(&database, &in_released).await.map_err(|error| fail("released", error))?;
-    let seeded = seed(&database).await;
-    migrator.up(&database).await.map_err(|error| fail("upgrade", error))?;
-    check(&database, &seeded).await;
-
-    // Lùi như `autoxide rollback --to <bản đã phát hành>`. Bước `h…` là của kernel nên `rollback` hỏi với tên module
-    // kernel: giữ trừ bước `h…` của module này mà bản đã phát hành chưa có.
-    let keep = |module: &str, migration: &str| {
+    // Trạng thái của bản đã phát hành, dùng cho cả hai chiều (`up_where` lúc dựng, `keep` của `rollback` lúc lùi):
+    // module được thử chỉ tới `released`; kernel nâng hết, trừ bước `h…` module này có mà `released` chưa có. Bước `h…`
+    // là của kernel nên `rollback` hỏi nó với tên module kernel cho bảng phụ của MỌI module (cả của kernel) — một
+    // vị từ chung giữ hai chiều khớp nhau, nên lùi xong phải về đúng schema lúc dựng.
+    let at_release = |module: &str, migration: &str| {
         if module == name {
             released.contains(&migration)
         } else {
@@ -88,7 +85,15 @@ async fn upgrade<S, R>(
                 && !released.contains(&migration))
         }
     };
-    crate::host_bridge::rollback(&migrator, &database, &keep)
+
+    let database = test.connect().await?;
+    migrator.up_where(&database, &at_release).await.map_err(|error| fail("released", error))?;
+    let released_schema = crate::schema_snapshot(&database).await?;
+    let seeded = seed(&database).await;
+    migrator.up(&database).await.map_err(|error| fail("upgrade", error))?;
+    let first = check(&database, &seeded).await;
+
+    crate::host_bridge::rollback(&migrator, &database, &at_release)
         .await
         .map_err(|error| fail("rollback", error))?;
     let status = migrator.status(&database).await.map_err(|error| fail("rollback", error))?;
@@ -105,10 +110,17 @@ async fn upgrade<S, R>(
             "rollback: module `{name}` should be back at {expected:?}, but these are applied: {left:?}"
         )));
     }
+    let rolled_back = crate::schema_snapshot(&database).await?;
+    if rolled_back != released_schema {
+        return Err(TestDatabaseError(format!(
+            "rollback: the schema differs from the released one (a `down` left something behind or removed too \
+             much)\nreleased: {released_schema:#?}\nafter rollback: {rolled_back:#?}"
+        )));
+    }
     migrator.up(&database).await.map_err(|error| fail("upgrade after rollback", error))?;
-    let result = check(&database, &seeded).await;
+    let second = check(&database, &seeded).await;
     database.close().await?;
-    Ok(result)
+    Ok((first, second))
 }
 
 /// Every migration, helper upgrade and data upgrade of module `module`, in run order.
