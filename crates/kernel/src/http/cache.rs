@@ -45,6 +45,8 @@ pub(crate) struct Policy {
     /// The `Cache-Control` for public reads; `None` when `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS=0` (keeping
     /// the handler's `public, no-cache`).
     public: Option<HeaderValue>,
+    /// `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS`, kept to cap it by a handler's `PublicCache::revalidate_for`.
+    seconds: u32,
 }
 
 impl Policy {
@@ -55,9 +57,26 @@ impl Policy {
             ))
             .unwrap_or_else(|_| HeaderValue::from_static("public, no-cache"))
         });
-        Policy { public }
+        Policy { public, seconds: public_seconds }
+    }
+
+    /// Like `public`, but the content is known to change in `fresh_for` seconds: `s-maxage` and
+    /// `stale-while-revalidate` together never go past that. `None` when the operator turned the cache off.
+    fn bounded(&self, fresh_for: u32) -> Option<HeaderValue> {
+        self.public.as_ref()?;
+        let shared = self.seconds.min(fresh_for);
+        let stale = STALE_SECONDS.min(fresh_for - shared);
+        let mut value = format!("public, max-age=0, s-maxage={shared}");
+        if stale > 0 {
+            value.push_str(&format!(", stale-while-revalidate={stale}"));
+        }
+        HeaderValue::from_str(&value).ok()
     }
 }
+
+/// Response extension set by `PublicCache::revalidate_for`: the content changes after this many seconds.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FreshFor(pub(crate) u32);
 
 pub(super) async fn cache_headers(policy: Arc<Policy>, request: Request, next: Next) -> Response {
     let method = request.method().clone();
@@ -101,7 +120,8 @@ async fn finish(
     response
         .headers_mut()
         .append(header::VARY, HeaderValue::from_static("accept-language, accept-encoding"));
-    if let Some(value) = &policy.public {
+    let bounded = response.extensions().get::<FreshFor>().and_then(|fresh| policy.bounded(fresh.0));
+    if let Some(value) = bounded.as_ref().or(policy.public.as_ref()) {
         response.headers_mut().insert(header::CACHE_CONTROL, value.clone());
     }
     if response.status() == StatusCode::OK && !response.headers().contains_key(header::ETAG) {

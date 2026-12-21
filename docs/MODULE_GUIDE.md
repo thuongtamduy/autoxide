@@ -293,7 +293,8 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   `PublicCache::revalidate(body).with_etag(Some(format!("\"{version}\"")))` (`autoxide_kernel::http`): the kernel turns
   it into the operator's CDN policy with `Vary`, answers `304` when `If-None-Match` matches, and never serves `public`
   to a signed-in request. `PublicCache::new(body, seconds)` picks the age itself (only for bodies independent of the
-  language). Do not use it for data that depends on who asks. An answer holding a secret shown once is
+  language). `PublicCache::revalidate_for(body, seconds)` is `revalidate` for content known to change in `seconds`
+  (a banner or promotion with a start / end time): the CDN never keeps it past that. Do not use it for data that depends on who asks. An answer holding a secret shown once is
   `NoStore(Created::new(…))`: `Cache-Control: no-store`, and the idempotency layer does not keep it. `Routes::no_index()` (like `Routes::no_store()` for
   `Cache-Control: no-store`) puts `X-Robots-Tag: noindex` on every response of the routes added so far, errors raised
   before the handler included: for public pages not meant to be found (draft previews, signed links).

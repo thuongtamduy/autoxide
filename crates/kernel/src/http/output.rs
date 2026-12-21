@@ -195,12 +195,14 @@ pub struct PublicCache<T> {
     etag: Option<String>,
     // `None`: `public, no-cache` (hàm `revalidate`) — lớp cache của kernel đổi thành chính sách CDN đã cấu hình.
     max_age: Option<u32>,
+    // `Some`: nội dung chắc chắn đổi sau ngần này giây (hàm `revalidate_for`).
+    fresh_for: Option<u32>,
 }
 
 impl<T> PublicCache<T> {
     /// `body`, cacheable for `max_age` seconds.
     pub fn new(body: T, max_age: u32) -> Self {
-        PublicCache { body, etag: None, max_age: Some(max_age) }
+        PublicCache { body, etag: None, max_age: Some(max_age), fresh_for: None }
     }
 
     /// `body` for a public read whose content can change at any time: `Cache-Control: public, no-cache`. For an
@@ -209,7 +211,16 @@ impl<T> PublicCache<T> {
     /// `Vary: Accept-Language, Accept-Encoding`; give an `ETag` with [`with_etag`](Self::with_etag) so a client
     /// that has the same body gets `304`.
     pub fn revalidate(body: T) -> Self {
-        PublicCache { body, etag: None, max_age: None }
+        PublicCache { body, etag: None, max_age: None, fresh_for: None }
+    }
+
+    /// Like [`revalidate`](Self::revalidate), for content that is known to change in `seconds` seconds (a banner
+    /// with a start or end time, a promotion with an expiry). A shared cache keeps the answer for
+    /// `min(AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS, seconds)`, and `stale-while-revalidate` never extends it past
+    /// `seconds`; browsers still revalidate. `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS=0` keeps the cache off. `Vary`,
+    /// `ETag` and `304` work as for `revalidate`.
+    pub fn revalidate_for(body: T, seconds: u32) -> Self {
+        PublicCache { body, etag: None, max_age: None, fresh_for: Some(seconds) }
     }
 
     /// With the `ETag` header `etag` (a quoted string such as `"abc123"`); `None` sends none. A value that is not
@@ -225,6 +236,9 @@ impl<T> PublicCache<T> {
 impl<T: IntoResponse> IntoResponse for PublicCache<T> {
     fn into_response(self) -> Response {
         let mut response = self.body.into_response();
+        if let Some(seconds) = self.fresh_for {
+            response.extensions_mut().insert(super::cache::FreshFor(seconds));
+        }
         let headers = response.headers_mut();
         if let Some(value) = self.etag.and_then(|etag| HeaderValue::from_str(&etag).ok()) {
             headers.insert(header::ETAG, value);
