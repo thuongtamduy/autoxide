@@ -3434,6 +3434,26 @@ class Operations:
             self._call('get', '/api/v1/files/{id}/download', path_params={'id': id}, query={'variant': variant, 'token': token}),
         )
 
+    def files_download_public_file(
+        self,
+        token: str,
+        *,
+        variant: int | None = None,
+    ) -> bytes:
+        """`GET /api/v1/files/public/{token}`: Download a public file.
+
+        No sign-in: the file was made public with `PUT /api/v1/files/{id}/public`, which gives this address. Answers like
+        `GET /api/v1/files/{id}/content` (`Range`, `HEAD`, `ETag` / `If-None-Match`), cacheable by browsers and CDNs
+        (`Cache-Control: public`). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other
+        type, SVG and HTML included, as `attachment` (an `<img src>` still shows an SVG), always with
+        `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the
+        trash, deleted, of another tenant or not cleared by the virus scan answers `404` alike.
+        """
+        return cast(
+            'bytes',
+            self._call('get', '/api/v1/files/public/{token}', path_params={'token': token}, query={'variant': variant}),
+        )
+
     def files_download_shared_file(
         self,
         token: str,
@@ -3624,6 +3644,26 @@ class Operations:
             self._call('get', '/api/v1/files/uploads/{id}/parts', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def files_publish_file(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> PublicFileResponse:
+        """`PUT /api/v1/files/{id}/public`: Make a file public.
+
+        Anyone may then download it at its public address (`url`, answered here) without signing in, for embedding on a
+        website (profile pictures, menu icons, product images). The address stays the same when the file is made public
+        again, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing
+        the file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be
+        made public. Moving the file to the trash or a virus found in it ends it. Making a public file public again
+        changes nothing. Emits `files.file_published`.
+        """
+        return cast(
+            'PublicFileResponse',
+            self._call('put', '/api/v1/files/{id}/public', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def files_purge_file(
         self,
         id: str,
@@ -3750,6 +3790,23 @@ class Operations:
         return cast(
             'UploadResponse',
             self._call('post', '/api/v1/files/uploads', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def files_unpublish_file(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """`DELETE /api/v1/files/{id}/public`: Stop a file being public.
+
+        Its public address answers `404` at once (a CDN in front of this API may keep a copy for up to
+        `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS`). Anyone who may see the file (`files.upload` for your own, `files.manage` for
+        anyone's) can do it. A file that is not public changes nothing. Emits `files.file_unpublished`.
+        """
+        return cast(
+            'None',
+            self._call('delete', '/api/v1/files/{id}/public', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def files_update_file(

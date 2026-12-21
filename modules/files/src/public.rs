@@ -1,0 +1,205 @@
+//! File công khai: ai cũng tải được, không cần đăng nhập, ở một địa chỉ ổn định suy ra từ ID file — cho ảnh hiển thị
+//! trên website (ảnh đại diện bài, icon menu, ảnh sản phẩm).
+//!
+//! - Đánh dấu (`PUT /api/v1/files/{id}/public`, tool `publish_file`): cần `files.share` + `files.share_permanent` (cùng
+//!   quyền với link chia sẻ không hạn — công khai một file là chia sẻ nó không hạn cho mọi người; không thêm permission
+//!   mới để vai trò đã được tạo link không hạn dùng được ngay) và được xem file (của mình với `files.upload`, của mọi
+//!   người với `files.manage`); file phải tải được (quét sạch / không quét). Thôi công khai (`DELETE …/public`, tool
+//!   `unpublish_file`): ai xem được file — như thu hồi link chia sẻ. Gọi lại an toàn; event chỉ ghi khi trạng thái đổi.
+//! - Địa chỉ: `/api/v1/files/public/<token>`, token = `link_token(khách, ID file)` của kernel: khách mặc định chỉ có ID
+//!   file, khách khác `t<ID khách>.<ID file>`. Khách lấy từ token (như link chia sẻ: link mở từ đâu cũng đúng khách);
+//!   token không tiền tố thì khách của request, không có thì khách mặc định. File tra theo khoá chính TRONG database và
+//!   phạm vi của khách đó, nên ID file của khách A ghép với tiền tố khách B chỉ tìm ở B, không thấy gì. Địa chỉ không
+//!   đổi khi đánh dấu lại (không có token ngẫu nhiên). Không có danh sách file công khai; đoán ID không khả thi (UUIDv7:
+//!   74 bit ngẫu nhiên, ít nhất 32 bit kể cả với file tạo cùng mili giây).
+//! - Không phục vụ (404 `files.public_file_not_found`, cùng một câu trả lời — không lộ file có tồn tại không): không
+//!   công khai, trong thùng rác, đã xoá, khách khác, chưa quét sạch (đang chờ, nhiễm, quét hỏng). Vào thùng rác hay bị
+//!   cách ly thì dấu công khai bị xoá luôn (`share::close_public_access`): khôi phục không công khai lại.
+//! - Đọc `read_latest()`: thôi công khai có hiệu lực ngay ở máy chủ (cache CDN giữ tối đa
+//!   `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` cộng 5 phút `stale-while-revalidate`).
+//! - Không ghi gì mỗi lượt tải (không đếm, không event): ảnh trên trang công khai được tải liên tục; khách chỉ đọc vẫn
+//!   phục vụ.
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::Actor;
+use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::link_token;
+use uuid::Uuid;
+
+use crate::downloads::Download;
+use crate::entity::FileRow;
+use crate::events;
+use crate::permissions::{FILES_SHARE, FILES_SHARE_PERMANENT};
+use crate::range::RangeRequest;
+use crate::service::{FileRecord, FileService, details, now, visible};
+
+pub(crate) mod http;
+
+/// Địa chỉ công khai mang khách của nó: website của khách nào nhúng cũng đúng khách.
+pub(crate) const PUBLIC_FILE_REASON: CrossTenant = CrossTenant::new(
+    "files.public_file",
+    "The public address of a file carries its tenant: anyone downloads a file its tenant made public, without \
+     signing in, from wherever they open the address.",
+);
+
+/// Đường dẫn (dưới gốc API) của địa chỉ công khai.
+const PUBLIC_PATH: &str = "/api/v1/files/public/";
+
+/// Trạng thái công khai của một file.
+pub(crate) struct Publication {
+    pub file: FileRecord,
+    /// Địa chỉ công khai; `None` khi file không công khai.
+    pub url: Option<String>,
+}
+
+impl FileService {
+    /// Đánh dấu file `id` là công khai. Đã công khai thì không đổi gì (không event), trả cùng địa chỉ.
+    pub(crate) async fn publish(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Publication, Error> {
+        principal.require(&FILES_SHARE)?;
+        principal.require(&FILES_SHARE_PERMANENT)?;
+        let actor = Actor::from(principal);
+        let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng rồi kiểm trong transaction: lệnh đưa vào thùng rác hay kết quả quét nhiễm chen giữa thì không để
+        // lại dấu công khai trên file đã xoá / bị cách ly; hai lệnh đánh dấu cùng lúc chỉ ghi một event.
+        let locked =
+            transaction.find::<FileRow>().for_update().filter(FileRow::ID.eq(id)).one().await?;
+        let checked = visible(principal, locked, id)
+            .and_then(|file| crate::scan::ensure_downloadable(&file).map(|()| file));
+        let file = match checked {
+            Ok(file) => file,
+            Err(error) => {
+                transaction.rollback().await?;
+                return Err(error);
+            }
+        };
+        if file.published_at.is_some() {
+            transaction.rollback().await?;
+            let url = Some(self.public_url_of(tenant, id));
+            return Ok(Publication { file, url });
+        }
+        let at = now();
+        let updated = transaction
+            .update::<FileRow>()
+            .set(FileRow::PUBLISHED_AT, Some(at))
+            .set(FileRow::UPDATED_AT, at)
+            .filter(FileRow::ID.eq(id))
+            .returning()
+            .await?;
+        let file = updated
+            .into_iter()
+            .next()
+            .ok_or_else(|| Error::internal("locked file row vanished"))?;
+        let event = events::FilePublished(snapshot(&file));
+        self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
+        transaction.commit().await?;
+        tracing::info!(file_id = %id, "file made public");
+        let url = Some(self.public_url_of(tenant, id));
+        Ok(Publication { file, url })
+    }
+
+    /// Thôi công khai file `id`: địa chỉ công khai trả 404 ngay. Ai xem được file thì làm được. Không công khai thì
+    /// không đổi gì (không event).
+    pub(crate) async fn unpublish(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<FileRecord, Error> {
+        let actor = Actor::from(principal);
+        let transaction = tenant.db().begin_write().await?;
+        let locked =
+            transaction.find::<FileRow>().for_update().filter(FileRow::ID.eq(id)).one().await?;
+        let file = match visible(principal, locked, id) {
+            Ok(file) => file,
+            Err(error) => {
+                transaction.rollback().await?;
+                return Err(error);
+            }
+        };
+        if file.published_at.is_none() {
+            transaction.rollback().await?;
+            return Ok(file);
+        }
+        let updated = transaction
+            .update::<FileRow>()
+            .set(FileRow::PUBLISHED_AT, None::<Timestamp>)
+            .set(FileRow::UPDATED_AT, now())
+            .filter(FileRow::ID.eq(id))
+            .returning()
+            .await?;
+        let file = updated
+            .into_iter()
+            .next()
+            .ok_or_else(|| Error::internal("locked file row vanished"))?;
+        let event = events::FileUnpublished(snapshot(&file));
+        self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
+        transaction.commit().await?;
+        tracing::info!(file_id = %id, "file no longer public");
+        Ok(file)
+    }
+
+    /// Địa chỉ công khai của file `id` nếu người gọi xem được file và file đang được phục vụ công khai (đã đánh dấu,
+    /// tải được); `None` khi không. Không xem được: `files.file_not_found`.
+    pub(crate) async fn public_url(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Option<String>, Error> {
+        let file = self.get(tenant, principal, id).await?;
+        Ok(served_publicly(&file).then(|| self.public_url_of(tenant, id)))
+    }
+
+    /// Địa chỉ công khai của file `id` ở khách `tenant`: tuyệt đối khi máy chủ có địa chỉ công khai
+    /// (`AUTOXIDE_HTTP_PUBLIC_URL`), không thì tương đối với API (bắt đầu bằng `/api/v1/`).
+    pub(crate) fn public_url_of(&self, tenant: &TenantContext, id: Uuid) -> String {
+        let path = format!("{PUBLIC_PATH}{}", link_token(tenant, &id.hyphenated().to_string()));
+        match self.links.public_url.base() {
+            Ok(base) => format!("{base}{path}"),
+            Err(_) => path,
+        }
+    }
+
+    /// Tải file công khai `id` (hay ảnh thu nhỏ cỡ `variant`) ở khách `tenant`, không người gọi. File không được phục
+    /// vụ công khai vì bất cứ lý do gì: [`public_file_not_found`].
+    pub(crate) async fn download_public(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        variant: Option<u32>,
+        range: &RangeRequest,
+        unchanged: impl FnOnce(&str) -> bool,
+    ) -> Result<Option<Download>, Error> {
+        // Bản MỚI NHẤT: thôi công khai, vào thùng rác, quét lại ra nhiễm có hiệu lực ngay (bản sao đọc trễ thì không).
+        let file =
+            tenant.db().read_latest().find::<FileRow>().filter(FileRow::ID.eq(id)).one().await?;
+        let file = file.filter(served_publicly).ok_or_else(public_file_not_found)?;
+        self.serve(tenant, file, variant, range, unchanged).await
+    }
+}
+
+/// File `file` (còn sống) có đang được phục vụ ở địa chỉ công khai không: đã đánh dấu và tải được.
+fn served_publicly(file: &FileRecord) -> bool {
+    file.published_at.is_some() && crate::scan::ensure_downloadable(file).is_ok()
+}
+
+fn snapshot(file: &FileRecord) -> events::PublicationSnapshot {
+    events::PublicationSnapshot { file_id: file.id, file: details(file) }
+}
+
+/// Không có file công khai ở địa chỉ này — một câu trả lời cho mọi lý do (không công khai, xoá, khách khác, chưa quét
+/// sạch, token sai).
+pub(crate) fn public_file_not_found() -> Error {
+    Error::not_found("files.public_file_not_found", "There is no public file at this address.")
+}
+
+#[cfg(test)]
+mod tests;

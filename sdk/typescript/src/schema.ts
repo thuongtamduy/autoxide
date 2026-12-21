@@ -2320,6 +2320,11 @@ export type Data_FileResponse = {
      */
     owner_id?: string | null;
     /**
+     * When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
+     * when it is not public.
+     */
+    published_at?: string | null;
+    /**
      * Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
      * (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
      * `scan_failed` (not downloadable; `files.manage` can scan it again).
@@ -2334,8 +2339,8 @@ export type Data_FileResponse = {
     /** Size in bytes. */
     size: number;
     /**
-     * When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
-     * file is this version.
+     * When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
+     * never). The `ETag` of the file is this version.
      */
     updated_at: string;
   };
@@ -3303,6 +3308,24 @@ export type Data_ProviderResponse = {
     scopes: string;
     slug: string;
     updated_at: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_PublicFileResponse = {
+  /** Whether a file is public, and its public address. */
+  data: {
+    file_id: string;
+    /** Whether anyone may download the file at `url` without signing in. */
+    public: boolean;
+    /** When the file was made public; `null` when it is not. */
+    published_at?: string | null;
+    /**
+     * The file's public address: the same every time the file is made public, so it can be stored and embedded
+     * (`<img src>`). Add `?variant=<size>` for a thumbnail of an image. It may be relative to this API (it starts
+     * with `/api/v1/`) when the server has no public URL set. `null` when the file is not public.
+     */
+    url?: string | null;
   };
 };
 
@@ -5157,6 +5180,11 @@ export type FileResponse = {
    */
   owner_id?: string | null;
   /**
+   * When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
+   * when it is not public.
+   */
+  published_at?: string | null;
+  /**
    * Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
    * (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
    * `scan_failed` (not downloadable; `files.manage` can scan it again).
@@ -5171,8 +5199,8 @@ export type FileResponse = {
   /** Size in bytes. */
   size: number;
   /**
-   * When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
-   * file is this version.
+   * When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
+   * never). The `ETag` of the file is this version.
    */
   updated_at: string;
 };
@@ -7801,6 +7829,11 @@ export type Page_FileResponse = {
      */
     owner_id?: string | null;
     /**
+     * When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
+     * when it is not public.
+     */
+    published_at?: string | null;
+    /**
      * Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
      * (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
      * `scan_failed` (not downloadable; `files.manage` can scan it again).
@@ -7815,8 +7848,8 @@ export type Page_FileResponse = {
     /** Size in bytes. */
     size: number;
     /**
-     * When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
-     * file is this version.
+     * When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
+     * never). The `ETag` of the file is this version.
      */
     updated_at: string;
   }[];
@@ -10006,6 +10039,21 @@ export type ProviderResponse = {
   scopes: string;
   slug: string;
   updated_at: string;
+};
+
+/** Whether a file is public, and its public address. */
+export type PublicFileResponse = {
+  file_id: string;
+  /** Whether anyone may download the file at `url` without signing in. */
+  public: boolean;
+  /** When the file was made public; `null` when it is not. */
+  published_at?: string | null;
+  /**
+   * The file's public address: the same every time the file is made public, so it can be stored and embedded
+   * (`<img src>`). Add `?variant=<size>` for a thumbnail of an image. It may be relative to this API (it starts
+   * with `/api/v1/`) when the server has no public URL set. `null` when the file is not public.
+   */
+  url?: string | null;
 };
 
 /** The notice of a purpose, to read before consenting. */
@@ -15380,6 +15428,20 @@ export interface paths {
       };
     };
   };
+  "/api/v1/files/public/{token}": {
+    /** Download a public file. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { token: string }; query: { variant?: number }; };
+      responses: {
+        200: Blob;
+        206: Blob;
+        404: Problem;
+        416: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/files/quarantine": {
     /** List the quarantined files. */
     get: {
@@ -15637,6 +15699,33 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/public": {
+    /** Make a file public. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_PublicFileResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Stop a file being public. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
         429: Problem;
         default: Problem;
       };

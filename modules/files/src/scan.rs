@@ -214,7 +214,7 @@ impl FileService {
         }
         if let Some(threat) = threat {
             // Cách ly: link chia sẻ của file chết cùng lúc.
-            self.revoke_links_of(&transaction, file.id).await?;
+            self.close_public_access_of(&transaction, file.id).await?;
             let event = events::FileInfected {
                 file_id: file.id,
                 file: details(file),

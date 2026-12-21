@@ -56,6 +56,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let row = crate::entity::FileRow {
             deleted_at: None,
             deleted_by: None,
+            published_at: None,
             id,
             tenant_id: TenantKey::new(tenant.id()),
             owner_id: user,
@@ -145,6 +146,7 @@ async fn xoa_noi_dung_loi_thi_giu_dong_va_bao_loi() {
         let row = crate::entity::FileRow {
             deleted_at: None,
             deleted_by: None,
+            published_at: None,
             id,
             tenant_id: TenantKey::new(tenant.id()),
             owner_id: user,

@@ -35,6 +35,7 @@
   "files.scan_unavailable": "Chưa cấu hình máy quét virus (module quét virus, hay AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS) nên không quét file được.",
   "files.share_link_expired": "Link chia sẻ này đã hết hạn; hãy xin người chia sẻ một link mới.",
   "files.share_link_not_found": "Không có link chia sẻ này.",
+  "files.public_file_not_found": "Không có file công khai ở địa chỉ này.",
   "files.share_link_revoked": "Link chia sẻ này đã bị thu hồi; hãy xin người chia sẻ một link mới.",
   "files.share_link_used_up": "Link chia sẻ này đã dùng hết số lượt cho phép; hãy xin người chia sẻ một link mới.",
   "files.too_large_for_tool": "File này lớn hơn {max} byte, mức lớn nhất tool trả được. Hãy tải nó qua `GET /api/v1/files/{id}/content`.",

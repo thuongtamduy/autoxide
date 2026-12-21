@@ -111,6 +111,8 @@ async fn nang_cap_qua_nhieu_lo_va_tim_theo_ten_ngay() {
             insert_for(&database, tenant.id().as_uuid(), &name, n % 250 == 0).await;
         }
         migrator(3).up(&database).await.unwrap();
+        // Lên hết các migration sau để đọc được bằng `FileRow` (đủ cột hiện tại).
+        migrator(usize::MAX).up(&database).await.unwrap();
 
         let rows = autoxide_testkit::all_tenants(&database)
             .read()
@@ -149,6 +151,30 @@ async fn bang_lien_ket_len_xuong_duoc() {
         assert!(all.read().sql(count).all::<(i64,)>().await.is_err());
         migrator(5).up(&database).await.unwrap();
         assert_eq!(all.read().sql(count).all::<(i64,)>().await.unwrap(), [(0,)]);
+        let read = all.read();
+        let kept = read.sql("SELECT COUNT(*) FROM files_file WHERE id = :id").bind("id", file);
+        assert_eq!(kept.all::<(i64,)>().await.unwrap(), [(1,)]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Migration `m0006`: cột `published_at` thêm vào bảng có dữ liệu, file có sẵn không công khai; `down` gỡ cột, `up` lại
+/// chạy được (cả hai database).
+#[tokio::test]
+async fn cot_cong_khai_len_xuong_duoc() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        migrator(5).up(&database).await.unwrap();
+        let file = insert(&database, "logo.png", false).await;
+        migrator(6).up(&database).await.unwrap();
+        let all = autoxide_testkit::all_tenants(&database);
+        let public = "SELECT COUNT(*) FROM files_file WHERE published_at IS NOT NULL";
+        assert_eq!(all.read().sql(public).all::<(i64,)>().await.unwrap(), [(0,)]);
+        migrator(6).down(&database, "files", 1).await.unwrap();
+        assert!(all.read().sql(public).all::<(i64,)>().await.is_err());
+        migrator(6).up(&database).await.unwrap();
+        assert_eq!(all.read().sql(public).all::<(i64,)>().await.unwrap(), [(0,)]);
         let read = all.read();
         let kept = read.sql("SELECT COUNT(*) FROM files_file WHERE id = :id").bind("id", file);
         assert_eq!(kept.all::<(i64,)>().await.unwrap(), [(1,)]);

@@ -14059,6 +14059,14 @@
                   "null"
                 ]
               },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
                 "example": "clean",
@@ -14092,7 +14100,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -14610,6 +14618,14 @@
                   "null"
                 ]
               },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
                 "example": "clean",
@@ -14643,7 +14659,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -14733,6 +14749,14 @@
                   "null"
                 ]
               },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
                 "example": "clean",
@@ -14766,7 +14790,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -15258,6 +15282,14 @@
                   "null"
                 ]
               },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
                 "example": "clean",
@@ -15291,7 +15323,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -15458,6 +15490,14 @@
                   "null"
                 ]
               },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
                 "example": "clean",
@@ -15491,7 +15531,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -15871,6 +15911,14 @@
                   "null"
                 ]
               },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
                 "example": "clean",
@@ -15904,7 +15952,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -16235,6 +16283,85 @@
       "title": "List upload parts"
     },
     {
+      "also_requires": [
+        "files.share"
+      ],
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Make a file public: anyone may download it at the returned `url` without signing in (for images on a website). The address stays the same when made public again. Needs `files.share`, `files.share_permanent` and seeing the file (`files.upload` for your own, `files.manage` for anyone's); the file must be cleared by the virus scan.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A file to act on.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.publish_file",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "Whether a file is public, and its public address.",
+            "properties": {
+              "file_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "public": {
+                "description": "Whether anyone may download the file at `url` without signing in.",
+                "type": "boolean"
+              },
+              "published_at": {
+                "description": "When the file was made public; `null` when it is not.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "url": {
+                "description": "The file's public address: the same every time the file is made public, so it can be stored and embedded\n(`<img src>`). Add `?variant=<size>` for a thumbnail of an image. It may be relative to this API (it starts\nwith `/api/v1/`) when the server has no public URL set. `null` when the file is not public.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "file_id",
+              "public"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.share_permanent"
+      ],
+      "stability": "official",
+      "title": "Publish file"
+    },
+    {
       "annotations": {
         "destructive": true,
         "idempotent": false,
@@ -16352,6 +16479,14 @@
                   "null"
                 ]
               },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
                 "example": "clean",
@@ -16385,7 +16520,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -16502,6 +16637,14 @@
                   "null"
                 ]
               },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
                 "example": "clean",
@@ -16535,7 +16678,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -16695,6 +16838,14 @@
                   "null"
                 ]
               },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
                 "example": "clean",
@@ -16728,7 +16879,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -16882,6 +17033,14 @@
                   "null"
                 ]
               },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
                 "example": "clean",
@@ -16915,7 +17074,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -17025,6 +17184,14 @@
                   "null"
                 ]
               },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
                 "example": "clean",
@@ -17058,7 +17225,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -17235,6 +17402,83 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Stop a file being public: its public address answers 404 at once. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A file to act on.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.unpublish_file",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "Whether a file is public, and its public address.",
+            "properties": {
+              "file_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "public": {
+                "description": "Whether anyone may download the file at `url` without signing in.",
+                "type": "boolean"
+              },
+              "published_at": {
+                "description": "When the file was made public; `null` when it is not.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "url": {
+                "description": "The file's public address: the same every time the file is made public, so it can be stored and embedded\n(`<img src>`). Add `?variant=<size>` for a thumbnail of an image. It may be relative to this API (it starts\nwith `/api/v1/`) when the server has no public URL set. `null` when the file is not public.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "file_id",
+              "public"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Unpublish file"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
@@ -17308,6 +17552,14 @@
                   "null"
                 ]
               },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
                 "example": "clean",
@@ -17341,7 +17593,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               }

@@ -2396,6 +2396,13 @@ class Data_ProviderResponse(TypedDict):
     data: ProviderResponse
 
 
+class Data_PublicFileResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: Whether a file is public, and its public address.
+    data: PublicFileResponse
+
+
 class Data_PublicNoticeResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -3441,6 +3448,10 @@ class FileResponse(TypedDict):
     #: of another module holds it.
     owner_id: NotRequired[str | None]
 
+    #: When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
+    #: when it is not public.
+    published_at: NotRequired[str | None]
+
     #: Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
     #: (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
     #: `scan_failed` (not downloadable; `files.manage` can scan it again).
@@ -3458,8 +3469,8 @@ class FileResponse(TypedDict):
     #: Size in bytes.
     size: int
 
-    #: When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
-    #: file is this version.
+    #: When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
+    #: never). The `ETag` of the file is this version.
     updated_at: str
 
 
@@ -6665,6 +6676,23 @@ class ProviderResponse(TypedDict):
     slug: str
 
     updated_at: str
+
+
+class PublicFileResponse(TypedDict):
+    """Whether a file is public, and its public address."""
+
+    file_id: str
+
+    #: Whether anyone may download the file at `url` without signing in.
+    public: bool
+
+    #: When the file was made public; `null` when it is not.
+    published_at: NotRequired[str | None]
+
+    #: The file's public address: the same every time the file is made public, so it can be stored and embedded
+    #: (`<img src>`). Add `?variant=<size>` for a thumbnail of an image. It may be relative to this API (it starts
+    #: with `/api/v1/`) when the server has no public URL set. `null` when the file is not public.
+    url: NotRequired[str | None]
 
 
 class PublicNoticeResponse(TypedDict):

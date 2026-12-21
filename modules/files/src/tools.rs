@@ -286,6 +286,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
     .chain(crate::scan::http::tools(service))
     .chain(crate::uploads::tools::all(service))
     .chain(crate::share::http::tools(service))
+    .chain(crate::public::http::tools(service))
     .chain(crate::variants::http::tools(service))
     .collect()
 }

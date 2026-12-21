@@ -13,7 +13,7 @@
 //!   hạn, còn lượt) — hai request cùng lúc không vượt `max_downloads` — và ghi event `files.share_link_downloaded`
 //!   trong cùng transaction (audit). Link có `max_downloads` thì bỏ qua `Range`: mỗi request là một lượt cả file.
 //! - Link chết khi bị thu hồi, hết hạn, hết lượt; khi file vào thùng rác hay bị cách ly (nhiễm virus) mọi link còn
-//!   sống của nó bị thu hồi trong cùng transaction, và lúc tải còn kiểm lại file còn sống và tải được. Xoá vĩnh viễn
+//!   sống của nó bị thu hồi (và file thôi công khai, `public.rs`) trong cùng transaction, và lúc tải còn kiểm lại file còn sống và tải được. Xoá vĩnh viễn
 //!   file thì xoá cả dòng link.
 //! - Tạo / thu hồi / tải đều ghi event (audit log nhận).
 
@@ -344,26 +344,42 @@ impl FileService {
         transaction.commit().await
     }
 
-    /// Thu hồi (người làm là hệ thống) mọi link còn sống của file `file_id`, trong `transaction` đưa file vào thùng rác
-    /// hay cách ly nó.
-    pub(crate) async fn revoke_links_of(
+    /// Đóng mọi đường công khai của file `file_id` (người làm là hệ thống), trong `transaction` đưa file vào thùng rác
+    /// hay cách ly nó: thu hồi link chia sẻ còn sống và thôi công khai ([`close_public_access`]).
+    pub(crate) async fn close_public_access_of(
         &self,
         transaction: &TenantTx,
         file_id: Uuid,
-    ) -> Result<u64, Error> {
-        revoke_links(transaction, file_id).await
+    ) -> Result<(), Error> {
+        close_public_access(transaction, file_id).await
     }
 }
 
-/// Thu hồi (người làm là hệ thống) mọi link còn sống của file `file_id`, trong `transaction`.
-pub(crate) async fn revoke_links(transaction: &TenantTx, file_id: Uuid) -> Result<u64, Error> {
+/// Đóng mọi đường công khai của file `file_id` (người làm là hệ thống), trong `transaction`: thu hồi link chia sẻ còn
+/// sống và xoá dấu công khai (`published_at`). Khôi phục file từ thùng rác không mở lại đường nào. Không ghi event
+/// riêng: event của việc gây ra (xoá, cách ly) đã ghi.
+pub(crate) async fn close_public_access(
+    transaction: &TenantTx,
+    file_id: Uuid,
+) -> Result<(), Error> {
     transaction
         .update::<ShareLinkRow>()
         .set(ShareLinkRow::REVOKED_AT, Some(now()))
         .filter(ShareLinkRow::FILE_ID.eq(file_id))
         .filter(ShareLinkRow::REVOKED_AT.is_null())
         .exec()
-        .await
+        .await?;
+    // `with_deleted`: lệnh gọi có thể vừa đưa dòng vào thùng rác trong cùng transaction.
+    transaction
+        .update::<FileRow>()
+        .with_deleted()
+        .set(FileRow::PUBLISHED_AT, None)
+        .set(FileRow::UPDATED_AT, now())
+        .filter(FileRow::ID.eq(file_id))
+        .filter(FileRow::PUBLISHED_AT.is_not_null())
+        .exec()
+        .await?;
+    Ok(())
 }
 
 /// Link `link` còn dùng được lúc `at` không; không thì lỗi nói rõ vì sao.
