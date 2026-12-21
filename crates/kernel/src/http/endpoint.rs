@@ -299,6 +299,18 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         }
     }
 
+    /// Every response of the routes added so far — errors, including ones raised before the handler runs (missing
+    /// token, unknown tenant) — carries `X-Robots-Tag: noindex`: search engines do not list the page. For public pages
+    /// that are not meant to be found (draft previews, signed links). Combines with [`Routes::no_store`]. Routes
+    /// added after this call are not marked.
+    #[must_use]
+    pub fn no_index(self) -> Self {
+        Routes {
+            router: self.router.layer(axum::middleware::map_response(no_index_response)),
+            ..self
+        }
+    }
+
     /// The OpenAPI description of these routes (a copy): their paths, the schemas they use, their webhooks.
     pub fn openapi(&self) -> super::OpenApiDocument {
         super::OpenApiDocument(self.router.get_openapi().clone())
@@ -395,6 +407,14 @@ async fn no_store_response(mut response: axum::response::Response) -> axum::resp
     response.headers_mut().insert(
         axum::http::header::CACHE_CONTROL,
         axum::http::HeaderValue::from_static("no-store"),
+    );
+    response
+}
+
+async fn no_index_response(mut response: axum::response::Response) -> axum::response::Response {
+    response.headers_mut().insert(
+        axum::http::HeaderName::from_static("x-robots-tag"),
+        axum::http::HeaderValue::from_static("noindex"),
     );
     response
 }
