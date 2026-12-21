@@ -5,7 +5,8 @@
 //! - the [`Files`] trait: reads a file a user uploaded through `/api/v1/files`, under exactly the viewing
 //!   rule of `files` (the file owner or `files.manage`). Other modules use it to receive a file a user
 //!   uploaded (e.g. `catalog` copies the file of a digital good into its own place) without reading the
-//!   `files_file` table, and to get the public addresses of files made public ([`Files::public_urls`]);
+//!   `files_file` table. It also gives the public addresses of files made public, which needs no permission on them
+//!   ([`Files::public_urls`]);
 //! - the [`Attachments`] trait: links a file to a record of another module ([`RecordKey`], e.g.
 //!   `orders.order:0190…`), lists and opens the files of one record. The owning module checks the caller's access to
 //!   its record; `files` never grants access from a record key alone;
@@ -111,7 +112,8 @@ pub trait Files: Send + Sync {
     /// same when the file is made public again, so a module may store it with its record (an article's cover image,
     /// a product photo). It is absolute when the server has a public URL (`AUTOXIDE_HTTP_PUBLIC_URL`), otherwise
     /// relative to the API (it starts with `/api/v1/`). The answer may lag a moment behind a change made just before;
-    /// the public address itself always follows the latest state.
+    /// the public address itself always follows the latest state. The status of the tenant is not looked at: while
+    /// a tenant is not served (suspended, in maintenance), its addresses answer `404`.
     async fn public_urls(
         &self,
         tenant: &TenantContext,

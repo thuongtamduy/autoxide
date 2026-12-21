@@ -359,7 +359,7 @@ async fn mark_public(tenant: &TenantContext, id: Uuid, scan: &str) {
         .with_deleted()
         .set(FileRow::PUBLISHED_AT, Some(Timestamp::now()))
         .set(FileRow::SCAN_STATUS, scan.to_owned());
-    update.filter(FileRow::ID.eq(id)).exec().await.unwrap();
+    assert_eq!(update.filter(FileRow::ID.eq(id)).exec().await.unwrap(), 1);
     transaction.commit().await.unwrap();
 }
 
@@ -429,10 +429,12 @@ async fn public_urls_gioi_han_va_so_truy_van() {
         let files = app.api::<dyn Files>().unwrap();
         let tenant = app.tenant("a").await.unwrap();
         let mut ids = Vec::new();
+        let mut given = std::collections::HashMap::new();
         for _ in 0..3 {
             let id = uploaded(&app, "ada", "a.txt", "text/plain", b"x").await;
-            published(&app, &id).await;
+            let url = published(&app, &id).await;
             ids.push(Uuid::parse_str(&id).unwrap());
+            given.insert(ids[ids.len() - 1], url);
         }
         let (one, single) = test.statements(files.public_urls(&tenant, &ids[..1])).await;
         assert_eq!(one.unwrap().len(), 1);
@@ -440,7 +442,8 @@ async fn public_urls_gioi_han_va_so_truy_van() {
         // ID trùng không tính vào giới hạn.
         ids.push(ids[0]);
         let (many, full) = test.statements(files.public_urls(&tenant, &ids)).await;
-        assert_eq!(many.unwrap().len(), 3);
+        // Đúng địa chỉ mà lệnh đánh dấu công khai đã trả.
+        assert_eq!(many.unwrap(), given);
         assert_eq!(full.len(), single.len(), "{single:#?} {full:#?}");
         let queries = full.iter().filter(|sql| sql.contains("files_file")).count();
         assert_eq!(queries, 1, "{full:#?}");
