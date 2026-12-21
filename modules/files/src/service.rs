@@ -433,13 +433,12 @@ impl crate::api::Files for FileService {
         Ok(crate::api::OpenedFile::new(info(&download.file), content))
     }
 
-    async fn public_url(
+    async fn public_urls(
         &self,
         tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-    ) -> Result<Option<String>, Error> {
-        FileService::public_url(self, tenant, principal, id).await
+        ids: &[Uuid],
+    ) -> Result<std::collections::HashMap<Uuid, String>, Error> {
+        FileService::public_urls(self, tenant, ids).await
     }
 }
 

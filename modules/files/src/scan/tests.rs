@@ -14,7 +14,7 @@ use futures_util::TryStreamExt as _;
 use serde_json::json;
 
 use super::*;
-use crate::testing::{no_limits, service, service_on};
+use crate::testing::{no_limits, other_tenant, service, service_on};
 
 #[derive(Clone, Copy)]
 enum Mode {
@@ -475,17 +475,6 @@ async fn ghi_dong_thoi() {
     })
     .await
     .unwrap();
-}
-
-fn other_tenant(database: &Database) -> TenantContext {
-    TenantContext::new(
-        autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
-        "other",
-        "Other",
-        autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-        autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
-        database.clone(),
-    )
 }
 
 async fn variant_jobs(database: &Database) -> i64 {

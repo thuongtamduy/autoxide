@@ -5,7 +5,7 @@
 //! - the [`Files`] trait: reads a file a user uploaded through `/api/v1/files`, under exactly the viewing
 //!   rule of `files` (the file owner or `files.manage`). Other modules use it to receive a file a user
 //!   uploaded (e.g. `catalog` copies the file of a digital good into its own place) without reading the
-//!   `files_file` table, and to get the public address of a file made public ([`Files::public_url`]);
+//!   `files_file` table, and to get the public addresses of files made public ([`Files::public_urls`]);
 //! - the [`Attachments`] trait: links a file to a record of another module ([`RecordKey`], e.g.
 //!   `orders.order:0190…`), lists and opens the files of one record. The owning module checks the caller's access to
 //!   its record; `files` never grants access from a record key alone;
@@ -15,6 +15,8 @@
 //! Everything in this module, and `autoxide_files::module`, is a stable Rust contract under SemVer, unlike the `api` of
 //! other module crates (see `docs/COMPATIBILITY.md`). The `Storage` trait above is not: it belongs to the kernel's
 //! unstable tier.
+
+use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
@@ -96,23 +98,25 @@ pub trait Files: Send + Sync {
         id: Uuid,
     ) -> Result<OpenedFile, Error>;
 
-    /// The public address of file `id` of tenant `tenant`, if `principal` may view it (same rule as
-    /// [`find`](Self::find)): `Some(url)` when the file is public and served there now (made public with
-    /// `PUT /api/v1/files/{id}/public`, not in the trash, cleared by the virus scan), `None` otherwise. Missing or not
-    /// viewable: `files.file_not_found`.
+    /// The public addresses of those of the files `ids` that tenant `tenant` serves publicly now: made public with
+    /// `PUT /api/v1/files/{id}/public`, not in the trash, cleared by the virus scan. Any other id (missing, of another
+    /// tenant, not public, …) is simply absent from the answer, with no reason given.
     ///
-    /// Anyone downloads the file at that address without signing in (`GET /api/v1/files/public/{token}`; add
+    /// Needs no permission on the files, because the address is public: a module may call it for a reviewer who only
+    /// holds that module's permissions, or from a public endpoint. One query for the whole batch; at most 200 different
+    /// ids, more is a validation error on field `ids`.
+    ///
+    /// Anyone downloads the file at its address without signing in (`GET /api/v1/files/public/{token}`; add
     /// `?variant=<size>` for an image thumbnail). The address depends only on the tenant and the file id: it stays the
     /// same when the file is made public again, so a module may store it with its record (an article's cover image,
     /// a product photo). It is absolute when the server has a public URL (`AUTOXIDE_HTTP_PUBLIC_URL`), otherwise
-    /// relative to the API (it starts with `/api/v1/`). The answer may lag a moment behind a change made just before
-    /// (it reads like [`find`](Self::find)); the public address itself always follows the latest state.
-    async fn public_url(
+    /// relative to the API (it starts with `/api/v1/`). The answer may lag a moment behind a change made just before;
+    /// the public address itself always follows the latest state.
+    async fn public_urls(
         &self,
         tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-    ) -> Result<Option<String>, Error>;
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, Error>;
 }
 
 /// Longest record key, in characters.

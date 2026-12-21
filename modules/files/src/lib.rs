@@ -431,6 +431,18 @@ pub(crate) mod testing {
         (Arc::new(service), database)
     }
 
+    /// Khách thứ hai trên cùng database (dòng của hai khách nằm chung bảng).
+    pub fn other_tenant(database: &Database) -> TenantContext {
+        TenantContext::new(
+            autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
+            "other",
+            "Other",
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
+            database.clone(),
+        )
+    }
+
     pub fn no_limits() -> Limits {
         Limits { max_bytes: 1024 * 1024, allowed_types: None }
     }

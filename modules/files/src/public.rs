@@ -25,9 +25,11 @@
 //! - File đang chờ quét lại / quét hỏng giữ dấu công khai (`published_at`) nhưng không được phục vụ; quét sạch thì phục
 //!   vụ lại.
 
+use std::collections::{HashMap, HashSet};
+
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::error::Error;
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
 use autoxide_kernel::time::Timestamp;
@@ -52,6 +54,9 @@ pub(crate) const PUBLIC_FILE_REASON: CrossTenant = CrossTenant::new(
 
 /// Đường dẫn (dưới gốc API) của địa chỉ công khai.
 const PUBLIC_PATH: &str = "/api/v1/files/public/";
+
+/// Số file (khác nhau) nhiều nhất một lần hỏi địa chỉ công khai; con số nêu trong hợp đồng `api::Files::public_urls`.
+const PUBLIC_URLS_MAX: usize = 200;
 
 /// Trạng thái công khai của một file.
 pub(crate) struct Publication {
@@ -151,16 +156,32 @@ impl FileService {
         Ok(file)
     }
 
-    /// Địa chỉ công khai của file `id` nếu người gọi xem được file và file đang được phục vụ công khai (đã đánh dấu,
-    /// tải được); `None` khi không. Không xem được: `files.file_not_found`.
-    pub(crate) async fn public_url(
+    /// Địa chỉ công khai của những file trong `ids` mà khách `tenant` đang phục vụ công khai; ID khác vắng mặt, không
+    /// nêu lý do. Không cần người gọi: ai có địa chỉ cũng tải được. Một truy vấn cho cả lô.
+    pub(crate) async fn public_urls(
         &self,
         tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-    ) -> Result<Option<String>, Error> {
-        let file = self.get(tenant, principal, id).await?;
-        Ok(served_publicly(&file).then(|| self.public_url_of(tenant, id)))
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, Error> {
+        // Nhiều bài dùng chung một ảnh là thường: bỏ ID trùng trước khi tính giới hạn.
+        let ids: HashSet<Uuid> = ids.iter().copied().collect();
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        if ids.len() > PUBLIC_URLS_MAX {
+            return Err(Error::validation(vec![
+                FieldError::new("ids", "too_many", "must list at most {max} files")
+                    .with_param("max", PUBLIC_URLS_MAX),
+            ]));
+        }
+        // `read()`: chỉ để trả về; địa chỉ tự kiểm bản mới nhất lúc tải (`download_public`).
+        let files =
+            tenant.db().read().find::<FileRow>().filter(FileRow::ID.is_in(ids)).all().await?;
+        Ok(files
+            .iter()
+            .filter(|file| served_publicly(file))
+            .map(|file| (file.id, self.public_url_of(tenant, file.id)))
+            .collect())
     }
 
     /// Địa chỉ công khai của file `id` ở khách `tenant`: tuyệt đối khi máy chủ có địa chỉ công khai

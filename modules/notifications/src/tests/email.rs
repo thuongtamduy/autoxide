@@ -58,13 +58,12 @@ impl Files for FakeFiles {
         Err(file_not_found())
     }
 
-    async fn public_url(
+    async fn public_urls(
         &self,
         _tenant: &TenantContext,
-        _principal: &Principal,
-        _id: Uuid,
-    ) -> Result<Option<String>, Error> {
-        Err(file_not_found())
+        _ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, Error> {
+        Ok(HashMap::new())
     }
 }
 
