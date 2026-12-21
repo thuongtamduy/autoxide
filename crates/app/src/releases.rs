@@ -66,10 +66,11 @@ impl MigrationReleases {
     /// Database đang ở bản nào, đoán từ `applied` (`<module>/<tên>` đã áp dụng của database đó) — `autoxide upgrade`
     /// dùng để biết đang nâng từ bản nào. Hai cận, vì module có thể tắt qua vài bản rồi bật lại (thiếu migration của
     /// các bản đó) hay nâng dở:
-    /// - `newest`: bản mới nhất có ít nhất một migration đã áp dụng — `rollback --to newest` gỡ đúng phần lượt nâng
-    ///   này thêm vào, và database không thể cũ hơn bản đó;
-    /// - `complete`: bản mới nhất mà mọi migration của nó đã có, chỉ xét module có migration đã áp dụng (module đang tắt
-    ///   hay chưa từng chạy không kéo bản xuống); `None` khi thiếu cả bản cũ nhất trong bảng. Bước tay tính từ cận này:
+    /// - `newest`: bản mới nhất có ít nhất một migration đã áp dụng, kéo lên qua các bản liền sau không thêm migration
+    ///   nào (database cài bằng chúng trông y hệt) — `rollback --to newest` gỡ đúng phần lượt nâng này thêm vào, và
+    ///   database không thể cũ hơn bản có migration mới nhất đã áp dụng;
+    /// - `complete`: bản mới nhất, không quá `newest`, mà mọi migration của nó đã có, chỉ xét module có migration đã áp
+    ///   dụng (module đang tắt hay chưa từng chạy không kéo bản xuống); `None` khi thiếu cả bản cũ nhất trong bảng. Bước tay tính từ cận này:
     ///   hỏi thừa còn hơn bỏ sót.
     pub(crate) fn installed<'a>(&self, applied: impl IntoIterator<Item = &'a str>) -> Installed {
         let applied: std::collections::BTreeSet<&str> = applied.into_iter().collect();
@@ -81,7 +82,21 @@ impl MigrationReleases {
             .filter_map(|name| self.introduced.get(*name))
             .max_by(|left, right| compare(left, right))
             .cloned();
-        let Some(newest) = newest else { return Installed::Unknown };
+        let Some(mut newest) = newest else { return Installed::Unknown };
+        // Bản phát hành sau `newest` mà không thêm migration nào (của bất kỳ module nào) có đúng tập migration của
+        // `newest`: database cài bằng bản đó trông y hệt. Báo bản mới nhất trong chuỗi đó — database vừa cài bằng 0.1.0
+        // (bản không có migration mới) là "ở 0.1.0", không phải "ở 0.0.9". `rollback --to` bản này giữ đúng cùng tập
+        // migration, nên vẫn gỡ đúng phần lượt nâng thêm vào. Dừng ở bản đầu tiên có migration, kể cả của module chưa
+        // cài: module bật lần đầu ở lượt nâng này thì `rollback --to newest` vẫn gỡ được migration bản mới của nó.
+        for release in &self.releases {
+            if compare(release, &newest) != Ordering::Greater {
+                continue;
+            }
+            if self.introduced.values().any(|first| first == release) {
+                break;
+            }
+            newest.clone_from(release);
+        }
         let installed_modules: std::collections::BTreeSet<&str> = applied
             .iter()
             .filter_map(|name| name.split_once('/').map(|(module, _)| module))
@@ -94,7 +109,15 @@ impl MigrationReleases {
                     || applied.contains(name.as_str())
             })
         };
-        let complete = self.releases.iter().rev().find(|release| complete_at(release)).cloned();
+        // Không quá `newest`: bản sau `newest` chỉ thêm migration cho module chưa cài vẫn "đủ" theo `complete_at`, nhưng
+        // không biết database đã qua bản đó chưa — bước tay của nó phải hỏi (hỏi thừa còn hơn bỏ sót).
+        let complete = self
+            .releases
+            .iter()
+            .rev()
+            .filter(|release| compare(release, &newest) != Ordering::Greater)
+            .find(|release| complete_at(release))
+            .cloned();
         Installed::At { newest, complete }
     }
 }
@@ -176,6 +199,23 @@ mod tests {
         assert!(table.tracks_module("kernel") && !table.tracks_module("kerne"));
     }
 
+    // Database không ghi bản nào đã chạy, chỉ ghi migration: bản không thêm migration nào thì database ở bản trước và ở
+    // bản đó trông y hệt, nên `upgrade` không biết lượt nâng có đi qua bản đó không. Bước tay của bản như vậy sẽ bị bỏ
+    // sót: bản có bước tay phải có ít nhất một migration (thêm một migration rỗng nếu cần).
+    #[test]
+    fn buoc_tay_chi_o_ban_co_migration() {
+        let table = MigrationReleases::embedded().unwrap();
+        for step in crate::compatibility::MANUAL_STEPS {
+            assert!(
+                !table.knows(step.since)
+                    || table.introduced.values().any(|first| first == step.since),
+                "manual step `{}`: release {} adds no migration",
+                step.id,
+                step.since
+            );
+        }
+    }
+
     #[test]
     fn doan_ban_dang_cai_tu_migration_da_ap_dung() {
         let table: MigrationReleases = serde_json::from_str(
@@ -201,6 +241,39 @@ mod tests {
         assert_eq!(table.installed(["shop/m0002"]), at("0.10.0", None));
         // Module ghép từ ngoài (không có trong bảng) không ảnh hưởng.
         assert_eq!(table.installed(["shop/m0001", "own/m0001"]), at("0.9.0", Some("0.9.0")));
+    }
+
+    // 0.1.0 không thêm migration nào: database cài bằng 0.1.0, hay ở 0.0.9 rồi nâng lên 0.1.0, đều "ở 0.1.0" (cùng tập
+    // migration). 0.1.1 chỉ thêm migration cho `blog`: database chỉ có `shop` vẫn báo 0.1.0, để `rollback --to` bản báo
+    // ra gỡ được `blog` nếu lượt nâng bật nó, và bước tay của 0.1.1 vẫn được hỏi.
+    #[test]
+    fn ban_khong_co_migration_moi() {
+        let table: MigrationReleases = serde_json::from_str(
+            r#"{"releases": ["0.0.8", "0.0.9", "0.1.0", "0.1.1"],
+                "introduced": {"shop/m0001": "0.0.8", "shop/m0002": "0.0.9", "blog/m0001": "0.1.1"}}"#,
+        )
+        .unwrap();
+        let at = |newest: &str, complete: &str| Installed::At {
+            newest: newest.to_owned(),
+            complete: Some(complete.to_owned()),
+        };
+        // Database ở 0.0.8: bản kế (0.0.9) có migration, nên dừng ở 0.0.8.
+        assert_eq!(table.installed(["shop/m0001"]), at("0.0.8", "0.0.8"));
+        // Cài mới ở 0.1.0, hay ở 0.0.8 / 0.0.9 rồi nâng lên 0.1.0: cùng tập migration.
+        assert_eq!(table.installed(["shop/m0001", "shop/m0002"]), at("0.1.0", "0.1.0"));
+        assert_eq!(table.installed(["shop/m0001", "shop/m0002"]).release(), Some("0.1.0"));
+        assert!(table.in_release("0.1.0", "shop", "m0002"));
+        assert!(!table.in_release("0.1.0", "blog", "m0001"));
+        assert_eq!(
+            table.installed(["shop/m0001", "shop/m0002", "blog/m0001"]),
+            at("0.1.1", "0.1.1")
+        );
+        // Bản cuối bảng không có migration (như bảng nhúng lúc phát hành 0.1.0).
+        let table: MigrationReleases = serde_json::from_str(
+            r#"{"releases": ["0.0.9", "0.1.0"], "introduced": {"shop/m0001": "0.0.9"}}"#,
+        )
+        .unwrap();
+        assert_eq!(table.installed(["shop/m0001"]), at("0.1.0", "0.1.0"));
     }
 
     #[test]
