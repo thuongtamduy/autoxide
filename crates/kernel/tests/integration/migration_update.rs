@@ -11,7 +11,9 @@ use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{MigrationDb, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::migration::{DataStep, Migration, ModuleMigrations, Plan, Table, schema};
+use autoxide_kernel::migration::{
+    DataStep, Index, Migration, ModuleMigrations, Plan, Table, schema,
+};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
@@ -149,6 +151,7 @@ impl DataStep for FillStep {
                     [
                         Fill::TITLE_FOLDED.updated(),
                         Fill::RANK.updated(),
+                        Fill::SMALL.updated(),
                         Fill::FLAG.updated(),
                         Fill::NOTE.updated(),
                         Fill::REF_ID.updated(),
@@ -335,6 +338,146 @@ async fn update_by_key_dung_sai_la_loi_ro_va_khong_ghi_gi() {
             assert!(format!("{error:?}").contains(expected), "{expected}: {error:?}");
         }
         assert_eq!(stored(&db).await, before);
+    })
+    .await
+    .unwrap();
+}
+
+/// Bảng có khoá chỉ duy nhất trong một khách (`(tenant_id, code)`), record khai `code` là khoá chính.
+#[derive(Record, Debug, Clone, PartialEq)]
+#[record(table = "kernel_fill_flag", scope = tenant)]
+struct Flag {
+    #[record(primary_key)]
+    code: String,
+    tenant_id: TenantKey,
+    value: String,
+}
+
+fn tenant_a() -> TenantKey {
+    TenantKey::new(TenantId::from_uuid(Uuid::from_u128(0xa)))
+}
+
+fn tenant_b() -> TenantKey {
+    TenantKey::new(TenantId::from_uuid(Uuid::from_u128(0xb)))
+}
+
+struct CreateFlags;
+
+impl Migration for CreateFlags {
+    fn name(&self) -> &'static str {
+        "m0001_create_flags"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("kernel_fill_flag")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("code", 20))
+                .column(schema::string("value")),
+        )
+        .create_index(
+            Index::unique("kernel_fill_flag_key").on("kernel_fill_flag", ["tenant_id", "code"]),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("kernel_fill_flag");
+    }
+}
+
+/// Ghi `x` của khách A, và `y` của cả hai khách trong cùng một lời gọi (không phải khoá trùng).
+struct WriteFlags {
+    changed: Arc<AtomicU64>,
+}
+
+#[autoxide_kernel::async_trait]
+impl DataStep for WriteFlags {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        let flag = |tenant: TenantKey, code: &str, value: &str| Flag {
+            code: code.to_owned(),
+            tenant_id: tenant,
+            value: value.to_owned(),
+        };
+        let changed = db
+            .update_by_key(
+                [
+                    flag(tenant_a(), "x", "a-x new"),
+                    flag(tenant_a(), "y", "a-y new"),
+                    flag(tenant_b(), "y", "b-y new"),
+                ],
+                [Flag::VALUE.updated()],
+            )
+            .await?;
+        self.changed.store(changed, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+struct WriteFlagsMigration(Arc<AtomicU64>);
+
+impl Migration for WriteFlagsMigration {
+    fn name(&self) -> &'static str {
+        "m0002_write_flags"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.data(WriteFlags { changed: Arc::clone(&self.0) });
+    }
+
+    fn down(&self, _plan: &mut Plan) {}
+}
+
+#[tokio::test]
+async fn khoa_chi_duy_nhat_trong_mot_khach_khong_ghi_sang_khach_khac() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        Migrator::new(vec![ModuleMigrations::new("flags", vec![Box::new(CreateFlags)])])
+            .unwrap()
+            .up(&db)
+            .await
+            .unwrap();
+        let tx = all_tenants(&db).begin_write().await.unwrap();
+        let seeded = [(tenant_a(), "x"), (tenant_a(), "y"), (tenant_b(), "x"), (tenant_b(), "y")]
+            .map(|(tenant, code)| Flag {
+                code: code.to_owned(),
+                tenant_id: tenant,
+                value: "old".to_owned(),
+            });
+        tx.insert_many(seeded).exec().await.unwrap();
+        tx.commit().await.unwrap();
+
+        let changed = Arc::new(AtomicU64::new(0));
+        Migrator::new(vec![ModuleMigrations::new(
+            "flags",
+            vec![Box::new(CreateFlags), Box::new(WriteFlagsMigration(Arc::clone(&changed)))],
+        )])
+        .unwrap()
+        .up(&db)
+        .await
+        .unwrap();
+        assert_eq!(changed.load(Ordering::SeqCst), 3);
+
+        let mut rows: Vec<(Uuid, String, String)> = all_tenants(&db)
+            .read()
+            .find::<Flag>()
+            .all()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|flag| (flag.tenant_id.as_uuid(), flag.code, flag.value))
+            .collect();
+        rows.sort();
+        let (a, b) = (tenant_a().as_uuid(), tenant_b().as_uuid());
+        assert_eq!(
+            rows,
+            vec![
+                (a, "x".to_owned(), "a-x new".to_owned()),
+                (a, "y".to_owned(), "a-y new".to_owned()),
+                // `x` của khách B không nằm trong lời gọi: giữ nguyên dù cùng `code` với dòng của khách A.
+                (b, "x".to_owned(), "old".to_owned()),
+                (b, "y".to_owned(), "b-y new".to_owned()),
+            ]
+        );
     })
     .await
     .unwrap();

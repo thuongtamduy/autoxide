@@ -208,8 +208,8 @@ impl<R: Record, T: DbValue> Col<R, T> {
 }
 
 impl<R: Record, T: super::value::Settable> Col<R, T> {
-    /// This column in the list of columns an `on_conflict_update` rewrites. Only settable columns: never
-    /// `tenant_id`.
+    /// This column in the list of columns an `on_conflict_update` (or a migration's `MigrationDb::update_by_key`)
+    /// rewrites. Only settable columns: never `tenant_id`.
     pub const fn updated(self) -> Updated<R> {
         Updated { name: self.name, _marker: PhantomData }
     }
@@ -234,7 +234,7 @@ pub struct Assignment<R> {
     _marker: PhantomData<fn() -> R>,
 }
 
-/// A settable column in the update list of `on_conflict_update` (`R::X.updated()`).
+/// A settable column in the update list of `on_conflict_update` or `MigrationDb::update_by_key` (`R::X.updated()`).
 #[non_exhaustive]
 pub struct Updated<R> {
     pub(crate) name: &'static str,

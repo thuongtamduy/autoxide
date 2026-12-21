@@ -127,9 +127,9 @@ pub const RAW_SQL_MARKER: &str = "raw-sql:";
 /// Luật không có danh sách chỗ cũ, cho module đã chuyển và cho mọi crate:
 ///
 /// - `record-registered`: mọi `#[derive(Record)]` trong mã không phải test của module có mặt trong
-///   `Manifest::records()` (`RecordInfo::of::<Tên>()`), để bước đối chiếu lúc khởi động thấy nó. Trừ file migration:
-///   record khai ở đó theo schema của thời migration (cho `MigrationDb::find` / `update_by_key`), không được đối chiếu
-///   với schema hiện tại.
+///   `Manifest::records()` (`RecordInfo::of::<Tên>()`), để bước đối chiếu lúc khởi động thấy nó. Trừ record riêng tư
+///   (không `pub…`) trong file migration: nó theo schema của thời migration (cho `MigrationDb::find` / `update_by_key`),
+///   không được đối chiếu với schema hiện tại.
 /// - `wrapped-paths`: module đã bỏ hết thư viện bọc (không còn dòng `wrapped-libraries`) không gọi `sea_orm` / `sea_query`
 ///   hay hàm thô của chúng ở đâu cả, kể cả migration (viết bằng `Plan` / `DataStep`) — SeaORM không thành lối đi vòng
 ///   quanh handle của `db`.
@@ -197,9 +197,13 @@ fn check_module_paths(
     for (file, text) in files.iter().filter(|(file, _)| !is_test_file(file)) {
         let syntax =
             syn::parse_file(text).map_err(|error| format!("{}/{file}: {error}", package.dir))?;
-        if !is_migration_file(file) {
-            collect_records(&syntax.items, &module_path(file), file, &mut derived);
-        }
+        collect_records(
+            &syntax.items,
+            &module_path(file),
+            file,
+            is_migration_file(file),
+            &mut derived,
+        );
         registered.extend(registered_paths(&quote::ToTokens::to_token_stream(&syntax).to_string()));
     }
     for (path, file) in &derived {
@@ -271,14 +275,19 @@ fn module_path(file: &str) -> Vec<String> {
 }
 
 /// Mọi struct có `derive(Record)` (kể cả trong `cfg_attr`, viết nhiều dòng, mọi mức `pub`), với đường dẫn đầy đủ.
+/// `migration`: file migration — bỏ qua record riêng tư (không `pub…`): Rust giữ nó trong file đó, nên nó chỉ là record
+/// theo schema của thời migration; record `pub` / `pub(crate)` thì mã ngoài dùng được, vẫn phải khai.
 fn collect_records(
     items: &[syn::Item],
     path: &[String],
     file: &str,
+    migration: bool,
     out: &mut Vec<(Vec<String>, String)>,
 ) {
     for item in items {
         match item {
+            syn::Item::Struct(item)
+                if migration && matches!(item.vis, syn::Visibility::Inherited) => {}
             syn::Item::Struct(item) if derives_record(&item.attrs) => {
                 let mut full = path.to_vec();
                 full.push(item.ident.to_string());
@@ -288,7 +297,7 @@ fn collect_records(
                 if let Some((_, inner)) = &module.content {
                     let mut inner_path = path.to_vec();
                     inner_path.push(module.ident.to_string());
-                    collect_records(inner, &inner_path, file, out);
+                    collect_records(inner, &inner_path, file, migration, out);
                 }
             }
             _ => {}
@@ -589,7 +598,13 @@ mod tests {
         let text = "#[derive(\n    Clone,\n    Record,\n)]\npub(super) struct A {}\n#[cfg_attr(test, derive(Debug, Record))]\nstruct B {}\nmod inner { #[derive(autoxide_kernel::db::Record)] pub(in crate) struct C {} }\n#[derive(Debug)]\nstruct D;\n";
         let syntax = syn::parse_file(text).unwrap();
         let mut found = Vec::new();
-        collect_records(&syntax.items, &module_path("src/report.rs"), "src/report.rs", &mut found);
+        collect_records(
+            &syntax.items,
+            &module_path("src/report.rs"),
+            "src/report.rs",
+            false,
+            &mut found,
+        );
         let names: Vec<String> = found.iter().map(|(path, _)| path.join("::")).collect();
         assert_eq!(names, ["report::A", "report::B", "report::inner::C"]);
     }

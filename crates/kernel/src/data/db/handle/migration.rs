@@ -2,10 +2,10 @@
 
 use std::collections::HashSet;
 
-use sea_orm::sea_query::{self, Alias, CaseStatement, ExprTrait as _, Query};
+use sea_orm::sea_query::{self, Alias, CaseStatement, ExprTrait as _, Query, ValueTuple};
 use sea_orm::{ConnectionTrait, DbBackend};
 
-use super::super::record::{Record, Updated, table};
+use super::super::record::{Record, Scope as _, Updated, scope_error, table};
 use super::{
     Connection, EveryTenant, Executor, Handle, Inner, RawConnection, sealed, sealed_executor,
 };
@@ -59,23 +59,33 @@ impl<'a> MigrationDb<'a> {
         backend_of(self.connection.backend())
     }
 
-    /// Writes `columns` of each of `rows` to the stored row with the same primary key; other columns are left as
-    /// they are, and a row whose key is not stored is skipped. Returns the number of rows changed.
+    /// Writes `columns` of each of `rows` to the stored row with the same primary key — and, for a tenant record, the
+    /// same `tenant_id`, so a key that is unique only within a tenant never reaches another tenant's row. Other columns
+    /// are left as they are; a row that is not stored is skipped. Returns the number of stored rows matched, written
+    /// even when a value was already the same.
     ///
     /// The rows are sent as `UPDATE … SET <column> = CASE WHEN <key> = … THEN … ELSE <column> END … WHERE <key> IN
-    /// (…)`, at most 500 rows per statement (well under the bound-value limit of both databases), so a batch of rows is
-    /// one round trip, not one per row; the same statements run on SQLite and Postgres. Writing the same values again
-    /// changes nothing, so a step that computes them from the row can run again safely.
+    /// (…)` (`(tenant_id, <key>)` for a tenant record), at most 500 rows per statement (well under the bound-value
+    /// limit of both databases), so a batch of rows is one round trip, not one per row; the same statements run on
+    /// SQLite and Postgres. Writing the same values again changes nothing, so a step that computes them from the row
+    /// can run again safely.
     ///
-    /// Errors (before anything is sent): `R` has no `#[record(primary_key)]`, `columns` is empty or lists the key, or
-    /// two of `rows` have the same key.
+    /// Errors (before anything is sent): `R` has no `#[record(primary_key)]`, `columns` is empty or lists the key, two
+    /// of `rows` have the same key (and tenant), or `R` is a `global` record on a tenant table.
     //
     // Nhận `rows` theo giá trị (`IntoIterator<Item = R>`): `Record::values` lấy `self` (move), nên không mượn được.
+    // Giá trị kiểu JSON (`serde_json::Value`) gửi dạng `jsonb` trên Postgres: vào cột `text` thì `CASE` báo lỗi khác kiểu
+    // (`SET col = $1` thì ép được) — builder của `Plan` không có cột JSON, đọc JSON từ cột text cũng không được, nên
+    // chưa gặp.
     pub async fn update_by_key<R: Record, const N: usize>(
         &self,
         rows: impl IntoIterator<Item = R>,
         columns: [Updated<R>; N],
     ) -> Result<u64, Error> {
+        // Như `find`: record `global` trên bảng cấp khách bị từ chối.
+        if let Some(error) = scope_error::<R>(&self.access) {
+            return Err(error);
+        }
         let plan = KeyedUpdate::<R>::new(&columns)?;
         let rows = plan.rows(rows)?;
         let connection = self.connection();
@@ -90,26 +100,32 @@ impl<'a> MigrationDb<'a> {
 
 /// Most rows one statement of [`MigrationDb::update_by_key`] carries.
 //
-// Mỗi dòng gắn 1 + 2 × số cột giá trị (khoá trong `IN`, rồi khoá + giá trị trong mỗi `CASE`), nên trần thực tế còn chia
-// theo số cột (`KeyedUpdate::rows_per_statement`). 500 dòng: `CASE` dò tuần tự từng nhánh, lô lớn hơn tốn CPU mà
-// không bớt lượt đi về đáng kể.
+// Mỗi dòng gắn (khoá trong `IN`) + (khoá + giá trị trong mỗi `CASE`); record cấp khách gắn thêm `tenant_id` ở mỗi chỗ
+// có khoá. Trần thực tế còn chia theo số cột (`KeyedUpdate::rows_per_statement`). 500 dòng: `CASE` dò tuần tự từng
+// nhánh, lô lớn hơn tốn CPU mà không bớt lượt đi về đáng kể.
 const ROWS_PER_STATEMENT: usize = 500;
 /// Most bound values in one statement of [`MigrationDb::update_by_key`]: far under SQLite's 32 766 and Postgres's
 /// 65 535.
 const BINDS_PER_STATEMENT: usize = 10_000;
 
-/// What `update_by_key` writes: the key column and the written columns, by position in `R::COLUMNS`.
+/// What `update_by_key` writes: the key column, `tenant_id` of a tenant record and the written columns, by position in
+/// `R::COLUMNS`.
 struct KeyedUpdate<R> {
     key: (&'static str, usize),
+    tenant: Option<usize>,
     columns: Vec<(&'static str, usize)>,
     _marker: std::marker::PhantomData<fn() -> R>,
 }
 
-/// One row to write: its key, then the values of the written columns (in `KeyedUpdate::columns` order).
+/// One row to write: its tenant (tenant record only), its key, then the values of the written columns (in
+/// `KeyedUpdate::columns` order).
 struct KeyedRow {
+    tenant: Option<sea_query::Value>,
     key: sea_query::Value,
     values: Vec<sea_query::Value>,
 }
+
+const TENANT_ID: &str = "tenant_id";
 
 impl<R: Record> KeyedUpdate<R> {
     fn new(columns: &[Updated<R>]) -> Result<Self, Error> {
@@ -131,14 +147,22 @@ impl<R: Record> KeyedUpdate<R> {
             }
             written.push((column.name, position::<R>(column.name)?));
         }
+        // Record cấp khách luôn có `tenant_id` (derive bắt buộc); khoá chính của nó có thể chỉ duy nhất trong một khách.
+        let tenant = if R::Scope::TENANT && key != TENANT_ID {
+            Some(position::<R>(TENANT_ID)?)
+        } else {
+            None
+        };
         Ok(KeyedUpdate {
             key: (key, position::<R>(key)?),
+            tenant,
             columns: written,
             _marker: std::marker::PhantomData,
         })
     }
 
-    /// The key and written values of each row; two rows with the same key are refused (which one would win?).
+    /// The key and written values of each row; two rows with the same key (and tenant) are refused (which one would
+    /// win?).
     fn rows(&self, rows: impl IntoIterator<Item = R>) -> Result<Vec<KeyedRow>, Error> {
         let mut seen = HashSet::new();
         let mut keyed = Vec::new();
@@ -154,44 +178,61 @@ impl<R: Record> KeyedUpdate<R> {
                 })
             };
             let key = take(self.key.1)?;
+            let tenant = self.tenant.map(&mut take).transpose()?;
             // So theo dạng `Debug` của giá trị (như kiểm khoá trùng của upsert): `sea_query::Value` không có `Hash`
             // ở bản dựng của kernel.
-            if !seen.insert(format!("{key:?}")) {
+            if !seen.insert(format!("{tenant:?} {key:?}")) {
                 return Err(Error::internal(format!(
-                    "update_by_key on `{}`: two rows have the same `{}`; merge them before sending",
+                    "update_by_key on `{}`: two rows have the same `{}`; send each stored row once",
                     R::TABLE,
                     self.key.0
                 )));
             }
             let values =
                 self.columns.iter().map(|(_, index)| take(*index)).collect::<Result<_, _>>()?;
-            keyed.push(KeyedRow { key, values });
+            keyed.push(KeyedRow { tenant, key, values });
         }
         Ok(keyed)
     }
 
     fn rows_per_statement(&self) -> usize {
-        let per_row = 1 + 2 * self.columns.len();
+        let identity = if self.tenant.is_some() { 2 } else { 1 };
+        let per_row = identity + (identity + 1) * self.columns.len();
         (BINDS_PER_STATEMENT / per_row).clamp(1, ROWS_PER_STATEMENT)
     }
 
-    // `UPDATE <table> SET <c> = CASE WHEN <key> = k1 THEN v1 … ELSE <c> END, … WHERE <key> IN (k1, …)`. `ELSE <c>`
-    // giữ giá trị cũ nếu không nhánh nào khớp (không xảy ra vì `WHERE` chỉ chọn khoá có trong lô), và cho Postgres một
-    // nhánh mang đúng kiểu cột.
+    // `UPDATE <table> SET <c> = CASE WHEN <key> = k1 THEN v1 … ELSE <c> END, … WHERE <key> IN (k1, …)`; record cấp
+    // khách so cả `tenant_id` (`WHEN tenant_id = t1 AND <key> = k1`, `WHERE (tenant_id, <key>) IN ((t1, k1), …)` — cú
+    // pháp row value, SQLite từ 3.15). `ELSE <c>` giữ giá trị cũ nếu không nhánh nào khớp (không xảy ra vì `WHERE` chỉ
+    // chọn dòng có trong lô), và cho Postgres một nhánh mang đúng kiểu cột.
     fn statement(&self, rows: &[KeyedRow]) -> sea_query::UpdateStatement {
         let key = || sea_query::Expr::col(Alias::new(self.key.0));
+        let tenant = || sea_query::Expr::col(Alias::new(TENANT_ID));
+        let matches = |row: &KeyedRow| match &row.tenant {
+            Some(owner) => tenant().eq(owner.clone()).and(key().eq(row.key.clone())),
+            None => key().eq(row.key.clone()),
+        };
         let mut statement = Query::update();
         statement.table(table::<R>());
         for (position, (name, _)) in self.columns.iter().enumerate() {
             let mut case = CaseStatement::new();
             for row in rows {
                 let value = row.values.get(position).cloned().unwrap_or_else(|| row.key.as_null());
-                case = case.case(key().eq(row.key.clone()), sea_query::Expr::val(value));
+                case = case.case(matches(row), sea_query::Expr::val(value));
             }
             let case = case.finally(sea_query::Expr::col(Alias::new(*name)));
             statement.value(Alias::new(*name), case);
         }
-        statement.and_where(key().is_in(rows.iter().map(|row| row.key.clone())));
+        if self.tenant.is_some() {
+            statement.and_where(sea_query::Expr::tuple([tenant(), key()]).in_tuples(
+                rows.iter().map(|row| {
+                    let owner = row.tenant.clone().unwrap_or_else(|| row.key.as_null());
+                    ValueTuple::Two(owner, row.key.clone())
+                }),
+            ));
+        } else {
+            statement.and_where(key().is_in(rows.iter().map(|row| row.key.clone())));
+        }
         statement
     }
 }

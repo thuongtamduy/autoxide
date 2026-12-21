@@ -310,10 +310,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bộ chỉ ghi bước, kernel dựng SQL. Kế hoạch là dữ liệu: `rollback` chạy thử `down`, gate `migration-safety` đọc thân
   `fn up`.
 - **Bước dữ liệu là `DataStep`** (`db::MigrationDb`, quét mọi khách, trong transaction của migration): đọc `find`, ghi
-  theo lô `update_by_key` qua record khai **trong file migration** (chỉ cột cần, theo schema lúc đó, không khai
-  `Manifest::records`, không dùng record của module); `sql(…)` chỉ cho việc record không diễn đạt được. Test bằng
-  `TestDatabase::run_upgrade` trên cả hai database. Gate `raw-sql` và `record-registered` không tính file migration
-  (`src/migration.rs`, `src/migration/**`); `raw-database` vẫn áp.
+  theo lô `update_by_key` (record cấp khách khớp cả `tenant_id`) qua record riêng tư khai **trong file migration**
+  (chỉ cột cần, theo schema lúc đó, không khai `Manifest::records`, không dùng record của module); `sql(…)` chỉ cho việc
+  record không diễn đạt được. Test bằng `TestDatabase::run_upgrade` trên cả hai database. Gate `raw-sql` không tính
+  file migration (`src/migration.rs`, `src/migration/**`), `record-registered` không tính record riêng tư ở đó;
+  `raw-database` vẫn áp.
   Vì: entity đổi theo bản, còn migration cũ phải chạy mãi trên schema của thời nó.
 - **Viết lại mã Rust của migration đã commit** chỉ khi ảnh chụp `xtask/migration-schema/<module>.<sqlite|postgres>.txt`
   không đổi (sinh lại: `cargo xtask migration-schema`); chỉ có DDL thì được sinh máy móc `plan.sql_for(…)` từ câu cũ.

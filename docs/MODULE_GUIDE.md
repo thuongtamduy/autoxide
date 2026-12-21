@@ -269,12 +269,13 @@ A column computed in Rust (a folded search column, a normalized code) added to a
 that fills the existing rows: `plan.data(Fill)` after the `add_column`, where `Fill` implements `DataStep`. Its
 `MigrationDb` runs in the migration's transaction, across every tenant.
 
-1. Declare a record **in the migration file**, with only the columns the step reads or writes as they are at that
-   migration, a `#[record(primary_key)]`, and no `soft_delete` (trashed rows are filled too). Never use the module's
-   own records: they follow the current schema, and a migration runs on the schema of its own time forever. Do not list
-   it in `Manifest::records` (`cargo xtask check` does not ask for records in `src/migration/`).
+1. Declare a private record (no `pub`) **in the migration file**, with only the columns the step reads or writes as
+   they are at that migration, a `#[record(primary_key)]`, and no `soft_delete` (trashed rows are filled too). Never
+   use the module's own records: they follow the current schema, and a migration runs on the schema of its own time
+   forever. Do not list it in `Manifest::records` (`cargo autoxide check` does not ask for private records in
+   `src/migration/`).
 2. Read in batches by key and write each batch back with `update_by_key`, which sends one `UPDATE` per batch (not one
-   per row) and writes only the listed columns:
+   per row), writes only the listed columns, and matches a tenant record on `tenant_id` and the key together:
 
    ```rust
    let mut after = Uuid::nil();
