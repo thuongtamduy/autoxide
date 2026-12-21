@@ -6,7 +6,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
-    Headers, NoContent, Path, PublicCache, Query, Routes, Schema, State, endpoint,
+    Headers, NoContent, NoStore, Path, PublicCache, Query, Routes, Schema, State, endpoint,
 };
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::response::{Data, Problem};
@@ -26,10 +26,9 @@ use crate::service::FileService;
 use crate::tools::FileId;
 
 pub(crate) fn routes(public: Arc<Public>) -> Routes {
-    routes![publish_file, unpublish_file]
-        .with_state(public.clone())
-        // Địa chỉ công khai là để nhúng (ảnh trên website), không phải trang để máy tìm kiếm liệt kê dưới host của API.
-        .merge(routes![download_public_file].with_state(public).no_index())
+    // Không `no_index()`: file được người có quyền chủ động công khai để website hiển thị (ảnh sản phẩm, ảnh bài);
+    // chặn lập chỉ mục làm hỏng SEO ảnh.
+    routes![publish_file, unpublish_file, download_public_file].with_state(public)
 }
 
 /// Whether a file is public, and its public address.
@@ -124,9 +123,10 @@ async fn unpublish_file(
 /// `ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts
 /// from its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG
 /// and HTML included, as `attachment` (an `<img src>` still shows an SVG). Always with `X-Content-Type-Options:
-/// nosniff`, a sandboxing `Content-Security-Policy` and `X-Robots-Tag: noindex`. A file that is not public, in the
-/// trash, deleted, of another tenant or not cleared by the virus scan answers `404` alike; a CDN may keep serving its
-/// copy for up to `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).
+/// nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the trash, deleted, of another
+/// tenant or not cleared by the virus scan answers `404` alike, with `Cache-Control: no-store` (a file made public
+/// shows at once); a CDN may keep serving its copy of a file that stopped being public for up to
+/// `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).
 #[endpoint(
     get,
     path = "/public/{token}",
@@ -145,11 +145,25 @@ async fn download_public_file(
     Query(query): Query<ContentQuery>,
     IsHead(head): IsHead,
     request_headers: Headers,
+) -> Result<PublicCache<StreamedDownload>, NoStore<Error>> {
+    // Lỗi (404 là chính) mang `no-store`: không có `Cache-Control` thì cache dùng chung được phép tự đoán hạn giữ 404
+    // (RFC 9111 §4.2.2), file vừa công khai sẽ "mất" một lúc. Không dùng hạn ngắn kiểu `max-age=60`: trả 404 chỉ tốn
+    // một lần tra khoá chính, còn file vừa công khai phải hiện ngay.
+    serve_public(&public, &token, query.variant, head, &request_headers).await.map_err(NoStore)
+}
+
+/// Thân của [`download_public_file`]; lỗi trả nguyên để handler gắn `no-store`.
+async fn serve_public(
+    public: &Public,
+    token: &str,
+    variant: Option<u32>,
+    head: bool,
+    request_headers: &Headers,
 ) -> Result<PublicCache<StreamedDownload>, Error> {
     // Khách CHỈ lấy từ token, không từ request (tên miền, header `Autoxide-Tenant`, credential, `Origin`): câu trả lời
     // chỉ phụ thuộc URL, nên cache dùng chung (CDN, khoá theo URL) không bao giờ trả bản của khách này cho request kia.
     // Token không tiền tố là khách mặc định. Token sai dạng, nêu khách không có / không phục vụ: như không công khai.
-    let resolved = public.tenants.resolve_link_token(&PUBLIC_FILE_REASON, None, &token).await?;
+    let resolved = public.tenants.resolve_link_token(&PUBLIC_FILE_REASON, None, token).await?;
     let (tenant, raw) = resolved.ok_or_else(public_file_not_found)?;
     let id = Uuid::try_parse(raw).map_err(|_| public_file_not_found())?;
     // Mỗi file đúng một địa chỉ (dạng UUID chuẩn; khách mặc định không tiền tố), như `public_url_of` cấp: không có bản
@@ -161,9 +175,8 @@ async fn download_public_file(
     // cache dùng chung giữ nhầm cho mọi người xem.
     let range = RangeRequest { head, ..RangeRequest::default() };
     let mut matched = None;
-    let unchanged = none_match(&request_headers, &mut matched);
-    let download =
-        public.service.download_public(&tenant, id, query.variant, &range, unchanged).await?;
+    let unchanged = none_match(request_headers, &mut matched);
+    let download = public.service.download_public(&tenant, id, variant, &range, unchanged).await?;
     let inline =
         download.as_ref().is_some_and(|download| shown_inline(&download.served.content_type));
     let reply = reply(download, matched, "public, no-cache", false)?;

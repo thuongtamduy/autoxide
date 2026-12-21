@@ -116,7 +116,10 @@ async fn danh_dau_tai_cong_khai_va_thoi() {
         let tenant = app.tenant("a").await.unwrap();
         let prefix = format!("t{}.", tenant.id().as_uuid().simple());
         let guessed = format!("/api/v1/files/public/{prefix}{image}");
-        assert_eq!(code(&app.get(&guessed).send().await.unwrap()), not_public());
+        let missing = app.get(&guessed).send().await.unwrap();
+        assert_eq!(code(&missing), not_public());
+        // 404 không được cache (CDN không tự đoán hạn giữ): công khai xong là hiện ngay.
+        assert_eq!(missing.header("cache-control"), "no-store");
 
         let url = published(&app, &image).await;
         assert!(url.ends_with(&guessed), "{url}");
@@ -134,7 +137,8 @@ async fn danh_dau_tai_cong_khai_va_thoi() {
         assert_eq!(got.header("x-content-type-options"), "nosniff");
         assert!(got.header("content-security-policy").contains("sandbox"));
         assert!(got.header("content-disposition").starts_with("inline"));
-        assert_eq!(got.header("x-robots-tag"), "noindex");
+        // Không chặn lập chỉ mục: ảnh công khai để website hiển thị (SEO ảnh).
+        assert_eq!(got.header("x-robots-tag"), "");
         assert!(
             got.header("cache-control").starts_with("public"),
             "{}",
