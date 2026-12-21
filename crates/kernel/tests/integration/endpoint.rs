@@ -3,7 +3,7 @@
 //! nhập cho `signed_in` kể cả khi handler không nhận `Principal`.
 
 use autoxide_kernel::access::Permission;
-use autoxide_kernel::http::{NoContent, Routes, endpoint};
+use autoxide_kernel::http::{NoContent, Routes, ValidJson, Validate, endpoint};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::routes;
@@ -273,6 +273,63 @@ async fn no_store_danh_dau_moi_response_ke_ca_loi() {
         let other = app.get("/api/v1/secrets").send().await.unwrap();
         assert_eq!(other.status_code(), StatusCode::OK);
         assert_ne!(other.header("cache-control"), "no-store");
+    })
+    .await
+    .unwrap();
+}
+
+/// Body of the `no_index` probe.
+#[derive(serde::Deserialize, Validate, utoipa::ToSchema)]
+struct DraftBody {
+    #[allow(dead_code)]
+    name: String,
+}
+
+/// Needs a JSON body: a wrong body fails in the extractor, before the handler.
+#[endpoint(post, path = "/draft", public, request_body = DraftBody, responses((status = 200, description = "Ok.", body = String)))]
+async fn draft(ValidJson(_probe): ValidJson<DraftBody>) -> &'static str {
+    "ok"
+}
+
+struct Hidden;
+
+impl Module for Hidden {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("hidden", "")
+    }
+
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.routes({
+            // `nested` khai sau `no_index`: không được đánh dấu.
+            let marked: Routes = routes![ping, secret_error, draft];
+            marked.no_index().no_store().merge(routes![nested])
+        })?;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn no_index_danh_dau_moi_response_ke_ca_loi_truoc_handler() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).module(Hidden).build().await.unwrap();
+        let ok = app.get("/api/v1/hidden/ping").send().await.unwrap();
+        assert_eq!(ok.status_code(), StatusCode::OK);
+        assert_eq!(ok.header("x-robots-tag"), "noindex");
+        // Ghép với `no_store`.
+        assert_eq!(ok.header("cache-control"), "no-store");
+        let error = app.get("/api/v1/hidden/secret-error").send().await.unwrap();
+        assert_eq!(error.status_code(), StatusCode::NOT_FOUND);
+        assert_eq!(error.header("x-robots-tag"), "noindex");
+        // Thân không phải JSON hợp lệ: extractor từ chối trước handler.
+        let rejected = app.post("/api/v1/hidden/draft").send().await.unwrap();
+        assert!(rejected.status_code().is_client_error());
+        assert_eq!(rejected.header("x-robots-tag"), "noindex");
+        let other = app.get("/api/v1/hidden").send().await.unwrap();
+        assert_eq!(other.status_code(), StatusCode::OK);
+        assert_ne!(other.header("x-robots-tag"), "noindex");
     })
     .await
     .unwrap();
