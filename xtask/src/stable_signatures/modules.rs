@@ -76,17 +76,17 @@ pub fn check_modules(json: &Value, modules: &HashSet<String>) -> Result<Vec<Viol
             location,
             message: format!(
                 "`{name}` exposes `{path}` of a module crate; the stable surface of the kernel, the test kit, \
-                 `autoxide` and `autoxide-files` must not name items of another module (the quick gate relies on it to skip this step when only \
-                 modules change)"
+                 `autoxide` and `autoxide-files` must not name items of another module (the quick gate relies on \
+                 it to skip this step when only other modules change)"
             ),
         })
         .collect();
     Ok(violations)
 }
 
-/// Crate mà đổi thì kết quả của `stable-signatures` có thể đổi: kernel, testkit, `autoxide`, xtask (chính bộ kiểm và
-/// danh sách của nó) cùng mọi crate trong workspace chúng phụ thuộc (thường và build; rustdoc `--lib` không dùng
-/// dev-dependency), trừ module (xem đầu file).
+/// Crate mà đổi thì kết quả của `stable-signatures` có thể đổi: kernel, testkit, `autoxide`, `autoxide-files`, xtask
+/// (chính bộ kiểm và danh sách của nó) cùng mọi crate trong workspace chúng phụ thuộc (thường và build; rustdoc `--lib`
+/// không dùng dev-dependency), trừ module khác (xem đầu file).
 pub fn inputs(workspace: &Workspace) -> BTreeSet<String> {
     let mut set: BTreeSet<String> =
         ["autoxide-kernel", "autoxide-testkit", "autoxide", super::CONTRACT_MODULE, "xtask"]

@@ -486,13 +486,14 @@ else
   skip "lint (cargo clippy, stable API signatures, generated files)"
 fi
 
-# Chữ ký và phạm vi của phần ổn định trong kernel, testkit và `autoxide`: dựng rustdoc JSON với feature mặc
+# Chữ ký và phạm vi của phần ổn định trong kernel, testkit, `autoxide` và `autoxide-files`: dựng rustdoc JSON với feature mặc
 # định ở target dir riêng (lần đầu ~2 phút, sau đó chỉ dựng lại khi kernel/testkit đổi). Trên CI là job riêng
 # `stable-signatures` (ci.yml), không nằm trong job lint.
 # Gate nhanh: bỏ khi thay đổi không thể đổi kết quả, xtask quyết và in lý do (`--needed-since`,
-# xtask/src/stable_signatures/modules.rs): chỉ chạm module (hay crate ngoài cây phụ thuộc của kernel / testkit /
-# `autoxide` / xtask) — phần ổn định không bao giờ nhắc tới module (luật trong chính bước này); hay file `.rs` thường
-# (không phải lib.rs / mod.rs / main.rs / build.rs) của kernel / testkit / `autoxide` / host chỉ đổi thân hàm hay
+# xtask/src/stable_signatures/modules.rs): chỉ chạm module khác `files` (hay crate ngoài cây phụ thuộc của kernel /
+# testkit / `autoxide` / `files` / xtask) — phần ổn định không bao giờ nhắc tới module khác (luật trong chính bước này);
+# hay file `.rs` thường (không phải lib.rs / mod.rs / main.rs / build.rs) của kernel / testkit / `autoxide` / host /
+# `files` chỉ đổi thân hàm hay
 # comment — so "khung" (mọi token trừ comment và thân hàm) ở mốc và hiện tại, xtask/src/stable_signatures/skeleton.rs.
 # Không chắc (file mới / xoá, Cargo.toml, proc-macro, xtask, `impl` trong thân hàm…) thì chạy. Gate đầy đủ, `--pr` và
 # CI vẫn luôn chạy.
