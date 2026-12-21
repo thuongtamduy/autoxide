@@ -1,1 +1,0 @@
-- `auth.revoked_refresh_token_used` is recorded at most once an hour per session: sending an ended session's refresh token again and again no longer adds an event each time.

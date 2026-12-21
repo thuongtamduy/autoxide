@@ -1,1 +1,0 @@
-- Security alert mails to people who never chose a language now use the tenant's `organizations.language` (root unit), falling back to English.
