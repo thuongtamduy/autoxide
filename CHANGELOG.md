@@ -8,6 +8,50 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
+### Added
+
+- Module `files`: a file can be made public (`PUT /api/v1/files/{id}/public`, MCP tool `publish_file`; needs
+  `files.share` and `files.share_permanent`) and stop being public (`DELETE /api/v1/files/{id}/public`, tool
+  `unpublish_file`). Anyone downloads a public file without signing in at a stable address derived from the tenant and
+  the file id (`GET /api/v1/files/public/{token}`, with `?variant=` for thumbnails), cacheable (`Cache-Control: public`,
+  `ETag`); raster images are sent `inline`, every other type as `attachment`. A file that is not public, in the trash
+  or not cleared by the virus scan answers `404`. Other modules get the address with `Files::public_url`; files show
+  `published_at`. Events `files.file_published` and `files.file_unpublished`.
+- `autoxide_kernel::http::PublicCache::revalidate_for(body, seconds)`: a public read whose content is known to change in `seconds` (banner or promotion with a start / end time). The CDN keeps it for `min(AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS, seconds)`, with `stale-while-revalidate` never going past `seconds`; `Vary`, `ETag` and `304` as for `revalidate`, and a cache turned off (`0`) stays off.
+- `autoxide_kernel::http::PublicCache` (`public, no-cache` or `public, max-age`, with an `ETag`) and
+  `autoxide_kernel::http::NoStore` are stable: a module can mark a public read for the kernel's cache / CDN layer, or
+  keep a one-time secret out of caches, without the `unstable` feature. The `unstable::http` paths are gone.
+- Kernel: `MigrationDb::update_by_key(rows, [R::COLUMN.updated()])` lets a migration data step write rows back by
+  primary key (and `tenant_id` for a tenant record) through a private record declared in the migration file, one
+  `UPDATE` per batch of up to 500 rows, the same on SQLite and PostgreSQL. Together with `find`, a step that fills a
+  computed column no longer needs hand-written SQL; `cargo autoxide check` does not ask for private records in
+  `src/migration/` to be listed in `Manifest::records()`. Module `auth` fills `name_folded` this way (same result).
+- `Routes::no_index()` marks every response of the routes added so far — errors raised before the handler included — with `X-Robots-Tag: noindex`; combines with `no_store()`.
+- Kernel: `Timestamp::now()` is the single source of the current time; in tests it reads the test's clock. Test kit:
+  `TestDatabase::clock()` / `TestApp::clock()` (`TestClock`: `set`, `advance`, `now`) move time for services,
+  handlers and jobs (`run_at`) of one test without waiting; tests running in parallel keep their own clock.
+- Kernel: stable API to check again, when work queued for a person runs, that they may still do it:
+  `StartContext::recheck()` gives an `access::Recheck`; `PrincipalSnapshot::recheck(&tenant, &recheck, Rights, needs)`
+  returns the person as they may act now, or 403 `permission_revoked` / `credential_revoked` / `actor_revoked`
+  (`access::{Recheck, Rights, ACTOR_REVOKED, CREDENTIAL_REVOKED, PERMISSION_REVOKED}`).
+- Test kit: `TestDatabase::run_upgrade(module, released, seed, check)` tests a module's newer migrations on data
+  written in the shape of a released version, on SQLite and PostgreSQL: migrate to `released`, seed, upgrade, check,
+  revert like `autoxide rollback --to` (the schema must match the released one), upgrade again, check again.
+- Test kit: `TestDatabase::statements(work)` returns the SQL statements `work` ran through any `Database` opened from
+  the test database (`connect()` or a `TestApp` built on it), to pin statement counts and catch N+1 in service tests
+  as well as in requests.
+
+### Changed
+
+- Rust contract: `autoxide_files::api` (`Files`, `Attachments`, `RecordKey`, `FileInfo`, `OpenedFile`, `Scanner`,
+  `ScanVerdict`, `ScanError`) and `autoxide_files::module` are now stable under SemVer, the one module crate whose
+  Rust `api` is a contract. `ByteStream` moved from `autoxide_kernel::unstable::storage` to the stable
+  `autoxide_kernel::stream`; update imports.
+- Kernel (experimental tier): `PrincipalSnapshot::recheck` takes a `Recheck` instead of an authenticator and a
+  permission catalog; `Rights` and the `*_REVOKED` codes moved from `unstable::access` to `access`.
+
 ## [0.1.0] - 2026-12-21
 
 ### Changed
@@ -2038,7 +2082,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/thuongtamduy/autoxide/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/thuongtamduy/autoxide/compare/v0.0.9...v0.1.0
 [0.0.9]: https://github.com/thuongtamduy/autoxide/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/thuongtamduy/autoxide/compare/v0.0.7...v0.0.8

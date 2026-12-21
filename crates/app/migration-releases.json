@@ -9,7 +9,8 @@
     "0.0.7",
     "0.0.8",
     "0.0.9",
-    "0.1.0"
+    "0.1.0",
+    "0.2.0"
   ],
   "introduced": {
     "address/h0001_jobs_dead_letter_idx": "0.0.9",
@@ -57,6 +58,7 @@
     "files/m0003_file_rename_and_filters": "0.0.4",
     "files/m0004_tenant_trash_index": "0.0.5",
     "files/m0005_attachments": "0.0.7",
+    "files/m0006_public_files": "0.2.0",
     "idempotency/h0001_jobs_dead_letter_idx": "0.0.5",
     "idempotency/h0003_jobs_hidden": "0.0.9",
     "idempotency/m0001_create_idempotency": "0.0.1",
