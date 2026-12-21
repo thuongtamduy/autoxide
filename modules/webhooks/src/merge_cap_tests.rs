@@ -116,10 +116,11 @@ async fn call(
 
 /// Tạo một endpoint ở `tenant`; trả ID.
 ///
-/// Endpoint chỉ nhận `webhooks.test_sent` (bài này không gửi thử bao giờ) nên không có lần giao nào. Nhận `*` thì mỗi
-/// event tạo / xoá endpoint thành một lần giao tới `example.com` thật: hỏng, job được hẹn thử lại sau 1–2 giây theo
-/// giờ thật. Test không có worker chạy nền, nên máy chậm tới mức job đó tới hạn trong bước đóng băng thì hàng đợi của
-/// khách không bao giờ rỗng và lượt dừng vì `tenancy.relocation_drain_timeout`.
+/// Endpoint chỉ nhận `webhooks.test_sent` (bài này không gửi thử bao giờ) nên không có lần giao nào. Nhận `*` thì mọi
+/// event (tạo / xoá endpoint, cả `kernel.relocation_failed` của lượt trước) thành một lần giao tới `example.com` thật,
+/// thường hỏng (không có mạng, hay bên nhận không trả 2xx): job được hẹn thử lại sau 1–2 giây theo giờ thật. Test
+/// không có worker chạy nền, nên máy chậm tới mức job đó tới hạn trong bước đóng băng thì hàng đợi của khách không bao
+/// giờ rỗng và lượt dừng vì `tenancy.relocation_drain_timeout`.
 async fn create(app: &TestApp, tenant: &str, n: usize) -> String {
     let body = json!({
         "url": format!("https://example.com/{tenant}-{n}"),
