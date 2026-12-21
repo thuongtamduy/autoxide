@@ -187,14 +187,15 @@ jobs:
           if [ "$LATEST" = true ]; then tags+=(-t "$IMAGE:latest"); fi
           sources=()
           for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
-          # Lấy digest ngay từ kết quả của lệnh tạo image (`--metadata-file`), không đọc lại registry: đọc lại ngay sau
+          # Lấy digest ngay từ kết quả của lệnh tạo image (`--metadata-file`, ghi `containerimage.descriptor` có trường `digest`;
+          # theo mã nguồn buildx v0.39.0 `commands/imagetools/create.go`), không đọc lại registry: đọc lại ngay sau
           # khi đẩy từng trả "not found" (registry chưa nhất quán), digest rỗng làm cả chuỗi attest hỏng.
           docker buildx imagetools create --metadata-file "$RUNNER_TEMP/index-metadata.json" "${tags[@]}" "${sources[@]}"
       - id: index
         name: Digest of the multi-platform image
         run: |
           # Không dùng pipe nuốt lỗi: thiếu hay sai dạng digest thì thất bại ngay tại đây, không để bước attest nhận chuỗi rỗng.
-          digest="$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/index-metadata.json")"
+          digest="$(jq -er '."containerimage.descriptor".digest' "$RUNNER_TEMP/index-metadata.json")"
           if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "::error::Invalid digest of the multi-platform image: '$digest'"
             exit 1
