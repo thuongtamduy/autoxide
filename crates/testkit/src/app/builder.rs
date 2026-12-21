@@ -3,8 +3,6 @@
 use autoxide_kernel::module::Manifest;
 use std::sync::Arc;
 
-use crate::statements::StatementLog;
-
 use crate::host_bridge::Selection;
 use crate::host_bridge::{self, NewPlacement};
 use autoxide_kernel::access::{Grant, Principal};
@@ -283,7 +281,8 @@ impl<'a> TestAppBuilder<'a> {
         let mut database =
             Database::connect(&config.database).await.map_err(|e| fail("database", e))?;
         // Gắn bộ đếm câu SQL trước khi ai clone `database` (registry, module).
-        let statements = Arc::new(StatementLog::default());
+        // Cùng log với `TestDatabase::statements`: đo bằng cái nào cũng thấy câu của app.
+        let statements = Arc::clone(&self.test.statements);
         database.observe_statements(statements.observer());
         migrator.up(&database).await.map_err(|e| fail("migrations", e))?;
         modules.check_records(&database).await.map_err(|e| fail("records", e))?;

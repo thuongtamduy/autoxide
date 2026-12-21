@@ -546,6 +546,14 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 
 - Also: `app.database()`, `app.api::<dyn Trait>()`, `app.run_jobs()`, `app.module_names()`,
   `app.control_plane_tables()`.
+- **Statement count** (catch N+1): `let (answer, statements) = test.statements(work).await;` returns every SQL
+  statement `work` itself ran through a `Database` opened from `test` (`test.connect()` or a `TestApp` built on it),
+  reads and writes; `app.statements(work)` is the same log. Pin that a list page costs the same with few and with
+  many rows (`modules/organizations/src/tests/statements.rs`).
+- **Upgrade with data**: `TestDatabase::run_upgrade(module, released, seed, check)` migrates the module only up to
+  `released` (the migration names of your last release), runs `seed` to write rows in that shape, applies the newer
+  migrations and runs `check`, then reverts them like `autoxide rollback --to` and applies them again and runs
+  `check` once more. Example: `modules/organizations/src/tests/upgrade.rs`.
 - Fakes: `FakeTenantSettings`; of experimental contracts, behind the test kit's `unstable` feature: `FakeMailer`,
   `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
   and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature

@@ -3389,8 +3389,10 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Nén trong app** (gzip, brotli mức 1), ETag giữ mạnh; tắt bằng `AUTOXIDE_HTTP_COMPRESSION=false` khi proxy đã nén.
 
 ### Hiệu năng truy vấn
-- **Không N+1**: đường nóng giữ bằng test "cùng số câu khi số bản ghi tăng" (`app.statements(…)`) và
-  `LOADTEST_ONLY=queries scripts/loadtest.sh`; tra theo lô thay vì từng ID. Số đo ở `docs/BENCHMARKS.md`.
+- **Không N+1**: đường nóng giữ bằng test "cùng số câu khi số bản ghi tăng" (`test.statements(…)` hay
+  `app.statements(…)`, cùng một log) và `LOADTEST_ONLY=queries scripts/loadtest.sh`; tra theo lô thay vì từng ID. Số đo
+  ở `docs/BENCHMARKS.md`. Bộ đếm chỉ gắn ở `Database` testkit mở (`TestDatabase::connect`, `TestApp`), qua hàm gọi lại
+  có sẵn của SeaORM: binary thật không gắn nên không tốn gì; không thêm cờ hay đếm trong kernel.
 - **Ghi nhiều dòng** bằng `INSERT` nhiều dòng, lô 200, để giữ transaction ghi ngắn.
 - **Index**: không thêm index chưa đo được lợi; không dùng index chỉ một database có. Xác thực mỗi request giữ câu đọc
   tuần tự (song song đo thấy chậm hơn).
@@ -3543,6 +3545,10 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   ở CI bản đủ, ở PR vào `main` khi PR chạm dạng dữ liệu đã lưu (chủ dự án, 17/12/2026; cả `previous` / `oldest` trên hai
   database, như mức 3; push `develop` không chạy) và trước phát hành, ngoài gate. Job `gate`/`ci-ok` coi `upgrade` bị bỏ
   qua là đạt, đỏ thì ci-ok đỏ (`upgrade` nằm trong `needs` của `ci-ok`). `publish-check` (`cargo package`) xanh rồi mới merge PR phát hành.
+- **Test nâng cấp của một module** (không cần image cũ, chạy cùng test thường trên hai database):
+  `TestDatabase::run_upgrade(module, released, seed, check)`. `released` là tên migration của bản đã phát hành do test
+  ghi tay (module repo ngoài không có bảng `migration-releases.json`); lùi bằng đúng hàm của `autoxide rollback --to`,
+  rồi nâng lại và `check` lần hai, nên `down` hỏng trên dữ liệu thật cũng lộ.
 - **Website tài liệu:** mdBook từ Markdown có sẵn (tiếng Anh), mỗi tag một thư mục + `/latest/`, nhánh `gh-pages`; bật
   Pages là việc của chủ dự án.
 - **Đăng gói** (npm, PyPI, crates.io) chỉ khi `PUBLISH_PACKAGES` = `true` (đang tắt, xem "Chỉ phát hành trên GitHub"). Khi
