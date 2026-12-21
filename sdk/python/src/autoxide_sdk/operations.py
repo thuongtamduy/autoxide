@@ -3446,10 +3446,10 @@ class Operations:
         as given). The answer depends on the address alone, so browsers and CDNs may cache it (`Cache-Control: public`,
         `ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts
         from its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG
-        and HTML included, as `attachment` (an `<img src>` still shows an SVG), always with `X-Content-Type-Options:
-        nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the trash, deleted, of another
-        tenant or not cleared by the virus scan answers `404` alike; a CDN may keep serving its copy for up to
-        `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).
+        and HTML included, as `attachment` (an `<img src>` still shows an SVG). Always with `X-Content-Type-Options:
+        nosniff`, a sandboxing `Content-Security-Policy` and `X-Robots-Tag: noindex`. A file that is not public, in the
+        trash, deleted, of another tenant or not cleared by the virus scan answers `404` alike; a CDN may keep serving its
+        copy for up to `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).
         """
         return cast(
             'bytes',

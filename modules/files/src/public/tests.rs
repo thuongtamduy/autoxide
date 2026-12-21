@@ -134,6 +134,7 @@ async fn danh_dau_tai_cong_khai_va_thoi() {
         assert_eq!(got.header("x-content-type-options"), "nosniff");
         assert!(got.header("content-security-policy").contains("sandbox"));
         assert!(got.header("content-disposition").starts_with("inline"));
+        assert_eq!(got.header("x-robots-tag"), "noindex");
         assert!(
             got.header("cache-control").starts_with("public"),
             "{}",
