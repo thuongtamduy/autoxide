@@ -2484,8 +2484,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `files` (test kiểm), trừ event chờ giao trong `files_events` tới khi kernel dọn (như mọi
   module). Tên và nội dung file là chứng từ của tổ chức, có thể nhắc tới người đó (tên trên hợp đồng): tổ
   chức giữ theo căn cứ của mình và xử lý yêu cầu xoá của chủ thể qua module `privacy`, như mọi dữ liệu nghiệp vụ.
-- **Không có loại "file công khai" riêng** (chủ dự án, 14/12/2026): file cần công khai lâu dài (ảnh đại diện, ảnh sản
-  phẩm) đi qua link chia sẻ; nếu cần link không hạn thì thêm tuỳ chọn đó kèm permission riêng, không mở đường truy cập thứ hai.
+- **Có file công khai** (chủ dự án, 21/12/2026): đánh dấu từng file (`PUT` / `DELETE /files/{id}/public`, cột
+  `published_at`), bật cần `files.share` + `files.share_permanent` và file đã quét sạch; địa chỉ cố định theo khách + ID
+  (`/files/public/<link_token(khách, ID)>`, khách chỉ lấy từ URL); không công khai / thùng rác / chưa quét sạch / khách
+  khác / token sai đều 404 `files.public_file_not_found`; thùng rác, cách ly virus, xoá tài khoản xoá dấu công khai cùng
+  transaction; cache công khai `no-cache` + ETag; chỉ ảnh raster hiển thị inline, còn lại tải về. Module khác hỏi bằng
+  `Files::public_url`. Vì: link chia sẻ không hạn chỉ trả token một lần, không tra lại được từ ID file, nên website chỉ
+  giữ ID ảnh thì không dựng được địa chỉ (thay quyết định 14/12/2026 "không có file công khai riêng").
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức
   `files.storage_bytes`, vì chiếm nơi lưu thật — không tính thì hạn mức chỉ là con số mềm.
