@@ -6142,7 +6142,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -14034,7 +14034,7 @@
             ]
           },
           "published_at": {
-            "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+            "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
             "format": "date-time",
             "type": [
               "string",
@@ -21631,7 +21631,7 @@
                   ]
                 },
                 "published_at": {
-                  "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                  "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                   "format": "date-time",
                   "type": [
                     "string",
@@ -57534,7 +57534,7 @@
     },
     "/api/v1/files/public/{token}": {
       "get": {
-        "description": "No sign-in: the file was made public with `PUT /api/v1/files/{id}/public`, which gives this address. Answers like\n`GET /api/v1/files/{id}/content` (`Range`, `HEAD`, `ETag` / `If-None-Match`), cacheable by browsers and CDNs\n(`Cache-Control: public`). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other\ntype, SVG and HTML included, as `attachment` (an `<img src>` still shows an SVG), always with\n`X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the\ntrash, deleted, of another tenant or not cleared by the virus scan answers `404` alike.",
+        "description": "No sign-in: the file was made public with `PUT /api/v1/files/{id}/public`, which gives this address (send it exactly\nas given). The answer depends on the address alone, so browsers and CDNs may cache it (`Cache-Control: public`,\n`ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts\nfrom its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG\nand HTML included, as `attachment` (an `<img src>` still shows an SVG), always with `X-Content-Type-Options:\nnosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the trash, deleted, of another\ntenant or not cleared by the virus scan answers `404` alike; a CDN may keep serving its copy for up to\n`AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).",
         "operationId": "files_download_public_file",
         "parameters": [
           {
@@ -57587,20 +57587,8 @@
             },
             "description": "The content, with the file's own `Content-Type`."
           },
-          "206": {
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "items": {
-                    "format": "int32",
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "The part asked for with `Range`, described by `Content-Range`."
+          "304": {
+            "description": "`If-None-Match` matches: you already have this content."
           },
           "404": {
             "content": {
@@ -57611,16 +57599,6 @@
               }
             },
             "description": "No public file at this address (code `files.public_file_not_found`), or no thumbnail of this size (code `files.variant_not_found`)."
-          },
-          "416": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The range is outside the content; code `files.range_not_satisfiable`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

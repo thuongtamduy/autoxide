@@ -17,6 +17,15 @@ use crate::entity::{FileRow, SCAN_PENDING};
 use crate::range::RangeRequest;
 use crate::testing::{no_limits, service, upload, upload_http};
 
+/// Ảnh PNG thật `width`×`height` (dựng được ảnh thu nhỏ).
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    image::ImageBuffer::from_fn(width, height, |x, _| image::Rgb([x as u8, 1, 2]))
+        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+        .unwrap();
+    bytes
+}
+
 /// Chữ ký PNG đủ để loại thật đọc từ nội dung là `image/png`.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR not really an image";
 
@@ -137,9 +146,13 @@ async fn danh_dau_tai_cong_khai_va_thoi() {
         let head = app.request(autoxide_testkit::http::Method::HEAD, &url).send().await.unwrap();
         assert_eq!(head.status_code(), StatusCode::OK);
         assert!(head.body().is_empty());
+        // `Range` bỏ qua: luôn cả file (không có 206 / 416 cache công khai), không mời tải từng đoạn.
         let part = app.get(&url).header("range", "bytes=0-3").send().await.unwrap();
-        assert_eq!(part.status_code(), StatusCode::PARTIAL_CONTENT);
-        assert_eq!(part.body(), &PNG[..4]);
+        assert_eq!(part.status_code(), StatusCode::OK);
+        assert_eq!(part.body(), PNG);
+        assert_eq!(part.header("accept-ranges"), "");
+        let far = app.get(&url).header("range", "bytes=999999-").send().await.unwrap();
+        assert_eq!(far.status_code(), StatusCode::OK);
 
         // HTML (và mọi loại không phải ảnh raster): `attachment`, không hiển thị dưới origin của API.
         let page_url = published(&app, &page).await;
@@ -202,6 +215,19 @@ async fn khach_khac_token_sai_khong_phuc_vu() {
         assert_eq!(app.get(&url_b).send().await.unwrap().body(), b"of tenant b");
         // Còn file của `a` vẫn phục vụ ở địa chỉ của `a`.
         assert_eq!(app.get(&url).send().await.unwrap().body(), b"of tenant a");
+        // Khách chỉ lấy từ URL: ID file của `b` không tiền tố, request nêu khách `b` (header) — vẫn là khách mặc định,
+        // không thấy; địa chỉ của `b` thì không đổi theo header của khách khác.
+        let bare_b = url_b.replace(&b_prefix, "");
+        let headed = app.get(&bare_b).header("autoxide-tenant", "b").send().await.unwrap();
+        assert_eq!(code(&headed), not_public());
+        let other = app.get(&url_b).header("autoxide-tenant", "a").send().await.unwrap();
+        assert_eq!(other.body(), b"of tenant b");
+        // Mỗi file một địa chỉ: UUID viết khác dạng (liền, hoa), hay tiền tố của khách mặc định, đều 404.
+        let file_id = Uuid::parse_str(&id).unwrap();
+        let simple = url.replace(&id, &file_id.simple().to_string());
+        assert_eq!(code(&app.get(&simple).send().await.unwrap()), not_public());
+        let upper = url.replace(&id, &id.to_uppercase());
+        assert_eq!(code(&app.get(&upper).send().await.unwrap()), not_public());
     })
     .await
     .unwrap();
@@ -365,6 +391,75 @@ async fn tai_cong_khai_doc_ban_moi_nhat() {
             refused.err().map(|error| error.code().to_owned()).as_deref(),
             Some("files.public_file_not_found")
         );
+    })
+    .await
+    .unwrap();
+}
+
+/// Ảnh thu nhỏ ở địa chỉ công khai (`?variant=`): hiện thẳng; file thôi công khai thì 404 như file, trước cả việc xét cỡ.
+#[tokio::test]
+async fn anh_thu_nho_cong_khai() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = sharer(Uuid::now_v7());
+        let image = upload(&files, &tenant, &ada, "a.png", "image/png", &png(600, 400)).await;
+        files.make_variants(&tenant, image.id).await.unwrap();
+        files.publish(&tenant, &ada, image.id).await.unwrap();
+        let whole = RangeRequest::default();
+        let download =
+            files.download_public(&tenant, image.id, Some(256), &whole, |_| false).await.unwrap();
+        let served = download.unwrap().served;
+        assert!(served.content_type.starts_with("image/"), "{}", served.content_type);
+        let missing = files.download_public(&tenant, image.id, Some(17), &whole, |_| false).await;
+        assert_eq!(
+            missing.err().map(|error| error.code().to_owned()).as_deref(),
+            Some("files.variant_not_found")
+        );
+        files.unpublish(&tenant, &ada, image.id).await.unwrap();
+        for size in [Some(256), Some(17)] {
+            let refused = files.download_public(&tenant, image.id, size, &whole, |_| false).await;
+            assert_eq!(
+                refused.err().map(|error| error.code().to_owned()).as_deref(),
+                Some("files.public_file_not_found")
+            );
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Xoá tài khoản người tải lên: file bị xoá thôi công khai; file được giữ vì gắn vào bản ghi của module khác vẫn công
+/// khai (thuộc chủ bản ghi).
+#[tokio::test]
+async fn xoa_tai_khoan_nguoi_tai_len() {
+    use autoxide_kernel::event::{Delivered, EventHandler as _};
+
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = sharer(Uuid::now_v7());
+        let own = upload(&files, &tenant, &ada, "me.txt", "text/plain", b"me").await;
+        let product = upload(&files, &tenant, &ada, "p.txt", "text/plain", b"product").await;
+        files.publish(&tenant, &ada, own.id).await.unwrap();
+        files.publish(&tenant, &ada, product.id).await.unwrap();
+        let record = crate::api::RecordKey::new("catalog.product", Uuid::now_v7()).unwrap();
+        crate::api::Attachments::attach(&*files, &tenant, &ada, &record, product.id).await.unwrap();
+        let deleted = Delivered::new(
+            tenant.clone(),
+            "auth",
+            autoxide_kernel::privacy::USER_DELETED.to_owned(),
+            json!({"before": {"id": ada.user_id()}}),
+        );
+        files.handle(&deleted).await.unwrap();
+        let whole = RangeRequest::default();
+        let gone = files.download_public(&tenant, own.id, None, &whole, |_| false).await;
+        assert_eq!(
+            gone.err().map(|error| error.code().to_owned()).as_deref(),
+            Some("files.public_file_not_found")
+        );
+        let kept = files.download_public(&tenant, product.id, None, &whole, |_| false).await;
+        assert!(kept.unwrap().is_some());
     })
     .await
     .unwrap();

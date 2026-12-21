@@ -7,8 +7,9 @@
 //!   người với `files.manage`); file phải tải được (quét sạch / không quét). Thôi công khai (`DELETE …/public`, tool
 //!   `unpublish_file`): ai xem được file — như thu hồi link chia sẻ. Gọi lại an toàn; event chỉ ghi khi trạng thái đổi.
 //! - Địa chỉ: `/api/v1/files/public/<token>`, token = `link_token(khách, ID file)` của kernel: khách mặc định chỉ có ID
-//!   file, khách khác `t<ID khách>.<ID file>`. Khách lấy từ token (như link chia sẻ: link mở từ đâu cũng đúng khách);
-//!   token không tiền tố thì khách của request, không có thì khách mặc định. File tra theo khoá chính TRONG database và
+//!   file, khách khác `t<ID khách>.<ID file>`. Khách CHỈ lấy từ token, không bao giờ từ request (tên miền, header,
+//!   credential): token không tiền tố là khách mặc định; câu trả lời chỉ phụ thuộc URL nên CDN cache an toàn. Chỉ nhận
+//!   đúng dạng `public_url_of` cấp (mỗi file một địa chỉ). File tra theo khoá chính TRONG database và
 //!   phạm vi của khách đó, nên ID file của khách A ghép với tiền tố khách B chỉ tìm ở B, không thấy gì. Địa chỉ không
 //!   đổi khi đánh dấu lại (không có token ngẫu nhiên). Không có danh sách file công khai; đoán ID không khả thi (UUIDv7:
 //!   74 bit ngẫu nhiên, ít nhất 32 bit kể cả với file tạo cùng mili giây).
@@ -18,7 +19,11 @@
 //! - Đọc `read_latest()`: thôi công khai có hiệu lực ngay ở máy chủ (cache CDN giữ tối đa
 //!   `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` cộng 5 phút `stale-while-revalidate`).
 //! - Không ghi gì mỗi lượt tải (không đếm, không event): ảnh trên trang công khai được tải liên tục; khách chỉ đọc vẫn
-//!   phục vụ.
+//!   phục vụ. Không nhận `Range` (luôn cả file): 206 / 416 mang `Cache-Control: public` thì cache dùng chung giữ nhầm.
+//! - Xoá tài khoản người tải lên: file bị xoá thì thôi công khai cùng lúc vào thùng rác; file được giữ vì gắn vào bản
+//!   ghi của module khác (ảnh sản phẩm) vẫn công khai — nó thuộc chủ bản ghi, người có `files.manage` thôi được.
+//! - File đang chờ quét lại / quét hỏng giữ dấu công khai (`published_at`) nhưng không được phục vụ; quét sạch thì phục
+//!   vụ lại.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;

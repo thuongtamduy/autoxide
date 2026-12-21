@@ -397,6 +397,11 @@ async fn claim_erasable(
             .filter(FileRow::ID.is_in(erasable.clone()))
             .exec()
             .await?;
+        // Như mọi lần vào thùng rác: thôi công khai, thu hồi link — xoá nội dung hỏng giữa chừng hay người quản lý khôi
+        // phục trước khi xoá xong thì file không công khai trở lại.
+        for id in &erasable {
+            crate::share::close_public_access(&transaction, *id).await?;
+        }
     }
     transaction.commit().await?;
     Ok((erasable, held))

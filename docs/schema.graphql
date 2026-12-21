@@ -3022,7 +3022,7 @@ type FileResponse {
 	owner_id: ID
 	"""
 	When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-	when it is not public.
+	when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
 	"""
 	published_at: String
 	"""

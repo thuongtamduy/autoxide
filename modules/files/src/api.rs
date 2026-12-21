@@ -100,7 +100,8 @@ pub trait Files: Send + Sync {
     /// `?variant=<size>` for an image thumbnail). The address depends only on the tenant and the file id: it stays the
     /// same when the file is made public again, so a module may store it with its record (an article's cover image,
     /// a product photo). It is absolute when the server has a public URL (`AUTOXIDE_HTTP_PUBLIC_URL`), otherwise
-    /// relative to the API (it starts with `/api/v1/`).
+    /// relative to the API (it starts with `/api/v1/`). The answer may lag a moment behind a change made just before
+    /// (it reads like [`find`](Self::find)); the public address itself always follows the latest state.
     async fn public_url(
         &self,
         tenant: &TenantContext,

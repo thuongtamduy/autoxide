@@ -14060,7 +14060,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -14619,7 +14619,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -14750,7 +14750,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -15283,7 +15283,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -15491,7 +15491,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -15912,7 +15912,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -16480,7 +16480,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -16638,7 +16638,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -16839,7 +16839,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -17034,7 +17034,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -17185,7 +17185,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -17553,7 +17553,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
                 "format": "date-time",
                 "type": [
                   "string",

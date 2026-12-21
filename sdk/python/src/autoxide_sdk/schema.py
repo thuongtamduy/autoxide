@@ -3449,7 +3449,7 @@ class FileResponse(TypedDict):
     owner_id: NotRequired[str | None]
 
     #: When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-    #: when it is not public.
+    #: when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
     published_at: NotRequired[str | None]
 
     #: Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`

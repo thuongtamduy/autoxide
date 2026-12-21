@@ -166,7 +166,7 @@ pub(crate) struct FileResponse {
     /// never). The `ETag` of the file is this version.
     updated_at: Timestamp,
     /// When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-    /// when it is not public.
+    /// when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
     published_at: Option<Timestamp>,
 }
 

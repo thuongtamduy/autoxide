@@ -3442,12 +3442,14 @@ class Operations:
     ) -> bytes:
         """`GET /api/v1/files/public/{token}`: Download a public file.
 
-        No sign-in: the file was made public with `PUT /api/v1/files/{id}/public`, which gives this address. Answers like
-        `GET /api/v1/files/{id}/content` (`Range`, `HEAD`, `ETag` / `If-None-Match`), cacheable by browsers and CDNs
-        (`Cache-Control: public`). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other
-        type, SVG and HTML included, as `attachment` (an `<img src>` still shows an SVG), always with
-        `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the
-        trash, deleted, of another tenant or not cleared by the virus scan answers `404` alike.
+        No sign-in: the file was made public with `PUT /api/v1/files/{id}/public`, which gives this address (send it exactly
+        as given). The answer depends on the address alone, so browsers and CDNs may cache it (`Cache-Control: public`,
+        `ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts
+        from its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG
+        and HTML included, as `attachment` (an `<img src>` still shows an SVG), always with `X-Content-Type-Options:
+        nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the trash, deleted, of another
+        tenant or not cleared by the virus scan answers `404` alike; a CDN may keep serving its copy for up to
+        `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).
         """
         return cast(
             'bytes',

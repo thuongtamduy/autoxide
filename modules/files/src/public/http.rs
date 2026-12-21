@@ -14,7 +14,7 @@ use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::http::{IsHead, StreamedDownload};
-use autoxide_kernel::unstable::tenancy::OptionalTenant;
+use autoxide_kernel::unstable::tenancy::link_token;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -116,12 +116,14 @@ async fn unpublish_file(
 
 /// Download a public file.
 ///
-/// No sign-in: the file was made public with `PUT /api/v1/files/{id}/public`, which gives this address. Answers like
-/// `GET /api/v1/files/{id}/content` (`Range`, `HEAD`, `ETag` / `If-None-Match`), cacheable by browsers and CDNs
-/// (`Cache-Control: public`). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other
-/// type, SVG and HTML included, as `attachment` (an `<img src>` still shows an SVG), always with
-/// `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the
-/// trash, deleted, of another tenant or not cleared by the virus scan answers `404` alike.
+/// No sign-in: the file was made public with `PUT /api/v1/files/{id}/public`, which gives this address (send it exactly
+/// as given). The answer depends on the address alone, so browsers and CDNs may cache it (`Cache-Control: public`,
+/// `ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts
+/// from its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG
+/// and HTML included, as `attachment` (an `<img src>` still shows an SVG), always with `X-Content-Type-Options:
+/// nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the trash, deleted, of another
+/// tenant or not cleared by the virus scan answers `404` alike; a CDN may keep serving its copy for up to
+/// `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).
 #[endpoint(
     get,
     path = "/public/{token}",
@@ -130,33 +132,38 @@ async fn unpublish_file(
     params(("token" = String, Path, description = "The end of the public address."), ContentQuery),
     responses(
         (status = 200, description = "The content, with the file's own `Content-Type`.", body = Vec<u8>, content_type = "application/octet-stream"),
-        (status = 206, description = "The part asked for with `Range`, described by `Content-Range`.", body = Vec<u8>, content_type = "application/octet-stream"),
+        (status = 304, description = "`If-None-Match` matches: you already have this content."),
         (status = 404, description = "No public file at this address (code `files.public_file_not_found`), or no thumbnail of this size (code `files.variant_not_found`).", body = Problem),
-        (status = 416, description = "The range is outside the content; code `files.range_not_satisfiable`.", body = Problem),
     )
 )]
 async fn download_public_file(
     State(public): State<Arc<Public>>,
-    OptionalTenant(request): OptionalTenant,
     Path(token): Path<String>,
     Query(query): Query<ContentQuery>,
     IsHead(head): IsHead,
     request_headers: Headers,
 ) -> Result<PublicCache<StreamedDownload>, Error> {
-    // Khách là khách ghi trong token; token sai dạng, nêu khách không có / không phục vụ, hay phần sau không phải ID
-    // file: như file không công khai.
-    let resolved =
-        public.tenants.resolve_link_token(&PUBLIC_FILE_REASON, request.as_ref(), &token).await?;
+    // Khách CHỈ lấy từ token, không từ request (tên miền, header `Autoxide-Tenant`, credential, `Origin`): câu trả lời
+    // chỉ phụ thuộc URL, nên cache dùng chung (CDN, khoá theo URL) không bao giờ trả bản của khách này cho request kia.
+    // Token không tiền tố là khách mặc định. Token sai dạng, nêu khách không có / không phục vụ: như không công khai.
+    let resolved = public.tenants.resolve_link_token(&PUBLIC_FILE_REASON, None, &token).await?;
     let (tenant, raw) = resolved.ok_or_else(public_file_not_found)?;
     let id = Uuid::try_parse(raw).map_err(|_| public_file_not_found())?;
-    let range = RangeRequest::from_headers(&request_headers, head);
+    // Mỗi file đúng một địa chỉ (dạng UUID chuẩn; khách mặc định không tiền tố), như `public_url_of` cấp: không có bản
+    // sao dưới địa chỉ khác mà thôi công khai / xoá cache CDN bỏ sót.
+    if link_token(&tenant, &id.hyphenated().to_string()) != token {
+        return Err(public_file_not_found());
+    }
+    // Không nhận `Range`: câu trả lời luôn là cả file (200 / 304), không có 206 / 416 mang `Cache-Control: public` mà
+    // cache dùng chung giữ nhầm cho mọi người xem.
+    let range = RangeRequest { head, ..RangeRequest::default() };
     let mut matched = None;
     let unchanged = none_match(&request_headers, &mut matched);
     let download =
         public.service.download_public(&tenant, id, query.variant, &range, unchanged).await?;
     let inline =
         download.as_ref().is_some_and(|download| shown_inline(&download.served.content_type));
-    let reply = reply(download, matched, "public, no-cache", true)?;
+    let reply = reply(download, matched, "public, no-cache", false)?;
     let reply = if inline { reply.inline() } else { reply };
     // `public, no-cache`: lớp cache của kernel đổi thành chính sách CDN đã cấu hình; trình duyệt luôn hỏi lại (rẻ nhờ
     // `ETag` / 304), nên thôi công khai có hiệu lực ngay với trình duyệt.

@@ -2321,7 +2321,7 @@ export type Data_FileResponse = {
     owner_id?: string | null;
     /**
      * When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-     * when it is not public.
+     * when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
      */
     published_at?: string | null;
     /**
@@ -5181,7 +5181,7 @@ export type FileResponse = {
   owner_id?: string | null;
   /**
    * When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-   * when it is not public.
+   * when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
    */
   published_at?: string | null;
   /**
@@ -7830,7 +7830,7 @@ export type Page_FileResponse = {
     owner_id?: string | null;
     /**
      * When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-     * when it is not public.
+     * when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
      */
     published_at?: string | null;
     /**
@@ -15434,9 +15434,8 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { token: string }; query: { variant?: number }; };
       responses: {
         200: Blob;
-        206: Blob;
+        304: void;
         404: Problem;
-        416: Problem;
         429: Problem;
         default: Problem;
       };
