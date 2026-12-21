@@ -181,16 +181,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kiểu thư viện bọc (`PublicCache::{new, revalidate, with_etag}`, `NoStore(T)` trường công khai, đóng theo bản chất).
   Đường `unstable::http::{PublicCache, NoStore}` đã gỡ. Phần còn lại của header trả lời (`Replayed`, tải file) vẫn ở
   `unstable::http`.
-- **`stream::ByteStream` lên ổn định** (21/12/2026, do AI chọn, theo phiên điều phối): `autoxide_files::api` là hợp
-  đồng Rust (`Files::open`, `Attachments::open`, `Scanner::scan` nhận / trả luồng byte), nên kiểu luồng phải ổn định.
-  Đường `unstable::storage::ByteStream` đã gỡ; trait `Storage` vẫn ở `unstable::storage`. `stable-signatures` và
-  `semver` kiểm thêm crate `autoxide-files`; mọi mục `pub` của nó (`module`, `api::*`, cả `Scanner`) ở
-  `xtask/stable-surface.txt`.
 - **`#[autoxide_macros::unstable_pub]`** trên phương thức của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm, vì Rust không
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
-  chỉ áp cho giao thức ngoài và dữ liệu. Không có gate `module-api-tier`, `semver` không kiểm crate module
-  (chủ dự án 05/12).
+  chỉ áp cho giao thức ngoài và dữ liệu. Không có gate `module-api-tier`, `semver` không kiểm crate module trừ
+  `autoxide-files` (chủ dự án 05/12). **Ngoại lệ** (chủ dự án, 21/12/2026): `autoxide_files::api` và
+  `autoxide_files::module` là hợp đồng ổn định, vì module nghiệp vụ ở repo riêng cần đọc file, gắn file và lấy địa chỉ
+  công khai qua Rust; `stable-signatures` và `semver` kiểm crate `autoxide-files`, mọi mục `pub` của nó (cả `Scanner`) ở
+  `xtask/stable-surface.txt`. Vì `Files::open`, `Attachments::open`, `Scanner::scan` nhận / trả luồng byte, `ByteStream`
+  lên ổn định ở `autoxide_kernel::stream` (đường `unstable::storage::ByteStream` đã gỡ; trait `Storage` vẫn ở
+  `unstable::storage`).
 - **`#[non_exhaustive]`** cho kiểu sẽ lớn thêm; `match` ngoài crate có `_` an toàn (bỏ qua + `warn`, hay từ chối). Enum
   quyết định cho / không cho và tiền giữ exhaustive (`xtask/exhaustive-allow.txt`, `match` không `_`), vì biến thể mới
   phải làm vỡ biên dịch ở chỗ quyết định.
@@ -3467,9 +3467,10 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   Đúng nhờ luật `rust-free-paths`: danh sách không chứa đầu vào của fmt / api-diff / deny (`SKIPPED_STEP_INPUTS`), file
   Rust đọc lúc chạy khai ở `READERS` (`xtask/src/affected/readers.rs`).
 - **Bỏ `stable-signatures`** (chỉ gate nhanh; gate đầy đủ, `--pr`, CI luôn chạy) khi chỉ chạm crate ngoài cây phụ thuộc
-  của kernel / testkit / `autoxide` / xtask (phần ổn định không được nhắc kiểu của module), hay khi file `.rs` thường
-  của kernel / testkit / `autoxide` / host chỉ đổi thân hàm / comment: "khung" (token trừ comment, thân `fn`) ở mốc và
-  hiện tại bằng nhau (`xtask/src/stable_signatures/skeleton.rs`) (chủ dự án chấp nhận, 14/12/2026).
+  của kernel / testkit / `autoxide` / `autoxide-files` / xtask (phần ổn định không được nhắc kiểu của module khác), hay
+  khi file `.rs` thường của kernel / testkit / `autoxide` / host chỉ đổi thân hàm / comment: "khung" (token trừ
+  comment, thân `fn`) ở mốc và hiện tại bằng nhau (`xtask/src/stable_signatures/skeleton.rs`) (chủ dự án chấp nhận,
+  14/12/2026; phạm vi thêm `autoxide-files` 21/12/2026).
   Vì: bước 231 s mỗi gate nhanh sửa kernel. Giới hạn: bảo thủ — file gốc (`lib.rs`, `mod.rs`, `main.rs`, `build.rs`,
   `unstable.rs`, `host.rs`), file mới / xoá, không phải `.rs`, proc-macro, xtask, thân hàm chứa `impl` / `macro_rules`
   / lời gọi macro ngoài danh sách macro biểu thức (macro sinh được item), `{` trong `<…>` của chữ ký → chạy; lời gọi
