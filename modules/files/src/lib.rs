@@ -24,6 +24,7 @@ mod import_source;
 mod migration;
 mod permissions;
 mod processors;
+mod public;
 mod range;
 mod retention;
 mod scan;
@@ -164,6 +165,7 @@ impl Module for FilesModule {
             uploads::LINK_REASON,
             downloads::DOWNLOAD_LINK_REASON,
             share::SHARE_LINK_REASON,
+            public::PUBLIC_FILE_REASON,
             BENCH_SEED,
         ])
     }

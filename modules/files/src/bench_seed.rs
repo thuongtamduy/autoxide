@@ -238,6 +238,7 @@ impl Plan {
             scan_id: clean.then(|| bench_seed::id_at(created_at, random)),
             deleted_at,
             deleted_by: trashed.then_some(owner),
+            published_at: None,
         }
     }
 }

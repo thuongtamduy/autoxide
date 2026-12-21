@@ -240,7 +240,7 @@ pub(crate) async fn trash_unowned(
             continue;
         }
         transaction.trash::<FileRow>(None).filter(FileRow::ID.eq(file.id)).exec().await?;
-        crate::share::revoke_links(transaction, file.id).await?;
+        crate::share::close_public_access(transaction, file.id).await?;
         if let Some(outbox) = outbox {
             let event = events::FileDeleted(Change::deleted(details(&file)));
             let subject = events::file_subject(file.id);

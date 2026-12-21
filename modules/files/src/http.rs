@@ -31,7 +31,8 @@ pub(crate) fn routes(service: Arc<FileService>, tenants: TenantDirectory) -> Rou
     routes![list_files, get_file, update_file, delete_file, download_file, get_download_url]
         .with_state(service.clone())
         .merge(routes![download_by_link].with_state(public.clone()))
-        .merge(crate::share::http::routes(public))
+        .merge(crate::share::http::routes(public.clone()))
+        .merge(crate::public::http::routes(public))
         .merge(crate::variants::http::routes(service.clone()))
         .merge(crate::trash::routes(service.clone()))
         .merge(crate::scan::http::routes(service.clone()))
@@ -51,7 +52,7 @@ pub(crate) struct ContentQuery {
     /// A thumbnail of an image instead of the file itself: its size (longest side in pixels), one of those listed by
     /// `GET /api/v1/files/{id}/variants`.
     #[param(example = 256)]
-    variant: Option<u32>,
+    pub(crate) variant: Option<u32>,
 }
 
 /// A download address of a file.
@@ -161,9 +162,12 @@ pub(crate) struct FileResponse {
     /// When the last scan ended.
     scanned_at: Option<Timestamp>,
     created_at: Timestamp,
-    /// When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
-    /// file is this version.
+    /// When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
+    /// never). The `ETag` of the file is this version.
     updated_at: Timestamp,
+    /// When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
+    /// when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
+    published_at: Option<Timestamp>,
 }
 
 impl From<FileRecord> for FileResponse {
@@ -181,6 +185,7 @@ impl From<FileRecord> for FileResponse {
             scanned_at: file.scanned_at,
             created_at: file.created_at,
             updated_at: file.updated_at,
+            published_at: file.published_at,
         }
     }
 }

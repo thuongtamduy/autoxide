@@ -235,6 +235,7 @@ impl FileService {
         let file = FileRow {
             deleted_at: None,
             deleted_by: None,
+            published_at: None,
             id,
             tenant_id: TenantKey::new(tenant.id()),
             owner_id: upload.owner_id,

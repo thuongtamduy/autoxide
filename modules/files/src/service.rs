@@ -239,7 +239,7 @@ impl FileService {
             return Err(file_not_found(id));
         }
         // Link chia sẻ chết cùng lúc file vào thùng rác (khôi phục file không làm link sống lại).
-        self.revoke_links_of(&transaction, id).await?;
+        self.close_public_access_of(&transaction, id).await?;
         let event = events::FileDeleted(Change::deleted(details(&file)));
         self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
         transaction.commit().await?;
@@ -431,6 +431,15 @@ impl crate::api::Files for FileService {
         let download = download.ok_or_else(|| file_not_found(id))?;
         let content = download.content.ok_or_else(|| file_not_found(id))?;
         Ok(crate::api::OpenedFile::new(info(&download.file), content))
+    }
+
+    async fn public_url(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Option<String>, Error> {
+        FileService::public_url(self, tenant, principal, id).await
     }
 }
 
