@@ -58,6 +58,11 @@ release may contain breaking changes, which are always listed under **Changed** 
   own; without it a test that sends several requests could abort with "has overflowed its stack". In a repository
   generated earlier, add `RUST_MIN_STACK = "8388608"` under `[env]` of that file.
 
+### Breaking (Rust)
+
+- `autoxide-files` — pub trait method added (`trait_method_added`): `Files::public_url`. Code that implements `Files`
+  itself (a test double) must add it; callers are not affected.
+
 ## [0.1.0] - 2026-12-21
 
 ### Changed
