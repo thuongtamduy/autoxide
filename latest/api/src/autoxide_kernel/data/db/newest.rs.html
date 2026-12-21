@@ -14,7 +14,7 @@
 <a href=#14 id=14 data-nosnippet>14</a>/// (`SQLITE_MAX_COMPOUND_SELECT`); both databases get the same chunks so they behave alike.
 <a href=#15 id=15 data-nosnippet>15</a></span><span class="kw">const </span>BRANCHES_PER_STATEMENT: usize = <span class="number">400</span>;
 <a href=#16 id=16 data-nosnippet>16</a><span class="doccomment">/// Most bound values in one statement: under SQLite's 32 766 and Postgres's 65 535.
-<a href=#17 id=17 data-nosnippet>17</a></span><span class="kw">const </span>BINDS_PER_STATEMENT: usize = <span class="number">30_000</span>;
+<a href=#17 id=17 data-nosnippet>17</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>BINDS_PER_STATEMENT: usize = <span class="number">30_000</span>;
 <a href=#18 id=18 data-nosnippet>18</a>
 <a href=#19 id=19 data-nosnippet>19</a><span class="kw">impl</span>&lt;H: Handle, R: Record&gt; Find&lt;<span class="lifetime">'_</span>, H, R&gt; {
 <a href=#20 id=20 data-nosnippet>20</a>    <span class="doccomment">/// For each of `keys`, the matching row with the greatest `newest`; among rows tied on `newest`, the one with
@@ -25,7 +25,7 @@
 <a href=#25 id=25 data-nosnippet>25</a>    /// (`tenant_id`, `key`, `newest`). The record needs a primary key. The filters of this query (the handle's tenant
 <a href=#26 id=26 data-nosnippet>26</a>    /// included) apply to every branch.
 <a href=#27 id=27 data-nosnippet>27</a>    ///
-<a href=#28 id=28 data-nosnippet>28</a>    /// On a handle of every tenant (`all_tenants`) there is no tenant filter: the row is the newest *across all
+<a href=#28 id=28 data-nosnippet>28</a>    /// On a handle of every tenant (`sweep_all_tenants`) there is no tenant filter: the row is the newest *across all
 <a href=#29 id=29 data-nosnippet>29</a>    /// tenants* for that key.
 <a href=#30 id=30 data-nosnippet>30</a>    ///
 <a href=#31 id=31 data-nosnippet>31</a>    /// Rows come back in no particular order. At most 1 000 keys; no `order_*` / `limit` on this query. The keys

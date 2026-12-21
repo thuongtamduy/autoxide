@@ -293,23 +293,26 @@
 <a href=#293 id=293 data-nosnippet>293</a>            .tables
 <a href=#294 id=294 data-nosnippet>294</a>            .delete(<span class="kw-2">&amp;</span>transaction, tenant, |<span class="kw">_</span>| <span class="bool-val">true</span>)
 <a href=#295 id=295 data-nosnippet>295</a>            .<span class="kw">await
-<a href=#296 id=296 data-nosnippet>296</a>            </span>.map_err(|error| unreachable(error.to_string()))<span class="question-mark">?</span>;
-<a href=#297 id=297 data-nosnippet>297</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#298 id=298 data-nosnippet>298</a>        <span class="kw">let </span><span class="kw-2">mut </span>files = <span class="number">0</span>;
-<a href=#299 id=299 data-nosnippet>299</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(store) = <span class="kw-2">&amp;</span>copy.store {
-<a href=#300 id=300 data-nosnippet>300</a>            files = delete_files(
-<a href=#301 id=301 data-nosnippet>301</a>                <span class="kw-2">&amp;**</span>store,
-<a href=#302 id=302 data-nosnippet>302</a>                <span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"tenants/{}/"</span>, tenant.as_uuid()),
-<a href=#303 id=303 data-nosnippet>303</a>                <span class="kw-2">&amp;</span>Default::default(),
-<a href=#304 id=304 data-nosnippet>304</a>            )
-<a href=#305 id=305 data-nosnippet>305</a>            .<span class="kw">await
-<a href=#306 id=306 data-nosnippet>306</a>            </span>.map_err(|error| unreachable(error.message()))<span class="question-mark">?</span>;
-<a href=#307 id=307 data-nosnippet>307</a>        }
-<a href=#308 id=308 data-nosnippet>308</a>        <span class="comment">// Bản sao đã mất: lượt dời cũ thôi đánh dấu nơi đó — xoá hẳn hỏng ở bước sau thì gọi lại không đòi nơi đó nữa.
-<a href=#309 id=309 data-nosnippet>309</a>        </span><span class="kw">crate</span>::tenancy::moves::copy_gone(<span class="self">self</span>.registry().control(), tenant.as_uuid(), copy.id)
-<a href=#310 id=310 data-nosnippet>310</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#311 id=311 data-nosnippet>311</a>        <span class="macro">tracing::warn!</span>(tenant_id = %tenant, placement = %copy.name, rows, files, <span class="string">"copy of an erased tenant's data deleted"</span>);
-<a href=#312 id=312 data-nosnippet>312</a>        <span class="prelude-val">Ok</span>(TenantErasedCopy { placement: copy.name.clone(), rows, files })
-<a href=#313 id=313 data-nosnippet>313</a>    }
-<a href=#314 id=314 data-nosnippet>314</a>}
+<a href=#296 id=296 data-nosnippet>296</a>            </span>.map_err(|error| unreachable(error.to_string()))<span class="question-mark">?
+<a href=#297 id=297 data-nosnippet>297</a>            </span>.iter()
+<a href=#298 id=298 data-nosnippet>298</a>            .map(|table| table.rows)
+<a href=#299 id=299 data-nosnippet>299</a>            .sum::&lt;u64&gt;();
+<a href=#300 id=300 data-nosnippet>300</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#301 id=301 data-nosnippet>301</a>        <span class="kw">let </span><span class="kw-2">mut </span>files = <span class="number">0</span>;
+<a href=#302 id=302 data-nosnippet>302</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(store) = <span class="kw-2">&amp;</span>copy.store {
+<a href=#303 id=303 data-nosnippet>303</a>            files = delete_files(
+<a href=#304 id=304 data-nosnippet>304</a>                <span class="kw-2">&amp;**</span>store,
+<a href=#305 id=305 data-nosnippet>305</a>                <span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"tenants/{}/"</span>, tenant.as_uuid()),
+<a href=#306 id=306 data-nosnippet>306</a>                <span class="kw-2">&amp;</span>Default::default(),
+<a href=#307 id=307 data-nosnippet>307</a>            )
+<a href=#308 id=308 data-nosnippet>308</a>            .<span class="kw">await
+<a href=#309 id=309 data-nosnippet>309</a>            </span>.map_err(|error| unreachable(error.message()))<span class="question-mark">?</span>;
+<a href=#310 id=310 data-nosnippet>310</a>        }
+<a href=#311 id=311 data-nosnippet>311</a>        <span class="comment">// Bản sao đã mất: lượt dời cũ thôi đánh dấu nơi đó — xoá hẳn hỏng ở bước sau thì gọi lại không đòi nơi đó nữa.
+<a href=#312 id=312 data-nosnippet>312</a>        </span><span class="kw">crate</span>::tenancy::moves::copy_gone(<span class="self">self</span>.registry().control(), tenant.as_uuid(), copy.id)
+<a href=#313 id=313 data-nosnippet>313</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#314 id=314 data-nosnippet>314</a>        <span class="macro">tracing::warn!</span>(tenant_id = %tenant, placement = %copy.name, rows, files, <span class="string">"copy of an erased tenant's data deleted"</span>);
+<a href=#315 id=315 data-nosnippet>315</a>        <span class="prelude-val">Ok</span>(TenantErasedCopy { placement: copy.name.clone(), rows, files })
+<a href=#316 id=316 data-nosnippet>316</a>    }
+<a href=#317 id=317 data-nosnippet>317</a>}
 </code></pre></div></section></main></body></html>

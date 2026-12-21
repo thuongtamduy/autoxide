@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["Client","Method","StatusCode"]};
+window.SIDEBAR_ITEMS = {"struct":["Method","StatusCode"]};

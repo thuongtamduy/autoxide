@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Administrative units and addresses - Autoxide documentation v0.0.8</title>
+        <title>Administrative units and addresses - Autoxide documentation v0.0.9</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
+            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-f587e06e.js"></script>
+        <script src="../toc-40164c62.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -183,12 +183,12 @@ addresses for other modules. Since the 2025-07-01 reorganisation: provinces and 
 communes, wards and special zones (level 2); districts no longer exist. The module also converts <strong>old</strong> addresses
 (before that day) to the new units.</p>
 <h2 id="read-it"><a class="header" href="#read-it">Read it</a></h2>
-<p>Public (no sign-in); <code>ETag</code> changes on each import; <code>Cache-Control: public, max-age=86400</code>. Details in OpenAPI; MCP tools
+<p>Public (no sign-in); <code>ETag</code> changes on each import and again when a list takes effect; <code>Cache-Control: public, max-age=86400</code> (with the default <code>as_of</code>, cut at midnight in Vietnam). Details in OpenAPI; MCP tools
 <code>address.*</code>. Every list is paged (<code>limit</code>, <code>cursor</code>, <code>order</code>).</p>
 <ul>
 <li><code>GET /api/v1/address/provinces?country=VN&amp;as_of=YYYY-MM-DD</code>, <code>GET …/provinces/{code}/communes</code></li>
 <li><code>GET /api/v1/address/units?q=ha noi&amp;province=01&amp;level=2</code> (accents optional), <code>GET …/units/{code}</code> (with its parent)</li>
-<li><code>POST /api/v1/address/validate</code> <code>{country, province_code, commune_code, line}</code> → the address with names, or 422</li>
+<li><code>POST /api/v1/address/validate</code> <code>{country, province_code, commune_code, line}</code> → the address with names, 422 when it is wrong, 503 when the list cannot be read</li>
 <li><code>GET /api/v1/address/unit-mappings?old_commune=00028&amp;old_district=001</code> → the new units that replace an old one</li>
 </ul>
 <p><strong><code>as_of</code></strong> (<code>YYYY-MM-DD</code>, default today in Vietnam) selects the list in force that day: a unit that changed name or kind
@@ -212,15 +212,17 @@ cities, 3,321 communes, wards and special zones; Decision 19/2025/QĐ-TTg), then
 <code>vn-2026-09-01</code> and <code>vn-2026-09-20</code> (cities and wards created by resolutions; codes unchanged). <code>vn-2025-mapping</code> is the
 old-to-new table. Sources, SHA-256 of the original file and retrieval dates are in <code>modules/address/data/README.md</code>
 and each <code>manifest.json</code>.</p>
-<p>The 2026 lists were checked, unit by unit, against the statistics office’s web service
-(<code>https://danhmuchanhchinh.nso.gov.vn/DMDVHC.asmx</code>). The mapping table comes from the statistics office’s official
+<p>Every shipped list, the 2025 one included, was checked unit by unit against the statistics office’s web service
+(<code>https://danhmuchanhchinh.nso.gov.vn/DMDVHC.asmx</code>) for the day it takes effect. The mapping table comes from the statistics office’s official
 workbook (<code>https://danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendo%C4%90VHCmoi_cu_final.xlsx</code>).</p>
 <h2 id="import"><a class="header" href="#import">Import</a></h2>
-<p>Once per installation, and again after an update that ships newer data:</p>
+<p>Automatic: the hourly job <code>address.import_bundled</code> (first run right after the server starts) imports every shipped list
+oldest first, then the mapping table, when nothing is imported yet or an update ships a newer list. To do it at once
+(or without a running worker):</p>
 <pre><code class="language-bash">autoxide task address.import
 </code></pre>
-<p>It imports every shipped list oldest first, then the mapping table. Re-running changes nothing. <code>autoxide doctor</code> warns
-while nothing is imported or a newer list ships with an update.</p>
+<p>Re-running changes nothing; a shipped list older than the list in use (you imported a later one yourself) is skipped.
+<code>autoxide doctor</code> warns while nothing is imported or a newer list ships with an update.</p>
 <p><strong>Another list</strong> (a later change by the state): take it only from the official sources (the decisions, the statistics
 office’s electronic list), never from an unofficial copy, never generated. Put <code>manifest.json</code> and <code>units.csv</code> in a
 directory and run <code>autoxide task address.import path=/path/to/the/directory</code>:</p>

@@ -290,7 +290,7 @@
 <a href=#290 id=290 data-nosnippet>290</a>
 <a href=#291 id=291 data-nosnippet>291</a>    <span class="doccomment">/// The `type` URI of a problem with `code`: `&lt;page&gt;#&lt;code&gt;` when the module that owns the code (`&lt;module&gt;.…`)
 <a href=#292 id=292 data-nosnippet>292</a>    /// declared [`error_docs`](crate::module::Manifest::error_docs); otherwise the row of the code in Autoxide's
-<a href=#293 id=293 data-nosnippet>293</a>    /// error catalog ([`problem_type`](crate::response::problem_type)).
+<a href=#293 id=293 data-nosnippet>293</a>    /// error catalog (`…/docs/error-codes.md#&lt;code&gt;`).
 <a href=#294 id=294 data-nosnippet>294</a>    </span><span class="kw">pub fn </span>problem_type(<span class="kw-2">&amp;</span><span class="self">self</span>, code: <span class="kw-2">&amp;</span>str) -&gt; String {
 <a href=#295 id=295 data-nosnippet>295</a>        <span class="kw">match </span><span class="self">self</span>.module_docs(code) {
 <a href=#296 id=296 data-nosnippet>296</a>            <span class="prelude-val">Some</span>(page) =&gt; <span class="macro">format!</span>(<span class="string">"{page}#{code}"</span>),

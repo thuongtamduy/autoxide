@@ -10,7 +10,7 @@
 <a href=#10 id=10 data-nosnippet>10</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>clean(<span class="kw-2">&amp;</span><span class="self">self</span>, at: Timestamp) -&gt; <span class="prelude-ty">Result</span>&lt;usize, Error&gt; {
 <a href=#11 id=11 data-nosnippet>11</a>        <span class="comment">// Quét mọi khách: việc dọn theo thời gian, không theo một khách.
 <a href=#12 id=12 data-nosnippet>12</a>        </span><span class="kw">let </span>plane = <span class="self">self</span>.plane();
-<a href=#13 id=13 data-nosnippet>13</a>        <span class="kw">let </span>sweep = plane.all_tenants(<span class="string">"clean up the exports of every tenant"</span>);
+<a href=#13 id=13 data-nosnippet>13</a>        <span class="kw">let </span>sweep = plane.sweep_all_tenants(<span class="kw-2">&amp;</span>CLEAN_EXPORT_ROWS)<span class="question-mark">?</span>;
 <a href=#14 id=14 data-nosnippet>14</a>        <span class="comment">// Lượt chưa xong quá lâu: job đã hết (lượt chạy sớm nhất cũng đã thất bại sau `REQUESTED_EVENT_WINDOW`).
 <a href=#15 id=15 data-nosnippet>15</a>        </span><span class="kw">let </span>write = sweep.begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#16 id=16 data-nosnippet>16</a>        write
@@ -89,8 +89,8 @@
 <a href=#89 id=89 data-nosnippet>89</a>    </span><span class="kw">async fn </span>sweep_orphans(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;usize, Error&gt; {
 <a href=#90 id=90 data-nosnippet>90</a>        <span class="kw">let </span>plane = <span class="self">self</span>.plane();
 <a href=#91 id=91 data-nosnippet>91</a>        <span class="kw">let </span>tenants: Vec&lt;(TenantKey,)&gt; = plane
-<a href=#92 id=92 data-nosnippet>92</a>            .all_tenants(<span class="string">"find orphan export files of every tenant"</span>)
-<a href=#93 id=93 data-nosnippet>93</a>            .read()
+<a href=#92 id=92 data-nosnippet>92</a>            .sweep_all_tenants(<span class="kw-2">&amp;</span>CLEAN_EXPORT_ROWS)<span class="question-mark">?
+<a href=#93 id=93 data-nosnippet>93</a>            </span>.read()
 <a href=#94 id=94 data-nosnippet>94</a>            .find::&lt;ExportRow&gt;()
 <a href=#95 id=95 data-nosnippet>95</a>            .select((ExportRow::TENANT_ID,))
 <a href=#96 id=96 data-nosnippet>96</a>            .group_by(ExportRow::TENANT_ID)

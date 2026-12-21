@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.0.8</title>
+        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.0.9</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-0b78bfa0.js";
+            window.path_to_searchindex_js = "../../searchindex-a684eaf6.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-f587e06e.js"></script>
+        <script src="../../toc-40164c62.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -192,10 +192,11 @@ image, and the examples need a source build. To try them, build from source
 <li><strong>Flow:</strong> <code>POST /api/v1/kernel/imports?importer=…</code> with the raw file as body (not multipart), or <code>&amp;file_id=…</code> for a
 file uploaded with the <code>files</code> module (only if you may download it; files not cleared by the virus scan are
 refused). Answers <code>201</code>, <code>queued</code>; a job then reads the file. <code>status</code>: <code>queued</code>, <code>running</code>, <code>succeeded</code> (every row
-read; some may have failed), <code>failed</code> (unreadable file, missing required column, too many rows; reason in <code>error</code>),
-<code>cancelled</code>. The file is deleted when the import ends.</li>
+read; some may have failed), <code>failed</code> (unreadable file, missing required column, too many rows, the starter may
+no longer import; reason in <code>error</code>), <code>cancelled</code>. The file is deleted when the import ends.</li>
 <li><strong>Checks per row:</strong> the column types, then the module’s own endpoint checks (your permission at the row’s unit,
-unique values, plan limits). Valid rows are written in batches of 500, one short transaction each.</li>
+unique values, plan limits). Valid rows are written in batches of 200, one short transaction each, and the person
+who started the import is checked again before each batch.</li>
 <li><strong><code>dry_run=true</code>:</strong> check and report errors, write nothing.</li>
 <li><strong>Crash-safe:</strong> a stopped server resumes after the last saved batch; no row is written twice. A batch refused for
 one row is retried row by row, so only that row fails.</li>
@@ -212,6 +213,10 @@ failure to get the same import.</li>
 <li><strong>Errors:</strong> <code>GET …/imports/{id}/errors</code> (row 1 is the header; <code>column</code> is <code>null</code> when the whole row was refused) or
 <code>…/errors/download</code> as CSV; cells a spreadsheet would run as a formula get a leading <code>'</code>.</li>
 <li><strong>Visibility:</strong> your own imports; all of the tenant’s with <code>kernel.imports.manage</code>.</li>
+<li><strong>The starter is checked again</strong> before each batch: a revoked API key or OAuth grant (<code>credential_revoked</code>), an
+account deleted or locked (<code>actor_revoked</code>), or a lost importer permission (<code>permission_revoked</code>) stops the run
+before the next batch; written rows stay. Callers who entered from another tenant (delegation, support, platform staff) cannot start one
+(<code>403 actor_revoked</code>).</li>
 <li><strong>Cancel:</strong> <code>POST …/imports/{id}/cancel</code> stops before the next batch; written rows stay. An ended import answers
 <code>409 import_not_cancellable</code>.</li>
 <li><strong>Events:</strong> <code>kernel.import_created</code>, <code>kernel.import_finished</code>, <code>kernel.import_cancelled</code> (kept by the audit log).</li>
@@ -222,6 +227,12 @@ failure to get the same import.</li>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
+# expect: 202
+# save: MFA_TOKEN=.data.mfa_token
+</code></pre>
+<!-- example: sign-in-code -->
+<pre><code class="language-bash">curl -sS "$API/api/v1/auth/login/mfa" \
+  --json '{"mfa_token":"'"$MFA_TOKEN"'","code":"'"$(oathtool --totp -b "$TOTP_SECRET")"'"}'
 # save: TOKEN=.data.access_token
 </code></pre>
 <!-- example: list-importers -->
@@ -251,7 +262,8 @@ server at startup.</li>
 name), or another error for the whole row. A 5xx makes the job retry later.</li>
 <li><code>write</code> runs in the kernel’s transaction: don’t commit it, don’t call the network; write through the same service
 functions as the endpoints, and re-check the permission at the row’s unit.</li>
-<li><code>context.principal()</code> is the starter, with the permissions they had then.</li>
+<li><code>context.principal()</code> is the starter, with the permissions they had then and still have (checked again before
+each batch).</li>
 <li><code>before_write</code> / <code>after_write</code> wrap the transaction (reserve quota, then confirm or release); use
 <code>ImportBatch::reference()</code> as the reservation reference — it is stable across retries of the batch.</li>
 </ul>

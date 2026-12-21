@@ -91,22 +91,23 @@
 <a href=#91 id=91 data-nosnippet>91</a>/// stream, a WebSocket over a real port), like `TestRequest::send` does: `path` is the concrete path (no
 <a href=#92 id=92 data-nosnippet>92</a>/// query); it counts when `status` is below 400 and `path` matches an operation of `openapi`. Does nothing
 <a href=#93 id=93 data-nosnippet>93</a>/// unless [`TEST_API_COVERAGE`] is set.
-<a href=#94 id=94 data-nosnippet>94</a></span><span class="kw">pub fn </span>record_response(
-<a href=#95 id=95 data-nosnippet>95</a>    openapi: <span class="kw-2">&amp;</span>autoxide_kernel::http::OpenApiDocument,
-<a href=#96 id=96 data-nosnippet>96</a>    method: <span class="kw-2">&amp;</span>str,
-<a href=#97 id=97 data-nosnippet>97</a>    path: <span class="kw-2">&amp;</span>str,
-<a href=#98 id=98 data-nosnippet>98</a>    status: u16,
-<a href=#99 id=99 data-nosnippet>99</a>) {
-<a href=#100 id=100 data-nosnippet>100</a>    <span class="kw">if </span>status &gt;= <span class="number">400 </span>|| recorder().is_none() {
-<a href=#101 id=101 data-nosnippet>101</a>        <span class="kw">return</span>;
-<a href=#102 id=102 data-nosnippet>102</a>    }
-<a href=#103 id=103 data-nosnippet>103</a>    <span class="kw">let </span>path = path.split(<span class="string">'?'</span>).next().unwrap_or(path);
-<a href=#104 id=104 data-nosnippet>104</a>    <span class="comment">// Đổi hợp đồng sang JSON chỉ khi đang đo: tốn vài mili giây mỗi lần, không ảnh hưởng gate.
-<a href=#105 id=105 data-nosnippet>105</a>    </span><span class="kw">let </span><span class="prelude-val">Ok</span>(document) = serde_json::to_value(openapi) <span class="kw">else </span>{
-<a href=#106 id=106 data-nosnippet>106</a>        <span class="kw">return</span>;
-<a href=#107 id=107 data-nosnippet>107</a>    };
-<a href=#108 id=108 data-nosnippet>108</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(template) = <span class="kw">crate</span>::contract::template(<span class="kw-2">&amp;</span>document, method, path) {
-<a href=#109 id=109 data-nosnippet>109</a>        http(method, template);
-<a href=#110 id=110 data-nosnippet>110</a>    }
-<a href=#111 id=111 data-nosnippet>111</a>}
+<a href=#94 id=94 data-nosnippet>94</a></span><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code))]
+<a href=#95 id=95 data-nosnippet>95</a></span><span class="kw">pub fn </span>record_response(
+<a href=#96 id=96 data-nosnippet>96</a>    openapi: <span class="kw-2">&amp;</span>autoxide_kernel::http::OpenApiDocument,
+<a href=#97 id=97 data-nosnippet>97</a>    method: <span class="kw-2">&amp;</span>str,
+<a href=#98 id=98 data-nosnippet>98</a>    path: <span class="kw-2">&amp;</span>str,
+<a href=#99 id=99 data-nosnippet>99</a>    status: u16,
+<a href=#100 id=100 data-nosnippet>100</a>) {
+<a href=#101 id=101 data-nosnippet>101</a>    <span class="kw">if </span>status &gt;= <span class="number">400 </span>|| recorder().is_none() {
+<a href=#102 id=102 data-nosnippet>102</a>        <span class="kw">return</span>;
+<a href=#103 id=103 data-nosnippet>103</a>    }
+<a href=#104 id=104 data-nosnippet>104</a>    <span class="kw">let </span>path = path.split(<span class="string">'?'</span>).next().unwrap_or(path);
+<a href=#105 id=105 data-nosnippet>105</a>    <span class="comment">// Đổi hợp đồng sang JSON chỉ khi đang đo: tốn vài mili giây mỗi lần, không ảnh hưởng gate.
+<a href=#106 id=106 data-nosnippet>106</a>    </span><span class="kw">let </span><span class="prelude-val">Ok</span>(document) = serde_json::to_value(openapi) <span class="kw">else </span>{
+<a href=#107 id=107 data-nosnippet>107</a>        <span class="kw">return</span>;
+<a href=#108 id=108 data-nosnippet>108</a>    };
+<a href=#109 id=109 data-nosnippet>109</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(template) = <span class="kw">crate</span>::contract::template(<span class="kw-2">&amp;</span>document, method, path) {
+<a href=#110 id=110 data-nosnippet>110</a>        http(method, template);
+<a href=#111 id=111 data-nosnippet>111</a>    }
+<a href=#112 id=112 data-nosnippet>112</a>}
 </code></pre></div></section></main></body></html>

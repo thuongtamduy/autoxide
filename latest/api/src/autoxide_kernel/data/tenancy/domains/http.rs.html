@@ -285,59 +285,77 @@
 <a href=#285 id=285 data-nosnippet>285</a>    </span>org_id: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
 <a href=#286 id=286 data-nosnippet>286</a>}
 <a href=#287 id=287 data-nosnippet>287</a>
-<a href=#288 id=288 data-nosnippet>288</a><span class="doccomment">/// MCP tools; they call exactly the functions REST uses. There is no delete-domain tool (a destructive action, done through REST).
+<a href=#288 id=288 data-nosnippet>288</a><span class="doccomment">/// MCP tools; they call exactly the functions REST uses.
 <a href=#289 id=289 data-nosnippet>289</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tools(service: Arc&lt;TenantDomains&gt;) -&gt; Vec&lt;Tool&gt; {
-<a href=#290 id=290 data-nosnippet>290</a>    <span class="kw">let </span>(list, add, verify, update) = (service.clone(), service.clone(), service.clone(), service);
-<a href=#291 id=291 data-nosnippet>291</a>    <span class="macro">vec!</span>[
-<a href=#292 id=292 data-nosnippet>292</a>        Tool::new(
-<a href=#293 id=293 data-nosnippet>293</a>            <span class="string">"list_domains"</span>,
-<a href=#294 id=294 data-nosnippet>294</a>            <span class="string">"List the current tenant's own domains, newest first, with their status (`pending`, \
-<a href=#295 id=295 data-nosnippet>295</a>             `verified`, `failed`) and the DNS TXT record that verifies each."</span>,
-<a href=#296 id=296 data-nosnippet>296</a>            <span class="kw">move </span>|tenant: TenantContext, _principal: Principal, input: PageInput| {
-<a href=#297 id=297 data-nosnippet>297</a>                <span class="kw">let </span>list = list.clone();
-<a href=#298 id=298 data-nosnippet>298</a>                <span class="kw">async move </span>{ list.list(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>input.page()<span class="question-mark">?</span>).<span class="kw">await </span>}
-<a href=#299 id=299 data-nosnippet>299</a>            },
-<a href=#300 id=300 data-nosnippet>300</a>        )
-<a href=#301 id=301 data-nosnippet>301</a>        .requires(DOMAINS_MANAGE)
-<a href=#302 id=302 data-nosnippet>302</a>        .read_only(),
-<a href=#303 id=303 data-nosnippet>303</a>        Tool::new(
-<a href=#304 id=304 data-nosnippet>304</a>            <span class="string">"add_domain"</span>,
-<a href=#305 id=305 data-nosnippet>305</a>            <span class="string">"Add a domain (e.g. `shop.example`) to the current tenant. Returns it `pending` with \
-<a href=#306 id=306 data-nosnippet>306</a>             the DNS TXT record to set; then call `kernel.verify_domain`. Adding a domain the \
-<a href=#307 id=307 data-nosnippet>307</a>             tenant already has returns it unchanged."</span>,
-<a href=#308 id=308 data-nosnippet>308</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: NewDomain| {
-<a href=#309 id=309 data-nosnippet>309</a>                <span class="kw">let </span>add = add.clone();
-<a href=#310 id=310 data-nosnippet>310</a>                <span class="kw">async move </span>{ add.add(Actor::from(<span class="kw-2">&amp;</span>principal), <span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>input.domain).<span class="kw">await </span>}
-<a href=#311 id=311 data-nosnippet>311</a>            },
-<a href=#312 id=312 data-nosnippet>312</a>        )
-<a href=#313 id=313 data-nosnippet>313</a>        .requires(DOMAINS_MANAGE),
-<a href=#314 id=314 data-nosnippet>314</a>        Tool::new(
-<a href=#315 id=315 data-nosnippet>315</a>            <span class="string">"verify_domain"</span>,
-<a href=#316 id=316 data-nosnippet>316</a>            <span class="string">"Look up the DNS TXT record of one of the current tenant's domains now and return its \
-<a href=#317 id=317 data-nosnippet>317</a>             new status: `verified`, or still `pending` with the reason in `check_error`."</span>,
-<a href=#318 id=318 data-nosnippet>318</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: DomainRef| {
-<a href=#319 id=319 data-nosnippet>319</a>                <span class="kw">let </span>verify = verify.clone();
-<a href=#320 id=320 data-nosnippet>320</a>                <span class="kw">async move </span>{ verify.verify(Actor::from(<span class="kw-2">&amp;</span>principal), <span class="kw-2">&amp;</span>tenant, input.id).<span class="kw">await </span>}
-<a href=#321 id=321 data-nosnippet>321</a>            },
-<a href=#322 id=322 data-nosnippet>322</a>        )
-<a href=#323 id=323 data-nosnippet>323</a>        .idempotent()
-<a href=#324 id=324 data-nosnippet>324</a>        .open_world()
-<a href=#325 id=325 data-nosnippet>325</a>        .requires(DOMAINS_MANAGE),
-<a href=#326 id=326 data-nosnippet>326</a>        Tool::new(
-<a href=#327 id=327 data-nosnippet>327</a>            <span class="string">"update_domain"</span>,
-<a href=#328 id=328 data-nosnippet>328</a>            <span class="string">"Attach one of the current tenant's domains to a node of its organization tree \
-<a href=#329 id=329 data-nosnippet>329</a>             (`org_id`, e.g. a store with its own site), or to the tenant as a whole \
-<a href=#330 id=330 data-nosnippet>330</a>             (`org_id: null`). Status and verification are not affected."</span>,
-<a href=#331 id=331 data-nosnippet>331</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: DomainOrg| {
-<a href=#332 id=332 data-nosnippet>332</a>                <span class="kw">let </span>update = update.clone();
-<a href=#333 id=333 data-nosnippet>333</a>                <span class="kw">async move </span>{
-<a href=#334 id=334 data-nosnippet>334</a>                    <span class="kw">let </span>org = input.org_id.map(OrgId::from_uuid);
-<a href=#335 id=335 data-nosnippet>335</a>                    update.assign_org(Actor::from(<span class="kw-2">&amp;</span>principal), <span class="kw-2">&amp;</span>tenant, input.id, org).<span class="kw">await
-<a href=#336 id=336 data-nosnippet>336</a>                </span>}
-<a href=#337 id=337 data-nosnippet>337</a>            },
-<a href=#338 id=338 data-nosnippet>338</a>        )
-<a href=#339 id=339 data-nosnippet>339</a>        .idempotent()
-<a href=#340 id=340 data-nosnippet>340</a>        .requires(DOMAINS_MANAGE),
-<a href=#341 id=341 data-nosnippet>341</a>    ]
-<a href=#342 id=342 data-nosnippet>342</a>}
+<a href=#290 id=290 data-nosnippet>290</a>    <span class="kw">let </span>(list, add, verify, update, remove) =
+<a href=#291 id=291 data-nosnippet>291</a>        (service.clone(), service.clone(), service.clone(), service.clone(), service);
+<a href=#292 id=292 data-nosnippet>292</a>    <span class="macro">vec!</span>[
+<a href=#293 id=293 data-nosnippet>293</a>        Tool::new(
+<a href=#294 id=294 data-nosnippet>294</a>            <span class="string">"list_domains"</span>,
+<a href=#295 id=295 data-nosnippet>295</a>            <span class="string">"List the current tenant's own domains, newest first, with their status (`pending`, \
+<a href=#296 id=296 data-nosnippet>296</a>             `verified`, `failed`) and the DNS TXT record that verifies each."</span>,
+<a href=#297 id=297 data-nosnippet>297</a>            <span class="kw">move </span>|tenant: TenantContext, _principal: Principal, input: PageInput| {
+<a href=#298 id=298 data-nosnippet>298</a>                <span class="kw">let </span>list = list.clone();
+<a href=#299 id=299 data-nosnippet>299</a>                <span class="kw">async move </span>{ list.list(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>input.page()<span class="question-mark">?</span>).<span class="kw">await </span>}
+<a href=#300 id=300 data-nosnippet>300</a>            },
+<a href=#301 id=301 data-nosnippet>301</a>        )
+<a href=#302 id=302 data-nosnippet>302</a>        .requires(DOMAINS_MANAGE)
+<a href=#303 id=303 data-nosnippet>303</a>        .read_only(),
+<a href=#304 id=304 data-nosnippet>304</a>        Tool::new(
+<a href=#305 id=305 data-nosnippet>305</a>            <span class="string">"add_domain"</span>,
+<a href=#306 id=306 data-nosnippet>306</a>            <span class="string">"Add a domain (e.g. `shop.example`) to the current tenant. Returns it `pending` with \
+<a href=#307 id=307 data-nosnippet>307</a>             the DNS TXT record to set; then call `kernel.verify_domain`. Adding a domain the \
+<a href=#308 id=308 data-nosnippet>308</a>             tenant already has returns it unchanged."</span>,
+<a href=#309 id=309 data-nosnippet>309</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: NewDomain| {
+<a href=#310 id=310 data-nosnippet>310</a>                <span class="kw">let </span>add = add.clone();
+<a href=#311 id=311 data-nosnippet>311</a>                <span class="kw">async move </span>{ add.add(Actor::from(<span class="kw-2">&amp;</span>principal), <span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>input.domain).<span class="kw">await </span>}
+<a href=#312 id=312 data-nosnippet>312</a>            },
+<a href=#313 id=313 data-nosnippet>313</a>        )
+<a href=#314 id=314 data-nosnippet>314</a>        .requires(DOMAINS_MANAGE),
+<a href=#315 id=315 data-nosnippet>315</a>        Tool::new(
+<a href=#316 id=316 data-nosnippet>316</a>            <span class="string">"verify_domain"</span>,
+<a href=#317 id=317 data-nosnippet>317</a>            <span class="string">"Look up the DNS TXT record of one of the current tenant's domains now and return its \
+<a href=#318 id=318 data-nosnippet>318</a>             new status: `verified`, or still `pending` with the reason in `check_error`."</span>,
+<a href=#319 id=319 data-nosnippet>319</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: DomainRef| {
+<a href=#320 id=320 data-nosnippet>320</a>                <span class="kw">let </span>verify = verify.clone();
+<a href=#321 id=321 data-nosnippet>321</a>                <span class="kw">async move </span>{ verify.verify(Actor::from(<span class="kw-2">&amp;</span>principal), <span class="kw-2">&amp;</span>tenant, input.id).<span class="kw">await </span>}
+<a href=#322 id=322 data-nosnippet>322</a>            },
+<a href=#323 id=323 data-nosnippet>323</a>        )
+<a href=#324 id=324 data-nosnippet>324</a>        .idempotent()
+<a href=#325 id=325 data-nosnippet>325</a>        .open_world()
+<a href=#326 id=326 data-nosnippet>326</a>        .requires(DOMAINS_MANAGE),
+<a href=#327 id=327 data-nosnippet>327</a>        Tool::new(
+<a href=#328 id=328 data-nosnippet>328</a>            <span class="string">"update_domain"</span>,
+<a href=#329 id=329 data-nosnippet>329</a>            <span class="string">"Attach one of the current tenant's domains to a node of its organization tree \
+<a href=#330 id=330 data-nosnippet>330</a>             (`org_id`, e.g. a store with its own site), or to the tenant as a whole \
+<a href=#331 id=331 data-nosnippet>331</a>             (`org_id: null`). Status and verification are not affected."</span>,
+<a href=#332 id=332 data-nosnippet>332</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: DomainOrg| {
+<a href=#333 id=333 data-nosnippet>333</a>                <span class="kw">let </span>update = update.clone();
+<a href=#334 id=334 data-nosnippet>334</a>                <span class="kw">async move </span>{
+<a href=#335 id=335 data-nosnippet>335</a>                    <span class="kw">let </span>org = input.org_id.map(OrgId::from_uuid);
+<a href=#336 id=336 data-nosnippet>336</a>                    update.assign_org(Actor::from(<span class="kw-2">&amp;</span>principal), <span class="kw-2">&amp;</span>tenant, input.id, org).<span class="kw">await
+<a href=#337 id=337 data-nosnippet>337</a>                </span>}
+<a href=#338 id=338 data-nosnippet>338</a>            },
+<a href=#339 id=339 data-nosnippet>339</a>        )
+<a href=#340 id=340 data-nosnippet>340</a>        .idempotent()
+<a href=#341 id=341 data-nosnippet>341</a>        .requires(DOMAINS_MANAGE),
+<a href=#342 id=342 data-nosnippet>342</a>        <span class="comment">// Như REST (`x-approval: agent`): agent gọi thì phải có người duyệt.
+<a href=#343 id=343 data-nosnippet>343</a>        </span>Tool::new(
+<a href=#344 id=344 data-nosnippet>344</a>            <span class="string">"remove_tenant_domain"</span>,
+<a href=#345 id=345 data-nosnippet>345</a>            <span class="string">"Remove one of the current tenant's domains: it becomes `revoked`, requests to it no longer reach the \
+<a href=#346 id=346 data-nosnippet>346</a>             tenant and no new TLS certificate is issued for it. Removing it again changes nothing."</span>,
+<a href=#347 id=347 data-nosnippet>347</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: DomainRef| {
+<a href=#348 id=348 data-nosnippet>348</a>                <span class="kw">let </span>remove = remove.clone();
+<a href=#349 id=349 data-nosnippet>349</a>                <span class="kw">async move </span>{
+<a href=#350 id=350 data-nosnippet>350</a>                    remove.revoke(Actor::from(<span class="kw-2">&amp;</span>principal), <span class="kw-2">&amp;</span>tenant, input.id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#351 id=351 data-nosnippet>351</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(<span class="kw">crate</span>::mcp::Deleted::new(input.id))
+<a href=#352 id=352 data-nosnippet>352</a>                }
+<a href=#353 id=353 data-nosnippet>353</a>            },
+<a href=#354 id=354 data-nosnippet>354</a>        )
+<a href=#355 id=355 data-nosnippet>355</a>        .destructive()
+<a href=#356 id=356 data-nosnippet>356</a>        .idempotent()
+<a href=#357 id=357 data-nosnippet>357</a>        .requires_approval_for_agent()
+<a href=#358 id=358 data-nosnippet>358</a>        .requires(DOMAINS_MANAGE),
+<a href=#359 id=359 data-nosnippet>359</a>    ]
+<a href=#360 id=360 data-nosnippet>360</a>}
 </code></pre></div></section></main></body></html>

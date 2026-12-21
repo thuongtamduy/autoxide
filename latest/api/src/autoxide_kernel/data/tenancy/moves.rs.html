@@ -64,7 +64,7 @@
 <a href=#64 id=64 data-nosnippet>64</a><span class="kw">use </span><span class="kw">crate</span>::storage::Storage;
 <a href=#65 id=65 data-nosnippet>65</a><span class="kw">use </span><span class="kw">crate</span>::transfer::{CopiedTable, TableKind, TenantTables, TransferError, same_database};
 <a href=#66 id=66 data-nosnippet>66</a>
-<a href=#67 id=67 data-nosnippet>67</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">use </span>claims::wait_claims;
+<a href=#67 id=67 data-nosnippet>67</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">use </span>claims::{CLAIM_WAIT, wait_claims};
 <a href=#68 id=68 data-nosnippet>68</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>finish::copy_gone;
 <a href=#69 id=69 data-nosnippet>69</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>http::{routes, tools};
 <a href=#70 id=70 data-nosnippet>70</a>
@@ -272,271 +272,294 @@
 <a href=#272 id=272 data-nosnippet>272</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) placements: <span class="kw">super</span>::Placements,
 <a href=#273 id=273 data-nosnippet>273</a>    <span class="doccomment">/// Tables kept when a tenant is deleted for good (`Manifest::retained_tables`).
 <a href=#274 id=274 data-nosnippet>274</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) retained: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
-<a href=#275 id=275 data-nosnippet>275</a>    <span class="doccomment">/// Columns left out of tenant data exports (`Manifest::secret_columns`).
-<a href=#276 id=276 data-nosnippet>276</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) secret_columns: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)&gt;,
-<a href=#277 id=277 data-nosnippet>277</a>    <span class="doccomment">/// Split / merge policy of every module (`Manifest::relocation`).
-<a href=#278 id=278 data-nosnippet>278</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) policies: <span class="kw">super</span>::relocate::Policies,
-<a href=#279 id=279 data-nosnippet>279</a>    <span class="doccomment">/// Modules present in the binary but turned off (`AUTOXIDE_MODULES`) with their own migrations (dormant
-<a href=#280 id=280 data-nosnippet>280</a>    /// mode): deleting, exporting, moving, splitting and merging a
-<a href=#281 id=281 data-nosnippet>281</a>    /// tenant cover their tables too. `control_plane`, `retained` and `policies` already include their
-<a href=#282 id=282 data-nosnippet>282</a>    /// declarations.
-<a href=#283 id=283 data-nosnippet>283</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) dormant: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Migrator)&gt;,
-<a href=#284 id=284 data-nosnippet>284</a>    <span class="doccomment">/// What modules do before a tenant is erased for good (`BeforeTenantErased`): enabled modules' contributions,
-<a href=#285 id=285 data-nosnippet>285</a>    /// then turned-off modules' (`DormantContext::before_tenant_erased`), in registration order.
-<a href=#286 id=286 data-nosnippet>286</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) erase_hooks: Vec&lt;<span class="kw">super</span>::erasure::NamedEraseHook&gt;,
-<a href=#287 id=287 data-nosnippet>287</a>}
-<a href=#288 id=288 data-nosnippet>288</a>
-<a href=#289 id=289 data-nosnippet>289</a><span class="doccomment">/// How long a move waits for a migration run that holds the migration lock before it fails (and is retried).
-<a href=#290 id=290 data-nosnippet>290</a></span><span class="kw">const </span>DORMANT_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(<span class="number">60</span>);
-<a href=#291 id=291 data-nosnippet>291</a>
-<a href=#292 id=292 data-nosnippet>292</a><span class="kw">impl </span>MoveSetup {
-<a href=#293 id=293 data-nosnippet>293</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>fill(<span class="kw-2">&amp;</span><span class="self">self</span>, setup: Setup) {
-<a href=#294 id=294 data-nosnippet>294</a>        <span class="kw">let _ </span>= <span class="self">self</span>.<span class="number">0</span>.set(setup);
-<a href=#295 id=295 data-nosnippet>295</a>    }
+<a href=#275 id=275 data-nosnippet>275</a>    <span class="doccomment">/// Purposes of the data keys kept when a tenant is deleted for good (`Manifest::retained_keys`).
+<a href=#276 id=276 data-nosnippet>276</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) retained_keys: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#277 id=277 data-nosnippet>277</a>    <span class="doccomment">/// Columns left out of tenant data exports (`Manifest::secret_columns`).
+<a href=#278 id=278 data-nosnippet>278</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) secret_columns: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)&gt;,
+<a href=#279 id=279 data-nosnippet>279</a>    <span class="doccomment">/// Tables left out of tenant data exports (`Manifest::unexported_tables`, and the tables that `follow` them or are
+<a href=#280 id=280 data-nosnippet>280</a>    /// `handled_by` them).
+<a href=#281 id=281 data-nosnippet>281</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) unexported_tables: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#282 id=282 data-nosnippet>282</a>    <span class="doccomment">/// Tables left out of a tenant's own view of its split / merge: [`unexported_tables`](Self::unexported_tables)
+<a href=#283 id=283 data-nosnippet>283</a>    /// and the tables `referenced` by one of them.
+<a href=#284 id=284 data-nosnippet>284</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) withheld_tables: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#285 id=285 data-nosnippet>285</a>    <span class="doccomment">/// Split / merge policy of every module (`Manifest::relocation`).
+<a href=#286 id=286 data-nosnippet>286</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) policies: <span class="kw">super</span>::relocate::Policies,
+<a href=#287 id=287 data-nosnippet>287</a>    <span class="doccomment">/// Modules present in the binary but turned off (`AUTOXIDE_MODULES`) with their own migrations (dormant
+<a href=#288 id=288 data-nosnippet>288</a>    /// mode): deleting, exporting, moving, splitting and merging a
+<a href=#289 id=289 data-nosnippet>289</a>    /// tenant cover their tables too. `control_plane`, `retained` and `policies` already include their
+<a href=#290 id=290 data-nosnippet>290</a>    /// declarations.
+<a href=#291 id=291 data-nosnippet>291</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) dormant: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Migrator)&gt;,
+<a href=#292 id=292 data-nosnippet>292</a>    <span class="doccomment">/// What modules do before a tenant is erased for good (`BeforeTenantErased`): enabled modules' contributions,
+<a href=#293 id=293 data-nosnippet>293</a>    /// then turned-off modules' (`DormantContext::before_tenant_erased`), in registration order.
+<a href=#294 id=294 data-nosnippet>294</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) erase_hooks: Vec&lt;<span class="kw">super</span>::erasure::NamedEraseHook&gt;,
+<a href=#295 id=295 data-nosnippet>295</a>}
 <a href=#296 id=296 data-nosnippet>296</a>
-<a href=#297 id=297 data-nosnippet>297</a>    <span class="doccomment">/// Before copying a tenant from `source` to `target` (move, split, merge; a real run, never a dry run):
-<a href=#298 id=298 data-nosnippet>298</a>    /// every turned-off module whose tables exist at `source` OR `target` gets its migrations applied at both,
-<a href=#299 id=299 data-nosnippet>299</a>    /// so its tables exist with the same columns on both sides and travel with the tenant (dormant mode). A module that never ran on either database is left alone.
-<a href=#300 id=300 data-nosnippet>300</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>prepare_dormant(
-<a href=#301 id=301 data-nosnippet>301</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#302 id=302 data-nosnippet>302</a>        source: <span class="kw-2">&amp;</span>Database,
-<a href=#303 id=303 data-nosnippet>303</a>        target: <span class="kw-2">&amp;</span>Database,
-<a href=#304 id=304 data-nosnippet>304</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#305 id=305 data-nosnippet>305</a>        <span class="kw">let </span><span class="kw-2">mut </span>needed = Vec::new();
-<a href=#306 id=306 data-nosnippet>306</a>        <span class="kw">for </span>(module, migrator) <span class="kw">in </span><span class="kw-2">&amp;</span><span class="self">self</span>.get()<span class="question-mark">?</span>.dormant {
-<a href=#307 id=307 data-nosnippet>307</a>            <span class="kw">if </span>installed_on(module, source).<span class="kw">await</span><span class="question-mark">? </span>|| installed_on(module, target).<span class="kw">await</span><span class="question-mark">? </span>{
-<a href=#308 id=308 data-nosnippet>308</a>                needed.push(migrator);
-<a href=#309 id=309 data-nosnippet>309</a>            }
-<a href=#310 id=310 data-nosnippet>310</a>        }
-<a href=#311 id=311 data-nosnippet>311</a>        <span class="kw">if </span>needed.is_empty() {
-<a href=#312 id=312 data-nosnippet>312</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#313 id=313 data-nosnippet>313</a>        }
-<a href=#314 id=314 data-nosnippet>314</a>        <span class="comment">// Cùng khoá với mọi đường migrate placement: không chạy chồng
-<a href=#315 id=315 data-nosnippet>315</a>        // một lượt `migrate up --all` đang áp dụng cùng migration trên cùng database.
-<a href=#316 id=316 data-nosnippet>316</a>        </span><span class="kw">let </span>lock = <span class="self">self</span>.placements()<span class="question-mark">?</span>.lock(DORMANT_LOCK_WAIT).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#317 id=317 data-nosnippet>317</a>        <span class="kw">let </span>applied = <span class="kw">async </span>{
-<a href=#318 id=318 data-nosnippet>318</a>            <span class="kw">for </span>migrator <span class="kw">in </span>needed {
-<a href=#319 id=319 data-nosnippet>319</a>                <span class="kw">for </span>database <span class="kw">in </span>[source, target] {
-<a href=#320 id=320 data-nosnippet>320</a>                    migrator
-<a href=#321 id=321 data-nosnippet>321</a>                        .up(database)
-<a href=#322 id=322 data-nosnippet>322</a>                        .<span class="kw">await
-<a href=#323 id=323 data-nosnippet>323</a>                        </span>.map_err(|error| Error::internal(error.to_string()))<span class="question-mark">?</span>;
-<a href=#324 id=324 data-nosnippet>324</a>                }
-<a href=#325 id=325 data-nosnippet>325</a>            }
-<a href=#326 id=326 data-nosnippet>326</a>            <span class="prelude-val">Ok</span>::&lt;(), Error&gt;(())
-<a href=#327 id=327 data-nosnippet>327</a>        }
-<a href=#328 id=328 data-nosnippet>328</a>        .<span class="kw">await</span>;
-<a href=#329 id=329 data-nosnippet>329</a>        <span class="kw">super</span>::placements::release(lock).<span class="kw">await</span>;
-<a href=#330 id=330 data-nosnippet>330</a>        applied
-<a href=#331 id=331 data-nosnippet>331</a>    }
-<a href=#332 id=332 data-nosnippet>332</a>
-<a href=#333 id=333 data-nosnippet>333</a>    <span class="doccomment">/// The modules whose tables a DRY RUN reads between `source` and `target` (it changes no schema): the
-<a href=#334 id=334 data-nosnippet>334</a>    /// enabled modules, and the turned-off modules that have tables on both databases. A turned-off module
-<a href=#335 id=335 data-nosnippet>335</a>    /// with tables at `source` only is returned in the second list: its rows are counted at `source`, and a
-<a href=#336 id=336 data-nosnippet>336</a>    /// real run creates its tables at `target` first.
-<a href=#337 id=337 data-nosnippet>337</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>dry_run_modules(
-<a href=#338 id=338 data-nosnippet>338</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#339 id=339 data-nosnippet>339</a>        source: <span class="kw-2">&amp;</span>Database,
-<a href=#340 id=340 data-nosnippet>340</a>        target: <span class="kw-2">&amp;</span>Database,
-<a href=#341 id=341 data-nosnippet>341</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;, Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;), Error&gt; {
-<a href=#342 id=342 data-nosnippet>342</a>        <span class="kw">let </span>setup = <span class="self">self</span>.get()<span class="question-mark">?</span>;
-<a href=#343 id=343 data-nosnippet>343</a>        <span class="kw">let </span><span class="kw-2">mut </span>both = setup.modules.clone();
-<a href=#344 id=344 data-nosnippet>344</a>        <span class="kw">let </span><span class="kw-2">mut </span>source_only = Vec::new();
-<a href=#345 id=345 data-nosnippet>345</a>        <span class="kw">for </span>(module, <span class="kw">_</span>) <span class="kw">in </span><span class="kw-2">&amp;</span>setup.dormant {
-<a href=#346 id=346 data-nosnippet>346</a>            <span class="kw">match </span>(installed_on(module, source).<span class="kw">await</span><span class="question-mark">?</span>, installed_on(module, target).<span class="kw">await</span><span class="question-mark">?</span>) {
-<a href=#347 id=347 data-nosnippet>347</a>                (<span class="bool-val">true</span>, <span class="bool-val">true</span>) =&gt; both.push(module),
-<a href=#348 id=348 data-nosnippet>348</a>                (<span class="bool-val">true</span>, <span class="bool-val">false</span>) =&gt; source_only.push(<span class="kw-2">*</span>module),
-<a href=#349 id=349 data-nosnippet>349</a>                <span class="kw">_ </span>=&gt; {}
-<a href=#350 id=350 data-nosnippet>350</a>            }
-<a href=#351 id=351 data-nosnippet>351</a>        }
-<a href=#352 id=352 data-nosnippet>352</a>        <span class="prelude-val">Ok</span>((both, source_only))
-<a href=#353 id=353 data-nosnippet>353</a>    }
-<a href=#354 id=354 data-nosnippet>354</a>
-<a href=#355 id=355 data-nosnippet>355</a>    <span class="doccomment">/// The migrator of scheduled backups (`Setup::backup_migrator`).
-<a href=#356 id=356 data-nosnippet>356</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>backup_migrator(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw-2">&amp;</span>Migrator, Error&gt; {
-<a href=#357 id=357 data-nosnippet>357</a>        <span class="prelude-val">Ok</span>(<span class="kw-2">&amp;</span><span class="self">self</span>.get()<span class="question-mark">?</span>.backup_migrator)
-<a href=#358 id=358 data-nosnippet>358</a>    }
-<a href=#359 id=359 data-nosnippet>359</a>
-<a href=#360 id=360 data-nosnippet>360</a>    <span class="doccomment">/// Split / merge policy of every module.
-<a href=#361 id=361 data-nosnippet>361</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>policies(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw">super</span>::relocate::Policies, Error&gt; {
-<a href=#362 id=362 data-nosnippet>362</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.get()<span class="question-mark">?</span>.policies.clone())
-<a href=#363 id=363 data-nosnippet>363</a>    }
-<a href=#364 id=364 data-nosnippet>364</a>
-<a href=#365 id=365 data-nosnippet>365</a>    <span class="doccomment">/// Migrations still missing at `database`, across every registered module.
-<a href=#366 id=366 data-nosnippet>366</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>pending(
-<a href=#367 id=367 data-nosnippet>367</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#368 id=368 data-nosnippet>368</a>        database: <span class="kw-2">&amp;</span>Database,
-<a href=#369 id=369 data-nosnippet>369</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;usize, <span class="kw">crate</span>::migration::MigrationError&gt; {
-<a href=#370 id=370 data-nosnippet>370</a>        <span class="kw">match </span><span class="self">self</span>.get() {
-<a href=#371 id=371 data-nosnippet>371</a>            <span class="prelude-val">Ok</span>(setup) =&gt; <span class="prelude-val">Ok</span>(setup.migrator.pending(database).<span class="kw">await</span><span class="question-mark">?</span>.len()),
-<a href=#372 id=372 data-nosnippet>372</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; <span class="prelude-val">Ok</span>(<span class="number">0</span>),
-<a href=#373 id=373 data-nosnippet>373</a>        }
-<a href=#374 id=374 data-nosnippet>374</a>    }
-<a href=#375 id=375 data-nosnippet>375</a>
-<a href=#376 id=376 data-nosnippet>376</a>    <span class="doccomment">/// Tables that every module declares kept when a tenant is deleted for good.
-<a href=#377 id=377 data-nosnippet>377</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>retained(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;, Error&gt; {
-<a href=#378 id=378 data-nosnippet>378</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.get()<span class="question-mark">?</span>.retained.clone())
-<a href=#379 id=379 data-nosnippet>379</a>    }
-<a href=#380 id=380 data-nosnippet>380</a>
-<a href=#381 id=381 data-nosnippet>381</a>    <span class="doccomment">/// Columns every module declares secret (left out of tenant data exports).
-<a href=#382 id=382 data-nosnippet>382</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>secret_columns(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)&gt;, Error&gt; {
-<a href=#383 id=383 data-nosnippet>383</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.get()<span class="question-mark">?</span>.secret_columns.clone())
-<a href=#384 id=384 data-nosnippet>384</a>    }
-<a href=#385 id=385 data-nosnippet>385</a>
-<a href=#386 id=386 data-nosnippet>386</a>    <span class="doccomment">/// The modules' hooks run before a tenant is erased for good.
-<a href=#387 id=387 data-nosnippet>387</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>erase_hooks(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw-2">&amp;</span>[<span class="kw">super</span>::erasure::NamedEraseHook], Error&gt; {
-<a href=#388 id=388 data-nosnippet>388</a>        <span class="prelude-val">Ok</span>(<span class="kw-2">&amp;</span><span class="self">self</span>.get()<span class="question-mark">?</span>.erase_hooks)
-<a href=#389 id=389 data-nosnippet>389</a>    }
-<a href=#390 id=390 data-nosnippet>390</a>
-<a href=#391 id=391 data-nosnippet>391</a>    <span class="doccomment">/// Placement management, once every module has started.
-<a href=#392 id=392 data-nosnippet>392</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>placements(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw">super</span>::Placements, Error&gt; {
-<a href=#393 id=393 data-nosnippet>393</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.get()<span class="question-mark">?</span>.placements.clone())
-<a href=#394 id=394 data-nosnippet>394</a>    }
-<a href=#395 id=395 data-nosnippet>395</a>
-<a href=#396 id=396 data-nosnippet>396</a>    <span class="kw">fn </span>get(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw-2">&amp;</span>Setup, Error&gt; {
-<a href=#397 id=397 data-nosnippet>397</a>        <span class="self">self</span>.<span class="number">0</span>.get().ok_or_else(|| Error::internal(<span class="string">"tenant moves are used before modules started"</span>))
-<a href=#398 id=398 data-nosnippet>398</a>    }
-<a href=#399 id=399 data-nosnippet>399</a>
-<a href=#400 id=400 data-nosnippet>400</a>    <span class="doccomment">/// Every module's names, the turned-off modules too, and the control-plane tables: what deleting, exporting, moving,
-<a href=#401 id=401 data-nosnippet>401</a>    /// splitting and merging a tenant cover (dormant mode). A module whose tables do not exist in a database
-<a href=#402 id=402 data-nosnippet>402</a>    /// simply has no table there.
-<a href=#403 id=403 data-nosnippet>403</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tenant_tables(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;(Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;, Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;), Error&gt; {
-<a href=#404 id=404 data-nosnippet>404</a>        <span class="kw">let </span>setup = <span class="self">self</span>.get()<span class="question-mark">?</span>;
-<a href=#405 id=405 data-nosnippet>405</a>        <span class="kw">let </span><span class="kw-2">mut </span>modules = setup.modules.clone();
-<a href=#406 id=406 data-nosnippet>406</a>        modules.extend(setup.dormant.iter().map(|(module, <span class="kw">_</span>)| <span class="kw-2">*</span>module));
-<a href=#407 id=407 data-nosnippet>407</a>        <span class="prelude-val">Ok</span>((modules, setup.control_plane.clone()))
-<a href=#408 id=408 data-nosnippet>408</a>    }
-<a href=#409 id=409 data-nosnippet>409</a>}
-<a href=#410 id=410 data-nosnippet>410</a>
-<a href=#411 id=411 data-nosnippet>411</a><span class="doccomment">/// The module is installed at `database`: its history table records at least one migration (the module ran
-<a href=#412 id=412 data-nosnippet>412</a>/// there and was not migrated all the way down).
-<a href=#413 id=413 data-nosnippet>413</a></span><span class="kw">async fn </span>installed_on(module: <span class="kw-2">&amp;</span>str, database: <span class="kw-2">&amp;</span>Database) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
-<a href=#414 id=414 data-nosnippet>414</a>    <span class="prelude-val">Ok</span>(<span class="kw">crate</span>::migration::module_installed(database.read(), <span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{module}_migrations"</span>)).<span class="kw">await</span><span class="question-mark">?</span>)
-<a href=#415 id=415 data-nosnippet>415</a>}
-<a href=#416 id=416 data-nosnippet>416</a>
-<a href=#417 id=417 data-nosnippet>417</a><span class="doccomment">/// Result of checking a move, before running it.
-<a href=#418 id=418 data-nosnippet>418</a></span><span class="kw">struct </span>Checked {
-<a href=#419 id=419 data-nosnippet>419</a>    tenant: TenantRow,
-<a href=#420 id=420 data-nosnippet>420</a>    from: PlacementRow,
-<a href=#421 id=421 data-nosnippet>421</a>    to: PlacementRow,
-<a href=#422 id=422 data-nosnippet>422</a>    blockers: Vec&lt;Error&gt;,
-<a href=#423 id=423 data-nosnippet>423</a>    resume: <span class="prelude-ty">Option</span>&lt;Model&gt;,
-<a href=#424 id=424 data-nosnippet>424</a>    tables: Vec&lt;TenantTableRows&gt;,
-<a href=#425 id=425 data-nosnippet>425</a>    files: u64,
-<a href=#426 id=426 data-nosnippet>426</a>}
-<a href=#427 id=427 data-nosnippet>427</a>
-<a href=#428 id=428 data-nosnippet>428</a><span class="doccomment">/// Moves tenants between placements. Published by the `kernel` module (`context.require::&lt;TenantMoves&gt;()`).
-<a href=#429 id=429 data-nosnippet>429</a></span><span class="kw">pub struct </span>TenantMoves {
-<a href=#430 id=430 data-nosnippet>430</a>    registry: DatabaseRegistry,
-<a href=#431 id=431 data-nosnippet>431</a>    setup: MoveSetup,
-<a href=#432 id=432 data-nosnippet>432</a>    outbox: Outbox,
-<a href=#433 id=433 data-nosnippet>433</a>    jobs: JobQueue,
-<a href=#434 id=434 data-nosnippet>434</a>    <span class="doccomment">/// Waits this long after setting `moving` before copying (tenant cache TTL + the maximum time of one
-<a href=#435 id=435 data-nosnippet>435</a>    /// request).
-<a href=#436 id=436 data-nosnippet>436</a>    </span>settle: Duration,
-<a href=#437 id=437 data-nosnippet>437</a>    translations: Translations,
+<a href=#297 id=297 data-nosnippet>297</a><span class="doccomment">/// How long a move waits for a migration run that holds the migration lock before it fails (and is retried).
+<a href=#298 id=298 data-nosnippet>298</a></span><span class="kw">const </span>DORMANT_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(<span class="number">60</span>);
+<a href=#299 id=299 data-nosnippet>299</a>
+<a href=#300 id=300 data-nosnippet>300</a><span class="kw">impl </span>MoveSetup {
+<a href=#301 id=301 data-nosnippet>301</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>fill(<span class="kw-2">&amp;</span><span class="self">self</span>, setup: Setup) {
+<a href=#302 id=302 data-nosnippet>302</a>        <span class="kw">let _ </span>= <span class="self">self</span>.<span class="number">0</span>.set(setup);
+<a href=#303 id=303 data-nosnippet>303</a>    }
+<a href=#304 id=304 data-nosnippet>304</a>
+<a href=#305 id=305 data-nosnippet>305</a>    <span class="doccomment">/// Before copying a tenant from `source` to `target` (move, split, merge; a real run, never a dry run):
+<a href=#306 id=306 data-nosnippet>306</a>    /// every turned-off module whose tables exist at `source` OR `target` gets its migrations applied at both,
+<a href=#307 id=307 data-nosnippet>307</a>    /// so its tables exist with the same columns on both sides and travel with the tenant (dormant mode). A module that never ran on either database is left alone.
+<a href=#308 id=308 data-nosnippet>308</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>prepare_dormant(
+<a href=#309 id=309 data-nosnippet>309</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#310 id=310 data-nosnippet>310</a>        source: <span class="kw-2">&amp;</span>Database,
+<a href=#311 id=311 data-nosnippet>311</a>        target: <span class="kw-2">&amp;</span>Database,
+<a href=#312 id=312 data-nosnippet>312</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#313 id=313 data-nosnippet>313</a>        <span class="kw">let </span><span class="kw-2">mut </span>needed = Vec::new();
+<a href=#314 id=314 data-nosnippet>314</a>        <span class="kw">for </span>(module, migrator) <span class="kw">in </span><span class="kw-2">&amp;</span><span class="self">self</span>.get()<span class="question-mark">?</span>.dormant {
+<a href=#315 id=315 data-nosnippet>315</a>            <span class="kw">if </span>installed_on(module, source).<span class="kw">await</span><span class="question-mark">? </span>|| installed_on(module, target).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#316 id=316 data-nosnippet>316</a>                needed.push(migrator);
+<a href=#317 id=317 data-nosnippet>317</a>            }
+<a href=#318 id=318 data-nosnippet>318</a>        }
+<a href=#319 id=319 data-nosnippet>319</a>        <span class="kw">if </span>needed.is_empty() {
+<a href=#320 id=320 data-nosnippet>320</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#321 id=321 data-nosnippet>321</a>        }
+<a href=#322 id=322 data-nosnippet>322</a>        <span class="comment">// Cùng khoá với mọi đường migrate placement: không chạy chồng
+<a href=#323 id=323 data-nosnippet>323</a>        // một lượt `migrate up --all` đang áp dụng cùng migration trên cùng database.
+<a href=#324 id=324 data-nosnippet>324</a>        </span><span class="kw">let </span>lock = <span class="self">self</span>.placements()<span class="question-mark">?</span>.lock(DORMANT_LOCK_WAIT).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#325 id=325 data-nosnippet>325</a>        <span class="kw">let </span>applied = <span class="kw">async </span>{
+<a href=#326 id=326 data-nosnippet>326</a>            <span class="kw">for </span>migrator <span class="kw">in </span>needed {
+<a href=#327 id=327 data-nosnippet>327</a>                <span class="kw">for </span>database <span class="kw">in </span>[source, target] {
+<a href=#328 id=328 data-nosnippet>328</a>                    migrator
+<a href=#329 id=329 data-nosnippet>329</a>                        .up(database)
+<a href=#330 id=330 data-nosnippet>330</a>                        .<span class="kw">await
+<a href=#331 id=331 data-nosnippet>331</a>                        </span>.map_err(|error| Error::internal(error.to_string()))<span class="question-mark">?</span>;
+<a href=#332 id=332 data-nosnippet>332</a>                }
+<a href=#333 id=333 data-nosnippet>333</a>            }
+<a href=#334 id=334 data-nosnippet>334</a>            <span class="prelude-val">Ok</span>::&lt;(), Error&gt;(())
+<a href=#335 id=335 data-nosnippet>335</a>        }
+<a href=#336 id=336 data-nosnippet>336</a>        .<span class="kw">await</span>;
+<a href=#337 id=337 data-nosnippet>337</a>        <span class="kw">super</span>::placements::release(lock).<span class="kw">await</span>;
+<a href=#338 id=338 data-nosnippet>338</a>        applied
+<a href=#339 id=339 data-nosnippet>339</a>    }
+<a href=#340 id=340 data-nosnippet>340</a>
+<a href=#341 id=341 data-nosnippet>341</a>    <span class="doccomment">/// The modules whose tables a DRY RUN reads between `source` and `target` (it changes no schema): the
+<a href=#342 id=342 data-nosnippet>342</a>    /// enabled modules, and the turned-off modules that have tables on both databases. A turned-off module
+<a href=#343 id=343 data-nosnippet>343</a>    /// with tables at `source` only is returned in the second list: its rows are counted at `source`, and a
+<a href=#344 id=344 data-nosnippet>344</a>    /// real run creates its tables at `target` first.
+<a href=#345 id=345 data-nosnippet>345</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>dry_run_modules(
+<a href=#346 id=346 data-nosnippet>346</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#347 id=347 data-nosnippet>347</a>        source: <span class="kw-2">&amp;</span>Database,
+<a href=#348 id=348 data-nosnippet>348</a>        target: <span class="kw-2">&amp;</span>Database,
+<a href=#349 id=349 data-nosnippet>349</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;, Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;), Error&gt; {
+<a href=#350 id=350 data-nosnippet>350</a>        <span class="kw">let </span>setup = <span class="self">self</span>.get()<span class="question-mark">?</span>;
+<a href=#351 id=351 data-nosnippet>351</a>        <span class="kw">let </span><span class="kw-2">mut </span>both = setup.modules.clone();
+<a href=#352 id=352 data-nosnippet>352</a>        <span class="kw">let </span><span class="kw-2">mut </span>source_only = Vec::new();
+<a href=#353 id=353 data-nosnippet>353</a>        <span class="kw">for </span>(module, <span class="kw">_</span>) <span class="kw">in </span><span class="kw-2">&amp;</span>setup.dormant {
+<a href=#354 id=354 data-nosnippet>354</a>            <span class="kw">match </span>(installed_on(module, source).<span class="kw">await</span><span class="question-mark">?</span>, installed_on(module, target).<span class="kw">await</span><span class="question-mark">?</span>) {
+<a href=#355 id=355 data-nosnippet>355</a>                (<span class="bool-val">true</span>, <span class="bool-val">true</span>) =&gt; both.push(module),
+<a href=#356 id=356 data-nosnippet>356</a>                (<span class="bool-val">true</span>, <span class="bool-val">false</span>) =&gt; source_only.push(<span class="kw-2">*</span>module),
+<a href=#357 id=357 data-nosnippet>357</a>                <span class="kw">_ </span>=&gt; {}
+<a href=#358 id=358 data-nosnippet>358</a>            }
+<a href=#359 id=359 data-nosnippet>359</a>        }
+<a href=#360 id=360 data-nosnippet>360</a>        <span class="prelude-val">Ok</span>((both, source_only))
+<a href=#361 id=361 data-nosnippet>361</a>    }
+<a href=#362 id=362 data-nosnippet>362</a>
+<a href=#363 id=363 data-nosnippet>363</a>    <span class="doccomment">/// The migrator of scheduled backups (`Setup::backup_migrator`).
+<a href=#364 id=364 data-nosnippet>364</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>backup_migrator(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw-2">&amp;</span>Migrator, Error&gt; {
+<a href=#365 id=365 data-nosnippet>365</a>        <span class="prelude-val">Ok</span>(<span class="kw-2">&amp;</span><span class="self">self</span>.get()<span class="question-mark">?</span>.backup_migrator)
+<a href=#366 id=366 data-nosnippet>366</a>    }
+<a href=#367 id=367 data-nosnippet>367</a>
+<a href=#368 id=368 data-nosnippet>368</a>    <span class="doccomment">/// Split / merge policy of every module.
+<a href=#369 id=369 data-nosnippet>369</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>policies(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw">super</span>::relocate::Policies, Error&gt; {
+<a href=#370 id=370 data-nosnippet>370</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.get()<span class="question-mark">?</span>.policies.clone())
+<a href=#371 id=371 data-nosnippet>371</a>    }
+<a href=#372 id=372 data-nosnippet>372</a>
+<a href=#373 id=373 data-nosnippet>373</a>    <span class="doccomment">/// Migrations still missing at `database`, across every registered module.
+<a href=#374 id=374 data-nosnippet>374</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>pending(
+<a href=#375 id=375 data-nosnippet>375</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#376 id=376 data-nosnippet>376</a>        database: <span class="kw-2">&amp;</span>Database,
+<a href=#377 id=377 data-nosnippet>377</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;usize, <span class="kw">crate</span>::migration::MigrationError&gt; {
+<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw">match </span><span class="self">self</span>.get() {
+<a href=#379 id=379 data-nosnippet>379</a>            <span class="prelude-val">Ok</span>(setup) =&gt; <span class="prelude-val">Ok</span>(setup.migrator.pending(database).<span class="kw">await</span><span class="question-mark">?</span>.len()),
+<a href=#380 id=380 data-nosnippet>380</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; <span class="prelude-val">Ok</span>(<span class="number">0</span>),
+<a href=#381 id=381 data-nosnippet>381</a>        }
+<a href=#382 id=382 data-nosnippet>382</a>    }
+<a href=#383 id=383 data-nosnippet>383</a>
+<a href=#384 id=384 data-nosnippet>384</a>    <span class="doccomment">/// Tables that every module declares kept when a tenant is deleted for good.
+<a href=#385 id=385 data-nosnippet>385</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>retained(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;, Error&gt; {
+<a href=#386 id=386 data-nosnippet>386</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.get()<span class="question-mark">?</span>.retained.clone())
+<a href=#387 id=387 data-nosnippet>387</a>    }
+<a href=#388 id=388 data-nosnippet>388</a>
+<a href=#389 id=389 data-nosnippet>389</a>    <span class="doccomment">/// Purposes of the data keys kept when a tenant is deleted for good.
+<a href=#390 id=390 data-nosnippet>390</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>retained_keys(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;, Error&gt; {
+<a href=#391 id=391 data-nosnippet>391</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.get()<span class="question-mark">?</span>.retained_keys.clone())
+<a href=#392 id=392 data-nosnippet>392</a>    }
+<a href=#393 id=393 data-nosnippet>393</a>
+<a href=#394 id=394 data-nosnippet>394</a>    <span class="doccomment">/// Columns every module declares secret (left out of tenant data exports).
+<a href=#395 id=395 data-nosnippet>395</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>secret_columns(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)&gt;, Error&gt; {
+<a href=#396 id=396 data-nosnippet>396</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.get()<span class="question-mark">?</span>.secret_columns.clone())
+<a href=#397 id=397 data-nosnippet>397</a>    }
+<a href=#398 id=398 data-nosnippet>398</a>
+<a href=#399 id=399 data-nosnippet>399</a>    <span class="doccomment">/// Tables left out of tenant data exports.
+<a href=#400 id=400 data-nosnippet>400</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>unexported_tables(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;, Error&gt; {
+<a href=#401 id=401 data-nosnippet>401</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.get()<span class="question-mark">?</span>.unexported_tables.clone())
+<a href=#402 id=402 data-nosnippet>402</a>    }
+<a href=#403 id=403 data-nosnippet>403</a>
+<a href=#404 id=404 data-nosnippet>404</a>    <span class="doccomment">/// Tables left out of a tenant's own view of its split / merge.
+<a href=#405 id=405 data-nosnippet>405</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>withheld_tables(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;, Error&gt; {
+<a href=#406 id=406 data-nosnippet>406</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.get()<span class="question-mark">?</span>.withheld_tables.clone())
+<a href=#407 id=407 data-nosnippet>407</a>    }
+<a href=#408 id=408 data-nosnippet>408</a>
+<a href=#409 id=409 data-nosnippet>409</a>    <span class="doccomment">/// The modules' hooks run before a tenant is erased for good.
+<a href=#410 id=410 data-nosnippet>410</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>erase_hooks(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw-2">&amp;</span>[<span class="kw">super</span>::erasure::NamedEraseHook], Error&gt; {
+<a href=#411 id=411 data-nosnippet>411</a>        <span class="prelude-val">Ok</span>(<span class="kw-2">&amp;</span><span class="self">self</span>.get()<span class="question-mark">?</span>.erase_hooks)
+<a href=#412 id=412 data-nosnippet>412</a>    }
+<a href=#413 id=413 data-nosnippet>413</a>
+<a href=#414 id=414 data-nosnippet>414</a>    <span class="doccomment">/// Placement management, once every module has started.
+<a href=#415 id=415 data-nosnippet>415</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>placements(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw">super</span>::Placements, Error&gt; {
+<a href=#416 id=416 data-nosnippet>416</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.get()<span class="question-mark">?</span>.placements.clone())
+<a href=#417 id=417 data-nosnippet>417</a>    }
+<a href=#418 id=418 data-nosnippet>418</a>
+<a href=#419 id=419 data-nosnippet>419</a>    <span class="kw">fn </span>get(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw-2">&amp;</span>Setup, Error&gt; {
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="self">self</span>.<span class="number">0</span>.get().ok_or_else(|| Error::internal(<span class="string">"tenant moves are used before modules started"</span>))
+<a href=#421 id=421 data-nosnippet>421</a>    }
+<a href=#422 id=422 data-nosnippet>422</a>
+<a href=#423 id=423 data-nosnippet>423</a>    <span class="doccomment">/// Every module's names, the turned-off modules too, and the control-plane tables: what deleting, exporting, moving,
+<a href=#424 id=424 data-nosnippet>424</a>    /// splitting and merging a tenant cover (dormant mode). A module whose tables do not exist in a database
+<a href=#425 id=425 data-nosnippet>425</a>    /// simply has no table there.
+<a href=#426 id=426 data-nosnippet>426</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tenant_tables(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;(Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;, Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;), Error&gt; {
+<a href=#427 id=427 data-nosnippet>427</a>        <span class="kw">let </span>setup = <span class="self">self</span>.get()<span class="question-mark">?</span>;
+<a href=#428 id=428 data-nosnippet>428</a>        <span class="kw">let </span><span class="kw-2">mut </span>modules = setup.modules.clone();
+<a href=#429 id=429 data-nosnippet>429</a>        modules.extend(setup.dormant.iter().map(|(module, <span class="kw">_</span>)| <span class="kw-2">*</span>module));
+<a href=#430 id=430 data-nosnippet>430</a>        <span class="prelude-val">Ok</span>((modules, setup.control_plane.clone()))
+<a href=#431 id=431 data-nosnippet>431</a>    }
+<a href=#432 id=432 data-nosnippet>432</a>}
+<a href=#433 id=433 data-nosnippet>433</a>
+<a href=#434 id=434 data-nosnippet>434</a><span class="doccomment">/// The module is installed at `database`: its history table records at least one migration (the module ran
+<a href=#435 id=435 data-nosnippet>435</a>/// there and was not migrated all the way down).
+<a href=#436 id=436 data-nosnippet>436</a></span><span class="kw">async fn </span>installed_on(module: <span class="kw-2">&amp;</span>str, database: <span class="kw-2">&amp;</span>Database) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#437 id=437 data-nosnippet>437</a>    <span class="prelude-val">Ok</span>(<span class="kw">crate</span>::migration::module_installed(database.read(), <span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{module}_migrations"</span>)).<span class="kw">await</span><span class="question-mark">?</span>)
 <a href=#438 id=438 data-nosnippet>438</a>}
 <a href=#439 id=439 data-nosnippet>439</a>
-<a href=#440 id=440 data-nosnippet>440</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>TenantMoves {
-<a href=#441 id=441 data-nosnippet>441</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
-<a href=#442 id=442 data-nosnippet>442</a>        f.debug_struct(<span class="string">"TenantMoves"</span>).field(<span class="string">"settle"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.settle).finish_non_exhaustive()
-<a href=#443 id=443 data-nosnippet>443</a>    }
-<a href=#444 id=444 data-nosnippet>444</a>}
-<a href=#445 id=445 data-nosnippet>445</a>
-<a href=#446 id=446 data-nosnippet>446</a><span class="kw">fn </span>transfer(error: TransferError) -&gt; Error {
-<a href=#447 id=447 data-nosnippet>447</a>    Error::internal(error.to_string())
-<a href=#448 id=448 data-nosnippet>448</a>}
-<a href=#449 id=449 data-nosnippet>449</a>
-<a href=#450 id=450 data-nosnippet>450</a><span class="doccomment">/// An error with its root cause, for the operator to read (column `error`, log).
-<a href=#451 id=451 data-nosnippet>451</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>describe(error: <span class="kw-2">&amp;</span>Error) -&gt; String {
-<a href=#452 id=452 data-nosnippet>452</a>    <span class="kw">match </span>std::error::Error::source(error) {
-<a href=#453 id=453 data-nosnippet>453</a>        <span class="prelude-val">Some</span>(source) =&gt; <span class="macro">format!</span>(<span class="string">"{}: {source}"</span>, error.code()),
-<a href=#454 id=454 data-nosnippet>454</a>        <span class="prelude-val">None </span>=&gt; <span class="macro">format!</span>(<span class="string">"{}: {}"</span>, error.code(), error.message()),
-<a href=#455 id=455 data-nosnippet>455</a>    }
-<a href=#456 id=456 data-nosnippet>456</a>}
-<a href=#457 id=457 data-nosnippet>457</a>
-<a href=#458 id=458 data-nosnippet>458</a><span class="kw">impl </span>TenantMoves {
-<a href=#459 id=459 data-nosnippet>459</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>new(
-<a href=#460 id=460 data-nosnippet>460</a>        registry: DatabaseRegistry,
-<a href=#461 id=461 data-nosnippet>461</a>        setup: MoveSetup,
-<a href=#462 id=462 data-nosnippet>462</a>        outbox: Outbox,
-<a href=#463 id=463 data-nosnippet>463</a>        jobs: JobQueue,
-<a href=#464 id=464 data-nosnippet>464</a>        request_timeout: Duration,
-<a href=#465 id=465 data-nosnippet>465</a>        translations: Translations,
-<a href=#466 id=466 data-nosnippet>466</a>    ) -&gt; <span class="self">Self </span>{
-<a href=#467 id=467 data-nosnippet>467</a>        <span class="kw">let </span>settle = Duration::from_secs(registry.config().cache_seconds) + request_timeout;
-<a href=#468 id=468 data-nosnippet>468</a>        TenantMoves { registry, setup, outbox, jobs, settle, translations }
-<a href=#469 id=469 data-nosnippet>469</a>    }
-<a href=#470 id=470 data-nosnippet>470</a>
-<a href=#471 id=471 data-nosnippet>471</a>    <span class="kw">fn </span>control(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>Database {
-<a href=#472 id=472 data-nosnippet>472</a>        <span class="self">self</span>.registry.control()
-<a href=#473 id=473 data-nosnippet>473</a>    }
-<a href=#474 id=474 data-nosnippet>474</a>
-<a href=#475 id=475 data-nosnippet>475</a>    <span class="comment">// Transaction ghi control-plane của database điều khiển: sổ khách qua record, bảng riêng của lượt dời vẫn qua
-<a href=#476 id=476 data-nosnippet>476</a>    // `transaction` bên trong.
-<a href=#477 id=477 data-nosnippet>477</a>    </span><span class="kw">async fn </span>begin_control(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw">crate</span>::db::GlobalTx, Error&gt; {
-<a href=#478 id=478 data-nosnippet>478</a>        plane(<span class="self">self</span>.control()).begin_write().<span class="kw">await
-<a href=#479 id=479 data-nosnippet>479</a>    </span>}
+<a href=#440 id=440 data-nosnippet>440</a><span class="doccomment">/// Result of checking a move, before running it.
+<a href=#441 id=441 data-nosnippet>441</a></span><span class="kw">struct </span>Checked {
+<a href=#442 id=442 data-nosnippet>442</a>    tenant: TenantRow,
+<a href=#443 id=443 data-nosnippet>443</a>    from: PlacementRow,
+<a href=#444 id=444 data-nosnippet>444</a>    to: PlacementRow,
+<a href=#445 id=445 data-nosnippet>445</a>    blockers: Vec&lt;Error&gt;,
+<a href=#446 id=446 data-nosnippet>446</a>    resume: <span class="prelude-ty">Option</span>&lt;Model&gt;,
+<a href=#447 id=447 data-nosnippet>447</a>    tables: Vec&lt;TenantTableRows&gt;,
+<a href=#448 id=448 data-nosnippet>448</a>    files: u64,
+<a href=#449 id=449 data-nosnippet>449</a>}
+<a href=#450 id=450 data-nosnippet>450</a>
+<a href=#451 id=451 data-nosnippet>451</a><span class="doccomment">/// Moves tenants between placements. Published by the `kernel` module (`context.require::&lt;TenantMoves&gt;()`).
+<a href=#452 id=452 data-nosnippet>452</a></span><span class="kw">pub struct </span>TenantMoves {
+<a href=#453 id=453 data-nosnippet>453</a>    registry: DatabaseRegistry,
+<a href=#454 id=454 data-nosnippet>454</a>    setup: MoveSetup,
+<a href=#455 id=455 data-nosnippet>455</a>    outbox: Outbox,
+<a href=#456 id=456 data-nosnippet>456</a>    jobs: JobQueue,
+<a href=#457 id=457 data-nosnippet>457</a>    <span class="doccomment">/// Waits this long after setting `moving` before copying (tenant cache TTL + the maximum time of one
+<a href=#458 id=458 data-nosnippet>458</a>    /// request).
+<a href=#459 id=459 data-nosnippet>459</a>    </span>settle: Duration,
+<a href=#460 id=460 data-nosnippet>460</a>    translations: Translations,
+<a href=#461 id=461 data-nosnippet>461</a>}
+<a href=#462 id=462 data-nosnippet>462</a>
+<a href=#463 id=463 data-nosnippet>463</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>TenantMoves {
+<a href=#464 id=464 data-nosnippet>464</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
+<a href=#465 id=465 data-nosnippet>465</a>        f.debug_struct(<span class="string">"TenantMoves"</span>).field(<span class="string">"settle"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.settle).finish_non_exhaustive()
+<a href=#466 id=466 data-nosnippet>466</a>    }
+<a href=#467 id=467 data-nosnippet>467</a>}
+<a href=#468 id=468 data-nosnippet>468</a>
+<a href=#469 id=469 data-nosnippet>469</a><span class="kw">fn </span>transfer(error: TransferError) -&gt; Error {
+<a href=#470 id=470 data-nosnippet>470</a>    Error::internal(error.to_string())
+<a href=#471 id=471 data-nosnippet>471</a>}
+<a href=#472 id=472 data-nosnippet>472</a>
+<a href=#473 id=473 data-nosnippet>473</a><span class="doccomment">/// An error with its root cause, for the operator to read (column `error`, log).
+<a href=#474 id=474 data-nosnippet>474</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>describe(error: <span class="kw-2">&amp;</span>Error) -&gt; String {
+<a href=#475 id=475 data-nosnippet>475</a>    <span class="kw">match </span>std::error::Error::source(error) {
+<a href=#476 id=476 data-nosnippet>476</a>        <span class="prelude-val">Some</span>(source) =&gt; <span class="macro">format!</span>(<span class="string">"{}: {source}"</span>, error.code()),
+<a href=#477 id=477 data-nosnippet>477</a>        <span class="prelude-val">None </span>=&gt; <span class="macro">format!</span>(<span class="string">"{}: {}"</span>, error.code(), error.message()),
+<a href=#478 id=478 data-nosnippet>478</a>    }
+<a href=#479 id=479 data-nosnippet>479</a>}
 <a href=#480 id=480 data-nosnippet>480</a>
-<a href=#481 id=481 data-nosnippet>481</a>    <span class="comment">// Đọc bản vừa commit (trước đây trên kết nối ghi): trạng thái khách quyết định lượt dời.
-<a href=#482 id=482 data-nosnippet>482</a>    </span><span class="kw">async fn </span>tenant_row(<span class="kw-2">&amp;</span><span class="self">self</span>, id_or_slug: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;TenantRow, Error&gt; {
-<a href=#483 id=483 data-nosnippet>483</a>        <span class="kw">let </span>plane = plane(<span class="self">self</span>.control());
-<a href=#484 id=484 data-nosnippet>484</a>        <span class="kw">let </span>latest = plane.read_latest();
-<a href=#485 id=485 data-nosnippet>485</a>        <span class="kw">let </span>found = latest.find::&lt;TenantRow&gt;();
-<a href=#486 id=486 data-nosnippet>486</a>        <span class="kw">let </span>found = <span class="kw">match </span>id_or_slug.parse::&lt;Uuid&gt;() {
-<a href=#487 id=487 data-nosnippet>487</a>            <span class="prelude-val">Ok</span>(id) =&gt; found.filter(TenantRow::ID.eq(id)),
-<a href=#488 id=488 data-nosnippet>488</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; found.filter(TenantRow::SLUG.eq(id_or_slug.to_owned())),
-<a href=#489 id=489 data-nosnippet>489</a>        };
-<a href=#490 id=490 data-nosnippet>490</a>        found.one().<span class="kw">await</span><span class="question-mark">?</span>.ok_or_else(|| errors::tenant_not_found(id_or_slug))
-<a href=#491 id=491 data-nosnippet>491</a>    }
-<a href=#492 id=492 data-nosnippet>492</a>
-<a href=#493 id=493 data-nosnippet>493</a>    <span class="kw">async fn </span>placements(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;PlacementRow&gt;, Error&gt; {
-<a href=#494 id=494 data-nosnippet>494</a>        plane(<span class="self">self</span>.control()).read_latest().find::&lt;PlacementRow&gt;().all().<span class="kw">await
-<a href=#495 id=495 data-nosnippet>495</a>    </span>}
-<a href=#496 id=496 data-nosnippet>496</a>
-<a href=#497 id=497 data-nosnippet>497</a>    <span class="kw">async fn </span>unfinished(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: Uuid) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Model&gt;, Error&gt; {
-<a href=#498 id=498 data-nosnippet>498</a>        <span class="prelude-val">Ok</span>(Entity::find()
-<a href=#499 id=499 data-nosnippet>499</a>            .filter(Column::TenantId.eq(tenant))
-<a href=#500 id=500 data-nosnippet>500</a>            .filter(Column::State.is_in(UNFINISHED))
-<a href=#501 id=501 data-nosnippet>501</a>            .one(<span class="self">self</span>.control().write())
-<a href=#502 id=502 data-nosnippet>502</a>            .<span class="kw">await</span><span class="question-mark">?</span>)
-<a href=#503 id=503 data-nosnippet>503</a>    }
-<a href=#504 id=504 data-nosnippet>504</a>
-<a href=#505 id=505 data-nosnippet>505</a>    <span class="kw">async fn </span>database(<span class="kw-2">&amp;</span><span class="self">self</span>, placement: <span class="kw-2">&amp;</span>PlacementRow) -&gt; <span class="prelude-ty">Result</span>&lt;Database, Error&gt; {
-<a href=#506 id=506 data-nosnippet>506</a>        <span class="self">self</span>.registry
-<a href=#507 id=507 data-nosnippet>507</a>            .placement_database(PlacementId::from_uuid(placement.id))
-<a href=#508 id=508 data-nosnippet>508</a>            .<span class="kw">await
-<a href=#509 id=509 data-nosnippet>509</a>            </span>.map_err(|error| errors::tenant_move_unreachable(<span class="kw-2">&amp;</span>placement.name, <span class="kw-2">&amp;</span>error.message()))
-<a href=#510 id=510 data-nosnippet>510</a>    }
-<a href=#511 id=511 data-nosnippet>511</a>}
-<a href=#512 id=512 data-nosnippet>512</a>
-<a href=#513 id=513 data-nosnippet>513</a><span class="doccomment">/// Runner of the job `kernel.move_tenant` (a control-database job, belonging to no tenant): runs the move
-<a href=#514 id=514 data-nosnippet>514</a>/// to completion. A rerun of the same job takes back its own lease immediately.
-<a href=#515 id=515 data-nosnippet>515</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>MoveTenantRunner(<span class="kw">pub</span>(<span class="kw">crate</span>) Arc&lt;TenantMoves&gt;);
-<a href=#516 id=516 data-nosnippet>516</a>
-<a href=#517 id=517 data-nosnippet>517</a><span class="attr">#[async_trait::async_trait]
-<a href=#518 id=518 data-nosnippet>518</a></span><span class="kw">impl </span>JobHandler <span class="kw">for </span>MoveTenantRunner {
-<a href=#519 id=519 data-nosnippet>519</a>    <span class="kw">async fn </span>run(<span class="kw-2">&amp;</span><span class="self">self</span>, job: <span class="kw-2">&amp;</span>JobContext) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#520 id=520 data-nosnippet>520</a>        <span class="kw">let </span>payload: MoveTenant =
-<a href=#521 id=521 data-nosnippet>521</a>            serde_json::from_value(job.payload.clone()).map_err(Error::internal)<span class="question-mark">?</span>;
-<a href=#522 id=522 data-nosnippet>522</a>        <span class="kw">let </span>moved = <span class="self">self</span>.<span class="number">0</span>.run(payload.move_id, <span class="kw-2">&amp;</span>runner(job)).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#523 id=523 data-nosnippet>523</a>        <span class="macro">tracing::info!</span>(move_id = %moved.id, state = %moved.state, <span class="string">"tenant move job finished"</span>);
-<a href=#524 id=524 data-nosnippet>524</a>        <span class="prelude-val">Ok</span>(())
-<a href=#525 id=525 data-nosnippet>525</a>    }
-<a href=#526 id=526 data-nosnippet>526</a>
-<a href=#527 id=527 data-nosnippet>527</a>    <span class="doccomment">/// The job ran out of retries (its last attempt failed, or the worker stopped during it): marks the move as given
-<a href=#528 id=528 data-nosnippet>528</a>    /// up, so whoever follows it (MCP task, REST) sees it has stopped instead of `working` forever. The move stays in
-<a href=#529 id=529 data-nosnippet>529</a>    /// its current state; running it again continues. A move whose lease another party holds (CLI, another job) is
-<a href=#530 id=530 data-nosnippet>530</a>    /// still running: not given up.
-<a href=#531 id=531 data-nosnippet>531</a>    </span><span class="kw">async fn </span>gave_up(<span class="kw-2">&amp;</span><span class="self">self</span>, job: <span class="kw-2">&amp;</span>JobContext, _error: <span class="kw-2">&amp;</span>str) {
-<a href=#532 id=532 data-nosnippet>532</a>        <span class="kw">if let </span><span class="prelude-val">Ok</span>(payload) = serde_json::from_value::&lt;MoveTenant&gt;(job.payload.clone()) {
-<a href=#533 id=533 data-nosnippet>533</a>            <span class="self">self</span>.<span class="number">0</span>.give_up(payload.move_id, <span class="kw-2">&amp;</span>runner(job)).<span class="kw">await</span>;
-<a href=#534 id=534 data-nosnippet>534</a>        }
-<a href=#535 id=535 data-nosnippet>535</a>    }
-<a href=#536 id=536 data-nosnippet>536</a>}
-<a href=#537 id=537 data-nosnippet>537</a>
-<a href=#538 id=538 data-nosnippet>538</a><span class="doccomment">/// Who runs the move for job `job` (the move's lease holder).
-<a href=#539 id=539 data-nosnippet>539</a></span><span class="kw">fn </span>runner(job: <span class="kw-2">&amp;</span>JobContext) -&gt; String {
-<a href=#540 id=540 data-nosnippet>540</a>    <span class="macro">format!</span>(<span class="string">"job-{}"</span>, job.id)
-<a href=#541 id=541 data-nosnippet>541</a>}
+<a href=#481 id=481 data-nosnippet>481</a><span class="kw">impl </span>TenantMoves {
+<a href=#482 id=482 data-nosnippet>482</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>new(
+<a href=#483 id=483 data-nosnippet>483</a>        registry: DatabaseRegistry,
+<a href=#484 id=484 data-nosnippet>484</a>        setup: MoveSetup,
+<a href=#485 id=485 data-nosnippet>485</a>        outbox: Outbox,
+<a href=#486 id=486 data-nosnippet>486</a>        jobs: JobQueue,
+<a href=#487 id=487 data-nosnippet>487</a>        request_timeout: Duration,
+<a href=#488 id=488 data-nosnippet>488</a>        translations: Translations,
+<a href=#489 id=489 data-nosnippet>489</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#490 id=490 data-nosnippet>490</a>        <span class="kw">let </span>settle = Duration::from_secs(registry.config().cache_seconds) + request_timeout;
+<a href=#491 id=491 data-nosnippet>491</a>        TenantMoves { registry, setup, outbox, jobs, settle, translations }
+<a href=#492 id=492 data-nosnippet>492</a>    }
+<a href=#493 id=493 data-nosnippet>493</a>
+<a href=#494 id=494 data-nosnippet>494</a>    <span class="kw">fn </span>control(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>Database {
+<a href=#495 id=495 data-nosnippet>495</a>        <span class="self">self</span>.registry.control()
+<a href=#496 id=496 data-nosnippet>496</a>    }
+<a href=#497 id=497 data-nosnippet>497</a>
+<a href=#498 id=498 data-nosnippet>498</a>    <span class="comment">// Transaction ghi control-plane của database điều khiển: sổ khách qua record, bảng riêng của lượt dời vẫn qua
+<a href=#499 id=499 data-nosnippet>499</a>    // `transaction` bên trong.
+<a href=#500 id=500 data-nosnippet>500</a>    </span><span class="kw">async fn </span>begin_control(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw">crate</span>::db::GlobalTx, Error&gt; {
+<a href=#501 id=501 data-nosnippet>501</a>        plane(<span class="self">self</span>.control()).begin_write().<span class="kw">await
+<a href=#502 id=502 data-nosnippet>502</a>    </span>}
+<a href=#503 id=503 data-nosnippet>503</a>
+<a href=#504 id=504 data-nosnippet>504</a>    <span class="comment">// Đọc bản vừa commit (trước đây trên kết nối ghi): trạng thái khách quyết định lượt dời.
+<a href=#505 id=505 data-nosnippet>505</a>    </span><span class="kw">async fn </span>tenant_row(<span class="kw-2">&amp;</span><span class="self">self</span>, id_or_slug: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;TenantRow, Error&gt; {
+<a href=#506 id=506 data-nosnippet>506</a>        <span class="kw">let </span>plane = plane(<span class="self">self</span>.control());
+<a href=#507 id=507 data-nosnippet>507</a>        <span class="kw">let </span>latest = plane.read_latest();
+<a href=#508 id=508 data-nosnippet>508</a>        <span class="kw">let </span>found = latest.find::&lt;TenantRow&gt;();
+<a href=#509 id=509 data-nosnippet>509</a>        <span class="kw">let </span>found = <span class="kw">match </span>id_or_slug.parse::&lt;Uuid&gt;() {
+<a href=#510 id=510 data-nosnippet>510</a>            <span class="prelude-val">Ok</span>(id) =&gt; found.filter(TenantRow::ID.eq(id)),
+<a href=#511 id=511 data-nosnippet>511</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; found.filter(TenantRow::SLUG.eq(id_or_slug.to_owned())),
+<a href=#512 id=512 data-nosnippet>512</a>        };
+<a href=#513 id=513 data-nosnippet>513</a>        found.one().<span class="kw">await</span><span class="question-mark">?</span>.ok_or_else(|| errors::tenant_not_found(id_or_slug))
+<a href=#514 id=514 data-nosnippet>514</a>    }
+<a href=#515 id=515 data-nosnippet>515</a>
+<a href=#516 id=516 data-nosnippet>516</a>    <span class="kw">async fn </span>placements(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;PlacementRow&gt;, Error&gt; {
+<a href=#517 id=517 data-nosnippet>517</a>        plane(<span class="self">self</span>.control()).read_latest().find::&lt;PlacementRow&gt;().all().<span class="kw">await
+<a href=#518 id=518 data-nosnippet>518</a>    </span>}
+<a href=#519 id=519 data-nosnippet>519</a>
+<a href=#520 id=520 data-nosnippet>520</a>    <span class="kw">async fn </span>unfinished(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: Uuid) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Model&gt;, Error&gt; {
+<a href=#521 id=521 data-nosnippet>521</a>        <span class="prelude-val">Ok</span>(Entity::find()
+<a href=#522 id=522 data-nosnippet>522</a>            .filter(Column::TenantId.eq(tenant))
+<a href=#523 id=523 data-nosnippet>523</a>            .filter(Column::State.is_in(UNFINISHED))
+<a href=#524 id=524 data-nosnippet>524</a>            .one(<span class="self">self</span>.control().write())
+<a href=#525 id=525 data-nosnippet>525</a>            .<span class="kw">await</span><span class="question-mark">?</span>)
+<a href=#526 id=526 data-nosnippet>526</a>    }
+<a href=#527 id=527 data-nosnippet>527</a>
+<a href=#528 id=528 data-nosnippet>528</a>    <span class="kw">async fn </span>database(<span class="kw-2">&amp;</span><span class="self">self</span>, placement: <span class="kw-2">&amp;</span>PlacementRow) -&gt; <span class="prelude-ty">Result</span>&lt;Database, Error&gt; {
+<a href=#529 id=529 data-nosnippet>529</a>        <span class="self">self</span>.registry
+<a href=#530 id=530 data-nosnippet>530</a>            .placement_database(PlacementId::from_uuid(placement.id))
+<a href=#531 id=531 data-nosnippet>531</a>            .<span class="kw">await
+<a href=#532 id=532 data-nosnippet>532</a>            </span>.map_err(|error| errors::tenant_move_unreachable(<span class="kw-2">&amp;</span>placement.name, <span class="kw-2">&amp;</span>error.message()))
+<a href=#533 id=533 data-nosnippet>533</a>    }
+<a href=#534 id=534 data-nosnippet>534</a>}
+<a href=#535 id=535 data-nosnippet>535</a>
+<a href=#536 id=536 data-nosnippet>536</a><span class="doccomment">/// Runner of the job `kernel.move_tenant` (a control-database job, belonging to no tenant): runs the move
+<a href=#537 id=537 data-nosnippet>537</a>/// to completion. A rerun of the same job takes back its own lease immediately.
+<a href=#538 id=538 data-nosnippet>538</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>MoveTenantRunner(<span class="kw">pub</span>(<span class="kw">crate</span>) Arc&lt;TenantMoves&gt;);
+<a href=#539 id=539 data-nosnippet>539</a>
+<a href=#540 id=540 data-nosnippet>540</a><span class="attr">#[async_trait::async_trait]
+<a href=#541 id=541 data-nosnippet>541</a></span><span class="kw">impl </span>JobHandler <span class="kw">for </span>MoveTenantRunner {
+<a href=#542 id=542 data-nosnippet>542</a>    <span class="kw">async fn </span>run(<span class="kw-2">&amp;</span><span class="self">self</span>, job: <span class="kw-2">&amp;</span>JobContext) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#543 id=543 data-nosnippet>543</a>        <span class="kw">let </span>payload: MoveTenant =
+<a href=#544 id=544 data-nosnippet>544</a>            serde_json::from_value(job.payload.clone()).map_err(Error::internal)<span class="question-mark">?</span>;
+<a href=#545 id=545 data-nosnippet>545</a>        <span class="kw">let </span>moved = <span class="self">self</span>.<span class="number">0</span>.run(payload.move_id, <span class="kw-2">&amp;</span>runner(job)).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#546 id=546 data-nosnippet>546</a>        <span class="macro">tracing::info!</span>(move_id = %moved.id, state = %moved.state, <span class="string">"tenant move job finished"</span>);
+<a href=#547 id=547 data-nosnippet>547</a>        <span class="prelude-val">Ok</span>(())
+<a href=#548 id=548 data-nosnippet>548</a>    }
+<a href=#549 id=549 data-nosnippet>549</a>
+<a href=#550 id=550 data-nosnippet>550</a>    <span class="doccomment">/// The job ran out of retries (its last attempt failed, or the worker stopped during it): marks the move as given
+<a href=#551 id=551 data-nosnippet>551</a>    /// up, so whoever follows it (MCP task, REST) sees it has stopped instead of `working` forever. The move stays in
+<a href=#552 id=552 data-nosnippet>552</a>    /// its current state; running it again continues. A move whose lease another party holds (CLI, another job) is
+<a href=#553 id=553 data-nosnippet>553</a>    /// still running: not given up.
+<a href=#554 id=554 data-nosnippet>554</a>    </span><span class="kw">async fn </span>gave_up(<span class="kw-2">&amp;</span><span class="self">self</span>, job: <span class="kw-2">&amp;</span>JobContext, _error: <span class="kw-2">&amp;</span>str) {
+<a href=#555 id=555 data-nosnippet>555</a>        <span class="kw">if let </span><span class="prelude-val">Ok</span>(payload) = serde_json::from_value::&lt;MoveTenant&gt;(job.payload.clone()) {
+<a href=#556 id=556 data-nosnippet>556</a>            <span class="self">self</span>.<span class="number">0</span>.give_up(payload.move_id, <span class="kw-2">&amp;</span>runner(job)).<span class="kw">await</span>;
+<a href=#557 id=557 data-nosnippet>557</a>        }
+<a href=#558 id=558 data-nosnippet>558</a>    }
+<a href=#559 id=559 data-nosnippet>559</a>}
+<a href=#560 id=560 data-nosnippet>560</a>
+<a href=#561 id=561 data-nosnippet>561</a><span class="doccomment">/// Who runs the move for job `job` (the move's lease holder).
+<a href=#562 id=562 data-nosnippet>562</a></span><span class="kw">fn </span>runner(job: <span class="kw-2">&amp;</span>JobContext) -&gt; String {
+<a href=#563 id=563 data-nosnippet>563</a>    <span class="macro">format!</span>(<span class="string">"job-{}"</span>, job.id)
+<a href=#564 id=564 data-nosnippet>564</a>}
 </code></pre></div></section></main></body></html>

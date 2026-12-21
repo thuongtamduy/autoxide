@@ -1,0 +1,464 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/data/migration/migrator.rs`."><title>migrator.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/data/migration/</div>migrator.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Running the migrations of every module ([`Migrator`]), and its errors. Experimental: reached as
+<a href=#2 id=2 data-nosnippet>2</a>//! `autoxide_kernel::unstable::migration`; the binary drives it, module tests use it to migrate a test database.
+<a href=#3 id=3 data-nosnippet>3</a>
+<a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">use </span>std::collections::BTreeSet;
+<a href=#5 id=5 data-nosnippet>5</a><span class="kw">use </span>std::fmt;
+<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span>std::sync::Arc;
+<a href=#7 id=7 data-nosnippet>7</a>
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span><span class="kw">super</span>::helpers::HelperUpgrade;
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use super</span>::{DataUpgrade, Migration, ModuleMigrations, Plan, UpgradeContext, history};
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span><span class="kw">crate</span>::database::Database;
+<a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span><span class="kw">crate</span>::error::Error;
+<a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span><span class="kw">crate</span>::module::{is_identifier, module_name_problems};
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span><span class="kw">crate</span>::secret::KeyConfig;
+<a href=#14 id=14 data-nosnippet>14</a>
+<a href=#15 id=15 data-nosnippet>15</a><span class="doccomment">/// Error while declaring or running migrations.
+<a href=#16 id=16 data-nosnippet>16</a></span><span class="attr">#[derive(Debug)]
+<a href=#17 id=17 data-nosnippet>17</a></span><span class="kw">pub struct </span>MigrationError {
+<a href=#18 id=18 data-nosnippet>18</a>    message: String,
+<a href=#19 id=19 data-nosnippet>19</a>    newer: <span class="prelude-ty">Option</span>&lt;DatabaseNewer&gt;,
+<a href=#20 id=20 data-nosnippet>20</a>}
+<a href=#21 id=21 data-nosnippet>21</a>
+<a href=#22 id=22 data-nosnippet>22</a><span class="kw">impl </span>fmt::Display <span class="kw">for </span>MigrationError {
+<a href=#23 id=23 data-nosnippet>23</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; fmt::Result {
+<a href=#24 id=24 data-nosnippet>24</a>        <span class="macro">write!</span>(f, <span class="string">"migration: {}"</span>, <span class="self">self</span>.message)
+<a href=#25 id=25 data-nosnippet>25</a>    }
+<a href=#26 id=26 data-nosnippet>26</a>}
+<a href=#27 id=27 data-nosnippet>27</a>
+<a href=#28 id=28 data-nosnippet>28</a><span class="kw">impl </span>std::error::Error <span class="kw">for </span>MigrationError {}
+<a href=#29 id=29 data-nosnippet>29</a>
+<a href=#30 id=30 data-nosnippet>30</a><span class="kw">impl </span>MigrationError {
+<a href=#31 id=31 data-nosnippet>31</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>new(message: <span class="kw">impl </span>Into&lt;String&gt;) -&gt; <span class="self">Self </span>{
+<a href=#32 id=32 data-nosnippet>32</a>        MigrationError { message: message.into(), newer: <span class="prelude-val">None </span>}
+<a href=#33 id=33 data-nosnippet>33</a>    }
+<a href=#34 id=34 data-nosnippet>34</a>
+<a href=#35 id=35 data-nosnippet>35</a>    <span class="doccomment">/// The database holds migrations this program does not know: a newer version of the program migrated it.
+<a href=#36 id=36 data-nosnippet>36</a>    /// Shorthand for `database_newer().is_some()`.
+<a href=#37 id=37 data-nosnippet>37</a>    </span><span class="kw">pub fn </span>is_from_newer_program(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#38 id=38 data-nosnippet>38</a>        <span class="self">self</span>.newer.is_some()
+<a href=#39 id=39 data-nosnippet>39</a>    }
+<a href=#40 id=40 data-nosnippet>40</a>
+<a href=#41 id=41 data-nosnippet>41</a>    <span class="doccomment">/// The database is newer than this program, and how: see [`DatabaseNewer`].
+<a href=#42 id=42 data-nosnippet>42</a>    </span><span class="kw">pub fn </span>database_newer(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>DatabaseNewer&gt; {
+<a href=#43 id=43 data-nosnippet>43</a>        <span class="self">self</span>.newer.as_ref()
+<a href=#44 id=44 data-nosnippet>44</a>    }
+<a href=#45 id=45 data-nosnippet>45</a>}
+<a href=#46 id=46 data-nosnippet>46</a>
+<a href=#47 id=47 data-nosnippet>47</a><span class="doccomment">/// The database was migrated by a newer version of the program: a module's history table records migrations
+<a href=#48 id=48 data-nosnippet>48</a>/// this program does not know. Not a broken migration — the fix is to run the newer program, or to go back
+<a href=#49 id=49 data-nosnippet>49</a>/// with that newer program: `autoxide rollback --to &lt;this version&gt;` (only it can revert its own migrations; it
+<a href=#50 id=50 data-nosnippet>50</a>/// leaves modules the release table does not track as they are) or restoring the backup taken before the
+<a href=#51 id=51 data-nosnippet>51</a>/// upgrade. [`DatabaseNewer::error`] gives the error, code `kernel.database_newer`.
+<a href=#52 id=52 data-nosnippet>52</a></span><span class="comment">//
+<a href=#53 id=53 data-nosnippet>53</a>// Kiểu riêng: trước đây lỗi này chung chuỗi với lỗi migration, nên `serve`, `doctor`, `upgrade` không
+<a href=#54 id=54 data-nosnippet>54</a>// báo được đúng cách sửa.
+<a href=#55 id=55 data-nosnippet>55</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq)]
+<a href=#56 id=56 data-nosnippet>56</a></span><span class="kw">pub struct </span>DatabaseNewer {
+<a href=#57 id=57 data-nosnippet>57</a>    module: String,
+<a href=#58 id=58 data-nosnippet>58</a>    migrations: Vec&lt;String&gt;,
+<a href=#59 id=59 data-nosnippet>59</a>}
+<a href=#60 id=60 data-nosnippet>60</a>
+<a href=#61 id=61 data-nosnippet>61</a><span class="kw">impl </span>DatabaseNewer {
+<a href=#62 id=62 data-nosnippet>62</a>    <span class="doccomment">/// The first module (in registration order) found with unknown migrations.
+<a href=#63 id=63 data-nosnippet>63</a>    </span><span class="kw">pub fn </span>module(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>str {
+<a href=#64 id=64 data-nosnippet>64</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.module
+<a href=#65 id=65 data-nosnippet>65</a>    }
+<a href=#66 id=66 data-nosnippet>66</a>
+<a href=#67 id=67 data-nosnippet>67</a>    <span class="doccomment">/// Names of the migrations of [`DatabaseNewer::module`] recorded in the database but unknown to this
+<a href=#68 id=68 data-nosnippet>68</a>    /// program, by name.
+<a href=#69 id=69 data-nosnippet>69</a>    </span><span class="kw">pub fn </span>migrations(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[String] {
+<a href=#70 id=70 data-nosnippet>70</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.migrations
+<a href=#71 id=71 data-nosnippet>71</a>    }
+<a href=#72 id=72 data-nosnippet>72</a>
+<a href=#73 id=73 data-nosnippet>73</a>    <span class="doccomment">/// The error for a command or an API response: code `kernel.database_newer` (409), with `module`, `first`
+<a href=#74 id=74 data-nosnippet>74</a>    /// (up to three names), `count` and `version` (the version of this program, to pass to `rollback --to`).
+<a href=#75 id=75 data-nosnippet>75</a>    </span><span class="kw">pub fn </span>error(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Error {
+<a href=#76 id=76 data-nosnippet>76</a>        <span class="kw">const </span>SHOWN: usize = <span class="number">3</span>;
+<a href=#77 id=77 data-nosnippet>77</a>        <span class="kw">let </span><span class="kw-2">mut </span>first = <span class="self">self</span>.migrations.iter().take(SHOWN).cloned().collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;().join(<span class="string">", "</span>);
+<a href=#78 id=78 data-nosnippet>78</a>        <span class="kw">let </span>more = <span class="self">self</span>.migrations.len().saturating_sub(SHOWN);
+<a href=#79 id=79 data-nosnippet>79</a>        <span class="kw">if </span>more &gt; <span class="number">0 </span>{
+<a href=#80 id=80 data-nosnippet>80</a>            first = <span class="macro">format!</span>(<span class="string">"{first}, and {more} more"</span>);
+<a href=#81 id=81 data-nosnippet>81</a>        }
+<a href=#82 id=82 data-nosnippet>82</a>        Error::conflict(
+<a href=#83 id=83 data-nosnippet>83</a>            <span class="string">"kernel.database_newer"</span>,
+<a href=#84 id=84 data-nosnippet>84</a>            <span class="string">"the database was migrated by a newer Autoxide than this program ({version}): module \
+<a href=#85 id=85 data-nosnippet>85</a>             `{module}` has {count} migration(s) this program does not know (first: {first}); run the newer \
+<a href=#86 id=86 data-nosnippet>86</a>             program, or go back with that newer program (`autoxide rollback --to {version}`, or restore the \
+<a href=#87 id=87 data-nosnippet>87</a>             backup taken before the upgrade), then use this one"</span>,
+<a href=#88 id=88 data-nosnippet>88</a>        )
+<a href=#89 id=89 data-nosnippet>89</a>        .with_param(<span class="string">"version"</span>, <span class="macro">env!</span>(<span class="string">"CARGO_PKG_VERSION"</span>))
+<a href=#90 id=90 data-nosnippet>90</a>        .with_param(<span class="string">"module"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.module)
+<a href=#91 id=91 data-nosnippet>91</a>        .with_param(<span class="string">"count"</span>, <span class="self">self</span>.migrations.len())
+<a href=#92 id=92 data-nosnippet>92</a>        .with_param(<span class="string">"first"</span>, first)
+<a href=#93 id=93 data-nosnippet>93</a>    }
+<a href=#94 id=94 data-nosnippet>94</a>}
+<a href=#95 id=95 data-nosnippet>95</a>
+<a href=#96 id=96 data-nosnippet>96</a><span class="doccomment">/// State of one migration.
+<a href=#97 id=97 data-nosnippet>97</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq)]
+<a href=#98 id=98 data-nosnippet>98</a>#[non_exhaustive]
+<a href=#99 id=99 data-nosnippet>99</a></span><span class="kw">pub struct </span>MigrationState {
+<a href=#100 id=100 data-nosnippet>100</a>    <span class="kw">pub </span>module: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#101 id=101 data-nosnippet>101</a>    <span class="kw">pub </span>name: String,
+<a href=#102 id=102 data-nosnippet>102</a>    <span class="kw">pub </span>applied: bool,
+<a href=#103 id=103 data-nosnippet>103</a>}
+<a href=#104 id=104 data-nosnippet>104</a>
+<a href=#105 id=105 data-nosnippet>105</a><span class="doccomment">/// Runs the migrations of every registered module.
+<a href=#106 id=106 data-nosnippet>106</a></span><span class="attr">#[derive(Debug)]
+<a href=#107 id=107 data-nosnippet>107</a></span><span class="kw">pub struct </span>Migrator {
+<a href=#108 id=108 data-nosnippet>108</a>    <span class="kw">pub</span>(<span class="kw">super</span>) modules: Vec&lt;ModuleMigrations&gt;,
+<a href=#109 id=109 data-nosnippet>109</a>    <span class="doccomment">/// Key for data upgrades. Default: the root key the kernel keeps in the database.
+<a href=#110 id=110 data-nosnippet>110</a>    </span>keys: KeyConfig,
+<a href=#111 id=111 data-nosnippet>111</a>    <span class="doccomment">/// Database that holds the auto-generated root key (when `AUTOXIDE_SECRET_KEY` is unset). `None`: the
+<a href=#112 id=112 data-nosnippet>112</a>    /// database being migrated itself. Placement uses the key of the control database ([`Migrator::keyed_on`]).
+<a href=#113 id=113 data-nosnippet>113</a>    </span>key_database: <span class="prelude-ty">Option</span>&lt;Database&gt;,
+<a href=#114 id=114 data-nosnippet>114</a>}
+<a href=#115 id=115 data-nosnippet>115</a>
+<a href=#116 id=116 data-nosnippet>116</a><span class="kw">impl </span>Migrator {
+<a href=#117 id=117 data-nosnippet>117</a>    <span class="doccomment">/// Checks the declarations and builds the migrator. A declaration error (duplicate name, malformed name)
+<a href=#118 id=118 data-nosnippet>118</a>    /// is the module author's error, reported at startup rather than waiting until run time.
+<a href=#119 id=119 data-nosnippet>119</a>    </span><span class="kw">pub fn </span>new(modules: Vec&lt;ModuleMigrations&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>, MigrationError&gt; {
+<a href=#120 id=120 data-nosnippet>120</a>        <span class="kw">let </span>module_names: Vec&lt;<span class="kw-2">&amp;</span>str&gt; = modules.iter().map(|set| set.module).collect();
+<a href=#121 id=121 data-nosnippet>121</a>        <span class="kw">let </span><span class="kw-2">mut </span>problems = module_name_problems(<span class="kw-2">&amp;</span>module_names);
+<a href=#122 id=122 data-nosnippet>122</a>        <span class="kw">for </span>set <span class="kw">in </span><span class="kw-2">&amp;</span>modules {
+<a href=#123 id=123 data-nosnippet>123</a>            <span class="kw">let </span><span class="kw-2">mut </span>seen_names = BTreeSet::new();
+<a href=#124 id=124 data-nosnippet>124</a>            <span class="kw">for </span>name <span class="kw">in </span>set.names() {
+<a href=#125 id=125 data-nosnippet>125</a>                <span class="kw">if </span>!is_identifier(<span class="kw-2">&amp;</span>name) {
+<a href=#126 id=126 data-nosnippet>126</a>                    problems.push(<span class="macro">format!</span>(
+<a href=#127 id=127 data-nosnippet>127</a>                        <span class="string">"module `{}`: migration name `{name}` must be lowercase letters, digits \
+<a href=#128 id=128 data-nosnippet>128</a>                         and `_`, starting with a letter"</span>,
+<a href=#129 id=129 data-nosnippet>129</a>                        set.module
+<a href=#130 id=130 data-nosnippet>130</a>                    ));
+<a href=#131 id=131 data-nosnippet>131</a>                }
+<a href=#132 id=132 data-nosnippet>132</a>                <span class="kw">if </span>!seen_names.insert(name.clone()) {
+<a href=#133 id=133 data-nosnippet>133</a>                    problems.push(<span class="macro">format!</span>(
+<a href=#134 id=134 data-nosnippet>134</a>                        <span class="string">"module `{}`: migration `{name}` is declared twice"</span>,
+<a href=#135 id=135 data-nosnippet>135</a>                        set.module
+<a href=#136 id=136 data-nosnippet>136</a>                    ));
+<a href=#137 id=137 data-nosnippet>137</a>                }
+<a href=#138 id=138 data-nosnippet>138</a>            }
+<a href=#139 id=139 data-nosnippet>139</a>        }
+<a href=#140 id=140 data-nosnippet>140</a>        <span class="kw">for </span>set <span class="kw">in </span><span class="kw-2">&amp;</span>modules {
+<a href=#141 id=141 data-nosnippet>141</a>            <span class="kw">for </span>name <span class="kw">in </span>set.migrations.iter().map(|migration| migration.name()) {
+<a href=#142 id=142 data-nosnippet>142</a>                <span class="kw">if </span><span class="kw">super</span>::helpers::is_helper_upgrade_name(name) {
+<a href=#143 id=143 data-nosnippet>143</a>                    problems.push(<span class="macro">format!</span>(
+<a href=#144 id=144 data-nosnippet>144</a>                        <span class="string">"module `{}`: migration `{name}`: names starting with `h` and a digit are reserved for \
+<a href=#145 id=145 data-nosnippet>145</a>                         the kernel's upgrades of helper tables; name it `m0001_&lt;what&gt;`"</span>,
+<a href=#146 id=146 data-nosnippet>146</a>                        set.module
+<a href=#147 id=147 data-nosnippet>147</a>                    ));
+<a href=#148 id=148 data-nosnippet>148</a>                }
+<a href=#149 id=149 data-nosnippet>149</a>            }
+<a href=#150 id=150 data-nosnippet>150</a>            <span class="kw">for </span>upgrade <span class="kw">in </span><span class="kw-2">&amp;</span>set.upgrades {
+<a href=#151 id=151 data-nosnippet>151</a>                <span class="kw">if </span>!upgrade.name().starts_with(<span class="string">'u'</span>) {
+<a href=#152 id=152 data-nosnippet>152</a>                    problems.push(<span class="macro">format!</span>(
+<a href=#153 id=153 data-nosnippet>153</a>                        <span class="string">"module `{}`: data upgrade `{}` must be named `u0001_&lt;what&gt;`"</span>,
+<a href=#154 id=154 data-nosnippet>154</a>                        set.module,
+<a href=#155 id=155 data-nosnippet>155</a>                        upgrade.name()
+<a href=#156 id=156 data-nosnippet>156</a>                    ));
+<a href=#157 id=157 data-nosnippet>157</a>                }
+<a href=#158 id=158 data-nosnippet>158</a>                <span class="kw">if </span>!set.migrations.iter().any(|migration| migration.name() == upgrade.after()) {
+<a href=#159 id=159 data-nosnippet>159</a>                    problems.push(<span class="macro">format!</span>(
+<a href=#160 id=160 data-nosnippet>160</a>                        <span class="string">"module `{}`: data upgrade `{}` runs after `{}`, which is not one of its \
+<a href=#161 id=161 data-nosnippet>161</a>                         migrations"</span>,
+<a href=#162 id=162 data-nosnippet>162</a>                        set.module,
+<a href=#163 id=163 data-nosnippet>163</a>                        upgrade.name(),
+<a href=#164 id=164 data-nosnippet>164</a>                        upgrade.after()
+<a href=#165 id=165 data-nosnippet>165</a>                    ));
+<a href=#166 id=166 data-nosnippet>166</a>                }
+<a href=#167 id=167 data-nosnippet>167</a>            }
+<a href=#168 id=168 data-nosnippet>168</a>        }
+<a href=#169 id=169 data-nosnippet>169</a>        <span class="kw">if </span>problems.is_empty() {
+<a href=#170 id=170 data-nosnippet>170</a>            <span class="prelude-val">Ok</span>(Migrator { modules, keys: KeyConfig::default(), key_database: <span class="prelude-val">None </span>})
+<a href=#171 id=171 data-nosnippet>171</a>        } <span class="kw">else </span>{
+<a href=#172 id=172 data-nosnippet>172</a>            <span class="prelude-val">Err</span>(MigrationError::new(problems.join(<span class="string">"; "</span>)))
+<a href=#173 id=173 data-nosnippet>173</a>        }
+<a href=#174 id=174 data-nosnippet>174</a>    }
+<a href=#175 id=175 data-nosnippet>175</a>
+<a href=#176 id=176 data-nosnippet>176</a>    <span class="doccomment">/// The program key for data upgrades (set by `Modules::migrator`).
+<a href=#177 id=177 data-nosnippet>177</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>with_keys(<span class="kw-2">mut </span><span class="self">self</span>, keys: KeyConfig) -&gt; <span class="self">Self </span>{
+<a href=#178 id=178 data-nosnippet>178</a>        <span class="self">self</span>.keys = keys;
+<a href=#179 id=179 data-nosnippet>179</a>        <span class="self">self
+<a href=#180 id=180 data-nosnippet>180</a>    </span>}
+<a href=#181 id=181 data-nosnippet>181</a>
+<a href=#182 id=182 data-nosnippet>182</a>    <span class="doccomment">/// Data upgrades use the root key of `control` (the control database), whichever database is migrated;
+<a href=#183 id=183 data-nosnippet>183</a>    /// the module encrypts the secrets of every tenant with that key, so upgrades on a placement must do so
+<a href=#184 id=184 data-nosnippet>184</a>    /// too.
+<a href=#185 id=185 data-nosnippet>185</a>    </span><span class="attr">#[must_use]
+<a href=#186 id=186 data-nosnippet>186</a>    </span><span class="kw">pub fn </span>keyed_on(<span class="kw-2">mut </span><span class="self">self</span>, control: <span class="kw-2">&amp;</span>Database) -&gt; <span class="self">Self </span>{
+<a href=#187 id=187 data-nosnippet>187</a>        <span class="self">self</span>.key_database = <span class="prelude-val">Some</span>(control.clone());
+<a href=#188 id=188 data-nosnippet>188</a>        <span class="self">self
+<a href=#189 id=189 data-nosnippet>189</a>    </span>}
+<a href=#190 id=190 data-nosnippet>190</a>
+<a href=#191 id=191 data-nosnippet>191</a>    <span class="doccomment">/// Names of every migration and data upgrade in the exact order `up` runs them, as `&lt;module&gt;/&lt;name&gt;`.
+<a href=#192 id=192 data-nosnippet>192</a>    /// Needs no database. Used as the cache key of the migrated template database in tests
+<a href=#193 id=193 data-nosnippet>193</a>    /// (`autoxide-testkit`): changing a migration changes the key.
+<a href=#194 id=194 data-nosnippet>194</a>    </span><span class="kw">pub fn </span>names(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;String&gt; {
+<a href=#195 id=195 data-nosnippet>195</a>        <span class="kw">let </span><span class="kw-2">mut </span>names = Vec::new();
+<a href=#196 id=196 data-nosnippet>196</a>        <span class="kw">for </span>set <span class="kw">in </span><span class="kw-2">&amp;</span><span class="self">self</span>.modules {
+<a href=#197 id=197 data-nosnippet>197</a>            <span class="kw">for </span>entry <span class="kw">in </span>set.entries() {
+<a href=#198 id=198 data-nosnippet>198</a>                names.push(<span class="macro">format!</span>(<span class="string">"{}/{}"</span>, set.module, entry.name()));
+<a href=#199 id=199 data-nosnippet>199</a>            }
+<a href=#200 id=200 data-nosnippet>200</a>        }
+<a href=#201 id=201 data-nosnippet>201</a>        names
+<a href=#202 id=202 data-nosnippet>202</a>    }
+<a href=#203 id=203 data-nosnippet>203</a>
+<a href=#204 id=204 data-nosnippet>204</a>    <span class="doccomment">/// The modules applied only where already installed (`ModuleMigrations::where_installed`: turned-off modules), in
+<a href=#205 id=205 data-nosnippet>205</a>    /// registration order. On an empty database they create nothing, so the template-database cache key in tests
+<a href=#206 id=206 data-nosnippet>206</a>    /// tells them apart from modules that are on.
+<a href=#207 id=207 data-nosnippet>207</a>    </span><span class="kw">pub fn </span>where_installed_modules(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
+<a href=#208 id=208 data-nosnippet>208</a>        <span class="self">self</span>.modules.iter().filter(|set| set.where_installed).map(|set| set.module).collect()
+<a href=#209 id=209 data-nosnippet>209</a>    }
+<a href=#210 id=210 data-nosnippet>210</a>
+<a href=#211 id=211 data-nosnippet>211</a>    <span class="doccomment">/// Whether the program root key is configured (`AUTOXIDE_SECRET_KEY`). If not, data upgrades need the
+<a href=#212 id=212 data-nosnippet>212</a>    /// key that generates the root key and stores it in the database being migrated, so migration results
+<a href=#213 id=213 data-nosnippet>213</a>    /// differ; the template-database cache key in tests includes this part.
+<a href=#214 id=214 data-nosnippet>214</a>    </span><span class="kw">pub fn </span>uses_configured_key(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#215 id=215 data-nosnippet>215</a>        <span class="self">self</span>.keys.is_configured()
+<a href=#216 id=216 data-nosnippet>216</a>    }
+<a href=#217 id=217 data-nosnippet>217</a>
+<a href=#218 id=218 data-nosnippet>218</a>    <span class="doccomment">/// A short fingerprint of the configured root key (none when it is not configured): data upgrades that
+<a href=#219 id=219 data-nosnippet>219</a>    /// wrap keys with it give different results per key, so the template-database cache key in tests
+<a href=#220 id=220 data-nosnippet>220</a>    /// includes it. Reveals nothing usable about the key.
+<a href=#221 id=221 data-nosnippet>221</a>    </span><span class="kw">pub fn </span>configured_key_fingerprint(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;String&gt; {
+<a href=#222 id=222 data-nosnippet>222</a>        <span class="self">self</span>.keys.fingerprint()
+<a href=#223 id=223 data-nosnippet>223</a>    }
+<a href=#224 id=224 data-nosnippet>224</a>
+<a href=#225 id=225 data-nosnippet>225</a>    <span class="doccomment">/// State of every migration, in module registration order then declaration order.
+<a href=#226 id=226 data-nosnippet>226</a>    /// Read-only: creates no table and works on an empty database.
+<a href=#227 id=227 data-nosnippet>227</a>    </span><span class="kw">pub async fn </span>status(<span class="kw-2">&amp;</span><span class="self">self</span>, database: <span class="kw-2">&amp;</span>Database) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;MigrationState&gt;, MigrationError&gt; {
+<a href=#228 id=228 data-nosnippet>228</a>        <span class="kw">let </span><span class="kw-2">mut </span>states = Vec::new();
+<a href=#229 id=229 data-nosnippet>229</a>        <span class="comment">// Lịch sử migration đọc trên database chính (`fresh_connection`), không trên pool đọc: pool đọc có thể là bản
+<a href=#230 id=230 data-nosnippet>230</a>        // sao trễ (`DATABASE_READ_URL`), thấy migration vừa áp là "chưa áp" rồi `up` chạy lại nó.
+<a href=#231 id=231 data-nosnippet>231</a>        </span><span class="kw">for </span>set <span class="kw">in </span><span class="kw-2">&amp;</span><span class="self">self</span>.modules {
+<a href=#232 id=232 data-nosnippet>232</a>            <span class="kw">if </span>set.skipped_on(database.fresh_connection()).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#233 id=233 data-nosnippet>233</a>                <span class="kw">continue</span>;
+<a href=#234 id=234 data-nosnippet>234</a>            }
+<a href=#235 id=235 data-nosnippet>235</a>            <span class="kw">let </span>applied = applied_names(set, database.fresh_connection()).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#236 id=236 data-nosnippet>236</a>            states.extend(set.entries().iter().map(|entry| MigrationState {
+<a href=#237 id=237 data-nosnippet>237</a>                module: set.module,
+<a href=#238 id=238 data-nosnippet>238</a>                name: entry.name().to_owned(),
+<a href=#239 id=239 data-nosnippet>239</a>                applied: applied.contains(entry.name()),
+<a href=#240 id=240 data-nosnippet>240</a>            }));
+<a href=#241 id=241 data-nosnippet>241</a>        }
+<a href=#242 id=242 data-nosnippet>242</a>        <span class="prelude-val">Ok</span>(states)
+<a href=#243 id=243 data-nosnippet>243</a>    }
+<a href=#244 id=244 data-nosnippet>244</a>
+<a href=#245 id=245 data-nosnippet>245</a>    <span class="doccomment">/// Migrations not yet applied.
+<a href=#246 id=246 data-nosnippet>246</a>    </span><span class="kw">pub async fn </span>pending(
+<a href=#247 id=247 data-nosnippet>247</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#248 id=248 data-nosnippet>248</a>        database: <span class="kw-2">&amp;</span>Database,
+<a href=#249 id=249 data-nosnippet>249</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;MigrationState&gt;, MigrationError&gt; {
+<a href=#250 id=250 data-nosnippet>250</a>        <span class="kw">let </span>states = <span class="self">self</span>.status(database).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#251 id=251 data-nosnippet>251</a>        <span class="prelude-val">Ok</span>(states.into_iter().filter(|state| !state.applied).collect())
+<a href=#252 id=252 data-nosnippet>252</a>    }
+<a href=#253 id=253 data-nosnippet>253</a>
+<a href=#254 id=254 data-nosnippet>254</a>    <span class="doccomment">/// Applies every missing migration of every module. Returns the migrations just applied. Stops on
+<a href=#255 id=255 data-nosnippet>255</a>    /// error; earlier migrations stay applied.
+<a href=#256 id=256 data-nosnippet>256</a>    </span><span class="kw">pub async fn </span>up(<span class="kw-2">&amp;</span><span class="self">self</span>, database: <span class="kw-2">&amp;</span>Database) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;MigrationState&gt;, MigrationError&gt; {
+<a href=#257 id=257 data-nosnippet>257</a>        <span class="self">self</span>.up_where(database, <span class="kw-2">&amp;</span>|<span class="kw">_</span>, <span class="kw">_</span>| <span class="bool-val">true</span>).<span class="kw">await
+<a href=#258 id=258 data-nosnippet>258</a>    </span>}
+<a href=#259 id=259 data-nosnippet>259</a>
+<a href=#260 id=260 data-nosnippet>260</a>    <span class="doccomment">/// Like [`up`](Self::up), but applies only the migrations `wanted(module, name)` accepts, in the usual
+<a href=#261 id=261 data-nosnippet>261</a>    /// order: a backup rebuilds the exact schema of its source this way, without the newer migrations of this
+<a href=#262 id=262 data-nosnippet>262</a>    /// program.
+<a href=#263 id=263 data-nosnippet>263</a>    </span><span class="kw">pub async fn </span>up_where(
+<a href=#264 id=264 data-nosnippet>264</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#265 id=265 data-nosnippet>265</a>        database: <span class="kw-2">&amp;</span>Database,
+<a href=#266 id=266 data-nosnippet>266</a>        wanted: <span class="kw-2">&amp;</span>(<span class="kw">dyn </span>Fn(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str) -&gt; bool + Sync),
+<a href=#267 id=267 data-nosnippet>267</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;MigrationState&gt;, MigrationError&gt; {
+<a href=#268 id=268 data-nosnippet>268</a>        <span class="kw">let </span><span class="kw-2">mut </span>done = Vec::new();
+<a href=#269 id=269 data-nosnippet>269</a>        <span class="kw">let </span>context = <span class="self">self</span>.context(database);
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="kw">for </span>set <span class="kw">in </span><span class="kw-2">&amp;</span><span class="self">self</span>.modules {
+<a href=#271 id=271 data-nosnippet>271</a>            <span class="kw">if </span>set.skipped_on(database.fresh_connection()).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#272 id=272 data-nosnippet>272</a>                <span class="kw">continue</span>;
+<a href=#273 id=273 data-nosnippet>273</a>            }
+<a href=#274 id=274 data-nosnippet>274</a>            <span class="kw">let </span>applied = applied_names(set, database.fresh_connection()).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#275 id=275 data-nosnippet>275</a>            <span class="kw">let </span>pending: Vec&lt;Entry&gt; = set
+<a href=#276 id=276 data-nosnippet>276</a>                .entries()
+<a href=#277 id=277 data-nosnippet>277</a>                .into_iter()
+<a href=#278 id=278 data-nosnippet>278</a>                .filter(|entry| !applied.contains(entry.name()) &amp;&amp; wanted(set.module, entry.name()))
+<a href=#279 id=279 data-nosnippet>279</a>                .collect();
+<a href=#280 id=280 data-nosnippet>280</a>            <span class="kw">if </span>pending.is_empty() {
+<a href=#281 id=281 data-nosnippet>281</a>                <span class="kw">continue</span>;
+<a href=#282 id=282 data-nosnippet>282</a>            }
+<a href=#283 id=283 data-nosnippet>283</a>            <span class="kw">let </span>table = set.history_table();
+<a href=#284 id=284 data-nosnippet>284</a>            <span class="kw">let </span>write = database.write();
+<a href=#285 id=285 data-nosnippet>285</a>            history::install(write, <span class="kw-2">&amp;</span>table).<span class="kw">await</span>.map_err(|error| {
+<a href=#286 id=286 data-nosnippet>286</a>                failure(set.module, <span class="string">"cannot create the migration history"</span>, <span class="kw-2">&amp;</span>error)
+<a href=#287 id=287 data-nosnippet>287</a>            })<span class="question-mark">?</span>;
+<a href=#288 id=288 data-nosnippet>288</a>            <span class="kw">for </span>entry <span class="kw">in </span>pending {
+<a href=#289 id=289 data-nosnippet>289</a>                entry
+<a href=#290 id=290 data-nosnippet>290</a>                    .run(set, <span class="kw-2">&amp;</span>table, database, <span class="kw-2">&amp;</span>context, Direction::Up)
+<a href=#291 id=291 data-nosnippet>291</a>                    .<span class="kw">await
+<a href=#292 id=292 data-nosnippet>292</a>                    </span>.map_err(|error| failure(set.module, <span class="string">"cannot apply migrations"</span>, <span class="kw-2">&amp;</span>error))<span class="question-mark">?</span>;
+<a href=#293 id=293 data-nosnippet>293</a>                done.push(MigrationState {
+<a href=#294 id=294 data-nosnippet>294</a>                    module: set.module,
+<a href=#295 id=295 data-nosnippet>295</a>                    name: entry.name().to_owned(),
+<a href=#296 id=296 data-nosnippet>296</a>                    applied: <span class="bool-val">true</span>,
+<a href=#297 id=297 data-nosnippet>297</a>                });
+<a href=#298 id=298 data-nosnippet>298</a>            }
+<a href=#299 id=299 data-nosnippet>299</a>        }
+<a href=#300 id=300 data-nosnippet>300</a>        <span class="prelude-val">Ok</span>(done)
+<a href=#301 id=301 data-nosnippet>301</a>    }
+<a href=#302 id=302 data-nosnippet>302</a>
+<a href=#303 id=303 data-nosnippet>303</a>    <span class="doccomment">/// Reverts the newest `steps` migrations of ONE module. Returns the migrations just reverted, newest
+<a href=#304 id=304 data-nosnippet>304</a>    /// first.
+<a href=#305 id=305 data-nosnippet>305</a>    </span><span class="kw">pub async fn </span>down(
+<a href=#306 id=306 data-nosnippet>306</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#307 id=307 data-nosnippet>307</a>        database: <span class="kw-2">&amp;</span>Database,
+<a href=#308 id=308 data-nosnippet>308</a>        module: <span class="kw-2">&amp;</span>str,
+<a href=#309 id=309 data-nosnippet>309</a>        steps: u32,
+<a href=#310 id=310 data-nosnippet>310</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;MigrationState&gt;, MigrationError&gt; {
+<a href=#311 id=311 data-nosnippet>311</a>        <span class="kw">let </span>set = <span class="self">self</span>.modules.iter().find(|set| set.module == module).ok_or_else(|| {
+<a href=#312 id=312 data-nosnippet>312</a>            <span class="kw">let </span>known: Vec&lt;<span class="kw-2">&amp;</span>str&gt; = <span class="self">self</span>.modules.iter().map(|set| set.module).collect();
+<a href=#313 id=313 data-nosnippet>313</a>            MigrationError::new(<span class="macro">format!</span>(
+<a href=#314 id=314 data-nosnippet>314</a>                <span class="string">"unknown module `{module}`; modules with migrations (turned-off modules included): {}"</span>,
+<a href=#315 id=315 data-nosnippet>315</a>                <span class="kw">if </span>known.is_empty() { <span class="string">"(none)"</span>.to_owned() } <span class="kw">else </span>{ known.join(<span class="string">", "</span>) }
+<a href=#316 id=316 data-nosnippet>316</a>            ))
+<a href=#317 id=317 data-nosnippet>317</a>        })<span class="question-mark">?</span>;
+<a href=#318 id=318 data-nosnippet>318</a>        <span class="kw">let </span>context = <span class="self">self</span>.context(database);
+<a href=#319 id=319 data-nosnippet>319</a>        <span class="kw">let </span>applied = applied_names(set, database.fresh_connection()).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#320 id=320 data-nosnippet>320</a>        <span class="kw">let </span>reverting: Vec&lt;Entry&gt; = set
+<a href=#321 id=321 data-nosnippet>321</a>            .entries()
+<a href=#322 id=322 data-nosnippet>322</a>            .into_iter()
+<a href=#323 id=323 data-nosnippet>323</a>            .filter(|entry| applied.contains(entry.name()))
+<a href=#324 id=324 data-nosnippet>324</a>            .rev()
+<a href=#325 id=325 data-nosnippet>325</a>            .take(steps <span class="kw">as </span>usize)
+<a href=#326 id=326 data-nosnippet>326</a>            .collect();
+<a href=#327 id=327 data-nosnippet>327</a>        <span class="kw">let </span>table = set.history_table();
+<a href=#328 id=328 data-nosnippet>328</a>        <span class="kw">let </span><span class="kw-2">mut </span>reverted = Vec::new();
+<a href=#329 id=329 data-nosnippet>329</a>        <span class="kw">for </span>entry <span class="kw">in </span>reverting {
+<a href=#330 id=330 data-nosnippet>330</a>            entry
+<a href=#331 id=331 data-nosnippet>331</a>                .run(set, <span class="kw-2">&amp;</span>table, database, <span class="kw-2">&amp;</span>context, Direction::Down)
+<a href=#332 id=332 data-nosnippet>332</a>                .<span class="kw">await
+<a href=#333 id=333 data-nosnippet>333</a>                </span>.map_err(|error| failure(set.module, <span class="string">"cannot revert migrations"</span>, <span class="kw-2">&amp;</span>error))<span class="question-mark">?</span>;
+<a href=#334 id=334 data-nosnippet>334</a>            reverted.push(MigrationState {
+<a href=#335 id=335 data-nosnippet>335</a>                module: set.module,
+<a href=#336 id=336 data-nosnippet>336</a>                name: entry.name().to_owned(),
+<a href=#337 id=337 data-nosnippet>337</a>                applied: <span class="bool-val">false</span>,
+<a href=#338 id=338 data-nosnippet>338</a>            });
+<a href=#339 id=339 data-nosnippet>339</a>        }
+<a href=#340 id=340 data-nosnippet>340</a>        <span class="prelude-val">Ok</span>(reverted)
+<a href=#341 id=341 data-nosnippet>341</a>    }
+<a href=#342 id=342 data-nosnippet>342</a>}
+<a href=#343 id=343 data-nosnippet>343</a>
+<a href=#344 id=344 data-nosnippet>344</a><span class="doccomment">/// Names of the migrations (and upgrades) already applied for the module. A name present in the database but
+<a href=#345 id=345 data-nosnippet>345</a>/// absent from the code is an error: the database was migrated by another (newer) version of the program.
+<a href=#346 id=346 data-nosnippet>346</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>applied_names&lt;C: sea_orm::ConnectionTrait&gt;(
+<a href=#347 id=347 data-nosnippet>347</a>    set: <span class="kw-2">&amp;</span>ModuleMigrations,
+<a href=#348 id=348 data-nosnippet>348</a>    connection: <span class="kw-2">&amp;</span>C,
+<a href=#349 id=349 data-nosnippet>349</a>) -&gt; <span class="prelude-ty">Result</span>&lt;BTreeSet&lt;String&gt;, MigrationError&gt; {
+<a href=#350 id=350 data-nosnippet>350</a>    <span class="kw">let </span>recorded = history::applied(connection, <span class="kw-2">&amp;</span>set.history_table())
+<a href=#351 id=351 data-nosnippet>351</a>        .<span class="kw">await
+<a href=#352 id=352 data-nosnippet>352</a>        </span>.map_err(|error| failure(set.module, <span class="string">"cannot read migration status"</span>, <span class="kw-2">&amp;</span>error))<span class="question-mark">?</span>;
+<a href=#353 id=353 data-nosnippet>353</a>    <span class="kw">let </span>known: BTreeSet&lt;String&gt; = set.names().into_iter().collect();
+<a href=#354 id=354 data-nosnippet>354</a>    <span class="kw">let </span>unknown: Vec&lt;String&gt; =
+<a href=#355 id=355 data-nosnippet>355</a>        recorded.iter().filter(|name| !known.contains(<span class="kw-2">*</span>name)).cloned().collect();
+<a href=#356 id=356 data-nosnippet>356</a>    <span class="kw">if </span>!unknown.is_empty() {
+<a href=#357 id=357 data-nosnippet>357</a>        <span class="kw">let </span>newer = DatabaseNewer { module: set.module.to_owned(), migrations: unknown };
+<a href=#358 id=358 data-nosnippet>358</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(MigrationError { message: newer.error().message(), newer: <span class="prelude-val">Some</span>(newer) });
+<a href=#359 id=359 data-nosnippet>359</a>    }
+<a href=#360 id=360 data-nosnippet>360</a>    <span class="prelude-val">Ok</span>(recorded.into_iter().collect())
+<a href=#361 id=361 data-nosnippet>361</a>}
+<a href=#362 id=362 data-nosnippet>362</a>
+<a href=#363 id=363 data-nosnippet>363</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>failure(
+<a href=#364 id=364 data-nosnippet>364</a>    module: <span class="kw-2">&amp;</span>str,
+<a href=#365 id=365 data-nosnippet>365</a>    action: <span class="kw-2">&amp;</span>str,
+<a href=#366 id=366 data-nosnippet>366</a>    error: <span class="kw-2">&amp;</span><span class="kw">impl </span>std::fmt::Display,
+<a href=#367 id=367 data-nosnippet>367</a>) -&gt; MigrationError {
+<a href=#368 id=368 data-nosnippet>368</a>    MigrationError::new(<span class="macro">format!</span>(<span class="string">"module `{module}`: {action}: {error}"</span>))
+<a href=#369 id=369 data-nosnippet>369</a>}
+<a href=#370 id=370 data-nosnippet>370</a>
+<a href=#371 id=371 data-nosnippet>371</a><span class="kw">impl </span>Migrator {
+<a href=#372 id=372 data-nosnippet>372</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>context(<span class="kw-2">&amp;</span><span class="self">self</span>, database: <span class="kw-2">&amp;</span>Database) -&gt; UpgradeContext {
+<a href=#373 id=373 data-nosnippet>373</a>        <span class="kw">let </span>keyed = <span class="self">self</span>.key_database.as_ref().unwrap_or(database);
+<a href=#374 id=374 data-nosnippet>374</a>        UpgradeContext::new(database.clone(), <span class="self">self</span>.keys.key_for(keyed))
+<a href=#375 id=375 data-nosnippet>375</a>    }
+<a href=#376 id=376 data-nosnippet>376</a>}
+<a href=#377 id=377 data-nosnippet>377</a>
+<a href=#378 id=378 data-nosnippet>378</a><span class="doccomment">/// One entry in the run list of a module.
+<a href=#379 id=379 data-nosnippet>379</a></span><span class="attr">#[derive(Clone)]
+<a href=#380 id=380 data-nosnippet>380</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">enum </span>Entry {
+<a href=#381 id=381 data-nosnippet>381</a>    Schema(Arc&lt;<span class="kw">dyn </span>Migration&gt;),
+<a href=#382 id=382 data-nosnippet>382</a>    <span class="doccomment">/// The kernel's upgrade of a helper table of the module (see `helpers`).
+<a href=#383 id=383 data-nosnippet>383</a>    </span>Helper(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>HelperUpgrade),
+<a href=#384 id=384 data-nosnippet>384</a>    Upgrade(Arc&lt;<span class="kw">dyn </span>DataUpgrade&gt;),
+<a href=#385 id=385 data-nosnippet>385</a>}
+<a href=#386 id=386 data-nosnippet>386</a>
+<a href=#387 id=387 data-nosnippet>387</a><span class="attr">#[derive(Clone, Copy)]
+<a href=#388 id=388 data-nosnippet>388</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">enum </span>Direction {
+<a href=#389 id=389 data-nosnippet>389</a>    Up,
+<a href=#390 id=390 data-nosnippet>390</a>    Down,
+<a href=#391 id=391 data-nosnippet>391</a>}
+<a href=#392 id=392 data-nosnippet>392</a>
+<a href=#393 id=393 data-nosnippet>393</a><span class="kw">impl </span>Entry {
+<a href=#394 id=394 data-nosnippet>394</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>name(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>str {
+<a href=#395 id=395 data-nosnippet>395</a>        <span class="kw">match </span><span class="self">self </span>{
+<a href=#396 id=396 data-nosnippet>396</a>            Entry::Schema(migration) =&gt; migration.name(),
+<a href=#397 id=397 data-nosnippet>397</a>            Entry::Helper(helper) =&gt; helper.name,
+<a href=#398 id=398 data-nosnippet>398</a>            Entry::Upgrade(upgrade) =&gt; upgrade.name(),
+<a href=#399 id=399 data-nosnippet>399</a>        }
+<a href=#400 id=400 data-nosnippet>400</a>    }
+<a href=#401 id=401 data-nosnippet>401</a>
+<a href=#402 id=402 data-nosnippet>402</a>    <span class="doccomment">/// Records the schema steps of the entry in `direction` into `plan`, for the module `module`; `false` for a data
+<a href=#403 id=403 data-nosnippet>403</a>    /// upgrade, which has none (it runs its own transaction).
+<a href=#404 id=404 data-nosnippet>404</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>plan(<span class="kw-2">&amp;</span><span class="self">self</span>, plan: <span class="kw-2">&amp;mut </span>Plan, module: <span class="kw-2">&amp;</span>str, direction: Direction) -&gt; bool {
+<a href=#405 id=405 data-nosnippet>405</a>        <span class="kw">match </span>(<span class="self">self</span>, direction) {
+<a href=#406 id=406 data-nosnippet>406</a>            (Entry::Schema(migration), Direction::Up) =&gt; migration.up(plan),
+<a href=#407 id=407 data-nosnippet>407</a>            (Entry::Schema(migration), Direction::Down) =&gt; migration.down(plan),
+<a href=#408 id=408 data-nosnippet>408</a>            (Entry::Helper(helper), Direction::Up) =&gt; (helper.up)(plan, module),
+<a href=#409 id=409 data-nosnippet>409</a>            (Entry::Helper(helper), Direction::Down) =&gt; (helper.down)(plan, module),
+<a href=#410 id=410 data-nosnippet>410</a>            (Entry::Upgrade(<span class="kw">_</span>), <span class="kw">_</span>) =&gt; <span class="kw">return </span><span class="bool-val">false</span>,
+<a href=#411 id=411 data-nosnippet>411</a>        }
+<a href=#412 id=412 data-nosnippet>412</a>        <span class="bool-val">true
+<a href=#413 id=413 data-nosnippet>413</a>    </span>}
+<a href=#414 id=414 data-nosnippet>414</a>
+<a href=#415 id=415 data-nosnippet>415</a>    <span class="doccomment">/// Applies (or reverts) and then records (or deletes) the history row. Schema migration: both in ONE
+<a href=#416 id=416 data-nosnippet>416</a>    /// transaction, on either database; a failure midway leaves nothing behind. Data upgrade: outside the
+<a href=#417 id=417 data-nosnippet>417</a>    /// transaction (it opens its own), recording the history after it finishes.
+<a href=#418 id=418 data-nosnippet>418</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>run(
+<a href=#419 id=419 data-nosnippet>419</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#420 id=420 data-nosnippet>420</a>        set: <span class="kw-2">&amp;</span>ModuleMigrations,
+<a href=#421 id=421 data-nosnippet>421</a>        table: <span class="kw-2">&amp;</span>str,
+<a href=#422 id=422 data-nosnippet>422</a>        database: <span class="kw-2">&amp;</span>Database,
+<a href=#423 id=423 data-nosnippet>423</a>        context: <span class="kw-2">&amp;</span>UpgradeContext,
+<a href=#424 id=424 data-nosnippet>424</a>        direction: Direction,
+<a href=#425 id=425 data-nosnippet>425</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#426 id=426 data-nosnippet>426</a>        <span class="kw">match </span><span class="self">self </span>{
+<a href=#427 id=427 data-nosnippet>427</a>            Entry::Schema(<span class="kw">_</span>) | Entry::Helper(<span class="kw">_</span>) =&gt; {
+<a href=#428 id=428 data-nosnippet>428</a>                <span class="kw">let </span>transaction = database.begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#429 id=429 data-nosnippet>429</a>                <span class="comment">// Migration schema (thêm index trên bảng lớn…) không theo trần thời gian câu của Postgres.
+<a href=#430 id=430 data-nosnippet>430</a>                </span><span class="kw">crate</span>::database::unbounded(<span class="kw-2">&amp;</span>transaction).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#431 id=431 data-nosnippet>431</a>                <span class="kw">let </span><span class="kw-2">mut </span>plan = Plan::new(database.backend());
+<a href=#432 id=432 data-nosnippet>432</a>                <span class="self">self</span>.plan(<span class="kw-2">&amp;mut </span>plan, set.module, direction);
+<a href=#433 id=433 data-nosnippet>433</a>                plan.run(<span class="kw-2">&amp;</span>transaction).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#434 id=434 data-nosnippet>434</a>                <span class="kw">match </span>direction {
+<a href=#435 id=435 data-nosnippet>435</a>                    Direction::Up =&gt; history::record(<span class="kw-2">&amp;</span>transaction, table, <span class="self">self</span>.name()).<span class="kw">await</span><span class="question-mark">?</span>,
+<a href=#436 id=436 data-nosnippet>436</a>                    Direction::Down =&gt; history::forget(<span class="kw-2">&amp;</span>transaction, table, <span class="self">self</span>.name()).<span class="kw">await</span><span class="question-mark">?</span>,
+<a href=#437 id=437 data-nosnippet>437</a>                }
+<a href=#438 id=438 data-nosnippet>438</a>                <span class="prelude-val">Ok</span>(transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>)
+<a href=#439 id=439 data-nosnippet>439</a>            }
+<a href=#440 id=440 data-nosnippet>440</a>            Entry::Upgrade(upgrade) =&gt; {
+<a href=#441 id=441 data-nosnippet>441</a>                <span class="kw">let </span>module = set.module;
+<a href=#442 id=442 data-nosnippet>442</a>                <span class="kw">let </span>context = context.of_module(module, set.cross_tenant.clone());
+<a href=#443 id=443 data-nosnippet>443</a>                <span class="kw">let </span>outcome = <span class="kw">match </span>direction {
+<a href=#444 id=444 data-nosnippet>444</a>                    Direction::Up =&gt; upgrade.up(<span class="kw-2">&amp;</span>context).<span class="kw">await</span>,
+<a href=#445 id=445 data-nosnippet>445</a>                    Direction::Down =&gt; upgrade.down(<span class="kw-2">&amp;</span>context).<span class="kw">await</span>,
+<a href=#446 id=446 data-nosnippet>446</a>                };
+<a href=#447 id=447 data-nosnippet>447</a>                outcome.map_err(|error| {
+<a href=#448 id=448 data-nosnippet>448</a>                    Error::internal(<span class="macro">format!</span>(
+<a href=#449 id=449 data-nosnippet>449</a>                        <span class="string">"data upgrade `{}` of module `{module}`: {error}"</span>,
+<a href=#450 id=450 data-nosnippet>450</a>                        upgrade.name()
+<a href=#451 id=451 data-nosnippet>451</a>                    ))
+<a href=#452 id=452 data-nosnippet>452</a>                })<span class="question-mark">?</span>;
+<a href=#453 id=453 data-nosnippet>453</a>                <span class="kw">match </span>direction {
+<a href=#454 id=454 data-nosnippet>454</a>                    Direction::Up =&gt; history::record(database.write(), table, upgrade.name()).<span class="kw">await</span>,
+<a href=#455 id=455 data-nosnippet>455</a>                    Direction::Down =&gt; {
+<a href=#456 id=456 data-nosnippet>456</a>                        history::forget(database.write(), table, upgrade.name()).<span class="kw">await
+<a href=#457 id=457 data-nosnippet>457</a>                    </span>}
+<a href=#458 id=458 data-nosnippet>458</a>                }<span class="question-mark">?</span>;
+<a href=#459 id=459 data-nosnippet>459</a>                <span class="prelude-val">Ok</span>(())
+<a href=#460 id=460 data-nosnippet>460</a>            }
+<a href=#461 id=461 data-nosnippet>461</a>        }
+<a href=#462 id=462 data-nosnippet>462</a>    }
+<a href=#463 id=463 data-nosnippet>463</a>}
+</code></pre></div></section></main></body></html>

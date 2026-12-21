@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["TokenRejection"],"fn":["create_table","drop_table"],"struct":["Consumed","Issued","Live","OneTimeTokens","Recent"]};

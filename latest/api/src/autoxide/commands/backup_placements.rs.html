@@ -118,7 +118,7 @@
 <a href=#118 id=118 data-nosnippet>118</a>}
 <a href=#119 id=119 data-nosnippet>119</a>
 <a href=#120 id=120 data-nosnippet>120</a><span class="doccomment">/// `&lt;directory&gt;/placements/&lt;name&gt;`; tên placement chỉ gồm chữ thường, số, `-` và `_` (không đi ra ngoài thư mục).
-<a href=#121 id=121 data-nosnippet>121</a></span><span class="kw">fn </span>placement_directory(directory: <span class="kw-2">&amp;</span>Path, name: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;PathBuf, String&gt; {
+<a href=#121 id=121 data-nosnippet>121</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>placement_directory(directory: <span class="kw-2">&amp;</span>Path, name: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;PathBuf, String&gt; {
 <a href=#122 id=122 data-nosnippet>122</a>    <span class="kw">let </span>plain =
 <a href=#123 id=123 data-nosnippet>123</a>        !name.is_empty() &amp;&amp; name.chars().all(|c| c.is_ascii_alphanumeric() || c == <span class="string">'-' </span>|| c == <span class="string">'_'</span>);
 <a href=#124 id=124 data-nosnippet>124</a>    <span class="kw">if </span>!plain {

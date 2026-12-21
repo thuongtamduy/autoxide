@@ -214,7 +214,7 @@
 <a href=#214 id=214 data-nosnippet>214</a>/// address the connection actually reached and drops it, with [`PrivateAddress`], before any request byte is
 <a href=#215 id=215 data-nosnippet>215</a>/// written when that address is not public. reqwest does not call the resolver for a URL whose host is an IP
 <a href=#216 id=216 data-nosnippet>216</a>/// literal (`http://127.0.0.1/`, `http://[::ffff:127.0.0.1]/`, `http://2130706433/`), so [`PublicOnly`] alone
-<a href=#217 id=217 data-nosnippet>217</a>/// lets those through; this layer applies the same policy ([`is_public`]) to every connection, name or IP.
+<a href=#217 id=217 data-nosnippet>217</a>/// lets those through; this layer applies the same policy (`is_public`) to every connection, name or IP.
 <a href=#218 id=218 data-nosnippet>218</a></span><span class="attr">#[derive(Debug, Clone, Copy, Default)]
 <a href=#219 id=219 data-nosnippet>219</a></span><span class="kw">pub struct </span>PublicPeer;
 <a href=#220 id=220 data-nosnippet>220</a>

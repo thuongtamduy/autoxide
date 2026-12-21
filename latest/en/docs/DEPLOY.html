@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Installing Autoxide - Autoxide documentation v0.0.8</title>
+        <title>Installing Autoxide - Autoxide documentation v0.0.9</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
+            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-f587e06e.js"></script>
+        <script src="../toc-40164c62.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -202,7 +202,7 @@
 <tr><th>Secret</th><th>Purpose</th></tr>
 </thead>
 <tbody>
-<tr><td><code>AUTOXIDE_AUTH_TOKEN_SECRET</code></td><td>Signs access tokens. Same on every server. Without it a random key is made at start and tokens die on restart</td></tr>
+<tr><td><code>AUTOXIDE_AUTH_TOKEN_SECRET</code></td><td>Optional. Signs access tokens; same on every server. Unset: the key is derived from <code>AUTOXIDE_SECRET_KEY</code> (or the key kept in the database), so it is stable across restarts and servers. Moving from a set value to the derived key makes access tokens already issued fail once (clients refresh)</td></tr>
 <tr><td><code>AUTOXIDE_SECRET_KEY</code></td><td>Signs short-lived tokens, keys hashes of visitors’ IP addresses, encrypts stored secrets. <strong>Required</strong> when <code>AUTOXIDE_HTTP_PUBLIC_URL</code> is <code>https://…</code> or <code>AUTOXIDE_TENANCY_MODE=multi</code> (the server refuses to start). Keep a copy apart from the database and its backups</td></tr>
 <tr><td><code>POSTGRES_PASSWORD</code></td><td>Database password (A only)</td></tr>
 </tbody>
@@ -213,7 +213,7 @@
 <p><strong>From a file</strong> (Docker or Kubernetes secrets, systemd credentials): every secret setting also reads <code>&lt;NAME&gt;_FILE</code>, the
 path of a file holding the value (surrounding whitespace is removed): <code>DATABASE_URL_FILE</code>, <code>DATABASE_READ_URL_FILE</code>,
 <code>AUTOXIDE_SECRET_KEY_FILE</code>, <code>AUTOXIDE_AUTH_TOKEN_SECRET_FILE</code>, <code>AUTOXIDE_MAIL_SMTP_URL_FILE</code>,
-<code>AWS_SECRET_ACCESS_KEY_FILE</code>, and so on (a setting marked secret in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.env.example"><code>.env.example</code></a>). Set the name or
+<code>AWS_SECRET_ACCESS_KEY_FILE</code>, and so on (a setting marked secret in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/.env.example"><code>.env.example</code></a>). Set the name or
 its <code>_FILE</code>, not both: the server refuses to start. <code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE</code> reads the first line.</p>
 <h2 id="a-docker-compose-with-postgresql"><a class="header" href="#a-docker-compose-with-postgresql">A. Docker Compose with PostgreSQL</a></h2>
 <h3 id="1-get-the-code-and-set-the-secrets"><a class="header" href="#1-get-the-code-and-set-the-secrets">1. Get the code and set the secrets</a></h3>
@@ -241,11 +241,14 @@ docker compose up -d --no-build
 <h3 id="3-create-the-first-administrator"><a class="header" href="#3-create-the-first-administrator">3. Create the first administrator</a></h3>
 <pre><code class="language-bash">docker compose run --rm app user create --email you@example.com --name "Your Name" --admin
 </code></pre>
-<p>The password is printed once. Sign in with <code>POST /api/v1/auth/login</code>; the API is described at
-<code>/api/v1/openapi.json</code>.</p>
-<p><code>compose.yml</code> also loads the reference data (administrative units of Vietnam) on every start through
-<code>AUTOXIDE_STARTUP_TASKS=address.import</code>. If you changed that variable, load it by hand:
-<code>docker compose run --rm app task address.import</code>; until then <code>/api/v1/address/provinces</code> is empty.</p>
+<p>The password is printed once. Sign in with <code>POST /api/v1/auth/login</code>, then turn on two-step sign-in: the built-in
+<code>admin</code> role gives no permission until the account has an authenticator app or a passkey (403
+<code>mfa_enrollment_required</code>). Steps: <a href="GETTING-STARTED.html#your-first-requests">GETTING-STARTED.md</a>. The API is described
+at <code>/api/v1/openapi.json</code>.</p>
+<p>The reference data (administrative units of Vietnam) is imported by the worker shortly after start (job
+<code>address.import_bundled</code>, also after an update that ships a newer list); <code>compose.yml</code> also runs
+<code>AUTOXIDE_STARTUP_TASKS=address.import</code> so it is there before the first request. To load it at once by hand:
+<code>docker compose run --rm app task address.import</code>.</p>
 <h3 id="4-put-it-on-the-internet"><a class="header" href="#4-put-it-on-the-internet">4. Put it on the internet</a></h3>
 <p>The server speaks plain HTTP on <code>127.0.0.1:8080</code>. Terminate TLS in a reverse proxy, e.g. Caddy
 (<code>/etc/caddy/Caddyfile</code>):</p>
@@ -278,7 +281,7 @@ connection: <code>keepalive 20s</code> in Caddy’s <code>transport http</code> 
 header. Behind the proxy every connection comes from the proxy: list its address in <code>AUTOXIDE_HTTP_TRUSTED_PROXIES</code>
 (not counted then), or set the per-address limit above the connections the proxy opens, or <code>0</code>.</p>
 <p>Several proxies, a CDN, forged forwarding headers: <a href="OPERATIONS.html#reverse-proxy-and-client-addresses">OPERATIONS.md</a>.
-Other settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.env.example"><code>.env.example</code></a>; settings <code>compose.yml</code> does not pass on go under <code>environment:</code>
+Other settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/.env.example"><code>.env.example</code></a>; settings <code>compose.yml</code> does not pass on go under <code>environment:</code>
 of its <code>x-autoxide</code> block.</p>
 <h3 id="5-update"><a class="header" href="#5-update">5. Update</a></h3>
 <pre><code class="language-bash">git pull
@@ -294,7 +297,13 @@ docker compose run --rm upgrade rollback --to &lt;old version&gt; --yes
 docker compose up -d
 </code></pre>
 <p>If the rollback refuses, restore the backup the upgrade took (<code>/var/lib/autoxide/backups/upgrade-&lt;from&gt;-to-&lt;to&gt;-&lt;time&gt;/</code>
-in the <code>backups</code> volume). Delete old backup folders yourself.</p>
+in the <code>backups</code> volume). <code>compose.yml</code> runs <code>upgrade --keep 3</code>: after a successful upgrade only the newest 3
+<code>upgrade-…</code> folders stay (only folders of that name holding a <code>backup.json</code> are ever removed); change the number, or
+drop <code>--keep</code> to delete none.</p>
+<p><strong>Before you update PostgreSQL to a new major version</strong> (for example 18 to 19, step 7): the new server starts with an
+<strong>empty</strong> database, and <code>upgrade</code> then installs a brand-new, empty Autoxide there. It does not fail: it prints a
+warning when the <code>backups</code> volume already holds earlier <code>upgrade-…</code> backups, but that is all it can tell. Move the data
+first, as in step 7.</p>
 <h3 id="6-back-up-and-restore"><a class="header" href="#6-back-up-and-restore">6. Back up and restore</a></h3>
 <pre><code class="language-bash">mkdir -p backups &amp;&amp; sudo chown 10001 backups
 docker compose run --rm -v "$PWD/backups:/backups" app backup "/backups/$(date +%F)"
@@ -341,8 +350,10 @@ developing, not production (<a href="VERIFYING.html#the-macos-and-windows-binari
 sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
 </code></pre>
 <p>Build inside this repository: its <code>.cargo/config.toml</code> sets <code>LIBSQLITE3_FLAGS="-DSQLITE_ENABLE_QPSG"</code> (SQLite reuses
-compiled statements: about half the CPU per request). A binary built elsewhere (your own workspace, <code>cargo install</code>)
-needs the same: copy that file or set the variable. <code>autoxide doctor</code> warns when it is missing.</p>
+compiled statements: about half the CPU per request) and <code>AWS_LC_SYS_USE_SYSTEM=0</code> (the TLS crypto library is built from
+the bundled source, never linked from a copy installed on the machine). A binary built elsewhere (your own workspace,
+<code>cargo install</code>) should use the same: copy that file or set the variables. <code>autoxide doctor</code> warns when the SQLite flag is
+missing.</p>
 <h3 id="2-prepare-a-directory"><a class="header" href="#2-prepare-a-directory">2. Prepare a directory</a></h3>
 <pre><code class="language-bash">sudo useradd --system --home-dir /var/lib/autoxide --create-home autoxide
 sudo -u autoxide sh -c 'cd /var/lib/autoxide &amp;&amp; printf "AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n" "$(openssl rand -base64 48 | tr -d "\n")" "$(openssl rand -base64 48 | tr -d "\n")" &gt; .env &amp;&amp; chmod 600 .env'
@@ -354,7 +365,8 @@ sudo -u autoxide sh -c 'cd /var/lib/autoxide &amp;&amp; printf "AUTOXIDE_AUTH_TO
 sudo -u autoxide autoxide migrate up
 sudo -u autoxide autoxide user create --email you@example.com --name "Your Name" --admin
 </code></pre>
-<p>With <code>AUTOXIDE_TENANCY_MODE=multi</code>, <code>--tenant &lt;slug&gt;</code> acts on another tenant. Locked out:
+<p>Then sign in and turn on two-step sign-in, as in <a href="GETTING-STARTED.html#your-first-requests">GETTING-STARTED.md</a>: the
+<code>admin</code> role needs it. With <code>AUTOXIDE_TENANCY_MODE=multi</code>, <code>--tenant &lt;slug&gt;</code> acts on another tenant. Locked out:
 <a href="RUNBOOK.html#the-last-administrator-is-gone">RUNBOOK.md</a>.</p>
 <h3 id="3b-try-it-by-hand"><a class="header" href="#3b-try-it-by-hand">3b. Try it by hand</a></h3>
 <p><code>serve</code> refuses to start while migrations are pending.</p>
@@ -456,9 +468,9 @@ $RUN -v "$PWD/backups:/backups" $IMAGE restore /backups/2026-11-11
 </ul>
 <h2 id="building-from-source"><a class="header" href="#building-from-source">Building from source</a></h2>
 <ul>
-<li><a href="https://rustup.rs">Rust</a> (<code>rustup</code> installs the toolchain pinned in <code>rust-toolchain.toml</code>) and a C compiler (SQLite
-and libwebp are bundled; Debian/Ubuntu: <code>sudo apt install build-essential</code>). Working on the code, tests and the gate:
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</li>
+<li><a href="https://rustup.rs">Rust</a> (<code>rustup</code> installs the toolchain pinned in <code>rust-toolchain.toml</code>) and a C compiler (SQLite,
+libwebp and AWS-LC, the TLS crypto library, are bundled; Debian/Ubuntu: <code>sudo apt install build-essential</code>). Working
+on the code, tests and the gate: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</li>
 <li>The first build (<code>cargo build --release</code> or <code>docker build</code>) takes 20 minutes to over an hour and needs at least 4 GB
 of memory (8 GB comfortable; raise Docker Desktop’s limit if the build is killed).</li>
 <li>Behind a company proxy: <code>cargo</code> and <code>rustup</code> read <code>HTTPS_PROXY</code>, <code>HTTP_PROXY</code>, <code>NO_PROXY</code>; <code>docker build</code> does not

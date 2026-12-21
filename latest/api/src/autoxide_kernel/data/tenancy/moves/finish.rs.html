@@ -110,9 +110,9 @@
 <a href=#110 id=110 data-nosnippet>110</a>        }
 <a href=#111 id=111 data-nosnippet>111</a>        <span class="kw">let </span>tables = <span class="self">self</span>.tables(<span class="kw-2">&amp;</span>live, <span class="kw-2">&amp;</span>database).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#112 id=112 data-nosnippet>112</a>        <span class="kw">let </span>tenant_id = TenantId::from_uuid(row.id);
-<a href=#113 id=113 data-nosnippet>113</a>        <span class="kw">let </span>counts = tables.count(<span class="kw-2">&amp;</span>database, tenant_id).<span class="kw">await</span>.map_err(transfer)<span class="question-mark">?</span>;
-<a href=#114 id=114 data-nosnippet>114</a>        <span class="kw">let </span>transaction = database.begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#115 id=115 data-nosnippet>115</a>        tables.delete(<span class="kw-2">&amp;</span>transaction, tenant_id, |<span class="kw">_</span>| <span class="bool-val">true</span>).<span class="kw">await</span>.map_err(transfer)<span class="question-mark">?</span>;
+<a href=#113 id=113 data-nosnippet>113</a>        <span class="kw">let </span>transaction = database.begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#114 id=114 data-nosnippet>114</a>        <span class="comment">// Báo cáo từ số dòng mỗi câu xoá thật sự xoá, không từ một lần đếm trước.
+<a href=#115 id=115 data-nosnippet>115</a>        </span><span class="kw">let </span>deleted = tables.delete(<span class="kw-2">&amp;</span>transaction, tenant_id, |<span class="kw">_</span>| <span class="bool-val">true</span>).<span class="kw">await</span>.map_err(transfer)<span class="question-mark">?</span>;
 <a href=#116 id=116 data-nosnippet>116</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#117 id=117 data-nosnippet>117</a>        <span class="kw">let </span><span class="kw-2">mut </span>files = <span class="number">0</span>;
 <a href=#118 id=118 data-nosnippet>118</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>((copy_store, live_store)) = <span class="self">self</span>.file_stores(copy, current).<span class="kw">await</span><span class="question-mark">? </span>{
@@ -123,7 +123,7 @@
 <a href=#123 id=123 data-nosnippet>123</a>        }
 <a href=#124 id=124 data-nosnippet>124</a>        <span class="self">self</span>.copy_gone(row.id, copy.id).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#125 id=125 data-nosnippet>125</a>        <span class="macro">tracing::info!</span>(tenant_id = %row.id, placement, files, <span class="string">"copy of the tenant's data deleted"</span>);
-<a href=#126 id=126 data-nosnippet>126</a>        <span class="prelude-val">Ok</span>(counts.into_iter().map(TenantTableRows::from).filter(|table| table.rows &gt; <span class="number">0</span>).collect())
+<a href=#126 id=126 data-nosnippet>126</a>        <span class="prelude-val">Ok</span>(deleted.into_iter().map(TenantTableRows::from).filter(|table| table.rows &gt; <span class="number">0</span>).collect())
 <a href=#127 id=127 data-nosnippet>127</a>    }
 <a href=#128 id=128 data-nosnippet>128</a>
 <a href=#129 id=129 data-nosnippet>129</a>    <span class="doccomment">/// The copy of `tenant` at `placement` is gone (purged, or cleaned by a later move): the earlier moves stop

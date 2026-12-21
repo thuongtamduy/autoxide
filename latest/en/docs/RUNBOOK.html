@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Runbook - Autoxide documentation v0.0.8</title>
+        <title>Runbook - Autoxide documentation v0.0.9</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
+            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-f587e06e.js"></script>
+        <script src="../toc-40164c62.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -192,7 +192,7 @@ backups copied off their storage and a restore practised (<a href="OPERATIONS.ht
 can sign in as platform staff and one can run <code>autoxide</code> on the server; <code>AUTOXIDE_SECRET_KEY</code> and
 <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> stored outside the repository and the backups.</p>
 <h2 id="alerts"><a class="header" href="#alerts">Alerts</a></h2>
-<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
+<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
 annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <div class="table-wrapper">
 <table>
@@ -200,6 +200,8 @@ annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <tr><th>Alert</th><th>Fires on</th><th>Section</th></tr>
 </thead>
 <tbody>
+<tr><td><code>AutoxideDown</code></td><td>a server does not answer the metrics scrape for 2 min</td><td><a href="#server-down-or-no-worker">Server down or no worker</a></td></tr>
+<tr><td><code>AutoxideNoWorker</code></td><td>no process exports the job backlog gauges for 5 min</td><td><a href="#server-down-or-no-worker">Server down or no worker</a></td></tr>
 <tr><td><code>AutoxideHigh5xxRate</code></td><td>5xx above 2% for 10 min</td><td><a href="#server-errors">Server errors</a></td></tr>
 <tr><td><code>AutoxideSlowP95</code></td><td>p95 of a route slow for 10 min</td><td><a href="#slow-requests-and-database-connections">Slow requests and database connections</a></td></tr>
 <tr><td><code>AutoxideDbPoolExhausted</code></td><td>a pool 90% in use</td><td><a href="#slow-requests-and-database-connections">Slow requests and database connections</a></td></tr>
@@ -225,6 +227,24 @@ persists: that placement’s jobs and events are not running, and its tenants se
 notifications. Fix: read the <code>error</code> in the log (wrong or rotated URL, database down, network, missing tables), repair
 the placement database or its URL, then run <code>autoxide migrate up --all</code> if tables are missing. No restart is needed.
 Errors of the control (<code>main</code>) database are not counted here; they stop the worker round as usual.</p>
+<h2 id="server-down-or-no-worker"><a class="header" href="#server-down-or-no-worker">Server down or no worker</a></h2>
+<p>Two alerts watch for silence, which the other rules cannot see: a server that is down exports nothing.</p>
+<ul>
+<li><strong><code>AutoxideDown</code></strong>: Prometheus cannot scrape an instance (<code>up{job="autoxide"} == 0</code>; the rule assumes the scrape job is
+named <code>autoxide</code>). <strong>Check:</strong> is the process running (<code>systemctl status</code>, <code>docker ps</code>, <code>kubectl get pods</code>), does it
+answer <code>/health/live</code> (alive) and <code>/health/ready</code> (database reachable), and can Prometheus reach the metrics address
+(<code>AUTOXIDE_HTTP_METRICS</code>, <code>AUTOXIDE_HTTP_METRICS_ADDRESS</code>; a firewall or a wrong target also gives <code>up == 0</code>)? Start with
+the last log lines of the process (a crash, an out-of-memory kill, a refused migration: <code>autoxide doctor</code>).
+<strong>Fix:</strong> restart it; if it dies again, fix what the log says, or roll back
+(<a href="#an-upgrade-failed-or-went-wrong">An upgrade failed</a>).</li>
+<li><strong><code>AutoxideNoWorker</code></strong>: no process exports <code>jobs_pending</code>. Those backlog gauges are set only by a process that runs
+background work (<code>AUTOXIDE_PROCESS_ROLE</code> <code>all</code> or <code>worker</code>) with <code>AUTOXIDE_HTTP_METRICS</code> on, and they vanish when that
+process stops, so no series means no worker: jobs and events (mail, webhooks, notifications, retention) pile up
+unseen. <strong>Check:</strong> a process with role <code>all</code> or <code>worker</code> runs and Prometheus scrapes it; role <code>api</code> alone never
+exports them. <strong>Fix:</strong> start one, or scrape the one that runs. When every server is down both alerts fire: fix
+<code>AutoxideDown</code> first. Once a worker is back, the queue drains by itself (<a href="#stuck-queue-and-dead-letter-queue">Stuck queue</a>).
+The alert cannot see a worker whose process lives but whose loop hangs: that shows as <code>AutoxideJobsStuck</code>.</li>
+</ul>
 <h2 id="server-errors"><a class="header" href="#server-errors">Server errors</a></h2>
 <ul>
 <li><strong>Check:</strong> search the logs for the <code>request_id</code>; <code>autoxide doctor</code> checks configuration, database, migrations,
@@ -300,8 +320,21 @@ is marked <code>failed</code> by the next run after 15 minutes. Tables left out:
 <p>Look at the tenants’ failing endpoints (<code>GET /api/v1/webhooks</code>) and the <code>webhook delivery failed</code> log lines. A receiver
 that is down is its owner’s to fix.</p>
 <h2 id="mail-bouncing"><a class="header" href="#mail-bouncing">Mail bouncing</a></h2>
-<p>Check the sender domain (SPF, DKIM, DMARC) and the SMTP account. Bounces and suppression per address:
-<a href="guides/mail.html">guides/mail.md</a>.</p>
+<p>Check the SMTP account, then the sender domain. <code>autoxide doctor</code> (<code>smtp</code>) warns about a <code>localhost</code> sender and an
+unencrypted SMTP server. Bounces and suppression per address: <a href="guides/mail.html">guides/mail.md</a>.</p>
+<p>Receiving servers check three DNS records of the domain in <code>From</code> (and of the envelope sender,
+<code>AUTOXIDE_MAIL_RETURN_PATH</code>); without them mail is refused or lands in spam:</p>
+<ol>
+<li><strong>SPF</strong> (TXT on the envelope sender’s domain) lists who may send for it, e.g.
+<code>v=spf1 include:&lt;your provider's SPF domain&gt; -all</code>; your provider documents the <code>include</code>. One SPF record per domain.</li>
+<li><strong>DKIM</strong>: the relay signs each mail. Autoxide does not sign; turn signing on at your SMTP provider for the domain in
+<code>From</code> and publish the public key it gives you (TXT at <code>&lt;selector&gt;._domainkey.&lt;domain&gt;</code>).</li>
+<li><strong>DMARC</strong> (TXT at <code>_dmarc.&lt;domain&gt;</code>), e.g. <code>v=DMARC1; p=quarantine; rua=mailto:dmarc@&lt;domain&gt;</code>. It passes when the
+<code>From</code> domain matches the DKIM signing domain or the SPF domain, so keep <code>AUTOXIDE_MAIL_FROM</code> (and
+<code>AUTOXIDE_MAIL_RETURN_PATH</code>) on the domain your provider signs for. Start with <code>p=none</code> and read the reports.</li>
+</ol>
+<p>A tenant with its own SMTP server (<code>mail.connection.smtp.url</code>) sends as <code>mail.connection.smtp.from</code>: the same three
+records are that tenant’s to set on its own domain. Check a domain with a mail tester or your provider’s DNS check.</p>
 <h2 id="the-last-administrator-is-gone"><a class="header" href="#the-last-administrator-is-gone">The last administrator is gone</a></h2>
 <p><code>autoxide doctor</code> warns when no active administrator exists. On the server (add <code>--tenant &lt;slug&gt;</code> for another
 tenant):</p>
@@ -319,9 +352,10 @@ restart, <strong>without</strong> the leaked one in <code>AUTOXIDE_AUTH_TOKEN_SE
 tokens stay valid — if they may be stolen too, see <a href="#mass-revocation-of-api-keys-and-sessions">mass revocation</a>.</li>
 <li><strong><code>AUTOXIDE_SECRET_KEY</code></strong> (stored secrets, IP hashes): new value with the old in <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code> on every
 server, restart, <code>autoxide secrets reseal</code> (and <code>autoxide keys rotate-kek</code> with a key store), remove the old, restart.
+Once <code>reseal</code> succeeds the leaked key is retired: a server started with it refuses to start (<code>kernel.secret_key_retired</code>).
 Old keys (<code>AUTOXIDE_SECRET_KEY_PREVIOUS</code>, a key generated earlier in the database) still verify tokens and webhook
-URLs until removed. <code>secrets reseal</code> / <code>keys rotate-kek</code> also remove a generated key left in the database once nothing
-needs it (<code>autoxide doctor</code> warns while it stays). Older backups still open with the old key: delete them or guard them
+URLs until removed. <code>autoxide secrets remove-generated-key</code> removes a generated key left in the database once no
+encrypted value needs it (<code>autoxide doctor</code> warns while it stays). Older backups still open with the old key: delete them or guard them
 like the key. If the database or a backup leaked with it, treat the stored secrets as exposed: tenants rotate provider
 credentials and webhook secrets. IP-based counters restart.</li>
 <li><strong>Key store (<code>AUTOXIDE_KEY_STORE</code>)</strong>: with the database and the master key it opens encrypted fields. Rotate the master
@@ -409,13 +443,17 @@ access); <a href="#restoring-one-tenant-from-a-backup">restore</a>.</li>
 <li><strong>Tell the customer</strong> what was found, restored and lost. Personal data involved: <a href="#personal-data-breaches">breaches</a>.</li>
 </ol>
 <h2 id="personal-data-breaches"><a class="header" href="#personal-data-breaches">Personal data breaches</a></h2>
-<p>In Vietnam the report to the authority is due <strong>72 hours after detection</strong>. The core keeps no breach register: record it
-in your own process at once. Find what was reached with the audit log
+<p>In Vietnam the report to the authority is due <strong>72 hours after detection</strong>. The <code>privacy</code> module keeps the breach
+register: staff with <code>privacy.breaches.manage</code> record the breach at once (<code>POST /api/v1/privacy/breaches</code>); the server
+sets the deadlines (72 hours for the authority, and for the people affected when location or biometric data is
+concerned) and reminds the holders of <code>privacy.breaches.manage</code>. Record each notification when it is made. How:
+<a href="PRIVACY.html#breach-register"><code>PRIVACY.md</code>, Breach register</a>. Without the <code>privacy</code> module, record it in your own
+process. Find what was reached with the audit log
 (<code>GET /api/v1/audit</code>), the request log (<code>GET /api/v1/kernel/devtools/requests</code>) and the server logs.</p>
 <h2 id="after-the-incident"><a class="header" href="#after-the-incident">After the incident</a></h2>
 <p>Within a week: what happened and when, how it was found, what was done, the cost, what changes (an alert, a check, a
 step here). Fix this page where reality differed. A vulnerability in Autoxide goes through
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
 
                     </main>
 

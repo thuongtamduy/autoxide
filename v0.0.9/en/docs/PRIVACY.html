@@ -1,0 +1,648 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Personal data compliance (privacy) - Autoxide documentation v0.0.9</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-40164c62.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/thuongtamduy/autoxide" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="personal-data-compliance-privacy"><a class="header" href="#personal-data-compliance-privacy">Personal data compliance (<code>privacy</code>)</a></h1>
+<p>Helps a tenant (the data controller) meet Vietnam’s Law on Personal Data Protection No. 91/2025/QH15 and Decree
+356/2025/ND-CP (both in force since 1 January 2026; the decree amended by Decree 392/2026/ND-CP); usable by any
+product. Routes under <code>/api/v1/privacy</code>; per-endpoint contract in OpenAPI. Not legal advice: the tenant stays responsible for its own compliance.</p>
+<p>Deadlines are <strong>data with an effective date</strong>, not code: <code>GET /api/v1/privacy/rules</code> lists every version and its legal
+texts. A request or breach keeps the version in force on the day it was received or detected (<code>rule_version</code>).</p>
+<h2 id="consent"><a class="header" href="#consent">Consent</a></h2>
+<ol>
+<li>
+<p>Staff (<code>privacy.purposes.manage</code>) declare each <strong>purpose</strong> (<code>POST /purposes</code>): stable <code>key</code> (<code>marketing.email</code>),
+name, and the <strong>notice</strong> the person reads — data processed, purpose, controller, the person’s rights (Law 91/2025,
+Article 9). New text = new immutable <strong>version</strong> (<code>POST /purposes/{id}/notices</code>). By default a new version
+requires consent again (<code>reconsent: true</code>): consents to earlier versions stop counting, since the person did not
+know the new content (Article 9, clause 2). <code>reconsent: false</code> is for wording fixes only, refused when the version
+adds data kinds, adds sensitive data, or the notice in use came from a merged tenant.</p>
+</li>
+<li>
+<p>Anyone can read the notice in use without signing in: <code>GET /notices/{key}</code> (the tenant of the request) returns only
+<code>purpose</code>, <code>version</code>, <code>text</code>, <code>sensitive</code> and <code>legal_basis</code>; a purpose that is off, unknown, or whose notice cannot take consent
+(published by a merged tenant, or its key changed since) is <code>404 privacy.purpose_not_found</code>.
+Other modules read it with <code>SubjectConsents::current_notice</code> before recording a consent with its version.</p>
+</li>
+<li>
+<p>A person answers for themselves: <code>PUT /me/consents/{purpose_id}</code> with <code>granted</code> and the <code>notice_version</code> read.
+Consent must name the version in use (else <code>409 privacy.notice_outdated</code>); withdrawing always works. Silence is never
+consent: no answer = <code>false</code>. A consent <strong>counts</strong> (<code>effective: true</code>) only while it is the latest answer, the
+purpose is on, its notice in use was published by this tenant (not <code>inherited</code>), and it was given to version
+<code>consent_from_version</code> of the purpose or later; <code>reconsent_required: true</code> marks a consent to a replaced notice.
+Changing a purpose’s <code>key</code> also ends every consent to it: publish a new notice version, then ask again.</p>
+</li>
+<li>
+<p>Every answer is appended to an unchangeable history (<code>GET /me/consents/history</code>), the proof the controller must keep
+(Decree 356/2025, Article 6). Staff record paper / phone answers with <code>privacy.consents.record</code> (<code>channel</code>,
+<code>evidence</code>) and read anyone’s with <code>privacy.consents.read</code>.</p>
+</li>
+<li>
+<p>Other modules ask before processing:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let consents = context.require::&lt;dyn autoxide_privacy::api::Consents&gt;()?;
+if consents.has_consent(&amp;tenant, user_id, "marketing.email").await? { /* send */ }
+<span class="boring">}</span></code></pre>
+<p>Before a run over many people (a mailing, an export), <code>has_consent_many(&amp;tenant, &amp;user_ids, key)</code> answers the same
+rule for all of them with a few queries per thousand ids, returning the ids whose consent counts.</p>
+<p><code>has_consent</code> answers exactly <code>effective</code> above, which is also <code>false</code> while a <code>restrict</code> / <code>object</code> request is in
+force for the purpose (see <a href="#restriction-and-objection">Restriction and objection</a>). Processing that does not rest
+on consent asks <code>is_restricted(&amp;tenant, user_id, key)</code> instead.</p>
+<p>Ongoing processing subscribes to <code>privacy.consent_recorded</code> and stops when
+<code>autoxide_privacy::api::withdrawal(&amp;event)</code> returns the person and purpose; it also subscribes to
+<code>privacy.processing_restricted</code> / <code>privacy.processing_resumed</code> (<code>autoxide_privacy::api::restriction(&amp;event)</code>).</p>
+</li>
+<li>
+<p><strong>Legal basis.</strong> Each notice version states what the processing rests on (<code>legal_basis</code>): <code>consent</code> (the
+default), or a case where the law needs no consent — <code>vital_interest</code>, <code>emergency</code>, <code>state_function</code>, <code>contract</code>,
+<code>legal_obligation</code> (Law 91/2025, Article 19, clause 1, points a–đ; the list, with citations, is <code>legal_bases</code> in
+<code>GET /rules</code>; <code>GET /notices/{key}</code> and <code>current_notice</code> show it, so a form asks for consent only under <code>consent</code>) — with a required <code>basis_detail</code> naming the agreement, the law or the reason (the controller must be
+able to show it). A purpose not resting on consent takes no consent (<code>409 privacy.consent_not_basis</code>), and
+<code>has_consent</code> answers whether processing may go on: the purpose is in force and no <code>restrict</code> / <code>object</code> request is
+in force for it. A new version changing the basis must require consent again. An AI agent declaring a purpose or
+publishing a notice waits for a person’s approval (202), since a basis other than <code>consent</code> lets processing go on
+for everyone. The monitoring the law asks for
+processing without consent (Article 19, clause 2: procedures, risk review, periodic checks, a channel for
+complaints) is the tenant’s own organisation; the processing impact dossier is prefilled with each purpose’s basis.</p>
+</li>
+<li>
+<p>Consent must come freely from the person themselves (Law 91/2025, Article 9, clauses 1–2). When the account is
+locked out because someone else may have held it (<code>auth.access_revoked</code> with reason <code>locked_out</code>: the mailbox owner
+claimed an account a stranger registered with their address, reported “this was not me”, or SCIM changed the
+email), every consent in force that was recorded before that moment is <strong>voided</strong>: the history gains a withdrawal
+with <code>channel: "voided"</code> (recorded by the system, <code>evidence</code> naming the event), the current answer becomes <code>false</code>
+and <code>privacy.consent_recorded</code> is emitted. No history entry is removed. Consents recorded after the lock-out stay,
+even when the event arrives late. Runs while the module is on (a turned-off module only handles account deletion).</p>
+</li>
+</ol>
+<h2 id="people-without-an-account"><a class="header" href="#people-without-an-account">People without an account</a></h2>
+<p>The law protects everyone whose data is processed, not only users: a guest buyer, a newsletter reader, a customer
+entered by staff.</p>
+<ul>
+<li>
+<p>A <strong>subject</strong> is a kind and a value: <code>email</code>, <code>phone</code> (international format, <code>+84…</code>), <code>contact</code> (id of a person
+record kept by another module) or <code>user</code> (a user id). <code>POST /subjects/resolve</code> returns its id, registering it the
+first time. Emails are trimmed and lowercased and must pass the server’s one email rule (the same as accounts and
+mail: <code>email</code>, <code>email_mixed_scripts</code>, <code>email_confusable</code> say what to fix, also on the public request-link form, where
+the answer depends only on what was typed); phone numbers lose spaces, dots, dashes and parentheses, and <code>00</code> becomes
+<code>+</code>. A subject registered earlier with an address that rule now refuses keeps its id, but can no longer be found or
+registered by that address.</p>
+</li>
+<li>
+<p><strong>No email or phone number is stored or returned</strong>: only an HMAC-SHA256 hash keyed per tenant from the server’s key
+(<code>AUTOXIDE_SECRET_KEY</code>), enough to find the subject again. The same address in two tenants gives two unrelated
+subjects. Lookups also try keys kept in <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code>, and a subject resolved again with an old key gets
+its hash written again with the current key (the raw value is not stored, so only a lookup can do that). A subject not
+looked up before its old key is removed can no longer be found by email or phone: keep old keys for as long as that
+matters (<a href="OPERATIONS.html#rotating-the-root-key">OPERATIONS</a>).</p>
+</li>
+<li>
+<p>Staff record answers with <code>PUT /subjects/{id}/consents/{purpose_id}</code> (<code>privacy.consents.record</code>) and read them with
+<code>GET /subjects/{id}/consents</code> and <code>…/consents/history</code> (<code>privacy.consents.read</code>). The rules of <a href="#consent">Consent</a>
+apply unchanged.</p>
+</li>
+<li>
+<p>Other modules use <code>dyn autoxide_privacy::api::SubjectConsents</code> (provided by the same module):</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let subjects = context.require::&lt;dyn autoxide_privacy::api::SubjectConsents&gt;()?;
+let guest = Subject::Email(address.to_owned());
+subjects.record_subject_consent(&amp;tenant, &amp;guest, SubjectConsent::new("newsletter", true, 1, "web")).await?;
+if subjects.has_subject_consent(&amp;tenant, &amp;guest, "newsletter").await? { /* send */ }
+<span class="boring">}</span></code></pre>
+<p><code>privacy.consent_recorded</code> carries <code>subject_id</code> and <code>subject_kind</code>; <code>api::subject_withdrawal(&amp;event)</code> reads a
+withdrawal of any subject (<code>api::withdrawal</code> keeps returning users only).</p>
+</li>
+<li>
+<p><strong>Withdrawing without an account</strong>: put a withdrawal link in every mail. Its token comes from
+<code>SubjectConsents::withdrawal_token</code> or <code>GET /subjects/{id}/withdrawal-token?purpose_id=…</code>; the page behind the link
+sends it to the public <code>POST /withdrawals</code>. The token is signed per tenant, never expires and can only withdraw, so a
+forwarded mail gives a stranger no more power than the person has. When nothing is left to withdraw, nothing is
+recorded, so repeated clicks add no history entry and no event.</p>
+</li>
+<li>
+<p><strong>Export and erase</strong>: <code>GET /subjects/{id}/export</code> (<code>privacy.requests.export</code>) returns the kind, birth date and consent
+history. <code>DELETE /subjects/{id}</code> (<code>privacy.requests.manage</code>) removes the hash, the birth date and the current consents;
+the history stays under the bare id as proof (Decree 356/2025, Article 6). An erased id takes no answer any more
+(<code>404 privacy.subject_not_found</code>); the same email registers a new subject. <code>privacy.subject_erased</code> tells modules to
+delete what they keep about the <code>contact_id</code>. Users are exported and erased through their account instead
+(<code>409 privacy.subject_is_user</code>). Erasing a subject also closes their open requests like an account deletion
+(evidence <code>{"subject_erased": {"by": …}}</code>).</p>
+</li>
+<li>
+<p>Requests without an account: see <a href="#data-subject-requests">Data subject requests</a>.</p>
+</li>
+</ul>
+<h2 id="children"><a class="header" href="#children">Children</a></h2>
+<p>A child’s data needs the consent of a parent or guardian (the legal representative). From a set age the child must
+consent as well. Both thresholds are rules with an effective date: see <code>children</code> in <code>GET /rules</code>. Since 1 January
+2026 a child is under 16, and from 7 both consents are needed. Sources: Law on Children 102/2016/QH13, Article 1; Law
+91/2025, Article 24; Decree 330/2026/ND-CP, Article 60, clause 1.</p>
+<ul>
+<li>Record the birth date when a person may be a child: <code>PUT /subjects/{id}/birth-date</code> (<code>privacy.consents.record</code>;
+for a user, resolve <code>{"kind": "user", "value": "&lt;user id&gt;"}</code> first), <code>SubjectConsents::record_birth_date</code> from
+another module (a sign-up form that checked the age), or <code>PUT /me/birth-date</code> by the user themselves — once: the
+same date again changes nothing, another one is <code>409 privacy.birth_date_recorded</code> (staff correct it, so a child
+cannot make themselves an adult). <strong>Without a birth date a person counts as an
+adult</strong>: checking a person’s age before processing their data is the tenant’s duty (Decree 330/2026, Article 60,
+clause 1, point a, fines skipping it); the module only applies the birth date it is given.</li>
+<li>A parent or guardian answers with <code>guardian: {"relation": "parent" | "guardian" | "court_appointed", "name": "…"}</code>
+and a required <code>evidence</code> (how they were identified) on <code>PUT /subjects/{id}/consents/{purpose_id}</code>, or with
+<code>SubjectConsent::by_guardian(…).evidence(…)</code>. Only for a child by the birth date recorded, or an adult with a legal
+representative recorded (below; <code>409 privacy.not_a_child</code> otherwise). The history records the <code>party</code>, relation and name.</li>
+<li>Every consent response shows <code>requires</code>: <code>subject</code> (an adult), <code>guardian</code> (a child under the age of own consent) or
+<code>guardian_and_subject</code>. A consent counts (<code>has_consent</code>, <code>has_subject_consent</code>, <code>effective</code>) only when every consent
+required is given to a notice version still in force.</li>
+<li>A withdrawal by anyone (the child, the guardian, a withdrawal link) ends both consents (Law 91/2025, Article 24,
+clause 3). Ask again for every consent required. A <code>restrict</code> / <code>object</code> request is lifted for a purpose only once
+every consent required was given again after it.</li>
+<li>A request for a child is made by the parent or guardian (Law 91/2025, Article 24, clause 2: the legal
+representative exercises the child’s rights): <code>guardian</code> on every way to make a request, else
+<code>409 privacy.guardian_required</code> — except <code>withdraw_consent</code>, <code>restrict</code> and <code>object</code>, which only stop processing
+and are accepted from the child too. <code>guardian</code> for an adult: <code>409 privacy.not_a_child</code>.</li>
+</ul>
+<h3 id="adults-with-a-legal-representative"><a class="header" href="#adults-with-a-legal-representative">Adults with a legal representative</a></h3>
+<p>An adult who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts, acts
+through their legal representative (Law 91/2025, Article 24, clauses 2–3; Civil Code 2015, Articles 22–24, 136). A
+court decides that status, so no age rule captures it: staff record it.</p>
+<ul>
+<li><code>PUT /subjects/{id}/representative</code> <code>{"basis": "&lt;court decision number and date&gt;"}</code> (<code>privacy.consents.record</code>, MCP
+<code>set_subject_representative</code>); <code>{"basis": null}</code> clears it. The subject shows <code>representative_basis</code>.</li>
+<li>While recorded the person is treated as a child under the age of own consent (for a child by birth date too):
+<code>requires</code> is <code>guardian</code>, only the representative’s consent (<code>guardian</code> with any relation — <code>parent</code>, <code>guardian</code>,
+<code>court_appointed</code> — and <code>evidence</code>) counts, and requests need <code>guardian</code> (same exceptions as above). Cleared, it is
+the reverse: the person’s own consent counts and <code>guardian</code> is refused (<code>409 privacy.not_a_child</code>).</li>
+<li>Each change (set, cleared, or a new basis) withdraws the answers held (a history row and a
+<code>privacy.consent_recorded</code> withdrawal, channel <code>voided</code>): they were given under the former status, so ask the party
+now required again. Record only the decision’s reference in <code>basis</code>, never a diagnosis. The basis is in the person’s data export.</li>
+</ul>
+<h2 id="data-subject-requests"><a class="header" href="#data-subject-requests">Data subject requests</a></h2>
+<p>Every data subject has these rights, with or without an account (Law 91/2025, Article 4). Three ways in, same
+deadlines and reminders:</p>
+<ul>
+<li>A signed-in user sends <code>POST /me/requests</code> (<code>access</code>, <code>provide</code>, <code>rectify</code>, <code>delete</code>, <code>restrict</code>, <code>object</code>,
+<code>withdraw_consent</code>, <code>protect</code>).</li>
+<li>A person <strong>without an account</strong> uses a link mailed to their own address: its token comes from
+<code>GET /subjects/{id}/request-token</code> (<code>privacy.requests.manage</code>, MCP <code>privacy.get_subject_request_token</code>) or
+<code>SubjectConsents::request_token</code>; the page behind the link sends it with the request to the public
+<code>POST /subject-requests</code> (channel <code>link</code>). The token is signed per tenant and valid 30 days. The endpoint takes no
+email or phone number, and a forged token, another tenant’s, or one of an erased subject all answer the same
+<code>400 privacy.invalid_request_token</code> (<code>privacy.request_token_expired</code> once expired), so nobody can probe which
+subjects exist. At most 5 open link requests per subject (<code>429 privacy.too_many_open_requests</code>).
+<ul>
+<li><strong>Status:</strong> the same token, sent to the public <code>POST /subject-requests/status</code> (in the body, paged like any list),
+lists every request about that person with only <code>kind</code>, <code>status</code>, <code>received_at</code>, <code>respond_by</code>, <code>due_at</code>,
+<code>closed_at</code>, and what staff wrote for the person: <code>extension_days</code> / <code>extension_reason</code>, <code>resolution</code> and
+<code>refusal_basis</code> — never the details or who made it. Same errors as above. The <code>Location</code> of
+<code>POST /subject-requests</code> names this endpoint.</li>
+<li><strong>New link by email:</strong> the public <code>POST /subject-requests/links</code> <code>{"email"}</code> always answers <code>202</code> with no body.
+The address is looked up later by the job <code>privacy.send_request_link</code> (its payload holds only the id of the ask),
+so neither the answer nor its timing tells whether it is known. Every ask records the event
+<code>privacy.request_link_requested</code> (only <code>link_id</code>), matching or not, so the audit log and webhooks cannot tell. The
+mailing module (<code>notifications</code>) then calls <code>api::RequestLinks::request_link_mail</code> and sends exactly one mail to the
+typed address either way: when it matches a subject of kind <code>email</code> (users sign in instead), the page the tenant set
+in <code>privacy.link.subject_request</code> (<code>{token}</code> filled, a fresh token) or the token itself; otherwise a mail saying the
+address cannot be used to get a link (<code>notifications.privacy_request_none</code>). On a server with no shared SMTP server
+the mail goes through the tenant’s own SMTP server, whose operator sees which of the two it is. Limits: 10 asks per
+hour per network (<code>429 privacy.request_link_rate_limited</code> with <code>Retry-After</code>), 3 asks per day per address (the 4th
+locks the address for 24 hours: still <code>202</code>, nothing sent), and 60 asks per hour for the whole tenant
+(<code>429 privacy.request_link_busy</code> with <code>Retry-After</code>, the same for every address; going over locks the tenant’s asks
+for one hour from that ask). These limits are per tenant: a server with many tenants takes that many times more. Asks dropped there can still be served by signing in, or by staff issuing a token
+(<code>GET /subjects/{id}/request-token</code>). The typed address is kept one day at most (<code>privacy_request_link</code>, retention
+<code>privacy.request_links</code>).</li>
+</ul>
+</li>
+<li>Staff record a request received in person, on paper, by phone or mail with <code>POST /requests</code> (<code>received_at</code> may be
+past), for a user id or the id of a subject without an account (<code>POST /subjects/resolve</code>).</li>
+</ul>
+<p>Two deadlines per request (Decree 356/2025, Article 5):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Kind</th><th>First answer</th><th>Carry out</th><th>With processors / third parties</th><th>One extension, at most</th></tr>
+</thead>
+<tbody>
+<tr><td><code>withdraw_consent</code>, <code>restrict</code>, <code>object</code></td><td>2 working days</td><td>15 days</td><td>20 days</td><td>15 days</td></tr>
+<tr><td><code>access</code>, <code>rectify</code>, <code>provide</code></td><td>2 working days</td><td>10 days</td><td>15 days (<code>rectify</code>), 10 days (<code>access</code>, <code>provide</code>)</td><td>10 days</td></tr>
+<tr><td><code>delete</code></td><td>2 working days</td><td>20 days</td><td>30 days</td><td>20 days</td></tr>
+<tr><td><code>protect</code></td><td>2 working days</td><td>15 days</td><td>15 days</td><td>15 days</td></tr>
+</tbody>
+</table>
+</div>
+<p>Working days skip Saturday and Sunday (Vietnam time); public holidays are unknown, so a computed deadline can only be
+earlier than the real one. With <code>privacy.requests.manage</code>, staff record the first answer, assignee or third-party
+involvement (<code>PATCH /requests/{id}</code>), extend once with a reason before the deadline (<code>POST /requests/{id}/extend</code>) and
+close as <code>completed</code> / <code>rejected</code> (<code>POST /requests/{id}/close</code>; a completed <code>withdraw_consent</code> records the withdrawal
+for its purpose, or for every purpose the person still consents to when it names none). Refusing a <code>delete</code>,
+<code>withdraw_consent</code>, <code>restrict</code> or <code>object</code> request needs a <code>refusal_basis</code>: one of <code>legal_bases</code> whose <code>refuses</code> lists
+the kind (the cases of Article 19; for <code>delete</code> also <code>others_rights</code>: carrying it out would harm others’ rights,
+Article 4, clause 3) — the law allows refusing those only then (Law 91/2025, Article 10, clause 1; Article 14, clause
+2). Other kinds take no <code>refusal_basis</code>.</p>
+<p>The person must be told when a request is extended (with the reason, Decree 356/2025, Article 5) or cannot be carried
+out (Law 91/2025, Article 13, clause 3; Article 14, clause 5): extending and closing record
+<code>privacy.request_outcome</code> (<code>outcome</code>: <code>extended</code>, <code>completed</code> or <code>rejected</code>; ids and dates only) for the module that
+sends notifications; the person reads the reason with the request (<code>GET /me/requests/{id}</code>, or the status page of
+their link).</p>
+<p>Staff find their work with filters on <code>GET /requests</code> (and MCP <code>list_requests</code>): <code>status</code>, <code>user_id</code>, <code>kind</code>,
+<code>assignee_id</code>, <code>due_before</code> (open requests due before a moment: now for overdue ones), and <code>sort=due</code> (soonest
+deadline first). <code>access</code> / <code>provide</code> are answered with the person’s own export (<code>POST /requests/{id}/export</code>,
+<code>privacy.requests.export</code>, audited; an AI agent’s call waits for a person’s approval).</p>
+<p><code>delete</code> is carried out by deleting the account (<code>DELETE /api/v1/auth/users/{id}</code> or <code>DELETE /api/v1/auth/me</code>): the
+<code>auth.user_deleted</code> event closes the person’s open requests (<code>delete</code> → <code>completed</code>, others → <code>cancelled</code>), erases
+their free text (every request’s <code>resolution</code> becomes “The account and its data were deleted.” and
+<code>subject_deleted_at</code> is set) and drops their current consents. The consent history stays, holding only the person’s id. Other
+modules erase their own part on the same event; <code>mail</code>, for instance, deletes the mail log entries and bounce records
+linked to the account (a sender links them with <code>Mail::to_user</code>), keeping only an address’s spam complaint or manual
+suppression — the person’s own refusal of mail — unlinked from the account. The event carries the id only, so no email
+address lingers in event payloads, webhook deliveries or the audit log.</p>
+<p>Closing a <code>delete</code> request stores <strong>evidence</strong> on it (in the <code>privacy.request_updated</code> event and the person’s export):
+closed by the account deletion → <code>{"account_deleted": {"event_id": …}}</code> (the <code>auth.user_deleted</code> event, kept in the
+audit log); closed by staff as <code>completed</code> → <code>{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}</code>,
+what the person’s export still held then outside <code>privacy</code> (a partial deletion is allowed; the remainder is on record).</p>
+<h3 id="restriction-and-objection"><a class="header" href="#restriction-and-objection">Restriction and objection</a></h3>
+<p>A <code>restrict</code> or <code>object</code> request is in force <strong>from the moment it is recorded</strong>, not when it is closed — stricter than
+the decree’s 15-day deadline, so processing the person refused does not continue while staff work on it:</p>
+<ul>
+<li>it covers its purpose, or every purpose when it names none;</li>
+<li><code>has_consent</code> answers <code>false</code> and <code>is_restricted</code> <code>true</code>; <code>effective</code> in the consent lists follows;</li>
+<li><code>privacy.processing_restricted</code> is recorded at once;</li>
+<li>rejecting it, or its cancellation when the account is deleted, lifts it and records <code>privacy.processing_resumed</code>;
+completing it keeps it in force until staff <strong>lift</strong> it: <code>POST /requests/{id}/lift</code> (MCP tool
+<code>privacy.lift_privacy_restriction</code>, <code>privacy.requests.manage</code>, an AI agent’s call waits for a person’s approval)
+with a <code>reason</code> (the person withdrew it, its legal basis ended). The status becomes <code>lifted</code>, with <code>lifted_at</code>,
+<code>lifted_by</code> and <code>lift_reason</code>, and <code>privacy.processing_resumed</code> is recorded; calling it again returns the request
+unchanged. Only a completed <code>restrict</code> / <code>object</code> request can be lifted (<code>409 privacy.request_not_completed</code>,
+<code>409 privacy.request_not_restricting</code>), and not once the person’s account was deleted (<code>subject_deleted_at</code> set;
+<code>409 privacy.request_subject_deleted</code>: nothing is left to resume, and no new free text is stored about them);</li>
+<li>a later <strong>consent</strong> to a purpose lifts it for that purpose only (the latest wish wins); a withdrawal lifts nothing.
+“Later” compares when the request was recorded (not a past <code>received_at</code>) with when the consent was recorded; the
+same millisecond counts as restricted.</li>
+</ul>
+<p>After an upgrade, <code>restrict</code> / <code>object</code> requests completed before it count too: they block the purpose until the
+person consents again.</p>
+<h2 id="breach-register"><a class="header" href="#breach-register">Breach register</a></h2>
+<p>Staff (<code>privacy.breaches.manage</code>) record a breach (<code>POST /breaches</code>) with what the authority notification must say
+(Decree 356/2025, Article 28): description, data kinds, numbers affected, possible consequences, measures, contact.
+The server sets:</p>
+<ul>
+<li><code>authority_due_at</code>: 72 hours after detection, to notify the personal data protection authority (Law 91/2025,
+Article 23);</li>
+<li><code>subjects_due_at</code>: when location or biometric data is concerned (<code>special_data</code>), 72 hours to notify the people
+affected (Decree 356/2025, Article 29).</li>
+</ul>
+<p>Record notifications with <code>POST /breaches/{id}/notifications</code> (<code>authority</code> with its reference, or <code>subjects</code> with
+<code>individual</code> / <code>public</code>); never dated before detection, never overwritten. A public notice is for when not everyone
+can be reached in time, and each person must still be notified as soon as possible (Decree 356/2025, Article 29,
+clause 3): record that with a later <code>individual</code> notification (<code>subjects_individually_notified_at</code>); the first notice
+(<code>subjects_notified_at</code>, <code>subjects_notice_method</code>) stays. A breach closes only once the required notifications are
+recorded, including that follow-up after a public notice — also when the subjects were notified publicly without
+being required to — and the report confirming the breach that the controller must draw up (Law 91/2025, Article 23,
+clause 2): <code>confirmation_reference</code> and <code>confirmed_at</code> on <code>PATCH /breaches/{id}</code>, else
+<code>409 privacy.breach_confirmation_missing</code>.</p>
+<p>Breach records survive tenant deletion and are deleted by the hourly job five years after the breach was closed
+(retention <code>privacy.breaches</code>; <code>keep_years_after_closed</code> in the rules). The law sets that period for breaches of
+location or biometric data (Decree 356/2025, Article 29, clause 1, point c, counted from when the breach was remedied);
+the module keeps every breach the same way.</p>
+<h2 id="dossiers"><a class="header" href="#dossiers">Dossiers</a></h2>
+<p>Staff keep the records the law asks a controller for (<code>/dossiers</code>):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th><code>kind</code></th><th>Record</th><th>Filed</th></tr>
+</thead>
+<tbody>
+<tr><td><code>processing_activities</code></td><td>Register of processing activities: the items of Form 10, Part A, section II. The law sets no general duty to keep one apart (finance and banking must log every processing, Decree 356/2025, Article 8); it feeds the assessments below.</td><td>No</td></tr>
+<tr><td><code>processing_impact</code></td><td>Processing impact assessment (Law 91/2025, Article 21; Decree 356/2025, Article 19, Form 10).</td><td>Within 60 days of starting the processing</td></tr>
+<tr><td><code>transfer_impact</code></td><td>Impact assessment of transferring personal data abroad (Law 91/2025, Article 20; Decree 356/2025, Article 18, Form 09).</td><td>Within 60 days of the first transfer</td></tr>
+</tbody>
+</table>
+</div>
+<p>The items each kind must contain are dated data: <code>GET /rules</code> lists them under <code>dossiers</code>, with the legal name, basis
+and whether each is required. Each version of a dossier goes <code>draft</code> (editable, <code>PATCH /dossiers/{id}</code>) → <code>final</code>
+(<code>POST /dossiers/{id}/finalize</code>: every required item of the rules in force is filled in; no change afterwards) →
+<code>submitted</code> (<code>POST /dossiers/{id}/submission</code>: date and receipt number; the server never files anything itself).
+Updating a completed dossier drafts the next version (<code>POST /dossiers/{id}/revisions</code>); once that one is completed,
+the previous version gets <code>superseded_by</code>, so the filed version stays as filed. A draft can be discarded
+(<code>DELETE /dossiers/{id}</code>); a completed version never. An AI agent’s call to complete, record the filing or discard
+waits for a person’s approval (202), over REST and MCP alike. A filed impact assessment must be updated every six
+months from its first filing when a new purpose or a new party appears, and within 10 days after a reorganisation, an
+end of activity, dissolution or bankruptcy, a change of the party providing data protection services, or of the
+business lines (Law 91/2025, Article 22; Decree 356/2025, Article 20; <code>update_months</code> / <code>update_days</code> in the rules).
+The server sets <code>update_due_at</code> (with <code>update_reason</code>) on the filed version in force when it sees such a change itself:
+a purpose declared (the next six-month mark) or the protection unit or contact of the legal-entity profile changed
+(10 days); the other changes are for staff to follow. Completing the next version ends it. Filing and updates go to the personal data protection authority of the Ministry of
+Public Security; since 15 November 2026 the processing assessment and every update go through the National Public
+Service Portal, in person or by post, and the authority answers within 11 working days (Decree 392/2026, Articles
+43–45; dossiers received earlier follow the old procedure, Article 49).</p>
+<p><code>prefill: true</code> on creation drafts the items that have a <code>prefill</code> source: the declared purposes and their data kinds,
+the processors register (recipients, those outside Vietnam and their countries), every module’s retention period,
+and the controller line of <code>parties</code> and the <code>protection_contacts</code> from the legal-entity profile below. Review them:
+the server does not know contracts, diagrams or measures. <code>GET /dossiers/{id}/export</code> lays a
+version out item by item, with the required items still missing.</p>
+<p>Small enterprises and start-ups may skip the processing impact assessment until 1 January 2031, household businesses
+and micro enterprises always, unless they sell processing services, process sensitive data or the data of 100,000
+people or more, counted cumulatively (Law 91/2025, Article 38; Decree 356/2025, Article 41); the transfer assessment
+has no such exemption.</p>
+<h3 id="legal-entity-profile"><a class="header" href="#legal-entity-profile">Legal-entity profile</a></h3>
+<p>The controller’s own details that Forms 09 and 10 ask for (Decree 356/2025, Article 18 clause 3 point a and b, Article
+19 clause 3 point a and b) are kept once per tenant, in <code>GET</code> / <code>PUT /controller</code>: organisation <code>name</code> (the only
+required text), <code>tax_code</code> (enterprise or tax code), <code>address</code> of the head office, <code>representative</code>, <code>contact</code>, and
+the unit or staff in charge of personal data protection (<code>protection_unit</code>, <code>protection_contact</code>). <code>PUT</code> replaces the
+whole profile (an omitted text is cleared), sends <code>ETag</code> / takes <code>If-Match</code> (<code>412</code> carries the current profile), and
+sending the stored values again changes nothing. Reading needs <code>privacy.dossiers.read</code>, writing
+<code>privacy.dossiers.manage</code>, as for the dossiers it feeds. MCP: <code>get_controller_profile</code>, <code>set_controller_profile</code>; event
+<code>privacy.controller_updated</code>.</p>
+<p>A dossier started with <code>prefill: true</code> copies the profile into <code>parties</code> (first line, before the recipients or the
+parties abroad) and <code>protection_contacts</code>; nothing is copied while the profile is not set. The copy is the dossier’s
+own text: editing the profile later changes no dossier, and a completed or filed version stays exactly as filed. A new
+version of a dossier copies the previous version, not the profile.</p>
+<h2 id="splitting-and-merging-tenants"><a class="header" href="#splitting-and-merging-tenants">Splitting and merging tenants</a></h2>
+<ul>
+<li><strong>Split</strong>: every privacy record (dossiers included) stays with the source tenant; so does the legal-entity profile; the new tenant is another
+controller and declares its own purposes and asks for consent again.</li>
+<li><strong>Merge</strong>: purposes, notices, consent history, requests, breaches and dossiers move to the receiving tenant (open
+deadlines keep their reminders); current consents do not (consent to one controller is not consent to another). An imported
+purpose shows <code>inherited: true</code> and takes no new consent until the receiver publishes its own notice version. A
+<code>key</code> declared in both is reported by the merge plan: first turn the purpose off and change its key at the tenant
+being merged (<code>PATCH /purposes/{id}</code>). The legal-entity profile does not move: the receiving tenant keeps its own.
+Subjects move too, so a user’s birth date follows them on a merge. On a <strong>split</strong> subjects stay with the source
+tenant: record the birth date of a child again in the new tenant, or they count as an adult there; an email or phone subject is hashed with the merged tenant’s
+key and is not found again by its value (a new lookup registers a new subject, with no consent).</li>
+</ul>
+<h2 id="reminders"><a class="header" href="#reminders">Reminders</a></h2>
+<p>Hourly job <code>privacy.remind</code> records <code>privacy.request_deadline</code> / <code>privacy.breach_deadline</code> / <code>privacy.dossier_deadline</code>
+events before a deadline (48 hours for requests, 24 for breaches, 72 for dossier updates) and when it passes
+(<code>overdue: true</code>); they reach the audit log, webhooks and
+other listeners, and <code>notifications</code> sends the request and breach ones to the holders of <code>privacy.requests.manage</code> /
+<code>privacy.breaches.manage</code>, or to tenant admins when nobody holds them
+(<a href="NOTIFICATIONS.html#built-in-notifications">built-in notifications</a>). <code>privacy.dossier_deadline</code> goes to the holders of <code>privacy.dossiers.manage</code>, or to tenant admins when nobody holds it.
+<code>privacy.request_outcome</code> (a request extended or closed) goes
+to the data subject (account), and to the address left with the request (<code>contact_email</code>) for a person without an
+account or a parent or guardian: see <a href="#contact-address">Contact address</a>.</p>
+<h3 id="contact-address"><a class="header" href="#contact-address">Contact address</a></h3>
+<p>A request may carry <code>contact_email</code> (REST <code>POST /me/requests</code>, <code>POST /subject-requests</code>, <code>POST /requests</code>, and the MCP
+tools <code>submit_my_request</code>, <code>record_privacy_request</code>) so the person, or the parent or guardian who made it, is told of an
+extension and the outcome. Through a request link without <code>guardian</code>, it must be the email address of the person the
+link was sent to (otherwise <code>422</code> on <code>contact_email</code>). It is kept only for someone who needs it (a request with <code>guardian</code>, or for a subject without
+an account; a signed-in person is told through the account and the address is dropped), never returned by the API or put
+in an event, and deleted 24 hours after the request closes, or when the subject is erased. A module that sends mail
+asks <code>OutcomeRecipients</code> (<code>autoxide_privacy::api</code>) for it when it sends, and reads the event with
+<code>api::request_outcome</code>.</p>
+<h2 id="permissions"><a class="header" href="#permissions">Permissions</a></h2>
+<p>Staff permissions apply to the whole tenant and must be granted at the root unit (a branch grant → <code>org_out_of_scope</code>).
+Reading purposes, answering for yourself and sending your own requests need only sign-in; withdrawing through a mail
+link (<code>POST /withdrawals</code>) needs nothing but the link.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Permission</th><th>Allows</th></tr>
+</thead>
+<tbody>
+<tr><td><code>privacy.purposes.manage</code></td><td>Declare purposes, publish notices</td></tr>
+<tr><td><code>privacy.consents.read</code></td><td>Read anyone’s consents and history; read subjects without an account</td></tr>
+<tr><td><code>privacy.consents.record</code></td><td>Record a consent given on another channel (also a parent’s or guardian’s); find or register subjects, record birth dates, get withdrawal-link tokens</td></tr>
+<tr><td><code>privacy.requests.read</code></td><td>Read every request</td></tr>
+<tr><td><code>privacy.requests.manage</code></td><td>Record, handle, extend, close requests; lift a completed restriction or objection; erase a subject without an account</td></tr>
+<tr><td><code>privacy.requests.export</code></td><td>Export all the data of an <code>access</code> / <code>provide</code> request’s subject (sensitive: step-up when the tenant asks for it); export a subject without an account</td></tr>
+<tr><td><code>privacy.breaches.read</code></td><td>Read the breach register</td></tr>
+<tr><td><code>privacy.breaches.manage</code></td><td>Record and update breaches and notifications</td></tr>
+<tr><td><code>privacy.dossiers.read</code></td><td>Read and export the register and impact assessment dossiers</td></tr>
+<tr><td><code>privacy.dossiers.manage</code></td><td>Draft, complete, revise dossiers and record their filing</td></tr>
+</tbody>
+</table>
+</div>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../docs/ORGANIZATIONS.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../docs/RUNBOOK.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../docs/ORGANIZATIONS.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../docs/RUNBOOK.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../version-switcher-aa4af6ac.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

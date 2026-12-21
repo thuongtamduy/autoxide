@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["GraphqlSetup","Relation"]};
+window.SIDEBAR_ITEMS = {"struct":["Relation"]};

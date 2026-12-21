@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Webhooks: sending events to other systems - Autoxide documentation v0.0.8</title>
+        <title>Webhooks: sending events to other systems - Autoxide documentation v0.0.9</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-0b78bfa0.js";
+            window.path_to_searchindex_js = "../../searchindex-a684eaf6.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-f587e06e.js"></script>
+        <script src="../../toc-40164c62.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -189,7 +189,11 @@ need a recent sign-in (REST and MCP).</li>
 <li><strong>Create:</strong> <code>POST /api/v1/webhooks</code> answers the <code>secret</code> (<code>whsec_…</code>) <strong>once</strong>. Only <code>https://</code> URLs to public
 addresses are accepted. For a local trial, set both <code>AUTOXIDE_WEBHOOKS_ALLOW_HTTP=true</code> (accepts <code>http://</code>) and
 <code>AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true</code> (accepts loopback / private addresses such as
-<code>http://127.0.0.1:9000/hook</code>); keep both off in production. Optional <code>headers</code> (≤ 10, stored encrypted, only
+<code>http://127.0.0.1:9000/hook</code>); keep both off in production. Turning <code>AUTOXIDE_WEBHOOKS_ALLOW_HTTP</code> off later also
+stops sending to <code>http://</code> endpoints saved before: the next delivery to one fails at once (no retries) and the
+server turns the endpoint off (<code>paused_reason: insecure_url</code>, event <code>webhooks.endpoint_paused</code>; the delivery’s
+<code>last_error</code> starts with <code>insecure_url:</code>). Turn it on with an <code>https://</code> <code>url</code> (custom <code>headers</code> are dropped when the
+address moves: send them again), then resend with <code>recover</code> (failed) and <code>replay-skipped</code> (events while it was off). Optional <code>headers</code> (≤ 10, stored encrypted, only
 <code>header_names</code> shown; <code>PATCH</code> replaces them all, <code>{}</code> removes); server headers (<code>webhook-*</code>, <code>content-type</code>,
 <code>user-agent</code>, <code>traceparent</code>, <code>autoxide-*</code>…) cannot be overridden.</li>
 <li><strong>Endpoint cap:</strong> a plan can set the limit <code>webhooks.endpoints</code> (see <a href="plans.html">plans.md</a>; 50 is a sensible level) for
@@ -242,6 +246,12 @@ for a leak.</li>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
+# expect: 202
+# save: MFA_TOKEN=.data.mfa_token
+</code></pre>
+<!-- example: sign-in-code -->
+<pre><code class="language-bash">curl -sS "$API/api/v1/auth/login/mfa" \
+  --json '{"mfa_token":"'"$MFA_TOKEN"'","code":"'"$(oathtool --totp -b "$TOTP_SECRET")"'"}'
 # save: TOKEN=.data.access_token
 </code></pre>
 <!-- example: event-types -->

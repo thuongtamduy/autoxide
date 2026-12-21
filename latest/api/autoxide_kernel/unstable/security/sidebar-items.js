@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"constant":["ACTIVE_TTL"],"enum":["KeyKind","TenantKeyState","WrapKey"],"struct":["Checkpoint","DataKey","DataKeys","DataKeysOn","KeyCheck","KeyCount","LocalKeyProvider"],"trait":["AuditAnchor","KeyProvider"]};
+window.SIDEBAR_ITEMS = {"constant":["ACTIVE_TTL"],"enum":["KeyKind","TenantKeyState","WrapKey"],"struct":["Checkpoint","DataKey","DataKeys","DataKeysOn","KeyCheck","KeyCount","LocalKeyProvider","ResealReport"],"trait":["AuditAnchor","KeyProvider"],"type":["KeyUses"]};

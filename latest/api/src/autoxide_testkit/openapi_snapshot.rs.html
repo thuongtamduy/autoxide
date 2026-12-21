@@ -82,23 +82,24 @@
 <a href=#82 id=82 data-nosnippet>82</a><span class="doccomment">/// Compares the text `actual` with the file `path`, like [`check_openapi_snapshot`]: on a difference (or a missing
 <a href=#83 id=83 data-nosnippet>83</a>/// file) it writes the new version next to it as `&lt;path&gt;.new` and returns an error naming both. A matching run removes
 <a href=#84 id=84 data-nosnippet>84</a>/// a stale `.new` file.
-<a href=#85 id=85 data-nosnippet>85</a></span><span class="kw">pub fn </span>check_text_snapshot(actual: <span class="kw-2">&amp;</span>str, path: <span class="kw-2">&amp;</span>Path) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
-<a href=#86 id=86 data-nosnippet>86</a>    <span class="kw">let </span><span class="kw-2">mut </span>new = path.as_os_str().to_owned();
-<a href=#87 id=87 data-nosnippet>87</a>    new.push(<span class="string">".new"</span>);
-<a href=#88 id=88 data-nosnippet>88</a>    <span class="kw">let </span>new = std::path::PathBuf::from(new);
-<a href=#89 id=89 data-nosnippet>89</a>    <span class="kw">if </span>std::fs::read_to_string(path).ok().as_deref() == <span class="prelude-val">Some</span>(actual) {
-<a href=#90 id=90 data-nosnippet>90</a>        <span class="kw">let _ </span>= std::fs::remove_file(<span class="kw-2">&amp;</span>new);
-<a href=#91 id=91 data-nosnippet>91</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#92 id=92 data-nosnippet>92</a>    }
-<a href=#93 id=93 data-nosnippet>93</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(parent) = new.parent() {
-<a href=#94 id=94 data-nosnippet>94</a>        std::fs::create_dir_all(parent)
-<a href=#95 id=95 data-nosnippet>95</a>            .map_err(|error| <span class="macro">format!</span>(<span class="string">"{}: {error}"</span>, parent.display()))<span class="question-mark">?</span>;
-<a href=#96 id=96 data-nosnippet>96</a>    }
-<a href=#97 id=97 data-nosnippet>97</a>    std::fs::write(<span class="kw-2">&amp;</span>new, actual).map_err(|error| <span class="macro">format!</span>(<span class="string">"{}: {error}"</span>, new.display()))<span class="question-mark">?</span>;
-<a href=#98 id=98 data-nosnippet>98</a>    <span class="prelude-val">Err</span>(<span class="macro">format!</span>(
-<a href=#99 id=99 data-nosnippet>99</a>        <span class="string">"{} differs from what the test produced; the new version is in {}: review it, then replace the file with it"</span>,
-<a href=#100 id=100 data-nosnippet>100</a>        path.display(),
-<a href=#101 id=101 data-nosnippet>101</a>        new.display()
-<a href=#102 id=102 data-nosnippet>102</a>    ))
-<a href=#103 id=103 data-nosnippet>103</a>}
+<a href=#85 id=85 data-nosnippet>85</a></span><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code))]
+<a href=#86 id=86 data-nosnippet>86</a></span><span class="kw">pub fn </span>check_text_snapshot(actual: <span class="kw-2">&amp;</span>str, path: <span class="kw-2">&amp;</span>Path) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
+<a href=#87 id=87 data-nosnippet>87</a>    <span class="kw">let </span><span class="kw-2">mut </span>new = path.as_os_str().to_owned();
+<a href=#88 id=88 data-nosnippet>88</a>    new.push(<span class="string">".new"</span>);
+<a href=#89 id=89 data-nosnippet>89</a>    <span class="kw">let </span>new = std::path::PathBuf::from(new);
+<a href=#90 id=90 data-nosnippet>90</a>    <span class="kw">if </span>std::fs::read_to_string(path).ok().as_deref() == <span class="prelude-val">Some</span>(actual) {
+<a href=#91 id=91 data-nosnippet>91</a>        <span class="kw">let _ </span>= std::fs::remove_file(<span class="kw-2">&amp;</span>new);
+<a href=#92 id=92 data-nosnippet>92</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#93 id=93 data-nosnippet>93</a>    }
+<a href=#94 id=94 data-nosnippet>94</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(parent) = new.parent() {
+<a href=#95 id=95 data-nosnippet>95</a>        std::fs::create_dir_all(parent)
+<a href=#96 id=96 data-nosnippet>96</a>            .map_err(|error| <span class="macro">format!</span>(<span class="string">"{}: {error}"</span>, parent.display()))<span class="question-mark">?</span>;
+<a href=#97 id=97 data-nosnippet>97</a>    }
+<a href=#98 id=98 data-nosnippet>98</a>    std::fs::write(<span class="kw-2">&amp;</span>new, actual).map_err(|error| <span class="macro">format!</span>(<span class="string">"{}: {error}"</span>, new.display()))<span class="question-mark">?</span>;
+<a href=#99 id=99 data-nosnippet>99</a>    <span class="prelude-val">Err</span>(<span class="macro">format!</span>(
+<a href=#100 id=100 data-nosnippet>100</a>        <span class="string">"{} differs from what the test produced; the new version is in {}: review it, then replace the file with it"</span>,
+<a href=#101 id=101 data-nosnippet>101</a>        path.display(),
+<a href=#102 id=102 data-nosnippet>102</a>        new.display()
+<a href=#103 id=103 data-nosnippet>103</a>    ))
+<a href=#104 id=104 data-nosnippet>104</a>}
 </code></pre></div></section></main></body></html>

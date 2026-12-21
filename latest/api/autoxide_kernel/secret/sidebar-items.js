@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["is_sealed","random_token","sha256"],"struct":["Sealer","SecretKey"]};
+window.SIDEBAR_ITEMS = {"fn":["is_sealed","random_token","sha256"],"struct":["Plaintext","Sealer","SecretKey"]};

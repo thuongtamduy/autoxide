@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["backup","config","http","job","migration","module","tenancy","testing","transfer"]};
+window.SIDEBAR_ITEMS = {"mod":["backup","config","database","http","job","migration","module","telemetry","tenancy","testing","transfer"]};

@@ -275,20 +275,24 @@
 <a href=#275 id=275 data-nosnippet>275</a>            database.observe_statements(Arc::new(<span class="kw">move </span>|sql: <span class="kw-2">&amp;</span>str| {
 <a href=#276 id=276 data-nosnippet>276</a>                log.lock().unwrap().push(sql.to_owned());
 <a href=#277 id=277 data-nosnippet>277</a>            }));
-<a href=#278 id=278 data-nosnippet>278</a>            <span class="kw">let </span>every = <span class="kw">crate</span>::db::AllTenants::counted(<span class="kw-2">&amp;</span>database, <span class="string">"kernel"</span>, <span class="string">"test"</span>);
-<a href=#279 id=279 data-nosnippet>279</a>            <span class="kw">let </span>rows = every
-<a href=#280 id=280 data-nosnippet>280</a>                .read()
-<a href=#281 id=281 data-nosnippet>281</a>                .sql(<span class="string">"SELECT CAST(41 + 1 AS BIGINT) AS answer"</span>)
-<a href=#282 id=282 data-nosnippet>282</a>                .within(Duration::from_secs(<span class="number">5</span>))
-<a href=#283 id=283 data-nosnippet>283</a>                .all::&lt;(i64,)&gt;()
-<a href=#284 id=284 data-nosnippet>284</a>                .<span class="kw">await
-<a href=#285 id=285 data-nosnippet>285</a>                </span>.unwrap();
-<a href=#286 id=286 data-nosnippet>286</a>            <span class="macro">assert_eq!</span>(rows, <span class="macro">vec!</span>[(<span class="number">42</span>,)]);
-<a href=#287 id=287 data-nosnippet>287</a>            <span class="kw">let </span>seen = seen.lock().unwrap();
-<a href=#288 id=288 data-nosnippet>288</a>            <span class="macro">assert!</span>(seen.iter().any(|sql| sql.contains(<span class="string">"41 + 1"</span>)), <span class="string">"{seen:?}"</span>);
-<a href=#289 id=289 data-nosnippet>289</a>        })
-<a href=#290 id=290 data-nosnippet>290</a>        .<span class="kw">await
-<a href=#291 id=291 data-nosnippet>291</a>        </span>.unwrap();
-<a href=#292 id=292 data-nosnippet>292</a>    }
-<a href=#293 id=293 data-nosnippet>293</a>}
+<a href=#278 id=278 data-nosnippet>278</a>            <span class="kw">let </span>every = <span class="kw">crate</span>::db::AllTenants::counted(
+<a href=#279 id=279 data-nosnippet>279</a>                <span class="kw-2">&amp;</span>database,
+<a href=#280 id=280 data-nosnippet>280</a>                <span class="string">"kernel"</span>,
+<a href=#281 id=281 data-nosnippet>281</a>                <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::CrossTenant::new(<span class="string">"kernel.test"</span>, <span class="string">"Test."</span>),
+<a href=#282 id=282 data-nosnippet>282</a>            );
+<a href=#283 id=283 data-nosnippet>283</a>            <span class="kw">let </span>rows = every
+<a href=#284 id=284 data-nosnippet>284</a>                .read()
+<a href=#285 id=285 data-nosnippet>285</a>                .sql(<span class="string">"SELECT CAST(41 + 1 AS BIGINT) AS answer"</span>)
+<a href=#286 id=286 data-nosnippet>286</a>                .within(Duration::from_secs(<span class="number">5</span>))
+<a href=#287 id=287 data-nosnippet>287</a>                .all::&lt;(i64,)&gt;()
+<a href=#288 id=288 data-nosnippet>288</a>                .<span class="kw">await
+<a href=#289 id=289 data-nosnippet>289</a>                </span>.unwrap();
+<a href=#290 id=290 data-nosnippet>290</a>            <span class="macro">assert_eq!</span>(rows, <span class="macro">vec!</span>[(<span class="number">42</span>,)]);
+<a href=#291 id=291 data-nosnippet>291</a>            <span class="kw">let </span>seen = seen.lock().unwrap();
+<a href=#292 id=292 data-nosnippet>292</a>            <span class="macro">assert!</span>(seen.iter().any(|sql| sql.contains(<span class="string">"41 + 1"</span>)), <span class="string">"{seen:?}"</span>);
+<a href=#293 id=293 data-nosnippet>293</a>        })
+<a href=#294 id=294 data-nosnippet>294</a>        .<span class="kw">await
+<a href=#295 id=295 data-nosnippet>295</a>        </span>.unwrap();
+<a href=#296 id=296 data-nosnippet>296</a>    }
+<a href=#297 id=297 data-nosnippet>297</a>}
 </code></pre></div></section></main></body></html>

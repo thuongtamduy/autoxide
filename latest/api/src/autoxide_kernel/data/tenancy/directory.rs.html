@@ -272,7 +272,7 @@
 <a href=#272 id=272 data-nosnippet>272</a>                name,
 <a href=#273 id=273 data-nosnippet>273</a>                database,
 <a href=#274 id=274 data-nosnippet>274</a>                module: <span class="self">self</span>.module,
-<a href=#275 id=275 data-nosnippet>275</a>                reason: reason.key,
+<a href=#275 id=275 data-nosnippet>275</a>                reason: <span class="kw-2">*</span>reason,
 <a href=#276 id=276 data-nosnippet>276</a>            })
 <a href=#277 id=277 data-nosnippet>277</a>            .collect())
 <a href=#278 id=278 data-nosnippet>278</a>    }
@@ -287,7 +287,7 @@
 <a href=#287 id=287 data-nosnippet>287</a>        reason: <span class="kw-2">&amp;</span>CrossTenant,
 <a href=#288 id=288 data-nosnippet>288</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw">crate</span>::db::AllTenants&lt;<span class="lifetime">'t</span>&gt;, Error&gt; {
 <a href=#289 id=289 data-nosnippet>289</a>        <span class="self">self</span>.admit(reason, Kind::Sweep)<span class="question-mark">?</span>;
-<a href=#290 id=290 data-nosnippet>290</a>        <span class="prelude-val">Ok</span>(<span class="kw">crate</span>::db::AllTenants::counted(tenant.database(), <span class="self">self</span>.module, reason.key()))
+<a href=#290 id=290 data-nosnippet>290</a>        <span class="prelude-val">Ok</span>(<span class="kw">crate</span>::db::AllTenants::counted(tenant.database(), <span class="self">self</span>.module, reason))
 <a href=#291 id=291 data-nosnippet>291</a>    }
 <a href=#292 id=292 data-nosnippet>292</a>
 <a href=#293 id=293 data-nosnippet>293</a>    <span class="doccomment">/// The shared file store (of the `files` module), holding the files of every tenant that has no store of its
@@ -339,7 +339,7 @@
 <a href=#339 id=339 data-nosnippet>339</a>    name: String,
 <a href=#340 id=340 data-nosnippet>340</a>    database: Database,
 <a href=#341 id=341 data-nosnippet>341</a>    module: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
-<a href=#342 id=342 data-nosnippet>342</a>    reason: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#342 id=342 data-nosnippet>342</a>    reason: CrossTenant,
 <a href=#343 id=343 data-nosnippet>343</a>}
 <a href=#344 id=344 data-nosnippet>344</a>
 <a href=#345 id=345 data-nosnippet>345</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>DatabaseSweep {
@@ -360,10 +360,10 @@
 <a href=#360 id=360 data-nosnippet>360</a>    }
 <a href=#361 id=361 data-nosnippet>361</a>
 <a href=#362 id=362 data-nosnippet>362</a>    <span class="doccomment">/// Handles that read and write tenant records of every tenant on this database, counted like
-<a href=#363 id=363 data-nosnippet>363</a>    /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants) under the reason given to
+<a href=#363 id=363 data-nosnippet>363</a>    /// [`ControlPlane::sweep_all_tenants`](crate::db::ControlPlane::sweep_all_tenants) under the reason given to
 <a href=#364 id=364 data-nosnippet>364</a>    /// [`TenantDirectory::every_database`].
 <a href=#365 id=365 data-nosnippet>365</a>    </span><span class="kw">pub fn </span>all_tenants(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">crate</span>::db::AllTenants&lt;<span class="lifetime">'_</span>&gt; {
-<a href=#366 id=366 data-nosnippet>366</a>        <span class="kw">crate</span>::db::AllTenants::counted(<span class="kw-2">&amp;</span><span class="self">self</span>.database, <span class="self">self</span>.module, <span class="self">self</span>.reason)
+<a href=#366 id=366 data-nosnippet>366</a>        <span class="kw">crate</span>::db::AllTenants::counted(<span class="kw-2">&amp;</span><span class="self">self</span>.database, <span class="self">self</span>.module, <span class="kw-2">&amp;</span><span class="self">self</span>.reason)
 <a href=#367 id=367 data-nosnippet>367</a>    }
 <a href=#368 id=368 data-nosnippet>368</a>}
 <a href=#369 id=369 data-nosnippet>369</a>

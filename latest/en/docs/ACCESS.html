@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Access control - Autoxide documentation v0.0.8</title>
+        <title>Access control - Autoxide documentation v0.0.9</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
+            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-f587e06e.js"></script>
+        <script src="../toc-40164c62.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -200,7 +200,9 @@ do what the same permission cannot do over REST.</li>
 <ol>
 <li>Load the user’s role permissions (one query).</li>
 <li>Drop grants of a membership whose <strong>conditions</strong> fail, of a role that <code>requires_mfa</code> when the account has no MFA,
-and of an <em>eligible</em> role not activated.</li>
+and of an <em>eligible</em> role not activated. The built-in <code>admin</code> role requires MFA by default; the tenant setting
+<code>auth.require_mfa</code> = <code>true</code> treats every role of a staff account as <code>requires_mfa</code> (end users and service accounts
+excepted).</li>
 <li>Subtract role <strong>denies</strong> (beat every allow, <code>admin</code> included). Entering another tenant (delegation, support grant),
 a person keeps the denies of every role they hold at home.</li>
 <li>API key: intersect with the key’s permissions; apply its unit fence, record fence and IP list.</li>
@@ -419,7 +421,10 @@ handler) unless <code>principal.sees_personal(&amp;READ_PERSONAL)?</code> (<code
 <code>autoxide_kernel::privacy</code> (<code>mask_email</code>, <code>mask_phone</code>, <code>mask_url</code>, <code>mask_text</code>; <code>SensitiveReads::record</code> for the
 event); wrap a masked <code>Tagged</code> in <code>version::Masked</code>. Personal-data events: <code>EventInfo::personal(READ_PERSONAL)</code>.</li>
 <li><strong>Shares</strong>: <code>ShareKind::new("notes.note", NOTES_WRITE.permission(), &amp;[ShareRelation::new("viewer", &amp;[NOTES_READ.permission()]), …])</code>, registered with <code>StartContext::shareable(kind, target)</code>; <code>ShareTarget</code> reads with
-<code>read_latest()</code>. Lists of a shareable kind use <code>scope_on</code>, which opens the records shared with a records-only key.</li>
+<code>read_latest()</code>; override <code>ShareTarget::targets</code> with one query (the offline sync feed asks for a page of records
+at once; the default asks <code>target</code> per record). Lists of a shareable kind use <code>scope_on</code>, which opens the records shared with a records-only key. <code>.guarded_by(PERMISSION)</code> on the kind: a caller who does not own the
+record needs that permission to share it or choose it for a records-only key (<code>kernel.share_guard_missing</code>, 403) —
+for kinds whose readers see a masked view unless they hold <code>&lt;module&gt;.read_personal</code>. The owner always may.</li>
 </ul>
 <h2 id="5-error-codes"><a class="header" href="#5-error-codes">5. Error codes</a></h2>
 <p>All in <a href="error-codes.html"><code>error-codes.md</code></a> (English and Vietnamese); each is named above where its rule is.</p>

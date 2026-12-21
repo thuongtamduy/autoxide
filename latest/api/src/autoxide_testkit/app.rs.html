@@ -283,7 +283,7 @@
 <a href=#283 id=283 data-nosnippet>283</a>    }
 <a href=#284 id=284 data-nosnippet>284</a>
 <a href=#285 id=285 data-nosnippet>285</a>    <span class="doccomment">/// The app's fake DNS resolver: a custom domain is verified by the TXT record set here
-<a href=#286 id=286 data-nosnippet>286</a>    /// ([`FakeDns::set_challenge`]); the app never queries real DNS.
+<a href=#286 id=286 data-nosnippet>286</a>    /// (`FakeDns::set_challenge`); the app never queries real DNS.
 <a href=#287 id=287 data-nosnippet>287</a>    </span><span class="kw">pub fn </span>dns(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>FakeDns {
 <a href=#288 id=288 data-nosnippet>288</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.dns
 <a href=#289 id=289 data-nosnippet>289</a>    }
@@ -365,7 +365,7 @@
 <a href=#365 id=365 data-nosnippet>365</a>    }
 <a href=#366 id=366 data-nosnippet>366</a>
 <a href=#367 id=367 data-nosnippet>367</a>    <span class="doccomment">/// An MCP client connected to the app's `/mcp`, authenticated with `token` (like [`TestRequest::token`]).
-<a href=#368 id=368 data-nosnippet>368</a>    /// Speaks the new spec version (`2026-07-28`); for the old one (`initialize`) use [`McpClient::legacy`]
+<a href=#368 id=368 data-nosnippet>368</a>    /// Speaks the new spec version (`2026-07-28`); for the old one (`initialize`) use `McpClient::legacy`
 <a href=#369 id=369 data-nosnippet>369</a>    /// with `TestApp::router` (feature `unstable`).
 <a href=#370 id=370 data-nosnippet>370</a>    </span><span class="kw">pub async fn </span>mcp(<span class="kw-2">&amp;</span><span class="self">self</span>, token: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;McpClient, TestAppError&gt; {
 <a href=#371 id=371 data-nosnippet>371</a>        <span class="self">self</span>.mcp_at(token, <span class="string">"/mcp"</span>).<span class="kw">await
@@ -377,16 +377,15 @@
 <a href=#377 id=377 data-nosnippet>377</a>    /// After connecting it calls `server/discover` (as a client does in its handshake): a caller that cannot
 <a href=#378 id=378 data-nosnippet>378</a>    /// reach the endpoint (wrong token, locked tenant…) fails right here.
 <a href=#379 id=379 data-nosnippet>379</a>    </span><span class="kw">pub async fn </span>mcp_at(<span class="kw-2">&amp;</span><span class="self">self</span>, token: <span class="kw-2">&amp;</span>str, path: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;McpClient, TestAppError&gt; {
-<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">let </span>router = autoxide_kernel::unstable::http::AppRouter::from_axum(<span class="self">self</span>.router.clone());
-<a href=#381 id=381 data-nosnippet>381</a>        <span class="kw">let </span>client = McpClient::new(router, path, <span class="prelude-val">Some</span>(token));
-<a href=#382 id=382 data-nosnippet>382</a>        client.discover().<span class="kw">await</span>.map_err(|e| fail(<span class="string">"mcp"</span>, e))<span class="question-mark">?</span>;
-<a href=#383 id=383 data-nosnippet>383</a>        <span class="prelude-val">Ok</span>(client)
-<a href=#384 id=384 data-nosnippet>384</a>    }
-<a href=#385 id=385 data-nosnippet>385</a>}
-<a href=#386 id=386 data-nosnippet>386</a>
-<a href=#387 id=387 data-nosnippet>387</a><span class="doccomment">/// Parameters for calling an MCP tool: `tool("notes.create", json!({"title": "…"}))`.
-<a href=#388 id=388 data-nosnippet>388</a></span><span class="kw">pub fn </span>tool(name: <span class="kw-2">&amp;</span>str, arguments: Value) -&gt; CallToolRequestParams {
-<a href=#389 id=389 data-nosnippet>389</a>    <span class="kw">let </span>arguments = arguments.as_object().cloned().unwrap_or_default();
-<a href=#390 id=390 data-nosnippet>390</a>    CallToolRequestParams::new(name.to_owned()).with_arguments(arguments)
-<a href=#391 id=391 data-nosnippet>391</a>}
+<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">let </span>client = McpClient::attached(<span class="self">self</span>.router.clone(), path, <span class="prelude-val">Some</span>(token));
+<a href=#381 id=381 data-nosnippet>381</a>        client.discover().<span class="kw">await</span>.map_err(|e| fail(<span class="string">"mcp"</span>, e))<span class="question-mark">?</span>;
+<a href=#382 id=382 data-nosnippet>382</a>        <span class="prelude-val">Ok</span>(client)
+<a href=#383 id=383 data-nosnippet>383</a>    }
+<a href=#384 id=384 data-nosnippet>384</a>}
+<a href=#385 id=385 data-nosnippet>385</a>
+<a href=#386 id=386 data-nosnippet>386</a><span class="doccomment">/// Parameters for calling an MCP tool: `tool("notes.create", json!({"title": "…"}))`.
+<a href=#387 id=387 data-nosnippet>387</a></span><span class="kw">pub fn </span>tool(name: <span class="kw-2">&amp;</span>str, arguments: Value) -&gt; CallToolRequestParams {
+<a href=#388 id=388 data-nosnippet>388</a>    <span class="kw">let </span>arguments = arguments.as_object().cloned().unwrap_or_default();
+<a href=#389 id=389 data-nosnippet>389</a>    CallToolRequestParams::new(name.to_owned()).with_arguments(arguments)
+<a href=#390 id=390 data-nosnippet>390</a>}
 </code></pre></div></section></main></body></html>

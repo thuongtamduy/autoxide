@@ -92,7 +92,7 @@
 <a href=#92 id=92 data-nosnippet>92</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(file) = <span class="kw-2">&amp;</span><span class="self">self</span>.file <span class="kw">else </span>{ <span class="kw">return </span>};
 <a href=#93 id=93 data-nosnippet>93</a>        <span class="kw">let </span>wait = std::time::Duration::from_millis(<span class="number">500</span>);
 <a href=#94 id=94 data-nosnippet>94</a>        <span class="kw">let </span><span class="prelude-val">Ok</span>(lock) = MigrationLock::acquire(<span class="kw-2">&amp;</span><span class="self">self</span>.config, wait).<span class="kw">await else </span>{ <span class="kw">return </span>};
-<a href=#95 id=95 data-nosnippet>95</a>        <span class="kw">if </span>autoxide_kernel::database::sqlite_file_has_no_tables(file).<span class="kw">await </span>{
+<a href=#95 id=95 data-nosnippet>95</a>        <span class="kw">if </span>autoxide_host::database::sqlite_file_has_no_tables(file).<span class="kw">await </span>{
 <a href=#96 id=96 data-nosnippet>96</a>            <span class="kw">let _ </span>= std::fs::remove_file(file);
 <a href=#97 id=97 data-nosnippet>97</a>            <span class="kw">for </span>suffix <span class="kw">in </span>[<span class="string">"-wal"</span>, <span class="string">"-shm"</span>] {
 <a href=#98 id=98 data-nosnippet>98</a>                <span class="kw">let </span><span class="kw-2">mut </span>side = file.clone().into_os_string();
@@ -166,281 +166,290 @@
 <a href=#166 id=166 data-nosnippet>166</a>        <span class="kw">let _ </span>= runtime.close().<span class="kw">await</span>;
 <a href=#167 id=167 data-nosnippet>167</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(error);
 <a href=#168 id=168 data-nosnippet>168</a>    }
-<a href=#169 id=169 data-nosnippet>169</a>    <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = startup::after_start(<span class="kw-2">&amp;</span>runtime, <span class="kw-2">&amp;</span>startup, prepared).<span class="kw">await </span>{
-<a href=#170 id=170 data-nosnippet>170</a>        <span class="kw">let _ </span>= runtime.close().<span class="kw">await</span>;
-<a href=#171 id=171 data-nosnippet>171</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(error);
-<a href=#172 id=172 data-nosnippet>172</a>    }
-<a href=#173 id=173 data-nosnippet>173</a>    <span class="kw">let </span>address = runtime.config.http.address;
-<a href=#174 id=174 data-nosnippet>174</a>    <span class="kw">let </span>api = <span class="kw">match </span>TcpListener::bind(address).<span class="kw">await </span>{
-<a href=#175 id=175 data-nosnippet>175</a>        <span class="prelude-val">Ok</span>(listener) =&gt; listener,
-<a href=#176 id=176 data-nosnippet>176</a>        <span class="prelude-val">Err</span>(error) =&gt; {
-<a href=#177 id=177 data-nosnippet>177</a>            <span class="kw">let _ </span>= runtime.close().<span class="kw">await</span>;
-<a href=#178 id=178 data-nosnippet>178</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(listen_error(<span class="kw-2">&amp;</span>address.to_string(), <span class="string">"AUTOXIDE_HTTP_ADDRESS"</span>, <span class="kw-2">&amp;</span>error));
-<a href=#179 id=179 data-nosnippet>179</a>        }
-<a href=#180 id=180 data-nosnippet>180</a>    };
-<a href=#181 id=181 data-nosnippet>181</a>    <span class="kw">let </span>metrics = <span class="kw">match </span>runtime.config.http.metrics_address {
-<a href=#182 id=182 data-nosnippet>182</a>        <span class="prelude-val">Some</span>(address) <span class="kw">if </span>runtime.metrics.is_some() =&gt; <span class="kw">match </span>TcpListener::bind(address).<span class="kw">await </span>{
-<a href=#183 id=183 data-nosnippet>183</a>            <span class="prelude-val">Ok</span>(listener) =&gt; <span class="prelude-val">Some</span>(listener),
-<a href=#184 id=184 data-nosnippet>184</a>            <span class="prelude-val">Err</span>(error) =&gt; {
-<a href=#185 id=185 data-nosnippet>185</a>                <span class="kw">let _ </span>= runtime.close().<span class="kw">await</span>;
-<a href=#186 id=186 data-nosnippet>186</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(listen_error(
-<a href=#187 id=187 data-nosnippet>187</a>                    <span class="kw-2">&amp;</span>address.to_string(),
-<a href=#188 id=188 data-nosnippet>188</a>                    <span class="string">"AUTOXIDE_HTTP_METRICS_ADDRESS"</span>,
-<a href=#189 id=189 data-nosnippet>189</a>                    <span class="kw-2">&amp;</span>error,
-<a href=#190 id=190 data-nosnippet>190</a>                ));
-<a href=#191 id=191 data-nosnippet>191</a>            }
-<a href=#192 id=192 data-nosnippet>192</a>        },
-<a href=#193 id=193 data-nosnippet>193</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#194 id=194 data-nosnippet>194</a>    };
-<a href=#195 id=195 data-nosnippet>195</a>    <span class="prelude-val">Ok</span>((runtime, Listeners { api, metrics }))
-<a href=#196 id=196 data-nosnippet>196</a>}
-<a href=#197 id=197 data-nosnippet>197</a>
-<a href=#198 id=198 data-nosnippet>198</a><span class="doccomment">/// Lỗi mở cổng nghe, kèm cách sửa: cổng bận là lỗi người mới hay gặp nhất (máy chủ khác, hay lần chạy trước
-<a href=#199 id=199 data-nosnippet>199</a>/// chưa tắt), và biến đổi địa chỉ khó đoán ra (`AUTOXIDE_PORT` không tồn tại).
-<a href=#200 id=200 data-nosnippet>200</a></span><span class="kw">fn </span>listen_error(address: <span class="kw-2">&amp;</span>str, variable: <span class="kw-2">&amp;</span>str, error: <span class="kw-2">&amp;</span>std::io::Error) -&gt; String {
-<a href=#201 id=201 data-nosnippet>201</a>    <span class="kw">let </span>fix = <span class="kw">match </span>error.kind() {
-<a href=#202 id=202 data-nosnippet>202</a>        std::io::ErrorKind::AddrInUse =&gt; <span class="macro">format!</span>(
-<a href=#203 id=203 data-nosnippet>203</a>            <span class="string">"another program (maybe a previous Autoxide) is using that port. Stop it, or pick a free \
-<a href=#204 id=204 data-nosnippet>204</a>             address with {variable}, for example {variable}=127.0.0.1:8081 (with Docker, publish \
-<a href=#205 id=205 data-nosnippet>205</a>             another host port instead: -p 127.0.0.1:8081:8080)"
-<a href=#206 id=206 data-nosnippet>206</a>        </span>),
-<a href=#207 id=207 data-nosnippet>207</a>        std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::PermissionDenied =&gt; {
-<a href=#208 id=208 data-nosnippet>208</a>            <span class="macro">format!</span>(
-<a href=#209 id=209 data-nosnippet>209</a>                <span class="string">"check the address in {variable} (this machine has no such address, or ports below \
-<a href=#210 id=210 data-nosnippet>210</a>                 1024 need extra privileges)"
-<a href=#211 id=211 data-nosnippet>211</a>            </span>)
-<a href=#212 id=212 data-nosnippet>212</a>        }
-<a href=#213 id=213 data-nosnippet>213</a>        <span class="kw">_ </span>=&gt; <span class="macro">format!</span>(<span class="string">"check the address in {variable}"</span>),
-<a href=#214 id=214 data-nosnippet>214</a>    };
-<a href=#215 id=215 data-nosnippet>215</a>    <span class="macro">format!</span>(<span class="string">"http: cannot listen on `{address}`: {error}. {fix}"</span>)
-<a href=#216 id=216 data-nosnippet>216</a>}
-<a href=#217 id=217 data-nosnippet>217</a>
-<a href=#218 id=218 data-nosnippet>218</a><span class="doccomment">/// Khoảng giữa hai lần kiểm migration của các placement.
-<a href=#219 id=219 data-nosnippet>219</a></span><span class="kw">const </span>PLACEMENT_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(<span class="number">60</span>);
-<a href=#220 id=220 data-nosnippet>220</a>
-<a href=#221 id=221 data-nosnippet>221</a><span class="doccomment">/// Thời gian tối thiểu việc nền có để dừng khi tắt máy, dù request đã dùng hết `shutdown_grace`.
-<a href=#222 id=222 data-nosnippet>222</a></span><span class="kw">const </span>BACKGROUND_FLOOR: std::time::Duration = std::time::Duration::from_secs(<span class="number">5</span>);
-<a href=#223 id=223 data-nosnippet>223</a>
-<a href=#224 id=224 data-nosnippet>224</a><span class="doccomment">/// Thời gian thêm, sau hạn của việc nền, để worker trả job nó vừa dừng về hàng đợi.
-<a href=#225 id=225 data-nosnippet>225</a></span><span class="kw">const </span>PUT_BACK: std::time::Duration = std::time::Duration::from_secs(<span class="number">5</span>);
+<a href=#169 id=169 data-nosnippet>169</a>    <span class="comment">// Khoá gốc đã bị `secrets reseal` cho nghỉ: từ chối khởi động ngay (không chờ request đầu tiên cần khoá mới lỗi,
+<a href=#170 id=170 data-nosnippet>170</a>    // và health check của lượt thay máy chủ không xanh nhầm).
+<a href=#171 id=171 data-nosnippet>171</a>    </span><span class="kw">if let </span><span class="prelude-val">Some</span>(key) = runtime.modules.api::&lt;autoxide_kernel::secret::SecretKey&gt;()
+<a href=#172 id=172 data-nosnippet>172</a>        &amp;&amp; <span class="kw">let </span><span class="prelude-val">Err</span>(error) = key.check_current().<span class="kw">await
+<a href=#173 id=173 data-nosnippet>173</a>    </span>{
+<a href=#174 id=174 data-nosnippet>174</a>        startup::release(prepared).<span class="kw">await</span>;
+<a href=#175 id=175 data-nosnippet>175</a>        <span class="kw">let _ </span>= runtime.close().<span class="kw">await</span>;
+<a href=#176 id=176 data-nosnippet>176</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(error.message());
+<a href=#177 id=177 data-nosnippet>177</a>    }
+<a href=#178 id=178 data-nosnippet>178</a>    <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = startup::after_start(<span class="kw-2">&amp;</span>runtime, <span class="kw-2">&amp;</span>startup, prepared).<span class="kw">await </span>{
+<a href=#179 id=179 data-nosnippet>179</a>        <span class="kw">let _ </span>= runtime.close().<span class="kw">await</span>;
+<a href=#180 id=180 data-nosnippet>180</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(error);
+<a href=#181 id=181 data-nosnippet>181</a>    }
+<a href=#182 id=182 data-nosnippet>182</a>    <span class="kw">let </span>address = runtime.config.http.address;
+<a href=#183 id=183 data-nosnippet>183</a>    <span class="kw">let </span>api = <span class="kw">match </span>TcpListener::bind(address).<span class="kw">await </span>{
+<a href=#184 id=184 data-nosnippet>184</a>        <span class="prelude-val">Ok</span>(listener) =&gt; listener,
+<a href=#185 id=185 data-nosnippet>185</a>        <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#186 id=186 data-nosnippet>186</a>            <span class="kw">let _ </span>= runtime.close().<span class="kw">await</span>;
+<a href=#187 id=187 data-nosnippet>187</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(listen_error(<span class="kw-2">&amp;</span>address.to_string(), <span class="string">"AUTOXIDE_HTTP_ADDRESS"</span>, <span class="kw-2">&amp;</span>error));
+<a href=#188 id=188 data-nosnippet>188</a>        }
+<a href=#189 id=189 data-nosnippet>189</a>    };
+<a href=#190 id=190 data-nosnippet>190</a>    <span class="kw">let </span>metrics = <span class="kw">match </span>runtime.config.http.metrics_address {
+<a href=#191 id=191 data-nosnippet>191</a>        <span class="prelude-val">Some</span>(address) <span class="kw">if </span>runtime.metrics.is_some() =&gt; <span class="kw">match </span>TcpListener::bind(address).<span class="kw">await </span>{
+<a href=#192 id=192 data-nosnippet>192</a>            <span class="prelude-val">Ok</span>(listener) =&gt; <span class="prelude-val">Some</span>(listener),
+<a href=#193 id=193 data-nosnippet>193</a>            <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#194 id=194 data-nosnippet>194</a>                <span class="kw">let _ </span>= runtime.close().<span class="kw">await</span>;
+<a href=#195 id=195 data-nosnippet>195</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(listen_error(
+<a href=#196 id=196 data-nosnippet>196</a>                    <span class="kw-2">&amp;</span>address.to_string(),
+<a href=#197 id=197 data-nosnippet>197</a>                    <span class="string">"AUTOXIDE_HTTP_METRICS_ADDRESS"</span>,
+<a href=#198 id=198 data-nosnippet>198</a>                    <span class="kw-2">&amp;</span>error,
+<a href=#199 id=199 data-nosnippet>199</a>                ));
+<a href=#200 id=200 data-nosnippet>200</a>            }
+<a href=#201 id=201 data-nosnippet>201</a>        },
+<a href=#202 id=202 data-nosnippet>202</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#203 id=203 data-nosnippet>203</a>    };
+<a href=#204 id=204 data-nosnippet>204</a>    <span class="prelude-val">Ok</span>((runtime, Listeners { api, metrics }))
+<a href=#205 id=205 data-nosnippet>205</a>}
+<a href=#206 id=206 data-nosnippet>206</a>
+<a href=#207 id=207 data-nosnippet>207</a><span class="doccomment">/// Lỗi mở cổng nghe, kèm cách sửa: cổng bận là lỗi người mới hay gặp nhất (máy chủ khác, hay lần chạy trước
+<a href=#208 id=208 data-nosnippet>208</a>/// chưa tắt), và biến đổi địa chỉ khó đoán ra (`AUTOXIDE_PORT` không tồn tại).
+<a href=#209 id=209 data-nosnippet>209</a></span><span class="kw">fn </span>listen_error(address: <span class="kw-2">&amp;</span>str, variable: <span class="kw-2">&amp;</span>str, error: <span class="kw-2">&amp;</span>std::io::Error) -&gt; String {
+<a href=#210 id=210 data-nosnippet>210</a>    <span class="kw">let </span>fix = <span class="kw">match </span>error.kind() {
+<a href=#211 id=211 data-nosnippet>211</a>        std::io::ErrorKind::AddrInUse =&gt; <span class="macro">format!</span>(
+<a href=#212 id=212 data-nosnippet>212</a>            <span class="string">"another program (maybe a previous Autoxide) is using that port. Stop it, or pick a free \
+<a href=#213 id=213 data-nosnippet>213</a>             address with {variable}, for example {variable}=127.0.0.1:8081 (with Docker, publish \
+<a href=#214 id=214 data-nosnippet>214</a>             another host port instead: -p 127.0.0.1:8081:8080)"
+<a href=#215 id=215 data-nosnippet>215</a>        </span>),
+<a href=#216 id=216 data-nosnippet>216</a>        std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::PermissionDenied =&gt; {
+<a href=#217 id=217 data-nosnippet>217</a>            <span class="macro">format!</span>(
+<a href=#218 id=218 data-nosnippet>218</a>                <span class="string">"check the address in {variable} (this machine has no such address, or ports below \
+<a href=#219 id=219 data-nosnippet>219</a>                 1024 need extra privileges)"
+<a href=#220 id=220 data-nosnippet>220</a>            </span>)
+<a href=#221 id=221 data-nosnippet>221</a>        }
+<a href=#222 id=222 data-nosnippet>222</a>        <span class="kw">_ </span>=&gt; <span class="macro">format!</span>(<span class="string">"check the address in {variable}"</span>),
+<a href=#223 id=223 data-nosnippet>223</a>    };
+<a href=#224 id=224 data-nosnippet>224</a>    <span class="macro">format!</span>(<span class="string">"http: cannot listen on `{address}`: {error}. {fix}"</span>)
+<a href=#225 id=225 data-nosnippet>225</a>}
 <a href=#226 id=226 data-nosnippet>226</a>
-<a href=#227 id=227 data-nosnippet>227</a><span class="doccomment">/// Phục vụ tới khi `shutdown` hoàn thành, rồi đóng kết nối database.
-<a href=#228 id=228 data-nosnippet>228</a></span><span class="kw">async fn </span>run_server&lt;F&gt;(runtime: Runtime, listeners: Listeners, shutdown: F) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt;
-<a href=#229 id=229 data-nosnippet>229</a><span class="kw">where
-<a href=#230 id=230 data-nosnippet>230</a>    </span>F: Future&lt;Output = ()&gt; + Send + <span class="lifetime">'static</span>,
-<a href=#231 id=231 data-nosnippet>231</a>{
-<a href=#232 id=232 data-nosnippet>232</a>    <span class="kw">let </span>Listeners { api: listener, metrics: metrics_listener } = listeners;
-<a href=#233 id=233 data-nosnippet>233</a>    <span class="comment">// Tách `runtime` thành từng phần: router được chuyển hẳn (move) cho máy chủ,
-<a href=#234 id=234 data-nosnippet>234</a>    // còn database phải giữ lại để đóng sau khi máy chủ dừng.
-<a href=#235 id=235 data-nosnippet>235</a>    </span><span class="kw">let </span>Runtime { config, database, modules, api, dispatcher, worker, draining, metrics } = runtime;
-<a href=#236 id=236 data-nosnippet>236</a>    <span class="comment">// Chỉ giữ router. Tài liệu OpenAPI dạng cấu trúc (`api.openapi`) đã được đổi sẵn thành JSON lúc dựng router; giữ
-<a href=#237 id=237 data-nosnippet>237</a>    // nó (Rust chỉ giải phóng phần còn lại của `api` khi hàm này kết thúc, tức lúc tắt máy) tốn ~70 MiB heap suốt đời
-<a href=#238 id=238 data-nosnippet>238</a>    // tiến trình (đo bằng valgrind massif lúc rảnh).
-<a href=#239 id=239 data-nosnippet>239</a>    </span><span class="kw">let </span>router = api.router;
-<a href=#240 id=240 data-nosnippet>240</a>    <span class="kw">let </span>detached = api.detached;
-<a href=#241 id=241 data-nosnippet>241</a>    drop(api.openapi);
-<a href=#242 id=242 data-nosnippet>242</a>    <span class="kw">let </span>address = listener.local_addr().map_err(|error| <span class="macro">format!</span>(<span class="string">"http: {error}"</span>))<span class="question-mark">?</span>;
-<a href=#243 id=243 data-nosnippet>243</a>    <span class="kw">let </span>role = config.process.role;
-<a href=#244 id=244 data-nosnippet>244</a>    <span class="macro">tracing::info!</span>(%address, modules = <span class="question-mark">?</span>modules.names(), <span class="question-mark">?</span>role, <span class="string">"listening"</span>);
-<a href=#245 id=245 data-nosnippet>245</a>
-<a href=#246 id=246 data-nosnippet>246</a>    <span class="comment">// Việc nền (giao event, chạy job) chạy cùng máy chủ; dừng SAU máy chủ, để việc của
-<a href=#247 id=247 data-nosnippet>247</a>    // các request cuối cùng vẫn được làm. Việc chưa làm nằm lại trong database, lần
-<a href=#248 id=248 data-nosnippet>248</a>    // chạy sau làm tiếp — không mất.
-<a href=#249 id=249 data-nosnippet>249</a>    </span><span class="kw">let </span>(stop_background, background_stopped) = tokio::sync::watch::channel(<span class="bool-val">false</span>);
-<a href=#250 id=250 data-nosnippet>250</a>    <span class="comment">// Hạn chót của việc nền, gửi lúc tắt máy: worker dừng job còn chạy tới hạn đó và trả chúng về hàng đợi.
-<a href=#251 id=251 data-nosnippet>251</a>    </span><span class="kw">let </span>(cut_off_background, background_cut_off) =
-<a href=#252 id=252 data-nosnippet>252</a>        tokio::sync::watch::channel(<span class="prelude-val">None</span>::&lt;tokio::time::Instant&gt;);
-<a href=#253 id=253 data-nosnippet>253</a>    <span class="kw">let </span><span class="kw-2">mut </span>background = tokio::task::JoinSet::new();
-<a href=#254 id=254 data-nosnippet>254</a>    <span class="comment">// `/metrics` trên port riêng: phục vụ tới khi việc nền dừng (sau máy chủ API), để máy thu số
-<a href=#255 id=255 data-nosnippet>255</a>    // đo vẫn đọc được trong lúc rút.
-<a href=#256 id=256 data-nosnippet>256</a>    </span><span class="kw">if let </span>(<span class="prelude-val">Some</span>(listener), <span class="prelude-val">Some</span>(router)) = (metrics_listener, metrics) {
-<a href=#257 id=257 data-nosnippet>257</a>        <span class="kw">if let </span><span class="prelude-val">Ok</span>(address) = listener.local_addr() {
-<a href=#258 id=258 data-nosnippet>258</a>            <span class="macro">tracing::info!</span>(%address, <span class="string">"serving /metrics"</span>);
-<a href=#259 id=259 data-nosnippet>259</a>        }
-<a href=#260 id=260 data-nosnippet>260</a>        <span class="kw">let </span><span class="kw-2">mut </span>stopped = background_stopped.clone();
-<a href=#261 id=261 data-nosnippet>261</a>        <span class="kw">let </span>grace = config.http.shutdown_grace;
-<a href=#262 id=262 data-nosnippet>262</a>        background.spawn(<span class="kw">async move </span>{
-<a href=#263 id=263 data-nosnippet>263</a>            <span class="kw">let </span>stop = <span class="kw">async move </span>{
-<a href=#264 id=264 data-nosnippet>264</a>                <span class="kw">let _ </span>= stopped.wait_for(|stop| <span class="kw-2">*</span>stop).<span class="kw">await</span>;
-<a href=#265 id=265 data-nosnippet>265</a>            };
-<a href=#266 id=266 data-nosnippet>266</a>            <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = autoxide_host::http::serve(
-<a href=#267 id=267 data-nosnippet>267</a>                listener,
-<a href=#268 id=268 data-nosnippet>268</a>                autoxide_kernel::unstable::http::AppRouter::from_axum(router),
-<a href=#269 id=269 data-nosnippet>269</a>                stop,
-<a href=#270 id=270 data-nosnippet>270</a>                grace,
-<a href=#271 id=271 data-nosnippet>271</a>            )
-<a href=#272 id=272 data-nosnippet>272</a>            .<span class="kw">await
-<a href=#273 id=273 data-nosnippet>273</a>            </span>{
-<a href=#274 id=274 data-nosnippet>274</a>                <span class="macro">tracing::error!</span>(error = %error, <span class="string">"the /metrics listener stopped"</span>);
-<a href=#275 id=275 data-nosnippet>275</a>            }
-<a href=#276 id=276 data-nosnippet>276</a>        });
-<a href=#277 id=277 data-nosnippet>277</a>    }
-<a href=#278 id=278 data-nosnippet>278</a>    <span class="kw">if </span>role.runs_background_work() {
-<a href=#279 id=279 data-nosnippet>279</a>        <span class="kw">let </span><span class="kw-2">mut </span>stopped = background_stopped.clone();
-<a href=#280 id=280 data-nosnippet>280</a>        background.spawn(dispatcher.run(<span class="kw">async move </span>{
-<a href=#281 id=281 data-nosnippet>281</a>            <span class="kw">let _ </span>= stopped.wait_for(|stop| <span class="kw-2">*</span>stop).<span class="kw">await</span>;
-<a href=#282 id=282 data-nosnippet>282</a>        }));
-<a href=#283 id=283 data-nosnippet>283</a>        <span class="kw">let </span><span class="kw-2">mut </span>stopped = background_stopped.clone();
-<a href=#284 id=284 data-nosnippet>284</a>        <span class="kw">let </span><span class="kw-2">mut </span>cut_off = background_cut_off.clone();
-<a href=#285 id=285 data-nosnippet>285</a>        background.spawn(worker.run(
-<a href=#286 id=286 data-nosnippet>286</a>            <span class="kw">async move </span>{
-<a href=#287 id=287 data-nosnippet>287</a>                <span class="kw">let _ </span>= stopped.wait_for(|stop| <span class="kw-2">*</span>stop).<span class="kw">await</span>;
-<a href=#288 id=288 data-nosnippet>288</a>            },
-<a href=#289 id=289 data-nosnippet>289</a>            <span class="kw">async move </span>{
-<a href=#290 id=290 data-nosnippet>290</a>                <span class="comment">// Chép `Instant` ra (kiểu `Copy`): guard của kênh `watch` không được giữ qua `.await`.
-<a href=#291 id=291 data-nosnippet>291</a>                </span><span class="kw">let </span>deadline = cut_off.wait_for(Option::is_some).<span class="kw">await</span>.ok().and_then(|at| <span class="kw-2">*</span>at);
-<a href=#292 id=292 data-nosnippet>292</a>                <span class="kw">match </span>deadline {
-<a href=#293 id=293 data-nosnippet>293</a>                    <span class="prelude-val">Some</span>(deadline) =&gt; tokio::time::sleep_until(deadline).<span class="kw">await</span>,
-<a href=#294 id=294 data-nosnippet>294</a>                    <span class="comment">// Kênh đóng mà chưa có hạn: không bao giờ cắt (bên gửi sống tới cuối hàm này).
-<a href=#295 id=295 data-nosnippet>295</a>                    </span><span class="prelude-val">None </span>=&gt; std::future::pending().<span class="kw">await</span>,
-<a href=#296 id=296 data-nosnippet>296</a>                }
+<a href=#227 id=227 data-nosnippet>227</a><span class="doccomment">/// Khoảng giữa hai lần kiểm migration của các placement.
+<a href=#228 id=228 data-nosnippet>228</a></span><span class="kw">const </span>PLACEMENT_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(<span class="number">60</span>);
+<a href=#229 id=229 data-nosnippet>229</a>
+<a href=#230 id=230 data-nosnippet>230</a><span class="doccomment">/// Thời gian tối thiểu việc nền có để dừng khi tắt máy, dù request đã dùng hết `shutdown_grace`.
+<a href=#231 id=231 data-nosnippet>231</a></span><span class="kw">const </span>BACKGROUND_FLOOR: std::time::Duration = std::time::Duration::from_secs(<span class="number">5</span>);
+<a href=#232 id=232 data-nosnippet>232</a>
+<a href=#233 id=233 data-nosnippet>233</a><span class="doccomment">/// Thời gian thêm, sau hạn của việc nền, để worker trả job nó vừa dừng về hàng đợi.
+<a href=#234 id=234 data-nosnippet>234</a></span><span class="kw">const </span>PUT_BACK: std::time::Duration = std::time::Duration::from_secs(<span class="number">5</span>);
+<a href=#235 id=235 data-nosnippet>235</a>
+<a href=#236 id=236 data-nosnippet>236</a><span class="doccomment">/// Phục vụ tới khi `shutdown` hoàn thành, rồi đóng kết nối database.
+<a href=#237 id=237 data-nosnippet>237</a></span><span class="kw">async fn </span>run_server&lt;F&gt;(runtime: Runtime, listeners: Listeners, shutdown: F) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt;
+<a href=#238 id=238 data-nosnippet>238</a><span class="kw">where
+<a href=#239 id=239 data-nosnippet>239</a>    </span>F: Future&lt;Output = ()&gt; + Send + <span class="lifetime">'static</span>,
+<a href=#240 id=240 data-nosnippet>240</a>{
+<a href=#241 id=241 data-nosnippet>241</a>    <span class="kw">let </span>Listeners { api: listener, metrics: metrics_listener } = listeners;
+<a href=#242 id=242 data-nosnippet>242</a>    <span class="comment">// Tách `runtime` thành từng phần: router được chuyển hẳn (move) cho máy chủ,
+<a href=#243 id=243 data-nosnippet>243</a>    // còn database phải giữ lại để đóng sau khi máy chủ dừng.
+<a href=#244 id=244 data-nosnippet>244</a>    </span><span class="kw">let </span>Runtime { config, database, modules, api, dispatcher, worker, draining, metrics } = runtime;
+<a href=#245 id=245 data-nosnippet>245</a>    <span class="comment">// Chỉ giữ router. Tài liệu OpenAPI dạng cấu trúc (`api.openapi`) đã được đổi sẵn thành JSON lúc dựng router; giữ
+<a href=#246 id=246 data-nosnippet>246</a>    // nó (Rust chỉ giải phóng phần còn lại của `api` khi hàm này kết thúc, tức lúc tắt máy) tốn ~70 MiB heap suốt đời
+<a href=#247 id=247 data-nosnippet>247</a>    // tiến trình (đo bằng valgrind massif lúc rảnh).
+<a href=#248 id=248 data-nosnippet>248</a>    </span><span class="kw">let </span>router = api.router;
+<a href=#249 id=249 data-nosnippet>249</a>    <span class="kw">let </span>detached = api.detached;
+<a href=#250 id=250 data-nosnippet>250</a>    drop(api.openapi);
+<a href=#251 id=251 data-nosnippet>251</a>    <span class="kw">let </span>address = listener.local_addr().map_err(|error| <span class="macro">format!</span>(<span class="string">"http: {error}"</span>))<span class="question-mark">?</span>;
+<a href=#252 id=252 data-nosnippet>252</a>    <span class="kw">let </span>role = config.process.role;
+<a href=#253 id=253 data-nosnippet>253</a>    <span class="macro">tracing::info!</span>(%address, modules = <span class="question-mark">?</span>modules.names(), <span class="question-mark">?</span>role, <span class="string">"listening"</span>);
+<a href=#254 id=254 data-nosnippet>254</a>
+<a href=#255 id=255 data-nosnippet>255</a>    <span class="comment">// Việc nền (giao event, chạy job) chạy cùng máy chủ; dừng SAU máy chủ, để việc của
+<a href=#256 id=256 data-nosnippet>256</a>    // các request cuối cùng vẫn được làm. Việc chưa làm nằm lại trong database, lần
+<a href=#257 id=257 data-nosnippet>257</a>    // chạy sau làm tiếp — không mất.
+<a href=#258 id=258 data-nosnippet>258</a>    </span><span class="kw">let </span>(stop_background, background_stopped) = tokio::sync::watch::channel(<span class="bool-val">false</span>);
+<a href=#259 id=259 data-nosnippet>259</a>    <span class="comment">// Hạn chót của việc nền, gửi lúc tắt máy: worker dừng job còn chạy tới hạn đó và trả chúng về hàng đợi.
+<a href=#260 id=260 data-nosnippet>260</a>    </span><span class="kw">let </span>(cut_off_background, background_cut_off) =
+<a href=#261 id=261 data-nosnippet>261</a>        tokio::sync::watch::channel(<span class="prelude-val">None</span>::&lt;tokio::time::Instant&gt;);
+<a href=#262 id=262 data-nosnippet>262</a>    <span class="kw">let </span><span class="kw-2">mut </span>background = tokio::task::JoinSet::new();
+<a href=#263 id=263 data-nosnippet>263</a>    <span class="comment">// `/metrics` trên port riêng: phục vụ tới khi việc nền dừng (sau máy chủ API), để máy thu số
+<a href=#264 id=264 data-nosnippet>264</a>    // đo vẫn đọc được trong lúc rút.
+<a href=#265 id=265 data-nosnippet>265</a>    </span><span class="kw">if let </span>(<span class="prelude-val">Some</span>(listener), <span class="prelude-val">Some</span>(router)) = (metrics_listener, metrics) {
+<a href=#266 id=266 data-nosnippet>266</a>        <span class="kw">if let </span><span class="prelude-val">Ok</span>(address) = listener.local_addr() {
+<a href=#267 id=267 data-nosnippet>267</a>            <span class="macro">tracing::info!</span>(%address, <span class="string">"serving /metrics"</span>);
+<a href=#268 id=268 data-nosnippet>268</a>        }
+<a href=#269 id=269 data-nosnippet>269</a>        <span class="kw">let </span><span class="kw-2">mut </span>stopped = background_stopped.clone();
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="kw">let </span>grace = config.http.shutdown_grace;
+<a href=#271 id=271 data-nosnippet>271</a>        background.spawn(<span class="kw">async move </span>{
+<a href=#272 id=272 data-nosnippet>272</a>            <span class="kw">let </span>stop = <span class="kw">async move </span>{
+<a href=#273 id=273 data-nosnippet>273</a>                <span class="kw">let _ </span>= stopped.wait_for(|stop| <span class="kw-2">*</span>stop).<span class="kw">await</span>;
+<a href=#274 id=274 data-nosnippet>274</a>            };
+<a href=#275 id=275 data-nosnippet>275</a>            <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = autoxide_host::http::serve(
+<a href=#276 id=276 data-nosnippet>276</a>                listener,
+<a href=#277 id=277 data-nosnippet>277</a>                autoxide_kernel::unstable::http::AppRouter::from_axum(router),
+<a href=#278 id=278 data-nosnippet>278</a>                stop,
+<a href=#279 id=279 data-nosnippet>279</a>                grace,
+<a href=#280 id=280 data-nosnippet>280</a>            )
+<a href=#281 id=281 data-nosnippet>281</a>            .<span class="kw">await
+<a href=#282 id=282 data-nosnippet>282</a>            </span>{
+<a href=#283 id=283 data-nosnippet>283</a>                <span class="macro">tracing::error!</span>(error = %error, <span class="string">"the /metrics listener stopped"</span>);
+<a href=#284 id=284 data-nosnippet>284</a>            }
+<a href=#285 id=285 data-nosnippet>285</a>        });
+<a href=#286 id=286 data-nosnippet>286</a>    }
+<a href=#287 id=287 data-nosnippet>287</a>    <span class="kw">if </span>role.runs_background_work() {
+<a href=#288 id=288 data-nosnippet>288</a>        <span class="kw">let </span><span class="kw-2">mut </span>stopped = background_stopped.clone();
+<a href=#289 id=289 data-nosnippet>289</a>        background.spawn(dispatcher.run(<span class="kw">async move </span>{
+<a href=#290 id=290 data-nosnippet>290</a>            <span class="kw">let _ </span>= stopped.wait_for(|stop| <span class="kw-2">*</span>stop).<span class="kw">await</span>;
+<a href=#291 id=291 data-nosnippet>291</a>        }));
+<a href=#292 id=292 data-nosnippet>292</a>        <span class="kw">let </span><span class="kw-2">mut </span>stopped = background_stopped.clone();
+<a href=#293 id=293 data-nosnippet>293</a>        <span class="kw">let </span><span class="kw-2">mut </span>cut_off = background_cut_off.clone();
+<a href=#294 id=294 data-nosnippet>294</a>        background.spawn(worker.run(
+<a href=#295 id=295 data-nosnippet>295</a>            <span class="kw">async move </span>{
+<a href=#296 id=296 data-nosnippet>296</a>                <span class="kw">let _ </span>= stopped.wait_for(|stop| <span class="kw-2">*</span>stop).<span class="kw">await</span>;
 <a href=#297 id=297 data-nosnippet>297</a>            },
-<a href=#298 id=298 data-nosnippet>298</a>        ));
-<a href=#299 id=299 data-nosnippet>299</a>        <span class="comment">// Gauge tồn đọng: chỉ khi có `/metrics`, và chỉ ở tiến trình chạy việc nền —
-<a href=#300 id=300 data-nosnippet>300</a>        // tiến trình chỉ phục vụ API không đặt cùng gauge lần nữa (Prometheus sẽ thấy chuỗi trùng).
-<a href=#301 id=301 data-nosnippet>301</a>        </span><span class="kw">if </span>config.http.metrics {
-<a href=#302 id=302 data-nosnippet>302</a>            <span class="kw">match </span>modules.backlog_monitor() {
-<a href=#303 id=303 data-nosnippet>303</a>                <span class="prelude-val">Ok</span>(monitor) =&gt; {
-<a href=#304 id=304 data-nosnippet>304</a>                    <span class="kw">let </span>monitor = monitor
-<a href=#305 id=305 data-nosnippet>305</a>                        .every(std::time::Duration::from_secs(
-<a href=#306 id=306 data-nosnippet>306</a>                            config.process.metrics_backlog_seconds,
-<a href=#307 id=307 data-nosnippet>307</a>                        ))
-<a href=#308 id=308 data-nosnippet>308</a>                        .max_database_labels(
-<a href=#309 id=309 data-nosnippet>309</a>                            usize::try_from(config.process.metrics_max_database_labels)
-<a href=#310 id=310 data-nosnippet>310</a>                                .unwrap_or(usize::MAX),
-<a href=#311 id=311 data-nosnippet>311</a>                        );
-<a href=#312 id=312 data-nosnippet>312</a>                    <span class="kw">let </span><span class="kw-2">mut </span>stopped = background_stopped.clone();
-<a href=#313 id=313 data-nosnippet>313</a>                    background.spawn(monitor.run(<span class="kw">async move </span>{
-<a href=#314 id=314 data-nosnippet>314</a>                        <span class="kw">let _ </span>= stopped.wait_for(|stop| <span class="kw-2">*</span>stop).<span class="kw">await</span>;
-<a href=#315 id=315 data-nosnippet>315</a>                    }));
-<a href=#316 id=316 data-nosnippet>316</a>                }
-<a href=#317 id=317 data-nosnippet>317</a>                <span class="prelude-val">Err</span>(error) =&gt; <span class="macro">tracing::error!</span>(error = %error, <span class="string">"cannot watch the queue backlog"</span>),
-<a href=#318 id=318 data-nosnippet>318</a>            }
-<a href=#319 id=319 data-nosnippet>319</a>        }
-<a href=#320 id=320 data-nosnippet>320</a>        <span class="comment">// Chế độ nhiều khách: kiểm migration của các placement mỗi phút.
-<a href=#321 id=321 data-nosnippet>321</a>        </span><span class="kw">if let </span><span class="prelude-val">Some</span>(registry) = modules.tenancy()
-<a href=#322 id=322 data-nosnippet>322</a>            &amp;&amp; registry.mode() == TenancyMode::Multi
-<a href=#323 id=323 data-nosnippet>323</a>        {
-<a href=#324 id=324 data-nosnippet>324</a>            <span class="comment">// Lỗi khai báo migration đã bị chặn lúc khởi động (`RequireApplied`); ở đây chỉ ghi log.
-<a href=#325 id=325 data-nosnippet>325</a>            </span><span class="kw">match </span>autoxide_host::tenancy::placements(<span class="kw-2">&amp;</span>modules, <span class="kw-2">&amp;</span>registry) {
-<a href=#326 id=326 data-nosnippet>326</a>                <span class="prelude-val">Ok</span>(placements) =&gt; {
-<a href=#327 id=327 data-nosnippet>327</a>                    <span class="kw">let </span><span class="kw-2">mut </span>stopped = background_stopped.clone();
-<a href=#328 id=328 data-nosnippet>328</a>                    background.spawn(placements.watch(PLACEMENT_CHECK_EVERY, <span class="kw">async move </span>{
-<a href=#329 id=329 data-nosnippet>329</a>                        <span class="kw">let _ </span>= stopped.wait_for(|stop| <span class="kw-2">*</span>stop).<span class="kw">await</span>;
-<a href=#330 id=330 data-nosnippet>330</a>                    }));
-<a href=#331 id=331 data-nosnippet>331</a>                }
-<a href=#332 id=332 data-nosnippet>332</a>                <span class="prelude-val">Err</span>(error) =&gt; <span class="macro">tracing::error!</span>(error = %error, <span class="string">"cannot watch the placements"</span>),
-<a href=#333 id=333 data-nosnippet>333</a>            }
-<a href=#334 id=334 data-nosnippet>334</a>        }
-<a href=#335 id=335 data-nosnippet>335</a>    }
-<a href=#336 id=336 data-nosnippet>336</a>
-<a href=#337 id=337 data-nosnippet>337</a>    <span class="comment">// Số request API theo khách (hạn mức `kernel.api_requests`): tiến trình phục vụ API
-<a href=#338 id=338 data-nosnippet>338</a>    // ghi gộp vào sổ lượng dùng mỗi phút, và một lần nữa khi dừng.
-<a href=#339 id=339 data-nosnippet>339</a>    </span><span class="kw">if </span>role.serves_api() {
-<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw">let </span>entitlements = modules.entitlements();
-<a href=#341 id=341 data-nosnippet>341</a>        <span class="kw">let </span><span class="kw-2">mut </span>stopped = background_stopped.clone();
-<a href=#342 id=342 data-nosnippet>342</a>        background.spawn(<span class="kw">async move </span>{
-<a href=#343 id=343 data-nosnippet>343</a>            <span class="kw">let </span>node = uuid::Uuid::now_v7().to_string();
-<a href=#344 id=344 data-nosnippet>344</a>            <span class="kw">let </span><span class="kw-2">mut </span>tick = tokio::time::interval(std::time::Duration::from_secs(<span class="number">60</span>));
-<a href=#345 id=345 data-nosnippet>345</a>            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-<a href=#346 id=346 data-nosnippet>346</a>            <span class="kw">loop </span>{
-<a href=#347 id=347 data-nosnippet>347</a>                <span class="comment">// Chỉ chép giá trị `bool` ra: guard của kênh `watch` không được giữ qua `.await`.
-<a href=#348 id=348 data-nosnippet>348</a>                </span><span class="kw">let </span>stop = <span class="macro">tokio::select!</span> {
-<a href=#349 id=349 data-nosnippet>349</a>                    <span class="kw">_ </span>= tick.tick() =&gt; <span class="bool-val">false</span>,
-<a href=#350 id=350 data-nosnippet>350</a>                    changed = stopped.changed() =&gt; changed.is_err() || <span class="kw-2">*</span>stopped.borrow(),
-<a href=#351 id=351 data-nosnippet>351</a>                };
-<a href=#352 id=352 data-nosnippet>352</a>                entitlements.flush_usage(<span class="kw-2">&amp;</span>node, Timestamp::now().as_unix_seconds() / <span class="number">60</span>).<span class="kw">await</span>;
-<a href=#353 id=353 data-nosnippet>353</a>                <span class="kw">if </span>stop {
-<a href=#354 id=354 data-nosnippet>354</a>                    <span class="kw">break</span>;
-<a href=#355 id=355 data-nosnippet>355</a>                }
-<a href=#356 id=356 data-nosnippet>356</a>            }
-<a href=#357 id=357 data-nosnippet>357</a>        });
-<a href=#358 id=358 data-nosnippet>358</a>    }
-<a href=#359 id=359 data-nosnippet>359</a>
-<a href=#360 id=360 data-nosnippet>360</a>    <span class="comment">// Tín hiệu dừng tới thì chưa ngừng nhận kết nối ngay: bật cờ để `/health/ready` trả 503, vẫn
-<a href=#361 id=361 data-nosnippet>361</a>    // phục vụ thêm `drain` để bộ cân bằng tải kịp chuyển request sang tiến trình khác. Hết khoảng
-<a href=#362 id=362 data-nosnippet>362</a>    // đó future này mới xong, và `autoxide_host::http::serve` mới bắt đầu tắt (đếm `shutdown_grace` từ lúc ấy).
-<a href=#363 id=363 data-nosnippet>363</a>    </span>open_files::warn_if_over_open_files(config.http.max_connections);
-<a href=#364 id=364 data-nosnippet>364</a>    <span class="kw">let </span>drain = config.http.drain;
-<a href=#365 id=365 data-nosnippet>365</a>    <span class="comment">// Stream event (SSE) không tự kết thúc: đóng chúng ngay khi bắt đầu tắt, client nối lại sang
-<a href=#366 id=366 data-nosnippet>366</a>    // máy chủ khác bằng `Last-Event-ID`.
-<a href=#367 id=367 data-nosnippet>367</a>    </span><span class="kw">let </span>streams = modules.api::&lt;autoxide_kernel::unstable::event::StreamHub&gt;();
-<a href=#368 id=368 data-nosnippet>368</a>    <span class="comment">// Lúc máy chủ bắt đầu tắt (hết `drain`): hạn `shutdown_grace` tính từ đó cho cả request lẫn task tách ra.
-<a href=#369 id=369 data-nosnippet>369</a>    </span><span class="kw">let </span>(closing_tx, closing) = tokio::sync::oneshot::channel();
-<a href=#370 id=370 data-nosnippet>370</a>    <span class="kw">let </span>shutdown = <span class="kw">async move </span>{
-<a href=#371 id=371 data-nosnippet>371</a>        shutdown.<span class="kw">await</span>;
-<a href=#372 id=372 data-nosnippet>372</a>        draining.start();
-<a href=#373 id=373 data-nosnippet>373</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(streams) = <span class="kw-2">&amp;</span>streams {
-<a href=#374 id=374 data-nosnippet>374</a>            streams.close();
-<a href=#375 id=375 data-nosnippet>375</a>        }
-<a href=#376 id=376 data-nosnippet>376</a>        <span class="kw">if </span>!drain.is_zero() {
-<a href=#377 id=377 data-nosnippet>377</a>            <span class="macro">tracing::info!</span>(drain_seconds = drain.as_secs(), <span class="string">"shutting down: draining"</span>);
-<a href=#378 id=378 data-nosnippet>378</a>            tokio::time::sleep(drain).<span class="kw">await</span>;
-<a href=#379 id=379 data-nosnippet>379</a>        }
-<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">let _ </span>= closing_tx.send(tokio::time::Instant::now());
-<a href=#381 id=381 data-nosnippet>381</a>    };
-<a href=#382 id=382 data-nosnippet>382</a>    <span class="kw">let </span>outcome =
-<a href=#383 id=383 data-nosnippet>383</a>        autoxide_host::http::serve_with_config(listener, router, shutdown, <span class="kw-2">&amp;</span>config.http).<span class="kw">await</span>;
-<a href=#384 id=384 data-nosnippet>384</a>    <span class="kw">match </span>outcome {
-<a href=#385 id=385 data-nosnippet>385</a>        <span class="prelude-val">Ok</span>(Shutdown::Graceful) =&gt; <span class="macro">tracing::info!</span>(<span class="string">"stopped"</span>),
-<a href=#386 id=386 data-nosnippet>386</a>        <span class="prelude-val">Ok</span>(Shutdown::TimedOut) =&gt; <span class="macro">tracing::warn!</span>(
-<a href=#387 id=387 data-nosnippet>387</a>            grace_seconds = config.http.shutdown_grace.as_secs(),
-<a href=#388 id=388 data-nosnippet>388</a>            <span class="string">"stopped before every request finished; the remaining requests were cut off"
-<a href=#389 id=389 data-nosnippet>389</a>        </span>),
-<a href=#390 id=390 data-nosnippet>390</a>        <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; {}
-<a href=#391 id=391 data-nosnippet>391</a>    }
-<a href=#392 id=392 data-nosnippet>392</a>    <span class="comment">// Task request để lại chạy tiếp (lệnh có `Idempotency-Key` mà client đã ngắt, cùng việc lưu kết quả của nó): chờ
-<a href=#393 id=393 data-nosnippet>393</a>    // trong phần còn lại của `shutdown_grace`, trước khi đóng database — không thì kết quả đã làm mất, key bị khoá tới
-<a href=#394 id=394 data-nosnippet>394</a>    // hết hạn khoá.
-<a href=#395 id=395 data-nosnippet>395</a>    </span><span class="kw">let </span>deadline =
-<a href=#396 id=396 data-nosnippet>396</a>        closing.<span class="kw">await</span>.unwrap_or_else(|<span class="kw">_</span>| tokio::time::Instant::now()) + config.http.shutdown_grace;
-<a href=#397 id=397 data-nosnippet>397</a>    <span class="comment">// Máy chủ đã ngừng: request còn sót (khi hết `shutdown_grace`) không được mở lệnh mới trong lúc đóng database.
-<a href=#398 id=398 data-nosnippet>398</a>    </span>detached.close();
-<a href=#399 id=399 data-nosnippet>399</a>    <span class="kw">let </span>finished = detached::wait(<span class="kw-2">&amp;</span>detached, deadline).<span class="kw">await</span>;
-<a href=#400 id=400 data-nosnippet>400</a>    <span class="kw">let _ </span>= stop_background.send(<span class="bool-val">true</span>);
-<a href=#401 id=401 data-nosnippet>401</a>    <span class="comment">// Việc nền (worker chờ job đang chạy xong, có job hẹn tới vài giờ) cũng có hạn: cùng hạn `shutdown_grace`, tối thiểu
-<a href=#402 id=402 data-nosnippet>402</a>    // vài giây để việc ngắn (ghi gộp lượng dùng) kịp xong. Tới hạn, worker dừng job còn chạy và trả chúng về hàng đợi
-<a href=#403 id=403 data-nosnippet>403</a>    // (worker khác nhận ngay, không chờ hết lease 5 phút); quá thêm `PUT_BACK` thì dừng mọi việc nền — để còn đóng
-<a href=#404 id=404 data-nosnippet>404</a>    // database và đẩy log/trace trước khi orchestrator SIGKILL.
-<a href=#405 id=405 data-nosnippet>405</a>    </span><span class="kw">let </span>background_deadline = deadline.max(tokio::time::Instant::now() + BACKGROUND_FLOOR);
-<a href=#406 id=406 data-nosnippet>406</a>    <span class="kw">let _ </span>= cut_off_background.send(<span class="prelude-val">Some</span>(background_deadline));
-<a href=#407 id=407 data-nosnippet>407</a>    <span class="kw">let </span>background_finished = <span class="kw">loop </span>{
-<a href=#408 id=408 data-nosnippet>408</a>        <span class="kw">match </span>tokio::time::timeout_at(background_deadline + PUT_BACK, background.join_next()).<span class="kw">await
-<a href=#409 id=409 data-nosnippet>409</a>        </span>{
-<a href=#410 id=410 data-nosnippet>410</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(()))) =&gt; {}
-<a href=#411 id=411 data-nosnippet>411</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(<span class="prelude-val">Err</span>(error))) =&gt; {
-<a href=#412 id=412 data-nosnippet>412</a>                <span class="macro">tracing::error!</span>(error = %error, <span class="string">"background work stopped abnormally"</span>);
-<a href=#413 id=413 data-nosnippet>413</a>            }
-<a href=#414 id=414 data-nosnippet>414</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) =&gt; <span class="kw">break </span><span class="bool-val">true</span>,
-<a href=#415 id=415 data-nosnippet>415</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; {
-<a href=#416 id=416 data-nosnippet>416</a>                <span class="macro">tracing::warn!</span>(
-<a href=#417 id=417 data-nosnippet>417</a>                    grace_seconds = config.http.shutdown_grace.as_secs(),
-<a href=#418 id=418 data-nosnippet>418</a>                    <span class="string">"stopped background work still running (jobs run again once their lease ends)"
-<a href=#419 id=419 data-nosnippet>419</a>                </span>);
-<a href=#420 id=420 data-nosnippet>420</a>                background.abort_all();
-<a href=#421 id=421 data-nosnippet>421</a>                <span class="kw">while </span>background.join_next().<span class="kw">await</span>.is_some() {}
-<a href=#422 id=422 data-nosnippet>422</a>                <span class="kw">break </span><span class="bool-val">false</span>;
-<a href=#423 id=423 data-nosnippet>423</a>            }
-<a href=#424 id=424 data-nosnippet>424</a>        }
-<a href=#425 id=425 data-nosnippet>425</a>    };
-<a href=#426 id=426 data-nosnippet>426</a>    <span class="comment">// Module sống tới khi máy chủ dừng hẳn: service của chúng nằm trong module. Đóng pool placement (chờ kết nối trả
-<a href=#427 id=427 data-nosnippet>427</a>    // về) rồi mới bỏ module, như `Runtime::close` — chỉ khi máy chủ dừng êm: request bị cắt khi quá hạn vẫn chạy nền
-<a href=#428 id=428 data-nosnippet>428</a>    // và có thể giữ kết nối placement, chờ chúng thì tiến trình không bao giờ thoát. Khi đó bỏ module là đủ (pool tự
-<a href=#429 id=429 data-nosnippet>429</a>    // đóng khi bản sao cuối bị bỏ).
-<a href=#430 id=430 data-nosnippet>430</a>    // Task tách ra chưa xong cũng có thể giữ kết nối placement: như request bị cắt.
-<a href=#431 id=431 data-nosnippet>431</a>    </span><span class="kw">if </span><span class="macro">matches!</span>(outcome, <span class="prelude-val">Ok</span>(Shutdown::Graceful))
-<a href=#432 id=432 data-nosnippet>432</a>        &amp;&amp; finished
-<a href=#433 id=433 data-nosnippet>433</a>        &amp;&amp; background_finished
-<a href=#434 id=434 data-nosnippet>434</a>        &amp;&amp; <span class="kw">let </span><span class="prelude-val">Some</span>(registry) = modules.tenancy()
-<a href=#435 id=435 data-nosnippet>435</a>    {
-<a href=#436 id=436 data-nosnippet>436</a>        autoxide_host::tenancy::close_placements(<span class="kw-2">&amp;</span>registry).<span class="kw">await</span>;
-<a href=#437 id=437 data-nosnippet>437</a>    }
-<a href=#438 id=438 data-nosnippet>438</a>    drop(modules);
-<a href=#439 id=439 data-nosnippet>439</a>    <span class="kw">let </span>closed = database.close().<span class="kw">await</span>.map_err(|error| <span class="macro">format!</span>(<span class="string">"database: {error}"</span>));
-<a href=#440 id=440 data-nosnippet>440</a>    outcome.map_err(|error| <span class="macro">format!</span>(<span class="string">"http: {error}"</span>))<span class="question-mark">?</span>;
-<a href=#441 id=441 data-nosnippet>441</a>    closed
-<a href=#442 id=442 data-nosnippet>442</a>}
-<a href=#443 id=443 data-nosnippet>443</a>
-<a href=#444 id=444 data-nosnippet>444</a><span class="attr">#[cfg(test)]
-<a href=#445 id=445 data-nosnippet>445</a></span><span class="kw">mod </span>tests;
+<a href=#298 id=298 data-nosnippet>298</a>            <span class="kw">async move </span>{
+<a href=#299 id=299 data-nosnippet>299</a>                <span class="comment">// Chép `Instant` ra (kiểu `Copy`): guard của kênh `watch` không được giữ qua `.await`.
+<a href=#300 id=300 data-nosnippet>300</a>                </span><span class="kw">let </span>deadline = cut_off.wait_for(Option::is_some).<span class="kw">await</span>.ok().and_then(|at| <span class="kw-2">*</span>at);
+<a href=#301 id=301 data-nosnippet>301</a>                <span class="kw">match </span>deadline {
+<a href=#302 id=302 data-nosnippet>302</a>                    <span class="prelude-val">Some</span>(deadline) =&gt; tokio::time::sleep_until(deadline).<span class="kw">await</span>,
+<a href=#303 id=303 data-nosnippet>303</a>                    <span class="comment">// Kênh đóng mà chưa có hạn: không bao giờ cắt (bên gửi sống tới cuối hàm này).
+<a href=#304 id=304 data-nosnippet>304</a>                    </span><span class="prelude-val">None </span>=&gt; std::future::pending().<span class="kw">await</span>,
+<a href=#305 id=305 data-nosnippet>305</a>                }
+<a href=#306 id=306 data-nosnippet>306</a>            },
+<a href=#307 id=307 data-nosnippet>307</a>        ));
+<a href=#308 id=308 data-nosnippet>308</a>        <span class="comment">// Gauge tồn đọng: chỉ khi có `/metrics`, và chỉ ở tiến trình chạy việc nền —
+<a href=#309 id=309 data-nosnippet>309</a>        // tiến trình chỉ phục vụ API không đặt cùng gauge lần nữa (Prometheus sẽ thấy chuỗi trùng).
+<a href=#310 id=310 data-nosnippet>310</a>        </span><span class="kw">if </span>config.http.metrics {
+<a href=#311 id=311 data-nosnippet>311</a>            <span class="kw">match </span>modules.backlog_monitor() {
+<a href=#312 id=312 data-nosnippet>312</a>                <span class="prelude-val">Ok</span>(monitor) =&gt; {
+<a href=#313 id=313 data-nosnippet>313</a>                    <span class="kw">let </span>monitor = monitor
+<a href=#314 id=314 data-nosnippet>314</a>                        .every(std::time::Duration::from_secs(
+<a href=#315 id=315 data-nosnippet>315</a>                            config.process.metrics_backlog_seconds,
+<a href=#316 id=316 data-nosnippet>316</a>                        ))
+<a href=#317 id=317 data-nosnippet>317</a>                        .max_database_labels(
+<a href=#318 id=318 data-nosnippet>318</a>                            usize::try_from(config.process.metrics_max_database_labels)
+<a href=#319 id=319 data-nosnippet>319</a>                                .unwrap_or(usize::MAX),
+<a href=#320 id=320 data-nosnippet>320</a>                        );
+<a href=#321 id=321 data-nosnippet>321</a>                    <span class="kw">let </span><span class="kw-2">mut </span>stopped = background_stopped.clone();
+<a href=#322 id=322 data-nosnippet>322</a>                    background.spawn(monitor.run(<span class="kw">async move </span>{
+<a href=#323 id=323 data-nosnippet>323</a>                        <span class="kw">let _ </span>= stopped.wait_for(|stop| <span class="kw-2">*</span>stop).<span class="kw">await</span>;
+<a href=#324 id=324 data-nosnippet>324</a>                    }));
+<a href=#325 id=325 data-nosnippet>325</a>                }
+<a href=#326 id=326 data-nosnippet>326</a>                <span class="prelude-val">Err</span>(error) =&gt; <span class="macro">tracing::error!</span>(error = %error, <span class="string">"cannot watch the queue backlog"</span>),
+<a href=#327 id=327 data-nosnippet>327</a>            }
+<a href=#328 id=328 data-nosnippet>328</a>        }
+<a href=#329 id=329 data-nosnippet>329</a>        <span class="comment">// Chế độ nhiều khách: kiểm migration của các placement mỗi phút.
+<a href=#330 id=330 data-nosnippet>330</a>        </span><span class="kw">if let </span><span class="prelude-val">Some</span>(registry) = modules.tenancy()
+<a href=#331 id=331 data-nosnippet>331</a>            &amp;&amp; registry.mode() == TenancyMode::Multi
+<a href=#332 id=332 data-nosnippet>332</a>        {
+<a href=#333 id=333 data-nosnippet>333</a>            <span class="comment">// Lỗi khai báo migration đã bị chặn lúc khởi động (`RequireApplied`); ở đây chỉ ghi log.
+<a href=#334 id=334 data-nosnippet>334</a>            </span><span class="kw">match </span>autoxide_host::tenancy::placements(<span class="kw-2">&amp;</span>modules, <span class="kw-2">&amp;</span>registry) {
+<a href=#335 id=335 data-nosnippet>335</a>                <span class="prelude-val">Ok</span>(placements) =&gt; {
+<a href=#336 id=336 data-nosnippet>336</a>                    <span class="kw">let </span><span class="kw-2">mut </span>stopped = background_stopped.clone();
+<a href=#337 id=337 data-nosnippet>337</a>                    background.spawn(placements.watch(PLACEMENT_CHECK_EVERY, <span class="kw">async move </span>{
+<a href=#338 id=338 data-nosnippet>338</a>                        <span class="kw">let _ </span>= stopped.wait_for(|stop| <span class="kw-2">*</span>stop).<span class="kw">await</span>;
+<a href=#339 id=339 data-nosnippet>339</a>                    }));
+<a href=#340 id=340 data-nosnippet>340</a>                }
+<a href=#341 id=341 data-nosnippet>341</a>                <span class="prelude-val">Err</span>(error) =&gt; <span class="macro">tracing::error!</span>(error = %error, <span class="string">"cannot watch the placements"</span>),
+<a href=#342 id=342 data-nosnippet>342</a>            }
+<a href=#343 id=343 data-nosnippet>343</a>        }
+<a href=#344 id=344 data-nosnippet>344</a>    }
+<a href=#345 id=345 data-nosnippet>345</a>
+<a href=#346 id=346 data-nosnippet>346</a>    <span class="comment">// Số request API theo khách (hạn mức `kernel.api_requests`): tiến trình phục vụ API
+<a href=#347 id=347 data-nosnippet>347</a>    // ghi gộp vào sổ lượng dùng mỗi phút, và một lần nữa khi dừng.
+<a href=#348 id=348 data-nosnippet>348</a>    </span><span class="kw">if </span>role.serves_api() {
+<a href=#349 id=349 data-nosnippet>349</a>        <span class="kw">let </span>entitlements = modules.entitlements();
+<a href=#350 id=350 data-nosnippet>350</a>        <span class="kw">let </span><span class="kw-2">mut </span>stopped = background_stopped.clone();
+<a href=#351 id=351 data-nosnippet>351</a>        background.spawn(<span class="kw">async move </span>{
+<a href=#352 id=352 data-nosnippet>352</a>            <span class="kw">let </span>node = uuid::Uuid::now_v7().to_string();
+<a href=#353 id=353 data-nosnippet>353</a>            <span class="kw">let </span><span class="kw-2">mut </span>tick = tokio::time::interval(std::time::Duration::from_secs(<span class="number">60</span>));
+<a href=#354 id=354 data-nosnippet>354</a>            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+<a href=#355 id=355 data-nosnippet>355</a>            <span class="kw">loop </span>{
+<a href=#356 id=356 data-nosnippet>356</a>                <span class="comment">// Chỉ chép giá trị `bool` ra: guard của kênh `watch` không được giữ qua `.await`.
+<a href=#357 id=357 data-nosnippet>357</a>                </span><span class="kw">let </span>stop = <span class="macro">tokio::select!</span> {
+<a href=#358 id=358 data-nosnippet>358</a>                    <span class="kw">_ </span>= tick.tick() =&gt; <span class="bool-val">false</span>,
+<a href=#359 id=359 data-nosnippet>359</a>                    changed = stopped.changed() =&gt; changed.is_err() || <span class="kw-2">*</span>stopped.borrow(),
+<a href=#360 id=360 data-nosnippet>360</a>                };
+<a href=#361 id=361 data-nosnippet>361</a>                entitlements.flush_usage(<span class="kw-2">&amp;</span>node, Timestamp::now().as_unix_seconds() / <span class="number">60</span>).<span class="kw">await</span>;
+<a href=#362 id=362 data-nosnippet>362</a>                <span class="kw">if </span>stop {
+<a href=#363 id=363 data-nosnippet>363</a>                    <span class="kw">break</span>;
+<a href=#364 id=364 data-nosnippet>364</a>                }
+<a href=#365 id=365 data-nosnippet>365</a>            }
+<a href=#366 id=366 data-nosnippet>366</a>        });
+<a href=#367 id=367 data-nosnippet>367</a>    }
+<a href=#368 id=368 data-nosnippet>368</a>
+<a href=#369 id=369 data-nosnippet>369</a>    <span class="comment">// Tín hiệu dừng tới thì chưa ngừng nhận kết nối ngay: bật cờ để `/health/ready` trả 503, vẫn
+<a href=#370 id=370 data-nosnippet>370</a>    // phục vụ thêm `drain` để bộ cân bằng tải kịp chuyển request sang tiến trình khác. Hết khoảng
+<a href=#371 id=371 data-nosnippet>371</a>    // đó future này mới xong, và `autoxide_host::http::serve` mới bắt đầu tắt (đếm `shutdown_grace` từ lúc ấy).
+<a href=#372 id=372 data-nosnippet>372</a>    </span>open_files::warn_if_over_open_files(config.http.max_connections);
+<a href=#373 id=373 data-nosnippet>373</a>    <span class="kw">let </span>drain = config.http.drain;
+<a href=#374 id=374 data-nosnippet>374</a>    <span class="comment">// Stream event (SSE) không tự kết thúc: đóng chúng ngay khi bắt đầu tắt, client nối lại sang
+<a href=#375 id=375 data-nosnippet>375</a>    // máy chủ khác bằng `Last-Event-ID`.
+<a href=#376 id=376 data-nosnippet>376</a>    </span><span class="kw">let </span>streams = modules.api::&lt;autoxide_kernel::unstable::event::StreamHub&gt;();
+<a href=#377 id=377 data-nosnippet>377</a>    <span class="comment">// Lúc máy chủ bắt đầu tắt (hết `drain`): hạn `shutdown_grace` tính từ đó cho cả request lẫn task tách ra.
+<a href=#378 id=378 data-nosnippet>378</a>    </span><span class="kw">let </span>(closing_tx, closing) = tokio::sync::oneshot::channel();
+<a href=#379 id=379 data-nosnippet>379</a>    <span class="kw">let </span>shutdown = <span class="kw">async move </span>{
+<a href=#380 id=380 data-nosnippet>380</a>        shutdown.<span class="kw">await</span>;
+<a href=#381 id=381 data-nosnippet>381</a>        draining.start();
+<a href=#382 id=382 data-nosnippet>382</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(streams) = <span class="kw-2">&amp;</span>streams {
+<a href=#383 id=383 data-nosnippet>383</a>            streams.close();
+<a href=#384 id=384 data-nosnippet>384</a>        }
+<a href=#385 id=385 data-nosnippet>385</a>        <span class="kw">if </span>!drain.is_zero() {
+<a href=#386 id=386 data-nosnippet>386</a>            <span class="macro">tracing::info!</span>(drain_seconds = drain.as_secs(), <span class="string">"shutting down: draining"</span>);
+<a href=#387 id=387 data-nosnippet>387</a>            tokio::time::sleep(drain).<span class="kw">await</span>;
+<a href=#388 id=388 data-nosnippet>388</a>        }
+<a href=#389 id=389 data-nosnippet>389</a>        <span class="kw">let _ </span>= closing_tx.send(tokio::time::Instant::now());
+<a href=#390 id=390 data-nosnippet>390</a>    };
+<a href=#391 id=391 data-nosnippet>391</a>    <span class="kw">let </span>outcome =
+<a href=#392 id=392 data-nosnippet>392</a>        autoxide_host::http::serve_with_config(listener, router, shutdown, <span class="kw-2">&amp;</span>config.http).<span class="kw">await</span>;
+<a href=#393 id=393 data-nosnippet>393</a>    <span class="kw">match </span>outcome {
+<a href=#394 id=394 data-nosnippet>394</a>        <span class="prelude-val">Ok</span>(Shutdown::Graceful) =&gt; <span class="macro">tracing::info!</span>(<span class="string">"stopped"</span>),
+<a href=#395 id=395 data-nosnippet>395</a>        <span class="prelude-val">Ok</span>(Shutdown::TimedOut) =&gt; <span class="macro">tracing::warn!</span>(
+<a href=#396 id=396 data-nosnippet>396</a>            grace_seconds = config.http.shutdown_grace.as_secs(),
+<a href=#397 id=397 data-nosnippet>397</a>            <span class="string">"stopped before every request finished; the remaining requests were cut off"
+<a href=#398 id=398 data-nosnippet>398</a>        </span>),
+<a href=#399 id=399 data-nosnippet>399</a>        <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; {}
+<a href=#400 id=400 data-nosnippet>400</a>    }
+<a href=#401 id=401 data-nosnippet>401</a>    <span class="comment">// Task request để lại chạy tiếp (lệnh có `Idempotency-Key` mà client đã ngắt, cùng việc lưu kết quả của nó): chờ
+<a href=#402 id=402 data-nosnippet>402</a>    // trong phần còn lại của `shutdown_grace`, trước khi đóng database — không thì kết quả đã làm mất, key bị khoá tới
+<a href=#403 id=403 data-nosnippet>403</a>    // hết hạn khoá.
+<a href=#404 id=404 data-nosnippet>404</a>    </span><span class="kw">let </span>deadline =
+<a href=#405 id=405 data-nosnippet>405</a>        closing.<span class="kw">await</span>.unwrap_or_else(|<span class="kw">_</span>| tokio::time::Instant::now()) + config.http.shutdown_grace;
+<a href=#406 id=406 data-nosnippet>406</a>    <span class="comment">// Máy chủ đã ngừng: request còn sót (khi hết `shutdown_grace`) không được mở lệnh mới trong lúc đóng database.
+<a href=#407 id=407 data-nosnippet>407</a>    </span>detached.close();
+<a href=#408 id=408 data-nosnippet>408</a>    <span class="kw">let </span>finished = detached::wait(<span class="kw-2">&amp;</span>detached, deadline).<span class="kw">await</span>;
+<a href=#409 id=409 data-nosnippet>409</a>    <span class="kw">let _ </span>= stop_background.send(<span class="bool-val">true</span>);
+<a href=#410 id=410 data-nosnippet>410</a>    <span class="comment">// Việc nền (worker chờ job đang chạy xong, có job hẹn tới vài giờ) cũng có hạn: cùng hạn `shutdown_grace`, tối thiểu
+<a href=#411 id=411 data-nosnippet>411</a>    // vài giây để việc ngắn (ghi gộp lượng dùng) kịp xong. Tới hạn, worker dừng job còn chạy và trả chúng về hàng đợi
+<a href=#412 id=412 data-nosnippet>412</a>    // (worker khác nhận ngay, không chờ hết lease 5 phút); quá thêm `PUT_BACK` thì dừng mọi việc nền — để còn đóng
+<a href=#413 id=413 data-nosnippet>413</a>    // database và đẩy log/trace trước khi orchestrator SIGKILL.
+<a href=#414 id=414 data-nosnippet>414</a>    </span><span class="kw">let </span>background_deadline = deadline.max(tokio::time::Instant::now() + BACKGROUND_FLOOR);
+<a href=#415 id=415 data-nosnippet>415</a>    <span class="kw">let _ </span>= cut_off_background.send(<span class="prelude-val">Some</span>(background_deadline));
+<a href=#416 id=416 data-nosnippet>416</a>    <span class="kw">let </span>background_finished = <span class="kw">loop </span>{
+<a href=#417 id=417 data-nosnippet>417</a>        <span class="kw">match </span>tokio::time::timeout_at(background_deadline + PUT_BACK, background.join_next()).<span class="kw">await
+<a href=#418 id=418 data-nosnippet>418</a>        </span>{
+<a href=#419 id=419 data-nosnippet>419</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(()))) =&gt; {}
+<a href=#420 id=420 data-nosnippet>420</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(<span class="prelude-val">Err</span>(error))) =&gt; {
+<a href=#421 id=421 data-nosnippet>421</a>                <span class="macro">tracing::error!</span>(error = %error, <span class="string">"background work stopped abnormally"</span>);
+<a href=#422 id=422 data-nosnippet>422</a>            }
+<a href=#423 id=423 data-nosnippet>423</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) =&gt; <span class="kw">break </span><span class="bool-val">true</span>,
+<a href=#424 id=424 data-nosnippet>424</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; {
+<a href=#425 id=425 data-nosnippet>425</a>                <span class="macro">tracing::warn!</span>(
+<a href=#426 id=426 data-nosnippet>426</a>                    grace_seconds = config.http.shutdown_grace.as_secs(),
+<a href=#427 id=427 data-nosnippet>427</a>                    <span class="string">"stopped background work still running (jobs run again once their lease ends)"
+<a href=#428 id=428 data-nosnippet>428</a>                </span>);
+<a href=#429 id=429 data-nosnippet>429</a>                background.abort_all();
+<a href=#430 id=430 data-nosnippet>430</a>                <span class="kw">while </span>background.join_next().<span class="kw">await</span>.is_some() {}
+<a href=#431 id=431 data-nosnippet>431</a>                <span class="kw">break </span><span class="bool-val">false</span>;
+<a href=#432 id=432 data-nosnippet>432</a>            }
+<a href=#433 id=433 data-nosnippet>433</a>        }
+<a href=#434 id=434 data-nosnippet>434</a>    };
+<a href=#435 id=435 data-nosnippet>435</a>    <span class="comment">// Module sống tới khi máy chủ dừng hẳn: service của chúng nằm trong module. Đóng pool placement (chờ kết nối trả
+<a href=#436 id=436 data-nosnippet>436</a>    // về) rồi mới bỏ module, như `Runtime::close` — chỉ khi máy chủ dừng êm: request bị cắt khi quá hạn vẫn chạy nền
+<a href=#437 id=437 data-nosnippet>437</a>    // và có thể giữ kết nối placement, chờ chúng thì tiến trình không bao giờ thoát. Khi đó bỏ module là đủ (pool tự
+<a href=#438 id=438 data-nosnippet>438</a>    // đóng khi bản sao cuối bị bỏ).
+<a href=#439 id=439 data-nosnippet>439</a>    // Task tách ra chưa xong cũng có thể giữ kết nối placement: như request bị cắt.
+<a href=#440 id=440 data-nosnippet>440</a>    </span><span class="kw">if </span><span class="macro">matches!</span>(outcome, <span class="prelude-val">Ok</span>(Shutdown::Graceful))
+<a href=#441 id=441 data-nosnippet>441</a>        &amp;&amp; finished
+<a href=#442 id=442 data-nosnippet>442</a>        &amp;&amp; background_finished
+<a href=#443 id=443 data-nosnippet>443</a>        &amp;&amp; <span class="kw">let </span><span class="prelude-val">Some</span>(registry) = modules.tenancy()
+<a href=#444 id=444 data-nosnippet>444</a>    {
+<a href=#445 id=445 data-nosnippet>445</a>        autoxide_host::tenancy::close_placements(<span class="kw-2">&amp;</span>registry).<span class="kw">await</span>;
+<a href=#446 id=446 data-nosnippet>446</a>    }
+<a href=#447 id=447 data-nosnippet>447</a>    drop(modules);
+<a href=#448 id=448 data-nosnippet>448</a>    <span class="kw">let </span>closed = database.close().<span class="kw">await</span>.map_err(|error| <span class="macro">format!</span>(<span class="string">"database: {error}"</span>));
+<a href=#449 id=449 data-nosnippet>449</a>    outcome.map_err(|error| <span class="macro">format!</span>(<span class="string">"http: {error}"</span>))<span class="question-mark">?</span>;
+<a href=#450 id=450 data-nosnippet>450</a>    closed
+<a href=#451 id=451 data-nosnippet>451</a>}
+<a href=#452 id=452 data-nosnippet>452</a>
+<a href=#453 id=453 data-nosnippet>453</a><span class="attr">#[cfg(test)]
+<a href=#454 id=454 data-nosnippet>454</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

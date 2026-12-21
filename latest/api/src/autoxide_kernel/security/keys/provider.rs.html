@@ -64,26 +64,28 @@
 <a href=#64 id=64 data-nosnippet>64</a>    <span class="doccomment">/// Wraps `key` (a data key) with `with`, bound to `aad`.
 <a href=#65 id=65 data-nosnippet>65</a>    </span><span class="kw">async fn </span>wrap(<span class="kw-2">&amp;</span><span class="self">self</span>, with: WrapKey, aad: <span class="kw-2">&amp;</span>[u8], key: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;String, Error&gt;;
 <a href=#66 id=66 data-nosnippet>66</a>
-<a href=#67 id=67 data-nosnippet>67</a>    <span class="doccomment">/// Opens a value made by [`wrap`](Self::wrap) with the same `with` and `aad`.
-<a href=#68 id=68 data-nosnippet>68</a>    </span><span class="kw">async fn </span>unwrap(
-<a href=#69 id=69 data-nosnippet>69</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#70 id=70 data-nosnippet>70</a>        with: WrapKey,
-<a href=#71 id=71 data-nosnippet>71</a>        aad: <span class="kw-2">&amp;</span>[u8],
-<a href=#72 id=72 data-nosnippet>72</a>        wrapped: <span class="kw-2">&amp;</span>str,
-<a href=#73 id=73 data-nosnippet>73</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Zeroizing&lt;Vec&lt;u8&gt;&gt;, Error&gt;;
-<a href=#74 id=74 data-nosnippet>74</a>
-<a href=#75 id=75 data-nosnippet>75</a>    <span class="doccomment">/// Whether `wrapped` should be wrapped again because the key that wrapped it was rotated.
-<a href=#76 id=76 data-nosnippet>76</a>    </span><span class="kw">fn </span>needs_rewrap(<span class="kw-2">&amp;</span><span class="self">self</span>, with: WrapKey, wrapped: <span class="kw-2">&amp;</span>str) -&gt; bool;
-<a href=#77 id=77 data-nosnippet>77</a>
-<a href=#78 id=78 data-nosnippet>78</a>    <span class="doccomment">/// Destroys the key of `tenant`: every data key it wrapped can no longer be opened, also in backups of the
-<a href=#79 id=79 data-nosnippet>79</a>    /// database. Nothing to do when there is no key.
-<a href=#80 id=80 data-nosnippet>80</a>    </span><span class="kw">async fn </span>destroy_tenant_key(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: TenantId) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;;
-<a href=#81 id=81 data-nosnippet>81</a>
-<a href=#82 id=82 data-nosnippet>82</a>    <span class="doccomment">/// After the installation key was rotated: wraps every tenant key this provider keeps with the new
-<a href=#83 id=83 data-nosnippet>83</a>    /// installation key; returns how many were wrapped again. A provider whose tenant keys live in a KMS
-<a href=#84 id=84 data-nosnippet>84</a>    /// rotates them there and keeps the default (nothing to do).
-<a href=#85 id=85 data-nosnippet>85</a>    </span><span class="kw">async fn </span>rewrap_tenant_keys(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
-<a href=#86 id=86 data-nosnippet>86</a>        <span class="prelude-val">Ok</span>(<span class="number">0</span>)
-<a href=#87 id=87 data-nosnippet>87</a>    }
-<a href=#88 id=88 data-nosnippet>88</a>}
+<a href=#67 id=67 data-nosnippet>67</a>    <span class="doccomment">/// Opens a value made by [`wrap`](Self::wrap) with the same `with` and `aad`. A value that does not open with them
+<a href=#68 id=68 data-nosnippet>68</a>    /// (changed, or bound to another AAD) is an error with code `kernel.data_key_unreadable`: callers that check
+<a href=#69 id=69 data-nosnippet>69</a>    /// integrity (the audit chain) report it as tampering rather than as a failure of their own.
+<a href=#70 id=70 data-nosnippet>70</a>    </span><span class="kw">async fn </span>unwrap(
+<a href=#71 id=71 data-nosnippet>71</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#72 id=72 data-nosnippet>72</a>        with: WrapKey,
+<a href=#73 id=73 data-nosnippet>73</a>        aad: <span class="kw-2">&amp;</span>[u8],
+<a href=#74 id=74 data-nosnippet>74</a>        wrapped: <span class="kw-2">&amp;</span>str,
+<a href=#75 id=75 data-nosnippet>75</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Zeroizing&lt;Vec&lt;u8&gt;&gt;, Error&gt;;
+<a href=#76 id=76 data-nosnippet>76</a>
+<a href=#77 id=77 data-nosnippet>77</a>    <span class="doccomment">/// Whether `wrapped` should be wrapped again because the key that wrapped it was rotated.
+<a href=#78 id=78 data-nosnippet>78</a>    </span><span class="kw">fn </span>needs_rewrap(<span class="kw-2">&amp;</span><span class="self">self</span>, with: WrapKey, wrapped: <span class="kw-2">&amp;</span>str) -&gt; bool;
+<a href=#79 id=79 data-nosnippet>79</a>
+<a href=#80 id=80 data-nosnippet>80</a>    <span class="doccomment">/// Destroys the key of `tenant`: every data key it wrapped can no longer be opened, also in backups of the
+<a href=#81 id=81 data-nosnippet>81</a>    /// database. Nothing to do when there is no key.
+<a href=#82 id=82 data-nosnippet>82</a>    </span><span class="kw">async fn </span>destroy_tenant_key(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: TenantId) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;;
+<a href=#83 id=83 data-nosnippet>83</a>
+<a href=#84 id=84 data-nosnippet>84</a>    <span class="doccomment">/// After the installation key was rotated: wraps every tenant key this provider keeps with the new
+<a href=#85 id=85 data-nosnippet>85</a>    /// installation key; returns how many were wrapped again. A provider whose tenant keys live in a KMS
+<a href=#86 id=86 data-nosnippet>86</a>    /// rotates them there and keeps the default (nothing to do).
+<a href=#87 id=87 data-nosnippet>87</a>    </span><span class="kw">async fn </span>rewrap_tenant_keys(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
+<a href=#88 id=88 data-nosnippet>88</a>        <span class="prelude-val">Ok</span>(<span class="number">0</span>)
+<a href=#89 id=89 data-nosnippet>89</a>    }
+<a href=#90 id=90 data-nosnippet>90</a>}
 </code></pre></div></section></main></body></html>

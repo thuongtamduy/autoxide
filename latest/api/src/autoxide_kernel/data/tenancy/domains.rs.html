@@ -189,7 +189,7 @@
 <a href=#189 id=189 data-nosnippet>189</a>
 <a href=#190 id=190 data-nosnippet>190</a><span class="doccomment">/// A row of `kernel_tenant_domains`: a control-plane table that carries `tenant_id` (one row per tenant and
 <a href=#191 id=191 data-nosnippet>191</a>/// domain), read and written through the kernel's control-plane handles — of the row's tenant
-<a href=#192 id=192 data-nosnippet>192</a>/// (`ControlPlane::tenant`) or, to see every tenant's claim on a domain, of every tenant (`all_tenants`).
+<a href=#192 id=192 data-nosnippet>192</a>/// (`ControlPlane::tenant`) or, to see every tenant's claim on a domain, of every tenant (`sweep_all_tenants`).
 <a href=#193 id=193 data-nosnippet>193</a></span><span class="attr">#[derive(<span class="kw">crate</span>::db::Record, Clone, Debug, PartialEq, Eq)]
 <a href=#194 id=194 data-nosnippet>194</a>#[record(table = <span class="string">"kernel_tenant_domains"</span>, scope = tenant)]
 <a href=#195 id=195 data-nosnippet>195</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>DomainRow {

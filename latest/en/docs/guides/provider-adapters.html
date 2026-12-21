@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a provider adapter - Autoxide documentation v0.0.8</title>
+        <title>Writing a provider adapter - Autoxide documentation v0.0.9</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-0b78bfa0.js";
+            window.path_to_searchindex_js = "../../searchindex-a684eaf6.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-f587e06e.js"></script>
+        <script src="../../toc-40164c62.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -339,6 +339,8 @@ has one, declare a tenant setting <code>&lt;module&gt;.connection.&lt;kind&gt;.e
 fixed addresses with <code>Environment::pick</code>; it never types an address. A kernel sandbox tenant never
 reaches a real adapter at all: the kernel gives it the simulated partners.</p>
 <h2 id="5-test-without-the-network"><a class="header" href="#5-test-without-the-network">5. Test without the network</a></h2>
+<p><code>FakeProviderServer</code> is in the test kit’s experimental tier: declare
+<code>autoxide-testkit = { …, features = ["unstable"] }</code> in <code>[dev-dependencies]</code>.</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};

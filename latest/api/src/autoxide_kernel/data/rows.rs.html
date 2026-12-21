@@ -1,175 +1,67 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/data/rows.rs`."><title>rows.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/data/</div>rows.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Row locks and conditional updates: one way for every module when several requests edit the same row.
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/data/rows.rs`."><title>rows.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/data/</div>rows.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-2"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Row locks for kernel code still written on SeaORM: one way when several requests edit the same row.
 <a href=#2 id=2 data-nosnippet>2</a>//!
 <a href=#3 id=3 data-nosnippet>3</a>//! Two tools, behaving the same on SQLite and Postgres:
 <a href=#4 id=4 data-nosnippet>4</a>//!
-<a href=#5 id=5 data-nosnippet>5</a>//! - [`lock`] / [`lock_one`]: read rows and **lock them until the write transaction ends**. Postgres:
-<a href=#6 id=6 data-nosnippet>6</a>//!   `SELECT … FOR UPDATE`; another transaction that wants to lock or edit the same row waits for this one
-<a href=#7 id=7 data-nosnippet>7</a>//!   to finish, then sees the new value. SQLite: a plain `SELECT` is enough, because every write transaction
-<a href=#8 id=8 data-nosnippet>8</a>//!   opened with [`Database::begin_write`](crate::database::Database::begin_write) (`BEGIN
-<a href=#9 id=9 data-nosnippet>9</a>//!   IMMEDIATE`) holds the write permission on the whole database from start to end, so nobody can interleave.
-<a href=#10 id=10 data-nosnippet>10</a>//!   Use it when you must read, check, then write (loop check in a tree, check a permission is still valid…).
-<a href=#11 id=11 data-nosnippet>11</a>//! - [`adjust`]: **conditional add / subtract in a single statement**: `UPDATE … SET c = c + Δ WHERE …`
-<a href=#12 id=12 data-nosnippet>12</a>//!   with a condition that the result stays within bounds, then count the rows changed. This is the standard
-<a href=#13 id=13 data-nosnippet>13</a>//!   way to deduct a balance: no prior read, so no gap between read and write; the balance never drops below
-<a href=#14 id=14 data-nosnippet>14</a>//!   the floor and never overflows `i64` (SQLite silently turns an overflowing integer into a float;
-<a href=#15 id=15 data-nosnippet>15</a>//!   Postgres raises an error; guarding with the condition makes both behave the same).
-<a href=#16 id=16 data-nosnippet>16</a>//!
-<a href=#17 id=17 data-nosnippet>17</a>//! - [`lock_key`]: lock by name until the write transaction ends, when there is no stable row to lock.
-<a href=#18 id=18 data-nosnippet>18</a>//!
-<a href=#19 id=19 data-nosnippet>19</a>//! Lock order against deadlock: when a transaction locks several rows, always lock in the same order (e.g.
-<a href=#20 id=20 data-nosnippet>20</a>//! ascending ID; [`lock`] does so when given an order column), and lock before writing. Two transactions that
-<a href=#21 id=21 data-nosnippet>21</a>//! lock A then B and B then A would wait for each other forever; Postgres detects it and cancels one side
-<a href=#22 id=22 data-nosnippet>22</a>//! with error `40P01` (see [`Database::write_with_retry`](crate::database::Database::write_with_retry)).
-<a href=#23 id=23 data-nosnippet>23</a>
-<a href=#24 id=24 data-nosnippet>24</a></span><span class="kw">use </span>sea_orm::sea_query::{Expr, ExprTrait <span class="kw">as _</span>, IntoCondition};
-<a href=#25 id=25 data-nosnippet>25</a><span class="kw">use </span>sea_orm::{
-<a href=#26 id=26 data-nosnippet>26</a>    ColumnTrait, ConnectionTrait, DbBackend, DbErr, EntityTrait, QueryFilter, QueryOrder,
-<a href=#27 id=27 data-nosnippet>27</a>    QuerySelect, Select,
-<a href=#28 id=28 data-nosnippet>28</a>};
-<a href=#29 id=29 data-nosnippet>29</a><span class="kw">use </span>sha2::{Digest <span class="kw">as _</span>, Sha256};
-<a href=#30 id=30 data-nosnippet>30</a>
-<a href=#31 id=31 data-nosnippet>31</a><span class="doccomment">/// Reads and locks every row that `select` picks, until the end of `transaction`. `order` is the sort column
-<a href=#32 id=32 data-nosnippet>32</a>/// used while locking (usually the primary key): several transactions that lock the same group of rows in
-<a href=#33 id=33 data-nosnippet>33</a>/// the same order do not deadlock. `transaction` must be a WRITE transaction (`Database::begin_write`): on
-<a href=#34 id=34 data-nosnippet>34</a>/// Postgres a read-only transaction rejects `FOR UPDATE`, and outside a transaction the lock is released
-<a href=#35 id=35 data-nosnippet>35</a>/// right after the statement (it takes the generic `ConnectionTrait` type so the function works with both
-<a href=#36 id=36 data-nosnippet>36</a>/// `&amp;DatabaseTransaction` and the `&amp;C` of its caller).
-<a href=#37 id=37 data-nosnippet>37</a></span><span class="kw">pub async fn </span>lock&lt;E: EntityTrait, C: ConnectionTrait&gt;(
-<a href=#38 id=38 data-nosnippet>38</a>    transaction: <span class="kw-2">&amp;</span>C,
-<a href=#39 id=39 data-nosnippet>39</a>    select: Select&lt;E&gt;,
-<a href=#40 id=40 data-nosnippet>40</a>    order: E::Column,
-<a href=#41 id=41 data-nosnippet>41</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;E::Model&gt;, DbErr&gt; {
-<a href=#42 id=42 data-nosnippet>42</a>    <span class="comment">// `lock_exclusive` sinh `FOR UPDATE` trên Postgres và không sinh gì trên SQLite (thư viện
-<a href=#43 id=43 data-nosnippet>43</a>    // bỏ qua mệnh đề khoá ở SQLite) — xem tài liệu đầu file vì sao vậy là đủ.
-<a href=#44 id=44 data-nosnippet>44</a>    </span>select.order_by_asc(order).lock_exclusive().all(transaction).<span class="kw">await
-<a href=#45 id=45 data-nosnippet>45</a></span>}
-<a href=#46 id=46 data-nosnippet>46</a>
-<a href=#47 id=47 data-nosnippet>47</a><span class="doccomment">/// Reads and locks the row that `select` picks (at most one row, e.g. `Entity::find_by_id(id)` with a
-<a href=#48 id=48 data-nosnippet>48</a>/// condition), until the end of `transaction`. `None`: no row matches, including when the row was just
-<a href=#49 id=49 data-nosnippet>49</a>/// changed by another transaction so it no longer matches (Postgres waits for that transaction to finish,
-<a href=#50 id=50 data-nosnippet>50</a>/// then re-evaluates the condition).
-<a href=#51 id=51 data-nosnippet>51</a></span><span class="kw">pub async fn </span>lock_one&lt;E: EntityTrait, C: ConnectionTrait&gt;(
-<a href=#52 id=52 data-nosnippet>52</a>    transaction: <span class="kw-2">&amp;</span>C,
-<a href=#53 id=53 data-nosnippet>53</a>    select: Select&lt;E&gt;,
-<a href=#54 id=54 data-nosnippet>54</a>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;E::Model&gt;, DbErr&gt; {
-<a href=#55 id=55 data-nosnippet>55</a>    select.lock_exclusive().one(transaction).<span class="kw">await
-<a href=#56 id=56 data-nosnippet>56</a></span>}
-<a href=#57 id=57 data-nosnippet>57</a>
-<a href=#58 id=58 data-nosnippet>58</a><span class="doccomment">/// Reads the row that `select` picks (at most one) and holds a **shared lock** until the end of `transaction`:
-<a href=#59 id=59 data-nosnippet>59</a>/// several transactions can hold a shared lock on one row, but a party that wants [`lock_one`]
-<a href=#60 id=60 data-nosnippet>60</a>/// (exclusive lock) or to edit that row waits for them to finish. For example every journal entry holds a
-<a href=#61 id=61 data-nosnippet>61</a>/// shared lock on the accounting period row while closing the books takes an exclusive lock: closing waits
-<a href=#62 id=62 data-nosnippet>62</a>/// for entries being written, and a new entry waits for the close to finish, then sees the period locked.
-<a href=#63 id=63 data-nosnippet>63</a>/// Postgres: `SELECT … FOR SHARE`. SQLite: a plain `SELECT` (every write transaction already holds the write
-<a href=#64 id=64 data-nosnippet>64</a>/// permission on the whole database; see the top of the file).
-<a href=#65 id=65 data-nosnippet>65</a></span><span class="kw">pub async fn </span>lock_one_shared&lt;E: EntityTrait, C: ConnectionTrait&gt;(
-<a href=#66 id=66 data-nosnippet>66</a>    transaction: <span class="kw-2">&amp;</span>C,
-<a href=#67 id=67 data-nosnippet>67</a>    select: Select&lt;E&gt;,
-<a href=#68 id=68 data-nosnippet>68</a>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;E::Model&gt;, DbErr&gt; {
-<a href=#69 id=69 data-nosnippet>69</a>    select.lock_shared().one(transaction).<span class="kw">await
-<a href=#70 id=70 data-nosnippet>70</a></span>}
-<a href=#71 id=71 data-nosnippet>71</a>
-<a href=#72 id=72 data-nosnippet>72</a><span class="doccomment">/// Locks **by name** until the end of the write `transaction`: when two transactions lock the same `key`,
-<a href=#73 id=73 data-nosnippet>73</a>/// the later one waits for the earlier one to commit / roll back. Use it when the work to serialize is not
-<a href=#74 id=74 data-nosnippet>74</a>/// tied to an existing row, e.g. "every recompute of (tenant, language)" when no row exists yet, or when rows
-<a href=#75 id=75 data-nosnippet>75</a>/// are deleted / re-inserted (ID changes) midway so a row lock no longer reliably hits. After taking the
-<a href=#76 id=76 data-nosnippet>76</a>/// lock, re-read everything you need to check: a fresh read sees what earlier transactions committed.
-<a href=#77 id=77 data-nosnippet>77</a>///
-<a href=#78 id=78 data-nosnippet>78</a>/// Postgres: `pg_advisory_xact_lock` with a 64-bit number taken from the SHA-256 of `key` (a collision
-<a href=#79 id=79 data-nosnippet>79</a>/// between two different names only causes an unneeded wait, not a wrong result). SQLite: does nothing; the
-<a href=#80 id=80 data-nosnippet>80</a>/// write transaction opened with [`Database::begin_write`](crate::database::Database::begin_write)
-<a href=#81 id=81 data-nosnippet>81</a>/// (`BEGIN IMMEDIATE`) already holds the write permission on the whole database. `transaction` must be a
-<a href=#82 id=82 data-nosnippet>82</a>/// WRITE transaction (outside a transaction, the Postgres lock is released right after the statement). A
-<a href=#83 id=83 data-nosnippet>83</a>/// transaction that holds several locks always takes them in the same order (e.g. ascending name) to avoid
-<a href=#84 id=84 data-nosnippet>84</a>/// deadlock. Prefix the name with the module (`notes.rename:&lt;…&gt;`).
-<a href=#85 id=85 data-nosnippet>85</a></span><span class="kw">pub async fn </span>lock_key&lt;C: ConnectionTrait&gt;(transaction: <span class="kw-2">&amp;</span>C, key: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;(), DbErr&gt; {
-<a href=#86 id=86 data-nosnippet>86</a>    <span class="kw">let </span>backend = transaction.get_database_backend();
-<a href=#87 id=87 data-nosnippet>87</a>    <span class="kw">if </span>backend != DbBackend::Postgres {
-<a href=#88 id=88 data-nosnippet>88</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#89 id=89 data-nosnippet>89</a>    }
-<a href=#90 id=90 data-nosnippet>90</a>    transaction
-<a href=#91 id=91 data-nosnippet>91</a>        .execute_raw(<span class="kw">crate</span>::database::statement(
-<a href=#92 id=92 data-nosnippet>92</a>            backend,
-<a href=#93 id=93 data-nosnippet>93</a>            <span class="string">"SELECT pg_advisory_xact_lock($1)"</span>,
-<a href=#94 id=94 data-nosnippet>94</a>            [key_number(key).into()],
-<a href=#95 id=95 data-nosnippet>95</a>        ))
-<a href=#96 id=96 data-nosnippet>96</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#97 id=97 data-nosnippet>97</a>    <span class="prelude-val">Ok</span>(())
-<a href=#98 id=98 data-nosnippet>98</a>}
-<a href=#99 id=99 data-nosnippet>99</a>
-<a href=#100 id=100 data-nosnippet>100</a><span class="doccomment">/// Advisory lock number of `key`: the first 8 bytes of its SHA-256, identical on every machine and version.
-<a href=#101 id=101 data-nosnippet>101</a></span><span class="kw">fn </span>key_number(key: <span class="kw-2">&amp;</span>str) -&gt; i64 {
-<a href=#102 id=102 data-nosnippet>102</a>    <span class="kw">let </span>digest = Sha256::digest(key.as_bytes());
-<a href=#103 id=103 data-nosnippet>103</a>    <span class="kw">let </span><span class="kw-2">mut </span>bytes = [<span class="number">0u8</span>; <span class="number">8</span>];
-<a href=#104 id=104 data-nosnippet>104</a>    bytes.copy_from_slice(<span class="kw-2">&amp;</span>digest[..<span class="number">8</span>]);
-<a href=#105 id=105 data-nosnippet>105</a>    i64::from_be_bytes(bytes)
-<a href=#106 id=106 data-nosnippet>106</a>}
-<a href=#107 id=107 data-nosnippet>107</a>
-<a href=#108 id=108 data-nosnippet>108</a><span class="doccomment">/// Bounds for [`adjust`]: the column value AFTER the addition must be within `[floor, ceiling]`.
-<a href=#109 id=109 data-nosnippet>109</a></span><span class="attr">#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-<a href=#110 id=110 data-nosnippet>110</a>#[non_exhaustive]
-<a href=#111 id=111 data-nosnippet>111</a></span><span class="kw">pub struct </span>Bounds {
-<a href=#112 id=112 data-nosnippet>112</a>    <span class="kw">pub </span>floor: i64,
-<a href=#113 id=113 data-nosnippet>113</a>    <span class="kw">pub </span>ceiling: i64,
-<a href=#114 id=114 data-nosnippet>114</a>}
-<a href=#115 id=115 data-nosnippet>115</a>
-<a href=#116 id=116 data-nosnippet>116</a><span class="kw">impl </span>Bounds {
-<a href=#117 id=117 data-nosnippet>117</a>    <span class="doccomment">/// Non-negative: `[0, i64::MAX]`; the balance must not drop below 0.
-<a href=#118 id=118 data-nosnippet>118</a>    </span><span class="kw">pub const </span>NON_NEGATIVE: Bounds = Bounds { floor: <span class="number">0</span>, ceiling: i64::MAX };
-<a href=#119 id=119 data-nosnippet>119</a>    <span class="doccomment">/// Overflow guard only: `[i64::MIN, i64::MAX]` (e.g. a balance allowed to go negative down to its own
-<a href=#120 id=120 data-nosnippet>120</a>    /// limit; then set `floor` to that limit).
-<a href=#121 id=121 data-nosnippet>121</a>    </span><span class="kw">pub const </span>ANY: Bounds = Bounds { floor: i64::MIN, ceiling: i64::MAX };
-<a href=#122 id=122 data-nosnippet>122</a>
-<a href=#123 id=123 data-nosnippet>123</a>    <span class="doccomment">/// `[floor, ceiling]`.
-<a href=#124 id=124 data-nosnippet>124</a>    </span><span class="kw">pub const fn </span>new(floor: i64, ceiling: i64) -&gt; <span class="self">Self </span>{
-<a href=#125 id=125 data-nosnippet>125</a>        Bounds { floor, ceiling }
-<a href=#126 id=126 data-nosnippet>126</a>    }
-<a href=#127 id=127 data-nosnippet>127</a>}
-<a href=#128 id=128 data-nosnippet>128</a>
-<a href=#129 id=129 data-nosnippet>129</a><span class="doccomment">/// Adds `delta` (negative to subtract) to the integer column `column` of the rows matching `filter`, only on
-<a href=#130 id=130 data-nosnippet>130</a>/// rows where the result stays within `bounds`. Returns the number of rows changed; for one row by ID, `1`
-<a href=#131 id=131 data-nosnippet>131</a>/// means deducted / added and `0` means the row does not exist or the amount is insufficient (the service
-<a href=#132 id=132 data-nosnippet>132</a>/// tells them apart if needed, e.g. by re-reading).
-<a href=#133 id=133 data-nosnippet>133</a>///
-<a href=#134 id=134 data-nosnippet>134</a>/// A single `UPDATE` statement, no prior read: on Postgres two concurrent deductions on that row queue up
-<a href=#135 id=135 data-nosnippet>135</a>/// (the later request re-evaluates the condition on the new value); on SQLite there is only one writer anyway.
-<a href=#136 id=136 data-nosnippet>136</a>///
-<a href=#137 id=137 data-nosnippet>137</a>/// ```ignore
-<a href=#138 id=138 data-nosnippet>138</a>/// // Deduct 500 from the balance of wallet `id`, not allowing negative.
-<a href=#139 id=139 data-nosnippet>139</a>/// let changed = rows::adjust::&lt;wallet::Entity, _&gt;(
-<a href=#140 id=140 data-nosnippet>140</a>///     &amp;transaction, wallet::Column::BalanceMinor, wallet::Column::Id.eq(id), -500,
-<a href=#141 id=141 data-nosnippet>141</a>///     Bounds::NON_NEGATIVE,
-<a href=#142 id=142 data-nosnippet>142</a>/// ).await?;
-<a href=#143 id=143 data-nosnippet>143</a>/// if changed == 0 { return Err(insufficient_funds()); }
-<a href=#144 id=144 data-nosnippet>144</a>/// ```
-<a href=#145 id=145 data-nosnippet>145</a></span><span class="kw">pub async fn </span>adjust&lt;E, C&gt;(
-<a href=#146 id=146 data-nosnippet>146</a>    connection: <span class="kw-2">&amp;</span>C,
-<a href=#147 id=147 data-nosnippet>147</a>    column: E::Column,
-<a href=#148 id=148 data-nosnippet>148</a>    filter: <span class="kw">impl </span>IntoCondition,
-<a href=#149 id=149 data-nosnippet>149</a>    delta: i64,
-<a href=#150 id=150 data-nosnippet>150</a>    bounds: Bounds,
-<a href=#151 id=151 data-nosnippet>151</a>) -&gt; <span class="prelude-ty">Result</span>&lt;u64, DbErr&gt;
-<a href=#152 id=152 data-nosnippet>152</a><span class="kw">where
-<a href=#153 id=153 data-nosnippet>153</a>    </span>E: EntityTrait,
-<a href=#154 id=154 data-nosnippet>154</a>    C: ConnectionTrait,
-<a href=#155 id=155 data-nosnippet>155</a>{
-<a href=#156 id=156 data-nosnippet>156</a>    <span class="comment">// Điều kiện `floor &lt;= c + Δ &lt;= ceiling` viết lại thành `floor − Δ &lt;= c &lt;= ceiling − Δ`, để
-<a href=#157 id=157 data-nosnippet>157</a>    // database không phải tính `c + Δ` (có thể tràn) khi xét điều kiện. Tính giới hạn bằng
-<a href=#158 id=158 data-nosnippet>158</a>    // `i128` rồi bỏ vế nào vượt khỏi `i64` — vế đó luôn đúng với mọi giá trị `i64` của cột.
-<a href=#159 id=159 data-nosnippet>159</a>    </span><span class="kw">let </span>low = i128::from(bounds.floor) - i128::from(delta);
-<a href=#160 id=160 data-nosnippet>160</a>    <span class="kw">let </span>high = i128::from(bounds.ceiling) - i128::from(delta);
-<a href=#161 id=161 data-nosnippet>161</a>    <span class="kw">if </span>low &gt; high || low &gt; i128::from(i64::MAX) || high &lt; i128::from(i64::MIN) {
-<a href=#162 id=162 data-nosnippet>162</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="number">0</span>);
-<a href=#163 id=163 data-nosnippet>163</a>    }
-<a href=#164 id=164 data-nosnippet>164</a>    <span class="kw">let </span><span class="kw-2">mut </span>update = E::update_many()
-<a href=#165 id=165 data-nosnippet>165</a>        .col_expr(column, Expr::col(column).add(delta))
-<a href=#166 id=166 data-nosnippet>166</a>        .filter(filter.into_condition());
-<a href=#167 id=167 data-nosnippet>167</a>    <span class="kw">if let </span><span class="prelude-val">Ok</span>(low) = i64::try_from(low) {
-<a href=#168 id=168 data-nosnippet>168</a>        update = update.filter(column.gte(low));
-<a href=#169 id=169 data-nosnippet>169</a>    }
-<a href=#170 id=170 data-nosnippet>170</a>    <span class="kw">if let </span><span class="prelude-val">Ok</span>(high) = i64::try_from(high) {
-<a href=#171 id=171 data-nosnippet>171</a>        update = update.filter(column.lte(high));
-<a href=#172 id=172 data-nosnippet>172</a>    }
-<a href=#173 id=173 data-nosnippet>173</a>    <span class="prelude-val">Ok</span>(update.exec(connection).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected)
-<a href=#174 id=174 data-nosnippet>174</a>}
+<a href=#5 id=5 data-nosnippet>5</a>//! - [`lock_one`]: read a row and **lock it until the write transaction ends**. Postgres: `SELECT … FOR UPDATE`;
+<a href=#6 id=6 data-nosnippet>6</a>//!   another transaction that wants to lock or edit the same row waits for this one to finish, then sees the
+<a href=#7 id=7 data-nosnippet>7</a>//!   new value. SQLite: a plain `SELECT` is enough, because every write transaction opened with
+<a href=#8 id=8 data-nosnippet>8</a>//!   [`Database::begin_write`](crate::database::Database::begin_write) (`BEGIN IMMEDIATE`) holds the write
+<a href=#9 id=9 data-nosnippet>9</a>//!   permission on the whole database from start to end, so nobody can interleave. Use it when you must read,
+<a href=#10 id=10 data-nosnippet>10</a>//!   check, then write (loop check in a tree, check a permission is still valid…).
+<a href=#11 id=11 data-nosnippet>11</a>//! - [`lock_key`]: lock by name until the write transaction ends, when there is no stable row to lock.
+<a href=#12 id=12 data-nosnippet>12</a>//!
+<a href=#13 id=13 data-nosnippet>13</a>//! Lock order against deadlock: when a transaction locks several rows, always lock in the same order (e.g.
+<a href=#14 id=14 data-nosnippet>14</a>//! ascending ID), and lock before writing. Two transactions that lock A then B and B then A would wait for
+<a href=#15 id=15 data-nosnippet>15</a>//! each other forever; Postgres detects it and cancels one side with error `40P01` (see
+<a href=#16 id=16 data-nosnippet>16</a>//! [`Database::write_with_retry`](crate::database::Database::write_with_retry)).
+<a href=#17 id=17 data-nosnippet>17</a>
+<a href=#18 id=18 data-nosnippet>18</a></span><span class="kw">use </span>sea_orm::{ConnectionTrait, DbBackend, DbErr, EntityTrait, QuerySelect, Select};
+<a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>sha2::{Digest <span class="kw">as _</span>, Sha256};
+<a href=#20 id=20 data-nosnippet>20</a>
+<a href=#21 id=21 data-nosnippet>21</a><span class="doccomment">/// Reads and locks the row that `select` picks (at most one row, e.g. `Entity::find_by_id(id)` with a
+<a href=#22 id=22 data-nosnippet>22</a>/// condition), until the end of `transaction`. `None`: no row matches, including when the row was just
+<a href=#23 id=23 data-nosnippet>23</a>/// changed by another transaction so it no longer matches (Postgres waits for that transaction to finish,
+<a href=#24 id=24 data-nosnippet>24</a>/// then re-evaluates the condition).
+<a href=#25 id=25 data-nosnippet>25</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>lock_one&lt;E: EntityTrait, C: ConnectionTrait&gt;(
+<a href=#26 id=26 data-nosnippet>26</a>    transaction: <span class="kw-2">&amp;</span>C,
+<a href=#27 id=27 data-nosnippet>27</a>    select: Select&lt;E&gt;,
+<a href=#28 id=28 data-nosnippet>28</a>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;E::Model&gt;, DbErr&gt; {
+<a href=#29 id=29 data-nosnippet>29</a>    select.lock_exclusive().one(transaction).<span class="kw">await
+<a href=#30 id=30 data-nosnippet>30</a></span>}
+<a href=#31 id=31 data-nosnippet>31</a>
+<a href=#32 id=32 data-nosnippet>32</a><span class="doccomment">/// Locks **by name** until the end of the write `transaction`: when two transactions lock the same `key`,
+<a href=#33 id=33 data-nosnippet>33</a>/// the later one waits for the earlier one to commit / roll back. Use it when the work to serialize is not
+<a href=#34 id=34 data-nosnippet>34</a>/// tied to an existing row, e.g. "every recompute of (tenant, language)" when no row exists yet, or when rows
+<a href=#35 id=35 data-nosnippet>35</a>/// are deleted / re-inserted (ID changes) midway so a row lock no longer reliably hits. After taking the
+<a href=#36 id=36 data-nosnippet>36</a>/// lock, re-read everything you need to check: a fresh read sees what earlier transactions committed.
+<a href=#37 id=37 data-nosnippet>37</a>///
+<a href=#38 id=38 data-nosnippet>38</a>/// Postgres: `pg_advisory_xact_lock` with a 64-bit number taken from the SHA-256 of `key` (a collision
+<a href=#39 id=39 data-nosnippet>39</a>/// between two different names only causes an unneeded wait, not a wrong result). SQLite: does nothing; the
+<a href=#40 id=40 data-nosnippet>40</a>/// write transaction opened with [`Database::begin_write`](crate::database::Database::begin_write)
+<a href=#41 id=41 data-nosnippet>41</a>/// (`BEGIN IMMEDIATE`) already holds the write permission on the whole database. `transaction` must be a
+<a href=#42 id=42 data-nosnippet>42</a>/// WRITE transaction (outside a transaction, the Postgres lock is released right after the statement). A
+<a href=#43 id=43 data-nosnippet>43</a>/// transaction that holds several locks always takes them in the same order (e.g. ascending name) to avoid
+<a href=#44 id=44 data-nosnippet>44</a>/// deadlock. Prefix the name with the module (`notes.rename:&lt;…&gt;`).
+<a href=#45 id=45 data-nosnippet>45</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>lock_key&lt;C: ConnectionTrait&gt;(transaction: <span class="kw-2">&amp;</span>C, key: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;(), DbErr&gt; {
+<a href=#46 id=46 data-nosnippet>46</a>    <span class="kw">let </span>backend = transaction.get_database_backend();
+<a href=#47 id=47 data-nosnippet>47</a>    <span class="kw">if </span>backend != DbBackend::Postgres {
+<a href=#48 id=48 data-nosnippet>48</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#49 id=49 data-nosnippet>49</a>    }
+<a href=#50 id=50 data-nosnippet>50</a>    transaction
+<a href=#51 id=51 data-nosnippet>51</a>        .execute_raw(<span class="kw">crate</span>::database::statement(
+<a href=#52 id=52 data-nosnippet>52</a>            backend,
+<a href=#53 id=53 data-nosnippet>53</a>            <span class="string">"SELECT pg_advisory_xact_lock($1)"</span>,
+<a href=#54 id=54 data-nosnippet>54</a>            [key_number(key).into()],
+<a href=#55 id=55 data-nosnippet>55</a>        ))
+<a href=#56 id=56 data-nosnippet>56</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#57 id=57 data-nosnippet>57</a>    <span class="prelude-val">Ok</span>(())
+<a href=#58 id=58 data-nosnippet>58</a>}
+<a href=#59 id=59 data-nosnippet>59</a>
+<a href=#60 id=60 data-nosnippet>60</a><span class="doccomment">/// Advisory lock number of `key`: the first 8 bytes of its SHA-256, identical on every machine and version.
+<a href=#61 id=61 data-nosnippet>61</a></span><span class="kw">fn </span>key_number(key: <span class="kw-2">&amp;</span>str) -&gt; i64 {
+<a href=#62 id=62 data-nosnippet>62</a>    <span class="kw">let </span>digest = Sha256::digest(key.as_bytes());
+<a href=#63 id=63 data-nosnippet>63</a>    <span class="kw">let </span><span class="kw-2">mut </span>bytes = [<span class="number">0u8</span>; <span class="number">8</span>];
+<a href=#64 id=64 data-nosnippet>64</a>    bytes.copy_from_slice(<span class="kw-2">&amp;</span>digest[..<span class="number">8</span>]);
+<a href=#65 id=65 data-nosnippet>65</a>    i64::from_be_bytes(bytes)
+<a href=#66 id=66 data-nosnippet>66</a>}
 </code></pre></div></section></main></body></html>

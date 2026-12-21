@@ -503,7 +503,7 @@
 <a href=#503 id=503 data-nosnippet>503</a>    <span class="doccomment">/// Every node in the branch of one of `roots` (including those nodes themselves), without duplicates; for
 <a href=#504 id=504 data-nosnippet>504</a>    /// places that must filter by branch in a database OTHER than the one holding the tree (e.g. a combined
 <a href=#505 id=505 data-nosnippet>505</a>    /// reporting store in the root tenant's database), where the subquery of
-<a href=#506 id=506 data-nosnippet>506</a>    /// [`subtree_condition_on`](Self::subtree_condition_on) cannot run.
+<a href=#506 id=506 data-nosnippet>506</a>    /// `subtree_condition_on` cannot run.
 <a href=#507 id=507 data-nosnippet>507</a>    </span><span class="kw">pub async fn </span>descendants&lt;C: <span class="kw">crate</span>::db::Executor&gt;(
 <a href=#508 id=508 data-nosnippet>508</a>        connection: <span class="kw-2">&amp;</span>C,
 <a href=#509 id=509 data-nosnippet>509</a>        tenant: TenantId,
@@ -526,7 +526,7 @@
 <a href=#526 id=526 data-nosnippet>526</a>    }
 <a href=#527 id=527 data-nosnippet>527</a>
 <a href=#528 id=528 data-nosnippet>528</a>    <span class="doccomment">/// The `db` layer's condition "column `column` is a node in the branch of one of `roots`", the same subquery
-<a href=#529 id=529 data-nosnippet>529</a>    /// as [`subtree_condition_on`](Self::subtree_condition_on): `query.filter(OrgTree::subtree(&amp;tenant, &amp;roots,
+<a href=#529 id=529 data-nosnippet>529</a>    /// as `subtree_condition_on`: `query.filter(OrgTree::subtree(&amp;tenant, &amp;roots,
 <a href=#530 id=530 data-nosnippet>530</a>    /// Row::ORG_ID))`. It carries `tenant`: a query of another tenant's handle refuses it. The column may be
 <a href=#531 id=531 data-nosnippet>531</a>    /// nullable (`Option&lt;Uuid&gt;`): a row whose unit is `NULL` is in no branch — and, as in SQL, not outside one either:
 <a href=#532 id=532 data-nosnippet>532</a>    /// `!OrgTree::subtree(…)` drops `NULL` rows too, so add `column.is_null()` yourself when they must stay.

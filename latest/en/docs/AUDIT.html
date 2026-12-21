@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Audit log - Autoxide documentation v0.0.8</title>
+        <title>Audit log - Autoxide documentation v0.0.9</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
+            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-f587e06e.js"></script>
+        <script src="../toc-40164c62.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -183,7 +183,7 @@ system), what, to which record, when, before and after. No module calls it: it w
 emits about its own changes, so a new module is audited without changing <code>audit</code>.</p>
 <h2 id="reading-the-log"><a class="header" href="#reading-the-log">Reading the log</a></h2>
 <p>Endpoint details (filters, paging, errors): OpenAPI under <code>/api/v1/audit</code>; MCP tools <code>audit.list_entries</code>,
-<code>audit.get_entry</code>, <code>audit.verify_chain</code>.</p>
+<code>audit.get_entry</code>, <code>audit.verify_chain</code>, <code>audit.get_verification</code>.</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -192,7 +192,7 @@ emits about its own changes, so a new module is audited without changing <code>a
 <tbody>
 <tr><td>List / one entry</td><td><code>GET /api/v1/audit</code>, <code>GET /api/v1/audit/{id}</code></td><td><code>audit.read</code></td></tr>
 <tr><td>Export (NDJSON / CSV)</td><td><code>GET /api/v1/audit/export?format=ndjson|csv</code></td><td><code>audit.read</code></td></tr>
-<tr><td>Tamper check</td><td><code>GET /api/v1/audit/verification</code></td><td><code>audit.verify</code> at the root unit</td></tr>
+<tr><td>Tamper check: start / latest result</td><td><code>POST</code> / <code>GET /api/v1/audit/verification</code></td><td><code>audit.verify</code> at the root unit</td></tr>
 <tr><td>Recent activity as sentences</td><td><code>GET /api/v1/audit/activity</code></td><td>signed in</td></tr>
 <tr><td>Activity of one record</td><td><code>GET /api/v1/kernel/records/{kind}/{id}/activity</code></td><td>able to read the record</td></tr>
 </tbody>
@@ -226,16 +226,19 @@ minutes outside the database, so even a rebuilt chain is detected (setup:
 <a href="OPERATIONS.html#keys-for-encrypted-data-and-the-audit-log">OPERATIONS</a>).</p>
 <p>Checks (all read-only):</p>
 <ul>
-<li><code>GET /api/v1/audit/verification</code> / tool <code>audit.verify_chain</code>: the caller’s tenant; <code>intact</code> with the entry count, or
-<code>broken</code> with the first bad entry and why; <code>removed_before</code> after a purge. Reads the whole log (slow on large
-tenants). Not through an API key for selected records.</li>
+<li><code>POST /api/v1/audit/verification</code> / tool <code>audit.verify_chain</code> queues a check of the caller’s tenant (job
+<code>audit.verify_chain</code>: it reads the whole log, so it runs in the background); <code>GET</code> / tool <code>audit.get_verification</code>
+returns the latest result: <code>intact</code> with the entry count, <code>broken</code> with the first bad entry and why, or <code>unchecked</code>;
+<code>removed_before</code> after a purge; <code>pending</code> while a check waits or runs. The stored result is signed with the tenant’s
+chain key: changed in the database, it reads as <code>broken</code>. Not through an API key for selected records.</li>
 <li><code>autoxide doctor</code>: every tenant and the latest checkpoint.</li>
 <li>Task <code>audit.verify_anchors</code>: every tenant against every checkpoint.</li>
 </ul>
 <p><strong>Rotate the chain key</strong> of every tenant: stop every server writing to the database, then
 <code>autoxide task audit.rotate_chain_key confirm=true</code>. It first checks every chain and the latest checkpoint (any
 mismatch → changes nothing); then per tenant retires the key, re-signs with the new key the proofs kept for deleted
-accounts (records, kept past retention, that their entries were erased on purpose) and adds <code>audit.chain_key_changed</code>.
+accounts (records, kept past retention, that their entries were erased on purpose) and the proofs of entries whose data
+the upgrade <code>u0003_unkeyed_hashes</code> removed, and adds <code>audit.chain_key_changed</code>.
 Afterwards only proofs signed with the current key count. If it stopped half way, new entries and the retention purge
 are refused and <code>autoxide doctor</code> reports it: rerun with <code>resume=true</code> — only if you started that rotation yourself
 (with no checkpoint store, also <code>without_checkpoints=true</code>). Audit events refused meanwhile are redelivered and land
@@ -249,9 +252,33 @@ among failed events after 10 attempts.</p>
 <code>password_hash</code>, <code>pin_code</code>). Kept: a name whose last word only describes the secret (<code>id</code>, <code>ids</code>, <code>at</code>, <code>count</code>,
 <code>changed</code>, <code>kind</code>, <code>type</code>, <code>name</code>, <code>expires</code>, <code>hint</code>, <code>set</code>, <code>enabled</code>: <code>token_id</code>, <code>password_changed_at</code>) and
 <code>true</code> / <code>false</code> / <code>null</code> values. This is a safety net: modules must never put secrets in events.</li>
-<li>Emails of people without an account (invitations, failed deliveries) are stored only as a SHA-256 hash.</li>
+<li>Fields an event declares <code>hashed</code> (emails of people without an account in invitations, verified phone numbers) are
+stored only as a keyed hash per tenant: <code>hmac:&lt;hex&gt;</code>, HMAC-SHA256 with a key derived from the server’s root key for
+that tenant. The same value gives the same hash within a tenant (entries can be matched), another value or tenant
+another hash; a new root key gives new hashes, and entries copied to another tenant by a split or merge keep the
+hash of the tenant they came from. Entries an older version wrote with a plain SHA-256 (<code>sha256:</code>) have their data
+removed by the data upgrade <code>u0003_unkeyed_hashes</code>, which keeps the chain checkable (a signed proof per entry); as
+when an account is deleted, the entry keeps who did what, when and the request origin, but loses <code>access</code> (it lies in
+<code>details</code>). A
+tenant whose chain or chain key does not verify is left as it is: the <code>audit.unkeyed_hashes</code> doctor check counts
+what remains; once the chain is repaired, stop every server and run
+<code>autoxide task audit.clear_unkeyed_hashes confirm=true</code>: it checks each such tenant’s whole chain while holding its
+head (so no server may write). It reads the entries in batches of 500, but checks and changes one tenant in one
+transaction (the check must hold the chain head). Running it while <code>audit.rotate_chain_key</code> runs loses no proof: the
+rotation’s last batches check the proofs again from the start and sign again, a batch at a time, any proof signed with
+the key just retired; the task reads the keys again while they keep changing under it, up to five rounds, then reports
+the tenant as not finished (“run the task again”, not a broken chain). On SQLite run them one after the other: the rotation waits for the
+single write connection and can time out, leaving a rotation to finish with <code>resume=true</code>. The upgrade checks the
+whole chain of every tenant that has such entries, so it takes longer on a large audit log, and it cannot be rolled
+back once it removed data. Keep the root key out of
+the database (<code>AUTOXIDE_SECRET_KEY</code>): with the key stored in the database, a copy of the database holds both.</li>
 <li>Account deleted → before / after / details of every entry about it are erased; who did what and when stays, and the
 chain still checks.</li>
+<li><strong>Request origin:</strong> an entry recorded during an API request keeps its request id, client IP address and source port
+(<code>origin</code>; filter <code>request_id=</code> to match the server’s request log). This is the system log of sign-ins
+(<code>auth.signed_in</code>, <code>auth.signed_out</code>…) and changes the law requires (Decree 333/2026/ND-CP Article 16(6)(b)–(c)): it
+is kept for the whole retention period, also after the account or the tenant is deleted, and signed so a change
+shows as <code>broken</code>. IP and port are personal data: shown only with <code>audit.read_origin</code> at the root unit.</li>
 </ul>
 <h2 id="how-long-entries-are-kept"><a class="header" href="#how-long-entries-are-kept">How long entries are kept</a></h2>
 <p><code>AUTOXIDE_AUDIT_RETENTION_MONTHS</code> (default and minimum 12; a month = 31 days; lower stops the program at startup).

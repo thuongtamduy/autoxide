@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["all_tenants","break_read_replica","control_plane","register_control_plane","register_tenant_tables","serve_reads_from","tenant_directory"]};

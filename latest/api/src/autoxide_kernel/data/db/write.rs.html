@@ -18,7 +18,7 @@
 <a href=#18 id=18 data-nosnippet>18</a>/// tenant handle, a row of another tenant — reported the same way, so the other tenant stays invisible).
 <a href=#19 id=19 data-nosnippet>19</a></span><span class="kw">pub const </span>UNIQUE_VIOLATION: <span class="kw-2">&amp;</span>str = <span class="string">"db.unique_violation"</span>;
 <a href=#20 id=20 data-nosnippet>20</a>
-<a href=#21 id=21 data-nosnippet>21</a><span class="doccomment">/// Whether `error` is a unique violation of an `insert` / `update` ([`UNIQUE_VIOLATION`]); the service turns
+<a href=#21 id=21 data-nosnippet>21</a><span class="doccomment">/// Whether `error` is a unique violation of an `insert` / `update` (`UNIQUE_VIOLATION`); the service turns
 <a href=#22 id=22 data-nosnippet>22</a>/// it into its own code (`notes.title_taken`).
 <a href=#23 id=23 data-nosnippet>23</a></span><span class="kw">pub fn </span>is_unique_violation(error: <span class="kw-2">&amp;</span>Error) -&gt; bool {
 <a href=#24 id=24 data-nosnippet>24</a>    error.code() == UNIQUE_VIOLATION
@@ -237,7 +237,7 @@
 <a href=#237 id=237 data-nosnippet>237</a>
 <a href=#238 id=238 data-nosnippet>238</a>    <span class="doccomment">/// `ON CONFLICT (target) DO UPDATE SET &lt;update&gt; = excluded.&lt;update&gt;`. On a tenant handle the kernel adds
 <a href=#239 id=239 data-nosnippet>239</a>    /// the condition "the existing row belongs to this tenant": a unique key without `tenant_id` can never
-<a href=#240 id=240 data-nosnippet>240</a>    /// let one tenant overwrite another tenant's row — such a collision is [`UNIQUE_VIOLATION`]. `update`
+<a href=#240 id=240 data-nosnippet>240</a>    /// let one tenant overwrite another tenant's row — such a collision is `UNIQUE_VIOLATION`. `update`
 <a href=#241 id=241 data-nosnippet>241</a>    /// lists settable columns (`R::X.updated()`), so `tenant_id` cannot be in it:
 <a href=#242 id=242 data-nosnippet>242</a>    ///
 <a href=#243 id=243 data-nosnippet>243</a>    /// ```compile_fail,E0599
@@ -283,7 +283,7 @@
 <a href=#283 id=283 data-nosnippet>283</a>    /// value of its expression, whose columns read the existing row — a counter that adds up without a prior read
 <a href=#284 id=284 data-nosnippet>284</a>    /// (`[R::FAILURES.set_to(R::FAILURES.expr() + Expr::value(1))]`); concurrent upserts of the same key all count.
 <a href=#285 id=285 data-nosnippet>285</a>    /// The tenant rule is the one of [`on_conflict_update`](Self::on_conflict_update): on a tenant handle the update
-<a href=#286 id=286 data-nosnippet>286</a>    /// only touches a row of this tenant, and a collision with a row of another tenant is [`UNIQUE_VIOLATION`]. An
+<a href=#286 id=286 data-nosnippet>286</a>    /// only touches a row of this tenant, and a collision with a row of another tenant is `UNIQUE_VIOLATION`. An
 <a href=#287 id=287 data-nosnippet>287</a>    /// empty `set` is an error when the insert runs (use [`on_conflict_do_nothing`](Self::on_conflict_do_nothing)).
 <a href=#288 id=288 data-nosnippet>288</a>    </span><span class="attr">#[must_use]
 <a href=#289 id=289 data-nosnippet>289</a>    </span><span class="kw">pub fn </span>on_conflict_set&lt;<span class="kw">const </span>N: usize, <span class="kw">const </span>M: usize&gt;(
@@ -490,7 +490,7 @@
 <a href=#490 id=490 data-nosnippet>490</a>        <span class="self">self</span>.shown = <span class="kw">super</span>::trash::Shown::All;
 <a href=#491 id=491 data-nosnippet>491</a>    }
 <a href=#492 id=492 data-nosnippet>492</a>
-<a href=#493 id=493 data-nosnippet>493</a>    <span class="doccomment">/// `SET column = value`. Only [`Settable`] values: the tenant column is not, so it cannot move a row
+<a href=#493 id=493 data-nosnippet>493</a>    <span class="doccomment">/// `SET column = value`. Only `Settable` values: the tenant column is not, so it cannot move a row
 <a href=#494 id=494 data-nosnippet>494</a>    /// to another tenant:
 <a href=#495 id=495 data-nosnippet>495</a>    ///
 <a href=#496 id=496 data-nosnippet>496</a>    /// ```compile_fail,E0277

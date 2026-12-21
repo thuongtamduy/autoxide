@@ -18,7 +18,7 @@
 <a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>std::path::PathBuf;
 <a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>std::time::Duration;
 <a href=#20 id=20 data-nosnippet>20</a>
-<a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span>autoxide_auth::api::{Accounts, NewAccount, TenantAdmins};
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span>autoxide_auth::api::{AccountRecovery, Accounts, NewAccount, TenantAdmins};
 <a href=#22 id=22 data-nosnippet>22</a><span class="kw">use </span>autoxide_host::migration::MigrationLock;
 <a href=#23 id=23 data-nosnippet>23</a><span class="kw">use </span>autoxide_host::tenancy::PlacementMigrationQueue;
 <a href=#24 id=24 data-nosnippet>24</a><span class="kw">use </span>autoxide_kernel::config::{ConfigReader, Invalid, Setting};
@@ -137,422 +137,435 @@
 <a href=#137 id=137 data-nosnippet>137</a>    <span class="kw">pub </span>password: PasswordSource,
 <a href=#138 id=138 data-nosnippet>138</a>    <span class="doccomment">/// Nơi ghi mật khẩu tự sinh (`AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_OUT`).
 <a href=#139 id=139 data-nosnippet>139</a>    </span><span class="kw">pub </span>password_out: PathBuf,
-<a href=#140 id=140 data-nosnippet>140</a>}
-<a href=#141 id=141 data-nosnippet>141</a>
-<a href=#142 id=142 data-nosnippet>142</a><span class="doccomment">/// Mật khẩu của quản trị viên đầu tiên lấy từ đâu.
-<a href=#143 id=143 data-nosnippet>143</a></span><span class="attr">#[derive(Clone)]
-<a href=#144 id=144 data-nosnippet>144</a></span><span class="kw">pub enum </span>PasswordSource {
-<a href=#145 id=145 data-nosnippet>145</a>    Value(String),
-<a href=#146 id=146 data-nosnippet>146</a>    File(PathBuf),
-<a href=#147 id=147 data-nosnippet>147</a>    Generate,
-<a href=#148 id=148 data-nosnippet>148</a>}
-<a href=#149 id=149 data-nosnippet>149</a>
-<a href=#150 id=150 data-nosnippet>150</a><span class="comment">// Tự viết `Debug` thay vì `derive`: không bao giờ in mật khẩu, kể cả khi in cả cấu hình để gỡ lỗi.
-<a href=#151 id=151 data-nosnippet>151</a></span><span class="kw">impl </span>fmt::Debug <span class="kw">for </span>PasswordSource {
-<a href=#152 id=152 data-nosnippet>152</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; fmt::Result {
-<a href=#153 id=153 data-nosnippet>153</a>        <span class="kw">match </span><span class="self">self </span>{
-<a href=#154 id=154 data-nosnippet>154</a>            PasswordSource::Value(<span class="kw">_</span>) =&gt; f.write_str(<span class="string">"Value(***)"</span>),
-<a href=#155 id=155 data-nosnippet>155</a>            PasswordSource::File(path) =&gt; f.debug_tuple(<span class="string">"File"</span>).field(path).finish(),
-<a href=#156 id=156 data-nosnippet>156</a>            PasswordSource::Generate =&gt; f.write_str(<span class="string">"Generate"</span>),
-<a href=#157 id=157 data-nosnippet>157</a>        }
-<a href=#158 id=158 data-nosnippet>158</a>    }
-<a href=#159 id=159 data-nosnippet>159</a>}
-<a href=#160 id=160 data-nosnippet>160</a>
-<a href=#161 id=161 data-nosnippet>161</a><span class="kw">impl </span>StartupConfig {
-<a href=#162 id=162 data-nosnippet>162</a>    <span class="kw">pub fn </span>read(reader: <span class="kw-2">&amp;mut </span>ConfigReader&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>, Invalid&gt; {
-<a href=#163 id=163 data-nosnippet>163</a>        <span class="kw">let </span>migrate = reader.get::&lt;bool&gt;(<span class="kw-2">&amp;</span>MIGRATE_ON_START);
-<a href=#164 id=164 data-nosnippet>164</a>        <span class="kw">let </span>email = reader.optional::&lt;String&gt;(<span class="kw-2">&amp;</span>BOOTSTRAP_ADMIN_EMAIL);
-<a href=#165 id=165 data-nosnippet>165</a>        <span class="kw">let </span>password = reader.optional::&lt;String&gt;(<span class="kw-2">&amp;</span>BOOTSTRAP_ADMIN_PASSWORD);
-<a href=#166 id=166 data-nosnippet>166</a>        <span class="kw">let </span>password_file = reader.optional::&lt;PathBuf&gt;(<span class="kw-2">&amp;</span>BOOTSTRAP_ADMIN_PASSWORD_FILE);
-<a href=#167 id=167 data-nosnippet>167</a>        <span class="kw">let </span>tasks = reader.optional_with(<span class="kw-2">&amp;</span>STARTUP_TASKS, parse_tasks);
-<a href=#168 id=168 data-nosnippet>168</a>        <span class="kw">let </span>unchecked = reader.optional_with(<span class="kw-2">&amp;</span>UNCHECKED_PLACEMENTS, |raw| {
-<a href=#169 id=169 data-nosnippet>169</a>            <span class="prelude-val">Ok</span>::&lt;Vec&lt;String&gt;, String&gt;(
-<a href=#170 id=170 data-nosnippet>170</a>                raw.split(<span class="string">','</span>)
-<a href=#171 id=171 data-nosnippet>171</a>                    .map(str::trim)
-<a href=#172 id=172 data-nosnippet>172</a>                    .filter(|name| !name.is_empty())
-<a href=#173 id=173 data-nosnippet>173</a>                    .map(str::to_owned)
-<a href=#174 id=174 data-nosnippet>174</a>                    .collect(),
-<a href=#175 id=175 data-nosnippet>175</a>            )
-<a href=#176 id=176 data-nosnippet>176</a>        });
-<a href=#177 id=177 data-nosnippet>177</a>        <span class="kw">let </span>password_out = reader.get::&lt;PathBuf&gt;(<span class="kw-2">&amp;</span>BOOTSTRAP_ADMIN_PASSWORD_OUT);
-<a href=#178 id=178 data-nosnippet>178</a>        <span class="comment">// Chỉ `doctor` dùng: giá trị lạ không được làm `serve` từ chối khởi động, nên đọc dễ dãi (chỉ `false` / `0` / `no` /
-<a href=#179 id=179 data-nosnippet>179</a>        // `off` là tắt).
-<a href=#180 id=180 data-nosnippet>180</a>        </span><span class="kw">let </span>update_check = reader.get_with(<span class="kw-2">&amp;</span>UPDATE_CHECK, |raw| {
-<a href=#181 id=181 data-nosnippet>181</a>            <span class="prelude-val">Ok</span>::&lt;bool, String&gt;(!<span class="macro">matches!</span>(
-<a href=#182 id=182 data-nosnippet>182</a>                raw.trim().to_ascii_lowercase().as_str(),
-<a href=#183 id=183 data-nosnippet>183</a>                <span class="string">"false" </span>| <span class="string">"0" </span>| <span class="string">"no" </span>| <span class="string">"off"
-<a href=#184 id=184 data-nosnippet>184</a>            </span>))
-<a href=#185 id=185 data-nosnippet>185</a>        });
-<a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">let </span>(migrate, email, password, password_file, tasks, password_out, update_check) =
-<a href=#187 id=187 data-nosnippet>187</a>            (migrate<span class="question-mark">?</span>, email<span class="question-mark">?</span>, password<span class="question-mark">?</span>, password_file<span class="question-mark">?</span>, tasks<span class="question-mark">?</span>, password_out<span class="question-mark">?</span>, update_check<span class="question-mark">?</span>);
-<a href=#188 id=188 data-nosnippet>188</a>        <span class="kw">let </span>unchecked_placements = unchecked<span class="question-mark">?</span>.unwrap_or_default();
-<a href=#189 id=189 data-nosnippet>189</a>        <span class="kw">let </span>email = email.map(|email| email.trim().to_owned()).filter(|email| !email.is_empty());
-<a href=#190 id=190 data-nosnippet>190</a>        <span class="kw">let </span>password = <span class="kw">match </span>(password, password_file) {
-<a href=#191 id=191 data-nosnippet>191</a>            (<span class="prelude-val">Some</span>(<span class="kw">_</span>), <span class="prelude-val">Some</span>(<span class="kw">_</span>)) =&gt; {
-<a href=#192 id=192 data-nosnippet>192</a>                <span class="kw">return </span>reader.reject(
-<a href=#193 id=193 data-nosnippet>193</a>                    <span class="kw-2">&amp;</span>BOOTSTRAP_ADMIN_PASSWORD_FILE,
-<a href=#194 id=194 data-nosnippet>194</a>                    <span class="string">"set AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD or AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE, \
-<a href=#195 id=195 data-nosnippet>195</a>                     not both"</span>,
-<a href=#196 id=196 data-nosnippet>196</a>                );
-<a href=#197 id=197 data-nosnippet>197</a>            }
-<a href=#198 id=198 data-nosnippet>198</a>            (<span class="prelude-val">Some</span>(value), <span class="prelude-val">None</span>) =&gt; <span class="prelude-val">Some</span>(PasswordSource::Value(value)),
-<a href=#199 id=199 data-nosnippet>199</a>            (<span class="prelude-val">None</span>, <span class="prelude-val">Some</span>(path)) =&gt; <span class="prelude-val">Some</span>(PasswordSource::File(path)),
-<a href=#200 id=200 data-nosnippet>200</a>            (<span class="prelude-val">None</span>, <span class="prelude-val">None</span>) =&gt; <span class="prelude-val">None</span>,
-<a href=#201 id=201 data-nosnippet>201</a>        };
-<a href=#202 id=202 data-nosnippet>202</a>        <span class="kw">let </span>admin = <span class="kw">match </span>(email, password) {
-<a href=#203 id=203 data-nosnippet>203</a>            (<span class="prelude-val">Some</span>(email), password) =&gt; <span class="prelude-val">Some</span>(AdminBootstrap {
-<a href=#204 id=204 data-nosnippet>204</a>                email,
-<a href=#205 id=205 data-nosnippet>205</a>                password: password.unwrap_or(PasswordSource::Generate),
-<a href=#206 id=206 data-nosnippet>206</a>                password_out,
-<a href=#207 id=207 data-nosnippet>207</a>            }),
-<a href=#208 id=208 data-nosnippet>208</a>            (<span class="prelude-val">None</span>, <span class="prelude-val">Some</span>(<span class="kw">_</span>)) =&gt; {
-<a href=#209 id=209 data-nosnippet>209</a>                <span class="kw">return </span>reader.reject(
-<a href=#210 id=210 data-nosnippet>210</a>                    <span class="kw-2">&amp;</span>BOOTSTRAP_ADMIN_EMAIL,
-<a href=#211 id=211 data-nosnippet>211</a>                    <span class="string">"a bootstrap administrator password is set but not the email; set \
-<a href=#212 id=212 data-nosnippet>212</a>                     AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL too"</span>,
-<a href=#213 id=213 data-nosnippet>213</a>                );
-<a href=#214 id=214 data-nosnippet>214</a>            }
-<a href=#215 id=215 data-nosnippet>215</a>            (<span class="prelude-val">None</span>, <span class="prelude-val">None</span>) =&gt; <span class="prelude-val">None</span>,
-<a href=#216 id=216 data-nosnippet>216</a>        };
-<a href=#217 id=217 data-nosnippet>217</a>        <span class="prelude-val">Ok</span>(StartupConfig {
-<a href=#218 id=218 data-nosnippet>218</a>            migrate,
-<a href=#219 id=219 data-nosnippet>219</a>            admin,
-<a href=#220 id=220 data-nosnippet>220</a>            tasks: tasks.unwrap_or_default(),
-<a href=#221 id=221 data-nosnippet>221</a>            update_check,
-<a href=#222 id=222 data-nosnippet>222</a>            unchecked_placements,
-<a href=#223 id=223 data-nosnippet>223</a>        })
-<a href=#224 id=224 data-nosnippet>224</a>    }
-<a href=#225 id=225 data-nosnippet>225</a>
-<a href=#226 id=226 data-nosnippet>226</a>    <span class="doccomment">/// Có việc nào phải làm dưới khoá không.
-<a href=#227 id=227 data-nosnippet>227</a>    </span><span class="kw">fn </span>has_work(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#228 id=228 data-nosnippet>228</a>        <span class="self">self</span>.migrate || <span class="self">self</span>.admin.is_some() || !<span class="self">self</span>.tasks.is_empty()
-<a href=#229 id=229 data-nosnippet>229</a>    }
-<a href=#230 id=230 data-nosnippet>230</a>}
-<a href=#231 id=231 data-nosnippet>231</a>
-<a href=#232 id=232 data-nosnippet>232</a><span class="doccomment">/// `a.b, c.d` → `["a.b", "c.d"]`; mỗi tên phải có dạng `&lt;module&gt;.&lt;task&gt;`.
-<a href=#233 id=233 data-nosnippet>233</a></span><span class="kw">fn </span>parse_tasks(raw: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;String&gt;, String&gt; {
-<a href=#234 id=234 data-nosnippet>234</a>    <span class="kw">let </span><span class="kw-2">mut </span>tasks = Vec::new();
-<a href=#235 id=235 data-nosnippet>235</a>    <span class="kw">for </span>name <span class="kw">in </span>raw.split(<span class="string">','</span>).map(str::trim).filter(|name| !name.is_empty()) {
-<a href=#236 id=236 data-nosnippet>236</a>        <span class="kw">match </span>name.split_once(<span class="string">'.'</span>) {
-<a href=#237 id=237 data-nosnippet>237</a>            <span class="prelude-val">Some</span>((module, task)) <span class="kw">if </span>!module.is_empty() &amp;&amp; !task.is_empty() =&gt; {
-<a href=#238 id=238 data-nosnippet>238</a>                tasks.push(name.to_owned());
-<a href=#239 id=239 data-nosnippet>239</a>            }
-<a href=#240 id=240 data-nosnippet>240</a>            <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"`{name}` is not a task name; write `&lt;module&gt;.&lt;task&gt;`"</span>)),
-<a href=#241 id=241 data-nosnippet>241</a>        }
-<a href=#242 id=242 data-nosnippet>242</a>    }
-<a href=#243 id=243 data-nosnippet>243</a>    <span class="prelude-val">Ok</span>(tasks)
-<a href=#244 id=244 data-nosnippet>244</a>}
-<a href=#245 id=245 data-nosnippet>245</a>
-<a href=#246 id=246 data-nosnippet>246</a><span class="doccomment">/// Khoá đang giữ trong lúc chuẩn bị; `None` khi không có việc gì.
-<a href=#247 id=247 data-nosnippet>247</a></span><span class="kw">pub struct </span>Prepared(<span class="prelude-ty">Option</span>&lt;MigrationLock&gt;);
-<a href=#248 id=248 data-nosnippet>248</a>
-<a href=#249 id=249 data-nosnippet>249</a><span class="doccomment">/// Phần trước khi dựng chương trình: lấy khoá (nếu có việc), rồi migrate (nếu bật).
-<a href=#250 id=250 data-nosnippet>250</a></span><span class="kw">pub async fn </span>before_start(settings: <span class="kw-2">&amp;</span>Settings) -&gt; <span class="prelude-ty">Result</span>&lt;Prepared, String&gt; {
-<a href=#251 id=251 data-nosnippet>251</a>    <span class="kw">let </span>startup = <span class="kw-2">&amp;</span>settings.startup;
-<a href=#252 id=252 data-nosnippet>252</a>    <span class="kw">if </span>!startup.has_work() {
-<a href=#253 id=253 data-nosnippet>253</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(Prepared(<span class="prelude-val">None</span>));
-<a href=#254 id=254 data-nosnippet>254</a>    }
-<a href=#255 id=255 data-nosnippet>255</a>    <span class="kw">let </span>database_config = <span class="kw-2">&amp;</span>settings.config.database;
-<a href=#256 id=256 data-nosnippet>256</a>    <span class="kw">let </span>lock = MigrationLock::acquire(database_config, LOCK_WAIT)
-<a href=#257 id=257 data-nosnippet>257</a>        .<span class="kw">await
-<a href=#258 id=258 data-nosnippet>258</a>        </span>.map_err(|error| error.to_string())<span class="question-mark">?</span>;
-<a href=#259 id=259 data-nosnippet>259</a>    <span class="kw">if </span>startup.migrate {
-<a href=#260 id=260 data-nosnippet>260</a>        <span class="kw">let </span>migrated = <span class="kw">async </span>{
-<a href=#261 id=261 data-nosnippet>261</a>            <span class="kw">let </span>migrator = settings.modules.migrator().map_err(|error| error.to_string())<span class="question-mark">?</span>;
-<a href=#262 id=262 data-nosnippet>262</a>            <span class="kw">let </span>database =
-<a href=#263 id=263 data-nosnippet>263</a>                Database::connect(database_config).<span class="kw">await</span>.map_err(|error| error.to_string())<span class="question-mark">?</span>;
-<a href=#264 id=264 data-nosnippet>264</a>            <span class="kw">let </span>applied = migrator.up(<span class="kw-2">&amp;</span>database).<span class="kw">await</span>.map_err(|error| error.to_string());
-<a href=#265 id=265 data-nosnippet>265</a>            <span class="kw">let </span>closed = database.close().<span class="kw">await</span>.map_err(|error| <span class="macro">format!</span>(<span class="string">"database: {error}"</span>));
-<a href=#266 id=266 data-nosnippet>266</a>            <span class="kw">let </span>applied = applied<span class="question-mark">?</span>;
-<a href=#267 id=267 data-nosnippet>267</a>            closed<span class="question-mark">?</span>;
-<a href=#268 id=268 data-nosnippet>268</a>            <span class="kw">if </span>applied.is_empty() {
-<a href=#269 id=269 data-nosnippet>269</a>                <span class="macro">tracing::info!</span>(<span class="string">"migrations: nothing to apply"</span>);
-<a href=#270 id=270 data-nosnippet>270</a>            } <span class="kw">else </span>{
-<a href=#271 id=271 data-nosnippet>271</a>                <span class="kw">let </span>names: Vec&lt;String&gt; = applied
-<a href=#272 id=272 data-nosnippet>272</a>                    .iter()
-<a href=#273 id=273 data-nosnippet>273</a>                    .map(|state| <span class="macro">format!</span>(<span class="string">"{}/{}"</span>, state.module, state.name))
-<a href=#274 id=274 data-nosnippet>274</a>                    .collect();
-<a href=#275 id=275 data-nosnippet>275</a>                <span class="comment">// Lần đầu có hàng trăm migration: tên từng cái ở mức debug, để dòng info không át màn hình.
-<a href=#276 id=276 data-nosnippet>276</a>                </span><span class="macro">tracing::info!</span>(count = applied.len(), <span class="string">"migrations applied"</span>);
-<a href=#277 id=277 data-nosnippet>277</a>                <span class="macro">tracing::debug!</span>(applied = <span class="question-mark">?</span>names, <span class="string">"migrations applied, by name"</span>);
-<a href=#278 id=278 data-nosnippet>278</a>            }
-<a href=#279 id=279 data-nosnippet>279</a>            <span class="prelude-val">Ok</span>::&lt;(), String&gt;(())
-<a href=#280 id=280 data-nosnippet>280</a>        }
-<a href=#281 id=281 data-nosnippet>281</a>        .<span class="kw">await</span>;
-<a href=#282 id=282 data-nosnippet>282</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = migrated {
-<a href=#283 id=283 data-nosnippet>283</a>            release(Prepared(<span class="prelude-val">Some</span>(lock))).<span class="kw">await</span>;
-<a href=#284 id=284 data-nosnippet>284</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(error);
-<a href=#285 id=285 data-nosnippet>285</a>        }
-<a href=#286 id=286 data-nosnippet>286</a>    }
-<a href=#287 id=287 data-nosnippet>287</a>    <span class="prelude-val">Ok</span>(Prepared(<span class="prelude-val">Some</span>(lock)))
-<a href=#288 id=288 data-nosnippet>288</a>}
-<a href=#289 id=289 data-nosnippet>289</a>
-<a href=#290 id=290 data-nosnippet>290</a><span class="doccomment">/// Phần sau khi dựng chương trình: quản trị viên đầu tiên, rồi các task. Nhả khoá dù thành công
-<a href=#291 id=291 data-nosnippet>291</a>/// hay không.
-<a href=#292 id=292 data-nosnippet>292</a></span><span class="kw">pub async fn </span>after_start(
-<a href=#293 id=293 data-nosnippet>293</a>    runtime: <span class="kw-2">&amp;</span>Runtime,
-<a href=#294 id=294 data-nosnippet>294</a>    startup: <span class="kw-2">&amp;</span>StartupConfig,
-<a href=#295 id=295 data-nosnippet>295</a>    prepared: Prepared,
-<a href=#296 id=296 data-nosnippet>296</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
-<a href=#297 id=297 data-nosnippet>297</a>    <span class="kw">let </span>outcome = <span class="kw">async </span>{
-<a href=#298 id=298 data-nosnippet>298</a>        <span class="kw">if </span>startup.migrate {
-<a href=#299 id=299 data-nosnippet>299</a>            queue_placement_migrations(runtime).<span class="kw">await</span>;
-<a href=#300 id=300 data-nosnippet>300</a>        }
-<a href=#301 id=301 data-nosnippet>301</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(admin) = <span class="kw-2">&amp;</span>startup.admin {
-<a href=#302 id=302 data-nosnippet>302</a>            bootstrap_admin(runtime, admin).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#303 id=303 data-nosnippet>303</a>        }
-<a href=#304 id=304 data-nosnippet>304</a>        run_tasks(runtime, <span class="kw-2">&amp;</span>startup.tasks).<span class="kw">await
-<a href=#305 id=305 data-nosnippet>305</a>    </span>}
-<a href=#306 id=306 data-nosnippet>306</a>    .<span class="kw">await</span>;
-<a href=#307 id=307 data-nosnippet>307</a>    release(prepared).<span class="kw">await</span>;
-<a href=#308 id=308 data-nosnippet>308</a>    outcome
-<a href=#309 id=309 data-nosnippet>309</a>}
-<a href=#310 id=310 data-nosnippet>310</a>
-<a href=#311 id=311 data-nosnippet>311</a><span class="doccomment">/// `AUTOXIDE_MIGRATE_ON_START`: sau database chính, xếp một lượt migrate mọi placement chạy nền (job
-<a href=#312 id=312 data-nosnippet>312</a>/// `kernel.migrate_placements`, cùng đường với API) thay vì chạy đồng bộ: nhiều khách thì migrate hết trước khi mở
-<a href=#313 id=313 data-nosnippet>313</a>/// port làm khởi động chậm, probe hỏng, máy chủ khác chờ khoá rồi khởi động lại liên tục. Khách trên placement chưa
-<a href=#314 id=314 data-nosnippet>314</a>/// xong nhận 503 `tenant_maintenance` như trước. Lỗi chỉ ghi log: không chặn khởi động.
-<a href=#315 id=315 data-nosnippet>315</a></span><span class="kw">async fn </span>queue_placement_migrations(runtime: <span class="kw-2">&amp;</span>Runtime) {
-<a href=#316 id=316 data-nosnippet>316</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(queue) = runtime.modules.api::&lt;PlacementMigrationQueue&gt;() <span class="kw">else </span>{
-<a href=#317 id=317 data-nosnippet>317</a>        <span class="kw">return</span>;
-<a href=#318 id=318 data-nosnippet>318</a>    };
-<a href=#319 id=319 data-nosnippet>319</a>    <span class="kw">match </span>queue.queue_pending().<span class="kw">await </span>{
-<a href=#320 id=320 data-nosnippet>320</a>        <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(run)) =&gt; <span class="macro">tracing::info!</span>(run_id = %run, <span class="string">"placement migrations queued"</span>),
-<a href=#321 id=321 data-nosnippet>321</a>        <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) =&gt; {}
-<a href=#322 id=322 data-nosnippet>322</a>        <span class="prelude-val">Err</span>(error) =&gt; <span class="macro">tracing::warn!</span>(
-<a href=#323 id=323 data-nosnippet>323</a>            error = %<span class="kw">crate</span>::commands::describe_error(<span class="kw-2">&amp;</span>error),
-<a href=#324 id=324 data-nosnippet>324</a>            <span class="string">"cannot queue the placement migrations; run `autoxide migrate up --all`"
-<a href=#325 id=325 data-nosnippet>325</a>        </span>),
-<a href=#326 id=326 data-nosnippet>326</a>    }
-<a href=#327 id=327 data-nosnippet>327</a>}
-<a href=#328 id=328 data-nosnippet>328</a>
-<a href=#329 id=329 data-nosnippet>329</a><span class="doccomment">/// Nhả khoá; lỗi lúc nhả chỉ ghi log (khoá cũng tự nhả khi kết nối / file đóng).
-<a href=#330 id=330 data-nosnippet>330</a></span><span class="kw">pub async fn </span>release(prepared: Prepared) {
-<a href=#331 id=331 data-nosnippet>331</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(lock) = prepared.<span class="number">0
-<a href=#332 id=332 data-nosnippet>332</a>        </span>&amp;&amp; <span class="kw">let </span><span class="prelude-val">Err</span>(error) = lock.release().<span class="kw">await
-<a href=#333 id=333 data-nosnippet>333</a>    </span>{
-<a href=#334 id=334 data-nosnippet>334</a>        <span class="macro">tracing::warn!</span>(error = %error, <span class="string">"cannot release the migration lock"</span>);
-<a href=#335 id=335 data-nosnippet>335</a>    }
-<a href=#336 id=336 data-nosnippet>336</a>}
-<a href=#337 id=337 data-nosnippet>337</a>
-<a href=#338 id=338 data-nosnippet>338</a><span class="kw">async fn </span>bootstrap_admin(runtime: <span class="kw-2">&amp;</span>Runtime, admin: <span class="kw-2">&amp;</span>AdminBootstrap) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
-<a href=#339 id=339 data-nosnippet>339</a>    <span class="kw">let </span>missing = || {
-<a href=#340 id=340 data-nosnippet>340</a>        <span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL is set but no registered module manages user accounts \
-<a href=#341 id=341 data-nosnippet>341</a>         (`auth`)"
-<a href=#342 id=342 data-nosnippet>342</a>            </span>.to_owned()
-<a href=#343 id=343 data-nosnippet>343</a>    };
-<a href=#344 id=344 data-nosnippet>344</a>    <span class="kw">let </span>admins = runtime.modules.api::&lt;<span class="kw">dyn </span>TenantAdmins&gt;().ok_or_else(missing)<span class="question-mark">?</span>;
-<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">let </span>accounts = runtime.modules.api::&lt;<span class="kw">dyn </span>Accounts&gt;().ok_or_else(missing)<span class="question-mark">?</span>;
-<a href=#346 id=346 data-nosnippet>346</a>    <span class="kw">let </span>registry = runtime
-<a href=#347 id=347 data-nosnippet>347</a>        .modules
-<a href=#348 id=348 data-nosnippet>348</a>        .tenancy()
-<a href=#349 id=349 data-nosnippet>349</a>        .ok_or_else(|| <span class="string">"the modules were not started with a tenancy registry"</span>.to_owned())<span class="question-mark">?</span>;
-<a href=#350 id=350 data-nosnippet>350</a>    <span class="kw">let </span>tenant = registry.default_tenant();
-<a href=#351 id=351 data-nosnippet>351</a>    <span class="kw">let </span>existing = admins.admins(<span class="kw-2">&amp;</span>tenant).<span class="kw">await</span>.map_err(|error| describe(<span class="kw-2">&amp;</span>error))<span class="question-mark">?</span>;
-<a href=#352 id=352 data-nosnippet>352</a>    <span class="kw">if </span>!existing.is_empty() {
-<a href=#353 id=353 data-nosnippet>353</a>        <span class="macro">tracing::info!</span>(
-<a href=#354 id=354 data-nosnippet>354</a>            <span class="string">"an administrator exists already; AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL changes nothing"
-<a href=#355 id=355 data-nosnippet>355</a>        </span>);
-<a href=#356 id=356 data-nosnippet>356</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#357 id=357 data-nosnippet>357</a>    }
-<a href=#358 id=358 data-nosnippet>358</a>    <span class="kw">let </span>(password, generated) = <span class="kw">match </span><span class="kw-2">&amp;</span>admin.password {
-<a href=#359 id=359 data-nosnippet>359</a>        PasswordSource::Value(value) =&gt; (value.clone(), <span class="bool-val">false</span>),
-<a href=#360 id=360 data-nosnippet>360</a>        PasswordSource::File(path) =&gt; (read_password_file(path)<span class="question-mark">?</span>, <span class="bool-val">false</span>),
-<a href=#361 id=361 data-nosnippet>361</a>        PasswordSource::Generate =&gt; (<span class="kw">crate</span>::commands::user::generate_password()<span class="question-mark">?</span>, <span class="bool-val">true</span>),
-<a href=#362 id=362 data-nosnippet>362</a>    };
-<a href=#363 id=363 data-nosnippet>363</a>    <span class="kw">let </span>path = admin.password_out.as_path();
-<a href=#364 id=364 data-nosnippet>364</a>    <span class="kw">if </span>generated {
-<a href=#365 id=365 data-nosnippet>365</a>        <span class="comment">// Mật khẩu tự sinh không vào log (log hay được gom về hệ thống khác): ghi vào một file chỉ chủ tiến trình đọc
-<a href=#366 id=366 data-nosnippet>366</a>        // được, trong thư mục dữ liệu; log chỉ nói đường dẫn. Ghi TRƯỚC khi tạo tài khoản: không ghi được thì chưa tạo
-<a href=#367 id=367 data-nosnippet>367</a>        // gì (tạo trước rồi mới lỗi thì mật khẩu mất, lần chạy sau thấy "đã có quản trị viên" và không làm gì nữa).
-<a href=#368 id=368 data-nosnippet>368</a>        </span>write_private(path, <span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{}\n{password}\n"</span>, admin.email)).map_err(|error| {
-<a href=#369 id=369 data-nosnippet>369</a>            <span class="macro">format!</span>(
-<a href=#370 id=370 data-nosnippet>370</a>                <span class="string">"cannot write the generated password of the first administrator to `{}`: {error}; fix \
-<a href=#371 id=371 data-nosnippet>371</a>                 AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_OUT (no account was created)"</span>,
-<a href=#372 id=372 data-nosnippet>372</a>                path.display()
-<a href=#373 id=373 data-nosnippet>373</a>            )
-<a href=#374 id=374 data-nosnippet>374</a>        })<span class="question-mark">?</span>;
-<a href=#375 id=375 data-nosnippet>375</a>    }
-<a href=#376 id=376 data-nosnippet>376</a>    <span class="kw">let </span>account = NewAccount::new(admin.email.clone(), ADMIN_NAME.to_owned())
-<a href=#377 id=377 data-nosnippet>377</a>        .password(<span class="prelude-val">Some</span>(password))
-<a href=#378 id=378 data-nosnippet>378</a>        .admin(<span class="bool-val">true</span>);
-<a href=#379 id=379 data-nosnippet>379</a>    <span class="kw">let </span>user = <span class="kw">match </span>accounts.create(<span class="kw-2">&amp;</span>tenant, account).<span class="kw">await </span>{
-<a href=#380 id=380 data-nosnippet>380</a>        <span class="prelude-val">Ok</span>(user) =&gt; user,
-<a href=#381 id=381 data-nosnippet>381</a>        <span class="prelude-val">Err</span>(error) =&gt; {
-<a href=#382 id=382 data-nosnippet>382</a>            <span class="kw">if </span>generated {
-<a href=#383 id=383 data-nosnippet>383</a>                <span class="kw">let _ </span>= std::fs::remove_file(path);
-<a href=#384 id=384 data-nosnippet>384</a>            }
-<a href=#385 id=385 data-nosnippet>385</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"cannot create the first administrator: {}"</span>, describe(<span class="kw-2">&amp;</span>error)));
-<a href=#386 id=386 data-nosnippet>386</a>        }
-<a href=#387 id=387 data-nosnippet>387</a>    };
-<a href=#388 id=388 data-nosnippet>388</a>    <span class="kw">if </span>generated {
-<a href=#389 id=389 data-nosnippet>389</a>        <span class="comment">// ID chứ không phải email: log không mang dữ liệu cá nhân (rà soát bảo mật 2026-11).
-<a href=#390 id=390 data-nosnippet>390</a>        </span><span class="macro">tracing::warn!</span>(
-<a href=#391 id=391 data-nosnippet>391</a>            user_id = %user.id,
-<a href=#392 id=392 data-nosnippet>392</a>            file = %path.display(),
-<a href=#393 id=393 data-nosnippet>393</a>            <span class="string">"created the first administrator with a generated password, written to the file \
-<a href=#394 id=394 data-nosnippet>394</a>             (readable only by this server's user): sign in, change the password, then delete \
-<a href=#395 id=395 data-nosnippet>395</a>             the file"
-<a href=#396 id=396 data-nosnippet>396</a>        </span>);
-<a href=#397 id=397 data-nosnippet>397</a>    } <span class="kw">else </span>{
-<a href=#398 id=398 data-nosnippet>398</a>        <span class="macro">tracing::info!</span>(user_id = %user.id, <span class="string">"created the first administrator"</span>);
-<a href=#399 id=399 data-nosnippet>399</a>    }
-<a href=#400 id=400 data-nosnippet>400</a>    <span class="prelude-val">Ok</span>(())
-<a href=#401 id=401 data-nosnippet>401</a>}
-<a href=#402 id=402 data-nosnippet>402</a>
-<a href=#403 id=403 data-nosnippet>403</a><span class="doccomment">/// Ghi `text` vào `path` (tạo thư mục cha), quyền `0600` trên Unix: chỉ chủ file đọc được.
-<a href=#404 id=404 data-nosnippet>404</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>write_private(path: <span class="kw-2">&amp;</span>std::path::Path, text: <span class="kw-2">&amp;</span>str) -&gt; std::io::Result&lt;()&gt; {
-<a href=#405 id=405 data-nosnippet>405</a>    <span class="kw">use </span>std::io::Write <span class="kw">as _</span>;
-<a href=#406 id=406 data-nosnippet>406</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
-<a href=#407 id=407 data-nosnippet>407</a>        std::fs::create_dir_all(parent)<span class="question-mark">?</span>;
-<a href=#408 id=408 data-nosnippet>408</a>    }
-<a href=#409 id=409 data-nosnippet>409</a>    <span class="kw">let </span><span class="kw-2">mut </span>options = std::fs::OpenOptions::new();
-<a href=#410 id=410 data-nosnippet>410</a>    options.write(<span class="bool-val">true</span>).create(<span class="bool-val">true</span>).truncate(<span class="bool-val">true</span>);
-<a href=#411 id=411 data-nosnippet>411</a>    <span class="attr">#[cfg(unix)]
-<a href=#412 id=412 data-nosnippet>412</a>    </span>{
-<a href=#413 id=413 data-nosnippet>413</a>        <span class="kw">use </span>std::os::unix::fs::OpenOptionsExt <span class="kw">as _</span>;
-<a href=#414 id=414 data-nosnippet>414</a>        options.mode(<span class="number">0o600</span>);
-<a href=#415 id=415 data-nosnippet>415</a>    }
-<a href=#416 id=416 data-nosnippet>416</a>    <span class="kw">let </span><span class="kw-2">mut </span>file = options.open(path)<span class="question-mark">?</span>;
-<a href=#417 id=417 data-nosnippet>417</a>    <span class="comment">// File có sẵn (lần chạy trước) giữ quyền cũ: đặt lại cho chắc.
-<a href=#418 id=418 data-nosnippet>418</a>    </span><span class="attr">#[cfg(unix)]
-<a href=#419 id=419 data-nosnippet>419</a>    </span>{
-<a href=#420 id=420 data-nosnippet>420</a>        <span class="kw">use </span>std::os::unix::fs::PermissionsExt <span class="kw">as _</span>;
-<a href=#421 id=421 data-nosnippet>421</a>        file.set_permissions(std::fs::Permissions::from_mode(<span class="number">0o600</span>))<span class="question-mark">?</span>;
-<a href=#422 id=422 data-nosnippet>422</a>    }
-<a href=#423 id=423 data-nosnippet>423</a>    file.write_all(text.as_bytes())
-<a href=#424 id=424 data-nosnippet>424</a>}
-<a href=#425 id=425 data-nosnippet>425</a>
-<a href=#426 id=426 data-nosnippet>426</a><span class="doccomment">/// Dòng đầu của file, bỏ ký tự xuống dòng cuối.
-<a href=#427 id=427 data-nosnippet>427</a></span><span class="kw">fn </span>read_password_file(path: <span class="kw-2">&amp;</span>std::path::Path) -&gt; <span class="prelude-ty">Result</span>&lt;String, String&gt; {
-<a href=#428 id=428 data-nosnippet>428</a>    <span class="kw">let </span>text = std::fs::read_to_string(path).map_err(|error| {
-<a href=#429 id=429 data-nosnippet>429</a>        <span class="macro">format!</span>(<span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE: cannot read `{}`: {error}"</span>, path.display())
-<a href=#430 id=430 data-nosnippet>430</a>    })<span class="question-mark">?</span>;
-<a href=#431 id=431 data-nosnippet>431</a>    <span class="kw">let </span>line = text.lines().next().unwrap_or_default();
-<a href=#432 id=432 data-nosnippet>432</a>    <span class="kw">if </span>line.is_empty() {
-<a href=#433 id=433 data-nosnippet>433</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="macro">format!</span>(
-<a href=#434 id=434 data-nosnippet>434</a>            <span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE: the first line of `{}` is empty"</span>,
-<a href=#435 id=435 data-nosnippet>435</a>            path.display()
-<a href=#436 id=436 data-nosnippet>436</a>        ));
-<a href=#437 id=437 data-nosnippet>437</a>    }
-<a href=#438 id=438 data-nosnippet>438</a>    <span class="prelude-val">Ok</span>(line.to_owned())
-<a href=#439 id=439 data-nosnippet>439</a>}
-<a href=#440 id=440 data-nosnippet>440</a>
-<a href=#441 id=441 data-nosnippet>441</a><span class="kw">async fn </span>run_tasks(runtime: <span class="kw-2">&amp;</span>Runtime, names: <span class="kw-2">&amp;</span>[String]) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
-<a href=#442 id=442 data-nosnippet>442</a>    <span class="kw">if </span>names.is_empty() {
-<a href=#443 id=443 data-nosnippet>443</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#444 id=444 data-nosnippet>444</a>    }
-<a href=#445 id=445 data-nosnippet>445</a>    <span class="kw">let </span>tasks = runtime.modules.tasks().map_err(|error| error.to_string())<span class="question-mark">?</span>;
-<a href=#446 id=446 data-nosnippet>446</a>    <span class="kw">for </span>name <span class="kw">in </span>names {
-<a href=#447 id=447 data-nosnippet>447</a>        <span class="kw">let </span><span class="prelude-val">Some</span>((<span class="kw">_</span>, task)) = tasks.iter().find(|(full, <span class="kw">_</span>)| full == name) <span class="kw">else </span>{
-<a href=#448 id=448 data-nosnippet>448</a>            <span class="comment">// Task của module đang tắt: bỏ qua kèm cảnh báo, để người chọn tập module
-<a href=#449 id=449 data-nosnippet>449</a>            // nhỏ hơn không phải sửa thêm danh sách task (vd của quickstart). Tên sai thật vẫn là lỗi.
-<a href=#450 id=450 data-nosnippet>450</a>            </span><span class="kw">let </span>owner = name.split(<span class="string">'.'</span>).next().unwrap_or_default();
-<a href=#451 id=451 data-nosnippet>451</a>            <span class="kw">if </span>runtime.modules.inactive().iter().any(|module| module.name == owner) {
-<a href=#452 id=452 data-nosnippet>452</a>                <span class="macro">tracing::warn!</span>(
-<a href=#453 id=453 data-nosnippet>453</a>                    task = %name,
-<a href=#454 id=454 data-nosnippet>454</a>                    module = owner,
-<a href=#455 id=455 data-nosnippet>455</a>                    <span class="string">"startup task skipped: its module is turned off (AUTOXIDE_MODULES)"
-<a href=#456 id=456 data-nosnippet>456</a>                </span>);
-<a href=#457 id=457 data-nosnippet>457</a>                <span class="kw">continue</span>;
-<a href=#458 id=458 data-nosnippet>458</a>            }
-<a href=#459 id=459 data-nosnippet>459</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="macro">format!</span>(
-<a href=#460 id=460 data-nosnippet>460</a>                <span class="string">"AUTOXIDE_STARTUP_TASKS: there is no task `{name}`; run `autoxide task` to list \
-<a href=#461 id=461 data-nosnippet>461</a>                 them"
-<a href=#462 id=462 data-nosnippet>462</a>            </span>));
-<a href=#463 id=463 data-nosnippet>463</a>        };
-<a href=#464 id=464 data-nosnippet>464</a>        <span class="kw">let </span>args = task
-<a href=#465 id=465 data-nosnippet>465</a>            .parse(<span class="kw-2">&amp;</span>[])
-<a href=#466 id=466 data-nosnippet>466</a>            .map_err(|error| <span class="macro">format!</span>(<span class="string">"AUTOXIDE_STARTUP_TASKS: task `{name}`: {error}"</span>))<span class="question-mark">?</span>;
-<a href=#467 id=467 data-nosnippet>467</a>        <span class="kw">let </span>report = task
-<a href=#468 id=468 data-nosnippet>468</a>            .run(<span class="kw-2">&amp;</span>args)
-<a href=#469 id=469 data-nosnippet>469</a>            .<span class="kw">await
-<a href=#470 id=470 data-nosnippet>470</a>            </span>.map_err(|error| <span class="macro">format!</span>(<span class="string">"AUTOXIDE_STARTUP_TASKS: task `{name}` failed: {error}"</span>))<span class="question-mark">?</span>;
-<a href=#471 id=471 data-nosnippet>471</a>        <span class="macro">tracing::info!</span>(task = %name, report = %report.trim(), <span class="string">"startup task done"</span>);
-<a href=#472 id=472 data-nosnippet>472</a>    }
-<a href=#473 id=473 data-nosnippet>473</a>    <span class="prelude-val">Ok</span>(())
-<a href=#474 id=474 data-nosnippet>474</a>}
-<a href=#475 id=475 data-nosnippet>475</a>
-<a href=#476 id=476 data-nosnippet>476</a><span class="kw">fn </span>describe(error: <span class="kw-2">&amp;</span>autoxide_kernel::error::Error) -&gt; String {
-<a href=#477 id=477 data-nosnippet>477</a>    <span class="kw">crate</span>::commands::describe_error(error)
-<a href=#478 id=478 data-nosnippet>478</a>}
-<a href=#479 id=479 data-nosnippet>479</a>
-<a href=#480 id=480 data-nosnippet>480</a><span class="attr">#[cfg(test)]
-<a href=#481 id=481 data-nosnippet>481</a></span><span class="kw">mod </span>tests {
-<a href=#482 id=482 data-nosnippet>482</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#483 id=483 data-nosnippet>483</a>    <span class="kw">use </span>autoxide_kernel::unstable::config::ConfigSource;
-<a href=#484 id=484 data-nosnippet>484</a>
-<a href=#485 id=485 data-nosnippet>485</a>    <span class="kw">fn </span>read(pairs: <span class="kw-2">&amp;</span>[(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)]) -&gt; <span class="prelude-ty">Result</span>&lt;StartupConfig, String&gt; {
-<a href=#486 id=486 data-nosnippet>486</a>        <span class="kw">let </span>source = ConfigSource::from_pairs(pairs.iter().copied());
-<a href=#487 id=487 data-nosnippet>487</a>        <span class="kw">let </span><span class="kw-2">mut </span>reader = ConfigReader::new(<span class="kw-2">&amp;</span>source);
-<a href=#488 id=488 data-nosnippet>488</a>        <span class="kw">let </span>config = StartupConfig::read(<span class="kw-2">&amp;mut </span>reader);
-<a href=#489 id=489 data-nosnippet>489</a>        reader.finish(config).map(|(config, <span class="kw">_</span>)| config).map_err(|errors| errors.to_string())
-<a href=#490 id=490 data-nosnippet>490</a>    }
-<a href=#491 id=491 data-nosnippet>491</a>
-<a href=#492 id=492 data-nosnippet>492</a>    <span class="attr">#[test]
-<a href=#493 id=493 data-nosnippet>493</a>    </span><span class="kw">fn </span>mat_khau_tu_sinh_ghi_file_chi_chu_doc_duoc() {
-<a href=#494 id=494 data-nosnippet>494</a>        <span class="kw">let </span>dir = std::env::temp_dir().join(<span class="macro">format!</span>(<span class="string">"autoxide-admin-{}"</span>, uuid::Uuid::now_v7()));
-<a href=#495 id=495 data-nosnippet>495</a>        <span class="kw">let </span>path = dir.join(<span class="string">"data"</span>).join(<span class="string">"initial-admin-password"</span>);
-<a href=#496 id=496 data-nosnippet>496</a>        write_private(<span class="kw-2">&amp;</span>path, <span class="string">"a@example.com\nfirst\n"</span>).unwrap();
-<a href=#497 id=497 data-nosnippet>497</a>        <span class="comment">// Ghi lại (lần chạy sau trên database trống) thay nội dung, vẫn chỉ chủ đọc được.
-<a href=#498 id=498 data-nosnippet>498</a>        </span>write_private(<span class="kw-2">&amp;</span>path, <span class="string">"a@example.com\nsecond\n"</span>).unwrap();
-<a href=#499 id=499 data-nosnippet>499</a>        <span class="macro">assert_eq!</span>(std::fs::read_to_string(<span class="kw-2">&amp;</span>path).unwrap(), <span class="string">"a@example.com\nsecond\n"</span>);
-<a href=#500 id=500 data-nosnippet>500</a>        <span class="attr">#[cfg(unix)]
-<a href=#501 id=501 data-nosnippet>501</a>        </span>{
-<a href=#502 id=502 data-nosnippet>502</a>            <span class="kw">use </span>std::os::unix::fs::PermissionsExt <span class="kw">as _</span>;
-<a href=#503 id=503 data-nosnippet>503</a>            <span class="kw">let </span>mode = std::fs::metadata(<span class="kw-2">&amp;</span>path).unwrap().permissions().mode();
-<a href=#504 id=504 data-nosnippet>504</a>            <span class="macro">assert_eq!</span>(mode &amp; <span class="number">0o777</span>, <span class="number">0o600</span>);
-<a href=#505 id=505 data-nosnippet>505</a>        }
-<a href=#506 id=506 data-nosnippet>506</a>        <span class="kw">let _ </span>= std::fs::remove_dir_all(<span class="kw-2">&amp;</span>dir);
-<a href=#507 id=507 data-nosnippet>507</a>    }
-<a href=#508 id=508 data-nosnippet>508</a>
-<a href=#509 id=509 data-nosnippet>509</a>    <span class="attr">#[test]
-<a href=#510 id=510 data-nosnippet>510</a>    </span><span class="kw">fn </span>mac_dinh_khong_lam_gi() {
-<a href=#511 id=511 data-nosnippet>511</a>        <span class="kw">let </span>config = read(<span class="kw-2">&amp;</span>[]).unwrap();
-<a href=#512 id=512 data-nosnippet>512</a>
-<a href=#513 id=513 data-nosnippet>513</a>        <span class="macro">assert!</span>(!config.migrate);
-<a href=#514 id=514 data-nosnippet>514</a>        <span class="macro">assert!</span>(config.admin.is_none());
-<a href=#515 id=515 data-nosnippet>515</a>        <span class="macro">assert!</span>(config.tasks.is_empty());
-<a href=#516 id=516 data-nosnippet>516</a>        <span class="macro">assert!</span>(!config.has_work());
-<a href=#517 id=517 data-nosnippet>517</a>    }
-<a href=#518 id=518 data-nosnippet>518</a>
-<a href=#519 id=519 data-nosnippet>519</a>    <span class="attr">#[test]
-<a href=#520 id=520 data-nosnippet>520</a>    </span><span class="kw">fn </span>doc_du_ba_viec() {
-<a href=#521 id=521 data-nosnippet>521</a>        <span class="kw">let </span>config = read(<span class="kw-2">&amp;</span>[
-<a href=#522 id=522 data-nosnippet>522</a>            (<span class="string">"AUTOXIDE_MIGRATE_ON_START"</span>, <span class="string">"true"</span>),
-<a href=#523 id=523 data-nosnippet>523</a>            (<span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL"</span>, <span class="string">" admin@example.com "</span>),
-<a href=#524 id=524 data-nosnippet>524</a>            (<span class="string">"AUTOXIDE_STARTUP_TASKS"</span>, <span class="string">"address.import, audit.verify_anchors,,"</span>),
-<a href=#525 id=525 data-nosnippet>525</a>        ])
-<a href=#526 id=526 data-nosnippet>526</a>        .unwrap();
-<a href=#527 id=527 data-nosnippet>527</a>
-<a href=#528 id=528 data-nosnippet>528</a>        <span class="macro">assert!</span>(config.migrate);
-<a href=#529 id=529 data-nosnippet>529</a>        <span class="kw">let </span>admin = config.admin.unwrap();
-<a href=#530 id=530 data-nosnippet>530</a>        <span class="macro">assert_eq!</span>(admin.email, <span class="string">"admin@example.com"</span>);
-<a href=#531 id=531 data-nosnippet>531</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(admin.password, PasswordSource::Generate));
-<a href=#532 id=532 data-nosnippet>532</a>        <span class="macro">assert_eq!</span>(config.tasks, [<span class="string">"address.import"</span>, <span class="string">"audit.verify_anchors"</span>]);
-<a href=#533 id=533 data-nosnippet>533</a>    }
-<a href=#534 id=534 data-nosnippet>534</a>
-<a href=#535 id=535 data-nosnippet>535</a>    <span class="attr">#[test]
-<a href=#536 id=536 data-nosnippet>536</a>    </span><span class="kw">fn </span>mat_khau_khong_bao_gio_in_ra() {
-<a href=#537 id=537 data-nosnippet>537</a>        <span class="kw">let </span>source = PasswordSource::Value(<span class="string">"s3cret"</span>.to_owned());
-<a href=#538 id=538 data-nosnippet>538</a>
-<a href=#539 id=539 data-nosnippet>539</a>        <span class="macro">assert_eq!</span>(<span class="macro">format!</span>(<span class="string">"{source:?}"</span>), <span class="string">"Value(***)"</span>);
-<a href=#540 id=540 data-nosnippet>540</a>    }
-<a href=#541 id=541 data-nosnippet>541</a>
-<a href=#542 id=542 data-nosnippet>542</a>    <span class="attr">#[test]
-<a href=#543 id=543 data-nosnippet>543</a>    </span><span class="kw">fn </span>cau_hinh_mau_thuan_bi_tu_choi() {
-<a href=#544 id=544 data-nosnippet>544</a>        <span class="kw">let </span>both = read(<span class="kw-2">&amp;</span>[
-<a href=#545 id=545 data-nosnippet>545</a>            (<span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL"</span>, <span class="string">"admin@example.com"</span>),
-<a href=#546 id=546 data-nosnippet>546</a>            (<span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD"</span>, <span class="string">"x"</span>),
-<a href=#547 id=547 data-nosnippet>547</a>            (<span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE"</span>, <span class="string">"/run/secrets/x"</span>),
-<a href=#548 id=548 data-nosnippet>548</a>        ])
-<a href=#549 id=549 data-nosnippet>549</a>        .unwrap_err();
-<a href=#550 id=550 data-nosnippet>550</a>        <span class="kw">let </span>no_email = read(<span class="kw-2">&amp;</span>[(<span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD"</span>, <span class="string">"x"</span>)]).unwrap_err();
-<a href=#551 id=551 data-nosnippet>551</a>        <span class="kw">let </span>bad_task = read(<span class="kw-2">&amp;</span>[(<span class="string">"AUTOXIDE_STARTUP_TASKS"</span>, <span class="string">"import"</span>)]).unwrap_err();
-<a href=#552 id=552 data-nosnippet>552</a>
-<a href=#553 id=553 data-nosnippet>553</a>        <span class="macro">assert!</span>(both.contains(<span class="string">"not both"</span>), <span class="string">"{both}"</span>);
-<a href=#554 id=554 data-nosnippet>554</a>        <span class="macro">assert!</span>(no_email.contains(<span class="string">"set AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL too"</span>), <span class="string">"{no_email}"</span>);
-<a href=#555 id=555 data-nosnippet>555</a>        <span class="macro">assert!</span>(bad_task.contains(<span class="string">"write `&lt;module&gt;.&lt;task&gt;`"</span>), <span class="string">"{bad_task}"</span>);
-<a href=#556 id=556 data-nosnippet>556</a>    }
-<a href=#557 id=557 data-nosnippet>557</a>}
+<a href=#140 id=140 data-nosnippet>140</a>    <span class="doccomment">/// Secret TOTP (base32) bật sẵn cho quản trị viên vừa tạo: role `admin` đòi MFA. Không có biến cấu hình — chỉ
+<a href=#141 id=141 data-nosnippet>141</a>    /// `autoxide demo` đặt (secret nằm trong file trạng thái của demo và in ra banner); `None`: người đó tự bật.
+<a href=#142 id=142 data-nosnippet>142</a>    </span><span class="kw">pub </span>totp_secret: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#143 id=143 data-nosnippet>143</a>}
+<a href=#144 id=144 data-nosnippet>144</a>
+<a href=#145 id=145 data-nosnippet>145</a><span class="doccomment">/// Mật khẩu của quản trị viên đầu tiên lấy từ đâu.
+<a href=#146 id=146 data-nosnippet>146</a></span><span class="attr">#[derive(Clone)]
+<a href=#147 id=147 data-nosnippet>147</a></span><span class="kw">pub enum </span>PasswordSource {
+<a href=#148 id=148 data-nosnippet>148</a>    Value(String),
+<a href=#149 id=149 data-nosnippet>149</a>    File(PathBuf),
+<a href=#150 id=150 data-nosnippet>150</a>    Generate,
+<a href=#151 id=151 data-nosnippet>151</a>}
+<a href=#152 id=152 data-nosnippet>152</a>
+<a href=#153 id=153 data-nosnippet>153</a><span class="comment">// Tự viết `Debug` thay vì `derive`: không bao giờ in mật khẩu, kể cả khi in cả cấu hình để gỡ lỗi.
+<a href=#154 id=154 data-nosnippet>154</a></span><span class="kw">impl </span>fmt::Debug <span class="kw">for </span>PasswordSource {
+<a href=#155 id=155 data-nosnippet>155</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; fmt::Result {
+<a href=#156 id=156 data-nosnippet>156</a>        <span class="kw">match </span><span class="self">self </span>{
+<a href=#157 id=157 data-nosnippet>157</a>            PasswordSource::Value(<span class="kw">_</span>) =&gt; f.write_str(<span class="string">"Value(***)"</span>),
+<a href=#158 id=158 data-nosnippet>158</a>            PasswordSource::File(path) =&gt; f.debug_tuple(<span class="string">"File"</span>).field(path).finish(),
+<a href=#159 id=159 data-nosnippet>159</a>            PasswordSource::Generate =&gt; f.write_str(<span class="string">"Generate"</span>),
+<a href=#160 id=160 data-nosnippet>160</a>        }
+<a href=#161 id=161 data-nosnippet>161</a>    }
+<a href=#162 id=162 data-nosnippet>162</a>}
+<a href=#163 id=163 data-nosnippet>163</a>
+<a href=#164 id=164 data-nosnippet>164</a><span class="kw">impl </span>StartupConfig {
+<a href=#165 id=165 data-nosnippet>165</a>    <span class="kw">pub fn </span>read(reader: <span class="kw-2">&amp;mut </span>ConfigReader&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>, Invalid&gt; {
+<a href=#166 id=166 data-nosnippet>166</a>        <span class="kw">let </span>migrate = reader.get::&lt;bool&gt;(<span class="kw-2">&amp;</span>MIGRATE_ON_START);
+<a href=#167 id=167 data-nosnippet>167</a>        <span class="kw">let </span>email = reader.optional::&lt;String&gt;(<span class="kw-2">&amp;</span>BOOTSTRAP_ADMIN_EMAIL);
+<a href=#168 id=168 data-nosnippet>168</a>        <span class="kw">let </span>password = reader.optional::&lt;String&gt;(<span class="kw-2">&amp;</span>BOOTSTRAP_ADMIN_PASSWORD);
+<a href=#169 id=169 data-nosnippet>169</a>        <span class="kw">let </span>password_file = reader.optional::&lt;PathBuf&gt;(<span class="kw-2">&amp;</span>BOOTSTRAP_ADMIN_PASSWORD_FILE);
+<a href=#170 id=170 data-nosnippet>170</a>        <span class="kw">let </span>tasks = reader.optional_with(<span class="kw-2">&amp;</span>STARTUP_TASKS, parse_tasks);
+<a href=#171 id=171 data-nosnippet>171</a>        <span class="kw">let </span>unchecked = reader.optional_with(<span class="kw-2">&amp;</span>UNCHECKED_PLACEMENTS, |raw| {
+<a href=#172 id=172 data-nosnippet>172</a>            <span class="prelude-val">Ok</span>::&lt;Vec&lt;String&gt;, String&gt;(
+<a href=#173 id=173 data-nosnippet>173</a>                raw.split(<span class="string">','</span>)
+<a href=#174 id=174 data-nosnippet>174</a>                    .map(str::trim)
+<a href=#175 id=175 data-nosnippet>175</a>                    .filter(|name| !name.is_empty())
+<a href=#176 id=176 data-nosnippet>176</a>                    .map(str::to_owned)
+<a href=#177 id=177 data-nosnippet>177</a>                    .collect(),
+<a href=#178 id=178 data-nosnippet>178</a>            )
+<a href=#179 id=179 data-nosnippet>179</a>        });
+<a href=#180 id=180 data-nosnippet>180</a>        <span class="kw">let </span>password_out = reader.get::&lt;PathBuf&gt;(<span class="kw-2">&amp;</span>BOOTSTRAP_ADMIN_PASSWORD_OUT);
+<a href=#181 id=181 data-nosnippet>181</a>        <span class="comment">// Chỉ `doctor` dùng: giá trị lạ không được làm `serve` từ chối khởi động, nên đọc dễ dãi (chỉ `false` / `0` / `no` /
+<a href=#182 id=182 data-nosnippet>182</a>        // `off` là tắt).
+<a href=#183 id=183 data-nosnippet>183</a>        </span><span class="kw">let </span>update_check = reader.get_with(<span class="kw-2">&amp;</span>UPDATE_CHECK, |raw| {
+<a href=#184 id=184 data-nosnippet>184</a>            <span class="prelude-val">Ok</span>::&lt;bool, String&gt;(!<span class="macro">matches!</span>(
+<a href=#185 id=185 data-nosnippet>185</a>                raw.trim().to_ascii_lowercase().as_str(),
+<a href=#186 id=186 data-nosnippet>186</a>                <span class="string">"false" </span>| <span class="string">"0" </span>| <span class="string">"no" </span>| <span class="string">"off"
+<a href=#187 id=187 data-nosnippet>187</a>            </span>))
+<a href=#188 id=188 data-nosnippet>188</a>        });
+<a href=#189 id=189 data-nosnippet>189</a>        <span class="kw">let </span>(migrate, email, password, password_file, tasks, password_out, update_check) =
+<a href=#190 id=190 data-nosnippet>190</a>            (migrate<span class="question-mark">?</span>, email<span class="question-mark">?</span>, password<span class="question-mark">?</span>, password_file<span class="question-mark">?</span>, tasks<span class="question-mark">?</span>, password_out<span class="question-mark">?</span>, update_check<span class="question-mark">?</span>);
+<a href=#191 id=191 data-nosnippet>191</a>        <span class="kw">let </span>unchecked_placements = unchecked<span class="question-mark">?</span>.unwrap_or_default();
+<a href=#192 id=192 data-nosnippet>192</a>        <span class="kw">let </span>email = email.map(|email| email.trim().to_owned()).filter(|email| !email.is_empty());
+<a href=#193 id=193 data-nosnippet>193</a>        <span class="kw">let </span>password = <span class="kw">match </span>(password, password_file) {
+<a href=#194 id=194 data-nosnippet>194</a>            (<span class="prelude-val">Some</span>(<span class="kw">_</span>), <span class="prelude-val">Some</span>(<span class="kw">_</span>)) =&gt; {
+<a href=#195 id=195 data-nosnippet>195</a>                <span class="kw">return </span>reader.reject(
+<a href=#196 id=196 data-nosnippet>196</a>                    <span class="kw-2">&amp;</span>BOOTSTRAP_ADMIN_PASSWORD_FILE,
+<a href=#197 id=197 data-nosnippet>197</a>                    <span class="string">"set AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD or AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE, \
+<a href=#198 id=198 data-nosnippet>198</a>                     not both"</span>,
+<a href=#199 id=199 data-nosnippet>199</a>                );
+<a href=#200 id=200 data-nosnippet>200</a>            }
+<a href=#201 id=201 data-nosnippet>201</a>            (<span class="prelude-val">Some</span>(value), <span class="prelude-val">None</span>) =&gt; <span class="prelude-val">Some</span>(PasswordSource::Value(value)),
+<a href=#202 id=202 data-nosnippet>202</a>            (<span class="prelude-val">None</span>, <span class="prelude-val">Some</span>(path)) =&gt; <span class="prelude-val">Some</span>(PasswordSource::File(path)),
+<a href=#203 id=203 data-nosnippet>203</a>            (<span class="prelude-val">None</span>, <span class="prelude-val">None</span>) =&gt; <span class="prelude-val">None</span>,
+<a href=#204 id=204 data-nosnippet>204</a>        };
+<a href=#205 id=205 data-nosnippet>205</a>        <span class="kw">let </span>admin = <span class="kw">match </span>(email, password) {
+<a href=#206 id=206 data-nosnippet>206</a>            (<span class="prelude-val">Some</span>(email), password) =&gt; <span class="prelude-val">Some</span>(AdminBootstrap {
+<a href=#207 id=207 data-nosnippet>207</a>                email,
+<a href=#208 id=208 data-nosnippet>208</a>                password: password.unwrap_or(PasswordSource::Generate),
+<a href=#209 id=209 data-nosnippet>209</a>                password_out,
+<a href=#210 id=210 data-nosnippet>210</a>                totp_secret: <span class="prelude-val">None</span>,
+<a href=#211 id=211 data-nosnippet>211</a>            }),
+<a href=#212 id=212 data-nosnippet>212</a>            (<span class="prelude-val">None</span>, <span class="prelude-val">Some</span>(<span class="kw">_</span>)) =&gt; {
+<a href=#213 id=213 data-nosnippet>213</a>                <span class="kw">return </span>reader.reject(
+<a href=#214 id=214 data-nosnippet>214</a>                    <span class="kw-2">&amp;</span>BOOTSTRAP_ADMIN_EMAIL,
+<a href=#215 id=215 data-nosnippet>215</a>                    <span class="string">"a bootstrap administrator password is set but not the email; set \
+<a href=#216 id=216 data-nosnippet>216</a>                     AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL too"</span>,
+<a href=#217 id=217 data-nosnippet>217</a>                );
+<a href=#218 id=218 data-nosnippet>218</a>            }
+<a href=#219 id=219 data-nosnippet>219</a>            (<span class="prelude-val">None</span>, <span class="prelude-val">None</span>) =&gt; <span class="prelude-val">None</span>,
+<a href=#220 id=220 data-nosnippet>220</a>        };
+<a href=#221 id=221 data-nosnippet>221</a>        <span class="prelude-val">Ok</span>(StartupConfig {
+<a href=#222 id=222 data-nosnippet>222</a>            migrate,
+<a href=#223 id=223 data-nosnippet>223</a>            admin,
+<a href=#224 id=224 data-nosnippet>224</a>            tasks: tasks.unwrap_or_default(),
+<a href=#225 id=225 data-nosnippet>225</a>            update_check,
+<a href=#226 id=226 data-nosnippet>226</a>            unchecked_placements,
+<a href=#227 id=227 data-nosnippet>227</a>        })
+<a href=#228 id=228 data-nosnippet>228</a>    }
+<a href=#229 id=229 data-nosnippet>229</a>
+<a href=#230 id=230 data-nosnippet>230</a>    <span class="doccomment">/// Có việc nào phải làm dưới khoá không.
+<a href=#231 id=231 data-nosnippet>231</a>    </span><span class="kw">fn </span>has_work(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#232 id=232 data-nosnippet>232</a>        <span class="self">self</span>.migrate || <span class="self">self</span>.admin.is_some() || !<span class="self">self</span>.tasks.is_empty()
+<a href=#233 id=233 data-nosnippet>233</a>    }
+<a href=#234 id=234 data-nosnippet>234</a>}
+<a href=#235 id=235 data-nosnippet>235</a>
+<a href=#236 id=236 data-nosnippet>236</a><span class="doccomment">/// `a.b, c.d` → `["a.b", "c.d"]`; mỗi tên phải có dạng `&lt;module&gt;.&lt;task&gt;`.
+<a href=#237 id=237 data-nosnippet>237</a></span><span class="kw">fn </span>parse_tasks(raw: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;String&gt;, String&gt; {
+<a href=#238 id=238 data-nosnippet>238</a>    <span class="kw">let </span><span class="kw-2">mut </span>tasks = Vec::new();
+<a href=#239 id=239 data-nosnippet>239</a>    <span class="kw">for </span>name <span class="kw">in </span>raw.split(<span class="string">','</span>).map(str::trim).filter(|name| !name.is_empty()) {
+<a href=#240 id=240 data-nosnippet>240</a>        <span class="kw">match </span>name.split_once(<span class="string">'.'</span>) {
+<a href=#241 id=241 data-nosnippet>241</a>            <span class="prelude-val">Some</span>((module, task)) <span class="kw">if </span>!module.is_empty() &amp;&amp; !task.is_empty() =&gt; {
+<a href=#242 id=242 data-nosnippet>242</a>                tasks.push(name.to_owned());
+<a href=#243 id=243 data-nosnippet>243</a>            }
+<a href=#244 id=244 data-nosnippet>244</a>            <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"`{name}` is not a task name; write `&lt;module&gt;.&lt;task&gt;`"</span>)),
+<a href=#245 id=245 data-nosnippet>245</a>        }
+<a href=#246 id=246 data-nosnippet>246</a>    }
+<a href=#247 id=247 data-nosnippet>247</a>    <span class="prelude-val">Ok</span>(tasks)
+<a href=#248 id=248 data-nosnippet>248</a>}
+<a href=#249 id=249 data-nosnippet>249</a>
+<a href=#250 id=250 data-nosnippet>250</a><span class="doccomment">/// Khoá đang giữ trong lúc chuẩn bị; `None` khi không có việc gì.
+<a href=#251 id=251 data-nosnippet>251</a></span><span class="kw">pub struct </span>Prepared(<span class="prelude-ty">Option</span>&lt;MigrationLock&gt;);
+<a href=#252 id=252 data-nosnippet>252</a>
+<a href=#253 id=253 data-nosnippet>253</a><span class="doccomment">/// Phần trước khi dựng chương trình: lấy khoá (nếu có việc), rồi migrate (nếu bật).
+<a href=#254 id=254 data-nosnippet>254</a></span><span class="kw">pub async fn </span>before_start(settings: <span class="kw-2">&amp;</span>Settings) -&gt; <span class="prelude-ty">Result</span>&lt;Prepared, String&gt; {
+<a href=#255 id=255 data-nosnippet>255</a>    <span class="kw">let </span>startup = <span class="kw-2">&amp;</span>settings.startup;
+<a href=#256 id=256 data-nosnippet>256</a>    <span class="kw">if </span>!startup.has_work() {
+<a href=#257 id=257 data-nosnippet>257</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(Prepared(<span class="prelude-val">None</span>));
+<a href=#258 id=258 data-nosnippet>258</a>    }
+<a href=#259 id=259 data-nosnippet>259</a>    <span class="kw">let </span>database_config = <span class="kw-2">&amp;</span>settings.config.database;
+<a href=#260 id=260 data-nosnippet>260</a>    <span class="kw">let </span>lock = MigrationLock::acquire(database_config, LOCK_WAIT)
+<a href=#261 id=261 data-nosnippet>261</a>        .<span class="kw">await
+<a href=#262 id=262 data-nosnippet>262</a>        </span>.map_err(|error| error.to_string())<span class="question-mark">?</span>;
+<a href=#263 id=263 data-nosnippet>263</a>    <span class="kw">if </span>startup.migrate {
+<a href=#264 id=264 data-nosnippet>264</a>        <span class="kw">let </span>migrated = <span class="kw">async </span>{
+<a href=#265 id=265 data-nosnippet>265</a>            <span class="kw">let </span>migrator = settings.modules.migrator().map_err(|error| error.to_string())<span class="question-mark">?</span>;
+<a href=#266 id=266 data-nosnippet>266</a>            <span class="kw">let </span>database =
+<a href=#267 id=267 data-nosnippet>267</a>                Database::connect(database_config).<span class="kw">await</span>.map_err(|error| error.to_string())<span class="question-mark">?</span>;
+<a href=#268 id=268 data-nosnippet>268</a>            <span class="kw">let </span>applied = migrator.up(<span class="kw-2">&amp;</span>database).<span class="kw">await</span>.map_err(|error| error.to_string());
+<a href=#269 id=269 data-nosnippet>269</a>            <span class="kw">let </span>closed = database.close().<span class="kw">await</span>.map_err(|error| <span class="macro">format!</span>(<span class="string">"database: {error}"</span>));
+<a href=#270 id=270 data-nosnippet>270</a>            <span class="kw">let </span>applied = applied<span class="question-mark">?</span>;
+<a href=#271 id=271 data-nosnippet>271</a>            closed<span class="question-mark">?</span>;
+<a href=#272 id=272 data-nosnippet>272</a>            <span class="kw">if </span>applied.is_empty() {
+<a href=#273 id=273 data-nosnippet>273</a>                <span class="macro">tracing::info!</span>(<span class="string">"migrations: nothing to apply"</span>);
+<a href=#274 id=274 data-nosnippet>274</a>            } <span class="kw">else </span>{
+<a href=#275 id=275 data-nosnippet>275</a>                <span class="kw">let </span>names: Vec&lt;String&gt; = applied
+<a href=#276 id=276 data-nosnippet>276</a>                    .iter()
+<a href=#277 id=277 data-nosnippet>277</a>                    .map(|state| <span class="macro">format!</span>(<span class="string">"{}/{}"</span>, state.module, state.name))
+<a href=#278 id=278 data-nosnippet>278</a>                    .collect();
+<a href=#279 id=279 data-nosnippet>279</a>                <span class="comment">// Lần đầu có hàng trăm migration: tên từng cái ở mức debug, để dòng info không át màn hình.
+<a href=#280 id=280 data-nosnippet>280</a>                </span><span class="macro">tracing::info!</span>(count = applied.len(), <span class="string">"migrations applied"</span>);
+<a href=#281 id=281 data-nosnippet>281</a>                <span class="macro">tracing::debug!</span>(applied = <span class="question-mark">?</span>names, <span class="string">"migrations applied, by name"</span>);
+<a href=#282 id=282 data-nosnippet>282</a>            }
+<a href=#283 id=283 data-nosnippet>283</a>            <span class="prelude-val">Ok</span>::&lt;(), String&gt;(())
+<a href=#284 id=284 data-nosnippet>284</a>        }
+<a href=#285 id=285 data-nosnippet>285</a>        .<span class="kw">await</span>;
+<a href=#286 id=286 data-nosnippet>286</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = migrated {
+<a href=#287 id=287 data-nosnippet>287</a>            release(Prepared(<span class="prelude-val">Some</span>(lock))).<span class="kw">await</span>;
+<a href=#288 id=288 data-nosnippet>288</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(error);
+<a href=#289 id=289 data-nosnippet>289</a>        }
+<a href=#290 id=290 data-nosnippet>290</a>    }
+<a href=#291 id=291 data-nosnippet>291</a>    <span class="prelude-val">Ok</span>(Prepared(<span class="prelude-val">Some</span>(lock)))
+<a href=#292 id=292 data-nosnippet>292</a>}
+<a href=#293 id=293 data-nosnippet>293</a>
+<a href=#294 id=294 data-nosnippet>294</a><span class="doccomment">/// Phần sau khi dựng chương trình: quản trị viên đầu tiên, rồi các task. Nhả khoá dù thành công
+<a href=#295 id=295 data-nosnippet>295</a>/// hay không.
+<a href=#296 id=296 data-nosnippet>296</a></span><span class="kw">pub async fn </span>after_start(
+<a href=#297 id=297 data-nosnippet>297</a>    runtime: <span class="kw-2">&amp;</span>Runtime,
+<a href=#298 id=298 data-nosnippet>298</a>    startup: <span class="kw-2">&amp;</span>StartupConfig,
+<a href=#299 id=299 data-nosnippet>299</a>    prepared: Prepared,
+<a href=#300 id=300 data-nosnippet>300</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
+<a href=#301 id=301 data-nosnippet>301</a>    <span class="kw">let </span>outcome = <span class="kw">async </span>{
+<a href=#302 id=302 data-nosnippet>302</a>        <span class="kw">if </span>startup.migrate {
+<a href=#303 id=303 data-nosnippet>303</a>            queue_placement_migrations(runtime).<span class="kw">await</span>;
+<a href=#304 id=304 data-nosnippet>304</a>        }
+<a href=#305 id=305 data-nosnippet>305</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(admin) = <span class="kw-2">&amp;</span>startup.admin {
+<a href=#306 id=306 data-nosnippet>306</a>            bootstrap_admin(runtime, admin).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#307 id=307 data-nosnippet>307</a>        }
+<a href=#308 id=308 data-nosnippet>308</a>        run_tasks(runtime, <span class="kw-2">&amp;</span>startup.tasks).<span class="kw">await
+<a href=#309 id=309 data-nosnippet>309</a>    </span>}
+<a href=#310 id=310 data-nosnippet>310</a>    .<span class="kw">await</span>;
+<a href=#311 id=311 data-nosnippet>311</a>    release(prepared).<span class="kw">await</span>;
+<a href=#312 id=312 data-nosnippet>312</a>    outcome
+<a href=#313 id=313 data-nosnippet>313</a>}
+<a href=#314 id=314 data-nosnippet>314</a>
+<a href=#315 id=315 data-nosnippet>315</a><span class="doccomment">/// `AUTOXIDE_MIGRATE_ON_START`: sau database chính, xếp một lượt migrate mọi placement chạy nền (job
+<a href=#316 id=316 data-nosnippet>316</a>/// `kernel.migrate_placements`, cùng đường với API) thay vì chạy đồng bộ: nhiều khách thì migrate hết trước khi mở
+<a href=#317 id=317 data-nosnippet>317</a>/// port làm khởi động chậm, probe hỏng, máy chủ khác chờ khoá rồi khởi động lại liên tục. Khách trên placement chưa
+<a href=#318 id=318 data-nosnippet>318</a>/// xong nhận 503 `tenant_maintenance` như trước. Lỗi chỉ ghi log: không chặn khởi động.
+<a href=#319 id=319 data-nosnippet>319</a></span><span class="kw">async fn </span>queue_placement_migrations(runtime: <span class="kw-2">&amp;</span>Runtime) {
+<a href=#320 id=320 data-nosnippet>320</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(queue) = runtime.modules.api::&lt;PlacementMigrationQueue&gt;() <span class="kw">else </span>{
+<a href=#321 id=321 data-nosnippet>321</a>        <span class="kw">return</span>;
+<a href=#322 id=322 data-nosnippet>322</a>    };
+<a href=#323 id=323 data-nosnippet>323</a>    <span class="kw">match </span>queue.queue_pending().<span class="kw">await </span>{
+<a href=#324 id=324 data-nosnippet>324</a>        <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(run)) =&gt; <span class="macro">tracing::info!</span>(run_id = %run, <span class="string">"placement migrations queued"</span>),
+<a href=#325 id=325 data-nosnippet>325</a>        <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) =&gt; {}
+<a href=#326 id=326 data-nosnippet>326</a>        <span class="prelude-val">Err</span>(error) =&gt; <span class="macro">tracing::warn!</span>(
+<a href=#327 id=327 data-nosnippet>327</a>            error = %<span class="kw">crate</span>::commands::describe_error(<span class="kw-2">&amp;</span>error),
+<a href=#328 id=328 data-nosnippet>328</a>            <span class="string">"cannot queue the placement migrations; run `autoxide migrate up --all`"
+<a href=#329 id=329 data-nosnippet>329</a>        </span>),
+<a href=#330 id=330 data-nosnippet>330</a>    }
+<a href=#331 id=331 data-nosnippet>331</a>}
+<a href=#332 id=332 data-nosnippet>332</a>
+<a href=#333 id=333 data-nosnippet>333</a><span class="doccomment">/// Nhả khoá; lỗi lúc nhả chỉ ghi log (khoá cũng tự nhả khi kết nối / file đóng).
+<a href=#334 id=334 data-nosnippet>334</a></span><span class="kw">pub async fn </span>release(prepared: Prepared) {
+<a href=#335 id=335 data-nosnippet>335</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(lock) = prepared.<span class="number">0
+<a href=#336 id=336 data-nosnippet>336</a>        </span>&amp;&amp; <span class="kw">let </span><span class="prelude-val">Err</span>(error) = lock.release().<span class="kw">await
+<a href=#337 id=337 data-nosnippet>337</a>    </span>{
+<a href=#338 id=338 data-nosnippet>338</a>        <span class="macro">tracing::warn!</span>(error = %error, <span class="string">"cannot release the migration lock"</span>);
+<a href=#339 id=339 data-nosnippet>339</a>    }
+<a href=#340 id=340 data-nosnippet>340</a>}
+<a href=#341 id=341 data-nosnippet>341</a>
+<a href=#342 id=342 data-nosnippet>342</a><span class="kw">async fn </span>bootstrap_admin(runtime: <span class="kw-2">&amp;</span>Runtime, admin: <span class="kw-2">&amp;</span>AdminBootstrap) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
+<a href=#343 id=343 data-nosnippet>343</a>    <span class="kw">let </span>missing = || {
+<a href=#344 id=344 data-nosnippet>344</a>        <span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL is set but no registered module manages user accounts \
+<a href=#345 id=345 data-nosnippet>345</a>         (`auth`)"
+<a href=#346 id=346 data-nosnippet>346</a>            </span>.to_owned()
+<a href=#347 id=347 data-nosnippet>347</a>    };
+<a href=#348 id=348 data-nosnippet>348</a>    <span class="kw">let </span>admins = runtime.modules.api::&lt;<span class="kw">dyn </span>TenantAdmins&gt;().ok_or_else(missing)<span class="question-mark">?</span>;
+<a href=#349 id=349 data-nosnippet>349</a>    <span class="kw">let </span>accounts = runtime.modules.api::&lt;<span class="kw">dyn </span>Accounts&gt;().ok_or_else(missing)<span class="question-mark">?</span>;
+<a href=#350 id=350 data-nosnippet>350</a>    <span class="kw">let </span>registry = runtime
+<a href=#351 id=351 data-nosnippet>351</a>        .modules
+<a href=#352 id=352 data-nosnippet>352</a>        .tenancy()
+<a href=#353 id=353 data-nosnippet>353</a>        .ok_or_else(|| <span class="string">"the modules were not started with a tenancy registry"</span>.to_owned())<span class="question-mark">?</span>;
+<a href=#354 id=354 data-nosnippet>354</a>    <span class="kw">let </span>tenant = registry.default_tenant();
+<a href=#355 id=355 data-nosnippet>355</a>    <span class="kw">let </span>existing = admins.admins(<span class="kw-2">&amp;</span>tenant).<span class="kw">await</span>.map_err(|error| describe(<span class="kw-2">&amp;</span>error))<span class="question-mark">?</span>;
+<a href=#356 id=356 data-nosnippet>356</a>    <span class="kw">if </span>!existing.is_empty() {
+<a href=#357 id=357 data-nosnippet>357</a>        <span class="macro">tracing::info!</span>(
+<a href=#358 id=358 data-nosnippet>358</a>            <span class="string">"an administrator exists already; AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL changes nothing"
+<a href=#359 id=359 data-nosnippet>359</a>        </span>);
+<a href=#360 id=360 data-nosnippet>360</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#361 id=361 data-nosnippet>361</a>    }
+<a href=#362 id=362 data-nosnippet>362</a>    <span class="kw">let </span>(password, generated) = <span class="kw">match </span><span class="kw-2">&amp;</span>admin.password {
+<a href=#363 id=363 data-nosnippet>363</a>        PasswordSource::Value(value) =&gt; (value.clone(), <span class="bool-val">false</span>),
+<a href=#364 id=364 data-nosnippet>364</a>        PasswordSource::File(path) =&gt; (read_password_file(path)<span class="question-mark">?</span>, <span class="bool-val">false</span>),
+<a href=#365 id=365 data-nosnippet>365</a>        PasswordSource::Generate =&gt; (<span class="kw">crate</span>::commands::user::generate_password()<span class="question-mark">?</span>, <span class="bool-val">true</span>),
+<a href=#366 id=366 data-nosnippet>366</a>    };
+<a href=#367 id=367 data-nosnippet>367</a>    <span class="kw">let </span>path = admin.password_out.as_path();
+<a href=#368 id=368 data-nosnippet>368</a>    <span class="kw">if </span>generated {
+<a href=#369 id=369 data-nosnippet>369</a>        <span class="comment">// Mật khẩu tự sinh không vào log (log hay được gom về hệ thống khác): ghi vào một file chỉ chủ tiến trình đọc
+<a href=#370 id=370 data-nosnippet>370</a>        // được, trong thư mục dữ liệu; log chỉ nói đường dẫn. Ghi TRƯỚC khi tạo tài khoản: không ghi được thì chưa tạo
+<a href=#371 id=371 data-nosnippet>371</a>        // gì (tạo trước rồi mới lỗi thì mật khẩu mất, lần chạy sau thấy "đã có quản trị viên" và không làm gì nữa).
+<a href=#372 id=372 data-nosnippet>372</a>        </span>write_private(path, <span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{}\n{password}\n"</span>, admin.email)).map_err(|error| {
+<a href=#373 id=373 data-nosnippet>373</a>            <span class="macro">format!</span>(
+<a href=#374 id=374 data-nosnippet>374</a>                <span class="string">"cannot write the generated password of the first administrator to `{}`: {error}; fix \
+<a href=#375 id=375 data-nosnippet>375</a>                 AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_OUT (no account was created)"</span>,
+<a href=#376 id=376 data-nosnippet>376</a>                path.display()
+<a href=#377 id=377 data-nosnippet>377</a>            )
+<a href=#378 id=378 data-nosnippet>378</a>        })<span class="question-mark">?</span>;
+<a href=#379 id=379 data-nosnippet>379</a>    }
+<a href=#380 id=380 data-nosnippet>380</a>    <span class="kw">let </span>account = NewAccount::new(admin.email.clone(), ADMIN_NAME.to_owned())
+<a href=#381 id=381 data-nosnippet>381</a>        .password(<span class="prelude-val">Some</span>(password))
+<a href=#382 id=382 data-nosnippet>382</a>        .admin(<span class="bool-val">true</span>);
+<a href=#383 id=383 data-nosnippet>383</a>    <span class="comment">// Có secret TOTP (`autoxide demo`): tạo và bật TOTP trong MỘT transaction — lỗi thì không tạo gì, lần sau làm lại
+<a href=#384 id=384 data-nosnippet>384</a>    // từ đầu (tạo rồi mới bật thì lỗi giữa chừng để lại quản trị viên thiếu TOTP mà banner vẫn in secret).
+<a href=#385 id=385 data-nosnippet>385</a>    </span><span class="kw">let </span>created = <span class="kw">match </span><span class="kw-2">&amp;</span>admin.totp_secret {
+<a href=#386 id=386 data-nosnippet>386</a>        <span class="prelude-val">Some</span>(secret) =&gt; {
+<a href=#387 id=387 data-nosnippet>387</a>            <span class="kw">let </span>recovery = runtime.modules.api::&lt;<span class="kw">dyn </span>AccountRecovery&gt;().ok_or_else(missing)<span class="question-mark">?</span>;
+<a href=#388 id=388 data-nosnippet>388</a>            recovery.create_with_totp(<span class="kw-2">&amp;</span>tenant, account, secret).<span class="kw">await
+<a href=#389 id=389 data-nosnippet>389</a>        </span>}
+<a href=#390 id=390 data-nosnippet>390</a>        <span class="prelude-val">None </span>=&gt; accounts.create(<span class="kw-2">&amp;</span>tenant, account).<span class="kw">await</span>,
+<a href=#391 id=391 data-nosnippet>391</a>    };
+<a href=#392 id=392 data-nosnippet>392</a>    <span class="kw">let </span>user = <span class="kw">match </span>created {
+<a href=#393 id=393 data-nosnippet>393</a>        <span class="prelude-val">Ok</span>(user) =&gt; user,
+<a href=#394 id=394 data-nosnippet>394</a>        <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#395 id=395 data-nosnippet>395</a>            <span class="kw">if </span>generated {
+<a href=#396 id=396 data-nosnippet>396</a>                <span class="kw">let _ </span>= std::fs::remove_file(path);
+<a href=#397 id=397 data-nosnippet>397</a>            }
+<a href=#398 id=398 data-nosnippet>398</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"cannot create the first administrator: {}"</span>, describe(<span class="kw-2">&amp;</span>error)));
+<a href=#399 id=399 data-nosnippet>399</a>        }
+<a href=#400 id=400 data-nosnippet>400</a>    };
+<a href=#401 id=401 data-nosnippet>401</a>    <span class="kw">if </span>generated {
+<a href=#402 id=402 data-nosnippet>402</a>        <span class="comment">// ID chứ không phải email: log không mang dữ liệu cá nhân (rà soát bảo mật 2026-11).
+<a href=#403 id=403 data-nosnippet>403</a>        </span><span class="macro">tracing::warn!</span>(
+<a href=#404 id=404 data-nosnippet>404</a>            user_id = %user.id,
+<a href=#405 id=405 data-nosnippet>405</a>            file = %path.display(),
+<a href=#406 id=406 data-nosnippet>406</a>            <span class="string">"created the first administrator with a generated password, written to the file \
+<a href=#407 id=407 data-nosnippet>407</a>             (readable only by this server's user): sign in, change the password, then delete \
+<a href=#408 id=408 data-nosnippet>408</a>             the file"
+<a href=#409 id=409 data-nosnippet>409</a>        </span>);
+<a href=#410 id=410 data-nosnippet>410</a>    } <span class="kw">else </span>{
+<a href=#411 id=411 data-nosnippet>411</a>        <span class="macro">tracing::info!</span>(user_id = %user.id, <span class="string">"created the first administrator"</span>);
+<a href=#412 id=412 data-nosnippet>412</a>    }
+<a href=#413 id=413 data-nosnippet>413</a>    <span class="prelude-val">Ok</span>(())
+<a href=#414 id=414 data-nosnippet>414</a>}
+<a href=#415 id=415 data-nosnippet>415</a>
+<a href=#416 id=416 data-nosnippet>416</a><span class="doccomment">/// Ghi `text` vào `path` (tạo thư mục cha), quyền `0600` trên Unix: chỉ chủ file đọc được.
+<a href=#417 id=417 data-nosnippet>417</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>write_private(path: <span class="kw-2">&amp;</span>std::path::Path, text: <span class="kw-2">&amp;</span>str) -&gt; std::io::Result&lt;()&gt; {
+<a href=#418 id=418 data-nosnippet>418</a>    <span class="kw">use </span>std::io::Write <span class="kw">as _</span>;
+<a href=#419 id=419 data-nosnippet>419</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+<a href=#420 id=420 data-nosnippet>420</a>        std::fs::create_dir_all(parent)<span class="question-mark">?</span>;
+<a href=#421 id=421 data-nosnippet>421</a>    }
+<a href=#422 id=422 data-nosnippet>422</a>    <span class="kw">let </span><span class="kw-2">mut </span>options = std::fs::OpenOptions::new();
+<a href=#423 id=423 data-nosnippet>423</a>    options.write(<span class="bool-val">true</span>).create(<span class="bool-val">true</span>).truncate(<span class="bool-val">true</span>);
+<a href=#424 id=424 data-nosnippet>424</a>    <span class="attr">#[cfg(unix)]
+<a href=#425 id=425 data-nosnippet>425</a>    </span>{
+<a href=#426 id=426 data-nosnippet>426</a>        <span class="kw">use </span>std::os::unix::fs::OpenOptionsExt <span class="kw">as _</span>;
+<a href=#427 id=427 data-nosnippet>427</a>        options.mode(<span class="number">0o600</span>);
+<a href=#428 id=428 data-nosnippet>428</a>    }
+<a href=#429 id=429 data-nosnippet>429</a>    <span class="kw">let </span><span class="kw-2">mut </span>file = options.open(path)<span class="question-mark">?</span>;
+<a href=#430 id=430 data-nosnippet>430</a>    <span class="comment">// File có sẵn (lần chạy trước) giữ quyền cũ: đặt lại cho chắc.
+<a href=#431 id=431 data-nosnippet>431</a>    </span><span class="attr">#[cfg(unix)]
+<a href=#432 id=432 data-nosnippet>432</a>    </span>{
+<a href=#433 id=433 data-nosnippet>433</a>        <span class="kw">use </span>std::os::unix::fs::PermissionsExt <span class="kw">as _</span>;
+<a href=#434 id=434 data-nosnippet>434</a>        file.set_permissions(std::fs::Permissions::from_mode(<span class="number">0o600</span>))<span class="question-mark">?</span>;
+<a href=#435 id=435 data-nosnippet>435</a>    }
+<a href=#436 id=436 data-nosnippet>436</a>    file.write_all(text.as_bytes())
+<a href=#437 id=437 data-nosnippet>437</a>}
+<a href=#438 id=438 data-nosnippet>438</a>
+<a href=#439 id=439 data-nosnippet>439</a><span class="doccomment">/// Dòng đầu của file, bỏ ký tự xuống dòng cuối.
+<a href=#440 id=440 data-nosnippet>440</a></span><span class="kw">fn </span>read_password_file(path: <span class="kw-2">&amp;</span>std::path::Path) -&gt; <span class="prelude-ty">Result</span>&lt;String, String&gt; {
+<a href=#441 id=441 data-nosnippet>441</a>    <span class="kw">let </span>text = std::fs::read_to_string(path).map_err(|error| {
+<a href=#442 id=442 data-nosnippet>442</a>        <span class="macro">format!</span>(<span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE: cannot read `{}`: {error}"</span>, path.display())
+<a href=#443 id=443 data-nosnippet>443</a>    })<span class="question-mark">?</span>;
+<a href=#444 id=444 data-nosnippet>444</a>    <span class="kw">let </span>line = text.lines().next().unwrap_or_default();
+<a href=#445 id=445 data-nosnippet>445</a>    <span class="kw">if </span>line.is_empty() {
+<a href=#446 id=446 data-nosnippet>446</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="macro">format!</span>(
+<a href=#447 id=447 data-nosnippet>447</a>            <span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE: the first line of `{}` is empty"</span>,
+<a href=#448 id=448 data-nosnippet>448</a>            path.display()
+<a href=#449 id=449 data-nosnippet>449</a>        ));
+<a href=#450 id=450 data-nosnippet>450</a>    }
+<a href=#451 id=451 data-nosnippet>451</a>    <span class="prelude-val">Ok</span>(line.to_owned())
+<a href=#452 id=452 data-nosnippet>452</a>}
+<a href=#453 id=453 data-nosnippet>453</a>
+<a href=#454 id=454 data-nosnippet>454</a><span class="kw">async fn </span>run_tasks(runtime: <span class="kw-2">&amp;</span>Runtime, names: <span class="kw-2">&amp;</span>[String]) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
+<a href=#455 id=455 data-nosnippet>455</a>    <span class="kw">if </span>names.is_empty() {
+<a href=#456 id=456 data-nosnippet>456</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#457 id=457 data-nosnippet>457</a>    }
+<a href=#458 id=458 data-nosnippet>458</a>    <span class="kw">let </span>tasks = runtime.modules.tasks().map_err(|error| error.to_string())<span class="question-mark">?</span>;
+<a href=#459 id=459 data-nosnippet>459</a>    <span class="kw">for </span>name <span class="kw">in </span>names {
+<a href=#460 id=460 data-nosnippet>460</a>        <span class="kw">let </span><span class="prelude-val">Some</span>((<span class="kw">_</span>, task)) = tasks.iter().find(|(full, <span class="kw">_</span>)| full == name) <span class="kw">else </span>{
+<a href=#461 id=461 data-nosnippet>461</a>            <span class="comment">// Task của module đang tắt: bỏ qua kèm cảnh báo, để người chọn tập module
+<a href=#462 id=462 data-nosnippet>462</a>            // nhỏ hơn không phải sửa thêm danh sách task (vd của quickstart). Tên sai thật vẫn là lỗi.
+<a href=#463 id=463 data-nosnippet>463</a>            </span><span class="kw">let </span>owner = name.split(<span class="string">'.'</span>).next().unwrap_or_default();
+<a href=#464 id=464 data-nosnippet>464</a>            <span class="kw">if </span>runtime.modules.inactive().iter().any(|module| module.name == owner) {
+<a href=#465 id=465 data-nosnippet>465</a>                <span class="macro">tracing::warn!</span>(
+<a href=#466 id=466 data-nosnippet>466</a>                    task = %name,
+<a href=#467 id=467 data-nosnippet>467</a>                    module = owner,
+<a href=#468 id=468 data-nosnippet>468</a>                    <span class="string">"startup task skipped: its module is turned off (AUTOXIDE_MODULES)"
+<a href=#469 id=469 data-nosnippet>469</a>                </span>);
+<a href=#470 id=470 data-nosnippet>470</a>                <span class="kw">continue</span>;
+<a href=#471 id=471 data-nosnippet>471</a>            }
+<a href=#472 id=472 data-nosnippet>472</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="macro">format!</span>(
+<a href=#473 id=473 data-nosnippet>473</a>                <span class="string">"AUTOXIDE_STARTUP_TASKS: there is no task `{name}`; run `autoxide task` to list \
+<a href=#474 id=474 data-nosnippet>474</a>                 them"
+<a href=#475 id=475 data-nosnippet>475</a>            </span>));
+<a href=#476 id=476 data-nosnippet>476</a>        };
+<a href=#477 id=477 data-nosnippet>477</a>        <span class="kw">let </span>args = task
+<a href=#478 id=478 data-nosnippet>478</a>            .parse(<span class="kw-2">&amp;</span>[])
+<a href=#479 id=479 data-nosnippet>479</a>            .map_err(|error| <span class="macro">format!</span>(<span class="string">"AUTOXIDE_STARTUP_TASKS: task `{name}`: {error}"</span>))<span class="question-mark">?</span>;
+<a href=#480 id=480 data-nosnippet>480</a>        <span class="kw">let </span>report = task
+<a href=#481 id=481 data-nosnippet>481</a>            .run(<span class="kw-2">&amp;</span>args)
+<a href=#482 id=482 data-nosnippet>482</a>            .<span class="kw">await
+<a href=#483 id=483 data-nosnippet>483</a>            </span>.map_err(|error| <span class="macro">format!</span>(<span class="string">"AUTOXIDE_STARTUP_TASKS: task `{name}` failed: {error}"</span>))<span class="question-mark">?</span>;
+<a href=#484 id=484 data-nosnippet>484</a>        <span class="macro">tracing::info!</span>(task = %name, report = %report.trim(), <span class="string">"startup task done"</span>);
+<a href=#485 id=485 data-nosnippet>485</a>    }
+<a href=#486 id=486 data-nosnippet>486</a>    <span class="prelude-val">Ok</span>(())
+<a href=#487 id=487 data-nosnippet>487</a>}
+<a href=#488 id=488 data-nosnippet>488</a>
+<a href=#489 id=489 data-nosnippet>489</a><span class="kw">fn </span>describe(error: <span class="kw-2">&amp;</span>autoxide_kernel::error::Error) -&gt; String {
+<a href=#490 id=490 data-nosnippet>490</a>    <span class="kw">crate</span>::commands::describe_error(error)
+<a href=#491 id=491 data-nosnippet>491</a>}
+<a href=#492 id=492 data-nosnippet>492</a>
+<a href=#493 id=493 data-nosnippet>493</a><span class="attr">#[cfg(test)]
+<a href=#494 id=494 data-nosnippet>494</a></span><span class="kw">mod </span>tests {
+<a href=#495 id=495 data-nosnippet>495</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#496 id=496 data-nosnippet>496</a>    <span class="kw">use </span>autoxide_kernel::unstable::config::ConfigSource;
+<a href=#497 id=497 data-nosnippet>497</a>
+<a href=#498 id=498 data-nosnippet>498</a>    <span class="kw">fn </span>read(pairs: <span class="kw-2">&amp;</span>[(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)]) -&gt; <span class="prelude-ty">Result</span>&lt;StartupConfig, String&gt; {
+<a href=#499 id=499 data-nosnippet>499</a>        <span class="kw">let </span>source = ConfigSource::from_pairs(pairs.iter().copied());
+<a href=#500 id=500 data-nosnippet>500</a>        <span class="kw">let </span><span class="kw-2">mut </span>reader = ConfigReader::new(<span class="kw-2">&amp;</span>source);
+<a href=#501 id=501 data-nosnippet>501</a>        <span class="kw">let </span>config = StartupConfig::read(<span class="kw-2">&amp;mut </span>reader);
+<a href=#502 id=502 data-nosnippet>502</a>        reader.finish(config).map(|(config, <span class="kw">_</span>)| config).map_err(|errors| errors.to_string())
+<a href=#503 id=503 data-nosnippet>503</a>    }
+<a href=#504 id=504 data-nosnippet>504</a>
+<a href=#505 id=505 data-nosnippet>505</a>    <span class="attr">#[test]
+<a href=#506 id=506 data-nosnippet>506</a>    </span><span class="kw">fn </span>mat_khau_tu_sinh_ghi_file_chi_chu_doc_duoc() {
+<a href=#507 id=507 data-nosnippet>507</a>        <span class="kw">let </span>dir = std::env::temp_dir().join(<span class="macro">format!</span>(<span class="string">"autoxide-admin-{}"</span>, uuid::Uuid::now_v7()));
+<a href=#508 id=508 data-nosnippet>508</a>        <span class="kw">let </span>path = dir.join(<span class="string">"data"</span>).join(<span class="string">"initial-admin-password"</span>);
+<a href=#509 id=509 data-nosnippet>509</a>        write_private(<span class="kw-2">&amp;</span>path, <span class="string">"a@example.com\nfirst\n"</span>).unwrap();
+<a href=#510 id=510 data-nosnippet>510</a>        <span class="comment">// Ghi lại (lần chạy sau trên database trống) thay nội dung, vẫn chỉ chủ đọc được.
+<a href=#511 id=511 data-nosnippet>511</a>        </span>write_private(<span class="kw-2">&amp;</span>path, <span class="string">"a@example.com\nsecond\n"</span>).unwrap();
+<a href=#512 id=512 data-nosnippet>512</a>        <span class="macro">assert_eq!</span>(std::fs::read_to_string(<span class="kw-2">&amp;</span>path).unwrap(), <span class="string">"a@example.com\nsecond\n"</span>);
+<a href=#513 id=513 data-nosnippet>513</a>        <span class="attr">#[cfg(unix)]
+<a href=#514 id=514 data-nosnippet>514</a>        </span>{
+<a href=#515 id=515 data-nosnippet>515</a>            <span class="kw">use </span>std::os::unix::fs::PermissionsExt <span class="kw">as _</span>;
+<a href=#516 id=516 data-nosnippet>516</a>            <span class="kw">let </span>mode = std::fs::metadata(<span class="kw-2">&amp;</span>path).unwrap().permissions().mode();
+<a href=#517 id=517 data-nosnippet>517</a>            <span class="macro">assert_eq!</span>(mode &amp; <span class="number">0o777</span>, <span class="number">0o600</span>);
+<a href=#518 id=518 data-nosnippet>518</a>        }
+<a href=#519 id=519 data-nosnippet>519</a>        <span class="kw">let _ </span>= std::fs::remove_dir_all(<span class="kw-2">&amp;</span>dir);
+<a href=#520 id=520 data-nosnippet>520</a>    }
+<a href=#521 id=521 data-nosnippet>521</a>
+<a href=#522 id=522 data-nosnippet>522</a>    <span class="attr">#[test]
+<a href=#523 id=523 data-nosnippet>523</a>    </span><span class="kw">fn </span>mac_dinh_khong_lam_gi() {
+<a href=#524 id=524 data-nosnippet>524</a>        <span class="kw">let </span>config = read(<span class="kw-2">&amp;</span>[]).unwrap();
+<a href=#525 id=525 data-nosnippet>525</a>
+<a href=#526 id=526 data-nosnippet>526</a>        <span class="macro">assert!</span>(!config.migrate);
+<a href=#527 id=527 data-nosnippet>527</a>        <span class="macro">assert!</span>(config.admin.is_none());
+<a href=#528 id=528 data-nosnippet>528</a>        <span class="macro">assert!</span>(config.tasks.is_empty());
+<a href=#529 id=529 data-nosnippet>529</a>        <span class="macro">assert!</span>(!config.has_work());
+<a href=#530 id=530 data-nosnippet>530</a>    }
+<a href=#531 id=531 data-nosnippet>531</a>
+<a href=#532 id=532 data-nosnippet>532</a>    <span class="attr">#[test]
+<a href=#533 id=533 data-nosnippet>533</a>    </span><span class="kw">fn </span>doc_du_ba_viec() {
+<a href=#534 id=534 data-nosnippet>534</a>        <span class="kw">let </span>config = read(<span class="kw-2">&amp;</span>[
+<a href=#535 id=535 data-nosnippet>535</a>            (<span class="string">"AUTOXIDE_MIGRATE_ON_START"</span>, <span class="string">"true"</span>),
+<a href=#536 id=536 data-nosnippet>536</a>            (<span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL"</span>, <span class="string">" admin@example.com "</span>),
+<a href=#537 id=537 data-nosnippet>537</a>            (<span class="string">"AUTOXIDE_STARTUP_TASKS"</span>, <span class="string">"address.import, audit.verify_anchors,,"</span>),
+<a href=#538 id=538 data-nosnippet>538</a>        ])
+<a href=#539 id=539 data-nosnippet>539</a>        .unwrap();
+<a href=#540 id=540 data-nosnippet>540</a>
+<a href=#541 id=541 data-nosnippet>541</a>        <span class="macro">assert!</span>(config.migrate);
+<a href=#542 id=542 data-nosnippet>542</a>        <span class="kw">let </span>admin = config.admin.unwrap();
+<a href=#543 id=543 data-nosnippet>543</a>        <span class="macro">assert_eq!</span>(admin.email, <span class="string">"admin@example.com"</span>);
+<a href=#544 id=544 data-nosnippet>544</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(admin.password, PasswordSource::Generate));
+<a href=#545 id=545 data-nosnippet>545</a>        <span class="macro">assert_eq!</span>(config.tasks, [<span class="string">"address.import"</span>, <span class="string">"audit.verify_anchors"</span>]);
+<a href=#546 id=546 data-nosnippet>546</a>    }
+<a href=#547 id=547 data-nosnippet>547</a>
+<a href=#548 id=548 data-nosnippet>548</a>    <span class="attr">#[test]
+<a href=#549 id=549 data-nosnippet>549</a>    </span><span class="kw">fn </span>mat_khau_khong_bao_gio_in_ra() {
+<a href=#550 id=550 data-nosnippet>550</a>        <span class="kw">let </span>source = PasswordSource::Value(<span class="string">"s3cret"</span>.to_owned());
+<a href=#551 id=551 data-nosnippet>551</a>
+<a href=#552 id=552 data-nosnippet>552</a>        <span class="macro">assert_eq!</span>(<span class="macro">format!</span>(<span class="string">"{source:?}"</span>), <span class="string">"Value(***)"</span>);
+<a href=#553 id=553 data-nosnippet>553</a>    }
+<a href=#554 id=554 data-nosnippet>554</a>
+<a href=#555 id=555 data-nosnippet>555</a>    <span class="attr">#[test]
+<a href=#556 id=556 data-nosnippet>556</a>    </span><span class="kw">fn </span>cau_hinh_mau_thuan_bi_tu_choi() {
+<a href=#557 id=557 data-nosnippet>557</a>        <span class="kw">let </span>both = read(<span class="kw-2">&amp;</span>[
+<a href=#558 id=558 data-nosnippet>558</a>            (<span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL"</span>, <span class="string">"admin@example.com"</span>),
+<a href=#559 id=559 data-nosnippet>559</a>            (<span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD"</span>, <span class="string">"x"</span>),
+<a href=#560 id=560 data-nosnippet>560</a>            (<span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE"</span>, <span class="string">"/run/secrets/x"</span>),
+<a href=#561 id=561 data-nosnippet>561</a>        ])
+<a href=#562 id=562 data-nosnippet>562</a>        .unwrap_err();
+<a href=#563 id=563 data-nosnippet>563</a>        <span class="kw">let </span>no_email = read(<span class="kw-2">&amp;</span>[(<span class="string">"AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD"</span>, <span class="string">"x"</span>)]).unwrap_err();
+<a href=#564 id=564 data-nosnippet>564</a>        <span class="kw">let </span>bad_task = read(<span class="kw-2">&amp;</span>[(<span class="string">"AUTOXIDE_STARTUP_TASKS"</span>, <span class="string">"import"</span>)]).unwrap_err();
+<a href=#565 id=565 data-nosnippet>565</a>
+<a href=#566 id=566 data-nosnippet>566</a>        <span class="macro">assert!</span>(both.contains(<span class="string">"not both"</span>), <span class="string">"{both}"</span>);
+<a href=#567 id=567 data-nosnippet>567</a>        <span class="macro">assert!</span>(no_email.contains(<span class="string">"set AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL too"</span>), <span class="string">"{no_email}"</span>);
+<a href=#568 id=568 data-nosnippet>568</a>        <span class="macro">assert!</span>(bad_task.contains(<span class="string">"write `&lt;module&gt;.&lt;task&gt;`"</span>), <span class="string">"{bad_task}"</span>);
+<a href=#569 id=569 data-nosnippet>569</a>    }
+<a href=#570 id=570 data-nosnippet>570</a>}
 </code></pre></div></section></main></body></html>

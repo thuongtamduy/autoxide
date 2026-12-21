@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.0.8</title>
+        <title>Writing a module - Autoxide documentation v0.0.9</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
+            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-f587e06e.js"></script>
+        <script src="../toc-40164c62.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.8/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.8/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.9/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.9/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
 </tbody>
 </table>
 </div>
@@ -259,7 +259,7 @@ made, and a Vietnamese text in <code>locales/vi.json</code>.</li>
 <tr><th>Function</th><th>Holds</th></tr>
 </thead>
 <tbody>
-<tr><td><code>manifest</code></td><td>Plain data known before start, read without starting anything (migrations, <code>.env.example</code>, module selection, docs). One <code>Manifest</code> builder function per concept: <code>stability</code>, <code>essential</code>, <code>always_enabled</code>, <code>depends_on</code>, <code>migrations</code>, <code>upgrades</code>, <code>records</code>, <code>tenant_settings</code>, <code>org_settings</code>, <code>retained_tables</code>, <code>secret_columns</code>, <code>retention</code>, <code>control_plane_tables</code>, <code>cross_tenant</code>, <code>features</code>, <code>limits</code>, <code>flags</code>, <code>importers</code>, <code>permissions</code>, <code>events</code>, <code>resource_events</code>, <code>schedules</code>, <code>deprecations</code>, <code>body_limits</code>, <code>graphql</code>, <code>translation</code>, <code>error_docs</code>, <code>navigation</code>, <code>relocation</code>; experimental ones under <code>unstable(…)</code> (<code>sync_resources</code>)</td></tr>
+<tr><td><code>manifest</code></td><td>Plain data known before start, read without starting anything (migrations, <code>.env.example</code>, module selection, docs). One <code>Manifest</code> builder function per concept: <code>stability</code>, <code>essential</code>, <code>always_enabled</code>, <code>depends_on</code>, <code>migrations</code>, <code>upgrades</code>, <code>records</code>, <code>tenant_settings</code>, <code>org_settings</code>, <code>retained_tables</code>, <code>secret_columns</code>, <code>unexported_tables</code>, <code>retention</code>, <code>control_plane_tables</code>, <code>cross_tenant</code>, <code>features</code>, <code>limits</code>, <code>flags</code>, <code>importers</code>, <code>permissions</code>, <code>events</code>, <code>resource_events</code>, <code>schedules</code>, <code>deprecations</code>, <code>body_limits</code>, <code>graphql</code>, <code>translation</code>, <code>error_docs</code>, <code>navigation</code>, <code>relocation</code>; experimental ones under <code>unstable(…)</code> (<code>sync_resources</code>)</td></tr>
 <tr><td><code>configure</code></td><td>Reads the module’s settings (<code>ConfigReader</code>)</td></tr>
 <tr><td><code>start</code></td><td>Builds the services and registers on <code>StartContext</code> what needs them: <code>subscribe</code>, <code>routes</code>, <code>tools</code>, <code>job</code>, <code>task</code>, <code>check</code>, <code>prompt</code>, <code>mcp_resource</code>, <code>client_config</code>, <code>usage_counter</code>, <code>resource_type</code>, <code>badge_source</code>, <code>shareable</code>, <code>import_handler</code>; <code>provide</code> / <code>require</code> traits between modules</td></tr>
 <tr><td><code>dormant</code></td><td>Personal-data duties of a module that is compiled in but turned off (<a href="#personal-data">below</a>)</td></tr>
@@ -268,9 +268,9 @@ made, and a Vietnamese text in <code>locales/vi.json</code>.</li>
 </div>
 <ul>
 <li><strong>Kernel handles</strong>: <code>context.kernel::&lt;H&gt;()</code> — <code>Outbox</code>, <code>JobQueue</code>, <code>SyncLog</code>, <code>EntitlementsHandle</code>, <code>Trash</code>,
-<code>ControlPlane</code>, <code>DatabaseRegistry</code>, <code>PersonalDataExport</code>… (types that implement <code>KernelHandle</code>).</li>
+<code>ControlPlane</code>, <code>DatabaseRegistry</code>, <code>unstable::privacy::PersonalDataExport</code>… (types that implement <code>KernelHandle</code>).</li>
 <li><strong>Kernel extension points</strong>: <code>context.contribute::&lt;dyn Trait&gt;(Arc::new(…))?</code> for <code>TenantSeed</code>, <code>SandboxCopy</code>,
-<code>SwitchHook</code>, <code>PersonalData</code>, <code>DataProcessors</code>, <code>WorkSource</code>, <code>FinderSource</code>, <code>ConnectionProbe</code>. Always name the
+<code>SwitchHook</code>, <code>RelocationCheck</code>, <code>PersonalData</code>, <code>DataProcessors</code>, <code>WorkSource</code>, <code>FinderSource</code>, <code>ConnectionProbe</code>. Always name the
 trait: without <code>::&lt;dyn Trait&gt;</code> the concrete type is contributed, nobody reads it, and start fails.</li>
 <li>The contract grows only by new <code>Manifest</code> and <code>StartContext</code> functions; a module written for an older release keeps
 compiling.</li>
@@ -279,6 +279,16 @@ compiling.</li>
 <code>entity.rs</code>, <code>migration/</code>, <code>service.rs</code>, <code>http.rs</code>, <code>tools.rs</code>, <code>tests.rs</code>, <code>locales/vi.json</code>. Past about 5,000
 lines, group the service by feature (<code>session/</code>, <code>user/</code> in <code>auth</code>) and keep the role files at the top; tests past
 about 1,000 lines go in a <code>tests/</code> folder, one file per feature.</p>
+<h3 id="what-notes-leaves-out"><a class="header" href="#what-notes-leaves-out">What <code>notes</code> leaves out</a></h3>
+<p><code>notes</code> is the template <code>cargo xtask new-module</code> copies, so it shows only what a module of personal notes needs. Two
+parts of the contract have no example in it; read them here.</p>
+<ul>
+<li><strong><code>context.require::&lt;T&gt;()</code></strong> (a kernel type, or a trait another module <code>provide</code>s): <code>modules/audit/src/lib.rs</code>
+(<code>DataKeys</code>), <code>modules/auth/src/lib.rs</code> (<code>require::&lt;dyn Mailer&gt;</code>, a trait of another module).</li>
+<li><strong>GraphQL relations</strong> (<code>Manifest::graphql</code>): every operation is in the GraphQL schema without declaring anything;
+a relation follows an id to another operation’s records, so it needs a second module. The example is the doc of
+<code>Relation</code> in <code>crates/kernel/src/graphql/relation.rs</code>.</li>
+</ul>
 <h2 id="tables"><a class="header" href="#tables">Tables</a></h2>
 <ul>
 <li>Each migration is a file in <code>src/migration/</code> and a line at the end of <code>all()</code>. It implements
@@ -331,7 +341,8 @@ customer’s <code>TenantContext</code> (handlers get it as an extractor next to
 </li>
 <li>
 <p>Enqueue jobs with <code>JobQueue::enqueue(…, tenant, …)</code> in the change’s transaction; a sweep of every tenant uses
-<code>enqueue_database</code> and <code>job.all_tenants("reason")</code>.</p>
+<code>enqueue_database</code> and <code>job.sweep_all_tenants(&amp;REASON)?</code>, <code>REASON</code> a <code>CrossTenant</code> declared in
+<code>Manifest::cross_tenant</code>.</p>
 </li>
 <li>
 <p>Anything else that crosses tenants goes through <code>TenantDirectory</code> (unstable tier) with a reason declared in
@@ -428,7 +439,21 @@ binary fails until you declare it.</p>
 )
 <span class="boring">}</span></code></pre>
 <p>Rows keep their primary keys; only <code>tenant_id</code> changes. Queue tables need nothing. A table with its own handling (a
-hash chain) implements <code>RelocateTable</code> (<code>TablePolicy::Custom</code>), as <code>audit</code> does.</p>
+hash chain) implements <code>RelocateTable</code> (<code>TablePolicy::Custom</code>), as <code>audit</code> does. A rule about the whole run (a cap
+the receiving tenant would exceed) is a contributed <code>RelocationCheck</code>, as <code>webhooks</code> does: its refusals block the plan
+and the start, and stop the run before anything is copied. Override <code>applies</code> to skip the kinds the check does not
+concern (<code>webhooks</code> checks merges only), so those runs do not load the moving ids for it. A turned-off module’s rows
+move too: register the same check in <code>Module::dormant</code> with <code>context.relocation_check</code>; it is asked only when the
+source database has the module’s tables, and <code>RelocationContext::target_has_module</code> tells whether the target has them.</p>
+<p>Two tenants that grew apart can hold the same built-in row under a unique name (an <code>admin</code> role): a merge would stop on a
+<code>unique</code> conflict. Declare <code>.merge_remap("x_roles", &amp;[("x_members", "role_id")], hook)</code>: on a merge, the <code>MergeRemap</code>
+hook returns one-to-one <code>(merged tenant's id, receiving tenant's id)</code> pairs read from both tenants; the kernel does not
+copy a mapped row nor the rows that follow it (the receiving row’s own children win), and rewrites the listed references
+(and those of a <code>referenced</code> table on it) to the receiving tenant’s row. Keys are compared with the receiving tenant as
+rewritten, so a rewritten reference that collides on a unique index there is a plan conflict. The hook is asked by the
+plan and at the end of the freeze step; the copy and verify steps use the answer stored then. A pair whose target row does
+not exist (<code>tenancy.relocation_remap_missing</code>) or an answer that breaks the contract
+(a <code>tenancy.relocation_remap_*</code> code naming the broken rule) blocks the run. Contract details: <code>MergeRemap</code>.</p>
 <h3 id="sandboxes"><a class="header" href="#sandboxes">Sandboxes</a></h3>
 <p>A sandbox is a test copy of a tenant: its configuration, none of its personal data
 (<a href="guides/sandbox.html">guide</a>).</p>
@@ -466,7 +491,7 @@ every problem into one <code>Error::validation(…)</code>.</li>
 <code>Error</code> (RFC 9457).</li>
 <li><strong>Lists</strong>: keyset pagination — <code>Find::page</code> + <code>PageQuery</code>, <code>Find::page_by</code> (other sort column, index on
 <code>(column, id)</code>), <code>SortChoicePageQuery</code> for <code>sort</code> (<code>modules/notes/src/listing.rs</code>: sort choice + title search, each
-sort with its index in <code>migration/m0002_…</code>). No <code>OFFSET</code>. The <code>q</code> box filters titles with <code>LIKE</code>: <a href="#search">Search</a>.</li>
+sort with its index in <code>migration/m0001_create_note.rs</code>). No <code>OFFSET</code>. The <code>q</code> box filters titles with <code>LIKE</code>: <a href="#search">Search</a>.</li>
 <li><strong>Versions</strong>: a changeable record has <code>updated_at</code>; return <code>Tagged { version: row.updated_at, data }</code> (adds
 <code>ETag</code>); the update takes <code>if_match: IfMatch</code>, passes <code>if_match.expected()?</code> (or <code>.required()?</code>: 428 when missing)
 to the service, which answers <code>version::changed()</code> (412) when no row matched. <code>If-None-Match</code> → 304 needs no code.
@@ -494,7 +519,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
 <p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
@@ -536,8 +561,11 @@ pub(crate) const NOTE_CREATED: EventInfo = EventInfo::of::&lt;NoteCreated&gt;("A
 <ul>
 <li>Keep the payload to ids and the few fields receivers need: it goes into the outbox, the audit log and webhooks. User
 content (a note’s title or body) stays in the module’s table. A payload that does carry personal data (an email, a
-name) is declared <code>.personal(&lt;MODULE&gt;_READ_PERSONAL)</code>, as in <code>auth</code>.</li>
-<li>Subscribers (<code>context.subscribe</code>) must accept the same event twice. Each module is retried on its own (2, 4, 8…
+name) is declared <code>.personal(&lt;MODULE&gt;_READ_PERSONAL)</code>, as in <code>auth</code>; add <code>.hashed(&amp;["after.email"])</code> for the fields
+the audit log must keep only as a hash.</li>
+<li>Subscribers (<code>context.subscribe</code>) must accept the same event twice and events in any order: a later event can arrive
+first, so compare <code>occurred_at</code> (or a version in the payload) with what you stored. <code>Delivered::origin</code> names the
+request that recorded the event (request id, client IP and port), <code>None</code> outside a request. Each module is retried on its own (2, 4, 8…
 seconds, at most an hour apart; after 10 attempts to the dead-letter queue, except <code>privacy::USER_DELETED</code>, retried
 hourly until it succeeds); an error, panic or run past 50 seconds does not stop other modules.</li>
 <li>An event about one unit carries <code>org_id</code> (top level or inside <code>before</code> / <code>after</code>); <code>Delivered::org_id()</code> reads it.</li>
@@ -572,8 +600,14 @@ twice.</li>
 each period against the law.</li>
 <li><code>Module::dormant</code>: a turned-off module still exports and deletes — register <code>context.personal_data</code> and
 <code>context.on_user_deleted</code> built without the service (<code>modules/notes/src/lib.rs</code>), keep clean-up with
-<code>context.retention_job</code> (<code>modules/notifications/src/lib.rs</code>), and delete what you keep outside the tenant’s database
-with <code>context.before_tenant_erased</code>.</li>
+<code>context.retention_job</code> (<code>modules/notifications/src/lib.rs</code>), delete what you keep outside the tenant’s database
+with <code>context.before_tenant_erased</code>, and keep split / merge rules with <code>context.relocation_check</code>
+(<code>modules/webhooks/src/lib.rs</code>).</li>
+<li>Fields holding personal data: without <code>&lt;module&gt;.read_personal</code> (<code>principal.sees_personal(&amp;…)</code>), the service masks them
+(<code>privacy::mask_email</code>, <code>mask_phone</code>, <code>mask_url</code>, <code>mask_text</code>), and the handler wraps the answer in
+<code>version::Masked</code> so the masked body gets its own <code>ETag</code>. A record that can be shared: read the source of the access with
+<code>Principal::access_on_many</code> and never mask for <code>RecordAccess::Share</code> (example: <code>modules/notes/src/personal.rs</code>). Record each unmasked read of sensitive data with
+<code>privacy::SensitiveReads::record</code> (<code>context.require::&lt;SensitiveReads&gt;()</code>).</li>
 </ul>
 <h2 id="money"><a class="header" href="#money">Money</a></h2>
 <ul>
@@ -627,7 +661,7 @@ match self.insert(tenant, input, id).await {
 </ul>
 <h2 id="offline-sync"><a class="header" href="#offline-sync">Offline sync</a></h2>
 <p>Declare a <code>SyncResource</code> in <code>Manifest::unstable(|u| u.sync_resources([…]))</code>, create its table with
-<code>unstable::sync::create_table(plan, "&lt;module&gt;")</code>, and in every write transaction call
+<code>unstable::sync::create_table(plan, "&lt;module&gt;")</code> then <code>unstable::sync::create_record_index(plan, "&lt;module&gt;")</code>, and in every write transaction call
 <code>sync.changed(&amp;transaction, tenant, &amp;RESOURCE, id, target)</code> / <code>sync.deleted(…)</code> (<code>SyncLog</code> handle). Serve
 <code>GET &lt;path&gt;/changes</code> with <code>sync.changes(…)</code>; on a stale <code>If-Match</code> answer <code>version::changed_with(&amp;view, updated_at)</code>.
 Device batches go through <code>POST /api/v1/kernel/sync/batch</code> with no extra code. Example: <code>modules/notes</code>.</p>
@@ -651,9 +685,12 @@ inbox, keys <code>&lt;source&gt;:&lt;record id&gt;</code>); <code>FinderSource</
 for partner connections (<code>&lt;module&gt;.connection.&lt;kind&gt;.&lt;field&gt;</code> settings); <code>description</code> in <code>Manifest::new</code> (one English
 sentence, shown in <code>/llms.txt</code> and the catalog).</p>
 <h3 id="search"><a class="header" href="#search">Search</a></h3>
-<p>The sample (<code>modules/notes</code>) filters its <code>q</code> box with <code>Note::TITLE.contains(q)</code>: a <code>LIKE '%…%'</code> where <code>%</code>, <code>_</code> and <code>\</code>
-in <code>q</code> match literally. Case is ignored for ASCII only, and the scan cannot use an index. That is fine for a small
-table, so keep it. For a table that can grow large, use full-text search instead (<code>autoxide_kernel::unstable::search</code>):
+<p>The sample (<code>modules/notes</code>) stores <code>title_folded = fold(&amp;title)</code> (<code>autoxide_kernel::unstable::search::fold</code>:
+lowercase, no diacritics) with every title and filters its <code>q</code> box with
+<code>Note::TITLE_FOLDED.contains_verbatim(&amp;fold(q))</code>: a <code>LIKE '%…%'</code> where <code>%</code>, <code>_</code> and <code>\</code> in <code>q</code> match literally, case and
+diacritics are ignored, and both databases give the same rows (the kernel never lowercases in SQL: SQLite folds only
+ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration data step that fills
+it (<code>plan.data(…)</code>, a <code>DataStep</code>; example: <code>modules/auth/src/migration/m0012_user_name_search.rs</code>). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (<code>autoxide_kernel::unstable::search</code>):
 word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
 <a href="BENCHMARKS.html#list-full-text-search-searchtextsearch">BENCHMARKS.md</a>.</p>
 <p>Full-text steps:</p>
@@ -689,7 +726,8 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 <ul>
 <li>Also: <code>app.database()</code>, <code>app.api::&lt;dyn Trait&gt;()</code>, <code>app.run_jobs()</code>, <code>app.module_names()</code>,
 <code>app.control_plane_tables()</code>.</li>
-<li>Fakes: <code>autoxide_testkit::FakeMailer</code>, <code>FakeProviderServer</code>; <code>autoxide_notifications::api::testing::FakeNotifier</code>
+<li>Fakes: <code>FakeTenantSettings</code>; of experimental contracts, behind the test kit’s <code>unstable</code> feature: <code>FakeMailer</code>,
+<code>FakeProviderServer</code>, <code>MemoryStorage</code>, <code>MemoryIdempotencyStore</code>; <code>autoxide_notifications::api::testing::FakeNotifier</code>
 and <code>autoxide_address::api::testing::FakeAdministrativeUnits</code> behind each crate’s <code>testing</code> feature
 (dev-dependency only).</li>
 <li>Every module has: REST and MCP give the same result, permissions refused, a concurrency test for anything written
@@ -706,10 +744,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.8/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.9/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag).</p>
 <ul>
@@ -718,12 +756,16 @@ for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.8/exa
 give two kernels whose types do not match). The core crates are not published on crates.io.</p>
 </li>
 <li>
-<p><strong><code>Cargo.lock</code></strong>: a git dependency does not bring the core’s lock. Copy the tag’s <code>Cargo.lock</code> before the first
-build, run <code>cargo update --workspace</code> once, commit it. Until then <code>--locked</code> checks stop with <code>[cargo-lock]</code>.</p>
+<p><strong><code>Cargo.lock</code></strong>: a git dependency does not bring the core’s lock, so <code>cargo autoxide new</code> downloads the <code>Cargo.lock</code> of
+the same tag from GitHub (with <code>curl</code>; <code>--core-path</code> copies the checkout’s) and runs <code>cargo update --workspace</code>
+(needs the network). That keeps the library versions the release was tested with and adds your crates. Commit it.
+When the download fails the command warns and cargo resolves the versions fresh: copy the tag’s <code>Cargo.lock</code> and run
+<code>cargo update --workspace</code> yourself. Without a committed lock <code>--locked</code> checks stop with <code>[cargo-lock]</code>.</p>
 </li>
 <li>
 <p><strong>Copy</strong> the example’s lints, profile, <code>clippy.toml</code> and <code>.cargo/config.toml</code> (bundled SQLite with
-<code>SQLITE_ENABLE_QPSG</code>; without it <code>autoxide doctor</code> warns of about twice the CPU per request).</p>
+<code>SQLITE_ENABLE_QPSG</code>, without which <code>autoxide doctor</code> warns of about twice the CPU per request; AWS-LC, the TLS crypto
+library, built from its bundled source).</p>
 </li>
 <li>
 <p><code>[package.metadata.autoxide] module = "&lt;name&gt;"</code> in the module’s <code>Cargo.toml</code> lets <code>#[derive(Record)]</code> check table
@@ -751,14 +793,104 @@ PostgreSQL. <code>acme config</code>, <code>acme doctor</code>, <code>acme opena
 <code>target/</code> about 4 GB; later builds take seconds. Keep <code>target/</code> (CI caches it with <code>Swatinem/rust-cache</code>).</p>
 </li>
 <li>
-<p><strong>Checks</strong>: <code>cargo autoxide check [&lt;dir&gt;]</code> runs the source rules and builds each module alone (rule
-<code>compile-alone</code>); <code>./check.sh</code> runs it with format, lints and tests on SQLite, and on PostgreSQL when
-<code>POSTGRES_URL</code> is set. Install the command from the tag you build on.</p>
+<p><strong>Checks</strong>: <code>cargo autoxide check [&lt;dir&gt;]</code> runs the source rules (<a href="#rules-cargo-autoxide-check-runs">which ones</a>)
+and builds each module alone (rule <code>compile-alone</code>); <code>./check.sh</code> runs it with format, lints and tests on SQLite,
+and on PostgreSQL when <code>POSTGRES_URL</code> is set. Install the command from the tag you build on. The generated CI
+installs it and sets <code>REQUIRE_AUTOXIDE_CHECK=1</code>, so a CI run without the rules fails instead of skipping them.</p>
+</li>
+<li>
+<p><strong>Deploying</strong>: <a href="#deploying-a-server-with-your-module">below</a>.</p>
 </li>
 <li>
 <p><strong>Upgrading</strong>: <a href="guides/upgrading-modules.html">Moving your module to a newer Autoxide</a>.</p>
 </li>
 </ul>
+<h3 id="rules-cargo-autoxide-check-runs"><a class="header" href="#rules-cargo-autoxide-check-runs">Rules <code>cargo autoxide check</code> runs</a></h3>
+<p><code>cargo autoxide check</code> and <code>cargo xtask check</code> share one implementation (the <code>autoxide-cli</code> library), so a rule that
+applies to a module has one copy. The rules read the source of the module crate (not the whole core repository), so
+they run in your repository with no checkout of the core.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Runs in <code>cargo autoxide check</code></th><th>What it stops</th></tr>
+</thead>
+<tbody>
+<tr><td><code>module-surface</code>, <code>api-self-contained</code>, <code>module-routes</code>, <code>handler-database</code></td><td>More than <code>pub mod api;</code> and <code>pub fn module()</code> public; <code>api</code> reaching into the crate; a route without OpenAPI; a handler or tool touching the database</td></tr>
+<tr><td><code>module-name</code></td><td>A table prefix (from the crate name or <code>[package.metadata.autoxide] module</code>) different from <code>Manifest::new("…")</code></td></tr>
+<tr><td><code>entity-tenant</code>, <code>tenant-scope</code>, <code>tenant-context</code>, <code>raw-database</code>, <code>raw-sql</code></td><td>A customer table without <code>tenant_id</code>; a query not filtered by tenant; <code>TenantContext::database()</code>; hand-written SQL without <code>// raw-sql: &lt;measured reason&gt;</code> on the line or right above it (migrations excluded)</td></tr>
+<tr><td><code>wrapped-libraries</code>, <code>wrapped-paths</code>, <code>raw-statement</code>, <code>record-registered</code>, <code>migration-legacy</code></td><td><code>sea-orm</code>, <code>sqlx</code>, <code>axum</code>… declared or called past the kernel layer; the removed migration API; a <code>#[derive(Record)]</code> missing from <code>Manifest::records()</code></td></tr>
+<tr><td><code>dependency</code>, <code>host-tier</code>, <code>private-paths</code>, <code>unstable-feature</code></td><td>A dependency a module must not have; kernel features meant for the test kit or the server; <code>autoxide_kernel::__private</code>; <code>autoxide_kernel::unstable</code> used without the <code>unstable</code> feature</td></tr>
+<tr><td><code>i18n</code>, <code>i18n-field</code>, <code>error-code-prefix</code></td><td>An error <code>code</code> without the module prefix or without its <code>locales/vi.json</code> text</td></tr>
+<tr><td><code>permission-prefix</code>, <code>mcp-principal</code>, <code>permission-first</code>, <code>scoped-check</code></td><td>A permission not named <code>&lt;module&gt;.&lt;action&gt;</code>; a scoped tool that does not pass the principal to the service; a list handler that reads the page parameters before checking the permission; a unit-level permission checked only as “held somewhere”</td></tr>
+<tr><td><code>env-access</code>, <code>lint-allow</code>, <code>metric-labels</code>, <code>address-key</code>, <code>file-length</code></td><td><code>std::env::var</code>; <code>#[allow(…)]</code> of a workspace lint; a metric labelled by tenant or person; a throttle key built from a raw IP address; a <code>.rs</code> file over 1200 lines</td></tr>
+<tr><td><code>compile-alone</code>, <code>cargo-lock</code></td><td>A module that does not build on its own (feature leaks from the test kit or server); a <code>Cargo.lock</code> that does not fit your workspace</td></tr>
+</tbody>
+</table>
+</div>
+<p>Rules that do <strong>not</strong> apply to a module in its own repository:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Rule</th><th>Why it does not apply</th></tr>
+</thead>
+<tbody>
+<tr><td><code>layout</code>, <code>license</code>, <code>lints</code>, <code>test-binary</code>, <code>module-import</code></td><td>Conventions of the core workspace (crate folders, shared license and lints, one test program) or knowledge of the other modules. Your copy of the example already carries the lints; <code>module-import</code> is replaced by the compiler, which refuses the private parts of another module</td></tr>
+<tr><td><code>unwrap</code> / <code>expect</code> / <code>panic!</code> / <code>unsafe</code></td><td>Enforced by the lints, not by a text rule: the example’s <code>[workspace.lints]</code> denies <code>clippy::unwrap_used</code>, <code>expect_used</code>, <code>panic</code> and forbids <code>unsafe</code>, and <code>check.sh</code> runs <code>cargo clippy -- -D warnings</code></td></tr>
+<tr><td>Table ownership, foreign keys, indexes, tenant leaks</td><td>Read from the database, so the test kit checks them (<code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>, <code>leak_check</code>): keep those tests</td></tr>
+<tr><td>Route prefix</td><td>Structural: <code>StartContext::routes</code> mounts every route of the module under <code>/api/v1/&lt;module&gt;</code>, so there is no way to register one outside it</td></tr>
+<tr><td><code>testing-feature</code></td><td>Covered by <code>host-tier</code> for a module outside the repository</td></tr>
+<tr><td><code>exhaustive</code>, <code>deprecated-note</code>, <code>stable-*</code>, <code>api-*</code>, <code>mcp-*</code>, <code>arazzo</code>, <code>event-payload</code>, <code>setting-tier</code>, <code>cross-tenant</code></td><td>The compatibility promises, generated catalogs and audit lists of the core’s own API; your module’s contract and versioning are yours</td></tr>
+<tr><td><code>migration-safety</code></td><td>Compares migrations with the list of released migrations of the core (<code>crates/app/migration-releases.json</code>)</td></tr>
+<tr><td><code>doc-language</code>, <code>docs-*</code>, <code>doc-links</code>, <code>conflict-markers</code>, <code>changelog-fragment</code></td><td>Language and documentation policy of the core repository</td></tr>
+<tr><td><code>publish-ready</code>, <code>toolchain</code>, <code>osv-ignores</code>, <code>single-copy</code>, <code>generated-file</code>, <code>rust-free-paths</code>, <code>rust-readers</code>, <code>site-links</code>, <code>deploy-metrics</code></td><td>Release, supply-chain and generated files of the core repository</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="deploying-a-server-with-your-module"><a class="header" href="#deploying-a-server-with-your-module">Deploying a server with your module</a></h2>
+<p>The server of your repository (<code>server/</code>, binary <code>acme</code>) is the official Autoxide program plus your modules, so it is
+deployed like the official one (<a href="DEPLOY.html">DEPLOY.md</a>, <a href="OPERATIONS.html">OPERATIONS.md</a>) with your binary and image
+name. What differs:</p>
+<ol>
+<li>
+<p><strong>Build</strong> (needs a C compiler; SQLite is bundled): <code>cargo build --release --locked -p acme-server</code> makes
+<code>target/release/acme</code>. <code>--locked</code> needs the <code>Cargo.lock</code> you committed. Keep <code>.cargo/config.toml</code> (SQLite
+<code>QPSG</code>, <code>acme doctor</code> warns without it; AWS-LC from its bundled source). <code>[profile.release]</code> of the example turns on <code>overflow-checks</code>, which the
+core’s own binary also uses: an <code>i64</code> overflow becomes a logged panic instead of wrong data.</p>
+</li>
+<li>
+<p><strong>Image</strong>: <code>cargo autoxide new</code> writes a <code>Dockerfile</code> and <code>.dockerignore</code>. <code>docker build -t acme .</code> builds the
+binary in the pinned Rust image and copies it to a distroless image that runs as user <code>10001</code> with no shell;
+data lives in the volume <code>/var/lib/acme/data</code>. It is the Dockerfile of the core without the build cache layer and
+the licence report; keep the <code>rust-toolchain.toml</code> version and the <code>FROM rust:</code> tag the same.</p>
+<pre><code class="language-bash">docker build -t acme .
+docker run --rm -v acme-data:/var/lib/acme/data acme migrate up
+docker run -d --name acme --restart unless-stopped --env-file acme.env \
+  -v acme-data:/var/lib/acme/data -p 127.0.0.1:8080:8080 acme
+</code></pre>
+</li>
+<li>
+<p><strong>Settings</strong> are the environment variables of the core, listed by <code>acme config</code> (<code>acme config --env-example</code>
+writes them with their defaults), plus the ones your modules declare. Set at least <code>DATABASE_URL</code>
+(<code>postgres://…</code> for PostgreSQL; the default is the SQLite file <code>data/autoxide.sqlite</code>),
+<code>AUTOXIDE_HTTP_PUBLIC_URL</code>, <code>AUTOXIDE_SECRET_KEY</code> and <code>AUTOXIDE_AUTH_TOKEN_SECRET</code>
+(<a href="DEPLOY.html#secrets">Secrets</a>: keep them out of git; <code>&lt;NAME&gt;_FILE</code> reads one from a file). The image already sets
+<code>AUTOXIDE_HTTP_ADDRESS=0.0.0.0:8080</code> and <code>AUTOXIDE_LOG_FORMAT=json</code>. <code>acme doctor</code> says what is wrong.</p>
+</li>
+<li>
+<p><strong>Migrations</strong>: the tables of your module migrate with the ones of the core, by the same command. <code>acme serve</code> does
+not migrate on its own (error <code>kernel.migrations_pending</code>): run <code>acme migrate up</code> before it, once per
+deployment; on a single server <code>AUTOXIDE_MIGRATE_ON_START=true</code> does it at start, and
+<code>AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL</code> / <code>…_PASSWORD</code> create the first administrator. To move to a new tag of the core,
+change the three <code>autoxide*</code> lines of <code>Cargo.toml</code>, rebuild the image, and run <code>acme upgrade</code> (it backs up, migrates
+and checks) with the new binary before the new servers start
+(<a href="guides/upgrading-modules.html">Upgrading</a>).</p>
+</li>
+<li>
+<p><strong>Everything else</strong> is the same as for the official binary: reverse proxy and TLS (DEPLOY.md A.4), backups
+(<code>acme backup</code>, <code>acme restore</code>), health (<code>acme healthcheck</code>, <code>/health/ready</code>), metrics and tenants. Read <code>acme</code>
+where those pages say <code>autoxide</code>, and <code>/var/lib/acme</code> for <code>/var/lib/autoxide</code>.</p>
+</li>
+</ol>
 <h2 id="stability-of-the-module-contract"><a class="header" href="#stability-of-the-module-contract">Stability of the module contract</a></h2>
 <p>A module builds on the <strong>module contract</strong>: the part of <code>autoxide-kernel</code> and <code>autoxide-testkit</code> listed in
 <a href="COMPATIBILITY.html#rust-api-for-modules">COMPATIBILITY.md</a> and <code>autoxide::Autoxide</code>. Other public kernel items and the
@@ -777,6 +909,30 @@ types, deprecation) is in <a href="COMPATIBILITY.html">COMPATIBILITY.md</a>.</p>
 </div>
 <p>Any other library (<code>reqwest</code>, <code>image</code>…) is the module’s own; keep its types out of <code>api</code>. A new major of a wrapped
 library changes the kernel, not your module.</p>
+<h3 id="experimental-parts-of-the-sample"><a class="header" href="#experimental-parts-of-the-sample">Experimental parts of the sample</a></h3>
+<p><code>modules/notes</code> code sticks to the stable contract except for these advanced features, which it shows on purpose. They
+come from <code>autoxide_kernel::unstable::…</code>, so the crate turns on the kernel feature <code>unstable</code>; each may change in a minor
+release. A module without them needs no <code>unstable</code> feature in <code>[dependencies]</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Feature</th><th>Unstable items</th><th>Where in <code>notes</code></th></tr>
+</thead>
+<tbody>
+<tr><td><a href="#offline-sync">Offline sync</a></td><td><code>unstable::sync</code> (<code>SyncResource</code>, <code>SyncLog</code>, <code>SyncChange</code>, <code>ChangesQuery</code>, <code>create_table</code>, <code>drop_table</code>), <code>Manifest::unstable(…).sync_resources</code></td><td><code>service.rs</code>, <code>http.rs</code>, <code>lib.rs</code>, <code>migration/m0001_create_note.rs</code></td></tr>
+<tr><td>Sharing a record with people and groups</td><td><code>unstable::access</code> (<code>Shares</code>, <code>ShareTarget</code>, <code>ShareKind</code>, <code>ShareRelation</code>)</td><td><code>permissions.rs</code>, <code>service.rs</code></td></tr>
+<tr><td><a href="#plans-features-and-limits">Plans: limits</a></td><td><code>unstable::entitlement</code> (<code>Limit</code>, <code>EntitlementsHandle</code>, <code>UsageCounter</code>)</td><td><code>service.rs</code></td></tr>
+<tr><td>Feature flags</td><td><code>unstable::flags</code> (<code>Flag</code>, <code>FeatureFlags</code>)</td><td><code>service.rs</code></td></tr>
+<tr><td><a href="#search">Search</a> without accents</td><td><code>unstable::search::fold</code></td><td><code>listing.rs</code>, <code>service.rs</code>, <code>migration/m0001_create_note.rs</code> (<code>title_folded</code>)</td></tr>
+<tr><td>Bulk import</td><td><code>unstable::imports</code></td><td><code>import.rs</code></td></tr>
+<tr><td><a href="#splitting-and-merging-tenants">Splitting and merging tenants</a></td><td><code>unstable::tenancy::Relocation</code> (<code>Manifest::relocation</code>)</td><td><code>lib.rs</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Its tests reach further into the experimental tier than a module’s tests need to: <code>unstable::tenancy::DEFAULT_TENANT</code>,
+<code>unstable::db::SqlQueries</code> (reading tables directly), <code>unstable::migration::Migrator</code>, <code>unstable::http::lint</code>,
+<code>unstable::access::{StepUp, PermissionCatalog}</code>, and the test kit’s <code>unstable</code> feature (<code>MemoryIdempotencyStore</code>). The
+module in <code>examples/external-module/bookmarks</code> tests with the stable contract only.</p>
 <h2 id="checklist"><a class="header" href="#checklist">Checklist</a></h2>
 <ul>
 <li><input disabled="" type="checkbox"> Only <code>pub mod api</code> and <code>pub fn module</code>; registered once</li>

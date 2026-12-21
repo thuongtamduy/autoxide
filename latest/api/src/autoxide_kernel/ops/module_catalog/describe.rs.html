@@ -133,78 +133,83 @@
 <a href=#133 id=133 data-nosnippet>133</a>                            .permissions()
 <a href=#134 id=134 data-nosnippet>134</a>                            .map(|permission| permission.name().to_owned())
 <a href=#135 id=135 data-nosnippet>135</a>                            .collect(),
-<a href=#136 id=136 data-nosnippet>136</a>                        read_only: tool.is_read_only(),
-<a href=#137 id=137 data-nosnippet>137</a>                        destructive: tool.is_destructive(),
-<a href=#138 id=138 data-nosnippet>138</a>                        deprecation: deprecations
-<a href=#139 id=139 data-nosnippet>139</a>                            .iter()
-<a href=#140 id=140 data-nosnippet>140</a>                            .find(|deprecation| {
-<a href=#141 id=141 data-nosnippet>141</a>                                deprecation
-<a href=#142 id=142 data-nosnippet>142</a>                                    .tool
-<a href=#143 id=143 data-nosnippet>143</a>                                    .is_some_and(|short| tool.name() == <span class="macro">format!</span>(<span class="string">"{name}.{short}"</span>))
-<a href=#144 id=144 data-nosnippet>144</a>                            })
-<a href=#145 id=145 data-nosnippet>145</a>                            .map(|deprecation| ModuleToolDeprecation {
-<a href=#146 id=146 data-nosnippet>146</a>                                since: deprecation.since.to_owned(),
-<a href=#147 id=147 data-nosnippet>147</a>                                sunset: deprecation.sunset.map(str::to_owned),
-<a href=#148 id=148 data-nosnippet>148</a>                                successor: deprecation
-<a href=#149 id=149 data-nosnippet>149</a>                                    .successor
-<a href=#150 id=150 data-nosnippet>150</a>                                    .map(|successor| <span class="macro">format!</span>(<span class="string">"{name}.{successor}"</span>)),
-<a href=#151 id=151 data-nosnippet>151</a>                            }),
-<a href=#152 id=152 data-nosnippet>152</a>                    }
-<a href=#153 id=153 data-nosnippet>153</a>                })
-<a href=#154 id=154 data-nosnippet>154</a>                .collect(),
-<a href=#155 id=155 data-nosnippet>155</a>            deprecations: deprecations
-<a href=#156 id=156 data-nosnippet>156</a>                .iter()
-<a href=#157 id=157 data-nosnippet>157</a>                .filter(|deprecation| !deprecation.is_tool())
-<a href=#158 id=158 data-nosnippet>158</a>                .map(|deprecation| ModuleDeprecation {
-<a href=#159 id=159 data-nosnippet>159</a>                    method: deprecation.method.to_string(),
-<a href=#160 id=160 data-nosnippet>160</a>                    path: <span class="macro">format!</span>(<span class="string">"{}/{name}{}"</span>, <span class="kw">crate</span>::http::API_PREFIX, deprecation.path),
-<a href=#161 id=161 data-nosnippet>161</a>                    since: deprecation.since.to_owned(),
-<a href=#162 id=162 data-nosnippet>162</a>                    sunset: deprecation.sunset.map(str::to_owned),
-<a href=#163 id=163 data-nosnippet>163</a>                    successor: deprecation.successor.map(str::to_owned),
-<a href=#164 id=164 data-nosnippet>164</a>                })
-<a href=#165 id=165 data-nosnippet>165</a>                .collect(),
-<a href=#166 id=166 data-nosnippet>166</a>            languages,
-<a href=#167 id=167 data-nosnippet>167</a>            migrations: migrations
-<a href=#168 id=168 data-nosnippet>168</a>                .into_iter()
-<a href=#169 id=169 data-nosnippet>169</a>                .map(|name| ModuleMigration { name, applied: <span class="prelude-val">None </span>})
+<a href=#136 id=136 data-nosnippet>136</a>                        also_requires: tool
+<a href=#137 id=137 data-nosnippet>137</a>                            .also_required()
+<a href=#138 id=138 data-nosnippet>138</a>                            .iter()
+<a href=#139 id=139 data-nosnippet>139</a>                            .map(|permission| permission.name().to_owned())
+<a href=#140 id=140 data-nosnippet>140</a>                            .collect(),
+<a href=#141 id=141 data-nosnippet>141</a>                        read_only: tool.is_read_only(),
+<a href=#142 id=142 data-nosnippet>142</a>                        destructive: tool.is_destructive(),
+<a href=#143 id=143 data-nosnippet>143</a>                        deprecation: deprecations
+<a href=#144 id=144 data-nosnippet>144</a>                            .iter()
+<a href=#145 id=145 data-nosnippet>145</a>                            .find(|deprecation| {
+<a href=#146 id=146 data-nosnippet>146</a>                                deprecation
+<a href=#147 id=147 data-nosnippet>147</a>                                    .tool
+<a href=#148 id=148 data-nosnippet>148</a>                                    .is_some_and(|short| tool.name() == <span class="macro">format!</span>(<span class="string">"{name}.{short}"</span>))
+<a href=#149 id=149 data-nosnippet>149</a>                            })
+<a href=#150 id=150 data-nosnippet>150</a>                            .map(|deprecation| ModuleToolDeprecation {
+<a href=#151 id=151 data-nosnippet>151</a>                                since: deprecation.since.to_owned(),
+<a href=#152 id=152 data-nosnippet>152</a>                                sunset: deprecation.sunset.map(str::to_owned),
+<a href=#153 id=153 data-nosnippet>153</a>                                successor: deprecation
+<a href=#154 id=154 data-nosnippet>154</a>                                    .successor
+<a href=#155 id=155 data-nosnippet>155</a>                                    .map(|successor| <span class="macro">format!</span>(<span class="string">"{name}.{successor}"</span>)),
+<a href=#156 id=156 data-nosnippet>156</a>                            }),
+<a href=#157 id=157 data-nosnippet>157</a>                    }
+<a href=#158 id=158 data-nosnippet>158</a>                })
+<a href=#159 id=159 data-nosnippet>159</a>                .collect(),
+<a href=#160 id=160 data-nosnippet>160</a>            deprecations: deprecations
+<a href=#161 id=161 data-nosnippet>161</a>                .iter()
+<a href=#162 id=162 data-nosnippet>162</a>                .filter(|deprecation| !deprecation.is_tool())
+<a href=#163 id=163 data-nosnippet>163</a>                .map(|deprecation| ModuleDeprecation {
+<a href=#164 id=164 data-nosnippet>164</a>                    method: deprecation.method.to_string(),
+<a href=#165 id=165 data-nosnippet>165</a>                    path: <span class="macro">format!</span>(<span class="string">"{}/{name}{}"</span>, <span class="kw">crate</span>::http::API_PREFIX, deprecation.path),
+<a href=#166 id=166 data-nosnippet>166</a>                    since: deprecation.since.to_owned(),
+<a href=#167 id=167 data-nosnippet>167</a>                    sunset: deprecation.sunset.map(str::to_owned),
+<a href=#168 id=168 data-nosnippet>168</a>                    successor: deprecation.successor.map(str::to_owned),
+<a href=#169 id=169 data-nosnippet>169</a>                })
 <a href=#170 id=170 data-nosnippet>170</a>                .collect(),
-<a href=#171 id=171 data-nosnippet>171</a>            features: module
-<a href=#172 id=172 data-nosnippet>172</a>                .manifest()
-<a href=#173 id=173 data-nosnippet>173</a>                .features
-<a href=#174 id=174 data-nosnippet>174</a>                .into_iter()
-<a href=#175 id=175 data-nosnippet>175</a>                .map(|feature| ModuleFeature {
-<a href=#176 id=176 data-nosnippet>176</a>                    key: feature.key().to_owned(),
-<a href=#177 id=177 data-nosnippet>177</a>                    description: feature.description().to_owned(),
-<a href=#178 id=178 data-nosnippet>178</a>                })
-<a href=#179 id=179 data-nosnippet>179</a>                .collect(),
-<a href=#180 id=180 data-nosnippet>180</a>            limits: module
-<a href=#181 id=181 data-nosnippet>181</a>                .manifest()
-<a href=#182 id=182 data-nosnippet>182</a>                .limits
-<a href=#183 id=183 data-nosnippet>183</a>                .into_iter()
-<a href=#184 id=184 data-nosnippet>184</a>                .map(|limit| {
-<a href=#185 id=185 data-nosnippet>185</a>                    <span class="kw">let </span>kind = limit.kind();
-<a href=#186 id=186 data-nosnippet>186</a>                    ModuleLimit {
-<a href=#187 id=187 data-nosnippet>187</a>                        key: limit.key().to_owned(),
-<a href=#188 id=188 data-nosnippet>188</a>                        description: limit.description().to_owned(),
-<a href=#189 id=189 data-nosnippet>189</a>                        kind: kind.as_str().to_owned(),
-<a href=#190 id=190 data-nosnippet>190</a>                        unit: <span class="kw">match </span>kind {
-<a href=#191 id=191 data-nosnippet>191</a>                            <span class="kw">crate</span>::entitlement::LimitKind::Amount { unit } =&gt; <span class="prelude-val">Some</span>(unit.to_owned()),
-<a href=#192 id=192 data-nosnippet>192</a>                            <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#193 id=193 data-nosnippet>193</a>                        },
-<a href=#194 id=194 data-nosnippet>194</a>                        period: <span class="kw">match </span>kind {
-<a href=#195 id=195 data-nosnippet>195</a>                            <span class="kw">crate</span>::entitlement::LimitKind::Metered { .. } =&gt; {
-<a href=#196 id=196 data-nosnippet>196</a>                                <span class="prelude-val">Some</span>(<span class="string">"month"</span>.to_owned())
-<a href=#197 id=197 data-nosnippet>197</a>                            }
-<a href=#198 id=198 data-nosnippet>198</a>                            <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#199 id=199 data-nosnippet>199</a>                        },
-<a href=#200 id=200 data-nosnippet>200</a>                        parts: limit.parts().map(str::to_owned),
-<a href=#201 id=201 data-nosnippet>201</a>                    }
-<a href=#202 id=202 data-nosnippet>202</a>                })
-<a href=#203 id=203 data-nosnippet>203</a>                .collect(),
-<a href=#204 id=204 data-nosnippet>204</a>            always_enabled: <span class="bool-val">false</span>,
-<a href=#205 id=205 data-nosnippet>205</a>            requires: Vec::new(),
-<a href=#206 id=206 data-nosnippet>206</a>            stability: module.manifest().stability.as_str().to_owned(),
-<a href=#207 id=207 data-nosnippet>207</a>        }
-<a href=#208 id=208 data-nosnippet>208</a>    }
-<a href=#209 id=209 data-nosnippet>209</a>}
+<a href=#171 id=171 data-nosnippet>171</a>            languages,
+<a href=#172 id=172 data-nosnippet>172</a>            migrations: migrations
+<a href=#173 id=173 data-nosnippet>173</a>                .into_iter()
+<a href=#174 id=174 data-nosnippet>174</a>                .map(|name| ModuleMigration { name, applied: <span class="prelude-val">None </span>})
+<a href=#175 id=175 data-nosnippet>175</a>                .collect(),
+<a href=#176 id=176 data-nosnippet>176</a>            features: module
+<a href=#177 id=177 data-nosnippet>177</a>                .manifest()
+<a href=#178 id=178 data-nosnippet>178</a>                .features
+<a href=#179 id=179 data-nosnippet>179</a>                .into_iter()
+<a href=#180 id=180 data-nosnippet>180</a>                .map(|feature| ModuleFeature {
+<a href=#181 id=181 data-nosnippet>181</a>                    key: feature.key().to_owned(),
+<a href=#182 id=182 data-nosnippet>182</a>                    description: feature.description().to_owned(),
+<a href=#183 id=183 data-nosnippet>183</a>                })
+<a href=#184 id=184 data-nosnippet>184</a>                .collect(),
+<a href=#185 id=185 data-nosnippet>185</a>            limits: module
+<a href=#186 id=186 data-nosnippet>186</a>                .manifest()
+<a href=#187 id=187 data-nosnippet>187</a>                .limits
+<a href=#188 id=188 data-nosnippet>188</a>                .into_iter()
+<a href=#189 id=189 data-nosnippet>189</a>                .map(|limit| {
+<a href=#190 id=190 data-nosnippet>190</a>                    <span class="kw">let </span>kind = limit.kind();
+<a href=#191 id=191 data-nosnippet>191</a>                    ModuleLimit {
+<a href=#192 id=192 data-nosnippet>192</a>                        key: limit.key().to_owned(),
+<a href=#193 id=193 data-nosnippet>193</a>                        description: limit.description().to_owned(),
+<a href=#194 id=194 data-nosnippet>194</a>                        kind: kind.as_str().to_owned(),
+<a href=#195 id=195 data-nosnippet>195</a>                        unit: <span class="kw">match </span>kind {
+<a href=#196 id=196 data-nosnippet>196</a>                            <span class="kw">crate</span>::entitlement::LimitKind::Amount { unit } =&gt; <span class="prelude-val">Some</span>(unit.to_owned()),
+<a href=#197 id=197 data-nosnippet>197</a>                            <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#198 id=198 data-nosnippet>198</a>                        },
+<a href=#199 id=199 data-nosnippet>199</a>                        period: <span class="kw">match </span>kind {
+<a href=#200 id=200 data-nosnippet>200</a>                            <span class="kw">crate</span>::entitlement::LimitKind::Metered { .. } =&gt; {
+<a href=#201 id=201 data-nosnippet>201</a>                                <span class="prelude-val">Some</span>(<span class="string">"month"</span>.to_owned())
+<a href=#202 id=202 data-nosnippet>202</a>                            }
+<a href=#203 id=203 data-nosnippet>203</a>                            <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#204 id=204 data-nosnippet>204</a>                        },
+<a href=#205 id=205 data-nosnippet>205</a>                        parts: limit.parts().map(str::to_owned),
+<a href=#206 id=206 data-nosnippet>206</a>                    }
+<a href=#207 id=207 data-nosnippet>207</a>                })
+<a href=#208 id=208 data-nosnippet>208</a>                .collect(),
+<a href=#209 id=209 data-nosnippet>209</a>            always_enabled: <span class="bool-val">false</span>,
+<a href=#210 id=210 data-nosnippet>210</a>            requires: Vec::new(),
+<a href=#211 id=211 data-nosnippet>211</a>            stability: module.manifest().stability.as_str().to_owned(),
+<a href=#212 id=212 data-nosnippet>212</a>        }
+<a href=#213 id=213 data-nosnippet>213</a>    }
+<a href=#214 id=214 data-nosnippet>214</a>}
 </code></pre></div></section></main></body></html>

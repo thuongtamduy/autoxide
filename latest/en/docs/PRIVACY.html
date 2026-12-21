@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Personal data compliance (privacy) - Autoxide documentation v0.0.8</title>
+        <title>Personal data compliance (privacy) - Autoxide documentation v0.0.9</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
+            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-f587e06e.js"></script>
+        <script src="../toc-40164c62.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -194,6 +194,12 @@ know the new content (Article 9, clause 2). <code>reconsent: false</code> is for
 adds data kinds, adds sensitive data, or the notice in use came from a merged tenant.</p>
 </li>
 <li>
+<p>Anyone can read the notice in use without signing in: <code>GET /notices/{key}</code> (the tenant of the request) returns only
+<code>purpose</code>, <code>version</code>, <code>text</code>, <code>sensitive</code> and <code>legal_basis</code>; a purpose that is off, unknown, or whose notice cannot take consent
+(published by a merged tenant, or its key changed since) is <code>404 privacy.purpose_not_found</code>.
+Other modules read it with <code>SubjectConsents::current_notice</code> before recording a consent with its version.</p>
+</li>
+<li>
 <p>A person answers for themselves: <code>PUT /me/consents/{purpose_id}</code> with <code>granted</code> and the <code>notice_version</code> read.
 Consent must name the version in use (else <code>409 privacy.notice_outdated</code>); withdrawing always works. Silence is never
 consent: no answer = <code>false</code>. A consent <strong>counts</strong> (<code>effective: true</code>) only while it is the latest answer, the
@@ -213,12 +219,27 @@ Changing a purpose’s <code>key</code> also ends every consent to it: publish a
 </span>let consents = context.require::&lt;dyn autoxide_privacy::api::Consents&gt;()?;
 if consents.has_consent(&amp;tenant, user_id, "marketing.email").await? { /* send */ }
 <span class="boring">}</span></code></pre>
+<p>Before a run over many people (a mailing, an export), <code>has_consent_many(&amp;tenant, &amp;user_ids, key)</code> answers the same
+rule for all of them with a few queries per thousand ids, returning the ids whose consent counts.</p>
 <p><code>has_consent</code> answers exactly <code>effective</code> above, which is also <code>false</code> while a <code>restrict</code> / <code>object</code> request is in
 force for the purpose (see <a href="#restriction-and-objection">Restriction and objection</a>). Processing that does not rest
 on consent asks <code>is_restricted(&amp;tenant, user_id, key)</code> instead.</p>
 <p>Ongoing processing subscribes to <code>privacy.consent_recorded</code> and stops when
 <code>autoxide_privacy::api::withdrawal(&amp;event)</code> returns the person and purpose; it also subscribes to
 <code>privacy.processing_restricted</code> / <code>privacy.processing_resumed</code> (<code>autoxide_privacy::api::restriction(&amp;event)</code>).</p>
+</li>
+<li>
+<p><strong>Legal basis.</strong> Each notice version states what the processing rests on (<code>legal_basis</code>): <code>consent</code> (the
+default), or a case where the law needs no consent — <code>vital_interest</code>, <code>emergency</code>, <code>state_function</code>, <code>contract</code>,
+<code>legal_obligation</code> (Law 91/2025, Article 19, clause 1, points a–đ; the list, with citations, is <code>legal_bases</code> in
+<code>GET /rules</code>; <code>GET /notices/{key}</code> and <code>current_notice</code> show it, so a form asks for consent only under <code>consent</code>) — with a required <code>basis_detail</code> naming the agreement, the law or the reason (the controller must be
+able to show it). A purpose not resting on consent takes no consent (<code>409 privacy.consent_not_basis</code>), and
+<code>has_consent</code> answers whether processing may go on: the purpose is in force and no <code>restrict</code> / <code>object</code> request is
+in force for it. A new version changing the basis must require consent again. An AI agent declaring a purpose or
+publishing a notice waits for a person’s approval (202), since a basis other than <code>consent</code> lets processing go on
+for everyone. The monitoring the law asks for
+processing without consent (Article 19, clause 2: procedures, risk review, periodic checks, a channel for
+complaints) is the tenant’s own organisation; the processing impact dossier is prefilled with each purpose’s basis.</p>
 </li>
 <li>
 <p>Consent must come freely from the person themselves (Law 91/2025, Article 9, clauses 1–2). When the account is
@@ -237,13 +258,19 @@ entered by staff.</p>
 <li>
 <p>A <strong>subject</strong> is a kind and a value: <code>email</code>, <code>phone</code> (international format, <code>+84…</code>), <code>contact</code> (id of a person
 record kept by another module) or <code>user</code> (a user id). <code>POST /subjects/resolve</code> returns its id, registering it the
-first time. Emails are trimmed and lowercased; phone numbers lose spaces, dots, dashes and parentheses, and <code>00</code>
-becomes <code>+</code>.</p>
+first time. Emails are trimmed and lowercased and must pass the server’s one email rule (the same as accounts and
+mail: <code>email</code>, <code>email_mixed_scripts</code>, <code>email_confusable</code> say what to fix, also on the public request-link form, where
+the answer depends only on what was typed); phone numbers lose spaces, dots, dashes and parentheses, and <code>00</code> becomes
+<code>+</code>. A subject registered earlier with an address that rule now refuses keeps its id, but can no longer be found or
+registered by that address.</p>
 </li>
 <li>
 <p><strong>No email or phone number is stored or returned</strong>: only an HMAC-SHA256 hash keyed per tenant from the server’s key
 (<code>AUTOXIDE_SECRET_KEY</code>), enough to find the subject again. The same address in two tenants gives two unrelated
-subjects. Lookups also try keys kept in <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code>, so rotating the key loses no subject.</p>
+subjects. Lookups also try keys kept in <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code>, and a subject resolved again with an old key gets
+its hash written again with the current key (the raw value is not stored, so only a lookup can do that). A subject not
+looked up before its old key is removed can no longer be found by email or phone: keep old keys for as long as that
+matters (<a href="OPERATIONS.html#rotating-the-root-key">OPERATIONS</a>).</p>
 </li>
 <li>
 <p>Staff record answers with <code>PUT /subjects/{id}/consents/{purpose_id}</code> (<code>privacy.consents.record</code>) and read them with
@@ -288,14 +315,17 @@ consent as well. Both thresholds are rules with an effective date: see <code>chi
 2026 a child is under 16, and from 7 both consents are needed. Sources: Law on Children 102/2016/QH13, Article 1; Law
 91/2025, Article 24; Decree 330/2026/ND-CP, Article 60, clause 1.</p>
 <ul>
-<li>Record the birth date when a person may be a child: <code>PUT /subjects/{id}/birth-date</code> (<code>privacy.consents.record</code>).
-For a user, resolve <code>{"kind": "user", "value": "&lt;user id&gt;"}</code> first. <strong>Without a birth date a person counts as an
+<li>Record the birth date when a person may be a child: <code>PUT /subjects/{id}/birth-date</code> (<code>privacy.consents.record</code>;
+for a user, resolve <code>{"kind": "user", "value": "&lt;user id&gt;"}</code> first), <code>SubjectConsents::record_birth_date</code> from
+another module (a sign-up form that checked the age), or <code>PUT /me/birth-date</code> by the user themselves — once: the
+same date again changes nothing, another one is <code>409 privacy.birth_date_recorded</code> (staff correct it, so a child
+cannot make themselves an adult). <strong>Without a birth date a person counts as an
 adult</strong>: checking a person’s age before processing their data is the tenant’s duty (Decree 330/2026, Article 60,
 clause 1, point a, fines skipping it); the module only applies the birth date it is given.</li>
 <li>A parent or guardian answers with <code>guardian: {"relation": "parent" | "guardian" | "court_appointed", "name": "…"}</code>
 and a required <code>evidence</code> (how they were identified) on <code>PUT /subjects/{id}/consents/{purpose_id}</code>, or with
-<code>SubjectConsent::by_guardian(…).evidence(…)</code>. Only for a child by the birth date recorded
-(<code>409 privacy.not_a_child</code> otherwise). The history records the <code>party</code>, relation and name.</li>
+<code>SubjectConsent::by_guardian(…).evidence(…)</code>. Only for a child by the birth date recorded, or an adult with a legal
+representative recorded (below; <code>409 privacy.not_a_child</code> otherwise). The history records the <code>party</code>, relation and name.</li>
 <li>Every consent response shows <code>requires</code>: <code>subject</code> (an adult), <code>guardian</code> (a child under the age of own consent) or
 <code>guardian_and_subject</code>. A consent counts (<code>has_consent</code>, <code>has_subject_consent</code>, <code>effective</code>) only when every consent
 required is given to a notice version still in force.</li>
@@ -306,8 +336,21 @@ every consent required was given again after it.</li>
 representative exercises the child’s rights): <code>guardian</code> on every way to make a request, else
 <code>409 privacy.guardian_required</code> — except <code>withdraw_consent</code>, <code>restrict</code> and <code>object</code>, which only stop processing
 and are accepted from the child too. <code>guardian</code> for an adult: <code>409 privacy.not_a_child</code>.</li>
-<li>Not covered: adults who lost or have limited legal capacity also need their legal representative (Article 24).
-Their status is decided by a court, so no age rule can capture it.</li>
+</ul>
+<h3 id="adults-with-a-legal-representative"><a class="header" href="#adults-with-a-legal-representative">Adults with a legal representative</a></h3>
+<p>An adult who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts, acts
+through their legal representative (Law 91/2025, Article 24, clauses 2–3; Civil Code 2015, Articles 22–24, 136). A
+court decides that status, so no age rule captures it: staff record it.</p>
+<ul>
+<li><code>PUT /subjects/{id}/representative</code> <code>{"basis": "&lt;court decision number and date&gt;"}</code> (<code>privacy.consents.record</code>, MCP
+<code>set_subject_representative</code>); <code>{"basis": null}</code> clears it. The subject shows <code>representative_basis</code>.</li>
+<li>While recorded the person is treated as a child under the age of own consent (for a child by birth date too):
+<code>requires</code> is <code>guardian</code>, only the representative’s consent (<code>guardian</code> with any relation — <code>parent</code>, <code>guardian</code>,
+<code>court_appointed</code> — and <code>evidence</code>) counts, and requests need <code>guardian</code> (same exceptions as above). Cleared, it is
+the reverse: the person’s own consent counts and <code>guardian</code> is refused (<code>409 privacy.not_a_child</code>).</li>
+<li>Each change (set, cleared, or a new basis) withdraws the answers held (a history row and a
+<code>privacy.consent_recorded</code> withdrawal, channel <code>voided</code>): they were given under the former status, so ask the party
+now required again. Record only the decision’s reference in <code>basis</code>, never a diagnosis. The basis is in the person’s data export.</li>
 </ul>
 <h2 id="data-subject-requests"><a class="header" href="#data-subject-requests">Data subject requests</a></h2>
 <p>Every data subject has these rights, with or without an account (Law 91/2025, Article 4). Three ways in, same
@@ -321,7 +364,30 @@ deadlines and reminders:</p>
 <code>POST /subject-requests</code> (channel <code>link</code>). The token is signed per tenant and valid 30 days. The endpoint takes no
 email or phone number, and a forged token, another tenant’s, or one of an erased subject all answer the same
 <code>400 privacy.invalid_request_token</code> (<code>privacy.request_token_expired</code> once expired), so nobody can probe which
-subjects exist. At most 5 open link requests per subject (<code>429 privacy.too_many_open_requests</code>).</li>
+subjects exist. At most 5 open link requests per subject (<code>429 privacy.too_many_open_requests</code>).
+<ul>
+<li><strong>Status:</strong> the same token, sent to the public <code>POST /subject-requests/status</code> (in the body, paged like any list),
+lists every request about that person with only <code>kind</code>, <code>status</code>, <code>received_at</code>, <code>respond_by</code>, <code>due_at</code>,
+<code>closed_at</code>, and what staff wrote for the person: <code>extension_days</code> / <code>extension_reason</code>, <code>resolution</code> and
+<code>refusal_basis</code> — never the details or who made it. Same errors as above. The <code>Location</code> of
+<code>POST /subject-requests</code> names this endpoint.</li>
+<li><strong>New link by email:</strong> the public <code>POST /subject-requests/links</code> <code>{"email"}</code> always answers <code>202</code> with no body.
+The address is looked up later by the job <code>privacy.send_request_link</code> (its payload holds only the id of the ask),
+so neither the answer nor its timing tells whether it is known. Every ask records the event
+<code>privacy.request_link_requested</code> (only <code>link_id</code>), matching or not, so the audit log and webhooks cannot tell. The
+mailing module (<code>notifications</code>) then calls <code>api::RequestLinks::request_link_mail</code> and sends exactly one mail to the
+typed address either way: when it matches a subject of kind <code>email</code> (users sign in instead), the page the tenant set
+in <code>privacy.link.subject_request</code> (<code>{token}</code> filled, a fresh token) or the token itself; otherwise a mail saying the
+address cannot be used to get a link (<code>notifications.privacy_request_none</code>). On a server with no shared SMTP server
+the mail goes through the tenant’s own SMTP server, whose operator sees which of the two it is. Limits: 10 asks per
+hour per network (<code>429 privacy.request_link_rate_limited</code> with <code>Retry-After</code>), 3 asks per day per address (the 4th
+locks the address for 24 hours: still <code>202</code>, nothing sent), and 60 asks per hour for the whole tenant
+(<code>429 privacy.request_link_busy</code> with <code>Retry-After</code>, the same for every address; going over locks the tenant’s asks
+for one hour from that ask). These limits are per tenant: a server with many tenants takes that many times more. Asks dropped there can still be served by signing in, or by staff issuing a token
+(<code>GET /subjects/{id}/request-token</code>). The typed address is kept one day at most (<code>privacy_request_link</code>, retention
+<code>privacy.request_links</code>).</li>
+</ul>
+</li>
 <li>Staff record a request received in person, on paper, by phone or mail with <code>POST /requests</code> (<code>received_at</code> may be
 past), for a user id or the id of a subject without an account (<code>POST /subjects/resolve</code>).</li>
 </ul>
@@ -342,8 +408,20 @@ past), for a user id or the id of a subject without an account (<code>POST /subj
 <p>Working days skip Saturday and Sunday (Vietnam time); public holidays are unknown, so a computed deadline can only be
 earlier than the real one. With <code>privacy.requests.manage</code>, staff record the first answer, assignee or third-party
 involvement (<code>PATCH /requests/{id}</code>), extend once with a reason before the deadline (<code>POST /requests/{id}/extend</code>) and
-close as <code>completed</code> / <code>rejected</code> (<code>POST /requests/{id}/close</code>; a completed <code>withdraw_consent</code> with a purpose records
-the withdrawal). <code>access</code> / <code>provide</code> are answered with the person’s own export (<code>POST /requests/{id}/export</code>,
+close as <code>completed</code> / <code>rejected</code> (<code>POST /requests/{id}/close</code>; a completed <code>withdraw_consent</code> records the withdrawal
+for its purpose, or for every purpose the person still consents to when it names none). Refusing a <code>delete</code>,
+<code>withdraw_consent</code>, <code>restrict</code> or <code>object</code> request needs a <code>refusal_basis</code>: one of <code>legal_bases</code> whose <code>refuses</code> lists
+the kind (the cases of Article 19; for <code>delete</code> also <code>others_rights</code>: carrying it out would harm others’ rights,
+Article 4, clause 3) — the law allows refusing those only then (Law 91/2025, Article 10, clause 1; Article 14, clause
+2). Other kinds take no <code>refusal_basis</code>.</p>
+<p>The person must be told when a request is extended (with the reason, Decree 356/2025, Article 5) or cannot be carried
+out (Law 91/2025, Article 13, clause 3; Article 14, clause 5): extending and closing record
+<code>privacy.request_outcome</code> (<code>outcome</code>: <code>extended</code>, <code>completed</code> or <code>rejected</code>; ids and dates only) for the module that
+sends notifications; the person reads the reason with the request (<code>GET /me/requests/{id}</code>, or the status page of
+their link).</p>
+<p>Staff find their work with filters on <code>GET /requests</code> (and MCP <code>list_requests</code>): <code>status</code>, <code>user_id</code>, <code>kind</code>,
+<code>assignee_id</code>, <code>due_before</code> (open requests due before a moment: now for overdue ones), and <code>sort=due</code> (soonest
+deadline first). <code>access</code> / <code>provide</code> are answered with the person’s own export (<code>POST /requests/{id}/export</code>,
 <code>privacy.requests.export</code>, audited; an AI agent’s call waits for a person’s approval).</p>
 <p><code>delete</code> is carried out by deleting the account (<code>DELETE /api/v1/auth/users/{id}</code> or <code>DELETE /api/v1/auth/me</code>): the
 <code>auth.user_deleted</code> event closes the person’s open requests (<code>delete</code> → <code>completed</code>, others → <code>cancelled</code>), erases
@@ -389,9 +467,18 @@ Article 23);</li>
 affected (Decree 356/2025, Article 29).</li>
 </ul>
 <p>Record notifications with <code>POST /breaches/{id}/notifications</code> (<code>authority</code> with its reference, or <code>subjects</code> with
-<code>individual</code> / <code>public</code>); never dated before detection, never overwritten. A breach closes only once the required
-notifications are recorded. Breach records survive tenant deletion (Article 29: five years after the incident is
-resolved).</p>
+<code>individual</code> / <code>public</code>); never dated before detection, never overwritten. A public notice is for when not everyone
+can be reached in time, and each person must still be notified as soon as possible (Decree 356/2025, Article 29,
+clause 3): record that with a later <code>individual</code> notification (<code>subjects_individually_notified_at</code>); the first notice
+(<code>subjects_notified_at</code>, <code>subjects_notice_method</code>) stays. A breach closes only once the required notifications are
+recorded, including that follow-up after a public notice — also when the subjects were notified publicly without
+being required to — and the report confirming the breach that the controller must draw up (Law 91/2025, Article 23,
+clause 2): <code>confirmation_reference</code> and <code>confirmed_at</code> on <code>PATCH /breaches/{id}</code>, else
+<code>409 privacy.breach_confirmation_missing</code>.</p>
+<p>Breach records survive tenant deletion and are deleted by the hourly job five years after the breach was closed
+(retention <code>privacy.breaches</code>; <code>keep_years_after_closed</code> in the rules). The law sets that period for breaches of
+location or biometric data (Decree 356/2025, Article 29, clause 1, point c, counted from when the breach was remedied);
+the module keeps every breach the same way.</p>
 <h2 id="dossiers"><a class="header" href="#dossiers">Dossiers</a></h2>
 <p>Staff keep the records the law asks a controller for (<code>/dossiers</code>):</p>
 <div class="table-wrapper">
@@ -413,9 +500,13 @@ and whether each is required. Each version of a dossier goes <code>draft</code> 
 Updating a completed dossier drafts the next version (<code>POST /dossiers/{id}/revisions</code>); once that one is completed,
 the previous version gets <code>superseded_by</code>, so the filed version stays as filed. A draft can be discarded
 (<code>DELETE /dossiers/{id}</code>); a completed version never. An AI agent’s call to complete, record the filing or discard
-waits for a person’s approval (202), over REST and MCP alike. The law asks for an update every six
-months after a new purpose or a new party, and within 10 days after a reorganisation or a change of business lines
-(Decree 356/2025, Article 20). Filing and updates go to the personal data protection authority of the Ministry of
+waits for a person’s approval (202), over REST and MCP alike. A filed impact assessment must be updated every six
+months from its first filing when a new purpose or a new party appears, and within 10 days after a reorganisation, an
+end of activity, dissolution or bankruptcy, a change of the party providing data protection services, or of the
+business lines (Law 91/2025, Article 22; Decree 356/2025, Article 20; <code>update_months</code> / <code>update_days</code> in the rules).
+The server sets <code>update_due_at</code> (with <code>update_reason</code>) on the filed version in force when it sees such a change itself:
+a purpose declared (the next six-month mark) or the protection unit or contact of the legal-entity profile changed
+(10 days); the other changes are for staff to follow. Completing the next version ends it. Filing and updates go to the personal data protection authority of the Ministry of
 Public Security; since 15 November 2026 the processing assessment and every update go through the National Public
 Service Portal, in person or by post, and the authority answers within 11 working days (Decree 392/2026, Articles
 43–45; dossiers received earlier follow the old procedure, Article 49).</p>
@@ -455,10 +546,24 @@ tenant: record the birth date of a child again in the new tenant, or they count 
 key and is not found again by its value (a new lookup registers a new subject, with no consent).</li>
 </ul>
 <h2 id="reminders"><a class="header" href="#reminders">Reminders</a></h2>
-<p>Hourly job <code>privacy.remind</code> records <code>privacy.request_deadline</code> / <code>privacy.breach_deadline</code> events before a deadline
-(48 hours for requests, 24 for breaches) and when it passes (<code>overdue: true</code>); they reach the audit log, webhooks and
-other listeners, and <code>notifications</code> sends them to the holders of <code>privacy.requests.manage</code> / <code>privacy.breaches.manage</code>, or to
-tenant admins when nobody holds them (<a href="NOTIFICATIONS.html#built-in-notifications">built-in notifications</a>).</p>
+<p>Hourly job <code>privacy.remind</code> records <code>privacy.request_deadline</code> / <code>privacy.breach_deadline</code> / <code>privacy.dossier_deadline</code>
+events before a deadline (48 hours for requests, 24 for breaches, 72 for dossier updates) and when it passes
+(<code>overdue: true</code>); they reach the audit log, webhooks and
+other listeners, and <code>notifications</code> sends the request and breach ones to the holders of <code>privacy.requests.manage</code> /
+<code>privacy.breaches.manage</code>, or to tenant admins when nobody holds them
+(<a href="NOTIFICATIONS.html#built-in-notifications">built-in notifications</a>). <code>privacy.dossier_deadline</code> goes to the holders of <code>privacy.dossiers.manage</code>, or to tenant admins when nobody holds it.
+<code>privacy.request_outcome</code> (a request extended or closed) goes
+to the data subject (account), and to the address left with the request (<code>contact_email</code>) for a person without an
+account or a parent or guardian: see <a href="#contact-address">Contact address</a>.</p>
+<h3 id="contact-address"><a class="header" href="#contact-address">Contact address</a></h3>
+<p>A request may carry <code>contact_email</code> (REST <code>POST /me/requests</code>, <code>POST /subject-requests</code>, <code>POST /requests</code>, and the MCP
+tools <code>submit_my_request</code>, <code>record_privacy_request</code>) so the person, or the parent or guardian who made it, is told of an
+extension and the outcome. Through a request link without <code>guardian</code>, it must be the email address of the person the
+link was sent to (otherwise <code>422</code> on <code>contact_email</code>). It is kept only for someone who needs it (a request with <code>guardian</code>, or for a subject without
+an account; a signed-in person is told through the account and the address is dropped), never returned by the API or put
+in an event, and deleted 24 hours after the request closes, or when the subject is erased. A module that sends mail
+asks <code>OutcomeRecipients</code> (<code>autoxide_privacy::api</code>) for it when it sends, and reads the event with
+<code>api::request_outcome</code>.</p>
 <h2 id="permissions"><a class="header" href="#permissions">Permissions</a></h2>
 <p>Staff permissions apply to the whole tenant and must be granted at the root unit (a branch grant → <code>org_out_of_scope</code>).
 Reading purposes, answering for yourself and sending your own requests need only sign-in; withdrawing through a mail
@@ -487,7 +592,7 @@ link (<code>POST /withdrawals</code>) needs nothing but the link.</p>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../docs/OPERATIONS.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../docs/ORGANIZATIONS.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -501,7 +606,7 @@ link (<code>POST /withdrawals</code>) needs nothing but the link.</p>
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../docs/OPERATIONS.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../docs/ORGANIZATIONS.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

@@ -355,90 +355,92 @@
 <a href=#355 id=355 data-nosnippet>355</a>        };
 <a href=#356 id=356 data-nosnippet>356</a>        <span class="comment">// Lệnh chạy trong phạm vi agent có LÚC XIN (người duyệt đã xét đúng phạm vi đó): chủ key được nới quyền trong
 <a href=#357 id=357 data-nosnippet>357</a>        // lúc chờ duyệt thì lần gửi lại không rộng hơn. Handler đọc `Principal` đã xác thực từ extension của request.
-<a href=#358 id=358 data-nosnippet>358</a>        </span><span class="kw">let </span>bounded =
-<a href=#359 id=359 data-nosnippet>359</a>            within_requested(<span class="kw-2">&amp;</span>tenant, principal, <span class="kw-2">&amp;</span>requester, <span class="kw-2">&amp;</span>permissions, catalog).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#360 id=360 data-nosnippet>360</a>        parts.extensions.insert(<span class="kw">crate</span>::tenancy::request::Authenticated(bounded));
-<a href=#361 id=361 data-nosnippet>361</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(next.run(Request::from_parts(parts, Body::from(bytes))).<span class="kw">await</span>);
-<a href=#362 id=362 data-nosnippet>362</a>    }
-<a href=#363 id=363 data-nosnippet>363</a>    <span class="comment">// Cùng credential gửi lại đúng lệnh này khi yêu cầu cũ còn chờ: trả lại chính yêu cầu đó (không tạo thêm).
-<a href=#364 id=364 data-nosnippet>364</a>    </span><span class="kw">let </span>asked = command::Asked {
-<a href=#365 id=365 data-nosnippet>365</a>        method: <span class="kw-2">&amp;</span>parts.method,
-<a href=#366 id=366 data-nosnippet>366</a>        target,
-<a href=#367 id=367 data-nosnippet>367</a>        schema: <span class="kw-2">&amp;</span>schema,
-<a href=#368 id=368 data-nosnippet>368</a>        body: <span class="kw-2">&amp;</span>bytes,
-<a href=#369 id=369 data-nosnippet>369</a>        permissions: <span class="kw-2">&amp;</span>permissions,
-<a href=#370 id=370 data-nosnippet>370</a>        hash: <span class="kw-2">&amp;</span>hash,
-<a href=#371 id=371 data-nosnippet>371</a>    };
-<a href=#372 id=372 data-nosnippet>372</a>    <span class="kw">let </span>id = command::ask(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, asked).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#373 id=373 data-nosnippet>373</a>    <span class="comment">// Vừa ghi: đọc qua kết nối ghi, bản sao đọc có thể chưa có dòng này.
-<a href=#374 id=374 data-nosnippet>374</a>    </span><span class="kw">let </span>view = find_view_latest(<span class="kw-2">&amp;</span>tenant, id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#375 id=375 data-nosnippet>375</a>    <span class="kw">let </span><span class="kw-2">mut </span>response = (StatusCode::ACCEPTED, axum::Json(Data { data: view })).into_response();
-<a href=#376 id=376 data-nosnippet>376</a>    response.extensions_mut().insert(Pending(id));
-<a href=#377 id=377 data-nosnippet>377</a>    <span class="prelude-val">Ok</span>(response)
-<a href=#378 id=378 data-nosnippet>378</a>}
-<a href=#379 id=379 data-nosnippet>379</a>
-<a href=#380 id=380 data-nosnippet>380</a><span class="doccomment">/// `principal` (the agent resending an approved command) narrowed, for the command's `permissions`, to the reach it
-<a href=#381 id=381 data-nosnippet>381</a>/// had when it asked (`requester`, see [`requester_snapshot`]); its other permissions stay as they are. A request
-<a href=#382 id=382 data-nosnippet>382</a>/// recorded before the reach was kept (`requester` empty): unchanged.
-<a href=#383 id=383 data-nosnippet>383</a></span><span class="kw">async fn </span>within_requested(
-<a href=#384 id=384 data-nosnippet>384</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#385 id=385 data-nosnippet>385</a>    principal: Principal,
-<a href=#386 id=386 data-nosnippet>386</a>    requester: <span class="kw-2">&amp;</span>str,
-<a href=#387 id=387 data-nosnippet>387</a>    permissions: <span class="kw-2">&amp;</span>[String],
-<a href=#388 id=388 data-nosnippet>388</a>    catalog: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::access::PermissionCatalog&gt;,
-<a href=#389 id=389 data-nosnippet>389</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Principal, Error&gt; {
-<a href=#390 id=390 data-nosnippet>390</a>    <span class="kw">if </span>requester.is_empty() || permissions.is_empty() {
-<a href=#391 id=391 data-nosnippet>391</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(principal);
-<a href=#392 id=392 data-nosnippet>392</a>    }
-<a href=#393 id=393 data-nosnippet>393</a>    <span class="kw">let </span>snapshot: <span class="kw">crate</span>::access::PrincipalSnapshot =
-<a href=#394 id=394 data-nosnippet>394</a>        serde_json::from_str(requester).map_err(Error::internal)<span class="question-mark">?</span>;
-<a href=#395 id=395 data-nosnippet>395</a>    <span class="kw">let </span>asked = snapshot.restore();
-<a href=#396 id=396 data-nosnippet>396</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(asked) = asked.grant_map() <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(principal) };
-<a href=#397 id=397 data-nosnippet>397</a>    <span class="comment">// Chưa đặt catalog: catalog rỗng — `bounded_by` coi tên lạ là theo phạm vi, tức mọi permission đều bị cắt theo bản
-<a href=#398 id=398 data-nosnippet>398</a>    // chụp (đúng doc `Extras::permissions`). Người có mọi quyền không liệt kê hết được tên nên chỉ còn các permission
-<a href=#399 id=399 data-nosnippet>399</a>    // của lệnh (cắt theo bản chụp): thà hẹp còn hơn rộng.
-<a href=#400 id=400 data-nosnippet>400</a>    </span><span class="kw">let </span>empty;
-<a href=#401 id=401 data-nosnippet>401</a>    <span class="kw">let </span>catalog = <span class="kw">match </span>catalog {
-<a href=#402 id=402 data-nosnippet>402</a>        <span class="prelude-val">Some</span>(catalog) =&gt; catalog,
-<a href=#403 id=403 data-nosnippet>403</a>        <span class="prelude-val">None </span>=&gt; {
-<a href=#404 id=404 data-nosnippet>404</a>            empty = <span class="kw">crate</span>::access::PermissionCatalog::new(Vec::new()).map_err(|problems| {
-<a href=#405 id=405 data-nosnippet>405</a>                Error::internal(<span class="macro">format!</span>(<span class="string">"empty permission catalog: {problems:?}"</span>))
-<a href=#406 id=406 data-nosnippet>406</a>            })<span class="question-mark">?</span>;
-<a href=#407 id=407 data-nosnippet>407</a>            <span class="kw-2">&amp;</span>empty
-<a href=#408 id=408 data-nosnippet>408</a>        }
-<a href=#409 id=409 data-nosnippet>409</a>    };
-<a href=#410 id=410 data-nosnippet>410</a>    <span class="kw">let </span>command = |name: <span class="kw-2">&amp;</span>str| permissions.iter().any(|permission| permission == name);
-<a href=#411 id=411 data-nosnippet>411</a>    <span class="comment">// Giới hạn: permission của lệnh theo bản chụp lúc xin (thiếu trong bản chụp = lúc xin không có = bỏ); mọi permission
-<a href=#412 id=412 data-nosnippet>412</a>    // khác theo hiện tại (giữ nguyên).
-<a href=#413 id=413 data-nosnippet>413</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>limit: Vec&lt;(String, <span class="kw">crate</span>::access::Grant)&gt; = asked
-<a href=#414 id=414 data-nosnippet>414</a>        .iter()
-<a href=#415 id=415 data-nosnippet>415</a>        .filter(|(name, <span class="kw">_</span>)| command(name))
-<a href=#416 id=416 data-nosnippet>416</a>        .flat_map(|(name, grants)| grants.iter().map(<span class="kw">move </span>|grant| (name.clone(), <span class="kw-2">*</span>grant)))
-<a href=#417 id=417 data-nosnippet>417</a>        .collect();
-<a href=#418 id=418 data-nosnippet>418</a>    <span class="kw">match </span>principal.grant_map() {
-<a href=#419 id=419 data-nosnippet>419</a>        <span class="prelude-val">Some</span>(now) =&gt; limit.extend(
-<a href=#420 id=420 data-nosnippet>420</a>            now.iter()
-<a href=#421 id=421 data-nosnippet>421</a>                .filter(|(name, <span class="kw">_</span>)| !command(name))
-<a href=#422 id=422 data-nosnippet>422</a>                .flat_map(|(name, grants)| grants.iter().map(<span class="kw">move </span>|grant| (name.clone(), <span class="kw-2">*</span>grant))),
-<a href=#423 id=423 data-nosnippet>423</a>        ),
-<a href=#424 id=424 data-nosnippet>424</a>        <span class="prelude-val">None </span>=&gt; {
-<a href=#425 id=425 data-nosnippet>425</a>            <span class="kw">let </span>everywhere = <span class="kw">crate</span>::access::Grant::new(
-<a href=#426 id=426 data-nosnippet>426</a>                <span class="kw">crate</span>::tenancy::root_of(principal.tenant_id()),
-<a href=#427 id=427 data-nosnippet>427</a>                <span class="kw">crate</span>::access::Scope::Tenant,
-<a href=#428 id=428 data-nosnippet>428</a>            );
-<a href=#429 id=429 data-nosnippet>429</a>            limit.extend(
-<a href=#430 id=430 data-nosnippet>430</a>                catalog
-<a href=#431 id=431 data-nosnippet>431</a>                    .iter()
-<a href=#432 id=432 data-nosnippet>432</a>                    .filter(|permission| !command(permission.name()))
-<a href=#433 id=433 data-nosnippet>433</a>                    .map(|permission| (permission.name().to_owned(), everywhere)),
-<a href=#434 id=434 data-nosnippet>434</a>            );
-<a href=#435 id=435 data-nosnippet>435</a>        }
-<a href=#436 id=436 data-nosnippet>436</a>    }
-<a href=#437 id=437 data-nosnippet>437</a>    <span class="kw">let </span>limit = Principal::with_grants(principal.user_id(), limit).in_tenant(principal.tenant_id());
-<a href=#438 id=438 data-nosnippet>438</a>    principal.bounded_by(tenant, <span class="kw-2">&amp;</span>limit, catalog).<span class="kw">await
-<a href=#439 id=439 data-nosnippet>439</a></span>}
-<a href=#440 id=440 data-nosnippet>440</a>
-<a href=#441 id=441 data-nosnippet>441</a><span class="kw">fn </span>now() -&gt; Timestamp {
-<a href=#442 id=442 data-nosnippet>442</a>    Timestamp::now()
-<a href=#443 id=443 data-nosnippet>443</a>}
+<a href=#358 id=358 data-nosnippet>358</a>        // Người duyệt đã xác nhận lại lúc duyệt (`decide`): việc đòi xác nhận riêng trong service không chặn key của agent.
+<a href=#359 id=359 data-nosnippet>359</a>        </span><span class="kw">let </span>bounded = within_requested(<span class="kw-2">&amp;</span>tenant, principal, <span class="kw-2">&amp;</span>requester, <span class="kw-2">&amp;</span>permissions, catalog)
+<a href=#360 id=360 data-nosnippet>360</a>            .<span class="kw">await</span><span class="question-mark">?
+<a href=#361 id=361 data-nosnippet>361</a>            </span>.approved_by_person();
+<a href=#362 id=362 data-nosnippet>362</a>        parts.extensions.insert(<span class="kw">crate</span>::tenancy::request::Authenticated(bounded));
+<a href=#363 id=363 data-nosnippet>363</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(next.run(Request::from_parts(parts, Body::from(bytes))).<span class="kw">await</span>);
+<a href=#364 id=364 data-nosnippet>364</a>    }
+<a href=#365 id=365 data-nosnippet>365</a>    <span class="comment">// Cùng credential gửi lại đúng lệnh này khi yêu cầu cũ còn chờ: trả lại chính yêu cầu đó (không tạo thêm).
+<a href=#366 id=366 data-nosnippet>366</a>    </span><span class="kw">let </span>asked = command::Asked {
+<a href=#367 id=367 data-nosnippet>367</a>        method: <span class="kw-2">&amp;</span>parts.method,
+<a href=#368 id=368 data-nosnippet>368</a>        target,
+<a href=#369 id=369 data-nosnippet>369</a>        schema: <span class="kw-2">&amp;</span>schema,
+<a href=#370 id=370 data-nosnippet>370</a>        body: <span class="kw-2">&amp;</span>bytes,
+<a href=#371 id=371 data-nosnippet>371</a>        permissions: <span class="kw-2">&amp;</span>permissions,
+<a href=#372 id=372 data-nosnippet>372</a>        hash: <span class="kw-2">&amp;</span>hash,
+<a href=#373 id=373 data-nosnippet>373</a>    };
+<a href=#374 id=374 data-nosnippet>374</a>    <span class="kw">let </span>id = command::ask(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, asked).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#375 id=375 data-nosnippet>375</a>    <span class="comment">// Vừa ghi: đọc qua kết nối ghi, bản sao đọc có thể chưa có dòng này.
+<a href=#376 id=376 data-nosnippet>376</a>    </span><span class="kw">let </span>view = find_view_latest(<span class="kw-2">&amp;</span>tenant, id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#377 id=377 data-nosnippet>377</a>    <span class="kw">let </span><span class="kw-2">mut </span>response = (StatusCode::ACCEPTED, axum::Json(Data { data: view })).into_response();
+<a href=#378 id=378 data-nosnippet>378</a>    response.extensions_mut().insert(Pending(id));
+<a href=#379 id=379 data-nosnippet>379</a>    <span class="prelude-val">Ok</span>(response)
+<a href=#380 id=380 data-nosnippet>380</a>}
+<a href=#381 id=381 data-nosnippet>381</a>
+<a href=#382 id=382 data-nosnippet>382</a><span class="doccomment">/// `principal` (the agent resending an approved command) narrowed, for the command's `permissions`, to the reach it
+<a href=#383 id=383 data-nosnippet>383</a>/// had when it asked (`requester`, see [`requester_snapshot`]); its other permissions stay as they are. A request
+<a href=#384 id=384 data-nosnippet>384</a>/// recorded before the reach was kept (`requester` empty): unchanged.
+<a href=#385 id=385 data-nosnippet>385</a></span><span class="kw">async fn </span>within_requested(
+<a href=#386 id=386 data-nosnippet>386</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#387 id=387 data-nosnippet>387</a>    principal: Principal,
+<a href=#388 id=388 data-nosnippet>388</a>    requester: <span class="kw-2">&amp;</span>str,
+<a href=#389 id=389 data-nosnippet>389</a>    permissions: <span class="kw-2">&amp;</span>[String],
+<a href=#390 id=390 data-nosnippet>390</a>    catalog: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::access::PermissionCatalog&gt;,
+<a href=#391 id=391 data-nosnippet>391</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Principal, Error&gt; {
+<a href=#392 id=392 data-nosnippet>392</a>    <span class="kw">if </span>requester.is_empty() || permissions.is_empty() {
+<a href=#393 id=393 data-nosnippet>393</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(principal);
+<a href=#394 id=394 data-nosnippet>394</a>    }
+<a href=#395 id=395 data-nosnippet>395</a>    <span class="kw">let </span>snapshot: <span class="kw">crate</span>::access::PrincipalSnapshot =
+<a href=#396 id=396 data-nosnippet>396</a>        serde_json::from_str(requester).map_err(Error::internal)<span class="question-mark">?</span>;
+<a href=#397 id=397 data-nosnippet>397</a>    <span class="kw">let </span>asked = snapshot.restore();
+<a href=#398 id=398 data-nosnippet>398</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(asked) = asked.grant_map() <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(principal) };
+<a href=#399 id=399 data-nosnippet>399</a>    <span class="comment">// Chưa đặt catalog: catalog rỗng — `bounded_by` coi tên lạ là theo phạm vi, tức mọi permission đều bị cắt theo bản
+<a href=#400 id=400 data-nosnippet>400</a>    // chụp (đúng doc `Extras::permissions`). Người có mọi quyền không liệt kê hết được tên nên chỉ còn các permission
+<a href=#401 id=401 data-nosnippet>401</a>    // của lệnh (cắt theo bản chụp): thà hẹp còn hơn rộng.
+<a href=#402 id=402 data-nosnippet>402</a>    </span><span class="kw">let </span>empty;
+<a href=#403 id=403 data-nosnippet>403</a>    <span class="kw">let </span>catalog = <span class="kw">match </span>catalog {
+<a href=#404 id=404 data-nosnippet>404</a>        <span class="prelude-val">Some</span>(catalog) =&gt; catalog,
+<a href=#405 id=405 data-nosnippet>405</a>        <span class="prelude-val">None </span>=&gt; {
+<a href=#406 id=406 data-nosnippet>406</a>            empty = <span class="kw">crate</span>::access::PermissionCatalog::new(Vec::new()).map_err(|problems| {
+<a href=#407 id=407 data-nosnippet>407</a>                Error::internal(<span class="macro">format!</span>(<span class="string">"empty permission catalog: {problems:?}"</span>))
+<a href=#408 id=408 data-nosnippet>408</a>            })<span class="question-mark">?</span>;
+<a href=#409 id=409 data-nosnippet>409</a>            <span class="kw-2">&amp;</span>empty
+<a href=#410 id=410 data-nosnippet>410</a>        }
+<a href=#411 id=411 data-nosnippet>411</a>    };
+<a href=#412 id=412 data-nosnippet>412</a>    <span class="kw">let </span>command = |name: <span class="kw-2">&amp;</span>str| permissions.iter().any(|permission| permission == name);
+<a href=#413 id=413 data-nosnippet>413</a>    <span class="comment">// Giới hạn: permission của lệnh theo bản chụp lúc xin (thiếu trong bản chụp = lúc xin không có = bỏ); mọi permission
+<a href=#414 id=414 data-nosnippet>414</a>    // khác theo hiện tại (giữ nguyên).
+<a href=#415 id=415 data-nosnippet>415</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>limit: Vec&lt;(String, <span class="kw">crate</span>::access::Grant)&gt; = asked
+<a href=#416 id=416 data-nosnippet>416</a>        .iter()
+<a href=#417 id=417 data-nosnippet>417</a>        .filter(|(name, <span class="kw">_</span>)| command(name))
+<a href=#418 id=418 data-nosnippet>418</a>        .flat_map(|(name, grants)| grants.iter().map(<span class="kw">move </span>|grant| (name.clone(), <span class="kw-2">*</span>grant)))
+<a href=#419 id=419 data-nosnippet>419</a>        .collect();
+<a href=#420 id=420 data-nosnippet>420</a>    <span class="kw">match </span>principal.grant_map() {
+<a href=#421 id=421 data-nosnippet>421</a>        <span class="prelude-val">Some</span>(now) =&gt; limit.extend(
+<a href=#422 id=422 data-nosnippet>422</a>            now.iter()
+<a href=#423 id=423 data-nosnippet>423</a>                .filter(|(name, <span class="kw">_</span>)| !command(name))
+<a href=#424 id=424 data-nosnippet>424</a>                .flat_map(|(name, grants)| grants.iter().map(<span class="kw">move </span>|grant| (name.clone(), <span class="kw-2">*</span>grant))),
+<a href=#425 id=425 data-nosnippet>425</a>        ),
+<a href=#426 id=426 data-nosnippet>426</a>        <span class="prelude-val">None </span>=&gt; {
+<a href=#427 id=427 data-nosnippet>427</a>            <span class="kw">let </span>everywhere = <span class="kw">crate</span>::access::Grant::new(
+<a href=#428 id=428 data-nosnippet>428</a>                <span class="kw">crate</span>::tenancy::root_of(principal.tenant_id()),
+<a href=#429 id=429 data-nosnippet>429</a>                <span class="kw">crate</span>::access::Scope::Tenant,
+<a href=#430 id=430 data-nosnippet>430</a>            );
+<a href=#431 id=431 data-nosnippet>431</a>            limit.extend(
+<a href=#432 id=432 data-nosnippet>432</a>                catalog
+<a href=#433 id=433 data-nosnippet>433</a>                    .iter()
+<a href=#434 id=434 data-nosnippet>434</a>                    .filter(|permission| !command(permission.name()))
+<a href=#435 id=435 data-nosnippet>435</a>                    .map(|permission| (permission.name().to_owned(), everywhere)),
+<a href=#436 id=436 data-nosnippet>436</a>            );
+<a href=#437 id=437 data-nosnippet>437</a>        }
+<a href=#438 id=438 data-nosnippet>438</a>    }
+<a href=#439 id=439 data-nosnippet>439</a>    <span class="kw">let </span>limit = Principal::with_grants(principal.user_id(), limit).in_tenant(principal.tenant_id());
+<a href=#440 id=440 data-nosnippet>440</a>    principal.bounded_by(tenant, <span class="kw-2">&amp;</span>limit, catalog).<span class="kw">await
+<a href=#441 id=441 data-nosnippet>441</a></span>}
+<a href=#442 id=442 data-nosnippet>442</a>
+<a href=#443 id=443 data-nosnippet>443</a><span class="kw">fn </span>now() -&gt; Timestamp {
+<a href=#444 id=444 data-nosnippet>444</a>    Timestamp::now()
+<a href=#445 id=445 data-nosnippet>445</a>}
 </code></pre></div></section></main></body></html>

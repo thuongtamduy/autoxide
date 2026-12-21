@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Notifications - Autoxide documentation v0.0.8</title>
+        <title>Notifications - Autoxide documentation v0.0.9</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
+            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-f587e06e.js"></script>
+        <script src="../toc-40164c62.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -182,7 +182,8 @@
 and an in-app inbox. Modules declare kinds; people choose which they get; platform staff can notify the admins of
 every tenant. Per-endpoint contract (paths under <code>/api/v1/notifications</code>, permissions, templates, branding): OpenAPI;
 MCP tools: <a href="guides/mcp.html"><code>guides/mcp.md</code></a>.</p>
-<p><strong>No advertising</strong>: no marketing category, advertising label or unsubscribe link. A kind can require consent to a
+<p><strong>No advertising</strong>: no marketing category, advertising label or advertising opt-out process. (Email of a kind people
+may turn off carries a one-click unsubscribe for that kind: <a href="#turning-email-off-from-the-mail">below</a>.) A kind can require consent to a
 <code>privacy</code> purpose (<a href="#kinds-that-need-consent">Kinds that need consent</a>), but a module of yours that advertises must
 still follow the law on advertising messages (in Vietnam, Decree 91/2020/ND-CP).</p>
 <h2 id="kinds-and-categories"><a class="header" href="#kinds-and-categories">Kinds and categories</a></h2>
@@ -223,7 +224,8 @@ at most <code>AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR</code> (20) transact
 returns the same messages and sends nothing new: retry safely. The same key to another recipient is a new
 notification (<code>tenant_admins</code> counts as its own recipient).</li>
 <li>The job re-reads the message, renders it (tenant template, else translation, else English) and hands it to the
-provider. Temporary errors retry with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
+provider (for email, handing it to <code>mail</code>, which then retries delivery itself for days). Temporary errors retry
+with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
 mark it <code>failed</code> with an <code>error_code</code>; <code>POST /messages/{id}/retry</code> sends it again.</li>
 <li><a href="#quiet-hours-and-email-digest">Quiet hours and digest</a> may hold a transactional message; security never.</li>
 </ol>
@@ -236,9 +238,9 @@ mark it <code>failed</code> with an <code>error_code</code>; <code>POST /message
 <tr><th>Channel</th><th>Provider (kernel trait)</th><th>Address</th></tr>
 </thead>
 <tbody>
-<tr><td><code>email</code></td><td><code>Mailer</code> (module <code>mail</code>)</td><td>the account’s email, or the email given</td></tr>
-<tr><td><code>sms</code></td><td><code>SmsSender</code></td><td>the phone number given</td></tr>
-<tr><td><code>web_push</code></td><td><code>WebPushSender</code></td><td>browsers registered with <code>POST /me/push-subscriptions</code> (key: <code>GET /public/web-push-key</code>)</td></tr>
+<tr><td><code>email</code></td><td><code>Mailer</code> (module <code>mail</code>)</td><td>the account’s email once verified (unverified: <code>no_address</code>, security kinds too; checked again right before sending), or the email given. An admin must verify their email to get notifications by email</td></tr>
+<tr><td><code>sms</code></td><td><code>SmsSender</code></td><td>the phone number given (<code>Recipient::Phone</code>), international (<code>+84912345678</code>, <code>0084…</code>); a national number (<code>0912…</code>) only with <code>AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE</code> set. For a <strong>user</strong>: their verified phone number from module <code>auth</code> (unverified, none, account disabled, or <code>auth</code> off: <code>no_address</code>; checked again right before sending)</td></tr>
+<tr><td><code>web_push</code></td><td><code>WebPushSender</code></td><td>browsers registered with <code>POST /me/push-subscriptions</code> (key: <code>GET /public/web-push-key</code>); the endpoint must be <code>https</code> on a push service host in <code>AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS</code> (checked again when sending)</td></tr>
 <tr><td><code>mobile_push</code></td><td><code>MobilePushSender</code></td><td>FCM / APNs tokens registered with <code>POST /me/device-tokens</code> (<code>platform</code>, <code>token</code>, <code>app_id</code>)</td></tr>
 <tr><td><code>in_app</code></td><td>built in</td><td>the user’s inbox (<code>GET /me/inbox</code>)</td></tr>
 </tbody>
@@ -249,7 +251,17 @@ mark it <code>failed</code> with an <code>error_code</code>; <code>POST /message
 are not in the core; tests use fakes). <strong>No provider → channel off</strong>: its message is <code>skipped</code> with
 <code>channel_disabled</code>, not an error, never retried; other channels go as usual.</li>
 <li>Push secrets (browser <code>auth</code> key, device tokens) are stored encrypted; tokens are never returned. A subscription or
-token the push service reports gone (or rejects) is removed at once; a device token failing 10 times in a row too.</li>
+token the push service reports gone is removed at once; a device token the provider rejects, or failing 10 times in a
+row, too.</li>
+<li>Each person has at most 10 browser subscriptions and 10 device tokens; registering one more removes the one unused
+longest (event <code>notifications.push_subscription_removed</code>, reason <code>limit</code>).</li>
+<li>Push goes to each registered browser / device once per message. One that fails does not stop the others; the message
+is retried only while no browser / device got it, so a retry never repeats it on one that did (one that failed while
+others got it misses that message). If the worker dies after the push service accepted a message but before the
+send log is written, the job runs again and those browsers / devices get it a second time. Every push carries the
+message ID (<code>PushContent::reference</code>): a connector should send it as the web push <code>Topic</code> (RFC 8030) / collapse key,
+and a service worker should show notifications with it as <code>tag</code>, so a repeat replaces the first instead of showing
+twice.</li>
 <li>When <code>auth</code> locks an account out because someone else may have held it (<code>auth.access_revoked</code>, reason
 <code>locked_out</code>, e.g. the mailbox owner takes back an account a stranger signed up first) its browser subscriptions and
 device tokens are removed, and its preferences and delivery settings go back to the defaults; with reason
@@ -292,6 +304,14 @@ with <code>GET /me/preferences</code>. Body: an object with <code>items</code>
 </code></pre>
 <p>Not valid: a bare array, a map such as <code>{"email": false}</code>, or <code>kind</code> /
 <code>category</code> as separate fields — the target is one string with its prefix.</p>
+<h3 id="turning-email-off-from-the-mail"><a class="header" href="#turning-email-off-from-the-mail">Turning email off from the mail</a></h3>
+<p>Email of a <code>transactional</code> kind sent to an account carries <code>List-Unsubscribe: &lt;$BASE/api/v1/notifications/public/unsubscribe/{token}&gt;</code>
+and <code>List-Unsubscribe-Post: List-Unsubscribe=One-Click</code> (RFC 8058): mailboxes show an unsubscribe button and POST that
+address. It saves <code>kind:&lt;key&gt;</code> / <code>email</code> / <code>false</code> for that person, like <code>PUT /me/preferences</code>; other channels and kinds
+stay. Needs an <code>https://</code> <code>AUTOXIDE_HTTP_PUBLIC_URL</code> (RFC 8058; no link without it), and mailboxes act on it only
+when the relay’s DKIM signature covers both headers. For a deleted account it answers the same and saves nothing. The token names its tenant and is signed with that
+tenant’s key; it has no expiry and does only that one thing. Only <code>POST</code> works: a link scanner’s <code>GET</code> unsubscribes
+nobody. Not on <code>security</code> kinds, email to a raw address, or the email digest; <code>cc</code> / <code>bcc</code> copies never carry it.</p>
 <h3 id="quiet-hours-and-email-digest"><a class="header" href="#quiet-hours-and-email-digest">Quiet hours and email digest</a></h3>
 <p><code>PUT /me/delivery-settings</code> (replaces every field; omitted → default):
 <code>{"quiet_start": "22:00", "quiet_end": "07:00", "time_zone": "Asia/Ho_Chi_Minh", "digest": "daily"}</code></p>
@@ -307,7 +327,9 @@ until they end (<code>deliver_after</code> in the send log). Email and inbox are
 <p><code>POST /messages</code> and <code>POST /messages/email</code> (<code>notifications.send</code>; not for <a href="#server-only-kinds">server-only</a> kinds).
 With <code>notifications.send</code> alone a manual notification reaches only users of the tenant (<code>user_id</code>, <code>tenant_admins</code>);
 a raw recipient <code>email</code> or <code>phone</code>, and any <code>cc</code> / <code>bcc</code>, also needs <code>notifications.send_external</code> (403
-<code>permission_denied</code> otherwise, nothing recorded) — the same over REST and MCP. Send log <code>GET /messages[/{id}]</code> (<code>notifications.messages.read</code>;
+<code>permission_denied</code> otherwise, nothing recorded) — the same over REST and MCP. A manual send to <code>tenant_admins</code>
+always answers an empty <code>message_ids</code> and <code>skipped</code>, so it never tells how many admins there are or who they are; with
+<code>notifications.messages.read</code>, find its messages in the send log by <code>kind</code> (<code>dedupe_key</code> <code>~admins:&lt;key&gt;</code>). Send log <code>GET /messages[/{id}]</code> (<code>notifications.messages.read</code>;
 each filter <code>status</code>, <code>kind</code>, <code>channel</code>, <code>user_id</code> alone follows its own index, while combined filters have no index of
 their own and read more rows), <code>POST /messages/{id}/retry</code> (<code>notifications.send</code> and <code>notifications.messages.read</code>, plus
 <code>notifications.send_external</code> for a manual message to a raw address or with <code>cc</code> / <code>bcc</code>). <code>POST /platform-notices</code> (<code>notifications.platform_notices.send</code>,
@@ -321,15 +343,17 @@ holds <code>permission</code> at the unit <code>unit_id</code> — by default ex
 given a role at the unit, whatever the role grants (<code>include_below: true</code>: at any unit below it too). Needs
 <code>notifications.send</code> and the unit-scoped <code>notifications.send_group</code> at that unit (at the tenant’s root with
 <code>include_below</code>). Service accounts are never included. Needs a module that lists permission holders and members (<code>auth</code>), else 422
-<code>notifications.group_unavailable</code>. The answer is 202 with only <code>recipients</code> (the group’s size) and <code>queued</code> (<code>false</code>
-when this kind and <code>dedupe_key</code> were sent to this same group before); the people are never listed. More than
+<code>notifications.group_unavailable</code>. The answer is 202 with only <code>queued</code> (<code>false</code> when this kind and <code>dedupe_key</code> were
+sent to this same group before): neither the people nor their number, since the group counts grants inherited from
+units above, which may be outside the sender’s scope. With <code>notifications.messages.read</code>, find the messages in the send
+log by <code>kind</code>. More than
 <code>AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS</code> (1000) people → 422 <code>notifications.group_too_large</code>; a group that grows
 past it while being sent stops there. A background job sends 50 people at a time, each under their own preferences,
 quiet hours and consent, never twice. A <code>dedupe_key</code> may not start with <code>~</code> (reserved for the keys of each person’s
 messages). Sending the same kind and <code>dedupe_key</code> to the same group again queues nothing new (<code>queued: false</code>); the same key
 with another group (another permission, unit, option or <code>members</code>) is a send of its own.</p>
 <p>Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
 so a person publishes what customers receive. <code>delete_notification_template_draft</code> and <code>send_notification_email</code>
 refuse an AI agent’s call; ask for a person’s approval over REST. A tool declares at most two permissions, so
 <code>get_notification_branding</code> needs <code>notifications.templates.read</code> or <code>notifications.branding.manage</code> (REST also
@@ -345,8 +369,11 @@ accepts <code>notifications.templates.manage</code>).</p>
 <tr><td><code>kernel.job_finished</code></td><td><code>notifications.job_finished</code></td><td>the person who asked for the job</td><td>in-app</td></tr>
 <tr><td><code>auth.emergency_sign_in</code></td><td><code>notifications.emergency_sign_in</code></td><td>every admin of the tenant</td><td>in-app, email</td></tr>
 <tr><td><code>auth.password_changed</code></td><td><code>notifications.password_changed</code></td><td>the account owner (skipped when the account is deleted)</td><td>email</td></tr>
-<tr><td><code>auth.support_access_requested</code></td><td><code>notifications.support_access_requested</code></td><td>every admin of the tenant (once per request)</td><td>in-app, email</td></tr>
+<tr><td><code>auth.support_access_requested</code></td><td><code>notifications.support_access_requested</code></td><td>holders of <code>auth.support_access.approve</code> through a root membership, else every admin (once per request)</td><td>in-app, email</td></tr>
 <tr><td><code>privacy.request_deadline</code></td><td><code>notifications.privacy_request_due_soon</code> / <code>_overdue</code></td><td>holders of <code>privacy.requests.manage</code> through a root membership, else every admin</td><td>in-app, email</td></tr>
+<tr><td><code>privacy.request_outcome</code></td><td><code>notifications.privacy_outcome_extended</code> / <code>_completed</code> / <code>_rejected</code></td><td>the data subject with an account; a person without an account and a parent or guardian who made the request, at the address left with the request (asked from <code>privacy</code>’s <code>OutcomeRecipients</code> when sending, once per request and outcome — for an address without an account, once within a day; nothing is kept in the send log). The reason or grounds stay in the request, not in the message</td><td>in-app, email</td></tr>
+<tr><td><code>privacy.dossier_deadline</code></td><td><code>notifications.privacy_dossier_due_soon</code> / <code>_overdue</code></td><td>holders of <code>privacy.dossiers.manage</code> through a root membership, else every admin</td><td>in-app, email</td></tr>
+<tr><td><code>privacy.request_link_requested</code></td><td><code>notifications.privacy_request_link</code> (the tenant set the page <code>privacy.link.subject_request</code>) / <code>notifications.privacy_request_token</code>; <code>notifications.privacy_request_none</code> when the address matched no data subject (so a matched and an unmatched ask leave the same traces)</td><td>the address the person typed, from <code>privacy</code>’s <code>RequestLinks</code> (once per ask; nothing is kept in the send log)</td><td>email</td></tr>
 <tr><td><code>privacy.breach_deadline</code></td><td><code>notifications.privacy_breach_due_soon</code> / <code>_overdue</code></td><td>holders of <code>privacy.breaches.manage</code> through a root membership, else every admin</td><td>in-app, email</td></tr>
 <tr><td><code>webhooks.endpoint_paused</code></td><td><code>notifications.webhook_paused</code></td><td>every admin of the tenant (once per endpoint per UTC day)</td><td>in-app, email</td></tr>
 <tr><td><code>files.file_infected</code></td><td><code>notifications.file_infected</code></td><td>every admin of the tenant (once per UTC hour)</td><td>in-app, email</td></tr>
@@ -359,8 +386,7 @@ accepts <code>notifications.templates.manage</code>).</p>
 held, so a legal deadline, access request or malware is not missed.</li>
 <li>Incident notices carry ids and reason codes only (the webhook’s <code>scheme://host</code>, the scanner’s threat name), never an
 email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.</li>
-<li>“Every admin” = active users holding the <code>admin</code> role; a person holding only <code>auth.support_access.approve</code> without
-being admin does not get the support request.</li>
+<li>“Every admin” = active users holding the <code>admin</code> role.</li>
 <li>Privacy deadlines go to the holders found by <code>PermissionHolders</code> (provided by <code>auth</code>), each one directly (no
 background group send). Only grants from a membership at the tenant’s root count, as <code>privacy</code> checks them there; with
 <code>auth</code>, holders of the full-access role are always among them. Every admin gets them instead when no module lists
@@ -423,6 +449,8 @@ without them the default text’s <code>{name}</code> places and <code>link</cod
 <tr><td><code>AUTOXIDE_NOTIFICATIONS_RETENTION_DAYS</code></td><td>90</td><td>days a message’s address and values stay in the send log</td></tr>
 <tr><td><code>AUTOXIDE_NOTIFICATIONS_INBOX_RETENTION_DAYS</code></td><td>180</td><td>days a notification stays in the inbox</td></tr>
 <tr><td><code>AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR</code></td><td>20</td><td>transactional notifications per recipient per hour</td></tr>
+<tr><td><code>AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE</code></td><td>unset</td><td>country calling code (<code>84</code>) for phone numbers written in national form; unset: international numbers only</td></tr>
+<tr><td><code>AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS</code></td><td>the browsers’ push services</td><td>hosts (and their subdomains) a web push endpoint may use; add your own push service if you run one</td></tr>
 </tbody>
 </table>
 </div>

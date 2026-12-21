@@ -580,97 +580,88 @@
 <a href=#580 id=580 data-nosnippet>580</a>        <span class="kw">use </span>autoxide_testkit::mcp::{CallToolRequestParams, McpClient};
 <a href=#581 id=581 data-nosnippet>581</a>        <span class="kw">use </span>sea_orm::ConnectionTrait;
 <a href=#582 id=582 data-nosnippet>582</a>        <span class="kw">use </span>serde_json::json;
-<a href=#583 id=583 data-nosnippet>583</a>        <span class="kw">use </span>tower::ServiceExt <span class="kw">as _</span>;
-<a href=#584 id=584 data-nosnippet>584</a>
-<a href=#585 id=585 data-nosnippet>585</a>        TestDatabase::run(<span class="kw">async </span>|database| {
-<a href=#586 id=586 data-nosnippet>586</a>            <span class="kw">let </span>source = ConfigSource::from_pairs([(<span class="string">"DATABASE_URL"</span>, database.url())]);
-<a href=#587 id=587 data-nosnippet>587</a>            <span class="kw">let </span>settings = <span class="kw">crate</span>::settings::read(<span class="kw-2">&amp;</span>source).unwrap();
-<a href=#588 id=588 data-nosnippet>588</a>            autoxide_testkit::prepare_from_template(
-<a href=#589 id=589 data-nosnippet>589</a>                <span class="kw-2">&amp;</span>settings.config.database,
-<a href=#590 id=590 data-nosnippet>590</a>                <span class="kw-2">&amp;</span>settings.modules.migrator().unwrap(),
-<a href=#591 id=591 data-nosnippet>591</a>            )
-<a href=#592 id=592 data-nosnippet>592</a>            .<span class="kw">await</span>;
-<a href=#593 id=593 data-nosnippet>593</a>            <span class="kw">let </span>db = Database::connect(<span class="kw-2">&amp;</span>settings.config.database).<span class="kw">await</span>.unwrap();
-<a href=#594 id=594 data-nosnippet>594</a>            settings.modules.migrator().unwrap().up(<span class="kw-2">&amp;</span>db).<span class="kw">await</span>.unwrap();
-<a href=#595 id=595 data-nosnippet>595</a>            db.close().<span class="kw">await</span>.unwrap();
-<a href=#596 id=596 data-nosnippet>596</a>            <span class="kw">let </span>runtime =
-<a href=#597 id=597 data-nosnippet>597</a>                <span class="kw">crate</span>::runtime::start(settings, <span class="kw">crate</span>::runtime::Migrations::RequireApplied)
-<a href=#598 id=598 data-nosnippet>598</a>                    .<span class="kw">await
-<a href=#599 id=599 data-nosnippet>599</a>                    </span>.unwrap();
-<a href=#600 id=600 data-nosnippet>600</a>            <span class="kw">let </span>accounts = runtime.modules.api::&lt;<span class="kw">dyn </span>Accounts&gt;().unwrap();
-<a href=#601 id=601 data-nosnippet>601</a>            <span class="kw">let </span>password = <span class="string">"correct horse battery staple"</span>;
-<a href=#602 id=602 data-nosnippet>602</a>            <span class="kw">let </span>account = |email: <span class="kw-2">&amp;</span>str, admin: bool| {
-<a href=#603 id=603 data-nosnippet>603</a>                NewAccount::new(email.to_owned(), <span class="string">"Someone"</span>.to_owned())
-<a href=#604 id=604 data-nosnippet>604</a>                    .password(<span class="prelude-val">Some</span>(password.to_owned()))
-<a href=#605 id=605 data-nosnippet>605</a>                    .admin(admin)
-<a href=#606 id=606 data-nosnippet>606</a>            };
-<a href=#607 id=607 data-nosnippet>607</a>            <span class="kw">let </span>root = accounts
-<a href=#608 id=608 data-nosnippet>608</a>                .create(
-<a href=#609 id=609 data-nosnippet>609</a>                    <span class="kw-2">&amp;</span>TenantContext::default_on(runtime.database.clone()),
-<a href=#610 id=610 data-nosnippet>610</a>                    account(<span class="string">"root@example.com"</span>, <span class="bool-val">true</span>),
-<a href=#611 id=611 data-nosnippet>611</a>                )
-<a href=#612 id=612 data-nosnippet>612</a>                .<span class="kw">await
-<a href=#613 id=613 data-nosnippet>613</a>                </span>.unwrap();
-<a href=#614 id=614 data-nosnippet>614</a>            <span class="kw">let </span>bob = accounts
-<a href=#615 id=615 data-nosnippet>615</a>                .create(
-<a href=#616 id=616 data-nosnippet>616</a>                    <span class="kw-2">&amp;</span>TenantContext::default_on(runtime.database.clone()),
-<a href=#617 id=617 data-nosnippet>617</a>                    account(<span class="string">"bob@example.com"</span>, <span class="bool-val">false</span>),
-<a href=#618 id=618 data-nosnippet>618</a>                )
-<a href=#619 id=619 data-nosnippet>619</a>                .<span class="kw">await
-<a href=#620 id=620 data-nosnippet>620</a>                </span>.unwrap();
-<a href=#621 id=621 data-nosnippet>621</a>            runtime.dispatcher.run_once().<span class="kw">await</span>.unwrap();
-<a href=#622 id=622 data-nosnippet>622</a>
-<a href=#623 id=623 data-nosnippet>623</a>            <span class="comment">// Đăng nhập qua REST để lấy access token.
-<a href=#624 id=624 data-nosnippet>624</a>            </span><span class="kw">let </span>login = <span class="macro">json!</span>({<span class="string">"email"</span>: <span class="string">"root@example.com"</span>, <span class="string">"password"</span>: password});
-<a href=#625 id=625 data-nosnippet>625</a>            <span class="kw">let </span>request = axum::http::Request::builder()
-<a href=#626 id=626 data-nosnippet>626</a>                .method(<span class="string">"POST"</span>)
-<a href=#627 id=627 data-nosnippet>627</a>                .uri(<span class="string">"/api/v1/auth/login"</span>)
-<a href=#628 id=628 data-nosnippet>628</a>                .header(<span class="string">"content-type"</span>, <span class="string">"application/json"</span>)
-<a href=#629 id=629 data-nosnippet>629</a>                .body(axum::body::Body::from(login.to_string()))
-<a href=#630 id=630 data-nosnippet>630</a>                .unwrap();
-<a href=#631 id=631 data-nosnippet>631</a>            <span class="kw">let </span>response = runtime.api.router.clone().into_axum().oneshot(request).<span class="kw">await</span>.unwrap();
-<a href=#632 id=632 data-nosnippet>632</a>            <span class="kw">let </span>body = axum::body::to_bytes(response.into_body(), usize::MAX).<span class="kw">await</span>.unwrap();
-<a href=#633 id=633 data-nosnippet>633</a>            <span class="kw">let </span>body: serde_json::Value = serde_json::from_slice(<span class="kw-2">&amp;</span>body).unwrap();
-<a href=#634 id=634 data-nosnippet>634</a>            <span class="kw">let </span>token = body[<span class="string">"data"</span>][<span class="string">"access_token"</span>].as_str().unwrap().to_owned();
-<a href=#635 id=635 data-nosnippet>635</a>
-<a href=#636 id=636 data-nosnippet>636</a>            <span class="comment">// Client MCP của testkit gửi thẳng vào router của chương trình (đủ mọi lớp HTTP: xác thực,
-<a href=#637 id=637 data-nosnippet>637</a>            // Problem, nhật ký…), không cần mở cổng TCP.
-<a href=#638 id=638 data-nosnippet>638</a>            </span><span class="kw">let </span>client = McpClient::new(runtime.api.router.clone(), <span class="string">"/mcp"</span>, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>token));
-<a href=#639 id=639 data-nosnippet>639</a>
-<a href=#640 id=640 data-nosnippet>640</a>            <span class="kw">let </span>tools = client.list_all_tools().<span class="kw">await</span>.unwrap();
-<a href=#641 id=641 data-nosnippet>641</a>            <span class="kw">let </span>names: Vec&lt;<span class="kw-2">&amp;</span>str&gt; = tools.iter().map(|tool| tool.name.as_str()).collect();
-<a href=#642 id=642 data-nosnippet>642</a>            <span class="kw">for </span>expected <span class="kw">in </span>[<span class="string">"auth.whoami"</span>, <span class="string">"auth.list_permissions"</span>, <span class="string">"auth.update_user"</span>] {
-<a href=#643 id=643 data-nosnippet>643</a>                <span class="macro">assert!</span>(names.contains(<span class="kw-2">&amp;</span>expected), <span class="string">"{names:?}"</span>);
-<a href=#644 id=644 data-nosnippet>644</a>            }
-<a href=#645 id=645 data-nosnippet>645</a>            <span class="kw">let </span>whoami = client.call_tool(CallToolRequestParams::new(<span class="string">"auth.whoami"</span>)).<span class="kw">await</span>;
-<a href=#646 id=646 data-nosnippet>646</a>            <span class="kw">let </span>whoami = whoami.unwrap().structured_content.unwrap();
-<a href=#647 id=647 data-nosnippet>647</a>            <span class="macro">assert_eq!</span>(whoami[<span class="string">"data"</span>][<span class="string">"email"</span>], <span class="string">"root@example.com"</span>);
-<a href=#648 id=648 data-nosnippet>648</a>            <span class="macro">assert_eq!</span>(whoami[<span class="string">"data"</span>][<span class="string">"all_permissions"</span>], <span class="bool-val">true</span>);
-<a href=#649 id=649 data-nosnippet>649</a>
-<a href=#650 id=650 data-nosnippet>650</a>            <span class="kw">let </span>arguments = <span class="macro">json!</span>({<span class="string">"id"</span>: bob.id, <span class="string">"name"</span>: <span class="string">"Robert"</span>});
-<a href=#651 id=651 data-nosnippet>651</a>            <span class="kw">let </span>call = CallToolRequestParams::new(<span class="string">"auth.update_user"</span>)
-<a href=#652 id=652 data-nosnippet>652</a>                .with_arguments(arguments.as_object().unwrap().clone());
-<a href=#653 id=653 data-nosnippet>653</a>            <span class="kw">let </span>updated = client.call_tool(call).<span class="kw">await</span>.unwrap();
-<a href=#654 id=654 data-nosnippet>654</a>            <span class="macro">assert_eq!</span>(updated.is_error, <span class="prelude-val">Some</span>(<span class="bool-val">false</span>), <span class="string">"{updated:?}"</span>);
-<a href=#655 id=655 data-nosnippet>655</a>            <span class="macro">assert_eq!</span>(updated.structured_content.unwrap()[<span class="string">"data"</span>][<span class="string">"name"</span>], <span class="string">"Robert"</span>);
-<a href=#656 id=656 data-nosnippet>656</a>            client.cancel().<span class="kw">await</span>.unwrap();
-<a href=#657 id=657 data-nosnippet>657</a>
-<a href=#658 id=658 data-nosnippet>658</a>            <span class="macro">assert!</span>(runtime.dispatcher.run_once().<span class="kw">await</span>.unwrap() &gt;= <span class="number">1</span>);
-<a href=#659 id=659 data-nosnippet>659</a>            <span class="kw">let </span>backend = runtime.database.read().get_database_backend();
-<a href=#660 id=660 data-nosnippet>660</a>            <span class="kw">let </span>sql = <span class="string">"SELECT actor_user_id FROM audit_entry WHERE action = 'auth.user_updated'"</span>;
-<a href=#661 id=661 data-nosnippet>661</a>            <span class="kw">let </span>rows = runtime
-<a href=#662 id=662 data-nosnippet>662</a>                .database
-<a href=#663 id=663 data-nosnippet>663</a>                .read()
-<a href=#664 id=664 data-nosnippet>664</a>                .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
-<a href=#665 id=665 data-nosnippet>665</a>                .<span class="kw">await
-<a href=#666 id=666 data-nosnippet>666</a>                </span>.unwrap();
-<a href=#667 id=667 data-nosnippet>667</a>            <span class="macro">assert_eq!</span>(rows.len(), <span class="number">1</span>);
-<a href=#668 id=668 data-nosnippet>668</a>            <span class="kw">let </span>actor: <span class="prelude-ty">Option</span>&lt;uuid::Uuid&gt; = rows[<span class="number">0</span>].try_get(<span class="string">""</span>, <span class="string">"actor_user_id"</span>).unwrap();
-<a href=#669 id=669 data-nosnippet>669</a>            <span class="macro">assert_eq!</span>(actor, <span class="prelude-val">Some</span>(root.id));
-<a href=#670 id=670 data-nosnippet>670</a>            runtime.database.close().<span class="kw">await</span>.unwrap();
-<a href=#671 id=671 data-nosnippet>671</a>        })
-<a href=#672 id=672 data-nosnippet>672</a>        .<span class="kw">await
-<a href=#673 id=673 data-nosnippet>673</a>        </span>.unwrap();
-<a href=#674 id=674 data-nosnippet>674</a>    }
-<a href=#675 id=675 data-nosnippet>675</a>}
+<a href=#583 id=583 data-nosnippet>583</a>
+<a href=#584 id=584 data-nosnippet>584</a>        TestDatabase::run(<span class="kw">async </span>|database| {
+<a href=#585 id=585 data-nosnippet>585</a>            <span class="kw">let </span>source = ConfigSource::from_pairs([(<span class="string">"DATABASE_URL"</span>, database.url())]);
+<a href=#586 id=586 data-nosnippet>586</a>            <span class="kw">let </span>settings = <span class="kw">crate</span>::settings::read(<span class="kw-2">&amp;</span>source).unwrap();
+<a href=#587 id=587 data-nosnippet>587</a>            autoxide_testkit::prepare_from_template(
+<a href=#588 id=588 data-nosnippet>588</a>                <span class="kw-2">&amp;</span>settings.config.database,
+<a href=#589 id=589 data-nosnippet>589</a>                <span class="kw-2">&amp;</span>settings.modules.migrator().unwrap(),
+<a href=#590 id=590 data-nosnippet>590</a>            )
+<a href=#591 id=591 data-nosnippet>591</a>            .<span class="kw">await</span>;
+<a href=#592 id=592 data-nosnippet>592</a>            <span class="kw">let </span>db = Database::connect(<span class="kw-2">&amp;</span>settings.config.database).<span class="kw">await</span>.unwrap();
+<a href=#593 id=593 data-nosnippet>593</a>            settings.modules.migrator().unwrap().up(<span class="kw-2">&amp;</span>db).<span class="kw">await</span>.unwrap();
+<a href=#594 id=594 data-nosnippet>594</a>            db.close().<span class="kw">await</span>.unwrap();
+<a href=#595 id=595 data-nosnippet>595</a>            <span class="kw">let </span>runtime =
+<a href=#596 id=596 data-nosnippet>596</a>                <span class="kw">crate</span>::runtime::start(settings, <span class="kw">crate</span>::runtime::Migrations::RequireApplied)
+<a href=#597 id=597 data-nosnippet>597</a>                    .<span class="kw">await
+<a href=#598 id=598 data-nosnippet>598</a>                    </span>.unwrap();
+<a href=#599 id=599 data-nosnippet>599</a>            <span class="kw">let </span>accounts = runtime.modules.api::&lt;<span class="kw">dyn </span>Accounts&gt;().unwrap();
+<a href=#600 id=600 data-nosnippet>600</a>            <span class="kw">let </span>password = <span class="string">"correct horse battery staple"</span>;
+<a href=#601 id=601 data-nosnippet>601</a>            <span class="kw">let </span>account = |email: <span class="kw-2">&amp;</span>str, admin: bool| {
+<a href=#602 id=602 data-nosnippet>602</a>                NewAccount::new(email.to_owned(), <span class="string">"Someone"</span>.to_owned())
+<a href=#603 id=603 data-nosnippet>603</a>                    .password(<span class="prelude-val">Some</span>(password.to_owned()))
+<a href=#604 id=604 data-nosnippet>604</a>                    .admin(admin)
+<a href=#605 id=605 data-nosnippet>605</a>            };
+<a href=#606 id=606 data-nosnippet>606</a>            <span class="kw">let </span>root = accounts
+<a href=#607 id=607 data-nosnippet>607</a>                .create(
+<a href=#608 id=608 data-nosnippet>608</a>                    <span class="kw-2">&amp;</span>TenantContext::default_on(runtime.database.clone()),
+<a href=#609 id=609 data-nosnippet>609</a>                    account(<span class="string">"root@example.com"</span>, <span class="bool-val">true</span>),
+<a href=#610 id=610 data-nosnippet>610</a>                )
+<a href=#611 id=611 data-nosnippet>611</a>                .<span class="kw">await
+<a href=#612 id=612 data-nosnippet>612</a>                </span>.unwrap();
+<a href=#613 id=613 data-nosnippet>613</a>            <span class="kw">let </span>bob = accounts
+<a href=#614 id=614 data-nosnippet>614</a>                .create(
+<a href=#615 id=615 data-nosnippet>615</a>                    <span class="kw-2">&amp;</span>TenantContext::default_on(runtime.database.clone()),
+<a href=#616 id=616 data-nosnippet>616</a>                    account(<span class="string">"bob@example.com"</span>, <span class="bool-val">false</span>),
+<a href=#617 id=617 data-nosnippet>617</a>                )
+<a href=#618 id=618 data-nosnippet>618</a>                .<span class="kw">await
+<a href=#619 id=619 data-nosnippet>619</a>                </span>.unwrap();
+<a href=#620 id=620 data-nosnippet>620</a>            runtime.dispatcher.run_once().<span class="kw">await</span>.unwrap();
+<a href=#621 id=621 data-nosnippet>621</a>
+<a href=#622 id=622 data-nosnippet>622</a>            <span class="comment">// Đăng nhập qua REST để lấy access token: role `admin` đòi MFA, nên bật TOTP như người thật.
+<a href=#623 id=623 data-nosnippet>623</a>            </span><span class="kw">let </span>post = <span class="kw">crate</span>::e2e::serve::runtime_post(<span class="kw-2">&amp;</span>runtime);
+<a href=#624 id=624 data-nosnippet>624</a>            <span class="kw">let </span>(token, <span class="kw">_</span>) =
+<a href=#625 id=625 data-nosnippet>625</a>                <span class="kw">crate</span>::e2e::usable::kit::admin_sign_in(post, <span class="string">"root@example.com"</span>, password).<span class="kw">await</span>;
+<a href=#626 id=626 data-nosnippet>626</a>
+<a href=#627 id=627 data-nosnippet>627</a>            <span class="comment">// Client MCP của testkit gửi thẳng vào router của chương trình (đủ mọi lớp HTTP: xác thực,
+<a href=#628 id=628 data-nosnippet>628</a>            // Problem, nhật ký…), không cần mở cổng TCP.
+<a href=#629 id=629 data-nosnippet>629</a>            </span><span class="kw">let </span>client = McpClient::new(runtime.api.router.clone(), <span class="string">"/mcp"</span>, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>token));
+<a href=#630 id=630 data-nosnippet>630</a>
+<a href=#631 id=631 data-nosnippet>631</a>            <span class="kw">let </span>tools = client.list_all_tools().<span class="kw">await</span>.unwrap();
+<a href=#632 id=632 data-nosnippet>632</a>            <span class="kw">let </span>names: Vec&lt;<span class="kw-2">&amp;</span>str&gt; = tools.iter().map(|tool| tool.name.as_str()).collect();
+<a href=#633 id=633 data-nosnippet>633</a>            <span class="kw">for </span>expected <span class="kw">in </span>[<span class="string">"auth.whoami"</span>, <span class="string">"auth.list_permissions"</span>, <span class="string">"auth.update_user"</span>] {
+<a href=#634 id=634 data-nosnippet>634</a>                <span class="macro">assert!</span>(names.contains(<span class="kw-2">&amp;</span>expected), <span class="string">"{names:?}"</span>);
+<a href=#635 id=635 data-nosnippet>635</a>            }
+<a href=#636 id=636 data-nosnippet>636</a>            <span class="kw">let </span>whoami = client.call_tool(CallToolRequestParams::new(<span class="string">"auth.whoami"</span>)).<span class="kw">await</span>;
+<a href=#637 id=637 data-nosnippet>637</a>            <span class="kw">let </span>whoami = whoami.unwrap().structured_content.unwrap();
+<a href=#638 id=638 data-nosnippet>638</a>            <span class="macro">assert_eq!</span>(whoami[<span class="string">"data"</span>][<span class="string">"email"</span>], <span class="string">"root@example.com"</span>);
+<a href=#639 id=639 data-nosnippet>639</a>            <span class="macro">assert_eq!</span>(whoami[<span class="string">"data"</span>][<span class="string">"all_permissions"</span>], <span class="bool-val">true</span>);
+<a href=#640 id=640 data-nosnippet>640</a>
+<a href=#641 id=641 data-nosnippet>641</a>            <span class="kw">let </span>arguments = <span class="macro">json!</span>({<span class="string">"id"</span>: bob.id, <span class="string">"name"</span>: <span class="string">"Robert"</span>});
+<a href=#642 id=642 data-nosnippet>642</a>            <span class="kw">let </span>call = CallToolRequestParams::new(<span class="string">"auth.update_user"</span>)
+<a href=#643 id=643 data-nosnippet>643</a>                .with_arguments(arguments.as_object().unwrap().clone());
+<a href=#644 id=644 data-nosnippet>644</a>            <span class="kw">let </span>updated = client.call_tool(call).<span class="kw">await</span>.unwrap();
+<a href=#645 id=645 data-nosnippet>645</a>            <span class="macro">assert_eq!</span>(updated.is_error, <span class="prelude-val">Some</span>(<span class="bool-val">false</span>), <span class="string">"{updated:?}"</span>);
+<a href=#646 id=646 data-nosnippet>646</a>            <span class="macro">assert_eq!</span>(updated.structured_content.unwrap()[<span class="string">"data"</span>][<span class="string">"name"</span>], <span class="string">"Robert"</span>);
+<a href=#647 id=647 data-nosnippet>647</a>            client.cancel().<span class="kw">await</span>.unwrap();
+<a href=#648 id=648 data-nosnippet>648</a>
+<a href=#649 id=649 data-nosnippet>649</a>            <span class="macro">assert!</span>(runtime.dispatcher.run_once().<span class="kw">await</span>.unwrap() &gt;= <span class="number">1</span>);
+<a href=#650 id=650 data-nosnippet>650</a>            <span class="kw">let </span>backend = runtime.database.read().get_database_backend();
+<a href=#651 id=651 data-nosnippet>651</a>            <span class="kw">let </span>sql = <span class="string">"SELECT actor_user_id FROM audit_entry WHERE action = 'auth.user_updated'"</span>;
+<a href=#652 id=652 data-nosnippet>652</a>            <span class="kw">let </span>rows = runtime
+<a href=#653 id=653 data-nosnippet>653</a>                .database
+<a href=#654 id=654 data-nosnippet>654</a>                .read()
+<a href=#655 id=655 data-nosnippet>655</a>                .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
+<a href=#656 id=656 data-nosnippet>656</a>                .<span class="kw">await
+<a href=#657 id=657 data-nosnippet>657</a>                </span>.unwrap();
+<a href=#658 id=658 data-nosnippet>658</a>            <span class="macro">assert_eq!</span>(rows.len(), <span class="number">1</span>);
+<a href=#659 id=659 data-nosnippet>659</a>            <span class="kw">let </span>actor: <span class="prelude-ty">Option</span>&lt;uuid::Uuid&gt; = rows[<span class="number">0</span>].try_get(<span class="string">""</span>, <span class="string">"actor_user_id"</span>).unwrap();
+<a href=#660 id=660 data-nosnippet>660</a>            <span class="macro">assert_eq!</span>(actor, <span class="prelude-val">Some</span>(root.id));
+<a href=#661 id=661 data-nosnippet>661</a>            runtime.database.close().<span class="kw">await</span>.unwrap();
+<a href=#662 id=662 data-nosnippet>662</a>        })
+<a href=#663 id=663 data-nosnippet>663</a>        .<span class="kw">await
+<a href=#664 id=664 data-nosnippet>664</a>        </span>.unwrap();
+<a href=#665 id=665 data-nosnippet>665</a>    }
+<a href=#666 id=666 data-nosnippet>666</a>}
 </code></pre></div></section></main></body></html>

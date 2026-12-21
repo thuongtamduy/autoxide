@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Getting started - Autoxide documentation v0.0.8</title>
+        <title>Getting started - Autoxide documentation v0.0.9</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
+            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-f587e06e.js"></script>
+        <script src="../toc-40164c62.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -193,7 +193,8 @@
 </div>
 <h2 id="1-the-demo-about-two-minutes"><a class="header" href="#1-the-demo-about-two-minutes">1. The demo (about two minutes)</a></h2>
 <p><code>autoxide demo</code> is a throw-away server. On first start it creates the folder <code>autoxide-demo</code> (<code>--dir</code> to change it)
-with a SQLite database, random secrets, an administrator <code>admin@example.com</code> (password printed on screen) and the
+with a SQLite database, random secrets, an administrator <code>admin@example.com</code> (password and two-step sign-in secret
+printed on screen: the built-in <code>admin</code> role requires two-step sign-in) and the
 reference data (Vietnamese administrative units, <code>GET /api/v1/address/provinces</code>). Running it again keeps the data.</p>
 <pre><code class="language-bash">docker run --rm -it -p 127.0.0.1:8080:8080 ghcr.io/thuongtamduy/autoxide:latest demo
 # keep the data in a volume:
@@ -218,7 +219,10 @@ the folder.</li>
 <h3 id="your-first-requests"><a class="header" href="#your-first-requests">Your first requests</a></h3>
 <p><code>--json</code> needs curl 7.82+; without <code>uuidgen</code> use <code>cat /proc/sys/kernel/random/uuid</code>.</p>
 <pre><code class="language-bash">API=http://127.0.0.1:8080
-TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"admin@example.com","password":"&lt;printed password&gt;"}' | jq -r .data.access_token)
+# Sign in in two steps: the password answers `mfa_token`, then send the current 6-digit code — from
+# `oathtool --totp -b &lt;printed secret&gt;`, or an authenticator app given the printed secret or otpauth URI.
+MFA=$(curl -sS $API/api/v1/auth/login --json '{"email":"admin@example.com","password":"&lt;printed password&gt;"}' | jq -r .data.mfa_token)
+TOKEN=$(curl -sS $API/api/v1/auth/login/mfa --json "{\"mfa_token\":\"$MFA\",\"code\":\"&lt;6-digit code&gt;\"}" | jq -r .data.access_token)
 
 curl -sS $API/api/v1/auth/roles -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{
   "name": "uploader",
@@ -228,6 +232,15 @@ curl -sS $API/api/v1/auth/roles -H "Authorization: Bearer $TOKEN" -H "Idempotenc
 
 curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN"
 </code></pre>
+<p>An administrator made with <code>autoxide user create --admin</code> (or <code>AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL</code>) has no two-step
+sign-in yet: <code>POST /api/v1/auth/login</code> answers a token at once, but it holds no permission (<code>GET /api/v1/auth/me</code>
+shows <code>"mfa_required": true</code>; other requests answer 403 <code>mfa_enrollment_required</code>). Turn it on once with that token:</p>
+<pre><code class="language-bash">curl -sS $API/api/v1/auth/me/mfa/totp -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"current_password":"&lt;password&gt;"}'      # add data.secret (or data.otpauth_url as a QR code) to an app
+curl -sS $API/api/v1/auth/me/mfa/totp/confirm -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"code":"&lt;6 digits from the app&gt;"}'     # keep the recovery codes it answers
+</code></pre>
+<p>The same token works from then on; later sign-ins take the two steps above.</p>
 <p>Give the role to a user with <code>PUT /api/v1/auth/users/{id}/roles</code>. Every endpoint, its fields and its permission are
 in <code>/api/docs</code>; task guides are in <a href="guides/README.html"><code>guides/</code></a>.</p>
 <h3 id="your-first-organization-tree"><a class="header" href="#your-first-organization-tree">Your first organization tree</a></h3>
@@ -274,7 +287,7 @@ PostgreSQL, port 8080), or on your own machine:</p>
 <pre><code class="language-bash">cargo xtask doctor      # read-only: the tools you need, one install command each
 ./gate.sh --quick       # what "done" means before a commit
 </code></pre>
-<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
+<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
 
                     </main>
 

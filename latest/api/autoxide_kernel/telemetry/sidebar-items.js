@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"fn":["propagate","trust_caller_trace"]};

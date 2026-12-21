@@ -154,7 +154,7 @@
 <a href=#154 id=154 data-nosnippet>154</a>        <span class="self">self
 <a href=#155 id=155 data-nosnippet>155</a>    </span>}
 <a href=#156 id=156 data-nosnippet>156</a>
-<a href=#157 id=157 data-nosnippet>157</a>    <span class="doccomment">/// A link in mail the tenant may point at its own page (group [`LINK_GROUP`], see [`SiteLinks::link`]):
+<a href=#157 id=157 data-nosnippet>157</a>    <span class="doccomment">/// A link in mail the tenant may point at its own page (group `LINK_GROUP`, see [`SiteLinks::link`]):
 <a href=#158 id=158 data-nosnippet>158</a>    /// the value is a whole `https://` address on one of the tenant's hosts that contains every one of
 <a href=#159 id=159 data-nosnippet>159</a>    /// `placeholders` (e.g. `{token}`). Name it `&lt;module&gt;.link.&lt;key&gt;`.
 <a href=#160 id=160 data-nosnippet>160</a>    </span><span class="kw">pub const fn </span>link(
@@ -168,7 +168,7 @@
 <a href=#168 id=168 data-nosnippet>168</a>        setting
 <a href=#169 id=169 data-nosnippet>169</a>    }
 <a href=#170 id=170 data-nosnippet>170</a>
-<a href=#171 id=171 data-nosnippet>171</a>    <span class="doccomment">/// A domain of the tenant's own (group [`DOMAIN_GROUP`], see [`SiteLinks::own_domain`]): a bare domain name
+<a href=#171 id=171 data-nosnippet>171</a>    <span class="doccomment">/// A domain of the tenant's own (group `DOMAIN_GROUP`, see [`SiteLinks::own_domain`]): a bare domain name
 <a href=#172 id=172 data-nosnippet>172</a>    /// that, in multi-tenant mode, this tenant has verified (`POST /api/v1/kernel/domains`) — checked when set
 <a href=#173 id=173 data-nosnippet>173</a>    /// and again every time it is used, so a domain the tenant loses or that moves to another tenant stops
 <a href=#174 id=174 data-nosnippet>174</a>    /// counting at once. Name it `&lt;module&gt;.&lt;key&gt;`.
@@ -704,16 +704,19 @@
 <a href=#704 id=704 data-nosnippet>704</a>}
 <a href=#705 id=705 data-nosnippet>705</a>
 <a href=#706 id=706 data-nosnippet>706</a><span class="kw">mod </span>catalog;
-<a href=#707 id=707 data-nosnippet>707</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>links;
-<a href=#708 id=708 data-nosnippet>708</a><span class="kw">mod </span>rest;
-<a href=#709 id=709 data-nosnippet>709</a><span class="kw">mod </span>stale;
-<a href=#710 id=710 data-nosnippet>710</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>system;
-<a href=#711 id=711 data-nosnippet>711</a><span class="kw">mod </span>tools;
-<a href=#712 id=712 data-nosnippet>712</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>catalog::{Catalog, copy_plain, declaration_problems};
-<a href=#713 id=713 data-nosnippet>713</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>links::LinkTrust;
-<a href=#714 id=714 data-nosnippet>714</a><span class="kw">pub use </span>links::{DOMAIN_GROUP, LINK_GROUP, SiteLinks};
-<a href=#715 id=715 data-nosnippet>715</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>rest::routes;
-<a href=#716 id=716 data-nosnippet>716</a><span class="kw">pub use </span>stale::{StaleReport, StaleSetting, StaleTenantSettings};
-<a href=#717 id=717 data-nosnippet>717</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>system::SettingSystem;
-<a href=#718 id=718 data-nosnippet>718</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>tools::tools;
+<a href=#707 id=707 data-nosnippet>707</a><span class="kw">mod </span>guard;
+<a href=#708 id=708 data-nosnippet>708</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>links;
+<a href=#709 id=709 data-nosnippet>709</a><span class="kw">mod </span>rest;
+<a href=#710 id=710 data-nosnippet>710</a><span class="kw">mod </span>stale;
+<a href=#711 id=711 data-nosnippet>711</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>system;
+<a href=#712 id=712 data-nosnippet>712</a><span class="kw">mod </span>tools;
+<a href=#713 id=713 data-nosnippet>713</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>catalog::{Catalog, copy_plain, declaration_problems};
+<a href=#714 id=714 data-nosnippet>714</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(unused_imports))]
+<a href=#715 id=715 data-nosnippet>715</a></span><span class="kw">pub use </span>guard::SettingGuard;
+<a href=#716 id=716 data-nosnippet>716</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>links::LinkTrust;
+<a href=#717 id=717 data-nosnippet>717</a><span class="kw">pub use </span>links::{DOMAIN_GROUP, LINK_GROUP, SiteLinks};
+<a href=#718 id=718 data-nosnippet>718</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>rest::{PlatformSettings, routes};
+<a href=#719 id=719 data-nosnippet>719</a><span class="kw">pub use </span>stale::{StaleReport, StaleSetting, StaleTenantSettings};
+<a href=#720 id=720 data-nosnippet>720</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>system::SettingSystem;
+<a href=#721 id=721 data-nosnippet>721</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>tools::{platform_tools, tools};
 </code></pre></div></section></main></body></html>

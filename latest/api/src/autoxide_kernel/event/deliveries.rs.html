@@ -301,89 +301,178 @@
 <a href=#301 id=301 data-nosnippet>301</a>        .and_where(Expr::col(Alias::new(<span class="string">"module"</span>)).eq(module))
 <a href=#302 id=302 data-nosnippet>302</a>        .and_where(Expr::col(Alias::new(<span class="string">"delivered_at"</span>)).is_null())
 <a href=#303 id=303 data-nosnippet>303</a>        .to_owned();
-<a href=#304 id=304 data-nosnippet>304</a>    <span class="kw">let </span><span class="kw-2">mut </span>delete = Query::delete();
-<a href=#305 id=305 data-nosnippet>305</a>    delete.from_table(Alias::new(events_table)).cond_where(
-<a href=#306 id=306 data-nosnippet>306</a>        Condition::any()
-<a href=#307 id=307 data-nosnippet>307</a>            .add(
-<a href=#308 id=308 data-nosnippet>308</a>                Condition::all()
-<a href=#309 id=309 data-nosnippet>309</a>                    .add(Expr::col(Alias::new(<span class="string">"delivered_at"</span>)).lt(before))
-<a href=#310 id=310 data-nosnippet>310</a>                    .add(Expr::col(Alias::new(<span class="string">"id"</span>)).not_in_subquery(open)),
-<a href=#311 id=311 data-nosnippet>311</a>            )
-<a href=#312 id=312 data-nosnippet>312</a>            .add(failed_since(failed_before)),
-<a href=#313 id=313 data-nosnippet>313</a>    );
-<a href=#314 id=314 data-nosnippet>314</a>    database.write().execute(<span class="kw-2">&amp;</span>delete).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#315 id=315 data-nosnippet>315</a>    <span class="prelude-val">Ok</span>(())
-<a href=#316 id=316 data-nosnippet>316</a>}
-<a href=#317 id=317 data-nosnippet>317</a>
-<a href=#318 id=318 data-nosnippet>318</a><span class="doccomment">/// Deletes retries delivered before `before`, and retries in the dead-letter queue since before `failed_before`.
-<a href=#319 id=319 data-nosnippet>319</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>cleanup_retries(
-<a href=#320 id=320 data-nosnippet>320</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#321 id=321 data-nosnippet>321</a>    before: Timestamp,
-<a href=#322 id=322 data-nosnippet>322</a>    failed_before: Timestamp,
-<a href=#323 id=323 data-nosnippet>323</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#324 id=324 data-nosnippet>324</a>    <span class="kw">let </span><span class="kw-2">mut </span>delete = Query::delete();
-<a href=#325 id=325 data-nosnippet>325</a>    delete.from_table(table()).cond_where(
-<a href=#326 id=326 data-nosnippet>326</a>        Condition::any()
-<a href=#327 id=327 data-nosnippet>327</a>            .add(Expr::col(Alias::new(<span class="string">"delivered_at"</span>)).lt(before))
-<a href=#328 id=328 data-nosnippet>328</a>            .add(failed_since(failed_before)),
-<a href=#329 id=329 data-nosnippet>329</a>    );
-<a href=#330 id=330 data-nosnippet>330</a>    database.write().execute(<span class="kw-2">&amp;</span>delete).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#331 id=331 data-nosnippet>331</a>    <span class="prelude-val">Ok</span>(())
-<a href=#332 id=332 data-nosnippet>332</a>}
-<a href=#333 id=333 data-nosnippet>333</a>
-<a href=#334 id=334 data-nosnippet>334</a><span class="doccomment">/// Rows (events or retries) not delivered that failed for good before `before`; the condition follows the order of
-<a href=#335 id=335 data-nosnippet>335</a>/// the `(delivered_at, failed_at, …)` sweep index.
-<a href=#336 id=336 data-nosnippet>336</a></span><span class="kw">fn </span>failed_since(before: Timestamp) -&gt; Condition {
-<a href=#337 id=337 data-nosnippet>337</a>    Condition::all()
-<a href=#338 id=338 data-nosnippet>338</a>        .add(Expr::col(Alias::new(<span class="string">"delivered_at"</span>)).is_null())
-<a href=#339 id=339 data-nosnippet>339</a>        .add(Expr::col(Alias::new(<span class="string">"failed_at"</span>)).lt(before))
-<a href=#340 id=340 data-nosnippet>340</a>}
-<a href=#341 id=341 data-nosnippet>341</a>
-<a href=#342 id=342 data-nosnippet>342</a><span class="doccomment">/// Retry `id` cannot run now (its tenant is moving, its emitting module is turned off): retry after `wait`,
-<a href=#343 id=343 data-nosnippet>343</a>/// without counting an attempt.
-<a href=#344 id=344 data-nosnippet>344</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>postpone(
-<a href=#345 id=345 data-nosnippet>345</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#346 id=346 data-nosnippet>346</a>    id: Uuid,
-<a href=#347 id=347 data-nosnippet>347</a>    wait: SignedDuration,
-<a href=#348 id=348 data-nosnippet>348</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#349 id=349 data-nosnippet>349</a>    <span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
-<a href=#350 id=350 data-nosnippet>350</a>    update
-<a href=#351 id=351 data-nosnippet>351</a>        .table(table())
-<a href=#352 id=352 data-nosnippet>352</a>        .value(Alias::new(<span class="string">"next_attempt_at"</span>), Timestamp::now() + wait)
-<a href=#353 id=353 data-nosnippet>353</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None)
-<a href=#354 id=354 data-nosnippet>354</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(id));
-<a href=#355 id=355 data-nosnippet>355</a>    database.write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#356 id=356 data-nosnippet>356</a>    <span class="prelude-val">Ok</span>(())
-<a href=#357 id=357 data-nosnippet>357</a>}
-<a href=#358 id=358 data-nosnippet>358</a>
-<a href=#359 id=359 data-nosnippet>359</a><span class="doccomment">/// Retry `retry` cannot run now (its event's tenant cannot be read): retry after the backoff of one more attempt,
-<a href=#360 id=360 data-nosnippet>360</a>/// with the reason, and never go to the dead-letter queue for it — the event is not lost over an error that can be
-<a href=#361 id=361 data-nosnippet>361</a>/// fixed.
-<a href=#362 id=362 data-nosnippet>362</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>postpone_counted(
-<a href=#363 id=363 data-nosnippet>363</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#364 id=364 data-nosnippet>364</a>    retry: <span class="kw-2">&amp;</span>Retry,
-<a href=#365 id=365 data-nosnippet>365</a>    error: <span class="kw-2">&amp;</span>str,
-<a href=#366 id=366 data-nosnippet>366</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#367 id=367 data-nosnippet>367</a>    <span class="kw">let </span>attempts = retry.attempts.saturating_add(<span class="number">1</span>);
-<a href=#368 id=368 data-nosnippet>368</a>    <span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
-<a href=#369 id=369 data-nosnippet>369</a>    update
-<a href=#370 id=370 data-nosnippet>370</a>        .table(table())
-<a href=#371 id=371 data-nosnippet>371</a>        .value(Alias::new(<span class="string">"attempts"</span>), attempts)
-<a href=#372 id=372 data-nosnippet>372</a>        .value(
-<a href=#373 id=373 data-nosnippet>373</a>            Alias::new(<span class="string">"next_attempt_at"</span>),
-<a href=#374 id=374 data-nosnippet>374</a>            Timestamp::now() + <span class="kw">crate</span>::job::backoff::retry_delay(attempts),
-<a href=#375 id=375 data-nosnippet>375</a>        )
-<a href=#376 id=376 data-nosnippet>376</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None)
-<a href=#377 id=377 data-nosnippet>377</a>        .value(Alias::new(<span class="string">"last_error"</span>), <span class="kw">super</span>::dispatcher::truncate(error))
-<a href=#378 id=378 data-nosnippet>378</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(retry.id));
-<a href=#379 id=379 data-nosnippet>379</a>    database.write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#380 id=380 data-nosnippet>380</a>    <span class="prelude-val">Ok</span>(())
-<a href=#381 id=381 data-nosnippet>381</a>}
-<a href=#382 id=382 data-nosnippet>382</a>
-<a href=#383 id=383 data-nosnippet>383</a><span class="doccomment">/// Unfinished retries (pending or dead-letter) of the events of `module`, for the backlog gauges.
-<a href=#384 id=384 data-nosnippet>384</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>open_condition(module: <span class="kw-2">&amp;</span>str) -&gt; Condition {
-<a href=#385 id=385 data-nosnippet>385</a>    Condition::all()
-<a href=#386 id=386 data-nosnippet>386</a>        .add(Expr::col(Alias::new(<span class="string">"module"</span>)).eq(module))
-<a href=#387 id=387 data-nosnippet>387</a>        .add(Expr::col(Alias::new(<span class="string">"delivered_at"</span>)).is_null())
-<a href=#388 id=388 data-nosnippet>388</a>}
+<a href=#304 id=304 data-nosnippet>304</a>    <span class="kw">let </span>condition = Condition::any()
+<a href=#305 id=305 data-nosnippet>305</a>        .add(
+<a href=#306 id=306 data-nosnippet>306</a>            Condition::all()
+<a href=#307 id=307 data-nosnippet>307</a>                .add(Expr::col(Alias::new(<span class="string">"delivered_at"</span>)).lt(before))
+<a href=#308 id=308 data-nosnippet>308</a>                .add(Expr::col(Alias::new(<span class="string">"id"</span>)).not_in_subquery(open)),
+<a href=#309 id=309 data-nosnippet>309</a>        )
+<a href=#310 id=310 data-nosnippet>310</a>        .add(failed_since(failed_before));
+<a href=#311 id=311 data-nosnippet>311</a>    <span class="comment">// Theo lô, mỗi lô tự commit: lần dọn đầu sau thời gian nghỉ (cả tuần event) không giữ người ghi duy nhất của
+<a href=#312 id=312 data-nosnippet>312</a>    // SQLite suốt một câu xoá lớn.
+<a href=#313 id=313 data-nosnippet>313</a>    </span><span class="kw">crate</span>::db::delete_in_batches(database.write(), events_table, <span class="kw-2">&amp;</span>[<span class="string">"id"</span>], condition).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#314 id=314 data-nosnippet>314</a>    <span class="prelude-val">Ok</span>(())
+<a href=#315 id=315 data-nosnippet>315</a>}
+<a href=#316 id=316 data-nosnippet>316</a>
+<a href=#317 id=317 data-nosnippet>317</a><span class="doccomment">/// Deletes retries delivered before `before`, and retries in the dead-letter queue since before `failed_before`.
+<a href=#318 id=318 data-nosnippet>318</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>cleanup_retries(
+<a href=#319 id=319 data-nosnippet>319</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#320 id=320 data-nosnippet>320</a>    before: Timestamp,
+<a href=#321 id=321 data-nosnippet>321</a>    failed_before: Timestamp,
+<a href=#322 id=322 data-nosnippet>322</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#323 id=323 data-nosnippet>323</a>    <span class="kw">let </span>condition = Condition::any()
+<a href=#324 id=324 data-nosnippet>324</a>        .add(Expr::col(Alias::new(<span class="string">"delivered_at"</span>)).lt(before))
+<a href=#325 id=325 data-nosnippet>325</a>        .add(failed_since(failed_before));
+<a href=#326 id=326 data-nosnippet>326</a>    <span class="kw">crate</span>::db::delete_in_batches(database.write(), TABLE, <span class="kw-2">&amp;</span>[<span class="string">"id"</span>], condition).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#327 id=327 data-nosnippet>327</a>    <span class="prelude-val">Ok</span>(())
+<a href=#328 id=328 data-nosnippet>328</a>}
+<a href=#329 id=329 data-nosnippet>329</a>
+<a href=#330 id=330 data-nosnippet>330</a><span class="doccomment">/// Rows (events or retries) not delivered that failed for good before `before`; the condition follows the order of
+<a href=#331 id=331 data-nosnippet>331</a>/// the `(delivered_at, failed_at, …)` sweep index.
+<a href=#332 id=332 data-nosnippet>332</a></span><span class="kw">fn </span>failed_since(before: Timestamp) -&gt; Condition {
+<a href=#333 id=333 data-nosnippet>333</a>    Condition::all()
+<a href=#334 id=334 data-nosnippet>334</a>        .add(Expr::col(Alias::new(<span class="string">"delivered_at"</span>)).is_null())
+<a href=#335 id=335 data-nosnippet>335</a>        .add(Expr::col(Alias::new(<span class="string">"failed_at"</span>)).lt(before))
+<a href=#336 id=336 data-nosnippet>336</a>}
+<a href=#337 id=337 data-nosnippet>337</a>
+<a href=#338 id=338 data-nosnippet>338</a><span class="doccomment">/// Retry `id` cannot run now (its tenant is moving, its emitting module is turned off): retry after `wait`,
+<a href=#339 id=339 data-nosnippet>339</a>/// without counting an attempt.
+<a href=#340 id=340 data-nosnippet>340</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>postpone(
+<a href=#341 id=341 data-nosnippet>341</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#342 id=342 data-nosnippet>342</a>    id: Uuid,
+<a href=#343 id=343 data-nosnippet>343</a>    wait: SignedDuration,
+<a href=#344 id=344 data-nosnippet>344</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
+<a href=#346 id=346 data-nosnippet>346</a>    update
+<a href=#347 id=347 data-nosnippet>347</a>        .table(table())
+<a href=#348 id=348 data-nosnippet>348</a>        .value(Alias::new(<span class="string">"next_attempt_at"</span>), Timestamp::now() + wait)
+<a href=#349 id=349 data-nosnippet>349</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None)
+<a href=#350 id=350 data-nosnippet>350</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(id));
+<a href=#351 id=351 data-nosnippet>351</a>    database.write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#352 id=352 data-nosnippet>352</a>    <span class="prelude-val">Ok</span>(())
+<a href=#353 id=353 data-nosnippet>353</a>}
+<a href=#354 id=354 data-nosnippet>354</a>
+<a href=#355 id=355 data-nosnippet>355</a><span class="doccomment">/// Retry `retry` cannot run now (its event's tenant cannot be read): retry after the backoff of one more attempt,
+<a href=#356 id=356 data-nosnippet>356</a>/// with the reason, and never go to the dead-letter queue for it — the event is not lost over an error that can be
+<a href=#357 id=357 data-nosnippet>357</a>/// fixed.
+<a href=#358 id=358 data-nosnippet>358</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>postpone_counted(
+<a href=#359 id=359 data-nosnippet>359</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#360 id=360 data-nosnippet>360</a>    retry: <span class="kw-2">&amp;</span>Retry,
+<a href=#361 id=361 data-nosnippet>361</a>    error: <span class="kw-2">&amp;</span>str,
+<a href=#362 id=362 data-nosnippet>362</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#363 id=363 data-nosnippet>363</a>    <span class="kw">let </span>attempts = retry.attempts.saturating_add(<span class="number">1</span>);
+<a href=#364 id=364 data-nosnippet>364</a>    <span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
+<a href=#365 id=365 data-nosnippet>365</a>    update
+<a href=#366 id=366 data-nosnippet>366</a>        .table(table())
+<a href=#367 id=367 data-nosnippet>367</a>        .value(Alias::new(<span class="string">"attempts"</span>), attempts)
+<a href=#368 id=368 data-nosnippet>368</a>        .value(
+<a href=#369 id=369 data-nosnippet>369</a>            Alias::new(<span class="string">"next_attempt_at"</span>),
+<a href=#370 id=370 data-nosnippet>370</a>            Timestamp::now() + <span class="kw">crate</span>::job::backoff::retry_delay(attempts),
+<a href=#371 id=371 data-nosnippet>371</a>        )
+<a href=#372 id=372 data-nosnippet>372</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None)
+<a href=#373 id=373 data-nosnippet>373</a>        .value(Alias::new(<span class="string">"last_error"</span>), <span class="kw">super</span>::dispatcher::truncate(error))
+<a href=#374 id=374 data-nosnippet>374</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(retry.id));
+<a href=#375 id=375 data-nosnippet>375</a>    database.write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#376 id=376 data-nosnippet>376</a>    <span class="prelude-val">Ok</span>(())
+<a href=#377 id=377 data-nosnippet>377</a>}
+<a href=#378 id=378 data-nosnippet>378</a>
+<a href=#379 id=379 data-nosnippet>379</a><span class="doccomment">/// Unfinished retries (pending or dead-letter) of the events of `module`, for the backlog gauges.
+<a href=#380 id=380 data-nosnippet>380</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>open_condition(module: <span class="kw-2">&amp;</span>str) -&gt; Condition {
+<a href=#381 id=381 data-nosnippet>381</a>    Condition::all()
+<a href=#382 id=382 data-nosnippet>382</a>        .add(Expr::col(Alias::new(<span class="string">"module"</span>)).eq(module))
+<a href=#383 id=383 data-nosnippet>383</a>        .add(Expr::col(Alias::new(<span class="string">"delivered_at"</span>)).is_null())
+<a href=#384 id=384 data-nosnippet>384</a>}
+<a href=#385 id=385 data-nosnippet>385</a>
+<a href=#386 id=386 data-nosnippet>386</a><span class="attr">#[cfg(test)]
+<a href=#387 id=387 data-nosnippet>387</a></span><span class="kw">mod </span>tests {
+<a href=#388 id=388 data-nosnippet>388</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#389 id=389 data-nosnippet>389</a>
+<a href=#390 id=390 data-nosnippet>390</a>    <span class="comment">// Dọn theo lô (`DELETE_BATCH` = 3 trong test): 7 event đã giao từ lâu và 1 event hỏng hẳn từ lâu đi hết qua nhiều câu;
+<a href=#391 id=391 data-nosnippet>391</a>    // event còn lượt thử lại chưa xong và event mới giao còn nguyên; bảng thử lại bỏ dòng đã giao từ lâu.
+<a href=#392 id=392 data-nosnippet>392</a>    </span><span class="attr">#[tokio::test]
+<a href=#393 id=393 data-nosnippet>393</a>    </span><span class="kw">async fn </span>don_event_va_luot_thu_lai_theo_lo() {
+<a href=#394 id=394 data-nosnippet>394</a>        autoxide_testkit::TestDatabase::run(<span class="kw">async </span>|test| {
+<a href=#395 id=395 data-nosnippet>395</a>            <span class="kw">let </span>source = <span class="kw">crate</span>::config::ConfigSource::from_pairs([(<span class="string">"DATABASE_URL"</span>, test.url())]);
+<a href=#396 id=396 data-nosnippet>396</a>            <span class="kw">let </span><span class="kw-2">mut </span>reader = <span class="kw">crate</span>::config::ConfigReader::new(<span class="kw-2">&amp;</span>source);
+<a href=#397 id=397 data-nosnippet>397</a>            <span class="kw">let </span>config = <span class="kw">crate</span>::config::DatabaseConfig::read(<span class="kw-2">&amp;mut </span>reader);
+<a href=#398 id=398 data-nosnippet>398</a>            <span class="kw">let </span>database = <span class="kw">crate</span>::database::Database::connect(<span class="kw-2">&amp;</span>reader.finish(config).unwrap().<span class="number">0</span>)
+<a href=#399 id=399 data-nosnippet>399</a>                .<span class="kw">await
+<a href=#400 id=400 data-nosnippet>400</a>                </span>.unwrap();
+<a href=#401 id=401 data-nosnippet>401</a>            <span class="kw">let </span><span class="kw-2">mut </span>observed = database.clone();
+<a href=#402 id=402 data-nosnippet>402</a>            <span class="kw">let </span>deletes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(<span class="number">0</span>));
+<a href=#403 id=403 data-nosnippet>403</a>            <span class="kw">let </span>counter = deletes.clone();
+<a href=#404 id=404 data-nosnippet>404</a>            observed.observe_statements(std::sync::Arc::new(<span class="kw">move </span>|sql: <span class="kw-2">&amp;</span>str| {
+<a href=#405 id=405 data-nosnippet>405</a>                <span class="kw">if </span>sql.starts_with(<span class="string">"DELETE"</span>) {
+<a href=#406 id=406 data-nosnippet>406</a>                    counter.fetch_add(<span class="number">1</span>, std::sync::atomic::Ordering::SeqCst);
+<a href=#407 id=407 data-nosnippet>407</a>                }
+<a href=#408 id=408 data-nosnippet>408</a>            }));
+<a href=#409 id=409 data-nosnippet>409</a>            <span class="kw">let </span>write = observed.write();
+<a href=#410 id=410 data-nosnippet>410</a>            <span class="kw">for </span>sql <span class="kw">in </span>[
+<a href=#411 id=411 data-nosnippet>411</a>                <span class="string">"CREATE TABLE demo_events (id UUID PRIMARY KEY, delivered_at TIMESTAMP WITH TIME ZONE NULL, \
+<a href=#412 id=412 data-nosnippet>412</a>                 failed_at TIMESTAMP WITH TIME ZONE NULL)"</span>,
+<a href=#413 id=413 data-nosnippet>413</a>                <span class="string">"CREATE TABLE kernel_event_deliveries (id UUID PRIMARY KEY, module VARCHAR(64) NOT NULL, \
+<a href=#414 id=414 data-nosnippet>414</a>                 event_id UUID NOT NULL, delivered_at TIMESTAMP WITH TIME ZONE NULL, \
+<a href=#415 id=415 data-nosnippet>415</a>                 failed_at TIMESTAMP WITH TIME ZONE NULL)"</span>,
+<a href=#416 id=416 data-nosnippet>416</a>            ] {
+<a href=#417 id=417 data-nosnippet>417</a>                write.execute_unprepared(sql).<span class="kw">await</span>.unwrap();
+<a href=#418 id=418 data-nosnippet>418</a>            }
+<a href=#419 id=419 data-nosnippet>419</a>            <span class="kw">let </span>now = Timestamp::now();
+<a href=#420 id=420 data-nosnippet>420</a>            <span class="kw">let </span>old = now - SignedDuration::from_hours(<span class="number">24 </span>* <span class="number">30</span>);
+<a href=#421 id=421 data-nosnippet>421</a>            <span class="kw">let </span>event = |delivered: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;, failed: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;| {
+<a href=#422 id=422 data-nosnippet>422</a>                <span class="kw">let </span>id = Uuid::now_v7();
+<a href=#423 id=423 data-nosnippet>423</a>                <span class="kw">let </span>insert = Query::insert()
+<a href=#424 id=424 data-nosnippet>424</a>                    .into_table(Alias::new(<span class="string">"demo_events"</span>))
+<a href=#425 id=425 data-nosnippet>425</a>                    .columns([Alias::new(<span class="string">"id"</span>), Alias::new(<span class="string">"delivered_at"</span>), Alias::new(<span class="string">"failed_at"</span>)])
+<a href=#426 id=426 data-nosnippet>426</a>                    .values_panic([id.into(), delivered.into(), failed.into()])
+<a href=#427 id=427 data-nosnippet>427</a>                    .to_owned();
+<a href=#428 id=428 data-nosnippet>428</a>                (id, insert)
+<a href=#429 id=429 data-nosnippet>429</a>            };
+<a href=#430 id=430 data-nosnippet>430</a>            <span class="kw">let </span>retry = |event_id: Uuid, delivered: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;| {
+<a href=#431 id=431 data-nosnippet>431</a>                Query::insert()
+<a href=#432 id=432 data-nosnippet>432</a>                    .into_table(table())
+<a href=#433 id=433 data-nosnippet>433</a>                    .columns([<span class="string">"id"</span>, <span class="string">"module"</span>, <span class="string">"event_id"</span>, <span class="string">"delivered_at"</span>, <span class="string">"failed_at"</span>].map(Alias::new))
+<a href=#434 id=434 data-nosnippet>434</a>                    .values_panic([
+<a href=#435 id=435 data-nosnippet>435</a>                        Uuid::now_v7().into(),
+<a href=#436 id=436 data-nosnippet>436</a>                        <span class="string">"demo"</span>.into(),
+<a href=#437 id=437 data-nosnippet>437</a>                        event_id.into(),
+<a href=#438 id=438 data-nosnippet>438</a>                        delivered.into(),
+<a href=#439 id=439 data-nosnippet>439</a>                        <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None.into(),
+<a href=#440 id=440 data-nosnippet>440</a>                    ])
+<a href=#441 id=441 data-nosnippet>441</a>                    .to_owned()
+<a href=#442 id=442 data-nosnippet>442</a>            };
+<a href=#443 id=443 data-nosnippet>443</a>            <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">7 </span>{
+<a href=#444 id=444 data-nosnippet>444</a>                write.execute(<span class="kw-2">&amp;</span>event(<span class="prelude-val">Some</span>(old), <span class="prelude-val">None</span>).<span class="number">1</span>).<span class="kw">await</span>.unwrap();
+<a href=#445 id=445 data-nosnippet>445</a>            }
+<a href=#446 id=446 data-nosnippet>446</a>            write.execute(<span class="kw-2">&amp;</span>event(<span class="prelude-val">None</span>, <span class="prelude-val">Some</span>(old)).<span class="number">1</span>).<span class="kw">await</span>.unwrap();
+<a href=#447 id=447 data-nosnippet>447</a>            <span class="kw">let </span>(waiting, insert) = event(<span class="prelude-val">Some</span>(old), <span class="prelude-val">None</span>);
+<a href=#448 id=448 data-nosnippet>448</a>            write.execute(<span class="kw-2">&amp;</span>insert).<span class="kw">await</span>.unwrap();
+<a href=#449 id=449 data-nosnippet>449</a>            write.execute(<span class="kw-2">&amp;</span>retry(waiting, <span class="prelude-val">None</span>)).<span class="kw">await</span>.unwrap();
+<a href=#450 id=450 data-nosnippet>450</a>            write.execute(<span class="kw-2">&amp;</span>event(<span class="prelude-val">Some</span>(now), <span class="prelude-val">None</span>).<span class="number">1</span>).<span class="kw">await</span>.unwrap();
+<a href=#451 id=451 data-nosnippet>451</a>            write.execute(<span class="kw-2">&amp;</span>retry(Uuid::now_v7(), <span class="prelude-val">Some</span>(old))).<span class="kw">await</span>.unwrap();
+<a href=#452 id=452 data-nosnippet>452</a>
+<a href=#453 id=453 data-nosnippet>453</a>            <span class="kw">let </span>before = now - SignedDuration::from_hours(<span class="number">24</span>);
+<a href=#454 id=454 data-nosnippet>454</a>            deletes.store(<span class="number">0</span>, std::sync::atomic::Ordering::SeqCst);
+<a href=#455 id=455 data-nosnippet>455</a>            cleanup(<span class="kw-2">&amp;</span>observed, <span class="string">"demo_events"</span>, <span class="string">"demo"</span>, before, before).<span class="kw">await</span>.unwrap();
+<a href=#456 id=456 data-nosnippet>456</a>            <span class="comment">// 8 dòng xoá được, lô 3: ba câu (3 + 3 + 2).
+<a href=#457 id=457 data-nosnippet>457</a>            </span><span class="macro">assert_eq!</span>(deletes.swap(<span class="number">0</span>, std::sync::atomic::Ordering::SeqCst), <span class="number">3</span>);
+<a href=#458 id=458 data-nosnippet>458</a>            cleanup_retries(<span class="kw-2">&amp;</span>observed, before, before).<span class="kw">await</span>.unwrap();
+<a href=#459 id=459 data-nosnippet>459</a>
+<a href=#460 id=460 data-nosnippet>460</a>            <span class="kw">let </span>ids = |table: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str| {
+<a href=#461 id=461 data-nosnippet>461</a>                <span class="kw">let </span>database = <span class="kw-2">&amp;</span>database;
+<a href=#462 id=462 data-nosnippet>462</a>                <span class="kw">async move </span>{
+<a href=#463 id=463 data-nosnippet>463</a>                    <span class="kw">let </span>select = Query::select().column(Alias::new(<span class="string">"id"</span>)).from(Alias::new(table)).to_owned();
+<a href=#464 id=464 data-nosnippet>464</a>                    <span class="kw">let </span>rows = database.write().query_all(<span class="kw-2">&amp;</span>select).<span class="kw">await</span>.unwrap();
+<a href=#465 id=465 data-nosnippet>465</a>                    rows.iter().map(|row| row.try_get::&lt;Uuid&gt;(<span class="string">""</span>, <span class="string">"id"</span>).unwrap()).collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
+<a href=#466 id=466 data-nosnippet>466</a>                }
+<a href=#467 id=467 data-nosnippet>467</a>            };
+<a href=#468 id=468 data-nosnippet>468</a>            <span class="kw">let </span>events = ids(<span class="string">"demo_events"</span>).<span class="kw">await</span>;
+<a href=#469 id=469 data-nosnippet>469</a>            <span class="macro">assert_eq!</span>(events.len(), <span class="number">2</span>, <span class="string">"{events:?}"</span>);
+<a href=#470 id=470 data-nosnippet>470</a>            <span class="macro">assert!</span>(events.contains(<span class="kw-2">&amp;</span>waiting));
+<a href=#471 id=471 data-nosnippet>471</a>            <span class="macro">assert_eq!</span>(ids(TABLE).<span class="kw">await</span>.len(), <span class="number">1</span>);
+<a href=#472 id=472 data-nosnippet>472</a>            database.close().<span class="kw">await</span>.unwrap();
+<a href=#473 id=473 data-nosnippet>473</a>        })
+<a href=#474 id=474 data-nosnippet>474</a>        .<span class="kw">await
+<a href=#475 id=475 data-nosnippet>475</a>        </span>.unwrap();
+<a href=#476 id=476 data-nosnippet>476</a>    }
+<a href=#477 id=477 data-nosnippet>477</a>}
 </code></pre></div></section></main></body></html>

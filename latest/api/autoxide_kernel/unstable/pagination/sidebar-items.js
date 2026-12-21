@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["id_cursor"]};
+window.SIDEBAR_ITEMS = {"fn":["id_cursor","text_key_cursor"]};

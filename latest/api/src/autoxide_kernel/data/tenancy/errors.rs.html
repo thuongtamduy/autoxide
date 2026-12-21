@@ -303,8 +303,8 @@
 <a href=#303 id=303 data-nosnippet>303</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tenant_move_busy(jobs: u64) -&gt; Error {
 <a href=#304 id=304 data-nosnippet>304</a>    Error::unavailable(
 <a href=#305 id=305 data-nosnippet>305</a>        <span class="string">"tenant_move_busy"</span>,
-<a href=#306 id=306 data-nosnippet>306</a>        <span class="string">"{jobs} job(s) or event(s) of the tenant are still being run at the old placement. \
-<a href=#307 id=307 data-nosnippet>307</a>         The move is paused; run it again in a few minutes."</span>,
+<a href=#306 id=306 data-nosnippet>306</a>        <span class="string">"{jobs} job(s) or event(s) of a tenant being moved, split or merged are still held by a worker. \
+<a href=#307 id=307 data-nosnippet>307</a>         The run is paused; run it again in a few minutes."</span>,
 <a href=#308 id=308 data-nosnippet>308</a>    )
 <a href=#309 id=309 data-nosnippet>309</a>    .with_param(<span class="string">"jobs"</span>, jobs)
 <a href=#310 id=310 data-nosnippet>310</a>}

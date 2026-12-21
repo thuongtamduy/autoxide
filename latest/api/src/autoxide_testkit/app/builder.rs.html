@@ -179,7 +179,7 @@
 <a href=#179 id=179 data-nosnippet>179</a>
 <a href=#180 id=180 data-nosnippet>180</a>    <span class="doccomment">/// Attaches the (verified) domain `domain` to tenant `slug` (declared with [`tenant`](Self::tenant), or
 <a href=#181 id=181 data-nosnippet>181</a>    /// `default` for the platform tenant): a request carrying `Host: &lt;domain&gt;` reaches that tenant. Goes the
-<a href=#182 id=182 data-nosnippet>182</a>    /// real way — add, set the TXT record on [`FakeDns`], verify. Turns on multi-tenant mode.
+<a href=#182 id=182 data-nosnippet>182</a>    /// real way — add, set the TXT record on `FakeDns`, verify. Turns on multi-tenant mode.
 <a href=#183 id=183 data-nosnippet>183</a>    </span><span class="kw">pub fn </span>domain(<span class="kw-2">mut </span><span class="self">self</span>, slug: <span class="kw-2">&amp;</span>str, domain: <span class="kw-2">&amp;</span>str) -&gt; <span class="self">Self </span>{
 <a href=#184 id=184 data-nosnippet>184</a>        <span class="self">self</span>.multi = <span class="bool-val">true</span>;
 <a href=#185 id=185 data-nosnippet>185</a>        <span class="self">self</span>.domains.push((slug.to_owned(), domain.to_owned()));

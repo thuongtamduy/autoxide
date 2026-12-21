@@ -94,7 +94,7 @@
 <a href=#94 id=94 data-nosnippet>94</a>    responses(
 <a href=#95 id=95 data-nosnippet>95</a>        (status = <span class="number">200</span>, description = <span class="string">"The template."</span>, body = String, content_type = <span class="string">"text/csv"</span>),
 <a href=#96 id=96 data-nosnippet>96</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; code `unauthorized` or the code of the authentication module."</span>, body = Problem),
-<a href=#97 id=97 data-nosnippet>97</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), or your tenant is read-only (`tenant_read_only`)."</span>, body = Problem),
+<a href=#97 id=97 data-nosnippet>97</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), your tenant is read-only (`tenant_read_only`), or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module)."</span>, body = Problem),
 <a href=#98 id=98 data-nosnippet>98</a>        (status = <span class="number">404</span>, description = <span class="string">"No installed module offers this importer; code `import_importer_not_found`."</span>, body = Problem),
 <a href=#99 id=99 data-nosnippet>99</a>    )
 <a href=#100 id=100 data-nosnippet>100</a>)]

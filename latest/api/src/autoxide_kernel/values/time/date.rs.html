@@ -12,7 +12,7 @@
 <a href=#12 id=12 data-nosnippet>12</a><span class="doccomment">/// A calendar date (`2026-11-21`). Replaces `chrono::NaiveDate`.
 <a href=#13 id=13 data-nosnippet>13</a>///
 <a href=#14 id=14 data-nosnippet>14</a>/// JSON and database column (`schema::date`): `YYYY-MM-DD`, as before. Calendar arithmetic (add days,
-<a href=#15 id=15 data-nosnippet>15</a>/// weekday, start of month…) goes through [`Date::to_jiff`] and wraps back with `From`.
+<a href=#15 id=15 data-nosnippet>15</a>/// weekday, start of month…) goes through `Date::to_jiff` and wraps back with `From`.
 <a href=#16 id=16 data-nosnippet>16</a></span><span class="attr">#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 <a href=#17 id=17 data-nosnippet>17</a></span><span class="kw">pub struct </span>Date(civil::Date);
 <a href=#18 id=18 data-nosnippet>18</a>

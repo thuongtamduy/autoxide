@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"attr":["endpoint"],"constant":["DEFAULT_MAX_ITEMS"],"derive":["Params","Schema","Validate"],"enum":["Disposition"],"struct":["Body","ClientInfo","Deprecation","Download","Headers","NoContent","OpenApiDocument","Path","Query","Queued","Redirect","Routes","State","ValidJson"],"trait":["Endpoint","Schema","Validate"]};

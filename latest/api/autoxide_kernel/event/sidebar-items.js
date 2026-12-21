@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["EventScope"],"struct":["Actor","Change","Delivered","EventInfo","Outbox","Subscription"],"trait":["Event","EventHandler"]};
+window.SIDEBAR_ITEMS = {"enum":["EventScope"],"struct":["Actor","Change","Delivered","EventInfo","Outbox","RequestOrigin","Subscription"],"trait":["Event","EventHandler"]};

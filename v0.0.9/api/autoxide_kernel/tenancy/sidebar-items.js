@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["parsed_setting","root_of"],"struct":["CrossTenant","OrgId","OrgTree","SettingValue","TenantContext","TenantId","TenantSetting"],"trait":["TenantSeed","TenantSettings"]};

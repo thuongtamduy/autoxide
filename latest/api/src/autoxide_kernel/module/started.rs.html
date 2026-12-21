@@ -29,8 +29,8 @@
 <a href=#29 id=29 data-nosnippet>29</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">type </span>Later = Box&lt;<span class="kw">dyn </span>FnOnce(<span class="kw-2">&amp;mut </span>Registered) + Send + Sync&gt;;
 <a href=#30 id=30 data-nosnippet>30</a>
 <a href=#31 id=31 data-nosnippet>31</a><span class="kw">impl </span>StartContext&lt;<span class="lifetime">'_</span>&gt; {
-<a href=#32 id=32 data-nosnippet>32</a>    <span class="doccomment">/// Subscribes the module to an event (of any module, including itself); the handler must accept the same
-<a href=#33 id=33 data-nosnippet>33</a>    /// event twice.
+<a href=#32 id=32 data-nosnippet>32</a>    <span class="doccomment">/// Subscribes the module to an event (of any module, including itself). Delivery is at-least-once and
+<a href=#33 id=33 data-nosnippet>33</a>    /// unordered: the handler must accept the same event twice and events in any order (see [`Subscription`]).
 <a href=#34 id=34 data-nosnippet>34</a>    </span><span class="kw">pub fn </span>subscribe(<span class="kw-2">&amp;mut </span><span class="self">self</span>, subscription: Subscription) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
 <a href=#35 id=35 data-nosnippet>35</a>        <span class="self">self</span>.registered.subscriptions.push(subscription);
 <a href=#36 id=36 data-nosnippet>36</a>        <span class="prelude-val">Ok</span>(())
@@ -139,7 +139,7 @@
 <a href=#139 id=139 data-nosnippet>139</a>    }
 <a href=#140 id=140 data-nosnippet>140</a>
 <a href=#141 id=141 data-nosnippet>141</a>    <span class="doccomment">/// A handle of the kernel for this module: `context.kernel::&lt;Outbox&gt;()?`, `context.kernel::&lt;SyncLog&gt;()?`,
-<a href=#142 id=142 data-nosnippet>142</a>    /// `context.kernel::&lt;EntitlementsHandle&gt;()?`… (the types that implement [`KernelHandle`]).
+<a href=#142 id=142 data-nosnippet>142</a>    /// `context.kernel::&lt;EntitlementsHandle&gt;()?`… (the types that implement `KernelHandle`).
 <a href=#143 id=143 data-nosnippet>143</a>    </span><span class="kw">pub fn </span>kernel&lt;H: KernelHandle&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;H, Error&gt; {
 <a href=#144 id=144 data-nosnippet>144</a>        H::from_context(<span class="self">self</span>)
 <a href=#145 id=145 data-nosnippet>145</a>    }

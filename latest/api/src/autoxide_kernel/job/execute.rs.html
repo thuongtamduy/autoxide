@@ -74,595 +74,596 @@
 <a href=#74 id=74 data-nosnippet>74</a>                .not(),
 <a href=#75 id=75 data-nosnippet>75</a>        );
 <a href=#76 id=76 data-nosnippet>76</a>    }
-<a href=#77 id=77 data-nosnippet>77</a>    <span class="kw">let </span><span class="kw-2">mut </span>delete = Query::delete();
-<a href=#78 id=78 data-nosnippet>78</a>    delete.from_table(Alias::new(table_name(module))).cond_where(expired);
-<a href=#79 id=79 data-nosnippet>79</a>    <span class="kw">let </span>deleted = database.write().execute(<span class="kw-2">&amp;</span>delete).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected();
-<a href=#80 id=80 data-nosnippet>80</a>    <span class="kw">if </span>deleted &gt; <span class="number">0 </span>{
-<a href=#81 id=81 data-nosnippet>81</a>        <span class="comment">// Dead-letter quá hạn bị xoá cùng job đã xong: ghi lại để còn dấu vết trong log.
-<a href=#82 id=82 data-nosnippet>82</a>        </span><span class="macro">tracing::info!</span>(module, deleted, <span class="string">"finished and long-failed jobs deleted"</span>);
-<a href=#83 id=83 data-nosnippet>83</a>    }
-<a href=#84 id=84 data-nosnippet>84</a>    <span class="prelude-val">Ok</span>(())
-<a href=#85 id=85 data-nosnippet>85</a>}
-<a href=#86 id=86 data-nosnippet>86</a>
-<a href=#87 id=87 data-nosnippet>87</a><span class="doccomment">/// The jobs that ran the full number of times without having a result recorded, whose run is surely over: cut off at
-<a href=#88 id=88 data-nosnippet>88</a>/// shutdown (the worker gave the hold up: no `claimed_by`) and the hold ended before `now`, or still held by a worker
-<a href=#89 id=89 data-nosnippet>89</a>/// (whose process stopped) whose hold ended before `held_before`. The extra wait of the second kind is a grace for a
-<a href=#90 id=90 data-nosnippet>90</a>/// worker that finished the job right before its hold ended and is still writing the result.
-<a href=#91 id=91 data-nosnippet>91</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>stranded(now: Timestamp, held_before: Timestamp) -&gt; Condition {
-<a href=#92 id=92 data-nosnippet>92</a>    Condition::all()
-<a href=#93 id=93 data-nosnippet>93</a>        .add(Expr::col(Alias::new(<span class="string">"completed_at"</span>)).is_null())
-<a href=#94 id=94 data-nosnippet>94</a>        .add(Expr::col(Alias::new(<span class="string">"failed_at"</span>)).is_null())
-<a href=#95 id=95 data-nosnippet>95</a>        .add(Expr::col(Alias::new(<span class="string">"attempts"</span>)).gte(Expr::col(Alias::new(<span class="string">"max_attempts"</span>))))
-<a href=#96 id=96 data-nosnippet>96</a>        .add(
-<a href=#97 id=97 data-nosnippet>97</a>            Condition::any()
-<a href=#98 id=98 data-nosnippet>98</a>                .add(
-<a href=#99 id=99 data-nosnippet>99</a>                    Condition::all()
-<a href=#100 id=100 data-nosnippet>100</a>                        .add(Expr::col(Alias::new(<span class="string">"claimed_by"</span>)).is_null())
-<a href=#101 id=101 data-nosnippet>101</a>                        .add(Expr::col(Alias::new(<span class="string">"claimed_until"</span>)).lt(now)),
-<a href=#102 id=102 data-nosnippet>102</a>                )
-<a href=#103 id=103 data-nosnippet>103</a>                .add(Expr::col(Alias::new(<span class="string">"claimed_until"</span>)).lt(held_before)),
-<a href=#104 id=104 data-nosnippet>104</a>        )
-<a href=#105 id=105 data-nosnippet>105</a>}
-<a href=#106 id=106 data-nosnippet>106</a>
-<a href=#107 id=107 data-nosnippet>107</a><span class="doccomment">/// Moves the [`stranded`] jobs of `module` on `database` to the dead-letter queue (at most [`DEAD_PER_CLEANUP`] per
-<a href=#108 id=108 data-nosnippet>108</a>/// call), ending each like a last attempt that failed: tracking row, requester told, the runner's
-<a href=#109 id=109 data-nosnippet>109</a>/// [`JobHandler::gave_up`].
-<a href=#110 id=110 data-nosnippet>110</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>dead_letter_stranded(
-<a href=#111 id=111 data-nosnippet>111</a>    placement: PlacementId,
-<a href=#112 id=112 data-nosnippet>112</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#113 id=113 data-nosnippet>113</a>    module: <span class="kw-2">&amp;</span>str,
-<a href=#114 id=114 data-nosnippet>114</a>    grace: SignedDuration,
-<a href=#115 id=115 data-nosnippet>115</a>    ending: Ending&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#116 id=116 data-nosnippet>116</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#117 id=117 data-nosnippet>117</a>    <span class="kw">let </span>now = now();
-<a href=#118 id=118 data-nosnippet>118</a>    <span class="comment">// `RETURNING`: lấy luôn các job vừa chuyển (một câu, cả SQLite và Postgres) để kết thúc chúng như lượt thử cuối
-<a href=#119 id=119 data-nosnippet>119</a>    // bị lỗi.
-<a href=#120 id=120 data-nosnippet>120</a>    </span><span class="kw">let </span>table = table_name(module);
-<a href=#121 id=121 data-nosnippet>121</a>    <span class="kw">let </span>stranded = stranded(now, now - grace);
-<a href=#122 id=122 data-nosnippet>122</a>    <span class="comment">// Theo lô (`id IN (SELECT … LIMIT n)`, chạy được trên cả hai database): lượt dọn nằm trên vòng nhận job.
-<a href=#123 id=123 data-nosnippet>123</a>    </span><span class="kw">let </span>batch = Query::select()
-<a href=#124 id=124 data-nosnippet>124</a>        .column(Alias::new(<span class="string">"id"</span>))
-<a href=#125 id=125 data-nosnippet>125</a>        .from(Alias::new(<span class="kw-2">&amp;</span>table))
-<a href=#126 id=126 data-nosnippet>126</a>        .cond_where(stranded.clone())
-<a href=#127 id=127 data-nosnippet>127</a>        .limit(DEAD_PER_CLEANUP)
-<a href=#128 id=128 data-nosnippet>128</a>        .to_owned();
-<a href=#129 id=129 data-nosnippet>129</a>    <span class="kw">let </span>exhausted = Query::update()
-<a href=#130 id=130 data-nosnippet>130</a>        .table(Alias::new(<span class="kw-2">&amp;</span>table))
-<a href=#131 id=131 data-nosnippet>131</a>        .value(Alias::new(<span class="string">"failed_at"</span>), now)
-<a href=#132 id=132 data-nosnippet>132</a>        .value(Alias::new(<span class="string">"last_error"</span>), STOPPED_MID_RUN)
-<a href=#133 id=133 data-nosnippet>133</a>        .value(Alias::new(<span class="string">"claimed_by"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
-<a href=#134 id=134 data-nosnippet>134</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None)
-<a href=#135 id=135 data-nosnippet>135</a>        .cond_where(stranded)
-<a href=#136 id=136 data-nosnippet>136</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).in_subquery(batch))
-<a href=#137 id=137 data-nosnippet>137</a>        .returning(Query::returning().columns(<span class="kw">super</span>::claim::returned_columns(<span class="kw-2">&amp;</span>table)))
-<a href=#138 id=138 data-nosnippet>138</a>        .to_owned();
-<a href=#139 id=139 data-nosnippet>139</a>    <span class="kw">let </span>moved = <span class="kw">super</span>::claim::run(database, exhausted).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#140 id=140 data-nosnippet>140</a>    <span class="kw">if </span>!moved.is_empty() {
-<a href=#141 id=141 data-nosnippet>141</a>        <span class="macro">tracing::error!</span>(
-<a href=#142 id=142 data-nosnippet>142</a>            module,
-<a href=#143 id=143 data-nosnippet>143</a>            jobs = moved.len(),
-<a href=#144 id=144 data-nosnippet>144</a>            <span class="string">"jobs moved to the dead-letter queue after the worker stopped mid-run"
-<a href=#145 id=145 data-nosnippet>145</a>        </span>);
-<a href=#146 id=146 data-nosnippet>146</a>        <span class="macro">metrics::counter!</span>(<span class="string">"jobs_failed_total"</span>)
-<a href=#147 id=147 data-nosnippet>147</a>            .increment(u64::try_from(moved.len()).unwrap_or(u64::MAX));
-<a href=#148 id=148 data-nosnippet>148</a>    }
-<a href=#149 id=149 data-nosnippet>149</a>    <span class="kw">for </span>job <span class="kw">in </span><span class="kw-2">&amp;</span>moved {
-<a href=#150 id=150 data-nosnippet>150</a>        failed_for_good(placement, database, ending, job, STOPPED_MID_RUN).<span class="kw">await</span>;
-<a href=#151 id=151 data-nosnippet>151</a>    }
-<a href=#152 id=152 data-nosnippet>152</a>    <span class="prelude-val">Ok</span>(())
-<a href=#153 id=153 data-nosnippet>153</a>}
-<a href=#154 id=154 data-nosnippet>154</a>
-<a href=#155 id=155 data-nosnippet>155</a><span class="doccomment">/// What happens once job `job` (held on `database`, placement `placement`) is in the dead-letter queue: the runner's
-<a href=#156 id=156 data-nosnippet>156</a>/// [`JobHandler::gave_up`] marks the work as failed, then its tracking row is finished as failed and the
-<a href=#157 id=157 data-nosnippet>157</a>/// requester is told. Nothing is retried once the job is in the dead-letter queue, so the hook runs at most once
-<a href=#158 id=158 data-nosnippet>158</a>/// (not at all if the process stops right before it): errors are only logged. A left-over copy of a job of a tenant
-<a href=#159 id=159 data-nosnippet>159</a>/// now on another placement ends quietly (the real job lives there); while the tenant is being moved only the hook
-<a href=#160 id=160 data-nosnippet>160</a>/// runs (the tracking row and the event would land at the old placement).
-<a href=#161 id=161 data-nosnippet>161</a></span><span class="kw">async fn </span>failed_for_good(
-<a href=#162 id=162 data-nosnippet>162</a>    placement: PlacementId,
-<a href=#163 id=163 data-nosnippet>163</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#164 id=164 data-nosnippet>164</a>    ending: Ending&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#165 id=165 data-nosnippet>165</a>    job: <span class="kw-2">&amp;</span>ClaimedJob,
-<a href=#166 id=166 data-nosnippet>166</a>    error: <span class="kw-2">&amp;</span>str,
-<a href=#167 id=167 data-nosnippet>167</a>) {
-<a href=#168 id=168 data-nosnippet>168</a>    <span class="kw">let </span>tenant = <span class="kw">if </span>job.tenant == NO_TENANT {
-<a href=#169 id=169 data-nosnippet>169</a>        <span class="prelude-val">None
-<a href=#170 id=170 data-nosnippet>170</a>    </span>} <span class="kw">else </span>{
-<a href=#171 id=171 data-nosnippet>171</a>        <span class="kw">match </span>ending.registry.tenant(job.tenant).<span class="kw">await </span>{
-<a href=#172 id=172 data-nosnippet>172</a>            <span class="prelude-val">Ok</span>(tenant) <span class="kw">if </span>tenant.placement() != placement =&gt; <span class="kw">return</span>,
-<a href=#173 id=173 data-nosnippet>173</a>            <span class="prelude-val">Ok</span>(tenant) =&gt; <span class="prelude-val">Some</span>(tenant),
-<a href=#174 id=174 data-nosnippet>174</a>            <span class="prelude-val">Err</span>(error) =&gt; {
-<a href=#175 id=175 data-nosnippet>175</a>                <span class="macro">tracing::warn!</span>(job_id = %job.id, error = %error, <span class="string">"failed job not ended: its tenant is gone"</span>);
-<a href=#176 id=176 data-nosnippet>176</a>                <span class="kw">return</span>;
-<a href=#177 id=177 data-nosnippet>177</a>            }
-<a href=#178 id=178 data-nosnippet>178</a>        }
-<a href=#179 id=179 data-nosnippet>179</a>    };
-<a href=#180 id=180 data-nosnippet>180</a>    <span class="kw">let </span>moving = tenant.as_ref().is_some_and(|tenant| tenant.status() == TenantStatus::Moving);
-<a href=#181 id=181 data-nosnippet>181</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>((kind, handler)) = ending.handlers.get_key_value(job.kind.as_str())
-<a href=#182 id=182 data-nosnippet>182</a>        &amp;&amp; <span class="kw">let </span><span class="prelude-val">Ok</span>(payload) = serde_json::from_str(<span class="kw-2">&amp;</span>job.payload)
-<a href=#183 id=183 data-nosnippet>183</a>    {
-<a href=#184 id=184 data-nosnippet>184</a>        <span class="kw">let </span>context = JobContext::claimed(
-<a href=#185 id=185 data-nosnippet>185</a>            job.id,
-<a href=#186 id=186 data-nosnippet>186</a>            job.kind.clone(),
-<a href=#187 id=187 data-nosnippet>187</a>            payload,
-<a href=#188 id=188 data-nosnippet>188</a>            job.attempts,
-<a href=#189 id=189 data-nosnippet>189</a>            tenant,
-<a href=#190 id=190 data-nosnippet>190</a>            database.clone(),
-<a href=#191 id=191 data-nosnippet>191</a>            Sweeps::of_kind(kind, ending.sweeps),
-<a href=#192 id=192 data-nosnippet>192</a>        );
-<a href=#193 id=193 data-nosnippet>193</a>        <span class="comment">// Móc của bên chạy không làm hỏng việc dọn / ghi kết quả: panic hay quá giờ chỉ ghi log.
-<a href=#194 id=194 data-nosnippet>194</a>        </span><span class="kw">let </span>hook = AssertUnwindSafe(handler.gave_up(<span class="kw-2">&amp;</span>context, error)).catch_unwind();
-<a href=#195 id=195 data-nosnippet>195</a>        <span class="kw">match </span>tokio::time::timeout(GAVE_UP_LIMIT, hook).<span class="kw">await </span>{
-<a href=#196 id=196 data-nosnippet>196</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(())) =&gt; {}
-<a href=#197 id=197 data-nosnippet>197</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(<span class="kw">_</span>)) =&gt; <span class="macro">tracing::error!</span>(job_id = %job.id, kind = %job.kind, <span class="string">"gave_up panicked"</span>),
-<a href=#198 id=198 data-nosnippet>198</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; <span class="macro">tracing::error!</span>(job_id = %job.id, kind = %job.kind, <span class="string">"gave_up timed out"</span>),
-<a href=#199 id=199 data-nosnippet>199</a>        }
-<a href=#200 id=200 data-nosnippet>200</a>    }
-<a href=#201 id=201 data-nosnippet>201</a>    <span class="kw">if </span>!moving &amp;&amp; <span class="kw">let </span><span class="prelude-val">Err</span>(failure) = finished(database, ending.registry, job, <span class="prelude-val">Some</span>(error)).<span class="kw">await </span>{
-<a href=#202 id=202 data-nosnippet>202</a>        <span class="macro">tracing::warn!</span>(job_id = %job.id, error = %failure, <span class="string">"failed job's tracking row not finished"</span>);
-<a href=#203 id=203 data-nosnippet>203</a>    }
-<a href=#204 id=204 data-nosnippet>204</a>}
-<a href=#205 id=205 data-nosnippet>205</a>
-<a href=#206 id=206 data-nosnippet>206</a><span class="doccomment">/// Finishes the tracking row of job `job`, if any, and tells the requester: `error` is `None` when it
-<a href=#207 id=207 data-nosnippet>207</a>/// succeeded. A failure to record the event does not run the job again: the job is over.
-<a href=#208 id=208 data-nosnippet>208</a></span><span class="kw">async fn </span>finished(
-<a href=#209 id=209 data-nosnippet>209</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#210 id=210 data-nosnippet>210</a>    registry: <span class="kw-2">&amp;</span>DatabaseRegistry,
-<a href=#211 id=211 data-nosnippet>211</a>    job: <span class="kw-2">&amp;</span>ClaimedJob,
-<a href=#212 id=212 data-nosnippet>212</a>    error: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
-<a href=#213 id=213 data-nosnippet>213</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#214 id=214 data-nosnippet>214</a>    <span class="kw">crate</span>::job::runs::finish(database.write(), job.id, error).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#215 id=215 data-nosnippet>215</a>    <span class="kw">if </span>job.tenant != NO_TENANT
-<a href=#216 id=216 data-nosnippet>216</a>        &amp;&amp; <span class="kw">let </span><span class="prelude-val">Ok</span>(tenant) = registry.tenant(job.tenant).<span class="kw">await
-<a href=#217 id=217 data-nosnippet>217</a>        </span>&amp;&amp; <span class="kw">let </span><span class="prelude-val">Err</span>(error) = <span class="kw">crate</span>::job::runs::announce(<span class="kw-2">&amp;</span>tenant, job.id, error.is_some()).<span class="kw">await
-<a href=#218 id=218 data-nosnippet>218</a>    </span>{
-<a href=#219 id=219 data-nosnippet>219</a>        <span class="macro">tracing::warn!</span>(job_id = %job.id, error = %error, <span class="string">"job_finished event not recorded"</span>);
-<a href=#220 id=220 data-nosnippet>220</a>    }
-<a href=#221 id=221 data-nosnippet>221</a>    <span class="prelude-val">Ok</span>(())
-<a href=#222 id=222 data-nosnippet>222</a>}
-<a href=#223 id=223 data-nosnippet>223</a>
-<a href=#224 id=224 data-nosnippet>224</a><span class="doccomment">/// Runs a claimed job and records the result.
-<a href=#225 id=225 data-nosnippet>225</a>///
-<a href=#226 id=226 data-nosnippet>226</a>/// A tenant being moved to another placement (`moving`): the job is returned to the queue, the run is not
-<a href=#227 id=227 data-nosnippet>227</a>/// counted - the tenant's data is being copied, and the job runs at the destination after the move finishes.
-<a href=#228 id=228 data-nosnippet>228</a>/// A tenant already on another placement: this job row is a leftover copy at the source (a move with
-<a href=#229 id=229 data-nosnippet>229</a>/// `keep_source`) - it is not run, and is marked permanently failed. Everything a job needs to run: the
-<a href=#230 id=230 data-nosnippet>230</a>/// database registry (to find the tenant), the per-kind runner, the plan condition.
-<a href=#231 id=231 data-nosnippet>231</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">struct </span>JobEnv&lt;<span class="lifetime">'a</span>&gt; {
-<a href=#232 id=232 data-nosnippet>232</a>    <span class="kw">pub</span>(<span class="kw">super</span>) bounces: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Bounces,
-<a href=#233 id=233 data-nosnippet>233</a>    <span class="kw">pub</span>(<span class="kw">super</span>) registry: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>DatabaseRegistry,
-<a href=#234 id=234 data-nosnippet>234</a>    <span class="kw">pub</span>(<span class="kw">super</span>) handlers: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>HashMap&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Arc&lt;<span class="kw">dyn </span>JobHandler&gt;&gt;,
-<a href=#235 id=235 data-nosnippet>235</a>    <span class="kw">pub</span>(<span class="kw">super</span>) sweeps: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>HashMap&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Sweeps&gt;,
-<a href=#236 id=236 data-nosnippet>236</a>    <span class="kw">pub</span>(<span class="kw">super</span>) timeouts: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>HashMap&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Duration&gt;,
-<a href=#237 id=237 data-nosnippet>237</a>    <span class="kw">pub</span>(<span class="kw">super</span>) gate: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Gate,
-<a href=#238 id=238 data-nosnippet>238</a>    <span class="kw">pub</span>(<span class="kw">super</span>) lease: Duration,
-<a href=#239 id=239 data-nosnippet>239</a>    <span class="doccomment">/// When the job was claimed: taken before the claim computed `claimed_until`, so the hold lasts at least `lease`
-<a href=#240 id=240 data-nosnippet>240</a>    /// from it.
-<a href=#241 id=241 data-nosnippet>241</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) claimed_at: Instant,
-<a href=#242 id=242 data-nosnippet>242</a>}
-<a href=#243 id=243 data-nosnippet>243</a>
-<a href=#244 id=244 data-nosnippet>244</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>run_job(
-<a href=#245 id=245 data-nosnippet>245</a>    placement: PlacementId,
-<a href=#246 id=246 data-nosnippet>246</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#247 id=247 data-nosnippet>247</a>    env: <span class="kw-2">&amp;</span>JobEnv&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#248 id=248 data-nosnippet>248</a>    table: <span class="kw-2">&amp;</span>str,
-<a href=#249 id=249 data-nosnippet>249</a>    worker: <span class="kw-2">&amp;</span>str,
-<a href=#250 id=250 data-nosnippet>250</a>    job: ClaimedJob,
-<a href=#251 id=251 data-nosnippet>251</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#252 id=252 data-nosnippet>252</a>    <span class="kw">let </span>JobEnv { registry, handlers, sweeps, timeouts, gate, lease, bounces, claimed_at } = env;
-<a href=#253 id=253 data-nosnippet>253</a>    <span class="comment">// Khách của job (`NO_TENANT`: job của cả database). Khách không còn: một lần lỗi như mọi lỗi.
-<a href=#254 id=254 data-nosnippet>254</a>    </span><span class="kw">let </span>tenant = <span class="kw">if </span>job.tenant == NO_TENANT {
-<a href=#255 id=255 data-nosnippet>255</a>        <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>)
-<a href=#256 id=256 data-nosnippet>256</a>    } <span class="kw">else </span>{
-<a href=#257 id=257 data-nosnippet>257</a>        registry.tenant(job.tenant).<span class="kw">await</span>.map(<span class="prelude-val">Some</span>).map_err(|error| describe(<span class="kw-2">&amp;</span>error))
-<a href=#258 id=258 data-nosnippet>258</a>    };
-<a href=#259 id=259 data-nosnippet>259</a>    <span class="kw">if let </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(tenant)) = <span class="kw-2">&amp;</span>tenant {
-<a href=#260 id=260 data-nosnippet>260</a>        <span class="kw">if </span>tenant.status() == TenantStatus::Moving {
-<a href=#261 id=261 data-nosnippet>261</a>            <span class="kw">let </span>(delay, times) = bounces.bump(job.id);
-<a href=#262 id=262 data-nosnippet>262</a>            <span class="kw">if </span>times == MOVING_WARN_AT {
-<a href=#263 id=263 data-nosnippet>263</a>                <span class="macro">tracing::warn!</span>(
-<a href=#264 id=264 data-nosnippet>264</a>                    job_id = %job.id, kind = %job.kind, tenant_id = %job.tenant, times,
-<a href=#265 id=265 data-nosnippet>265</a>                    <span class="string">"a job keeps waiting for its tenant, which stays `moving`: check the tenant's move or split run"
-<a href=#266 id=266 data-nosnippet>266</a>                </span>);
-<a href=#267 id=267 data-nosnippet>267</a>            }
-<a href=#268 id=268 data-nosnippet>268</a>            <span class="kw">return </span>put_back_after(database, table, worker, <span class="kw-2">&amp;</span>job, delay).<span class="kw">await</span>;
-<a href=#269 id=269 data-nosnippet>269</a>        }
-<a href=#270 id=270 data-nosnippet>270</a>        bounces.forget(job.id);
-<a href=#271 id=271 data-nosnippet>271</a>        <span class="kw">if </span>tenant.placement() != placement {
-<a href=#272 id=272 data-nosnippet>272</a>            <span class="kw">return </span>left_over(database, table, worker, <span class="kw-2">&amp;</span>job, tenant.placement()).<span class="kw">await</span>;
-<a href=#273 id=273 data-nosnippet>273</a>        }
-<a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">let </span>module = <span class="kw">crate</span>::job::module_of(<span class="kw-2">&amp;</span>job.kind).unwrap_or_default();
-<a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">if </span>gate.blocks(module, tenant).<span class="kw">await</span><span class="question-mark">? </span>{
-<a href=#276 id=276 data-nosnippet>276</a>            <span class="macro">metrics::counter!</span>(<span class="string">"entitlement_denials_total"</span>, <span class="string">"kind" </span>=&gt; <span class="string">"job"</span>).increment(<span class="number">1</span>);
-<a href=#277 id=277 data-nosnippet>277</a>            <span class="kw">let </span>delay = gate.delay.unwrap_or(BLOCKED_DELAY);
-<a href=#278 id=278 data-nosnippet>278</a>            <span class="kw">return </span>put_back_after(database, table, worker, <span class="kw-2">&amp;</span>job, delay).<span class="kw">await</span>;
-<a href=#279 id=279 data-nosnippet>279</a>        }
-<a href=#280 id=280 data-nosnippet>280</a>    }
-<a href=#281 id=281 data-nosnippet>281</a>    <span class="kw">let </span>outcome = <span class="kw">match </span>(handlers.get_key_value(job.kind.as_str()), tenant) {
-<a href=#282 id=282 data-nosnippet>282</a>        (<span class="prelude-val">None</span>, <span class="kw">_</span>) =&gt; <span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"no handler is registered for job kind `{}`"</span>, job.kind)),
-<a href=#283 id=283 data-nosnippet>283</a>        (<span class="kw">_</span>, <span class="prelude-val">Err</span>(error)) =&gt; <span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"tenant `{}`: {error}"</span>, job.tenant)),
-<a href=#284 id=284 data-nosnippet>284</a>        (<span class="prelude-val">Some</span>((kind, handler)), <span class="prelude-val">Ok</span>(tenant)) =&gt; <span class="kw">match </span>serde_json::from_str(<span class="kw-2">&amp;</span>job.payload) {
-<a href=#285 id=285 data-nosnippet>285</a>            <span class="prelude-val">Err</span>(error) =&gt; <span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"the payload is not valid JSON: {error}"</span>)),
-<a href=#286 id=286 data-nosnippet>286</a>            <span class="prelude-val">Ok</span>(payload) =&gt; {
-<a href=#287 id=287 data-nosnippet>287</a>                <span class="kw">let </span>context = JobContext::claimed(
-<a href=#288 id=288 data-nosnippet>288</a>                    job.id,
-<a href=#289 id=289 data-nosnippet>289</a>                    job.kind.clone(),
-<a href=#290 id=290 data-nosnippet>290</a>                    payload,
-<a href=#291 id=291 data-nosnippet>291</a>                    job.attempts,
-<a href=#292 id=292 data-nosnippet>292</a>                    tenant,
-<a href=#293 id=293 data-nosnippet>293</a>                    database.clone(),
-<a href=#294 id=294 data-nosnippet>294</a>                    Sweeps::of_kind(kind, sweeps),
-<a href=#295 id=295 data-nosnippet>295</a>                );
-<a href=#296 id=296 data-nosnippet>296</a>                <span class="comment">// Mặc định dừng trước khi hết hạn giữ, để không worker nào khác chạy chồng. Loại
-<a href=#297 id=297 data-nosnippet>297</a>                // job khai thời gian dài hơn (`JobRegistration::timeout`) thì gia hạn giữ trong lúc
-<a href=#298 id=298 data-nosnippet>298</a>                // chạy. Hạn giữ tính từ lúc nhận, không từ lúc chạy: tra khách / gói chậm (database
-<a href=#299 id=299 data-nosnippet>299</a>                // bận) đã ăn bớt phần của nó.
-<a href=#300 id=300 data-nosnippet>300</a>                </span><span class="kw">let </span>held = (<span class="kw-2">*</span>claimed_at + <span class="kw-2">*</span>lease).saturating_duration_since(Instant::now());
-<a href=#301 id=301 data-nosnippet>301</a>                <span class="kw">if </span>held &lt;= hold_margin(<span class="kw-2">*</span>lease) {
-<a href=#302 id=302 data-nosnippet>302</a>                    <span class="comment">// Hạn giữ (gần) hết trước khi kịp chạy (tra khách / gói chậm): không chạy — worker khác có thể sắp
-<a href=#303 id=303 data-nosnippet>303</a>                    // nhận. Trả lại hàng đợi, không tính lượt này (job chưa chạy bước nào); worker khác đã nhận thì
-<a href=#304 id=304 data-nosnippet>304</a>                    // điều kiện `claimed_by` không cho đụng.
-<a href=#305 id=305 data-nosnippet>305</a>                    </span><span class="macro">tracing::warn!</span>(job_id = %job.id, kind = %job.kind, <span class="string">"job not run: its hold ended before it started"</span>);
-<a href=#306 id=306 data-nosnippet>306</a>                    <span class="kw">return </span>put_back_after(database, table, worker, <span class="kw-2">&amp;</span>job, SignedDuration::ZERO)
-<a href=#307 id=307 data-nosnippet>307</a>                        .<span class="kw">await</span>;
-<a href=#308 id=308 data-nosnippet>308</a>                }
-<a href=#309 id=309 data-nosnippet>309</a>                <span class="kw">let </span>short = std::cmp::max(held.saturating_sub(Duration::from_secs(<span class="number">30</span>)), held / <span class="number">2</span>);
-<a href=#310 id=310 data-nosnippet>310</a>                <span class="kw">let </span>limit = timeouts.get(job.kind.as_str()).copied().unwrap_or(short);
-<a href=#311 id=311 data-nosnippet>311</a>                <span class="comment">// Handler panic: ghi như một lần lỗi (thử lại, rồi vào dead-letter queue) thay
-<a href=#312 id=312 data-nosnippet>312</a>                // vì để job nằm đó tới hết hạn giữ rồi chạy lại mãi.
-<a href=#313 id=313 data-nosnippet>313</a>                // Span của job mang khách: mọi log trong lúc chạy tra được theo khách.
-<a href=#314 id=314 data-nosnippet>314</a>                // Tên theo semantic conventions của messaging (`process &lt;đích&gt;`): mỗi loại job là một đích.
-<a href=#315 id=315 data-nosnippet>315</a>                </span><span class="kw">let </span>span_name = <span class="macro">format!</span>(<span class="string">"process {}"</span>, job.kind);
-<a href=#316 id=316 data-nosnippet>316</a>                <span class="kw">let </span>span = <span class="macro">tracing::info_span!</span>(
-<a href=#317 id=317 data-nosnippet>317</a>                    <span class="string">"job"</span>,
-<a href=#318 id=318 data-nosnippet>318</a>                    job_id = %job.id,
-<a href=#319 id=319 data-nosnippet>319</a>                    kind = %job.kind,
-<a href=#320 id=320 data-nosnippet>320</a>                    tenant_id = tracing::field::Empty,
-<a href=#321 id=321 data-nosnippet>321</a>                    <span class="string">"otel.name" </span>= span_name.as_str(),
-<a href=#322 id=322 data-nosnippet>322</a>                    <span class="string">"otel.kind" </span>= <span class="string">"consumer"</span>,
-<a href=#323 id=323 data-nosnippet>323</a>                    <span class="string">"messaging.operation.type" </span>= <span class="string">"process"</span>,
-<a href=#324 id=324 data-nosnippet>324</a>                    <span class="string">"messaging.destination.name" </span>= %job.kind,
-<a href=#325 id=325 data-nosnippet>325</a>                    <span class="string">"messaging.message.id" </span>= %job.id,
-<a href=#326 id=326 data-nosnippet>326</a>                );
-<a href=#327 id=327 data-nosnippet>327</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(tenant) = <span class="kw-2">&amp;</span>context.tenant {
-<a href=#328 id=328 data-nosnippet>328</a>                    span.record(<span class="string">"tenant_id"</span>, tracing::field::display(tenant.id()));
-<a href=#329 id=329 data-nosnippet>329</a>                }
-<a href=#330 id=330 data-nosnippet>330</a>                <span class="comment">// Nối vào trace của request đã xếp job (nếu bảng lưu `traceparent`).
-<a href=#331 id=331 data-nosnippet>331</a>                </span><span class="kw">crate</span>::telemetry::follow(<span class="kw-2">&amp;</span>span, job.traceparent.as_deref());
-<a href=#332 id=332 data-nosnippet>332</a>                <span class="kw">let </span>run =
-<a href=#333 id=333 data-nosnippet>333</a>                    AssertUnwindSafe(tracing::Instrument::instrument(handler.run(<span class="kw-2">&amp;</span>context), span))
-<a href=#334 id=334 data-nosnippet>334</a>                        .catch_unwind();
-<a href=#335 id=335 data-nosnippet>335</a>                <span class="kw">let </span>timed = tokio::time::timeout(limit, run);
-<a href=#336 id=336 data-nosnippet>336</a>                <span class="kw">let </span>outcome = <span class="kw">if </span>limit &gt; short {
-<a href=#337 id=337 data-nosnippet>337</a>                    <span class="comment">// `select!` chạy hai việc cùng lúc và lấy việc xong trước: job xong thì bỏ
-<a href=#338 id=338 data-nosnippet>338</a>                    // vòng gia hạn; mất quyền giữ thì bỏ (drop) future của job — job bị dừng.
-<a href=#339 id=339 data-nosnippet>339</a>                    // `biased`: xét vòng gia hạn trước — hạn giữ đã qua thì nó trả ngay, handler không chạy bước nào.
-<a href=#340 id=340 data-nosnippet>340</a>                    </span><span class="macro">tokio::select!</span> {
-<a href=#341 id=341 data-nosnippet>341</a>                        biased;
-<a href=#342 id=342 data-nosnippet>342</a>                        lost = keep_claim(database, table, worker, job.id, <span class="kw-2">*</span>lease, <span class="kw-2">*</span>claimed_at) =&gt; {
-<a href=#343 id=343 data-nosnippet>343</a>                            <span class="macro">tracing::warn!</span>(
-<a href=#344 id=344 data-nosnippet>344</a>                                job_id = %job.id,
-<a href=#345 id=345 data-nosnippet>345</a>                                kind = %job.kind,
-<a href=#346 id=346 data-nosnippet>346</a>                                error = %lost,
-<a href=#347 id=347 data-nosnippet>347</a>                                <span class="string">"job stopped: this worker lost its claim on it"
-<a href=#348 id=348 data-nosnippet>348</a>                            </span>);
-<a href=#349 id=349 data-nosnippet>349</a>                            <span class="prelude-val">None
-<a href=#350 id=350 data-nosnippet>350</a>                        </span>}
-<a href=#351 id=351 data-nosnippet>351</a>                        outcome = timed =&gt; <span class="prelude-val">Some</span>(outcome),
-<a href=#352 id=352 data-nosnippet>352</a>                    }
-<a href=#353 id=353 data-nosnippet>353</a>                } <span class="kw">else </span>{
-<a href=#354 id=354 data-nosnippet>354</a>                    <span class="prelude-val">Some</span>(timed.<span class="kw">await</span>)
-<a href=#355 id=355 data-nosnippet>355</a>                };
-<a href=#356 id=356 data-nosnippet>356</a>                <span class="kw">match </span>outcome {
-<a href=#357 id=357 data-nosnippet>357</a>                    <span class="comment">// Không còn là job của worker này: không ghi kết quả (lệnh ghi bên dưới chỉ ghi
-<a href=#358 id=358 data-nosnippet>358</a>                    // khi `claimed_by` còn là worker này nên cũng không ghi được).
-<a href=#359 id=359 data-nosnippet>359</a>                    </span><span class="prelude-val">None </span>=&gt; <span class="kw">return </span><span class="prelude-val">Ok</span>(()),
-<a href=#360 id=360 data-nosnippet>360</a>                    <span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(())))) =&gt; <span class="prelude-val">Ok</span>(()),
-<a href=#361 id=361 data-nosnippet>361</a>                    <span class="comment">// Khách mà job làm việc trên đó đang dời (job của cả database ghi vào khách): chưa chạy
-<a href=#362 id=362 data-nosnippet>362</a>                    // được, không phải lỗi của job — trả về hàng đợi như job của khách đang dời.
-<a href=#363 id=363 data-nosnippet>363</a>                    </span><span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(error)))) <span class="kw">if </span>error.code() == <span class="string">"tenant_moving" </span>=&gt; {
-<a href=#364 id=364 data-nosnippet>364</a>                        <span class="kw">let </span>(delay, <span class="kw">_</span>) = bounces.bump(job.id);
-<a href=#365 id=365 data-nosnippet>365</a>                        <span class="kw">return </span>put_back_after(database, table, worker, <span class="kw-2">&amp;</span>job, delay).<span class="kw">await</span>;
-<a href=#366 id=366 data-nosnippet>366</a>                    }
-<a href=#367 id=367 data-nosnippet>367</a>                    <span class="comment">// Bên chạy xin hoãn (hạn mức chưa cho): trả về hàng đợi tới lúc nó nêu, không tính lượt này.
-<a href=#368 id=368 data-nosnippet>368</a>                    </span><span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(error))))
-<a href=#369 id=369 data-nosnippet>369</a>                        <span class="kw">if let </span><span class="prelude-val">Some</span>(deferred) = <span class="kw">super</span>::defer::Deferred::of(<span class="kw-2">&amp;</span>error) =&gt;
-<a href=#370 id=370 data-nosnippet>370</a>                    {
-<a href=#371 id=371 data-nosnippet>371</a>                        bounces.forget(job.id);
-<a href=#372 id=372 data-nosnippet>372</a>                        <span class="kw">return </span>put_off(database, table, worker, <span class="kw-2">&amp;</span>job, deferred).<span class="kw">await</span>;
-<a href=#373 id=373 data-nosnippet>373</a>                    }
-<a href=#374 id=374 data-nosnippet>374</a>                    <span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(error)))) =&gt; <span class="prelude-val">Err</span>(describe(<span class="kw-2">&amp;</span>error)),
-<a href=#375 id=375 data-nosnippet>375</a>                    <span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(<span class="kw">_</span>))) =&gt; <span class="prelude-val">Err</span>(<span class="string">"the job handler panicked"</span>.to_owned()),
-<a href=#376 id=376 data-nosnippet>376</a>                    <span class="prelude-val">Some</span>(<span class="prelude-val">Err</span>(<span class="kw">_</span>)) =&gt; <span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"timed out after {} seconds"</span>, limit.as_secs())),
-<a href=#377 id=377 data-nosnippet>377</a>                }
-<a href=#378 id=378 data-nosnippet>378</a>            }
-<a href=#379 id=379 data-nosnippet>379</a>        },
-<a href=#380 id=380 data-nosnippet>380</a>    };
-<a href=#381 id=381 data-nosnippet>381</a>    <span class="comment">// Tới đây job không bị trả về vì khách đang dời: bỏ bộ đếm (kể cả job của cả database, không qua nhánh khách).
-<a href=#382 id=382 data-nosnippet>382</a>    </span>bounces.forget(job.id);
-<a href=#383 id=383 data-nosnippet>383</a>    <span class="kw">let </span>now = now();
-<a href=#384 id=384 data-nosnippet>384</a>    <span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
-<a href=#385 id=385 data-nosnippet>385</a>    update
-<a href=#386 id=386 data-nosnippet>386</a>        .table(Alias::new(table))
-<a href=#387 id=387 data-nosnippet>387</a>        .value(Alias::new(<span class="string">"claimed_by"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
-<a href=#388 id=388 data-nosnippet>388</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None)
-<a href=#389 id=389 data-nosnippet>389</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(job.id))
-<a href=#390 id=390 data-nosnippet>390</a>        <span class="comment">// Chỉ ghi khi job còn là của worker này (chưa hết hạn giữ và bị worker khác lấy).
-<a href=#391 id=391 data-nosnippet>391</a>        </span>.and_where(Expr::col(Alias::new(<span class="string">"claimed_by"</span>)).eq(worker));
-<a href=#392 id=392 data-nosnippet>392</a>    <span class="kw">match </span><span class="kw-2">&amp;</span>outcome {
-<a href=#393 id=393 data-nosnippet>393</a>        <span class="prelude-val">Ok</span>(()) =&gt; {
-<a href=#394 id=394 data-nosnippet>394</a>            update.value(Alias::new(<span class="string">"completed_at"</span>), now);
-<a href=#395 id=395 data-nosnippet>395</a>            <span class="comment">// Xong rồi thì không cần dữ liệu nữa: xoá đi, để link chứa token (đặt lại mật
-<a href=#396 id=396 data-nosnippet>396</a>            // khẩu, xác minh email…) không nằm lại trong bảng job thêm nhiều ngày.
-<a href=#397 id=397 data-nosnippet>397</a>            </span>update.value(Alias::new(<span class="string">"payload"</span>), <span class="string">"null"</span>);
-<a href=#398 id=398 data-nosnippet>398</a>            <span class="macro">metrics::counter!</span>(<span class="string">"jobs_completed_total"</span>).increment(<span class="number">1</span>);
-<a href=#399 id=399 data-nosnippet>399</a>        }
-<a href=#400 id=400 data-nosnippet>400</a>        <span class="prelude-val">Err</span>(error) =&gt; {
-<a href=#401 id=401 data-nosnippet>401</a>            <span class="kw">let </span>message: String = error.chars().take(MAX_ERROR_LENGTH).collect();
-<a href=#402 id=402 data-nosnippet>402</a>            update.value(Alias::new(<span class="string">"last_error"</span>), message.clone());
-<a href=#403 id=403 data-nosnippet>403</a>            <span class="kw">if </span>job.attempts &gt;= job.max_attempts {
-<a href=#404 id=404 data-nosnippet>404</a>                update.value(Alias::new(<span class="string">"failed_at"</span>), now);
-<a href=#405 id=405 data-nosnippet>405</a>                <span class="macro">tracing::error!</span>(
-<a href=#406 id=406 data-nosnippet>406</a>                    job_id = %job.id,
-<a href=#407 id=407 data-nosnippet>407</a>                    kind = %job.kind,
-<a href=#408 id=408 data-nosnippet>408</a>                    attempts = job.attempts,
-<a href=#409 id=409 data-nosnippet>409</a>                    error = %message,
-<a href=#410 id=410 data-nosnippet>410</a>                    <span class="string">"job failed for good; it is in the dead-letter queue"
-<a href=#411 id=411 data-nosnippet>411</a>                </span>);
-<a href=#412 id=412 data-nosnippet>412</a>                <span class="macro">metrics::counter!</span>(<span class="string">"jobs_failed_total"</span>).increment(<span class="number">1</span>);
-<a href=#413 id=413 data-nosnippet>413</a>            } <span class="kw">else </span>{
-<a href=#414 id=414 data-nosnippet>414</a>                update.value(Alias::new(<span class="string">"run_at"</span>), now + <span class="kw">super</span>::backoff::retry_delay(job.attempts));
-<a href=#415 id=415 data-nosnippet>415</a>                <span class="macro">tracing::warn!</span>(
-<a href=#416 id=416 data-nosnippet>416</a>                    job_id = %job.id,
-<a href=#417 id=417 data-nosnippet>417</a>                    kind = %job.kind,
-<a href=#418 id=418 data-nosnippet>418</a>                    attempts = job.attempts,
-<a href=#419 id=419 data-nosnippet>419</a>                    error = %message,
-<a href=#420 id=420 data-nosnippet>420</a>                    <span class="string">"job failed; will retry"
-<a href=#421 id=421 data-nosnippet>421</a>                </span>);
-<a href=#422 id=422 data-nosnippet>422</a>                <span class="macro">metrics::counter!</span>(<span class="string">"jobs_retried_total"</span>).increment(<span class="number">1</span>);
-<a href=#423 id=423 data-nosnippet>423</a>            }
-<a href=#424 id=424 data-nosnippet>424</a>        }
-<a href=#425 id=425 data-nosnippet>425</a>    }
-<a href=#426 id=426 data-nosnippet>426</a>    <span class="comment">// Không còn là job của worker này (hết hạn giữ, bị trả về hàng đợi): bên giữ nó bây giờ ghi kết quả.
-<a href=#427 id=427 data-nosnippet>427</a>    </span><span class="kw">if </span>database.write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected() == <span class="number">0 </span>{
-<a href=#428 id=428 data-nosnippet>428</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#429 id=429 data-nosnippet>429</a>    }
-<a href=#430 id=430 data-nosnippet>430</a>    <span class="kw">let </span>ending = Ending { registry, handlers, sweeps };
-<a href=#431 id=431 data-nosnippet>431</a>    <span class="kw">match </span><span class="kw-2">&amp;</span>outcome {
-<a href=#432 id=432 data-nosnippet>432</a>        <span class="prelude-val">Ok</span>(()) =&gt; finished(database, registry, <span class="kw-2">&amp;</span>job, <span class="prelude-val">None</span>).<span class="kw">await</span><span class="question-mark">?</span>,
-<a href=#433 id=433 data-nosnippet>433</a>        <span class="prelude-val">Err</span>(error) <span class="kw">if </span>job.attempts &gt;= job.max_attempts =&gt; {
-<a href=#434 id=434 data-nosnippet>434</a>            failed_for_good(placement, database, ending, <span class="kw-2">&amp;</span>job, error).<span class="kw">await</span>;
-<a href=#435 id=435 data-nosnippet>435</a>        }
-<a href=#436 id=436 data-nosnippet>436</a>        <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; {}
-<a href=#437 id=437 data-nosnippet>437</a>    }
-<a href=#438 id=438 data-nosnippet>438</a>    <span class="prelude-val">Ok</span>(())
-<a href=#439 id=439 data-nosnippet>439</a>}
-<a href=#440 id=440 data-nosnippet>440</a>
-<a href=#441 id=441 data-nosnippet>441</a><span class="doccomment">/// Renews the hold on job `id` every third of `lease`, until the hold is lost - then it returns the reason. It returns
-<a href=#442 id=442 data-nosnippet>442</a>/// only when the job must be stopped; if the job finishes first this future is dropped.
-<a href=#443 id=443 data-nosnippet>443</a>///
-<a href=#444 id=444 data-nosnippet>444</a>/// The hold is lost when no row has `claimed_by` as this worker any more (a command or another worker took the job),
-<a href=#445 id=445 data-nosnippet>445</a>/// or when renewals keep failing (the database cannot be reached): the job is stopped shortly before the last
-<a href=#446 id=446 data-nosnippet>446</a>/// successful renewal - or the claim, `claimed_at` - is a full `lease` old. Past that point another worker may claim
-<a href=#447 id=447 data-nosnippet>447</a>/// the job and run it too. A failed renewal is tried again sooner than the usual third of the lease, and each one is
-<a href=#448 id=448 data-nosnippet>448</a>/// cut off where the hold ends.
-<a href=#449 id=449 data-nosnippet>449</a></span><span class="kw">async fn </span>keep_claim(
-<a href=#450 id=450 data-nosnippet>450</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#451 id=451 data-nosnippet>451</a>    table: <span class="kw-2">&amp;</span>str,
-<a href=#452 id=452 data-nosnippet>452</a>    worker: <span class="kw-2">&amp;</span>str,
-<a href=#453 id=453 data-nosnippet>453</a>    id: Uuid,
-<a href=#454 id=454 data-nosnippet>454</a>    lease: Duration,
-<a href=#455 id=455 data-nosnippet>455</a>    claimed_at: Instant,
-<a href=#456 id=456 data-nosnippet>456</a>) -&gt; String {
-<a href=#457 id=457 data-nosnippet>457</a>    <span class="kw">let </span>every = std::cmp::max(lease / <span class="number">3</span>, Duration::from_millis(<span class="number">200</span>));
-<a href=#458 id=458 data-nosnippet>458</a>    <span class="kw">let </span><span class="prelude-val">Ok</span>(length) = SignedDuration::try_from(lease) <span class="kw">else </span>{
-<a href=#459 id=459 data-nosnippet>459</a>        <span class="kw">return </span><span class="string">"the lease is too long"</span>.to_owned();
-<a href=#460 id=460 data-nosnippet>460</a>    };
-<a href=#461 id=461 data-nosnippet>461</a>    <span class="comment">// Dừng sớm hơn lúc hết giữ một chút: bỏ future của job cần thời gian, và đồng hồ của worker khác có thể nhanh hơn.
-<a href=#462 id=462 data-nosnippet>462</a>    </span><span class="kw">let </span>margin = hold_margin(lease);
-<a href=#463 id=463 data-nosnippet>463</a>    <span class="comment">// Hạn thật (`claimed_until`) tính theo đồng hồ hệ thống, worker khác so với đồng hồ của nó: giả định đồng hồ các
-<a href=#464 id=464 data-nosnippet>464</a>    // máy lệch nhau (và bị chỉnh giờ giữa hai lần gia hạn) ít hơn `margin`, như mọi chỗ dùng hạn giữ của hàng đợi.
-<a href=#465 id=465 data-nosnippet>465</a>    // Đồng hồ đơn điệu (`Instant`): đo "đã bao lâu" không bị chỉnh giờ hệ thống làm lệch. `claimed_at` lấy trước lúc
-<a href=#466 id=466 data-nosnippet>466</a>    // tính `claimed_until` của lần nhận, mỗi lần gia hạn lấy trước lúc tính hạn mới: hạn thật không sớm hơn ước tính.
-<a href=#467 id=467 data-nosnippet>467</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>held_until = claimed_at + lease;
-<a href=#468 id=468 data-nosnippet>468</a>    <span class="kw">let </span><span class="kw-2">mut </span>next = claimed_at + every;
-<a href=#469 id=469 data-nosnippet>469</a>    <span class="kw">loop </span>{
-<a href=#470 id=470 data-nosnippet>470</a>        <span class="kw">let </span>stop_at = held_until.checked_sub(margin).unwrap_or(held_until);
-<a href=#471 id=471 data-nosnippet>471</a>        tokio::time::sleep_until(std::cmp::min(next, stop_at).into()).<span class="kw">await</span>;
-<a href=#472 id=472 data-nosnippet>472</a>        <span class="kw">let </span>sent = Instant::now();
-<a href=#473 id=473 data-nosnippet>473</a>        <span class="kw">if </span>sent &gt;= stop_at {
-<a href=#474 id=474 data-nosnippet>474</a>            <span class="kw">return </span><span class="macro">format!</span>(
-<a href=#475 id=475 data-nosnippet>475</a>                <span class="string">"the lease could not be renewed for {} ms; another worker may take the job"</span>,
-<a href=#476 id=476 data-nosnippet>476</a>                sent.saturating_duration_since(held_until.checked_sub(lease).unwrap_or(claimed_at))
-<a href=#477 id=477 data-nosnippet>477</a>                    .as_millis()
-<a href=#478 id=478 data-nosnippet>478</a>            );
-<a href=#479 id=479 data-nosnippet>479</a>        }
-<a href=#480 id=480 data-nosnippet>480</a>        <span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
-<a href=#481 id=481 data-nosnippet>481</a>        update
-<a href=#482 id=482 data-nosnippet>482</a>            .table(Alias::new(table))
-<a href=#483 id=483 data-nosnippet>483</a>            .value(Alias::new(<span class="string">"claimed_until"</span>), now() + length)
-<a href=#484 id=484 data-nosnippet>484</a>            .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(id))
-<a href=#485 id=485 data-nosnippet>485</a>            .and_where(Expr::col(Alias::new(<span class="string">"claimed_by"</span>)).eq(worker))
-<a href=#486 id=486 data-nosnippet>486</a>            .and_where(Expr::col(Alias::new(<span class="string">"completed_at"</span>)).is_null())
-<a href=#487 id=487 data-nosnippet>487</a>            .and_where(Expr::col(Alias::new(<span class="string">"failed_at"</span>)).is_null());
-<a href=#488 id=488 data-nosnippet>488</a>        <span class="comment">// Lần gia hạn treo (database không trả lời) không được kéo quá lúc phải dừng, cũng không quá một nhịp: bỏ nó
-<a href=#489 id=489 data-nosnippet>489</a>        // để thử lần mới (có thể trên kết nối khác). Lần bị bỏ vẫn có thể commit sau phía server: job chỉ bị giữ lâu
-<a href=#490 id=490 data-nosnippet>490</a>        // hơn (tới hạn mới đó), không chạy chồng.
-<a href=#491 id=491 data-nosnippet>491</a>        </span><span class="kw">let </span>wait = std::cmp::min(stop_at - sent, every);
-<a href=#492 id=492 data-nosnippet>492</a>        <span class="kw">let </span>renewed = tokio::time::timeout(wait, database.write().execute(<span class="kw-2">&amp;</span>update)).<span class="kw">await</span>;
-<a href=#493 id=493 data-nosnippet>493</a>        <span class="kw">match </span>renewed {
-<a href=#494 id=494 data-nosnippet>494</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(result)) <span class="kw">if </span>result.rows_affected() == <span class="number">0 </span>=&gt; {
-<a href=#495 id=495 data-nosnippet>495</a>                <span class="kw">return </span><span class="string">"another worker or a command took the job back"</span>.to_owned();
-<a href=#496 id=496 data-nosnippet>496</a>            }
-<a href=#497 id=497 data-nosnippet>497</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(<span class="kw">_</span>)) =&gt; {
-<a href=#498 id=498 data-nosnippet>498</a>                held_until = sent + lease;
-<a href=#499 id=499 data-nosnippet>499</a>                next = sent + every;
-<a href=#500 id=500 data-nosnippet>500</a>            }
-<a href=#501 id=501 data-nosnippet>501</a>            <span class="comment">// Lỗi: thử lại sớm hơn nhịp thường, tới khi gia hạn được hay tới lúc phải dừng.
-<a href=#502 id=502 data-nosnippet>502</a>            </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(error)) =&gt; {
-<a href=#503 id=503 data-nosnippet>503</a>                <span class="macro">tracing::warn!</span>(job_id = %id, error = %error, <span class="string">"cannot extend a job's lease"</span>);
-<a href=#504 id=504 data-nosnippet>504</a>                next = sent + retry_after_failure(every);
-<a href=#505 id=505 data-nosnippet>505</a>            }
-<a href=#506 id=506 data-nosnippet>506</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; {
-<a href=#507 id=507 data-nosnippet>507</a>                <span class="macro">tracing::warn!</span>(job_id = %id, <span class="string">"extending a job's lease timed out"</span>);
-<a href=#508 id=508 data-nosnippet>508</a>                next = sent + retry_after_failure(every);
-<a href=#509 id=509 data-nosnippet>509</a>            }
-<a href=#510 id=510 data-nosnippet>510</a>        }
-<a href=#511 id=511 data-nosnippet>511</a>    }
-<a href=#512 id=512 data-nosnippet>512</a>}
-<a href=#513 id=513 data-nosnippet>513</a>
-<a href=#514 id=514 data-nosnippet>514</a><span class="doccomment">/// How long before its hold ends a job is stopped (or not started): dropping the job's future takes time, and another
-<a href=#515 id=515 data-nosnippet>515</a>/// worker's clock may run ahead.
-<a href=#516 id=516 data-nosnippet>516</a></span><span class="kw">fn </span>hold_margin(lease: Duration) -&gt; Duration {
-<a href=#517 id=517 data-nosnippet>517</a>    std::cmp::min(lease / <span class="number">10</span>, Duration::from_secs(<span class="number">10</span>))
-<a href=#518 id=518 data-nosnippet>518</a>}
-<a href=#519 id=519 data-nosnippet>519</a>
-<a href=#520 id=520 data-nosnippet>520</a><span class="doccomment">/// After a failed renewal, the next one is tried after a quarter of the usual interval (at least 50 ms).
-<a href=#521 id=521 data-nosnippet>521</a></span><span class="kw">fn </span>retry_after_failure(every: Duration) -&gt; Duration {
-<a href=#522 id=522 data-nosnippet>522</a>    std::cmp::max(every / <span class="number">4</span>, Duration::from_millis(<span class="number">50</span>))
-<a href=#523 id=523 data-nosnippet>523</a>}
-<a href=#524 id=524 data-nosnippet>524</a>
-<a href=#525 id=525 data-nosnippet>525</a><span class="doccomment">/// A tenant being moved: wait this long before taking the tenant's jobs again (the first time; see [`Bounces`]).
-<a href=#526 id=526 data-nosnippet>526</a></span><span class="kw">const </span>MOVING_DELAY: SignedDuration = SignedDuration::from_secs(<span class="number">30</span>);
-<a href=#527 id=527 data-nosnippet>527</a>
-<a href=#528 id=528 data-nosnippet>528</a><span class="doccomment">/// A plan-blocked job: wait this long (when the program does not set otherwise).
-<a href=#529 id=529 data-nosnippet>529</a></span><span class="kw">const </span>BLOCKED_DELAY: SignedDuration = SignedDuration::from_secs(<span class="number">3600</span>);
-<a href=#530 id=530 data-nosnippet>530</a>
-<a href=#531 id=531 data-nosnippet>531</a><span class="doccomment">/// Jobs put back because their tenant is being moved: how many times each, so the wait grows (a tenant stuck in
-<a href=#532 id=532 data-nosnippet>532</a>/// `moving` does not bring the job back every 30 seconds forever). In memory, per worker: a restart starts again from
-<a href=#533 id=533 data-nosnippet>533</a>/// the shortest wait, which is only a few extra cheap claims.
-<a href=#534 id=534 data-nosnippet>534</a></span><span class="attr">#[derive(Default)]
-<a href=#535 id=535 data-nosnippet>535</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">struct </span>Bounces(Mutex&lt;HashMap&lt;Uuid, u32&gt;&gt;);
-<a href=#536 id=536 data-nosnippet>536</a>
-<a href=#537 id=537 data-nosnippet>537</a><span class="doccomment">/// More jobs than this are tracked: the map is cleared (the waits start again from the shortest).
-<a href=#538 id=538 data-nosnippet>538</a></span><span class="kw">const </span>BOUNCES_MAX: usize = <span class="number">10_000</span>;
-<a href=#539 id=539 data-nosnippet>539</a><span class="doccomment">/// The longest wait for a tenant being moved.
-<a href=#540 id=540 data-nosnippet>540</a></span><span class="kw">const </span>MOVING_DELAY_MAX: SignedDuration = SignedDuration::from_mins(<span class="number">15</span>);
-<a href=#541 id=541 data-nosnippet>541</a><span class="doccomment">/// A job put back this many times logs a warning once.
-<a href=#542 id=542 data-nosnippet>542</a></span><span class="kw">const </span>MOVING_WARN_AT: u32 = <span class="number">20</span>;
-<a href=#543 id=543 data-nosnippet>543</a>
-<a href=#544 id=544 data-nosnippet>544</a><span class="kw">impl </span>Bounces {
-<a href=#545 id=545 data-nosnippet>545</a>    <span class="doccomment">/// Counts one more put-back of job `id`: the wait before it runs again and how many times it was put back.
-<a href=#546 id=546 data-nosnippet>546</a>    </span><span class="kw">fn </span>bump(<span class="kw-2">&amp;</span><span class="self">self</span>, id: Uuid) -&gt; (SignedDuration, u32) {
-<a href=#547 id=547 data-nosnippet>547</a>        <span class="kw">let </span><span class="kw-2">mut </span>map = <span class="self">self</span>.<span class="number">0</span>.lock().unwrap_or_else(PoisonError::into_inner);
-<a href=#548 id=548 data-nosnippet>548</a>        <span class="kw">if </span>map.len() &gt;= BOUNCES_MAX &amp;&amp; !map.contains_key(<span class="kw-2">&amp;</span>id) {
-<a href=#549 id=549 data-nosnippet>549</a>            map.clear();
-<a href=#550 id=550 data-nosnippet>550</a>        }
-<a href=#551 id=551 data-nosnippet>551</a>        <span class="kw">let </span>times = map.entry(id).and_modify(|times| <span class="kw-2">*</span>times = times.saturating_add(<span class="number">1</span>)).or_insert(<span class="number">1</span>);
-<a href=#552 id=552 data-nosnippet>552</a>        (moving_delay(<span class="kw-2">*</span>times), <span class="kw-2">*</span>times)
-<a href=#553 id=553 data-nosnippet>553</a>    }
-<a href=#554 id=554 data-nosnippet>554</a>
-<a href=#555 id=555 data-nosnippet>555</a>    <span class="doccomment">/// The job ran (or ended): its count is no longer needed.
-<a href=#556 id=556 data-nosnippet>556</a>    </span><span class="kw">fn </span>forget(<span class="kw-2">&amp;</span><span class="self">self</span>, id: Uuid) {
-<a href=#557 id=557 data-nosnippet>557</a>        <span class="self">self</span>.<span class="number">0</span>.lock().unwrap_or_else(PoisonError::into_inner).remove(<span class="kw-2">&amp;</span>id);
-<a href=#558 id=558 data-nosnippet>558</a>    }
-<a href=#559 id=559 data-nosnippet>559</a>}
-<a href=#560 id=560 data-nosnippet>560</a>
-<a href=#561 id=561 data-nosnippet>561</a><span class="doccomment">/// Wait before the `times`-th return of a job of a tenant being moved: 30 s, doubling, up to 15 minutes.
-<a href=#562 id=562 data-nosnippet>562</a></span><span class="kw">fn </span>moving_delay(times: u32) -&gt; SignedDuration {
-<a href=#563 id=563 data-nosnippet>563</a>    <span class="kw">let </span>doublings = Ord::min(times.saturating_sub(<span class="number">1</span>), <span class="number">10</span>);
-<a href=#564 id=564 data-nosnippet>564</a>    <span class="kw">let </span>delay = MOVING_DELAY.saturating_mul(<span class="number">1_i32 </span>&lt;&lt; doublings);
-<a href=#565 id=565 data-nosnippet>565</a>    Ord::min(delay, MOVING_DELAY_MAX)
-<a href=#566 id=566 data-nosnippet>566</a>}
-<a href=#567 id=567 data-nosnippet>567</a>
-<a href=#568 id=568 data-nosnippet>568</a><span class="doccomment">/// Returns the just-claimed job to the queue, to run again after `delay`, not counting this run.
-<a href=#569 id=569 data-nosnippet>569</a></span><span class="kw">async fn </span>put_back_after(
-<a href=#570 id=570 data-nosnippet>570</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#571 id=571 data-nosnippet>571</a>    table: <span class="kw-2">&amp;</span>str,
-<a href=#572 id=572 data-nosnippet>572</a>    worker: <span class="kw-2">&amp;</span>str,
-<a href=#573 id=573 data-nosnippet>573</a>    job: <span class="kw-2">&amp;</span>ClaimedJob,
-<a href=#574 id=574 data-nosnippet>574</a>    delay: SignedDuration,
-<a href=#575 id=575 data-nosnippet>575</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#576 id=576 data-nosnippet>576</a>    <span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
-<a href=#577 id=577 data-nosnippet>577</a>    update
-<a href=#578 id=578 data-nosnippet>578</a>        .table(Alias::new(table))
-<a href=#579 id=579 data-nosnippet>579</a>        .value(Alias::new(<span class="string">"claimed_by"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
-<a href=#580 id=580 data-nosnippet>580</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None)
-<a href=#581 id=581 data-nosnippet>581</a>        .value(Alias::new(<span class="string">"attempts"</span>), Expr::col(Alias::new(<span class="string">"attempts"</span>)).sub(<span class="number">1</span>))
-<a href=#582 id=582 data-nosnippet>582</a>        .value(Alias::new(<span class="string">"run_at"</span>), now() + delay)
-<a href=#583 id=583 data-nosnippet>583</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(job.id))
-<a href=#584 id=584 data-nosnippet>584</a>        .and_where(Expr::col(Alias::new(<span class="string">"claimed_by"</span>)).eq(worker));
-<a href=#585 id=585 data-nosnippet>585</a>    database.write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#586 id=586 data-nosnippet>586</a>    <span class="macro">tracing::debug!</span>(job_id = %job.id, tenant_id = %job.tenant, <span class="string">"job put back for later"</span>);
-<a href=#587 id=587 data-nosnippet>587</a>    <span class="prelude-val">Ok</span>(())
-<a href=#588 id=588 data-nosnippet>588</a>}
-<a href=#589 id=589 data-nosnippet>589</a>
-<a href=#590 id=590 data-nosnippet>590</a><span class="doccomment">/// Returns the just-run job to the queue, due at the time `deferred` names (at least now, at most
-<a href=#591 id=591 data-nosnippet>591</a>/// [`MAX_DEFER`](super::defer::MAX_DEFER) ahead), not counting this run: the runner asked to wait (see [`Deferred`](super::defer::Deferred)).
-<a href=#592 id=592 data-nosnippet>592</a></span><span class="kw">async fn </span>put_off(
-<a href=#593 id=593 data-nosnippet>593</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#594 id=594 data-nosnippet>594</a>    table: <span class="kw-2">&amp;</span>str,
-<a href=#595 id=595 data-nosnippet>595</a>    worker: <span class="kw-2">&amp;</span>str,
-<a href=#596 id=596 data-nosnippet>596</a>    job: <span class="kw-2">&amp;</span>ClaimedJob,
-<a href=#597 id=597 data-nosnippet>597</a>    deferred: <span class="kw">super</span>::defer::Deferred,
-<a href=#598 id=598 data-nosnippet>598</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#599 id=599 data-nosnippet>599</a>    <span class="kw">let </span>ceiling = SignedDuration::try_from(<span class="kw">super</span>::defer::MAX_DEFER).unwrap_or(SignedDuration::ZERO);
-<a href=#600 id=600 data-nosnippet>600</a>    <span class="kw">let </span>delay = (deferred.at() - now()).clamp(SignedDuration::ZERO, ceiling);
-<a href=#601 id=601 data-nosnippet>601</a>    put_back_after(database, table, worker, job, delay).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#602 id=602 data-nosnippet>602</a>    <span class="macro">metrics::counter!</span>(<span class="string">"jobs_deferred_total"</span>).increment(<span class="number">1</span>);
-<a href=#603 id=603 data-nosnippet>603</a>    <span class="macro">tracing::debug!</span>(job_id = %job.id, kind = %job.kind, wait_ms = delay.as_millis(), <span class="string">"job put off by its runner"</span>);
-<a href=#604 id=604 data-nosnippet>604</a>    <span class="prelude-val">Ok</span>(())
-<a href=#605 id=605 data-nosnippet>605</a>}
-<a href=#606 id=606 data-nosnippet>606</a>
-<a href=#607 id=607 data-nosnippet>607</a><span class="doccomment">/// Ends the hold of `worker` on job `id` now, as if its lease ran out, and drops `claimed_by` (the worker stopped it at
-<a href=#608 id=608 data-nosnippet>608</a>/// shutdown; nobody holds it): the job is
-<a href=#609 id=609 data-nosnippet>609</a>/// due again at once, and this run counts like any run a stopped process did not finish — a job cut off at every
-<a href=#610 id=610 data-nosnippet>610</a>/// attempt still reaches the dead-letter queue (through [`dead_letter_stranded`], as [`STOPPED_MID_RUN`]). A job that recorded its
-<a href=#611 id=611 data-nosnippet>611</a>/// result, or that another worker took over, is left alone. Returns whether the hold was ended.
-<a href=#612 id=612 data-nosnippet>612</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>end_lease(
-<a href=#613 id=613 data-nosnippet>613</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#614 id=614 data-nosnippet>614</a>    table: <span class="kw-2">&amp;</span>str,
-<a href=#615 id=615 data-nosnippet>615</a>    worker: <span class="kw-2">&amp;</span>str,
-<a href=#616 id=616 data-nosnippet>616</a>    id: Uuid,
-<a href=#617 id=617 data-nosnippet>617</a>) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
-<a href=#618 id=618 data-nosnippet>618</a>    <span class="comment">// Bỏ cả `claimed_by`: không worker nào còn giữ job — lượt dead-letter biết lần chạy này chắc chắn đã dừng, không
-<a href=#619 id=619 data-nosnippet>619</a>    // phải chờ ân hạn dành cho worker có thể còn đang ghi kết quả.
-<a href=#620 id=620 data-nosnippet>620</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
-<a href=#621 id=621 data-nosnippet>621</a>    update
-<a href=#622 id=622 data-nosnippet>622</a>        .table(Alias::new(table))
-<a href=#623 id=623 data-nosnippet>623</a>        .value(Alias::new(<span class="string">"claimed_by"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
-<a href=#624 id=624 data-nosnippet>624</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), now())
-<a href=#625 id=625 data-nosnippet>625</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(id))
-<a href=#626 id=626 data-nosnippet>626</a>        .and_where(Expr::col(Alias::new(<span class="string">"claimed_by"</span>)).eq(worker))
-<a href=#627 id=627 data-nosnippet>627</a>        .and_where(Expr::col(Alias::new(<span class="string">"completed_at"</span>)).is_null())
-<a href=#628 id=628 data-nosnippet>628</a>        .and_where(Expr::col(Alias::new(<span class="string">"failed_at"</span>)).is_null());
-<a href=#629 id=629 data-nosnippet>629</a>    <span class="prelude-val">Ok</span>(database.write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected() &gt; <span class="number">0</span>)
-<a href=#630 id=630 data-nosnippet>630</a>}
-<a href=#631 id=631 data-nosnippet>631</a>
-<a href=#632 id=632 data-nosnippet>632</a><span class="doccomment">/// A job of a tenant that has been moved to another placement: a leftover copy at the source, not run.
-<a href=#633 id=633 data-nosnippet>633</a></span><span class="kw">async fn </span>left_over(
-<a href=#634 id=634 data-nosnippet>634</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#635 id=635 data-nosnippet>635</a>    table: <span class="kw-2">&amp;</span>str,
-<a href=#636 id=636 data-nosnippet>636</a>    worker: <span class="kw-2">&amp;</span>str,
-<a href=#637 id=637 data-nosnippet>637</a>    job: <span class="kw-2">&amp;</span>ClaimedJob,
-<a href=#638 id=638 data-nosnippet>638</a>    now_at: PlacementId,
-<a href=#639 id=639 data-nosnippet>639</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#640 id=640 data-nosnippet>640</a>    <span class="kw">let </span>message = <span class="macro">format!</span>(
-<a href=#641 id=641 data-nosnippet>641</a>        <span class="string">"the tenant's data moved to placement {now_at}; this job is a left-over copy at the old \
-<a href=#642 id=642 data-nosnippet>642</a>         placement and is not run"
-<a href=#643 id=643 data-nosnippet>643</a>    </span>);
-<a href=#644 id=644 data-nosnippet>644</a>    <span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
-<a href=#645 id=645 data-nosnippet>645</a>    update
-<a href=#646 id=646 data-nosnippet>646</a>        .table(Alias::new(table))
-<a href=#647 id=647 data-nosnippet>647</a>        .value(Alias::new(<span class="string">"claimed_by"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
-<a href=#648 id=648 data-nosnippet>648</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None)
-<a href=#649 id=649 data-nosnippet>649</a>        .value(Alias::new(<span class="string">"failed_at"</span>), now())
-<a href=#650 id=650 data-nosnippet>650</a>        .value(Alias::new(<span class="string">"last_error"</span>), message)
-<a href=#651 id=651 data-nosnippet>651</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(job.id))
-<a href=#652 id=652 data-nosnippet>652</a>        .and_where(Expr::col(Alias::new(<span class="string">"claimed_by"</span>)).eq(worker));
-<a href=#653 id=653 data-nosnippet>653</a>    database.write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#654 id=654 data-nosnippet>654</a>    <span class="macro">tracing::warn!</span>(job_id = %job.id, tenant_id = %job.tenant, <span class="string">"left-over job of a moved tenant not run"</span>);
-<a href=#655 id=655 data-nosnippet>655</a>    <span class="prelude-val">Ok</span>(())
-<a href=#656 id=656 data-nosnippet>656</a>}
-<a href=#657 id=657 data-nosnippet>657</a>
-<a href=#658 id=658 data-nosnippet>658</a><span class="doccomment">/// The error with its root cause, so operators know what to fix.
-<a href=#659 id=659 data-nosnippet>659</a></span><span class="kw">fn </span>describe(error: <span class="kw-2">&amp;</span>Error) -&gt; String {
-<a href=#660 id=660 data-nosnippet>660</a>    <span class="kw">match </span>std::error::Error::source(error) {
-<a href=#661 id=661 data-nosnippet>661</a>        <span class="prelude-val">Some</span>(source) =&gt; <span class="macro">format!</span>(<span class="string">"{}: {source}"</span>, error.code()),
-<a href=#662 id=662 data-nosnippet>662</a>        <span class="prelude-val">None </span>=&gt; <span class="macro">format!</span>(<span class="string">"{}: {}"</span>, error.code(), error.message()),
-<a href=#663 id=663 data-nosnippet>663</a>    }
-<a href=#664 id=664 data-nosnippet>664</a>}
-<a href=#665 id=665 data-nosnippet>665</a>
-<a href=#666 id=666 data-nosnippet>666</a><span class="attr">#[cfg(test)]
-<a href=#667 id=667 data-nosnippet>667</a></span><span class="kw">mod </span>tests;
+<a href=#77 id=77 data-nosnippet>77</a>    <span class="comment">// Theo lô, mỗi lô tự commit: lần dọn đầu sau khi máy nghỉ lâu không giữ người ghi duy nhất của SQLite.
+<a href=#78 id=78 data-nosnippet>78</a>    </span><span class="kw">let </span>deleted =
+<a href=#79 id=79 data-nosnippet>79</a>        <span class="kw">crate</span>::db::delete_in_batches(database.write(), <span class="kw-2">&amp;</span>table_name(module), <span class="kw-2">&amp;</span>[<span class="string">"id"</span>], expired)
+<a href=#80 id=80 data-nosnippet>80</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#81 id=81 data-nosnippet>81</a>    <span class="kw">if </span>deleted &gt; <span class="number">0 </span>{
+<a href=#82 id=82 data-nosnippet>82</a>        <span class="comment">// Dead-letter quá hạn bị xoá cùng job đã xong: ghi lại để còn dấu vết trong log.
+<a href=#83 id=83 data-nosnippet>83</a>        </span><span class="macro">tracing::info!</span>(module, deleted, <span class="string">"finished and long-failed jobs deleted"</span>);
+<a href=#84 id=84 data-nosnippet>84</a>    }
+<a href=#85 id=85 data-nosnippet>85</a>    <span class="prelude-val">Ok</span>(())
+<a href=#86 id=86 data-nosnippet>86</a>}
+<a href=#87 id=87 data-nosnippet>87</a>
+<a href=#88 id=88 data-nosnippet>88</a><span class="doccomment">/// The jobs that ran the full number of times without having a result recorded, whose run is surely over: cut off at
+<a href=#89 id=89 data-nosnippet>89</a>/// shutdown (the worker gave the hold up: no `claimed_by`) and the hold ended before `now`, or still held by a worker
+<a href=#90 id=90 data-nosnippet>90</a>/// (whose process stopped) whose hold ended before `held_before`. The extra wait of the second kind is a grace for a
+<a href=#91 id=91 data-nosnippet>91</a>/// worker that finished the job right before its hold ended and is still writing the result.
+<a href=#92 id=92 data-nosnippet>92</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>stranded(now: Timestamp, held_before: Timestamp) -&gt; Condition {
+<a href=#93 id=93 data-nosnippet>93</a>    Condition::all()
+<a href=#94 id=94 data-nosnippet>94</a>        .add(Expr::col(Alias::new(<span class="string">"completed_at"</span>)).is_null())
+<a href=#95 id=95 data-nosnippet>95</a>        .add(Expr::col(Alias::new(<span class="string">"failed_at"</span>)).is_null())
+<a href=#96 id=96 data-nosnippet>96</a>        .add(Expr::col(Alias::new(<span class="string">"attempts"</span>)).gte(Expr::col(Alias::new(<span class="string">"max_attempts"</span>))))
+<a href=#97 id=97 data-nosnippet>97</a>        .add(
+<a href=#98 id=98 data-nosnippet>98</a>            Condition::any()
+<a href=#99 id=99 data-nosnippet>99</a>                .add(
+<a href=#100 id=100 data-nosnippet>100</a>                    Condition::all()
+<a href=#101 id=101 data-nosnippet>101</a>                        .add(Expr::col(Alias::new(<span class="string">"claimed_by"</span>)).is_null())
+<a href=#102 id=102 data-nosnippet>102</a>                        .add(Expr::col(Alias::new(<span class="string">"claimed_until"</span>)).lt(now)),
+<a href=#103 id=103 data-nosnippet>103</a>                )
+<a href=#104 id=104 data-nosnippet>104</a>                .add(Expr::col(Alias::new(<span class="string">"claimed_until"</span>)).lt(held_before)),
+<a href=#105 id=105 data-nosnippet>105</a>        )
+<a href=#106 id=106 data-nosnippet>106</a>}
+<a href=#107 id=107 data-nosnippet>107</a>
+<a href=#108 id=108 data-nosnippet>108</a><span class="doccomment">/// Moves the [`stranded`] jobs of `module` on `database` to the dead-letter queue (at most [`DEAD_PER_CLEANUP`] per
+<a href=#109 id=109 data-nosnippet>109</a>/// call), ending each like a last attempt that failed: tracking row, requester told, the runner's
+<a href=#110 id=110 data-nosnippet>110</a>/// [`JobHandler::gave_up`].
+<a href=#111 id=111 data-nosnippet>111</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>dead_letter_stranded(
+<a href=#112 id=112 data-nosnippet>112</a>    placement: PlacementId,
+<a href=#113 id=113 data-nosnippet>113</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#114 id=114 data-nosnippet>114</a>    module: <span class="kw-2">&amp;</span>str,
+<a href=#115 id=115 data-nosnippet>115</a>    grace: SignedDuration,
+<a href=#116 id=116 data-nosnippet>116</a>    ending: Ending&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#117 id=117 data-nosnippet>117</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#118 id=118 data-nosnippet>118</a>    <span class="kw">let </span>now = now();
+<a href=#119 id=119 data-nosnippet>119</a>    <span class="comment">// `RETURNING`: lấy luôn các job vừa chuyển (một câu, cả SQLite và Postgres) để kết thúc chúng như lượt thử cuối
+<a href=#120 id=120 data-nosnippet>120</a>    // bị lỗi.
+<a href=#121 id=121 data-nosnippet>121</a>    </span><span class="kw">let </span>table = table_name(module);
+<a href=#122 id=122 data-nosnippet>122</a>    <span class="kw">let </span>stranded = stranded(now, now - grace);
+<a href=#123 id=123 data-nosnippet>123</a>    <span class="comment">// Theo lô (`id IN (SELECT … LIMIT n)`, chạy được trên cả hai database): lượt dọn nằm trên vòng nhận job.
+<a href=#124 id=124 data-nosnippet>124</a>    </span><span class="kw">let </span>batch = Query::select()
+<a href=#125 id=125 data-nosnippet>125</a>        .column(Alias::new(<span class="string">"id"</span>))
+<a href=#126 id=126 data-nosnippet>126</a>        .from(Alias::new(<span class="kw-2">&amp;</span>table))
+<a href=#127 id=127 data-nosnippet>127</a>        .cond_where(stranded.clone())
+<a href=#128 id=128 data-nosnippet>128</a>        .limit(DEAD_PER_CLEANUP)
+<a href=#129 id=129 data-nosnippet>129</a>        .to_owned();
+<a href=#130 id=130 data-nosnippet>130</a>    <span class="kw">let </span>exhausted = Query::update()
+<a href=#131 id=131 data-nosnippet>131</a>        .table(Alias::new(<span class="kw-2">&amp;</span>table))
+<a href=#132 id=132 data-nosnippet>132</a>        .value(Alias::new(<span class="string">"failed_at"</span>), now)
+<a href=#133 id=133 data-nosnippet>133</a>        .value(Alias::new(<span class="string">"last_error"</span>), STOPPED_MID_RUN)
+<a href=#134 id=134 data-nosnippet>134</a>        .value(Alias::new(<span class="string">"claimed_by"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
+<a href=#135 id=135 data-nosnippet>135</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None)
+<a href=#136 id=136 data-nosnippet>136</a>        .cond_where(stranded)
+<a href=#137 id=137 data-nosnippet>137</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).in_subquery(batch))
+<a href=#138 id=138 data-nosnippet>138</a>        .returning(Query::returning().columns(<span class="kw">super</span>::claim::returned_columns(<span class="kw-2">&amp;</span>table)))
+<a href=#139 id=139 data-nosnippet>139</a>        .to_owned();
+<a href=#140 id=140 data-nosnippet>140</a>    <span class="kw">let </span>moved = <span class="kw">super</span>::claim::run(database, exhausted).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#141 id=141 data-nosnippet>141</a>    <span class="kw">if </span>!moved.is_empty() {
+<a href=#142 id=142 data-nosnippet>142</a>        <span class="macro">tracing::error!</span>(
+<a href=#143 id=143 data-nosnippet>143</a>            module,
+<a href=#144 id=144 data-nosnippet>144</a>            jobs = moved.len(),
+<a href=#145 id=145 data-nosnippet>145</a>            <span class="string">"jobs moved to the dead-letter queue after the worker stopped mid-run"
+<a href=#146 id=146 data-nosnippet>146</a>        </span>);
+<a href=#147 id=147 data-nosnippet>147</a>        <span class="macro">metrics::counter!</span>(<span class="string">"jobs_failed_total"</span>)
+<a href=#148 id=148 data-nosnippet>148</a>            .increment(u64::try_from(moved.len()).unwrap_or(u64::MAX));
+<a href=#149 id=149 data-nosnippet>149</a>    }
+<a href=#150 id=150 data-nosnippet>150</a>    <span class="kw">for </span>job <span class="kw">in </span><span class="kw-2">&amp;</span>moved {
+<a href=#151 id=151 data-nosnippet>151</a>        failed_for_good(placement, database, ending, job, STOPPED_MID_RUN).<span class="kw">await</span>;
+<a href=#152 id=152 data-nosnippet>152</a>    }
+<a href=#153 id=153 data-nosnippet>153</a>    <span class="prelude-val">Ok</span>(())
+<a href=#154 id=154 data-nosnippet>154</a>}
+<a href=#155 id=155 data-nosnippet>155</a>
+<a href=#156 id=156 data-nosnippet>156</a><span class="doccomment">/// What happens once job `job` (held on `database`, placement `placement`) is in the dead-letter queue: the runner's
+<a href=#157 id=157 data-nosnippet>157</a>/// [`JobHandler::gave_up`] marks the work as failed, then its tracking row is finished as failed and the
+<a href=#158 id=158 data-nosnippet>158</a>/// requester is told. Nothing is retried once the job is in the dead-letter queue, so the hook runs at most once
+<a href=#159 id=159 data-nosnippet>159</a>/// (not at all if the process stops right before it): errors are only logged. A left-over copy of a job of a tenant
+<a href=#160 id=160 data-nosnippet>160</a>/// now on another placement ends quietly (the real job lives there); while the tenant is being moved only the hook
+<a href=#161 id=161 data-nosnippet>161</a>/// runs (the tracking row and the event would land at the old placement).
+<a href=#162 id=162 data-nosnippet>162</a></span><span class="kw">async fn </span>failed_for_good(
+<a href=#163 id=163 data-nosnippet>163</a>    placement: PlacementId,
+<a href=#164 id=164 data-nosnippet>164</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#165 id=165 data-nosnippet>165</a>    ending: Ending&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#166 id=166 data-nosnippet>166</a>    job: <span class="kw-2">&amp;</span>ClaimedJob,
+<a href=#167 id=167 data-nosnippet>167</a>    error: <span class="kw-2">&amp;</span>str,
+<a href=#168 id=168 data-nosnippet>168</a>) {
+<a href=#169 id=169 data-nosnippet>169</a>    <span class="kw">let </span>tenant = <span class="kw">if </span>job.tenant == NO_TENANT {
+<a href=#170 id=170 data-nosnippet>170</a>        <span class="prelude-val">None
+<a href=#171 id=171 data-nosnippet>171</a>    </span>} <span class="kw">else </span>{
+<a href=#172 id=172 data-nosnippet>172</a>        <span class="kw">match </span>ending.registry.tenant(job.tenant).<span class="kw">await </span>{
+<a href=#173 id=173 data-nosnippet>173</a>            <span class="prelude-val">Ok</span>(tenant) <span class="kw">if </span>tenant.placement() != placement =&gt; <span class="kw">return</span>,
+<a href=#174 id=174 data-nosnippet>174</a>            <span class="prelude-val">Ok</span>(tenant) =&gt; <span class="prelude-val">Some</span>(tenant),
+<a href=#175 id=175 data-nosnippet>175</a>            <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#176 id=176 data-nosnippet>176</a>                <span class="macro">tracing::warn!</span>(job_id = %job.id, error = %error, <span class="string">"failed job not ended: its tenant is gone"</span>);
+<a href=#177 id=177 data-nosnippet>177</a>                <span class="kw">return</span>;
+<a href=#178 id=178 data-nosnippet>178</a>            }
+<a href=#179 id=179 data-nosnippet>179</a>        }
+<a href=#180 id=180 data-nosnippet>180</a>    };
+<a href=#181 id=181 data-nosnippet>181</a>    <span class="kw">let </span>moving = tenant.as_ref().is_some_and(|tenant| tenant.status() == TenantStatus::Moving);
+<a href=#182 id=182 data-nosnippet>182</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>((kind, handler)) = ending.handlers.get_key_value(job.kind.as_str())
+<a href=#183 id=183 data-nosnippet>183</a>        &amp;&amp; <span class="kw">let </span><span class="prelude-val">Ok</span>(payload) = serde_json::from_str(<span class="kw-2">&amp;</span>job.payload)
+<a href=#184 id=184 data-nosnippet>184</a>    {
+<a href=#185 id=185 data-nosnippet>185</a>        <span class="kw">let </span>context = JobContext::claimed(
+<a href=#186 id=186 data-nosnippet>186</a>            job.id,
+<a href=#187 id=187 data-nosnippet>187</a>            job.kind.clone(),
+<a href=#188 id=188 data-nosnippet>188</a>            payload,
+<a href=#189 id=189 data-nosnippet>189</a>            job.attempts,
+<a href=#190 id=190 data-nosnippet>190</a>            tenant,
+<a href=#191 id=191 data-nosnippet>191</a>            database.clone(),
+<a href=#192 id=192 data-nosnippet>192</a>            Sweeps::of_kind(kind, ending.sweeps),
+<a href=#193 id=193 data-nosnippet>193</a>        );
+<a href=#194 id=194 data-nosnippet>194</a>        <span class="comment">// Móc của bên chạy không làm hỏng việc dọn / ghi kết quả: panic hay quá giờ chỉ ghi log.
+<a href=#195 id=195 data-nosnippet>195</a>        </span><span class="kw">let </span>hook = AssertUnwindSafe(handler.gave_up(<span class="kw-2">&amp;</span>context, error)).catch_unwind();
+<a href=#196 id=196 data-nosnippet>196</a>        <span class="kw">match </span>tokio::time::timeout(GAVE_UP_LIMIT, hook).<span class="kw">await </span>{
+<a href=#197 id=197 data-nosnippet>197</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(())) =&gt; {}
+<a href=#198 id=198 data-nosnippet>198</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(<span class="kw">_</span>)) =&gt; <span class="macro">tracing::error!</span>(job_id = %job.id, kind = %job.kind, <span class="string">"gave_up panicked"</span>),
+<a href=#199 id=199 data-nosnippet>199</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; <span class="macro">tracing::error!</span>(job_id = %job.id, kind = %job.kind, <span class="string">"gave_up timed out"</span>),
+<a href=#200 id=200 data-nosnippet>200</a>        }
+<a href=#201 id=201 data-nosnippet>201</a>    }
+<a href=#202 id=202 data-nosnippet>202</a>    <span class="kw">if </span>!moving &amp;&amp; <span class="kw">let </span><span class="prelude-val">Err</span>(failure) = finished(database, ending.registry, job, <span class="prelude-val">Some</span>(error)).<span class="kw">await </span>{
+<a href=#203 id=203 data-nosnippet>203</a>        <span class="macro">tracing::warn!</span>(job_id = %job.id, error = %failure, <span class="string">"failed job's tracking row not finished"</span>);
+<a href=#204 id=204 data-nosnippet>204</a>    }
+<a href=#205 id=205 data-nosnippet>205</a>}
+<a href=#206 id=206 data-nosnippet>206</a>
+<a href=#207 id=207 data-nosnippet>207</a><span class="doccomment">/// Finishes the tracking row of job `job`, if any, and tells the requester: `error` is `None` when it
+<a href=#208 id=208 data-nosnippet>208</a>/// succeeded. A failure to record the event does not run the job again: the job is over.
+<a href=#209 id=209 data-nosnippet>209</a></span><span class="kw">async fn </span>finished(
+<a href=#210 id=210 data-nosnippet>210</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#211 id=211 data-nosnippet>211</a>    registry: <span class="kw-2">&amp;</span>DatabaseRegistry,
+<a href=#212 id=212 data-nosnippet>212</a>    job: <span class="kw-2">&amp;</span>ClaimedJob,
+<a href=#213 id=213 data-nosnippet>213</a>    error: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
+<a href=#214 id=214 data-nosnippet>214</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#215 id=215 data-nosnippet>215</a>    <span class="kw">crate</span>::job::runs::finish(database.write(), job.id, error).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#216 id=216 data-nosnippet>216</a>    <span class="kw">if </span>job.tenant != NO_TENANT
+<a href=#217 id=217 data-nosnippet>217</a>        &amp;&amp; <span class="kw">let </span><span class="prelude-val">Ok</span>(tenant) = registry.tenant(job.tenant).<span class="kw">await
+<a href=#218 id=218 data-nosnippet>218</a>        </span>&amp;&amp; <span class="kw">let </span><span class="prelude-val">Err</span>(error) = <span class="kw">crate</span>::job::runs::announce(<span class="kw-2">&amp;</span>tenant, job.id, error.is_some()).<span class="kw">await
+<a href=#219 id=219 data-nosnippet>219</a>    </span>{
+<a href=#220 id=220 data-nosnippet>220</a>        <span class="macro">tracing::warn!</span>(job_id = %job.id, error = %error, <span class="string">"job_finished event not recorded"</span>);
+<a href=#221 id=221 data-nosnippet>221</a>    }
+<a href=#222 id=222 data-nosnippet>222</a>    <span class="prelude-val">Ok</span>(())
+<a href=#223 id=223 data-nosnippet>223</a>}
+<a href=#224 id=224 data-nosnippet>224</a>
+<a href=#225 id=225 data-nosnippet>225</a><span class="doccomment">/// Runs a claimed job and records the result.
+<a href=#226 id=226 data-nosnippet>226</a>///
+<a href=#227 id=227 data-nosnippet>227</a>/// A tenant being moved to another placement (`moving`): the job is returned to the queue, the run is not
+<a href=#228 id=228 data-nosnippet>228</a>/// counted - the tenant's data is being copied, and the job runs at the destination after the move finishes.
+<a href=#229 id=229 data-nosnippet>229</a>/// A tenant already on another placement: this job row is a leftover copy at the source (a move with
+<a href=#230 id=230 data-nosnippet>230</a>/// `keep_source`) - it is not run, and is marked permanently failed. Everything a job needs to run: the
+<a href=#231 id=231 data-nosnippet>231</a>/// database registry (to find the tenant), the per-kind runner, the plan condition.
+<a href=#232 id=232 data-nosnippet>232</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">struct </span>JobEnv&lt;<span class="lifetime">'a</span>&gt; {
+<a href=#233 id=233 data-nosnippet>233</a>    <span class="kw">pub</span>(<span class="kw">super</span>) bounces: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Bounces,
+<a href=#234 id=234 data-nosnippet>234</a>    <span class="kw">pub</span>(<span class="kw">super</span>) registry: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>DatabaseRegistry,
+<a href=#235 id=235 data-nosnippet>235</a>    <span class="kw">pub</span>(<span class="kw">super</span>) handlers: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>HashMap&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Arc&lt;<span class="kw">dyn </span>JobHandler&gt;&gt;,
+<a href=#236 id=236 data-nosnippet>236</a>    <span class="kw">pub</span>(<span class="kw">super</span>) sweeps: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>HashMap&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Sweeps&gt;,
+<a href=#237 id=237 data-nosnippet>237</a>    <span class="kw">pub</span>(<span class="kw">super</span>) timeouts: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>HashMap&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Duration&gt;,
+<a href=#238 id=238 data-nosnippet>238</a>    <span class="kw">pub</span>(<span class="kw">super</span>) gate: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Gate,
+<a href=#239 id=239 data-nosnippet>239</a>    <span class="kw">pub</span>(<span class="kw">super</span>) lease: Duration,
+<a href=#240 id=240 data-nosnippet>240</a>    <span class="doccomment">/// When the job was claimed: taken before the claim computed `claimed_until`, so the hold lasts at least `lease`
+<a href=#241 id=241 data-nosnippet>241</a>    /// from it.
+<a href=#242 id=242 data-nosnippet>242</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) claimed_at: Instant,
+<a href=#243 id=243 data-nosnippet>243</a>}
+<a href=#244 id=244 data-nosnippet>244</a>
+<a href=#245 id=245 data-nosnippet>245</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>run_job(
+<a href=#246 id=246 data-nosnippet>246</a>    placement: PlacementId,
+<a href=#247 id=247 data-nosnippet>247</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#248 id=248 data-nosnippet>248</a>    env: <span class="kw-2">&amp;</span>JobEnv&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#249 id=249 data-nosnippet>249</a>    table: <span class="kw-2">&amp;</span>str,
+<a href=#250 id=250 data-nosnippet>250</a>    worker: <span class="kw-2">&amp;</span>str,
+<a href=#251 id=251 data-nosnippet>251</a>    job: ClaimedJob,
+<a href=#252 id=252 data-nosnippet>252</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#253 id=253 data-nosnippet>253</a>    <span class="kw">let </span>JobEnv { registry, handlers, sweeps, timeouts, gate, lease, bounces, claimed_at } = env;
+<a href=#254 id=254 data-nosnippet>254</a>    <span class="comment">// Khách của job (`NO_TENANT`: job của cả database). Khách không còn: một lần lỗi như mọi lỗi.
+<a href=#255 id=255 data-nosnippet>255</a>    </span><span class="kw">let </span>tenant = <span class="kw">if </span>job.tenant == NO_TENANT {
+<a href=#256 id=256 data-nosnippet>256</a>        <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>)
+<a href=#257 id=257 data-nosnippet>257</a>    } <span class="kw">else </span>{
+<a href=#258 id=258 data-nosnippet>258</a>        registry.tenant(job.tenant).<span class="kw">await</span>.map(<span class="prelude-val">Some</span>).map_err(|error| describe(<span class="kw-2">&amp;</span>error))
+<a href=#259 id=259 data-nosnippet>259</a>    };
+<a href=#260 id=260 data-nosnippet>260</a>    <span class="kw">if let </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(tenant)) = <span class="kw-2">&amp;</span>tenant {
+<a href=#261 id=261 data-nosnippet>261</a>        <span class="kw">if </span>tenant.status() == TenantStatus::Moving {
+<a href=#262 id=262 data-nosnippet>262</a>            <span class="kw">let </span>(delay, times) = bounces.bump(job.id);
+<a href=#263 id=263 data-nosnippet>263</a>            <span class="kw">if </span>times == MOVING_WARN_AT {
+<a href=#264 id=264 data-nosnippet>264</a>                <span class="macro">tracing::warn!</span>(
+<a href=#265 id=265 data-nosnippet>265</a>                    job_id = %job.id, kind = %job.kind, tenant_id = %job.tenant, times,
+<a href=#266 id=266 data-nosnippet>266</a>                    <span class="string">"a job keeps waiting for its tenant, which stays `moving`: check the tenant's move or split run"
+<a href=#267 id=267 data-nosnippet>267</a>                </span>);
+<a href=#268 id=268 data-nosnippet>268</a>            }
+<a href=#269 id=269 data-nosnippet>269</a>            <span class="kw">return </span>put_back_after(database, table, worker, <span class="kw-2">&amp;</span>job, delay).<span class="kw">await</span>;
+<a href=#270 id=270 data-nosnippet>270</a>        }
+<a href=#271 id=271 data-nosnippet>271</a>        bounces.forget(job.id);
+<a href=#272 id=272 data-nosnippet>272</a>        <span class="kw">if </span>tenant.placement() != placement {
+<a href=#273 id=273 data-nosnippet>273</a>            <span class="kw">return </span>left_over(database, table, worker, <span class="kw-2">&amp;</span>job, tenant.placement()).<span class="kw">await</span>;
+<a href=#274 id=274 data-nosnippet>274</a>        }
+<a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">let </span>module = <span class="kw">crate</span>::job::module_of(<span class="kw-2">&amp;</span>job.kind).unwrap_or_default();
+<a href=#276 id=276 data-nosnippet>276</a>        <span class="kw">if </span>gate.blocks(module, tenant).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#277 id=277 data-nosnippet>277</a>            <span class="macro">metrics::counter!</span>(<span class="string">"entitlement_denials_total"</span>, <span class="string">"kind" </span>=&gt; <span class="string">"job"</span>).increment(<span class="number">1</span>);
+<a href=#278 id=278 data-nosnippet>278</a>            <span class="kw">let </span>delay = gate.delay.unwrap_or(BLOCKED_DELAY);
+<a href=#279 id=279 data-nosnippet>279</a>            <span class="kw">return </span>put_back_after(database, table, worker, <span class="kw-2">&amp;</span>job, delay).<span class="kw">await</span>;
+<a href=#280 id=280 data-nosnippet>280</a>        }
+<a href=#281 id=281 data-nosnippet>281</a>    }
+<a href=#282 id=282 data-nosnippet>282</a>    <span class="kw">let </span>outcome = <span class="kw">match </span>(handlers.get_key_value(job.kind.as_str()), tenant) {
+<a href=#283 id=283 data-nosnippet>283</a>        (<span class="prelude-val">None</span>, <span class="kw">_</span>) =&gt; <span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"no handler is registered for job kind `{}`"</span>, job.kind)),
+<a href=#284 id=284 data-nosnippet>284</a>        (<span class="kw">_</span>, <span class="prelude-val">Err</span>(error)) =&gt; <span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"tenant `{}`: {error}"</span>, job.tenant)),
+<a href=#285 id=285 data-nosnippet>285</a>        (<span class="prelude-val">Some</span>((kind, handler)), <span class="prelude-val">Ok</span>(tenant)) =&gt; <span class="kw">match </span>serde_json::from_str(<span class="kw-2">&amp;</span>job.payload) {
+<a href=#286 id=286 data-nosnippet>286</a>            <span class="prelude-val">Err</span>(error) =&gt; <span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"the payload is not valid JSON: {error}"</span>)),
+<a href=#287 id=287 data-nosnippet>287</a>            <span class="prelude-val">Ok</span>(payload) =&gt; {
+<a href=#288 id=288 data-nosnippet>288</a>                <span class="kw">let </span>context = JobContext::claimed(
+<a href=#289 id=289 data-nosnippet>289</a>                    job.id,
+<a href=#290 id=290 data-nosnippet>290</a>                    job.kind.clone(),
+<a href=#291 id=291 data-nosnippet>291</a>                    payload,
+<a href=#292 id=292 data-nosnippet>292</a>                    job.attempts,
+<a href=#293 id=293 data-nosnippet>293</a>                    tenant,
+<a href=#294 id=294 data-nosnippet>294</a>                    database.clone(),
+<a href=#295 id=295 data-nosnippet>295</a>                    Sweeps::of_kind(kind, sweeps),
+<a href=#296 id=296 data-nosnippet>296</a>                );
+<a href=#297 id=297 data-nosnippet>297</a>                <span class="comment">// Mặc định dừng trước khi hết hạn giữ, để không worker nào khác chạy chồng. Loại
+<a href=#298 id=298 data-nosnippet>298</a>                // job khai thời gian dài hơn (`JobRegistration::timeout`) thì gia hạn giữ trong lúc
+<a href=#299 id=299 data-nosnippet>299</a>                // chạy. Hạn giữ tính từ lúc nhận, không từ lúc chạy: tra khách / gói chậm (database
+<a href=#300 id=300 data-nosnippet>300</a>                // bận) đã ăn bớt phần của nó.
+<a href=#301 id=301 data-nosnippet>301</a>                </span><span class="kw">let </span>held = (<span class="kw-2">*</span>claimed_at + <span class="kw-2">*</span>lease).saturating_duration_since(Instant::now());
+<a href=#302 id=302 data-nosnippet>302</a>                <span class="kw">if </span>held &lt;= hold_margin(<span class="kw-2">*</span>lease) {
+<a href=#303 id=303 data-nosnippet>303</a>                    <span class="comment">// Hạn giữ (gần) hết trước khi kịp chạy (tra khách / gói chậm): không chạy — worker khác có thể sắp
+<a href=#304 id=304 data-nosnippet>304</a>                    // nhận. Trả lại hàng đợi, không tính lượt này (job chưa chạy bước nào); worker khác đã nhận thì
+<a href=#305 id=305 data-nosnippet>305</a>                    // điều kiện `claimed_by` không cho đụng.
+<a href=#306 id=306 data-nosnippet>306</a>                    </span><span class="macro">tracing::warn!</span>(job_id = %job.id, kind = %job.kind, <span class="string">"job not run: its hold ended before it started"</span>);
+<a href=#307 id=307 data-nosnippet>307</a>                    <span class="kw">return </span>put_back_after(database, table, worker, <span class="kw-2">&amp;</span>job, SignedDuration::ZERO)
+<a href=#308 id=308 data-nosnippet>308</a>                        .<span class="kw">await</span>;
+<a href=#309 id=309 data-nosnippet>309</a>                }
+<a href=#310 id=310 data-nosnippet>310</a>                <span class="kw">let </span>short = std::cmp::max(held.saturating_sub(Duration::from_secs(<span class="number">30</span>)), held / <span class="number">2</span>);
+<a href=#311 id=311 data-nosnippet>311</a>                <span class="kw">let </span>limit = timeouts.get(job.kind.as_str()).copied().unwrap_or(short);
+<a href=#312 id=312 data-nosnippet>312</a>                <span class="comment">// Handler panic: ghi như một lần lỗi (thử lại, rồi vào dead-letter queue) thay
+<a href=#313 id=313 data-nosnippet>313</a>                // vì để job nằm đó tới hết hạn giữ rồi chạy lại mãi.
+<a href=#314 id=314 data-nosnippet>314</a>                // Span của job mang khách: mọi log trong lúc chạy tra được theo khách.
+<a href=#315 id=315 data-nosnippet>315</a>                // Tên theo semantic conventions của messaging (`process &lt;đích&gt;`): mỗi loại job là một đích.
+<a href=#316 id=316 data-nosnippet>316</a>                </span><span class="kw">let </span>span_name = <span class="macro">format!</span>(<span class="string">"process {}"</span>, job.kind);
+<a href=#317 id=317 data-nosnippet>317</a>                <span class="kw">let </span>span = <span class="macro">tracing::info_span!</span>(
+<a href=#318 id=318 data-nosnippet>318</a>                    <span class="string">"job"</span>,
+<a href=#319 id=319 data-nosnippet>319</a>                    job_id = %job.id,
+<a href=#320 id=320 data-nosnippet>320</a>                    kind = %job.kind,
+<a href=#321 id=321 data-nosnippet>321</a>                    tenant_id = tracing::field::Empty,
+<a href=#322 id=322 data-nosnippet>322</a>                    <span class="string">"otel.name" </span>= span_name.as_str(),
+<a href=#323 id=323 data-nosnippet>323</a>                    <span class="string">"otel.kind" </span>= <span class="string">"consumer"</span>,
+<a href=#324 id=324 data-nosnippet>324</a>                    <span class="string">"messaging.operation.type" </span>= <span class="string">"process"</span>,
+<a href=#325 id=325 data-nosnippet>325</a>                    <span class="string">"messaging.destination.name" </span>= %job.kind,
+<a href=#326 id=326 data-nosnippet>326</a>                    <span class="string">"messaging.message.id" </span>= %job.id,
+<a href=#327 id=327 data-nosnippet>327</a>                );
+<a href=#328 id=328 data-nosnippet>328</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(tenant) = <span class="kw-2">&amp;</span>context.tenant {
+<a href=#329 id=329 data-nosnippet>329</a>                    span.record(<span class="string">"tenant_id"</span>, tracing::field::display(tenant.id()));
+<a href=#330 id=330 data-nosnippet>330</a>                }
+<a href=#331 id=331 data-nosnippet>331</a>                <span class="comment">// Nối vào trace của request đã xếp job (nếu bảng lưu `traceparent`).
+<a href=#332 id=332 data-nosnippet>332</a>                </span><span class="kw">crate</span>::telemetry::follow(<span class="kw-2">&amp;</span>span, job.traceparent.as_deref());
+<a href=#333 id=333 data-nosnippet>333</a>                <span class="kw">let </span>run =
+<a href=#334 id=334 data-nosnippet>334</a>                    AssertUnwindSafe(tracing::Instrument::instrument(handler.run(<span class="kw-2">&amp;</span>context), span))
+<a href=#335 id=335 data-nosnippet>335</a>                        .catch_unwind();
+<a href=#336 id=336 data-nosnippet>336</a>                <span class="kw">let </span>timed = tokio::time::timeout(limit, run);
+<a href=#337 id=337 data-nosnippet>337</a>                <span class="kw">let </span>outcome = <span class="kw">if </span>limit &gt; short {
+<a href=#338 id=338 data-nosnippet>338</a>                    <span class="comment">// `select!` chạy hai việc cùng lúc và lấy việc xong trước: job xong thì bỏ
+<a href=#339 id=339 data-nosnippet>339</a>                    // vòng gia hạn; mất quyền giữ thì bỏ (drop) future của job — job bị dừng.
+<a href=#340 id=340 data-nosnippet>340</a>                    // `biased`: xét vòng gia hạn trước — hạn giữ đã qua thì nó trả ngay, handler không chạy bước nào.
+<a href=#341 id=341 data-nosnippet>341</a>                    </span><span class="macro">tokio::select!</span> {
+<a href=#342 id=342 data-nosnippet>342</a>                        biased;
+<a href=#343 id=343 data-nosnippet>343</a>                        lost = keep_claim(database, table, worker, job.id, <span class="kw-2">*</span>lease, <span class="kw-2">*</span>claimed_at) =&gt; {
+<a href=#344 id=344 data-nosnippet>344</a>                            <span class="macro">tracing::warn!</span>(
+<a href=#345 id=345 data-nosnippet>345</a>                                job_id = %job.id,
+<a href=#346 id=346 data-nosnippet>346</a>                                kind = %job.kind,
+<a href=#347 id=347 data-nosnippet>347</a>                                error = %lost,
+<a href=#348 id=348 data-nosnippet>348</a>                                <span class="string">"job stopped: this worker lost its claim on it"
+<a href=#349 id=349 data-nosnippet>349</a>                            </span>);
+<a href=#350 id=350 data-nosnippet>350</a>                            <span class="prelude-val">None
+<a href=#351 id=351 data-nosnippet>351</a>                        </span>}
+<a href=#352 id=352 data-nosnippet>352</a>                        outcome = timed =&gt; <span class="prelude-val">Some</span>(outcome),
+<a href=#353 id=353 data-nosnippet>353</a>                    }
+<a href=#354 id=354 data-nosnippet>354</a>                } <span class="kw">else </span>{
+<a href=#355 id=355 data-nosnippet>355</a>                    <span class="prelude-val">Some</span>(timed.<span class="kw">await</span>)
+<a href=#356 id=356 data-nosnippet>356</a>                };
+<a href=#357 id=357 data-nosnippet>357</a>                <span class="kw">match </span>outcome {
+<a href=#358 id=358 data-nosnippet>358</a>                    <span class="comment">// Không còn là job của worker này: không ghi kết quả (lệnh ghi bên dưới chỉ ghi
+<a href=#359 id=359 data-nosnippet>359</a>                    // khi `claimed_by` còn là worker này nên cũng không ghi được).
+<a href=#360 id=360 data-nosnippet>360</a>                    </span><span class="prelude-val">None </span>=&gt; <span class="kw">return </span><span class="prelude-val">Ok</span>(()),
+<a href=#361 id=361 data-nosnippet>361</a>                    <span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(())))) =&gt; <span class="prelude-val">Ok</span>(()),
+<a href=#362 id=362 data-nosnippet>362</a>                    <span class="comment">// Khách mà job làm việc trên đó đang dời (job của cả database ghi vào khách): chưa chạy
+<a href=#363 id=363 data-nosnippet>363</a>                    // được, không phải lỗi của job — trả về hàng đợi như job của khách đang dời.
+<a href=#364 id=364 data-nosnippet>364</a>                    </span><span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(error)))) <span class="kw">if </span>error.code() == <span class="string">"tenant_moving" </span>=&gt; {
+<a href=#365 id=365 data-nosnippet>365</a>                        <span class="kw">let </span>(delay, <span class="kw">_</span>) = bounces.bump(job.id);
+<a href=#366 id=366 data-nosnippet>366</a>                        <span class="kw">return </span>put_back_after(database, table, worker, <span class="kw-2">&amp;</span>job, delay).<span class="kw">await</span>;
+<a href=#367 id=367 data-nosnippet>367</a>                    }
+<a href=#368 id=368 data-nosnippet>368</a>                    <span class="comment">// Bên chạy xin hoãn (hạn mức chưa cho): trả về hàng đợi tới lúc nó nêu, không tính lượt này.
+<a href=#369 id=369 data-nosnippet>369</a>                    </span><span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(error))))
+<a href=#370 id=370 data-nosnippet>370</a>                        <span class="kw">if let </span><span class="prelude-val">Some</span>(deferred) = <span class="kw">super</span>::defer::Deferred::of(<span class="kw-2">&amp;</span>error) =&gt;
+<a href=#371 id=371 data-nosnippet>371</a>                    {
+<a href=#372 id=372 data-nosnippet>372</a>                        bounces.forget(job.id);
+<a href=#373 id=373 data-nosnippet>373</a>                        <span class="kw">return </span>put_off(database, table, worker, <span class="kw-2">&amp;</span>job, deferred).<span class="kw">await</span>;
+<a href=#374 id=374 data-nosnippet>374</a>                    }
+<a href=#375 id=375 data-nosnippet>375</a>                    <span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(error)))) =&gt; <span class="prelude-val">Err</span>(describe(<span class="kw-2">&amp;</span>error)),
+<a href=#376 id=376 data-nosnippet>376</a>                    <span class="prelude-val">Some</span>(<span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(<span class="kw">_</span>))) =&gt; <span class="prelude-val">Err</span>(<span class="string">"the job handler panicked"</span>.to_owned()),
+<a href=#377 id=377 data-nosnippet>377</a>                    <span class="prelude-val">Some</span>(<span class="prelude-val">Err</span>(<span class="kw">_</span>)) =&gt; <span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"timed out after {} seconds"</span>, limit.as_secs())),
+<a href=#378 id=378 data-nosnippet>378</a>                }
+<a href=#379 id=379 data-nosnippet>379</a>            }
+<a href=#380 id=380 data-nosnippet>380</a>        },
+<a href=#381 id=381 data-nosnippet>381</a>    };
+<a href=#382 id=382 data-nosnippet>382</a>    <span class="comment">// Tới đây job không bị trả về vì khách đang dời: bỏ bộ đếm (kể cả job của cả database, không qua nhánh khách).
+<a href=#383 id=383 data-nosnippet>383</a>    </span>bounces.forget(job.id);
+<a href=#384 id=384 data-nosnippet>384</a>    <span class="kw">let </span>now = now();
+<a href=#385 id=385 data-nosnippet>385</a>    <span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
+<a href=#386 id=386 data-nosnippet>386</a>    update
+<a href=#387 id=387 data-nosnippet>387</a>        .table(Alias::new(table))
+<a href=#388 id=388 data-nosnippet>388</a>        .value(Alias::new(<span class="string">"claimed_by"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
+<a href=#389 id=389 data-nosnippet>389</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None)
+<a href=#390 id=390 data-nosnippet>390</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(job.id))
+<a href=#391 id=391 data-nosnippet>391</a>        <span class="comment">// Chỉ ghi khi job còn là của worker này (chưa hết hạn giữ và bị worker khác lấy).
+<a href=#392 id=392 data-nosnippet>392</a>        </span>.and_where(Expr::col(Alias::new(<span class="string">"claimed_by"</span>)).eq(worker));
+<a href=#393 id=393 data-nosnippet>393</a>    <span class="kw">match </span><span class="kw-2">&amp;</span>outcome {
+<a href=#394 id=394 data-nosnippet>394</a>        <span class="prelude-val">Ok</span>(()) =&gt; {
+<a href=#395 id=395 data-nosnippet>395</a>            update.value(Alias::new(<span class="string">"completed_at"</span>), now);
+<a href=#396 id=396 data-nosnippet>396</a>            <span class="comment">// Xong rồi thì không cần dữ liệu nữa: xoá đi, để link chứa token (đặt lại mật
+<a href=#397 id=397 data-nosnippet>397</a>            // khẩu, xác minh email…) không nằm lại trong bảng job thêm nhiều ngày.
+<a href=#398 id=398 data-nosnippet>398</a>            </span>update.value(Alias::new(<span class="string">"payload"</span>), <span class="string">"null"</span>);
+<a href=#399 id=399 data-nosnippet>399</a>            <span class="macro">metrics::counter!</span>(<span class="string">"jobs_completed_total"</span>).increment(<span class="number">1</span>);
+<a href=#400 id=400 data-nosnippet>400</a>        }
+<a href=#401 id=401 data-nosnippet>401</a>        <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#402 id=402 data-nosnippet>402</a>            <span class="kw">let </span>message: String = error.chars().take(MAX_ERROR_LENGTH).collect();
+<a href=#403 id=403 data-nosnippet>403</a>            update.value(Alias::new(<span class="string">"last_error"</span>), message.clone());
+<a href=#404 id=404 data-nosnippet>404</a>            <span class="kw">if </span>job.attempts &gt;= job.max_attempts {
+<a href=#405 id=405 data-nosnippet>405</a>                update.value(Alias::new(<span class="string">"failed_at"</span>), now);
+<a href=#406 id=406 data-nosnippet>406</a>                <span class="macro">tracing::error!</span>(
+<a href=#407 id=407 data-nosnippet>407</a>                    job_id = %job.id,
+<a href=#408 id=408 data-nosnippet>408</a>                    kind = %job.kind,
+<a href=#409 id=409 data-nosnippet>409</a>                    attempts = job.attempts,
+<a href=#410 id=410 data-nosnippet>410</a>                    error = %message,
+<a href=#411 id=411 data-nosnippet>411</a>                    <span class="string">"job failed for good; it is in the dead-letter queue"
+<a href=#412 id=412 data-nosnippet>412</a>                </span>);
+<a href=#413 id=413 data-nosnippet>413</a>                <span class="macro">metrics::counter!</span>(<span class="string">"jobs_failed_total"</span>).increment(<span class="number">1</span>);
+<a href=#414 id=414 data-nosnippet>414</a>            } <span class="kw">else </span>{
+<a href=#415 id=415 data-nosnippet>415</a>                update.value(Alias::new(<span class="string">"run_at"</span>), now + <span class="kw">super</span>::backoff::retry_delay(job.attempts));
+<a href=#416 id=416 data-nosnippet>416</a>                <span class="macro">tracing::warn!</span>(
+<a href=#417 id=417 data-nosnippet>417</a>                    job_id = %job.id,
+<a href=#418 id=418 data-nosnippet>418</a>                    kind = %job.kind,
+<a href=#419 id=419 data-nosnippet>419</a>                    attempts = job.attempts,
+<a href=#420 id=420 data-nosnippet>420</a>                    error = %message,
+<a href=#421 id=421 data-nosnippet>421</a>                    <span class="string">"job failed; will retry"
+<a href=#422 id=422 data-nosnippet>422</a>                </span>);
+<a href=#423 id=423 data-nosnippet>423</a>                <span class="macro">metrics::counter!</span>(<span class="string">"jobs_retried_total"</span>).increment(<span class="number">1</span>);
+<a href=#424 id=424 data-nosnippet>424</a>            }
+<a href=#425 id=425 data-nosnippet>425</a>        }
+<a href=#426 id=426 data-nosnippet>426</a>    }
+<a href=#427 id=427 data-nosnippet>427</a>    <span class="comment">// Không còn là job của worker này (hết hạn giữ, bị trả về hàng đợi): bên giữ nó bây giờ ghi kết quả.
+<a href=#428 id=428 data-nosnippet>428</a>    </span><span class="kw">if </span>database.write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected() == <span class="number">0 </span>{
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#430 id=430 data-nosnippet>430</a>    }
+<a href=#431 id=431 data-nosnippet>431</a>    <span class="kw">let </span>ending = Ending { registry, handlers, sweeps };
+<a href=#432 id=432 data-nosnippet>432</a>    <span class="kw">match </span><span class="kw-2">&amp;</span>outcome {
+<a href=#433 id=433 data-nosnippet>433</a>        <span class="prelude-val">Ok</span>(()) =&gt; finished(database, registry, <span class="kw-2">&amp;</span>job, <span class="prelude-val">None</span>).<span class="kw">await</span><span class="question-mark">?</span>,
+<a href=#434 id=434 data-nosnippet>434</a>        <span class="prelude-val">Err</span>(error) <span class="kw">if </span>job.attempts &gt;= job.max_attempts =&gt; {
+<a href=#435 id=435 data-nosnippet>435</a>            failed_for_good(placement, database, ending, <span class="kw-2">&amp;</span>job, error).<span class="kw">await</span>;
+<a href=#436 id=436 data-nosnippet>436</a>        }
+<a href=#437 id=437 data-nosnippet>437</a>        <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; {}
+<a href=#438 id=438 data-nosnippet>438</a>    }
+<a href=#439 id=439 data-nosnippet>439</a>    <span class="prelude-val">Ok</span>(())
+<a href=#440 id=440 data-nosnippet>440</a>}
+<a href=#441 id=441 data-nosnippet>441</a>
+<a href=#442 id=442 data-nosnippet>442</a><span class="doccomment">/// Renews the hold on job `id` every third of `lease`, until the hold is lost - then it returns the reason. It returns
+<a href=#443 id=443 data-nosnippet>443</a>/// only when the job must be stopped; if the job finishes first this future is dropped.
+<a href=#444 id=444 data-nosnippet>444</a>///
+<a href=#445 id=445 data-nosnippet>445</a>/// The hold is lost when no row has `claimed_by` as this worker any more (a command or another worker took the job),
+<a href=#446 id=446 data-nosnippet>446</a>/// or when renewals keep failing (the database cannot be reached): the job is stopped shortly before the last
+<a href=#447 id=447 data-nosnippet>447</a>/// successful renewal - or the claim, `claimed_at` - is a full `lease` old. Past that point another worker may claim
+<a href=#448 id=448 data-nosnippet>448</a>/// the job and run it too. A failed renewal is tried again sooner than the usual third of the lease, and each one is
+<a href=#449 id=449 data-nosnippet>449</a>/// cut off where the hold ends.
+<a href=#450 id=450 data-nosnippet>450</a></span><span class="kw">async fn </span>keep_claim(
+<a href=#451 id=451 data-nosnippet>451</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#452 id=452 data-nosnippet>452</a>    table: <span class="kw-2">&amp;</span>str,
+<a href=#453 id=453 data-nosnippet>453</a>    worker: <span class="kw-2">&amp;</span>str,
+<a href=#454 id=454 data-nosnippet>454</a>    id: Uuid,
+<a href=#455 id=455 data-nosnippet>455</a>    lease: Duration,
+<a href=#456 id=456 data-nosnippet>456</a>    claimed_at: Instant,
+<a href=#457 id=457 data-nosnippet>457</a>) -&gt; String {
+<a href=#458 id=458 data-nosnippet>458</a>    <span class="kw">let </span>every = std::cmp::max(lease / <span class="number">3</span>, Duration::from_millis(<span class="number">200</span>));
+<a href=#459 id=459 data-nosnippet>459</a>    <span class="kw">let </span><span class="prelude-val">Ok</span>(length) = SignedDuration::try_from(lease) <span class="kw">else </span>{
+<a href=#460 id=460 data-nosnippet>460</a>        <span class="kw">return </span><span class="string">"the lease is too long"</span>.to_owned();
+<a href=#461 id=461 data-nosnippet>461</a>    };
+<a href=#462 id=462 data-nosnippet>462</a>    <span class="comment">// Dừng sớm hơn lúc hết giữ một chút: bỏ future của job cần thời gian, và đồng hồ của worker khác có thể nhanh hơn.
+<a href=#463 id=463 data-nosnippet>463</a>    </span><span class="kw">let </span>margin = hold_margin(lease);
+<a href=#464 id=464 data-nosnippet>464</a>    <span class="comment">// Hạn thật (`claimed_until`) tính theo đồng hồ hệ thống, worker khác so với đồng hồ của nó: giả định đồng hồ các
+<a href=#465 id=465 data-nosnippet>465</a>    // máy lệch nhau (và bị chỉnh giờ giữa hai lần gia hạn) ít hơn `margin`, như mọi chỗ dùng hạn giữ của hàng đợi.
+<a href=#466 id=466 data-nosnippet>466</a>    // Đồng hồ đơn điệu (`Instant`): đo "đã bao lâu" không bị chỉnh giờ hệ thống làm lệch. `claimed_at` lấy trước lúc
+<a href=#467 id=467 data-nosnippet>467</a>    // tính `claimed_until` của lần nhận, mỗi lần gia hạn lấy trước lúc tính hạn mới: hạn thật không sớm hơn ước tính.
+<a href=#468 id=468 data-nosnippet>468</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>held_until = claimed_at + lease;
+<a href=#469 id=469 data-nosnippet>469</a>    <span class="kw">let </span><span class="kw-2">mut </span>next = claimed_at + every;
+<a href=#470 id=470 data-nosnippet>470</a>    <span class="kw">loop </span>{
+<a href=#471 id=471 data-nosnippet>471</a>        <span class="kw">let </span>stop_at = held_until.checked_sub(margin).unwrap_or(held_until);
+<a href=#472 id=472 data-nosnippet>472</a>        tokio::time::sleep_until(std::cmp::min(next, stop_at).into()).<span class="kw">await</span>;
+<a href=#473 id=473 data-nosnippet>473</a>        <span class="kw">let </span>sent = Instant::now();
+<a href=#474 id=474 data-nosnippet>474</a>        <span class="kw">if </span>sent &gt;= stop_at {
+<a href=#475 id=475 data-nosnippet>475</a>            <span class="kw">return </span><span class="macro">format!</span>(
+<a href=#476 id=476 data-nosnippet>476</a>                <span class="string">"the lease could not be renewed for {} ms; another worker may take the job"</span>,
+<a href=#477 id=477 data-nosnippet>477</a>                sent.saturating_duration_since(held_until.checked_sub(lease).unwrap_or(claimed_at))
+<a href=#478 id=478 data-nosnippet>478</a>                    .as_millis()
+<a href=#479 id=479 data-nosnippet>479</a>            );
+<a href=#480 id=480 data-nosnippet>480</a>        }
+<a href=#481 id=481 data-nosnippet>481</a>        <span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
+<a href=#482 id=482 data-nosnippet>482</a>        update
+<a href=#483 id=483 data-nosnippet>483</a>            .table(Alias::new(table))
+<a href=#484 id=484 data-nosnippet>484</a>            .value(Alias::new(<span class="string">"claimed_until"</span>), now() + length)
+<a href=#485 id=485 data-nosnippet>485</a>            .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(id))
+<a href=#486 id=486 data-nosnippet>486</a>            .and_where(Expr::col(Alias::new(<span class="string">"claimed_by"</span>)).eq(worker))
+<a href=#487 id=487 data-nosnippet>487</a>            .and_where(Expr::col(Alias::new(<span class="string">"completed_at"</span>)).is_null())
+<a href=#488 id=488 data-nosnippet>488</a>            .and_where(Expr::col(Alias::new(<span class="string">"failed_at"</span>)).is_null());
+<a href=#489 id=489 data-nosnippet>489</a>        <span class="comment">// Lần gia hạn treo (database không trả lời) không được kéo quá lúc phải dừng, cũng không quá một nhịp: bỏ nó
+<a href=#490 id=490 data-nosnippet>490</a>        // để thử lần mới (có thể trên kết nối khác). Lần bị bỏ vẫn có thể commit sau phía server: job chỉ bị giữ lâu
+<a href=#491 id=491 data-nosnippet>491</a>        // hơn (tới hạn mới đó), không chạy chồng.
+<a href=#492 id=492 data-nosnippet>492</a>        </span><span class="kw">let </span>wait = std::cmp::min(stop_at - sent, every);
+<a href=#493 id=493 data-nosnippet>493</a>        <span class="kw">let </span>renewed = tokio::time::timeout(wait, database.write().execute(<span class="kw-2">&amp;</span>update)).<span class="kw">await</span>;
+<a href=#494 id=494 data-nosnippet>494</a>        <span class="kw">match </span>renewed {
+<a href=#495 id=495 data-nosnippet>495</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(result)) <span class="kw">if </span>result.rows_affected() == <span class="number">0 </span>=&gt; {
+<a href=#496 id=496 data-nosnippet>496</a>                <span class="kw">return </span><span class="string">"another worker or a command took the job back"</span>.to_owned();
+<a href=#497 id=497 data-nosnippet>497</a>            }
+<a href=#498 id=498 data-nosnippet>498</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(<span class="kw">_</span>)) =&gt; {
+<a href=#499 id=499 data-nosnippet>499</a>                held_until = sent + lease;
+<a href=#500 id=500 data-nosnippet>500</a>                next = sent + every;
+<a href=#501 id=501 data-nosnippet>501</a>            }
+<a href=#502 id=502 data-nosnippet>502</a>            <span class="comment">// Lỗi: thử lại sớm hơn nhịp thường, tới khi gia hạn được hay tới lúc phải dừng.
+<a href=#503 id=503 data-nosnippet>503</a>            </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(error)) =&gt; {
+<a href=#504 id=504 data-nosnippet>504</a>                <span class="macro">tracing::warn!</span>(job_id = %id, error = %error, <span class="string">"cannot extend a job's lease"</span>);
+<a href=#505 id=505 data-nosnippet>505</a>                next = sent + retry_after_failure(every);
+<a href=#506 id=506 data-nosnippet>506</a>            }
+<a href=#507 id=507 data-nosnippet>507</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; {
+<a href=#508 id=508 data-nosnippet>508</a>                <span class="macro">tracing::warn!</span>(job_id = %id, <span class="string">"extending a job's lease timed out"</span>);
+<a href=#509 id=509 data-nosnippet>509</a>                next = sent + retry_after_failure(every);
+<a href=#510 id=510 data-nosnippet>510</a>            }
+<a href=#511 id=511 data-nosnippet>511</a>        }
+<a href=#512 id=512 data-nosnippet>512</a>    }
+<a href=#513 id=513 data-nosnippet>513</a>}
+<a href=#514 id=514 data-nosnippet>514</a>
+<a href=#515 id=515 data-nosnippet>515</a><span class="doccomment">/// How long before its hold ends a job is stopped (or not started): dropping the job's future takes time, and another
+<a href=#516 id=516 data-nosnippet>516</a>/// worker's clock may run ahead.
+<a href=#517 id=517 data-nosnippet>517</a></span><span class="kw">fn </span>hold_margin(lease: Duration) -&gt; Duration {
+<a href=#518 id=518 data-nosnippet>518</a>    std::cmp::min(lease / <span class="number">10</span>, Duration::from_secs(<span class="number">10</span>))
+<a href=#519 id=519 data-nosnippet>519</a>}
+<a href=#520 id=520 data-nosnippet>520</a>
+<a href=#521 id=521 data-nosnippet>521</a><span class="doccomment">/// After a failed renewal, the next one is tried after a quarter of the usual interval (at least 50 ms).
+<a href=#522 id=522 data-nosnippet>522</a></span><span class="kw">fn </span>retry_after_failure(every: Duration) -&gt; Duration {
+<a href=#523 id=523 data-nosnippet>523</a>    std::cmp::max(every / <span class="number">4</span>, Duration::from_millis(<span class="number">50</span>))
+<a href=#524 id=524 data-nosnippet>524</a>}
+<a href=#525 id=525 data-nosnippet>525</a>
+<a href=#526 id=526 data-nosnippet>526</a><span class="doccomment">/// A tenant being moved: wait this long before taking the tenant's jobs again (the first time; see [`Bounces`]).
+<a href=#527 id=527 data-nosnippet>527</a></span><span class="kw">const </span>MOVING_DELAY: SignedDuration = SignedDuration::from_secs(<span class="number">30</span>);
+<a href=#528 id=528 data-nosnippet>528</a>
+<a href=#529 id=529 data-nosnippet>529</a><span class="doccomment">/// A plan-blocked job: wait this long (when the program does not set otherwise).
+<a href=#530 id=530 data-nosnippet>530</a></span><span class="kw">const </span>BLOCKED_DELAY: SignedDuration = SignedDuration::from_secs(<span class="number">3600</span>);
+<a href=#531 id=531 data-nosnippet>531</a>
+<a href=#532 id=532 data-nosnippet>532</a><span class="doccomment">/// Jobs put back because their tenant is being moved: how many times each, so the wait grows (a tenant stuck in
+<a href=#533 id=533 data-nosnippet>533</a>/// `moving` does not bring the job back every 30 seconds forever). In memory, per worker: a restart starts again from
+<a href=#534 id=534 data-nosnippet>534</a>/// the shortest wait, which is only a few extra cheap claims.
+<a href=#535 id=535 data-nosnippet>535</a></span><span class="attr">#[derive(Default)]
+<a href=#536 id=536 data-nosnippet>536</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">struct </span>Bounces(Mutex&lt;HashMap&lt;Uuid, u32&gt;&gt;);
+<a href=#537 id=537 data-nosnippet>537</a>
+<a href=#538 id=538 data-nosnippet>538</a><span class="doccomment">/// More jobs than this are tracked: the map is cleared (the waits start again from the shortest).
+<a href=#539 id=539 data-nosnippet>539</a></span><span class="kw">const </span>BOUNCES_MAX: usize = <span class="number">10_000</span>;
+<a href=#540 id=540 data-nosnippet>540</a><span class="doccomment">/// The longest wait for a tenant being moved.
+<a href=#541 id=541 data-nosnippet>541</a></span><span class="kw">const </span>MOVING_DELAY_MAX: SignedDuration = SignedDuration::from_mins(<span class="number">15</span>);
+<a href=#542 id=542 data-nosnippet>542</a><span class="doccomment">/// A job put back this many times logs a warning once.
+<a href=#543 id=543 data-nosnippet>543</a></span><span class="kw">const </span>MOVING_WARN_AT: u32 = <span class="number">20</span>;
+<a href=#544 id=544 data-nosnippet>544</a>
+<a href=#545 id=545 data-nosnippet>545</a><span class="kw">impl </span>Bounces {
+<a href=#546 id=546 data-nosnippet>546</a>    <span class="doccomment">/// Counts one more put-back of job `id`: the wait before it runs again and how many times it was put back.
+<a href=#547 id=547 data-nosnippet>547</a>    </span><span class="kw">fn </span>bump(<span class="kw-2">&amp;</span><span class="self">self</span>, id: Uuid) -&gt; (SignedDuration, u32) {
+<a href=#548 id=548 data-nosnippet>548</a>        <span class="kw">let </span><span class="kw-2">mut </span>map = <span class="self">self</span>.<span class="number">0</span>.lock().unwrap_or_else(PoisonError::into_inner);
+<a href=#549 id=549 data-nosnippet>549</a>        <span class="kw">if </span>map.len() &gt;= BOUNCES_MAX &amp;&amp; !map.contains_key(<span class="kw-2">&amp;</span>id) {
+<a href=#550 id=550 data-nosnippet>550</a>            map.clear();
+<a href=#551 id=551 data-nosnippet>551</a>        }
+<a href=#552 id=552 data-nosnippet>552</a>        <span class="kw">let </span>times = map.entry(id).and_modify(|times| <span class="kw-2">*</span>times = times.saturating_add(<span class="number">1</span>)).or_insert(<span class="number">1</span>);
+<a href=#553 id=553 data-nosnippet>553</a>        (moving_delay(<span class="kw-2">*</span>times), <span class="kw-2">*</span>times)
+<a href=#554 id=554 data-nosnippet>554</a>    }
+<a href=#555 id=555 data-nosnippet>555</a>
+<a href=#556 id=556 data-nosnippet>556</a>    <span class="doccomment">/// The job ran (or ended): its count is no longer needed.
+<a href=#557 id=557 data-nosnippet>557</a>    </span><span class="kw">fn </span>forget(<span class="kw-2">&amp;</span><span class="self">self</span>, id: Uuid) {
+<a href=#558 id=558 data-nosnippet>558</a>        <span class="self">self</span>.<span class="number">0</span>.lock().unwrap_or_else(PoisonError::into_inner).remove(<span class="kw-2">&amp;</span>id);
+<a href=#559 id=559 data-nosnippet>559</a>    }
+<a href=#560 id=560 data-nosnippet>560</a>}
+<a href=#561 id=561 data-nosnippet>561</a>
+<a href=#562 id=562 data-nosnippet>562</a><span class="doccomment">/// Wait before the `times`-th return of a job of a tenant being moved: 30 s, doubling, up to 15 minutes.
+<a href=#563 id=563 data-nosnippet>563</a></span><span class="kw">fn </span>moving_delay(times: u32) -&gt; SignedDuration {
+<a href=#564 id=564 data-nosnippet>564</a>    <span class="kw">let </span>doublings = Ord::min(times.saturating_sub(<span class="number">1</span>), <span class="number">10</span>);
+<a href=#565 id=565 data-nosnippet>565</a>    <span class="kw">let </span>delay = MOVING_DELAY.saturating_mul(<span class="number">1_i32 </span>&lt;&lt; doublings);
+<a href=#566 id=566 data-nosnippet>566</a>    Ord::min(delay, MOVING_DELAY_MAX)
+<a href=#567 id=567 data-nosnippet>567</a>}
+<a href=#568 id=568 data-nosnippet>568</a>
+<a href=#569 id=569 data-nosnippet>569</a><span class="doccomment">/// Returns the just-claimed job to the queue, to run again after `delay`, not counting this run.
+<a href=#570 id=570 data-nosnippet>570</a></span><span class="kw">async fn </span>put_back_after(
+<a href=#571 id=571 data-nosnippet>571</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#572 id=572 data-nosnippet>572</a>    table: <span class="kw-2">&amp;</span>str,
+<a href=#573 id=573 data-nosnippet>573</a>    worker: <span class="kw-2">&amp;</span>str,
+<a href=#574 id=574 data-nosnippet>574</a>    job: <span class="kw-2">&amp;</span>ClaimedJob,
+<a href=#575 id=575 data-nosnippet>575</a>    delay: SignedDuration,
+<a href=#576 id=576 data-nosnippet>576</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#577 id=577 data-nosnippet>577</a>    <span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
+<a href=#578 id=578 data-nosnippet>578</a>    update
+<a href=#579 id=579 data-nosnippet>579</a>        .table(Alias::new(table))
+<a href=#580 id=580 data-nosnippet>580</a>        .value(Alias::new(<span class="string">"claimed_by"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
+<a href=#581 id=581 data-nosnippet>581</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None)
+<a href=#582 id=582 data-nosnippet>582</a>        .value(Alias::new(<span class="string">"attempts"</span>), Expr::col(Alias::new(<span class="string">"attempts"</span>)).sub(<span class="number">1</span>))
+<a href=#583 id=583 data-nosnippet>583</a>        .value(Alias::new(<span class="string">"run_at"</span>), now() + delay)
+<a href=#584 id=584 data-nosnippet>584</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(job.id))
+<a href=#585 id=585 data-nosnippet>585</a>        .and_where(Expr::col(Alias::new(<span class="string">"claimed_by"</span>)).eq(worker));
+<a href=#586 id=586 data-nosnippet>586</a>    database.write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#587 id=587 data-nosnippet>587</a>    <span class="macro">tracing::debug!</span>(job_id = %job.id, tenant_id = %job.tenant, <span class="string">"job put back for later"</span>);
+<a href=#588 id=588 data-nosnippet>588</a>    <span class="prelude-val">Ok</span>(())
+<a href=#589 id=589 data-nosnippet>589</a>}
+<a href=#590 id=590 data-nosnippet>590</a>
+<a href=#591 id=591 data-nosnippet>591</a><span class="doccomment">/// Returns the just-run job to the queue, due at the time `deferred` names (at least now, at most
+<a href=#592 id=592 data-nosnippet>592</a>/// [`MAX_DEFER`](super::defer::MAX_DEFER) ahead), not counting this run: the runner asked to wait (see [`Deferred`](super::defer::Deferred)).
+<a href=#593 id=593 data-nosnippet>593</a></span><span class="kw">async fn </span>put_off(
+<a href=#594 id=594 data-nosnippet>594</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#595 id=595 data-nosnippet>595</a>    table: <span class="kw-2">&amp;</span>str,
+<a href=#596 id=596 data-nosnippet>596</a>    worker: <span class="kw-2">&amp;</span>str,
+<a href=#597 id=597 data-nosnippet>597</a>    job: <span class="kw-2">&amp;</span>ClaimedJob,
+<a href=#598 id=598 data-nosnippet>598</a>    deferred: <span class="kw">super</span>::defer::Deferred,
+<a href=#599 id=599 data-nosnippet>599</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#600 id=600 data-nosnippet>600</a>    <span class="kw">let </span>ceiling = SignedDuration::try_from(<span class="kw">super</span>::defer::MAX_DEFER).unwrap_or(SignedDuration::ZERO);
+<a href=#601 id=601 data-nosnippet>601</a>    <span class="kw">let </span>delay = (deferred.at() - now()).clamp(SignedDuration::ZERO, ceiling);
+<a href=#602 id=602 data-nosnippet>602</a>    put_back_after(database, table, worker, job, delay).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#603 id=603 data-nosnippet>603</a>    <span class="macro">metrics::counter!</span>(<span class="string">"jobs_deferred_total"</span>).increment(<span class="number">1</span>);
+<a href=#604 id=604 data-nosnippet>604</a>    <span class="macro">tracing::debug!</span>(job_id = %job.id, kind = %job.kind, wait_ms = delay.as_millis(), <span class="string">"job put off by its runner"</span>);
+<a href=#605 id=605 data-nosnippet>605</a>    <span class="prelude-val">Ok</span>(())
+<a href=#606 id=606 data-nosnippet>606</a>}
+<a href=#607 id=607 data-nosnippet>607</a>
+<a href=#608 id=608 data-nosnippet>608</a><span class="doccomment">/// Ends the hold of `worker` on job `id` now, as if its lease ran out, and drops `claimed_by` (the worker stopped it at
+<a href=#609 id=609 data-nosnippet>609</a>/// shutdown; nobody holds it): the job is
+<a href=#610 id=610 data-nosnippet>610</a>/// due again at once, and this run counts like any run a stopped process did not finish — a job cut off at every
+<a href=#611 id=611 data-nosnippet>611</a>/// attempt still reaches the dead-letter queue (through [`dead_letter_stranded`], as [`STOPPED_MID_RUN`]). A job that recorded its
+<a href=#612 id=612 data-nosnippet>612</a>/// result, or that another worker took over, is left alone. Returns whether the hold was ended.
+<a href=#613 id=613 data-nosnippet>613</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>end_lease(
+<a href=#614 id=614 data-nosnippet>614</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#615 id=615 data-nosnippet>615</a>    table: <span class="kw-2">&amp;</span>str,
+<a href=#616 id=616 data-nosnippet>616</a>    worker: <span class="kw-2">&amp;</span>str,
+<a href=#617 id=617 data-nosnippet>617</a>    id: Uuid,
+<a href=#618 id=618 data-nosnippet>618</a>) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#619 id=619 data-nosnippet>619</a>    <span class="comment">// Bỏ cả `claimed_by`: không worker nào còn giữ job — lượt dead-letter biết lần chạy này chắc chắn đã dừng, không
+<a href=#620 id=620 data-nosnippet>620</a>    // phải chờ ân hạn dành cho worker có thể còn đang ghi kết quả.
+<a href=#621 id=621 data-nosnippet>621</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
+<a href=#622 id=622 data-nosnippet>622</a>    update
+<a href=#623 id=623 data-nosnippet>623</a>        .table(Alias::new(table))
+<a href=#624 id=624 data-nosnippet>624</a>        .value(Alias::new(<span class="string">"claimed_by"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
+<a href=#625 id=625 data-nosnippet>625</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), now())
+<a href=#626 id=626 data-nosnippet>626</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(id))
+<a href=#627 id=627 data-nosnippet>627</a>        .and_where(Expr::col(Alias::new(<span class="string">"claimed_by"</span>)).eq(worker))
+<a href=#628 id=628 data-nosnippet>628</a>        .and_where(Expr::col(Alias::new(<span class="string">"completed_at"</span>)).is_null())
+<a href=#629 id=629 data-nosnippet>629</a>        .and_where(Expr::col(Alias::new(<span class="string">"failed_at"</span>)).is_null());
+<a href=#630 id=630 data-nosnippet>630</a>    <span class="prelude-val">Ok</span>(database.write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected() &gt; <span class="number">0</span>)
+<a href=#631 id=631 data-nosnippet>631</a>}
+<a href=#632 id=632 data-nosnippet>632</a>
+<a href=#633 id=633 data-nosnippet>633</a><span class="doccomment">/// A job of a tenant that has been moved to another placement: a leftover copy at the source, not run.
+<a href=#634 id=634 data-nosnippet>634</a></span><span class="kw">async fn </span>left_over(
+<a href=#635 id=635 data-nosnippet>635</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#636 id=636 data-nosnippet>636</a>    table: <span class="kw-2">&amp;</span>str,
+<a href=#637 id=637 data-nosnippet>637</a>    worker: <span class="kw-2">&amp;</span>str,
+<a href=#638 id=638 data-nosnippet>638</a>    job: <span class="kw-2">&amp;</span>ClaimedJob,
+<a href=#639 id=639 data-nosnippet>639</a>    now_at: PlacementId,
+<a href=#640 id=640 data-nosnippet>640</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#641 id=641 data-nosnippet>641</a>    <span class="kw">let </span>message = <span class="macro">format!</span>(
+<a href=#642 id=642 data-nosnippet>642</a>        <span class="string">"the tenant's data moved to placement {now_at}; this job is a left-over copy at the old \
+<a href=#643 id=643 data-nosnippet>643</a>         placement and is not run"
+<a href=#644 id=644 data-nosnippet>644</a>    </span>);
+<a href=#645 id=645 data-nosnippet>645</a>    <span class="kw">let </span><span class="kw-2">mut </span>update = Query::update();
+<a href=#646 id=646 data-nosnippet>646</a>    update
+<a href=#647 id=647 data-nosnippet>647</a>        .table(Alias::new(table))
+<a href=#648 id=648 data-nosnippet>648</a>        .value(Alias::new(<span class="string">"claimed_by"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
+<a href=#649 id=649 data-nosnippet>649</a>        .value(Alias::new(<span class="string">"claimed_until"</span>), <span class="prelude-ty">Option</span>::&lt;Timestamp&gt;::None)
+<a href=#650 id=650 data-nosnippet>650</a>        .value(Alias::new(<span class="string">"failed_at"</span>), now())
+<a href=#651 id=651 data-nosnippet>651</a>        .value(Alias::new(<span class="string">"last_error"</span>), message)
+<a href=#652 id=652 data-nosnippet>652</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(job.id))
+<a href=#653 id=653 data-nosnippet>653</a>        .and_where(Expr::col(Alias::new(<span class="string">"claimed_by"</span>)).eq(worker));
+<a href=#654 id=654 data-nosnippet>654</a>    database.write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#655 id=655 data-nosnippet>655</a>    <span class="macro">tracing::warn!</span>(job_id = %job.id, tenant_id = %job.tenant, <span class="string">"left-over job of a moved tenant not run"</span>);
+<a href=#656 id=656 data-nosnippet>656</a>    <span class="prelude-val">Ok</span>(())
+<a href=#657 id=657 data-nosnippet>657</a>}
+<a href=#658 id=658 data-nosnippet>658</a>
+<a href=#659 id=659 data-nosnippet>659</a><span class="doccomment">/// The error with its root cause, so operators know what to fix.
+<a href=#660 id=660 data-nosnippet>660</a></span><span class="kw">fn </span>describe(error: <span class="kw-2">&amp;</span>Error) -&gt; String {
+<a href=#661 id=661 data-nosnippet>661</a>    <span class="kw">match </span>std::error::Error::source(error) {
+<a href=#662 id=662 data-nosnippet>662</a>        <span class="prelude-val">Some</span>(source) =&gt; <span class="macro">format!</span>(<span class="string">"{}: {source}"</span>, error.code()),
+<a href=#663 id=663 data-nosnippet>663</a>        <span class="prelude-val">None </span>=&gt; <span class="macro">format!</span>(<span class="string">"{}: {}"</span>, error.code(), error.message()),
+<a href=#664 id=664 data-nosnippet>664</a>    }
+<a href=#665 id=665 data-nosnippet>665</a>}
+<a href=#666 id=666 data-nosnippet>666</a>
+<a href=#667 id=667 data-nosnippet>667</a><span class="attr">#[cfg(test)]
+<a href=#668 id=668 data-nosnippet>668</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>
