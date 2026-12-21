@@ -68,6 +68,7 @@ pub struct OpenedFile {
 }
 
 impl OpenedFile {
+    /// An opened file (for fakes in other modules' tests).
     pub fn new(info: FileInfo, content: ByteStream) -> Self {
         OpenedFile { info, content }
     }

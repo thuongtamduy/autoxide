@@ -698,8 +698,9 @@ name. What differs:
 ## Stability of the module contract
 
 A module builds on the **module contract**: the part of `autoxide-kernel` and `autoxide-testkit` listed in
-[COMPATIBILITY.md](COMPATIBILITY.md#rust-api-for-modules) and `autoxide::Autoxide`. Other public kernel items and the
-Rust `api` of other modules are not part of it. The policy (breaks while `0.x`, SemVer from `1.x`, `#[non_exhaustive]`
+[COMPATIBILITY.md](COMPATIBILITY.md#rust-api-for-modules), `autoxide::Autoxide`, and `autoxide_files::api` for a
+module that reads uploaded files, attaches files to its records or shows public files (depend on `autoxide-files` from
+git at the same tag). Other public kernel items and the Rust `api` of other modules are not part of it. The policy (breaks while `0.x`, SemVer from `1.x`, `#[non_exhaustive]`
 types, deprecation) is in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 | Libraries | A module… |

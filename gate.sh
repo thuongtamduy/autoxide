@@ -68,10 +68,10 @@
 #                           (không `testing`, không `host`)
 #   3. ranh giới workspace  cargo xtask check
 #      chữ ký ổn định       cargo xtask stable-signatures: phần ổn định (`xtask/stable-surface.txt`) của kernel / testkit /
-#                           `autoxide` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện bọc, và không có mục
-#                           `pub` mới ngoài danh sách, không nhắc tới module; chạy sau clippy, khi có Rust đổi
-#                           (gate nhanh: bỏ khi chỉ module đổi, hay khi file `.rs` thường của kernel / testkit /
-#                           `autoxide` / host chỉ đổi thân hàm hay comment — `cargo xtask stable-signatures
+#                           `autoxide` / `autoxide-files` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện
+#                           bọc, và không có mục `pub` mới ngoài danh sách, không nhắc tới module khác; chạy sau clippy,
+#                           khi có Rust đổi (gate nhanh: bỏ khi chỉ module khác `files` đổi, hay khi file `.rs` thường
+#                           của kernel / testkit / `autoxide` / host / `files` chỉ đổi thân hàm hay comment — `cargo xtask stable-signatures
 #                           --needed-since`); CI: job riêng
 #   4. hợp đồng API         cargo xtask api-diff: phá vỡ /api/v1 so với tag phát hành gần nhất — còn 0.x chỉ báo,
 #                           từ 1.x tự chặn;

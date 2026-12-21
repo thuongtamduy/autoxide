@@ -40,7 +40,10 @@ const BASE_CRATES: [(&str, &[&str]); 4] = [
     // Phần công khai của crate `autoxide` chỉ có `Autoxide` ở `lib.rs`; phần còn lại là `mod` riêng.
     ("autoxide", &["crates/app/src/lib.rs"]),
     // Phần công khai của `files`: `api` và `module` (ở `lib.rs`).
-    ("autoxide-files", &["modules/files/src/api.rs", "modules/files/src/lib.rs"]),
+    (
+        "autoxide-files",
+        &["modules/files/src/api.rs", "modules/files/src/lib.rs", "modules/files/Cargo.toml"],
+    ),
 ];
 
 /// Một crate thuộc hợp đồng và các tiền tố đường dẫn của phần công khai của nó.

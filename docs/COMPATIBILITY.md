@@ -195,8 +195,8 @@ The backup directory of `autoxide backup` (and the scheduled backup job), and a 
 ### Rust API for modules
 
 For modules in their own repository ([guide](MODULE_GUIDE.md#a-module-in-its-own-repository)) the contract is a **small** part of the
-public Rust API — what a module needs to declare itself, serve endpoints, store data and react to events; exactly
-what `examples/external-module` uses:
+public Rust API — what a module needs to declare itself, serve endpoints, store data and react to events (what
+`examples/external-module` uses), plus the `files` module's Rust `api` for modules that work with uploaded files:
 
 | Path | Stable items |
 | ---- | ------------ |

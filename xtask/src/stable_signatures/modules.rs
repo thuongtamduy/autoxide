@@ -75,8 +75,8 @@ pub fn check_modules(json: &Value, modules: &HashSet<String>) -> Result<Vec<Viol
             rule: "stable-signatures-module",
             location,
             message: format!(
-                "`{name}` exposes `{path}` of a module crate; the stable surface of the kernel, the test kit and \
-                 `autoxide` must not name module items (the quick gate relies on it to skip this step when only \
+                "`{name}` exposes `{path}` of a module crate; the stable surface of the kernel, the test kit, \
+                 `autoxide` and `autoxide-files` must not name items of another module (the quick gate relies on it to skip this step when only \
                  modules change)"
             ),
         })
@@ -170,8 +170,8 @@ pub fn needed(
     (
         false,
         format!(
-            "only {} changed: modules, or crates outside the dependency tree of the kernel, the test kit and \
-             `autoxide`, which their stable surface never names",
+            "only {} changed: modules other than `autoxide-files`, or crates outside the dependency tree of the \
+             kernel, the test kit, `autoxide` and `autoxide-files`, which their stable surface never names",
             if changed.is_empty() {
                 "files outside every crate".to_owned()
             } else {
@@ -240,7 +240,8 @@ mod tests {
         }
     }
 
-    /// macros ← kernel ← testkit; kernel ← notes ← autoxide → host; cli ← xtask; tool đứng riêng.
+    /// macros ← kernel ← testkit; kernel ← notes ← autoxide → host; kernel ← files ← autoxide; cli ← xtask; tool đứng
+    /// riêng.
     fn workspace() -> Workspace {
         use DepKind::{Dev, Normal};
         Workspace {
@@ -254,11 +255,20 @@ mod tests {
                     "modules/notes",
                     &[("autoxide-kernel", Normal), ("autoxide-testkit", Dev)],
                 ),
+                package(
+                    "autoxide-files",
+                    "modules/files",
+                    &[("autoxide-kernel", Normal), ("autoxide-testkit", Dev)],
+                ),
                 package("autoxide-host", "crates/host", &[("autoxide-kernel", Normal)]),
                 package(
                     "autoxide",
                     "crates/app",
-                    &[("autoxide-notes", Normal), ("autoxide-host", Normal)],
+                    &[
+                        ("autoxide-notes", Normal),
+                        ("autoxide-files", Normal),
+                        ("autoxide-host", Normal),
+                    ],
                 ),
                 package("autoxide-cli", "crates/cli", &[]),
                 package("xtask", "xtask", &[("autoxide-cli", Normal)]),
@@ -335,6 +345,20 @@ mod tests {
         assert!(needed);
     }
 
+    /// `autoxide-files` có `api` là hợp đồng: đổi chữ ký hay file gốc thì chạy, chỉ đổi thân hàm thì bỏ như kernel.
+    #[test]
+    fn module_files_la_dau_vao() {
+        for file in ["modules/files/src/api.rs", "modules/files/src/public.rs"] {
+            let (needed, reason) = needed_with(&[file], Some((OLD, SIGNATURE)));
+            assert!(needed, "{file}: {reason}");
+            let (needed, reason) = needed_with(&[file], Some((OLD, BODY)));
+            assert!(!needed, "{file}: {reason}");
+        }
+        assert!(needed_with(&["modules/files/src/lib.rs"], Some((OLD, BODY))).0);
+        assert!(needed_for(&["modules/files/Cargo.toml"]));
+        assert!(!needed_for(&["modules/notes/src/lib.rs"]));
+    }
+
     #[test]
     fn chi_sua_module_thi_bo() {
         // `crates/cli/src/template.rs` có TEST đọc `modules/` lúc chạy: không làm đổi rustdoc của cli.
@@ -372,6 +396,7 @@ mod tests {
         assert!(inputs.contains("autoxide-macros") && inputs.contains("autoxide-host"));
         assert!(inputs.contains("autoxide-cli"));
         assert!(!inputs.contains("autoxide-notes") && !inputs.contains("tool"));
+        assert!(inputs.contains("autoxide-files"));
     }
 
     /// Repo thật: module trong `modules/` không nằm trong đầu vào (trừ `autoxide-files`), kernel thì có.

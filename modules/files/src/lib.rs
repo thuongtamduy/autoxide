@@ -94,8 +94,8 @@ pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
         "The operator's benchmark seed command fills the tenant it names by short name with made-up file records and share links.",
     );
 
-/// Module `files`, để binary đăng ký trong `crates/app/src/modules.rs` — TRƯỚC các
-/// module lưu file.
+/// The `files` module, to register before every module that stores files (the binary does it in
+/// `crates/app/src/modules.rs`).
 pub fn module() -> impl Module {
     FilesModule::default()
 }
