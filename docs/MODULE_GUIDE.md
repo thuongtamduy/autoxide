@@ -639,7 +639,7 @@ for AI agents; [`examples/external-module`](../examples/external-module) is its 
   `cargo update --workspace` yourself. Without a committed lock `--locked` checks stop with `[cargo-lock]`.
 - **Copy** the example's lints, profile, `clippy.toml` and `.cargo/config.toml` (bundled SQLite with
   `SQLITE_ENABLE_QPSG`, without which `autoxide doctor` warns of about twice the CPU per request; AWS-LC, the TLS crypto
-  library, built from its bundled source).
+  library, built from its bundled source; `RUST_MIN_STACK`, without which a longer test overflows its stack).
 - `[package.metadata.autoxide] module = "<name>"` in the module's `Cargo.toml` lets `#[derive(Record)]` check table
   names. Pick a name no official module has; use your own settings prefix.
 - **Server** (`server/src/main.rs`):

@@ -198,4 +198,23 @@ mod tests {
             "crates/cli/src/template.bundle is out of date: run `cargo xtask regen`"
         );
     }
+
+    /// Repo sinh ra không thừa hưởng `.cargo/config.toml` của core (ví dụ trong repo thì có, nên không lộ lỗi): phải tự
+    /// đặt cùng cỡ stack cho thread test, không thì test gửi nhiều request tràn stack 2 MiB mặc định.
+    #[test]
+    fn khuon_dat_cung_co_stack_voi_core() {
+        fn min_stack(config: &str) -> Option<&str> {
+            config.lines().find(|line| line.starts_with("RUST_MIN_STACK"))
+        }
+        let template = Template::embedded().unwrap();
+        let generated = template.entries.iter().find_map(|entry| match entry {
+            Entry::File { path, text } if path == ".cargo/config.toml" => Some(text.as_str()),
+            _ => None,
+        });
+        let generated = min_stack(generated.unwrap()).unwrap();
+        let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.cargo/config.toml");
+        if let Ok(core) = fs::read_to_string(core) {
+            assert_eq!(Some(generated), min_stack(&core));
+        }
+    }
 }
