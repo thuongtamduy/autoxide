@@ -667,14 +667,18 @@ impl MigrationReport {
             .iter()
             .map(|failure| format!("placement `{}`: {}", failure.name, failure.error))
             .collect();
-        Err(Error::internal(format!("{}. {RETRY_HINT}", failures.join("; "))))
+        Err(Error::internal(format!("{}. {}", failures.join("; "), retry_hint())))
     }
 }
 
 /// What to do after a failed placement: shared by every error that names one.
-const RETRY_HINT: &str = "Fix it and run the migrations again (`autoxide migrate up --all`, or \
-                          `POST /api/v1/kernel/placements/migrations`): what is already applied is \
-                          skipped";
+fn retry_hint() -> String {
+    format!(
+        "Fix it and run the migrations again (`{}`, or `POST /api/v1/kernel/placements/migrations`): what is \
+         already applied is skipped",
+        crate::program::command("migrate up --all")
+    )
+}
 
 impl Placements {
     /// Checks every placement now, then every `every` (spec: every minute) until `stop` completes: a

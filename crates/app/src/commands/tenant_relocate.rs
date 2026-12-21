@@ -145,9 +145,10 @@ fn describe(relocation: &TenantRelocation) -> String {
             "\nStopped before changing anything: {error}\nFix it and start again."
         )),
         (Some(error), _) => report.push_str(&format!(
-            "\nStopped: {error}\nRun `autoxide tenant {} --resume {}` to continue.",
+            "\nStopped: {error}\nRun `{program} tenant {} --resume {}` to continue.",
             relocation.kind.as_str(),
-            relocation.id
+            relocation.id,
+            program = autoxide_kernel::program::name()
         )),
         _ => {}
     }

@@ -33,21 +33,21 @@ enum Action {
     /// Encrypt every stored secret again with the current AUTOXIDE_SECRET_KEY.
     ///
     /// Run it after setting a new AUTOXIDE_SECRET_KEY (with the old one in
-    /// AUTOXIDE_SECRET_KEY_PREVIOUS) on every server, and run `autoxide keys rotate-kek`; then
+    /// AUTOXIDE_SECRET_KEY_PREVIOUS) on every server, and run `keys rotate-kek`; then
     /// remove each old key this command reports as no longer needed. Safe to run again. Once
     /// every value is encrypted with the current key, it retires the old keys: a server that
     /// starts with one as AUTOXIDE_SECRET_KEY refuses to start (it lists them).
     Reseal,
     /// Remove the root key generated earlier in the database, once AUTOXIDE_SECRET_KEY is set.
     ///
-    /// Refused while an encrypted value still needs it (run `reseal` and `autoxide keys
+    /// Refused while an encrypted value still needs it (run `reseal` and `keys
     /// rotate-kek` first). Keyed hashes, unsubscribe links and provider webhook URLs made with it
     /// stop matching: run it once those may.
     RemoveGeneratedKey,
     /// Return to a root key that `reseal` retired, on purpose.
     ///
     /// Run it with that key as AUTOXIDE_SECRET_KEY (the newer key in AUTOXIDE_SECRET_KEY_PREVIOUS),
-    /// then `autoxide secrets reseal`: it encrypts every stored secret with this key again and
+    /// then `secrets reseal`: it encrypts every stored secret with this key again and
     /// retires the newer one. Servers that start with a retired key refuse to start.
     ReinstateKey,
 }
@@ -80,7 +80,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Err(message)) => {
-            eprintln!("autoxide secrets: {message}");
+            eprintln!("{} secrets: {message}", autoxide_kernel::program::name());
             ExitCode::from(EXIT_FAILURE)
         }
         Err(error) => report_failure(&error),
@@ -118,12 +118,12 @@ pub(super) async fn generated_key_note(modules: &Modules) -> Result<Option<Strin
     if !key.is_configured() || !key.has_stored_key().await.map_err(|error| error.message())? {
         return Ok(None);
     }
-    Ok(Some(
+    Ok(Some(format!(
         "The root key generated earlier is still stored in the database (a backup can open what it \
-         encrypted). Once no old-key place is reported and these may stop matching — "
-            .to_owned()
-            + NOT_COUNTED + " — run `autoxide secrets remove-generated-key`.",
-    ))
+         encrypted). Once no old-key place is reported and these may stop matching — {NOT_COUNTED} — run \
+         `{program} secrets remove-generated-key`.",
+        program = autoxide_kernel::program::name(),
+    )))
 }
 
 /// Mã hoá lại mọi giá trị niêm phong bằng khoá cũ; trả câu báo (mỗi cột một dòng).
@@ -196,8 +196,8 @@ async fn previous_keys(modules: &Modules) -> Result<Vec<String>, String> {
                     .join(", ");
                 format!(
                     "Old key {position} of AUTOXIDE_SECRET_KEY_PREVIOUS: still needed by {places}. Keep it: run \
-                     `autoxide keys rotate-kek` for wrapped keys and this command again; values in short-lived \
-                     tokens go away when the tokens expire."
+                     `{program} keys rotate-kek` for wrapped keys and this command again; values in short-lived \
+                     tokens go away when the tokens expire.", program = autoxide_kernel::program::name()
                 )
             }
         })
@@ -233,10 +233,12 @@ async fn retire_stored_key(modules: &Modules) -> Result<Option<String>, String> 
 async fn reinstate_key(modules: &Modules) -> Result<String, String> {
     let key = modules.api::<SecretKey>().ok_or("the kernel did not start its secret key")?;
     match key.reinstate_current().await {
-        Ok(true) => Ok("The current root key is no longer retired: servers may start with it again. Run \
-                        `autoxide secrets reseal` now (the newer key in AUTOXIDE_SECRET_KEY_PREVIOUS): it encrypts \
-                        every stored secret with this key and retires the newer one."
-            .to_owned()),
+        Ok(true) => Ok(format!(
+            "The current root key is no longer retired: servers may start with it again. Run \
+                        `{program} secrets reseal` now (the newer key in AUTOXIDE_SECRET_KEY_PREVIOUS): it encrypts \
+                        every stored secret with this key and retires the newer one.",
+            program = autoxide_kernel::program::name()
+        )),
         Ok(false) => Ok("The current root key is not retired: nothing to do.".to_owned()),
         Err(error) => Err(error.message()),
     }

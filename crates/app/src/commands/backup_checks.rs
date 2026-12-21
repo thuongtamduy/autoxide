@@ -93,8 +93,9 @@ async fn verify_with(
         if std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink())
         {
             return Err(format!(
-                "{} is a symbolic link; a backup made by `autoxide backup` has none",
-                path.display()
+                "{} is a symbolic link; a backup made by `{program} backup` has none",
+                path.display(),
+                program = autoxide_kernel::program::name()
             ));
         }
     }
@@ -344,8 +345,9 @@ pub(crate) fn open_regular(path: &Path) -> Result<std::fs::File, String> {
     let metadata = file.metadata().map_err(|error| format!("{}: {error}", path.display()))?;
     if !metadata.is_file() {
         return Err(format!(
-            "{} is not a regular file; a backup made by `autoxide backup` holds only files",
-            path.display()
+            "{} is not a regular file; a backup made by `{program} backup` holds only files",
+            path.display(),
+            program = autoxide_kernel::program::name()
         ));
     }
     Ok(file)
@@ -368,14 +370,16 @@ pub(crate) fn count_files(directory: &Path) -> Result<Inventory, String> {
             let kind = entry.file_type().map_err(|error| error.to_string())?;
             if kind.is_symlink() {
                 return Err(format!(
-                    "{} is a symbolic link; a backup made by `autoxide backup` has none",
-                    entry.path().display()
+                    "{} is a symbolic link; a backup made by `{program} backup` has none",
+                    entry.path().display(),
+                    program = autoxide_kernel::program::name()
                 ));
             }
             if !storable(&entry.file_name()) {
                 return Err(format!(
-                    "{}: a backup made by `autoxide backup` has no file or directory with that name",
-                    entry.path().display()
+                    "{}: a backup made by `{program} backup` has no file or directory with that name",
+                    entry.path().display(),
+                    program = autoxide_kernel::program::name()
                 ));
             }
             let relative = entry
@@ -388,9 +392,10 @@ pub(crate) fn count_files(directory: &Path) -> Result<Inventory, String> {
                 || format!("{key}/") == autoxide_host::backup::BACKUP_PREFIX
             {
                 return Err(format!(
-                    "{}: a backup made by `autoxide backup` never holds the scheduled backups (`{}`)",
+                    "{}: a backup made by `{program} backup` never holds the scheduled backups (`{}`)",
                     entry.path().display(),
-                    autoxide_host::backup::BACKUP_PREFIX
+                    autoxide_host::backup::BACKUP_PREFIX,
+                    program = autoxide_kernel::program::name()
                 ));
             }
             if kind.is_dir() {
@@ -402,8 +407,9 @@ pub(crate) fn count_files(directory: &Path) -> Result<Inventory, String> {
             } else {
                 // FIFO, socket, thiết bị: đọc có thể treo mãi (lúc database đích đã ghi xong).
                 return Err(format!(
-                    "{} is not a regular file; a backup made by `autoxide backup` holds only files",
-                    entry.path().display()
+                    "{} is not a regular file; a backup made by `{program} backup` holds only files",
+                    entry.path().display(),
+                    program = autoxide_kernel::program::name()
                 ));
             }
         }
@@ -419,8 +425,9 @@ pub(crate) fn placements_to_restore(manifest: &Value) -> String {
     }
     format!(
         "The backup also holds these placements: {}. Restore each one into its own empty database with \
-         `autoxide restore <directory> --placement <name>`.\n",
-        names.join(", ")
+         `{program} restore <directory> --placement <name>`.\n",
+        names.join(", "),
+        program = autoxide_kernel::program::name()
     )
 }
 

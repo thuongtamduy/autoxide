@@ -601,7 +601,7 @@ pub(crate) mod errors {
         Error::conflict(
             "tenancy.relocation_same_database",
             "The target placement `{placement}` is the database of the source tenant. Split into \
-             another database, or move one tenant first with `autoxide tenant move`.",
+             another database, or move one tenant first with `{program} tenant move`.",
         )
         .with_param("placement", placement)
     }
@@ -643,7 +643,7 @@ pub(crate) mod errors {
         Error::conflict(
             "tenancy.relocation_schema_differs",
             "The database of placement `{placement}` misses {pending} migrations. Run \
-             `autoxide migrate up --all` first.",
+             `{program} migrate up --all` first.",
         )
         .with_param("placement", placement)
         .with_param("pending", pending)

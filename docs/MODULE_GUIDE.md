@@ -617,6 +617,7 @@ they run in your repository with no checkout of the core.
 | `module-name` | A table prefix (from the crate name or `[package.metadata.autoxide] module`) different from `Manifest::new("…")` |
 | `entity-tenant`, `tenant-scope`, `tenant-context`, `raw-database`, `raw-sql` | A customer table without `tenant_id`; a query not filtered by tenant; `TenantContext::database()`; hand-written SQL without `// raw-sql: <measured reason>` on the line or right above it (migrations excluded) |
 | `wrapped-libraries`, `wrapped-paths`, `raw-statement`, `record-registered`, `migration-legacy` | `sea-orm`, `sqlx`, `axum`… declared or called past the kernel layer; the removed migration API; a `#[derive(Record)]` missing from `Manifest::records()` |
+| `program-name` | A command written as `` `autoxide …` `` in a message or translation: write `{program} …` in an error or `locales/vi.json` (filled with the program's name), or build it with `autoxide_kernel::program::command("…")` |
 | `dependency`, `host-tier`, `private-paths`, `unstable-feature` | A dependency a module must not have; kernel features meant for the test kit or the server; `autoxide_kernel::__private`; `autoxide_kernel::unstable` used without the `unstable` feature |
 | `i18n`, `i18n-field`, `error-code-prefix` | An error `code` without the module prefix or without its `locales/vi.json` text |
 | `permission-prefix`, `mcp-principal`, `permission-first`, `scoped-check` | A permission not named `<module>.<action>`; a scoped tool that does not pass the principal to the service; a list handler that reads the page parameters before checking the permission; a unit-level permission checked only as "held somewhere" |
@@ -674,7 +675,8 @@ name. What differs:
    ([Upgrading](guides/upgrading-modules.md)).
 5. **Everything else** is the same as for the official binary: reverse proxy and TLS (DEPLOY.md A.4), backups
    (`acme backup`, `acme restore`), health (`acme healthcheck`, `/health/ready`), metrics and tenants. Read `acme`
-   where those pages say `autoxide`, and `/var/lib/acme` for `/var/lib/autoxide`.
+   where those pages say `autoxide`, and `/var/lib/acme` for `/var/lib/autoxide`; the program's own messages (errors,
+   `doctor` hints, CLI output) already name `acme`.
 
 ## Stability of the module contract
 

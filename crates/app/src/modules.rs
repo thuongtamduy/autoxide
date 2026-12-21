@@ -235,11 +235,12 @@ pub async fn check_at_start(
             "modules: cannot reach placement(s) {} to check whether they hold data of modules that \
              are not selected. Make them reachable, start without checking them with `{}={}` \
              (their tenants may then miss the features of modules turned off by mistake; run \
-             `autoxide doctor` once they are back), {}.",
+             `{program} doctor` once they are back), {}.",
             blocking.join(", "),
             crate::startup::UNCHECKED_PLACEMENTS.name,
             skipped.iter().chain(&blocking).cloned().collect::<Vec<_>>().join(","),
-            way_out()
+            way_out(),
+            program = autoxide_kernel::program::name()
         ));
     }
     if !skipped.is_empty() {
@@ -247,7 +248,7 @@ pub async fn check_at_start(
             placements = %skipped.join(", "),
             modules = %unchecked.join(", "),
             "starting without checking these unreachable placements for data of modules that are not \
-             selected (AUTOXIDE_UNCHECKED_PLACEMENTS); run `autoxide doctor` once they are back"
+             selected (AUTOXIDE_UNCHECKED_PLACEMENTS); run `{program} doctor` once they are back", program = autoxide_kernel::program::name()
         );
     }
     let (on_purpose, silent) = split_dormant(modules, dormant);

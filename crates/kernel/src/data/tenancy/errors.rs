@@ -78,7 +78,7 @@ pub(crate) fn tenant_placement_taken(placement: &str) -> Error {
 pub(crate) fn tenant_placement_behind(placement: &str) -> Error {
     Error::conflict(
         "tenant_placement_behind",
-        "The placement `{placement}` has migrations to apply: run `autoxide migrate up --all` \
+        "The placement `{placement}` has migrations to apply: run `{program} migrate up --all` \
          first.",
     )
     .with_param("placement", placement)
@@ -166,7 +166,7 @@ pub(crate) fn tenant_moving() -> Error {
     Error::conflict(
         "tenant_moving",
         "The tenant is being moved to another placement. Wait until the move is done, or \
-         abort it with `autoxide tenant move <tenant> --abort`.",
+         abort it with `{program} tenant move <tenant> --abort`.",
     )
 }
 
@@ -206,7 +206,7 @@ pub(crate) fn tenant_status_locked(status: &str, wanted: &str) -> Error {
     Error::conflict(
         "tenant_status_locked",
         "The tenant is `{status}` and cannot be set to `{wanted}` by hand: a provisioning tenant becomes \
-         active only once provisioned (`autoxide tenant provision <tenant>`), or can be deleted as it is; a \
+         active only once provisioned (`{program} tenant provision <tenant>`), or can be deleted as it is; a \
          tenant in maintenance returns to `active` when its split / merge finishes or fails.",
     )
     .with_param("status", status)
@@ -250,7 +250,7 @@ pub(crate) fn tenant_move_unfinished(placement: &str) -> Error {
         "tenant_move_unfinished",
         "A move of this tenant to the placement `{placement}` stopped before the end. Resume \
          it by moving the tenant to `{placement}` again, or abort it with \
-         `autoxide tenant move <tenant> --abort`.",
+         `{program} tenant move <tenant> --abort`.",
     )
     .with_param("placement", placement)
 }
@@ -267,7 +267,7 @@ pub(crate) fn tenant_move_schema_differs(placement: &str, pending: usize) -> Err
     Error::conflict(
         "tenant_move_schema_differs",
         "The placement `{placement}` has {pending} migration(s) not applied: run \
-         `autoxide migrate up --all` so both databases have the same schema.",
+         `{program} migrate up --all` so both databases have the same schema.",
     )
     .with_param("placement", placement)
     .with_param("pending", pending)

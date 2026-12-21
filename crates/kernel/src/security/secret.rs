@@ -71,7 +71,7 @@ pub(crate) const SECRET_KEY: Setting = Setting::new(
      copy apart from the database backups. Required in production (AUTOXIDE_HTTP_PUBLIC_URL \
      starting with `https://`, or AUTOXIDE_TENANCY_MODE=multi): the server does not start \
      without it. On a development server it may stay unset: one is then generated once and kept \
-     in the database; once this is set, `autoxide secrets reseal` removes that one when nothing \
+     in the database; once this is set, `secrets reseal` removes that one when nothing \
      needs it. Changing it invalidates tokens already handed out (they live minutes, not days) \
      unless the old value stays in AUTOXIDE_SECRET_KEY_PREVIOUS.",
 )
@@ -83,7 +83,7 @@ pub(crate) const SECRET_KEY_PREVIOUS: Setting = Setting::new(
     "AUTOXIDE_SECRET_KEY_PREVIOUS",
     "Old values of AUTOXIDE_SECRET_KEY, separated by commas, while rotating the key: secrets stored \
      encrypted with an old key stay readable, and links and tokens signed with it stay valid, until \
-     `autoxide secrets reseal` encrypts the secrets again with the current one. Remove an old key once \
+     `secrets reseal` encrypts the secrets again with the current one. Remove an old key once \
      that command reports that no stored value needs it.",
 ).stable()
 .secret();

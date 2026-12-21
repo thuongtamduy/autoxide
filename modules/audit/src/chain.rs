@@ -372,7 +372,12 @@ where
         .for_update()
         .one()
         .await?
-        .ok_or_else(|| Error::internal("audit_chain has no head row; run `autoxide migrate up`"))
+        .ok_or_else(|| {
+            Error::internal(format!(
+                "audit_chain has no head row; run `{program} migrate up`",
+                program = autoxide_kernel::program::name()
+            ))
+        })
 }
 
 /// Gieo đầu chuỗi trống (số thứ tự 0, đã ký bằng `key`) cho khách `tenant`. Chạy lại vô hại: đã có thì giữ nguyên.
@@ -496,8 +501,9 @@ fn downgrade_mac(key: &DataKey, tenant: TenantKey, sequence: i64, hash: &str) ->
 pub(crate) fn head_refused(state: HeadState) -> Error {
     Error::internal(format!(
         "the audit chain head is not validly signed ({state:?}): the audit log was tampered with, or a \
-         rollback was left half done (then run the rollback again, then `autoxide migrate up`); nothing \
-         is appended — run `autoxide doctor`"
+         rollback was left half done (then run the rollback again, then `{program} migrate up`); nothing \
+         is appended — run `{program} doctor`",
+        program = autoxide_kernel::program::name()
     ))
 }
 
@@ -599,7 +605,10 @@ where
     // Đầu chuỗi đã khoá trước trong cùng transaction nên luôn có; không có thì dừng cả transaction (dòng vừa thêm bị
     // huỷ) thay vì để chuỗi lệch đầu — như SeaORM báo `RecordNotUpdated` trước đây.
     if updated == 0 {
-        return Err(Error::internal("audit_chain has no head row; run `autoxide migrate up`"));
+        return Err(Error::internal(format!(
+            "audit_chain has no head row; run `{program} migrate up`",
+            program = autoxide_kernel::program::name()
+        )));
     }
     Ok(())
 }

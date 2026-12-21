@@ -65,8 +65,8 @@ fn report(rows: u64, skipped: &[String], pending: &[String]) -> Result<String, E
     let mut report = format!("{rows} audit entries with SHA-256 hashes had their data removed.");
     if !skipped.is_empty() {
         report.push_str(&format!(
-            " Left as they are, because the audit chain does not verify (run `autoxide doctor`): {}.",
-            skipped.join("; ")
+            " Left as they are, because the audit chain does not verify (run `{program} doctor`): {}.",
+            skipped.join("; "), program = autoxide_kernel::program::name()
         ));
     }
     if !pending.is_empty() {
@@ -113,12 +113,12 @@ impl Probe for UnkeyedProbe {
              or chain key did not verify when the data upgrade ran, its chain keys kept changing while the task \
              ran, or the tenant was deleted or merged and its entries are not cleared yet)."
         ))
-        .with_hint(
+        .with_hint(format!(
             "For a deleted tenant, the daily `audit.purge` job clears them; for a merged tenant whose merge stopped \
              while cleaning, run that merge again. If the task reported the tenant as not finished (its chain keys \
              kept changing), just run it again. Otherwise repair that audit chain (see the `audit.chain` check), then \
-             stop every server and run `autoxide task audit.clear_unkeyed_hashes confirm=true`.",
-        )
+             stop every server and run `{program} task audit.clear_unkeyed_hashes confirm=true`.", program = autoxide_kernel::program::name(),
+        ))
     }
 }
 

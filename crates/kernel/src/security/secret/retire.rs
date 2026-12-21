@@ -348,7 +348,7 @@ fn in_use(uses: &Uses) -> Error {
     Error::conflict(
         "kernel.stored_root_key_in_use",
         "The key generated earlier stays in the database: {count} stored value(s) still need it ({places}). \
-         Encrypt them again with `autoxide secrets reseal` and `autoxide keys rotate-kek` (keep \
+         Encrypt them again with `{program} secrets reseal` and `{program} keys rotate-kek` (keep \
          AUTOXIDE_SECRET_KEY set), then try again.",
     )
     .with_param("count", total)

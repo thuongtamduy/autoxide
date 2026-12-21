@@ -46,7 +46,7 @@ pub(crate) const KEY_STORE: Setting = Setting::new(
     "Directory that keeps one key per tenant for encrypting sensitive personal data: outside the \
      database directory and outside the database backups, readable only by the server's user. \
      Back it up separately: losing it loses the encrypted data. Unset: tenant keys are \
-     unavailable (`autoxide keys init` refuses).",
+     unavailable (`keys init` refuses).",
 )
 .stable()
 .with_example("/var/lib/autoxide/keys");

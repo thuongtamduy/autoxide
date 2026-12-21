@@ -680,9 +680,9 @@ async fn plan_placements(
                 if !states.is_empty() && entry.pending == states.len() {
                     entry.error = Some("its database has no Autoxide tables".to_owned());
                     problems.push(format!(
-                        "placement `{}` has no Autoxide tables (check its address with `autoxide placement \
+                        "placement `{}` has no Autoxide tables (check its address with `{program} placement \
                          list`, and that its volume is mounted)",
-                        placement.name
+                        placement.name, program = autoxide_kernel::program::name()
                     ));
                 }
             }

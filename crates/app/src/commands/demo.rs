@@ -69,8 +69,9 @@ fn check_address_free(configured: Option<&str>) -> Result<(), String> {
         Ok(_) => Ok(()),
         Err(error) => Err(format!(
             "cannot listen on `{address}`: {error}. Another program (maybe a previous demo) is using the port. \
-             Pick a free one: AUTOXIDE_HTTP_ADDRESS=127.0.0.1:8081 autoxide demo \
-             (with Docker: -p 127.0.0.1:8081:8080, the port inside the container stays 8080)."
+             Pick a free one: AUTOXIDE_HTTP_ADDRESS=127.0.0.1:8081 {program} demo \
+             (with Docker: -p 127.0.0.1:8081:8080, the port inside the container stays 8080).",
+            program = autoxide_kernel::program::name()
         )),
     }
 }

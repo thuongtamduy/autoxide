@@ -359,14 +359,14 @@ fn unreadable(place: &str, row: &str, known: bool) -> Error {
         Error::conflict(
             "kernel.reseal_unreadable",
             "A stored value of `{place}` (row `{row}`) cannot be opened: it is damaged or was copied from another row \
-             or tenant. Set that secret again through the API, then run `autoxide secrets reseal` again.",
+             or tenant. Set that secret again through the API, then run `{program} secrets reseal` again.",
         )
     } else {
         Error::conflict(
             "kernel.reseal_unknown_key",
             "A stored value of `{place}` (row `{row}`) was encrypted with a key that is not configured: put that \
              old AUTOXIDE_SECRET_KEY in AUTOXIDE_SECRET_KEY_PREVIOUS (or set the secret again through the API), then \
-             run `autoxide secrets reseal` again.",
+             run `{program} secrets reseal` again.",
         )
     };
     error.with_param("place", place).with_param("row", row)

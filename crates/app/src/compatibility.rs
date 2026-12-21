@@ -40,7 +40,8 @@ pub(crate) fn check(
             return Err(format!(
                 "the database holds no migration of a release this binary ({current}) knows, so it is from a \
                  release older than {OLDEST_UPGRADE_FROM}, the oldest this binary upgrades from: upgrade to \
-                 {OLDEST_UPGRADE_FROM} first (`autoxide migrate up` with that release), then run this again"
+                 {OLDEST_UPGRADE_FROM} first (`{program} migrate up` with that release), then run this again",
+                program = autoxide_kernel::program::name()
             ));
         }
         Installed::At { newest, complete } => (newest.as_str(), complete.as_deref()),

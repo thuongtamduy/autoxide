@@ -377,8 +377,8 @@ pub(crate) fn chain_broken(detail: String) -> Error {
         "audit.chain_broken",
         "The tenant's audit log does not verify against its signed chain head or its last outside checkpoint, so \
          no new checkpoint is signed (and the tenant cannot be erased: nothing was deleted). Run the audit \
-         verification (`POST /api/v1/audit/verification` as the tenant, or `autoxide doctor`) to find the first \
-         broken entry; if a rollback was left half done, run it again, then `autoxide migrate up`; if the checkpoint \
+         verification (`POST /api/v1/audit/verification` as the tenant, or `{program} doctor`) to find the first \
+         broken entry; if a rollback was left half done, run it again, then `{program} migrate up`; if the checkpoint \
          store was changed, restore it. A log that was tampered with is evidence: keep it and investigate before \
          trying again.",
     )

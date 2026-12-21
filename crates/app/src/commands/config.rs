@@ -50,7 +50,8 @@ pub(crate) fn unknown_variable_text(name: &str, nearest: Option<&str>) -> String
             format!("warning: {name} is not a setting and is ignored; did you mean {nearest}?")
         }
         None => format!(
-            "warning: {name} is not a setting and is ignored (see `autoxide config --env-example` for every name)"
+            "warning: {name} is not a setting and is ignored (see `{program} config --env-example` for every name)",
+            program = autoxide_kernel::program::name()
         ),
     }
 }

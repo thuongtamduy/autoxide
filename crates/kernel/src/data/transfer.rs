@@ -136,8 +136,8 @@ pub async fn copy_modules_paced(
     let source_tables = module_tables(&snapshot, modules).await?;
     if let Some(missing) = tables.iter().find(|table| !source_tables.contains(table)) {
         return Err(TransferError(format!(
-            "table `{missing}` exists in the target but not in the source: apply the same \
-             migrations to both (`autoxide migrate up`)"
+            "table `{missing}` is in the target but not in the source: run `{}` on both",
+            crate::program::command("migrate up")
         )));
     }
     // Đọc cột của mọi bảng TRƯỚC khi mở transaction: SQLite chỉ có một kết nối ghi,
@@ -503,8 +503,8 @@ impl TenantTables {
         for name in names {
             if !source_names.contains(&name) {
                 return Err(TransferError(format!(
-                    "table `{name}` exists in the target but not in the source: apply the same \
-                     migrations to both (`autoxide migrate up --all`)"
+                    "table `{name}` is in the target but not in the source: run `{}`",
+                    crate::program::command("migrate up --all")
                 )));
             }
             let from = columns(source.write(), &name).await?;

@@ -30,7 +30,7 @@ pub enum Action {
     },
     /// Queue a failed job again, as new. Fix what made it fail first.
     Retry {
-        /// Module that owns the job, as shown by `autoxide jobs failed`.
+        /// Module that owns the job, as shown by `jobs failed`.
         module: String,
         /// Id of the job.
         id: Uuid,

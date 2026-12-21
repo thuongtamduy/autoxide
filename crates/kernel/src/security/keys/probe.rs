@@ -89,7 +89,10 @@ impl Probe for KeysProbe {
                     "Tenant keys are wrapped with a master key kept in the database: a copy of the \
                      database and of the key store together open every encrypted field.",
                 )
-                .with_hint("Set AUTOXIDE_SECRET_KEY, then run `autoxide keys rotate-kek`.");
+                .with_hint(format!(
+                    "Set AUTOXIDE_SECRET_KEY, then run `{program} keys rotate-kek`.",
+                    program = crate::program::name()
+                ));
             }
         }
         Finding::ok(format!("{recorded} tenant key(s) match the key store."))

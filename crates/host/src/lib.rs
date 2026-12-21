@@ -15,5 +15,5 @@ pub mod telemetry;
 // feature `host` (`autoxide_kernel::host`). Binary viết `autoxide_host::backup::…`: chuyển code sang crate này về sau
 // không đổi đường dẫn nào của binary.
 pub use autoxide_kernel::host::{
-    backup, config, database, http, migration, module, tenancy, transfer,
+    backup, config, database, http, migration, module, program, tenancy, transfer,
 };

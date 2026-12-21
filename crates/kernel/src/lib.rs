@@ -76,6 +76,7 @@ pub mod i18n;
 pub mod job;
 pub mod mcp;
 pub mod module;
+pub mod program;
 pub mod response;
 #[cfg(feature = "unstable")]
 pub mod unstable;

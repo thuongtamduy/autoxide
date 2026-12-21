@@ -317,19 +317,19 @@ impl Probe for ChainProbe {
                 "An audit chain key rotation is not finished ({unfinished}): proofs of deleted accounts are \
                  not signed with the new key yet, so new audit entries and the retention purge are refused."
             ))
-            .with_hint(
-                "If you rotated the key, run `autoxide task audit.rotate_chain_key confirm=true resume=true` \
+            .with_hint(format!(
+                "If you rotated the key, run `{program} task audit.rotate_chain_key confirm=true resume=true` \
                  with no server writing (add `without_checkpoints=true` when no checkpoint store is configured); \
                  if nobody did, someone with write access to the database may have \
-                 changed the chain head — restore it from a backup instead.",
-            );
+                 changed the chain head — restore it from a backup instead.", program = autoxide_kernel::program::name(),
+            ));
         }
         if let Some(stale) = stale {
             return Finding::failed(format!("Audit checkpoints are not being written: {stale}."))
-                .with_hint(
-                    "Check that the `audit.anchor` job runs (`autoxide jobs`) and that the checkpoint \
-                     store is reachable; a blocked job leaves recent audit entries unprotected.",
-                );
+                .with_hint(format!(
+                    "Check that the `audit.anchor` job runs (`{program} jobs`) and that the checkpoint \
+                     store is reachable; a blocked job leaves recent audit entries unprotected.", program = autoxide_kernel::program::name(),
+                ));
         }
         Finding::ok(format!("The audit log hash chains are intact ({total} entries)."))
     }

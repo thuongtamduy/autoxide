@@ -14,7 +14,7 @@ pub(crate) fn key_store_not_configured() -> Error {
         ErrorKind::Internal,
         "kernel.key_store_not_configured",
         "Tenant keys need a key store: set AUTOXIDE_KEY_STORE to a directory outside the database \
-         and its backups, then run `autoxide keys init`.",
+         and its backups, then run `{program} keys init`.",
     )
 }
 
@@ -34,7 +34,7 @@ pub(crate) fn tenant_key_not_initialized(tenant: TenantId) -> Error {
     Error::new(
         ErrorKind::Internal,
         "kernel.tenant_key_not_initialized",
-        "Tenant {tenant} has no key yet. Run `autoxide keys init`.",
+        "Tenant {tenant} has no key yet. Run `{program} keys init`.",
     )
     .with_param("tenant", tenant)
 }
@@ -43,7 +43,7 @@ pub(crate) fn tenant_key_not_initialized(tenant: TenantId) -> Error {
 pub(crate) fn data_key_changed() -> Error {
     Error::conflict(
         "kernel.data_key_changed",
-        "A data key changed while it was being retired or wrapped again (another server or `autoxide keys \
+        "A data key changed while it was being retired or wrapped again (another server or `{program} keys \
          rotate-kek`); retry.",
     )
 }

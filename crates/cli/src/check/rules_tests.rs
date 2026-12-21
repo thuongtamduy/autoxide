@@ -56,6 +56,14 @@ fn migration_cu_bi_bao() {
 
 #[cfg(unix)]
 #[test]
+fn ten_lenh_viet_cung_bi_bao() {
+    let bad = rules(&[("src/doctor.rs", "const HINT: &str = \"Run `autoxide doctor`.\";\n")]);
+    assert!(has(&bad, "program-name"), "{bad:?}");
+    assert!(!has(&rules(&[]), "program-name"));
+}
+
+#[cfg(unix)]
+#[test]
 fn unstable_thieu_feature_bi_bao() {
     let code = "use autoxide_kernel::unstable::throttle::address_key;\n";
     let bad = rules(&[("src/service.rs", code)]);

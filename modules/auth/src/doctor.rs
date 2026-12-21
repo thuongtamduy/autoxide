@@ -24,7 +24,7 @@ impl Probe for Administrator {
         };
         match count_active_admins_unlocked(&tenant.db().read()).await {
             Ok(0) => Finding::warning("No active account has the `admin` role, so nobody can sign in to manage this server.")
-                .with_hint("Run `autoxide user create --email <email> --name <name> --admin`."),
+                .with_hint(format!("Run `{program} user create --email <email> --name <name> --admin`.", program = autoxide_kernel::program::name())),
             Ok(count) => Finding::ok(format!("{count} active administrator(s).")),
             Err(error) => Finding::failed(format!("cannot count administrators: {error}")),
         }

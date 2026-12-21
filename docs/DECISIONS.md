@@ -660,6 +660,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   cặp `field` + `code`. Module chỉ dịch `code` có tiền tố của mình; file dịch sai là lỗi khởi động.
 - **Câu mẫu là khoá dịch.** `FieldError::new` nhận câu tiếng Anh viết sẵn (`{tên}` + `.with_param`), khoá là chính câu
   với tiền tố `field:`; mô tả permission / event dùng `text:`. Gate `i18n-field` chặn câu dựng bằng `format!`.
+- **Lệnh trong thông báo mang tên chương trình đang chạy.** `Autoxide::name` đặt tên một lần
+  lúc chạy (`autoxide_kernel::program`, mặc định `autoxide`). Lỗi và bản dịch viết `{program} …` (kernel tự điền khi
+  lỗi không gán); câu khác dựng bằng `program::command("…")` (`name`, `command` thuộc bề mặt ổn định). Mô tả tĩnh (setting, `--help`, tool MCP) nêu lệnh con
+  không kèm tên (the `serve` command). Gate `program-name` chặn `` `autoxide … `` trong code và `locales/`.
+  Vì: binary của người viết module tên khác (`acme`); bảo gõ `autoxide …` là lệnh không tồn tại.
 
 ### Route, endpoint, OpenAPI
 - **Module không khai `axum`, `utoipa`, `validator`, `jiff`, `async-trait`:** dùng `#[derive(Schema)]` / `Params`,

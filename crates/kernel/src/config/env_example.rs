@@ -12,7 +12,7 @@ const HEADER: &str = "\
 # or Kubernetes secret: set NAME_FILE=/run/secrets/name instead of NAME (not both).
 #
 # This file is generated from the settings declared in the code: run
-# `autoxide config --env-example`. A test fails when it is out of date.
+# `config --env-example` (the program's own command). A test fails when it is out of date.
 ";
 
 /// Maximum width of a comment line.

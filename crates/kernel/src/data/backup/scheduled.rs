@@ -652,20 +652,22 @@ impl crate::doctor::Probe for BackupAge {
                 "Scheduled backups are off (AUTOXIDE_BACKUP_INTERVAL_HOURS=0): nothing backs the \
                  data up automatically.",
             )
-            .with_hint(
-                "Set AUTOXIDE_BACKUP_INTERVAL_HOURS (24 is daily), or run `autoxide backup` from \
+            .with_hint(format!(
+                "Set AUTOXIDE_BACKUP_INTERVAL_HOURS (24 is daily), or run `{program} backup` from \
                  your own scheduler and keep the copies away from this server.",
-            );
+                program = crate::program::name(),
+            ));
         }
         if self.registry.shared_storage().is_none() {
             return Finding::warning(
                 "Scheduled backups have nowhere to go: no file storage is configured (module \
                  `files`).",
             )
-            .with_hint(
-                "Install the `files` module with a directory or S3 bucket, or run `autoxide \
+            .with_hint(format!(
+                "Install the `files` module with a directory or S3 bucket, or run `{program} \
                  backup` from your own scheduler and keep the copies away from this server.",
-            );
+                program = crate::program::name(),
+            ));
         }
         let latest = match latest_successes(self.registry.control()).await {
             Ok(latest) => latest,
@@ -710,21 +712,21 @@ impl crate::doctor::Probe for BackupAge {
                 self.config.interval_hours * 2,
                 old.join(", ")
             ));
-            hints.push(
+            hints.push(String::from(
                 "Check that a process with AUTOXIDE_PROCESS_ROLE=all or worker runs, and read the `error` of the \
                  newest row of `kernel_backups` (or the log line `backup failed`); a new installation gets its first \
                  backup within AUTOXIDE_BACKUP_INTERVAL_HOURS.",
-            );
+            ));
         }
         if !partial.is_empty() {
             problems.push(format!(
                 "The newest scheduled backup left out tables that hold rows but belong to no module: {}.",
                 partial.join("; ")
             ));
-            hints.push(
+            hints.push(format!(
                 "Their data is NOT in the backup. Turn on (or add back to the binary) the module that owns them, or \
-                 drop them if the data is not needed; `autoxide backup` lists them too.",
-            );
+                 drop them if the data is not needed; `{program} backup` lists them too.", program = crate::program::name(),
+            ));
         }
         Finding::warning(problems.join(" ")).with_hint(hints.join(" "))
     }

@@ -56,6 +56,7 @@ pub fn check(dir: &Path) -> Result<(String, Vec<Violation>), String> {
     // `check_external` chạy trên `workspace` một crate này thay vì đọc cả repo core (bảng luật ở docs/MODULE_GUIDE.md,
     // "Rules `cargo autoxide check` runs").
     violations.extend(crate::migration_legacy::check(&workspace)?);
+    violations.extend(crate::program_name::check(&workspace)?);
     violations.extend(crate::unstable_feature::check(&workspace)?);
     violations.extend(crate::library_layer::check_external(&workspace)?);
     violations.extend(crate::metric_labels::check_workspace(&workspace)?);

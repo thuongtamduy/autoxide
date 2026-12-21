@@ -83,8 +83,9 @@ impl TaskRun for RotateChainKeys {
             if let Some(broken) = self.probe.check(&sweep, false).await?.broken {
                 return Err(refused(&format!(
                     "the audit log on placement `{}` does not match its hash chain or checkpoints ({broken}); \
-                     nothing is rotated — run `autoxide doctor`",
-                    sweep.name()
+                     nothing is rotated — run `{program} doctor`",
+                    sweep.name(),
+                    program = autoxide_kernel::program::name()
                 )));
             }
         }
@@ -150,13 +151,19 @@ pub(crate) async fn rotate(
         .filter(ChainHead::NAME.eq(HEAD.to_owned()))
         .one()
         .await?
-        .ok_or_else(|| Error::internal("audit_chain has no head row; run `autoxide migrate up`"))?;
+        .ok_or_else(|| {
+            Error::internal(format!(
+                "audit_chain has no head row; run `{program} migrate up`",
+                program = autoxide_kernel::program::name()
+            ))
+        })?;
     if crate::forgotten::waiting(&head, id, &known) {
         if !resume {
             return Err(refused(&format!(
                 "tenant `{}` has an audit chain key rotation that is not finished; if you started it, run again \
-                 with `resume=true` (if nobody did, the chain head may have been changed: run `autoxide doctor`)",
-                tenant.slug()
+                 with `resume=true` (if nobody did, the chain head may have been changed: run `{program} doctor`)",
+                tenant.slug(),
+                program = autoxide_kernel::program::name()
             )));
         }
         let count = crate::forgotten::hand_over(tenant, keys, crate::forgotten::BATCH).await?;
