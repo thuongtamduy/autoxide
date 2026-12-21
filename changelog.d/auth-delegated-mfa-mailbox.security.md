@@ -1,1 +1,0 @@
-- Turning on a first second factor now also requires a mailbox token (`auth.mfa_enrollment_mailbox_required`) when the account's verified email is set and a role it uses through a delegation is held back in a child tenant for lack of two-step sign-in; someone who only knows the password can no longer enrol their own TOTP and then use the delegation.

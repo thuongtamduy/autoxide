@@ -8,6 +8,893 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-12-20
+
+### Upgrade notes
+
+- Module `audit`: migration `m0006_entry_tenant_key` changes the primary key of `audit_entry` to `(tenant_id, id)`. On
+  PostgreSQL it builds one unique index and swaps the key in place, locking the table: it first waits for running
+  transactions on audit entries (e.g. a long export) to end, and new reads and writes of audit entries queue behind it
+  until it is done (the work itself measured 0.55 s for 1 million entries, 0.7 s back down). On SQLite it rebuilds the
+  table, holding the only write connection throughout (measured 16–17 s for 1 million entries; time grows with the log).
+  Servers of the previous version cannot write audit entries once it has run (their events are retried): stop them
+  before `autoxide migrate up --all`, or replace them right after it.
+- Audit: the data upgrade `u0003_unkeyed_hashes` removes the data of entries an older version wrote with SHA-256 hashes
+  (who did what and when stays, the chain still checks). It checks the whole audit chain of each tenant that has such
+  entries, so the upgrade takes longer on a large audit log, and it cannot be rolled back once it removed data. A tenant whose
+  audit chain does not verify is left as it is: the doctor check `audit.unkeyed_hashes` reports what remains, and
+  `autoxide task audit.clear_unkeyed_hashes confirm=true` (servers stopped) removes it once the chain is repaired.
+  Both read the entries in batches; running the task while `audit.rotate_chain_key` runs loses no proof (on SQLite,
+  run them one after the other).
+- Administrators without two-step sign-in lose their permissions after the upgrade (403 `mfa_enrollment_required`)
+  until they turn it on (`POST /api/v1/auth/me/mfa/totp`, or add a passkey); automations using an administrator's API
+  key stop with the same error. Turn on two-step sign-in for every administrator before upgrading, or afterwards.
+- Module `auth`: `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS` is replaced by `AUTOXIDE_AUTH_SESSION_IDLE_MINUTES` (the same idle
+  lifetime of a session, in minutes, 5 to 525600; default 43200 = 30 days), so it can be set below a day. The server
+  refuses to start while the old variable is set and says the value to use (days × 1440).
+- Module `auth`: the tenant setting `auth.session_days` is renamed `auth.session_idle_minutes` (5 to 525600 minutes),
+  so a tenant can end idle sessions after an hour. Values already set are converted (days × 1440) when the server
+  upgrades; nothing to do.
+- Tenants that set `mail.connection.smtp.url` without `mail.connection.smtp.from` must set the sender: their mail now
+  fails (`mail.sender_missing`) instead of going out as `AUTOXIDE_MAIL_FROM`.
+- Phone recipients of `notifications` in national form (`0912…`) need `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE`
+  (e.g. `84`); without it only international numbers are accepted. Consumers of `mail.delivery_failed` read
+  `message_id` / `user_id` instead of `to`.
+- Module `mail`: if `AUTOXIDE_MAIL_SMTP_URL` (or a tenant's `mail.connection.smtp.url`) is `smtp://user:password@…`
+  without `?tls=required`, change it to `smtps://…` or add `?tls=required` before upgrading, or the server does not
+  start (tenants' mail fails until they change theirs).
+
+### Added
+
+- Module `address`: the hourly job `address.import_bundled` imports the lists shipped with the server on a new
+  installation (and after an update that ships a newer list), so addresses can be checked without running
+  `autoxide task address.import` by hand. Migration `m0004_jobs` adds the module's job table.
+- Module `audit`: MCP tool `audit.export_entries` exports the audit log as NDJSON or CSV content, with the same filters,
+  masking, permission (`audit.read`) and `audit.log_exported` record as `GET /api/v1/audit/export`. The content comes
+  back in the answer, so the tool allows at most 2000 entries and 1 MB of content (`audit.export_too_large_for_tool`
+  above that); download larger exports with the REST endpoint.
+- Module `audit`: each entry recorded during an API request keeps its request id, client IP address and source port
+  (`origin` on `GET /api/v1/audit…`, export and MCP; filter `request_id`), as the log of sign-ins and changes required by
+  Decree 333/2026/ND-CP Article 16(6). It is kept for the whole retention period, also after the account or tenant is
+  deleted, signed so a change shows in the chain check, and IP / port are shown only with the new permission
+  `audit.read_origin`. Migration `m0005_request_origin`.
+- Module `audit`: fields an event declares with `EventInfo::hashed` are stored only as a SHA-256 hash.
+- Module `auth`: the personal data export (`GET /api/v1/auth/me/export`) also holds the person's roles per organization
+  unit, approved MCP / OAuth clients, the country and sign-in method of each session, invitations received, role
+  activations, view-as consent codes (times only) and the emergency-account mark.
+- Module `auth`: `AccountRecovery::create_with_totp` lets the server operator create an account with two-step sign-in
+  already on, with a secret they hand to its owner; the account and its authenticator are written in one transaction.
+- Module `auth`: tenant setting `auth.require_mfa` (default `false`; changing it needs a recent sign-in). `true` makes
+  every staff account need two-step sign-in before any of its roles gives a permission, as if every role had
+  `requires_mfa`; end users and service accounts are not affected.
+- Module `auth`: new security mails to the account owner when an MCP / OAuth client is approved, when two-step sign-in
+  codes are paused after wrong codes, when password sign-in is paused after wrong passwords, when they create a SCIM
+  token, and when the account signs in from a country none of its sessions came from (event
+  `auth.new_country_sign_in`, recorded when the trusted proxy sends a country). Alerts that others can trigger again
+  are limited to one mail per hour.
+- Module `auth`: failed password sign-ins leave a trace tied to the account: event `auth.sign_in_failed` for each wrong
+  password of an existing account, `auth.login_throttled` when the failures lock sign-in, a log line with the user id,
+  and the metric `auth_login_failures_total{reason}` (`wrong_password`, `throttled`, `busy`). Responses are unchanged.
+- Module `auth`: tenant setting `auth.sso_only` signs staff in only through the tenant's sign-in providers (OpenID
+  Connect): password, email sign-in links and passkeys answer 403 `auth.sso_required`, and no password-reset or
+  sign-in-link mail is sent. Emergency (break-glass) accounts keep every way in; end users are not affected.
+- Module `auth`: an account can have a verified phone number. Its owner adds or changes it with
+  `PUT /api/v1/auth/me/phone` (a 6-digit code goes by SMS through the installed SMS provider, valid 10 minutes),
+  confirms it with `POST /api/v1/auth/me/phone/confirm`, and removes it with `DELETE /api/v1/auth/me/phone`; MCP
+  tools of the same names. Codes are rate-limited per account, per number (in the tenant, and across the server with
+  `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`) and per try, and stored only as an HMAC; a failed SMS keeps nothing and
+  does not count for the account.
+  Administrators read (`auth.users.read` + `auth.read_personal`), set or remove a user's number
+  (`/api/v1/auth/users/{id}/phone`). National numbers need `AUTOXIDE_AUTH_PHONE_COUNTRY_CODE`. New events
+  `auth.phone_verified` and `auth.phone_removed` (the number hashed in the audit log); the number is part of
+  `GET /api/v1/auth/me/export`, removed when the account is locked out or deleted. Other modules read it through
+  `autoxide_auth::api::VerifiedPhones`.
+- Module `auth`: every request of a view-as session is in the request log under `view_session_id`
+  (`GET /api/v1/kernel/devtools/requests?view_session_id=…`) and answers with the header `Autoxide-View-As: <session>`;
+  the security mail to the viewed person names the session.
+- Module `auth`: the person viewed through a view-as session gets a security mail when it starts (who views, until
+  when; "platform support" for support staff).
+- Module `files`: `POST /api/v1/files/scan` (MCP tool `files.rescan_files`, permission `files.manage`) scans again,
+  in the background, every file in the given virus scan states — `unscanned` files uploaded before a scanner was set
+  up, `scan_failed`, or `clean` files after new virus signatures.
+- Module `files`: tenant settings `files.allowed_types` and `files.max_bytes` narrow, for one tenant, the media types
+  and the largest file accepted in uploads, within `AUTOXIDE_FILES_ALLOWED_TYPES` and `AUTOXIDE_FILES_MAX_BYTES`.
+- Module `files` declares its retention periods in the retention register: uploaded files (until deleted, trash
+  period `AUTOXIDE_TRASH_RETENTION_DAYS`), upload sessions (`AUTOXIDE_FILES_UPLOAD_HOURS` plus one week for finished
+  rows) and public share links.
+- Module `files`: S3 credentials from the standard AWS sources besides static keys and EC2 instance roles:
+  `AWS_SESSION_TOKEN` with temporary keys, web identity (`AWS_WEB_IDENTITY_TOKEN_FILE` + `AWS_ROLE_ARN`, as set by EKS
+  IAM roles for service accounts) and container credentials (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` on ECS,
+  `AWS_CONTAINER_CREDENTIALS_FULL_URI` + `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` with EKS Pod Identity).
+- Backups record the SHA-256 of `database.sqlite` and of every stored file in `backup.json` (manual, `--all` and
+  scheduled backups alike). `autoxide backup verify <dir>` checks a backup without a database or configuration and
+  names the first missing, extra or damaged file; `autoxide restore` runs the same check before it touches the target,
+  so a copy damaged in storage or in transit is refused instead of restored. Backups made before this release are
+  checked for their file count and size only.
+- Kernel events: `Delivered::origin` carries the request that recorded an event (`RequestOrigin`: request id, client
+  IP address and source port, resolved with the trusted proxy settings); events recorded outside a request (jobs,
+  CLI commands, event handlers) have none. Every `<module>_events` table gets three nullable columns (`request_id`,
+  `client_ip`, `client_port`) through the kernel helper upgrade `h0002_events_request_origin`, applied by
+  `autoxide migrate` to modules of other repositories too.
+- Kernel events: `EventInfo::hashed(&["after.email"])` names payload fields a long-term store (the audit log) keeps only
+  as a hash; listed as `hashed` in `docs/events.json`.
+- HTTP: `AUTOXIDE_HTTP_CLIENT_IP_HEADER=Forwarded` (RFC 7239) now works: the client address and source port come from the
+  chosen element's `for=` value. A client-sent `x-request-id` longer than 64 characters (before: 128) is replaced by a
+  new id, so logs and events carry the same id.
+- Kernel `db`: `Col::exists_in(sub, inner)` filters by a correlated `EXISTS` subquery, with the same tenant rule as
+  `in_sub`; use it for one page of a keyset list filtered by a subquery that matches many rows.
+- Kernel: `EnqueueOptions::unique_aliases` — other spellings of a job's dedupe key that also count as taken, e.g. the
+  key made with a root key since rotated, so work queued before a rotation is not queued again after it.
+- MCP tools for the kernel endpoints that had none: tenants (`kernel.create_tenant`, `kernel.update_tenant`,
+  `kernel.erase_tenant`), a tenant's settings (`kernel.list_settings_of_tenant`, `kernel.set_setting_of_tenant`,
+  `kernel.delete_setting_of_tenant`), `kernel.list_placements`, `kernel.list_placement_migrations`, tenant exports
+  (`kernel.list_tenant_exports`, `kernel.create_tenant_export_link` to get the file), splits and merges
+  (`kernel.relocate_tenant`, `kernel.get_relocation`, `kernel.request_relocation`, `kernel.get_relocation_request`),
+  `kernel.remove_tenant_domain`, `kernel.delete_sandbox` and `kernel.download_import_template`. They call the same
+  services with the same permissions as REST; the destructive ones wait for a person's approval when an AI agent calls
+  them. The record-sharing tools (`kernel.list_share_kinds`, `kernel.list_shares`, `kernel.share_record`,
+  `kernel.revoke_share`) are now always listed with the sharing routes.
+- Creating a download link for a tenant's data export (`POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link`,
+  `kernel.create_tenant_export_link`) now waits for a person's approval when an AI agent calls it, and the link is never
+  cached.
+- Kernel: `OrgSetting::renamed_from(old, convert)` declares that a per-node setting was renamed and how a value stored
+  under the old key converts; `OrgSettingCatalog::renamed` lists them for the store of setting values.
+- `OTEL_RESOURCE_ATTRIBUTES` (standard OpenTelemetry variable) adds attributes such as
+  `deployment.environment.name=prod` to the resource of every exported trace, metric and log. It is read with the rest
+  of the configuration: a bad value is reported at start, and a value in the configuration file works too.
+- Kernel: `AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS` (default 60, `0` turns it off) makes PostgreSQL stop a
+  statement that runs longer, and end a session left idle inside a transaction that long: a request cancelled by its
+  timeout no longer leaves its statement running and holding locks. Migrations, snapshots, backups and tenant copies,
+  moves and exports lift it for their own transaction. SQLite ignores it.
+- Kernel (experimental tier): `Principal::access_on` tells how the caller reads one shareable record —
+  `RecordAccess::Scope` (their own permissions reach its unit), `RecordAccess::Share` (only because it is shared with
+  them or with their API key) or `None` — from the same decision as `check_on`, so a module can treat readers the
+  owner shared a record with differently, e.g. not hide fields from them.
+  `Principal::access_on_many` answers the same for a page of records with one query for their shares.
+- Kernel (unstable): `SettingSystem::guard` lets a module check a tenant-level setting change against the tenant's
+  data (REST, platform staff and MCP), inside the write transaction, and refuse it with its own error.
+- Kernel (unstable): `ShareTarget::targets` returns the unit and owner of many records at once. The offline sync feed
+  uses it for callers with a unit fence; override it with one query (the default asks `target` per record).
+- Kernel: `Manifest::unexported_tables` lets a module leave its own tables out of the tenant data export entirely, for
+  data the tenant's own administrators must not read.
+- Module `mail`: `AUTOXIDE_MAIL_RETURN_PATH` sets the envelope sender (`Return-Path`) of mail sent through
+  `AUTOXIDE_MAIL_SMTP_URL`, so delivery reports go to a mailbox your bounce connector reads.
+- Module `mail`: MCP tool `mail.record_mail_feedback` records a provider's hard bounce or spam complaint about a
+  recipient, like `POST /api/v1/mail/feedback` (same permission `mail.feedback.write`).
+- Module `mail`: the `Message-ID` of a sent mail names its tenant and mail, and provider feedback can name it
+  (`message_id` in `POST /api/v1/mail/feedback` and `Feedback::message_id`): the bounce or complaint then reaches
+  exactly that mail of that tenant; one naming another tenant is refused (`404 mail.message_not_found`) and records
+  nothing. A connector of the server's own SMTP provider, shared by every tenant, calls the new
+  `MailFeedback::record_for_message`, which finds the tenant from the `Message-ID` and records nothing when it cannot.
+- Kernel: an MCP tool can need several permissions at once with `Tool::also_requires(permission)`, on top of the
+  permission that opens it (`requires` / `or_requires`). Without every one the tool is not listed in `tools/list` and
+  a call is refused (`permission_denied`, or `step_up_required` like REST). `docs/mcp-tools.json` and the module
+  catalog show them as `also_requires`. Calling `Tool::requires` twice with different permissions is now a
+  declaration error when the modules start (the second used to replace the first silently).
+- Module `notifications`: a notification to a user now reaches them by SMS on the `sms` channel, at the verified phone
+  number module `auth` keeps for the account (an unverified number, none, a disabled account or `auth` turned off:
+  `no_address`). The number is checked again right before sending, so a number removed or changed while the message
+  waited is not used.
+- Module `notifications`: a data subject, or the parent or guardian who made the request, is told when a request about their data is extended, carried
+  out or refused (`privacy.request_outcome`), and holders of `privacy.dossiers.manage` are reminded of impact assessment
+  dossier update deadlines (`privacy.dossier_deadline`).
+- Module `notifications`: email of a kind people may turn off carries a one-click unsubscribe (RFC 8058
+  `List-Unsubscribe` + `List-Unsubscribe-Post`); the mailbox POSTs `/api/v1/notifications/public/unsubscribe/{token}`,
+  which turns that kind's email off for that person. Needs an `https://` `AUTOXIDE_HTTP_PUBLIC_URL`.
+- Module `notifications`: `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` reads phone numbers in national form.
+- Alert rules `AutoxideDown` (a server does not answer the metrics scrape) and `AutoxideNoWorker` (no process exports the
+  job backlog gauges, so no worker runs jobs and events), with a "Server down or no worker" section in the runbook.
+- JSON logs written inside an exported OpenTelemetry span start with `trace_id` and `span_id`, so a log line joins its trace without `AUTOXIDE_OTEL_LOGS`.
+- OTLP traces, metrics and logs carry `service.instance.id` (a new UUIDv7 per process), so several pods no longer overwrite each other's metric series.
+- `/metrics` has `autoxide_build_info{version}`, `process_start_time_seconds` and, on Linux, `process_resident_memory_bytes`,
+  `process_virtual_memory_bytes`, `process_cpu_seconds_total`, `process_open_fds` and `process_max_fds`.
+- `autoxide upgrade --keep N` deletes all but the newest `N` `upgrade-…` backups in `backups/` after a successful upgrade; `compose.yml` uses `--keep 3`.
+- `autoxide upgrade` warns when the database is empty (a new install) but `backups/` already holds backups of earlier upgrades, for example after a PostgreSQL major version change.
+- `compose.yml` and `deploy/kubernetes/autoxide.yaml` turn the metrics port on; the Kubernetes sample adds a `PodDisruptionBudget`, a read-only root filesystem and a NetworkPolicy rule for Prometheus; `deploy/prometheus/scrape-config.example.yml` is a sample scrape configuration.
+- `cargo autoxide new` downloads the `Cargo.lock` of its release tag (with `curl`) and runs `cargo update --workspace`, so a new repository starts from the library versions the release was tested with.
+- Module `organizations`: `GET /api/v1/organizations/units?under=<id>` (and `under` on tool `organizations.list_units`)
+  lists every unit anywhere below a unit, at every depth, within the caller's read scope.
+- Module `organizations`: per-unit setting values saved under a setting's old name (`OrgSetting::renamed_from`) are read
+  under the new name at once and moved by the hourly job `organizations.move_renamed_settings`; a value already set
+  under the new name is kept, and a value that does not convert stays under the old name with a warning in the log.
+  Migration `m0004_jobs` adds the module's job table.
+- Module `organizations`: a unit can have a postal address (`address` on `POST /api/v1/organizations/units` and
+  `PATCH …/units/{id}`, `remove_address: true` to remove it, same on the MCP tools), checked against the official
+  administrative units of the `address` module; without that module the server answers
+  `422 organizations.address_unsupported`. Migration `m0003_unit_address`.
+- `OTEL_EXPORTER_OTLP_ENDPOINT` accepts an `https://` collector address; its certificate is checked against the
+  operating system's trust store.
+- Module `privacy`: staff can confirm the email address left with a data subject request for its owner, with a
+  reason (`POST /api/v1/privacy/requests/{id}/contact/confirm`, MCP tool `confirm_privacy_request_contact`,
+  `privacy.requests.manage`; an AI agent's call waits for approval). News of the request, including an extension or
+  closing told before, is then mailed there. Requests now show `contact_status` (`pending`, `confirmed`, `on_record`)
+  with when and by whom it was confirmed; the address itself is never returned.
+- Module `privacy`: confirming a request's email address, by its owner through the mailed link or by staff, now
+  emits `privacy.request_updated` (with `contact_status`, never the address or the reason). Your own requests
+  (`/api/v1/privacy/me/requests`) show `contact_status` but never who confirmed it for you or why.
+- Module `privacy`: each purpose's notice states its legal basis (`legal_basis`: `consent`, or a case where Law
+  91/2025/QH15 Article 19 needs no consent, with `basis_detail`); a purpose not resting on consent takes no consent and
+  `has_consent` answers whether processing may go on. The list is `legal_bases` in `GET /api/v1/privacy/rules`, and
+  impact dossiers are prefilled with each purpose's basis.
+- Module `privacy`: refusing a `delete`, `withdraw_consent`, `restrict` or `object` request needs a `refusal_basis`.
+- Module `privacy`: a filed impact assessment gets `update_due_at` when a purpose is declared (next six-month mark)
+  or the data protection contact changes (10 days), with reminder event `privacy.dossier_deadline`.
+- Module `privacy`: a breach records the report confirming it (`confirmation_reference`, `confirmed_at`), required
+  before closing; closed breach records are deleted five years after closing (retention `privacy.breaches`).
+- Module `privacy`: `Consents::has_consent_many` answers `has_consent` for many users with a few queries per thousand.
+- Module `privacy`: a request can carry `contact_email` (REST and MCP) so a person without an account, or a parent or
+  guardian, is told when it is extended or closed; the address is kept for 24 hours after the request closes, never
+  returned or put in an event. New `autoxide_privacy::api::OutcomeRecipients` and `api::request_outcome` for modules that
+  send the notice.
+- Module `privacy`: staff can record that an adult has a legal representative (`PUT /api/v1/privacy/subjects/{id}/representative`,
+  MCP `set_subject_representative`); while recorded, only the representative's consent counts and requests are made by them.
+- Module `privacy`: anyone can read the notice in use of a purpose without signing in (`GET /api/v1/privacy/notices/{key}`:
+  text, version, sensitive flag only); other modules read it with `SubjectConsents::current_notice`.
+- Module `privacy`: the staff list of data subject requests (`GET /api/v1/privacy/requests`, MCP `list_requests`)
+  filters by `kind`, `assignee_id` and `due_before` (open requests overdue or soon due) and sorts by deadline
+  (`sort=due`).
+- Module `privacy`: event `privacy.request_outcome` tells a sending module that a data subject must be told their
+  request was extended or closed; the status page of a request link (`POST /api/v1/privacy/subject-requests/status`)
+  shows the extension reason and the outcome written for the person.
+- Module `privacy`: a user gives their own birth date once at `PUT /api/v1/privacy/me/birth-date`; another module
+  records one with `SubjectConsents::record_birth_date`.
+- Module `privacy`: `GET /api/v1/privacy/purposes/{id}/notices/{version}` reads one notice version.
+- Module `privacy`: a person without an account sees where their requests stand with the token of their request link
+  (`POST /api/v1/privacy/subject-requests/status`: kind, status and dates only), and asks for a new link by email
+  (`POST /api/v1/privacy/subject-requests/links`, always `202`; the address is looked up by a background job and the
+  mail sent by `notifications`, kinds `notifications.privacy_request_link` / `notifications.privacy_request_token`).
+  New tenant setting `privacy.link.subject_request`, event `privacy.request_link_requested`, trait
+  `api::RequestLinks`, migration `m0009_request_links`.
+- Tenant merge: a module can map rows of the merged tenant onto rows the receiving tenant already has
+  (`Relocation::merge_remap` with a `MergeRemap` hook, unstable), so two independent tenants that both hold a built-in row
+  under the same unique name can merge. The map is one-to-one. A mapped row and the rows that follow it are not copied,
+  references to it are pointed to the receiving tenant's row, and the plan warns `relocation_merge_remap` instead of
+  listing a `unique` conflict; a rewritten reference that collides at the receiving tenant is a `unique` conflict. A
+  mapping onto a row the receiving tenant does not have (`tenancy.relocation_remap_missing`) or one that breaks the
+  contract (a `tenancy.relocation_remap_*` code naming the broken rule) refuses the run.
+- Request log: each row records how the caller entered the tenant (`access`: `direct`, `delegation`, `support`;
+  `access_id`: the delegation or support grant) and the "view as" session (`view_session_id`). Filter
+  `GET /api/v1/kernel/devtools/requests` and the MCP tool `kernel.request_log` by `access_id` or `view_session_id`
+  to see every call made under one support grant or one session; calls under a delegation, a support grant or a
+  "view as" session are logged even when `AUTOXIDE_REQUEST_LOG_READS` skips successful reads.
+- Authenticated responses in a "view as" session carry `Autoxide-View-As: <session id>` (exposed to browsers by
+  CORS) once the authenticating module names the session (`Principal::in_view_session`).
+- `ShareKind::guarded_by(permission)` (experimental tier): sharing a record the caller does not own, or choosing it for an
+  API key "for selected records only", needs that extra permission (403 `kernel.share_guard_missing`); the owner always may.
+  Sample module `notes` uses it with `notes.read_personal`.
+- Metric `kernel_event_stream_frames_queued_total`: counts frames placed in an event-stream connection's send buffer
+  (events, `reset`, `closed`), useful next to `kernel_event_streams_too_slow_total` to see slow clients.
+- Module `webhooks`: a receiver answering `429` or `503` with `Retry-After` (seconds or an HTTP date, at most one hour)
+  holds every delivery to that endpoint until then; a `410 Gone` turns the endpoint off at once (`paused_reason`
+  `endpoint_gone`, event `webhooks.endpoint_paused`) instead of retrying for a day and a half.
+- Module `webhooks`: an endpoint can subscribe to `<module>.*` (for example `auth.*`): every event of that module,
+  including events added later, with the same permission checks as naming each event.
+- Module `webhooks`: the MCP tool `webhooks.list_deliveries` is now paired with `GET /api/v1/webhooks/deliveries` (and
+  `GET /api/v1/webhooks/{id}/deliveries` through `endpoint_id`).
+
+### Changed
+
+- Module `audit`: audit entries are keyed by (`tenant_id`, `id`) (migration `m0006_entry_tenant_key`; see the
+  upgrade note for how long it takes). A branch split off with its audit history can now be merged into another
+  tenant on the same database as the original tenant without losing entries. A checkpoint file that is not valid JSON,
+  or a different checkpoint for the same sequence, answers `409 audit.chain_broken` instead of `503`.
+- Module `audit`: deleting a tenant for good no longer deletes its audit log. The entries are kept
+  (`Manifest::retained_tables`) with their before / after values and payload details erased right away (how the actor
+  entered the tenant is kept), and
+  the daily `audit.purge` job removes them once they are older than `AUTOXIDE_AUDIT_RETENTION_MONTHS`
+  (Vietnam's Decree 333/2026/ND-CP requires keeping system logs for 12 months). The `audit.chain`
+  doctor check skips the chains of deleted tenants, whose erased details no longer verify in full.
+- Audit: checking a tenant's chain looks up the proofs of removed data batch by batch (only the subjects of the entries
+  in the batch) instead of loading every proof of the tenant; a new index on `audit_forgotten` (`tenant_id`, `key_id`,
+  `subject`, migration `m0007_forgotten_key_index`) lets a chain key rotation hand its proofs over without reading them
+  all. `audit.clear_unkeyed_hashes` keeps going while the chain keys change under it (rotations in a row), up to five
+  rounds, then reports the tenant as not finished instead of as a broken chain.
+- Module `audit`: the `from` / `to` filters of `GET /api/v1/audit` (and the export and MCP tool) find the range on the
+  `(tenant_id, id)` index, so a wide range with `limit=50` reads one page instead of sorting the whole range; migration
+  `m0003_drop_occurred_index` drops the unused `audit_entry_occurred_idx`.
+- Module `audit`: checking the hash chain runs as job `audit.verify_chain` instead of inside the request.
+  `POST /api/v1/audit/verification` (tool `audit.verify_chain`) queues a check and answers `202` with the previous
+  result and `pending: true`; `GET /api/v1/audit/verification` (new tool `audit.get_verification`) returns the latest
+  result (`intact`, `broken` or `unchecked`, `checked_at`, `pending`). Results are kept signed in the new table
+  `audit_verification` (migration `m0004_verification`).
+- Module `auth`: OAuth dynamic client registration (`POST /api/v1/auth/oauth/register`, deprecated by MCP
+  2026-07-28) is now off by default; MCP clients use client metadata documents. Set
+  `AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION=true` for clients that still need it.
+- `autoxide demo`: the administrator it creates has two-step sign-in on (the built-in `admin` role requires it); the
+  banner prints the TOTP secret, an `otpauth://` URI for an authenticator app and an `oathtool` command for the code.
+- `PUT /api/v1/auth/users/{id}/memberships` (and the MCP tool) keeps the conditions a membership already has when `conditions` is left out; send `null` to remove them.
+- Security alert mails to people who never chose a language now use the tenant's `organizations.language` (root unit), falling back to English.
+- Module `auth`: `AUTOXIDE_AUTH_TOKEN_SECRET` is now optional. When unset, access tokens are signed with a key
+  derived from `AUTOXIDE_SECRET_KEY` (or the key the server keeps in its database) instead of a random key made
+  at startup, so every server of a deployment accepts the others' tokens and restarts sign nobody out.
+- `cargo autoxide new`: when the release's `Cargo.lock` cannot be downloaded (for example `curl` is not installed),
+  the warning now says what that means (libraries resolve to their newest versions, not the tested ones) and the
+  exact URL to download by hand, where to save it and the command to run after.
+- `cargo autoxide check` now also runs `permission-prefix`, `migration-legacy`, `unstable-feature`, `raw-database`, `raw-sql` (a reason as `// raw-sql: …`), `wrapped-paths`, `record-registered`, `metric-labels`, `address-key`, `permission-first`, `scoped-check` and `file-length`, with the same code as `cargo xtask check`; `docs/MODULE_GUIDE.md` lists which rules apply to a module in its own repository and why the others do not. The generated repository gains a release profile with `overflow-checks`, a `Dockerfile`, and CI that installs and runs `cargo autoxide check`; the guide has a section on deploying a server with your module.
+- Kernel: the error code of background work whose person can no longer act (account deleted or locked, entered
+  from another tenant) is now `actor_revoked` (constant `ACTOR_REVOKED`), no longer `access_revoked`, which read like
+  the event `auth.access_revoked`. Work that writes as a person, started from a sign-in session, also fails with it
+  once that session ended, when the authenticator answers the new `Authenticator::session_active`.
+- Kernel: every retention clean-up (finished jobs, tracked job runs, the request log, change rows, one-time tokens,
+  limiter keys) deletes in batches of 1 000 rows through one kernel function; the kernel's own clean-ups commit each
+  batch on its own, so a first clean-up after a long pause no longer holds SQLite's single writer for one huge
+  statement.
+- Kernel events: the retention clean-up of `<module>_events` and of the per-subscriber retry table deletes at most 1,000
+  rows per statement, so the first clean-up after a long pause does not hold SQLite's single writer.
+- Kernel events: the contract of `Subscription` and `StartContext::subscribe` now states that delivery is unordered as
+  well as at-least-once: a later event can reach a handler before an earlier one (a failed delivery is retried alone).
+- Kernel: the job worker finds the tenants with due jobs by jumping along the tenant index instead of reading every
+  due job, so a large backlog of one tenant no longer slows each claim round (Postgres, 100 000 due jobs: 19 ms →
+  0.3 ms per round).
+- Kernel: `Principal::access_on_many` checks a whole page with a fixed number of queries (at most four), whatever the
+  units and owners of its records (a 100-row page over 60 units: up to 215 queries before).
+- Bulk import writes batches of 200 rows (was 50) and checks the person who started it again before each batch:
+  about 40% faster on 100 000 rows; someone whose access is revoked mid-run gets at most 200 more rows written.
+- `Principal::access_on` / `access_on_many` answer `Share` when a record is shared with the caller even if their own
+  scope also reaches it; module `notes` therefore shows a shared note in full to a reader who also reaches it by scope.
+- SQLite: the job worker runs `PRAGMA optimize` once an hour, so tables that grew while the server runs get planner
+  statistics (the shared-records list subquery on 165 000 shares: 27.8 ms → 4.9 ms).
+- Kernel: `Idempotency-Key` also accepts the quoted Structured Field string form of the IETF draft
+  (`Idempotency-Key: "abc"`), the same key as `abc`; a malformed quoted value is `400 idempotency_key_invalid`.
+- `AUTOXIDE_LOG_LEVEL` takes comma-separated directives, a default level plus `target=level` for chosen crates or
+  modules (`info,autoxide_notes=debug,hyper=warn`), so one module can be logged in detail without the debug output of
+  the HTTP and TLS libraries; `off` is accepted as a level. A value that does not parse stops the server at start with
+  an error naming the bad directive. See `docs/OPERATIONS.md#logs`.
+- Kernel: `Sealer::open` returns `secret::Plaintext` (wiped from memory when dropped, read through `Deref` as `&[u8]`
+  or `as_bytes()`) instead of `zeroize::Zeroizing<Vec<u8>>`, so the `zeroize` library is no longer part of the
+  stable API.
+- Kernel: every page of an offline-sync change feed carries `pagination.resume_cursor`, also an empty page; keep it for
+  the next sync. A first call without `cursor` now also returns deletion marks for records whose share to you ended
+  within the retention period (except its oldest hour, which the list you just loaded already reflects), so a share
+  that ends between loading the list and the first sync still reaches the device. The feed reads ended shares through
+  an index per recipient.
+- Missing, retired or unreadable keys answer `500` instead of `503`, with the same codes
+  (`kernel.key_store_not_configured`, `kernel.tenant_key_not_initialized`, `db.tenant_key_missing`,
+  `kernel.data_key_unreadable`, `kernel.secret_key_required`, `kernel.secret_key_retired`): they are server
+  configuration or data faults an operator must fix, not temporary outages that a retry clears. MCP answers a server
+  error that has a stable code of its own with that code, as REST does.
+- Module `mail`: a mail that hits a temporary error is retried for about 2 to 4.5 days (120 attempts) instead of
+  about 17 minutes, so an SMTP relay that is down for hours no longer loses mail.
+- Module `mail`: every mail carries `Auto-Submitted: auto-generated` (RFC 3834).
+- Module `mail`: event `mail.delivery_failed` carries `message_id` (the mail log row) and `user_id` instead of the
+  recipient address `to`.
+- Module `mail`: `autoxide doctor` warns when `AUTOXIDE_MAIL_FROM` is on a `localhost` domain or the SMTP server is
+  reached without encryption.
+- Truncating a timestamp before 1970 (`Timestamp::truncate_to`) now goes to the earlier instant, like Postgres
+  `date_trunc`: `1969-12-31T23:59:59.999999999Z` to microseconds is `1969-12-31T23:59:59.999999Z`, no longer
+  `1970-01-01T00:00:00Z`. This comes with `jiff` 1.1.1.
+- Sample module `notes` (the template of `cargo xtask new-module`): one migration creates every table and index in
+  their final shape, so a generated module starts without a repair migration or hand-written SQL. New setting
+  `AUTOXIDE_NOTES_BODY_MAX_CHARS` (1 to 10000, default 10000) lowers the longest text of a note.
+  A development database that already ran the old three `notes` migrations must be recreated.
+- Sample module `notes`: the title and text of a note are personal data (`x-data-class`). New permission `notes.read_personal`:
+  without it, other people's notes reached through a scope wider than `own` are masked (`•••`); your own notes and notes
+  shared with you are never masked. Without it, searching or sorting by title covers only your own notes when your `notes.read`
+  reaches beyond `own`, and `GET /notes/{id}/stats` of someone else's note is refused.
+- Module `notifications`: `POST /api/v1/notifications/messages/group` and the MCP tool `send_group_notification` no
+  longer return `recipients`; the answer is only `queued`. The group counts grants inherited from units above, so the
+  number told a sender holding `notifications.send_group` only at a lower unit how many people hold a permission
+  outside their scope (e.g. the tenant's admins). `notifications.group_too_large` no longer gives the group's size, only
+  the limit. With `notifications.messages.read`, find the messages in the send log by `kind`.
+- Module `notifications`: each person has at most 10 web push subscriptions and 10 mobile device tokens; registering
+  one more removes the one unused longest (event `notifications.push_subscription_removed`, reason `limit`). Push now
+  reaches every registered device instead of 20 arbitrary ones.
+- Module `notifications`: phone numbers without `+` or `00` are no longer read as Vietnamese numbers unless
+  `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` is set.
+- Module `organizations`: archiving a unit that still has child units not archived answers
+  `409 organizations.unit_has_children`, and reactivating a unit under an archived parent answers
+  `409 organizations.parent_archived`, so no active unit sits (and counts against the unit limit) under an archived one.
+- OTLP export: each send times out after 10 seconds and redirects are not followed; `OTEL_EXPORTER_OTLP_TIMEOUT`
+  and the per-signal timeout variables no longer have an effect. `OTEL_EXPORTER_OTLP_ENDPOINT` is checked more
+  strictly at start: an address with a user, query, fragment or a `/v1/<signal>` path is refused with a message that
+  says what to fix.
+- Module `privacy`: email addresses of data subjects, request contacts and request-link asks follow the server's one
+  email rule (as accounts, mail and notifications do): an address it refuses is a validation error with code `email`,
+  `email_mixed_scripts` or `email_confusable` (it was `format` for subjects). A subject registered earlier with an
+  address the rule now refuses keeps its id but can no longer be found or registered by that address.
+- `RelocateTable::copy_into` (experimental) no longer receives the kernel's target transaction: it runs after the
+  kernel's own tables are committed, writes in batches through `RelocationContext::begin_target` (one short
+  transaction each) and must be re-runnable; `before_copy` is removed. A new read-only `RelocateTable::check` runs before the kernel
+  writes anything at the target, so a run refused there (for example a tampered audit chain) leaves the receiving
+  tenant untouched. The `audit` module copies a tenant's audit log
+  this way on a split / merge, so a large log no longer holds one long transaction, and a run that fails midway
+  continues without copying an entry twice.
+- Tenant merge: a merge that would leave the receiving tenant above `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` webhook endpoints
+  (`webhooks.merge_endpoint_cap`) or above its plan's `webhooks.endpoints` (`webhooks.merge_endpoint_limit`) is refused,
+  with how many to delete in the message: the dry run lists it as a
+  blocking reason, the start refuses, and an endpoint created after the plan stops the run at the end of the freeze
+  step, before anything is copied (the tenants are served again). Before, every endpoint of the merged tenant moved
+  over whatever the cap. The check holds while the `webhooks` module is turned off too.
+- Tenant split / merge: the plan usage of the receiving tenant is counted again from its records right after the
+  switch, and a split's source tenant once its moved rows are cleaned (before, it stayed at the old count until the
+  plan upkeep job ran).
+- Tenant split / merge: work of turned-off modules marked failed by a run that then fails at the freeze step waits again
+  for its module.
+- Tenant split: the dry run counts the audit entries that go by subject in the database (one row per distinct
+  subject) instead of reading every entry's subject: measured on 1 million entries, 4.0 s → 1.05 s on SQLite and
+  1.35 s → 0.47 s on PostgreSQL.
+- Kernel (unstable): a module can refuse a whole split / merge run with a `RelocationCheck` contributed in `start`, or
+  registered in `Module::dormant` with `DormantContext::relocation_check` while it is turned off;
+  `Entitlements::recount` lets a usage provider count again after a run.
+- Tenant merge: `tenancy.relocation_remap_invalid` is replaced by one code per broken rule of a module's merge remap
+  (`tenancy.relocation_remap_not_one_to_one`, `…_too_many`, `…_unknown_rows`, `…_onto_kept`, `…_not_copied`,
+  `…_retained`, `…_referenced_by`, `…_column_not_copied`, `…_column_not_uuid`, `…_column_sealed`, `…_column_twice`),
+  so every message is translated whole.
+- `tenant_move_busy` names the work still held by a worker for a tenant being moved, split or merged (it said "the old
+  placement", wrong for a split or merge).
+- `autoxide secrets reseal` now encrypts again, in batches and in every database, every column a module declares
+  sealed (`Relocation::sealed`, also on tables that stay on split / merge) and the placement connection URLs; modules
+  no longer declare a `reseal_secrets` task. It then reports, for each key of `AUTOXIDE_SECRET_KEY_PREVIOUS`, whether
+  a stored value still needs it. A value no configured key opens stops it with `kernel.reseal_unknown_key` or
+  `kernel.reseal_unreadable`, naming the table, column and row.
+- `autoxide secrets reseal` and `autoxide keys rotate-kek` no longer remove the root key generated earlier in the
+  database: run `autoxide secrets remove-generated-key` once keyed hashes, unsubscribe links, provider webhook URLs and
+  signed links made with it may stop matching (the command lists them). `reseal` is refused while a tenant move, split
+  or merge runs.
+- After `autoxide secrets reseal` succeeds, every old root key is marked retired: a server started with a retired key
+  as `AUTOXIDE_SECRET_KEY` refuses to start, and other commands refuse to use it (`kernel.secret_key_retired`); old
+  keys in `AUTOXIDE_SECRET_KEY_PREVIOUS` still open what they encrypted. To return to a retired key on purpose, run
+  `autoxide secrets reinstate-key` with it, then `autoxide secrets reseal`.
+- Rust API for modules: every public item of `autoxide-kernel` and `autoxide-testkit` is now either stable (listed in
+  `docs/COMPATIBILITY.md`) or behind a feature. Newly stable: retention (`privacy::RetentionPolicy`, `DataCategory`,
+  `Keep`), masking (`privacy::mask_*`, `MASK`, `SensitiveReads`, `version::Masked`), `pagination::{PageRequest,
+  Pagination, Order, MAX_LIMIT, page_of, text_key_cursor}`, `response::{Accepted, AcceptedAt}`, `secret::{Sealer,
+  is_sealed}`, `time::{TimeOfDay, Precision, TimeUnit, ParseError}`, `graphql::Relation`, `database::Database`, and in
+  the test kit the MCP client (`mcp::McpClient` and its types), `FakeTenantSettings`, the leak and schema checks and
+  the OpenAPI snapshot.
+- Moved paths: `autoxide_kernel::tls` → `unstable::tls`; `telemetry::propagate` → `unstable::telemetry::propagate`;
+  `privacy::{PersonalDataExport, RetentionCatalog}` → `unstable::privacy`; `response::WithStatus` and
+  `response::problem_type` → `unstable::response`; `graphql::GraphqlSetup` → `unstable::graphql`;
+  `database::is_transient` → `unstable::db::is_transient`. `Database` methods other than `backend()`, and
+  `DatabaseError`, are internal (feature `host`).
+- Test kit: `FakeMailer`, `FakeProviderServer` (`ProviderRequest`, `Reply`), `FakeDns`, `MemoryStorage`,
+  `MemoryIdempotencyStore`, the S3 settings, `thread_subscriber`, `check_text_snapshot`, `http::Client`,
+  `McpClient::new` / `legacy` and the template-database helpers now need the test kit feature `unstable`.
+- Also no longer public in the default build: `pagination::text_key_cursor` → `unstable::pagination::text_key_cursor`
+  (and `PageRequest::text_key_after` needs the kernel feature `unstable`); `pagination::SortValue`;
+  `database::{sqlite_file_has_no_tables, statement_scope, in_statement_scope}` and `telemetry::trust_caller_trace` →
+  internal (`host`); test kit `TEST_API_COVERAGE`, `record_response` (feature `unstable`), `mcp::MODERN_VERSION`;
+  `mcp::LEGACY_VERSION` removed. `privacy::Keep` is now `#[non_exhaustive]`.
+- Kernel: the runtime tenant guard accepts more valid hand-written SQL: `INSERT … WITH … SELECT`,
+  `tenant_id = ($1)`, Postgres `tenant_id = CAST($1 AS uuid)`, SQLite `==` and `COLLATE BINARY | NOCASE | RTRIM`,
+  Postgres `TABLESAMPLE`, SQLite `INDEXED BY` / `NOT INDEXED`, `ONLY (t) n`, a tenant table inside the brackets of a
+  `FROM` item with no alias after them (`FROM (a n JOIN b g ON …)`), quoted names equal to keywords
+  (`FROM t "order"`), and Postgres `FOR UPDATE | SHARE OF <table>`. A column named like a keyword must be quoted where
+  the guard cannot tell keyword from name (Postgres `set` outside `UPDATE … SET`).
+- Kernel: the runtime tenant guard accepts more valid hand-written SQL: `RIGHT JOIN` whose left side is one table (its
+  `ON` filters that table), `FULL JOIN` filtered in `WHERE`, `HAVING x.tenant_id = ?` with `GROUP BY x.tenant_id`, and
+  `t.tenant_id = excluded.tenant_id` in an upsert's `DO UPDATE … WHERE`.
+- Module `webhooks`: every tenant keeps at most `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` endpoints (default 1000, at most
+  10000), with or without a plan; past it, creating one answers `403 webhooks.endpoint_cap_reached`. An event now writes
+  the deliveries of all its endpoints in one transaction per 100 endpoints instead of one per endpoint.
+
+### Removed
+
+- Kernel: sweeping every tenant has one way, `sweep_all_tenants(&REASON)?` with a `CrossTenant` the module declares in
+  `Manifest::cross_tenant`. Removed `ControlPlane::all_tenants(&str)`, `ControlPlane::all_tenants_in` and
+  `JobContext::all_tenants(&str)` (free-text reason); `unstable::throttle::Throttle::purge` no longer accepts a raw
+  `Database` (pass the write transaction of a sweep); `unstable::tenancy::DatabaseRegistry::all_tenants` is gone
+  (modules use `TenantDirectory::every_tenant` with a declared reason). `cargo xtask check` (rule `cross-tenant`)
+  refuses the old calls.
+- Kernel `db`: `Col::contains` and `Col::starts_with`, which lowercased in SQL and so gave different results on
+  SQLite and Postgres for non-ASCII letters. Store the column folded (`search::fold`) when writing and filter it
+  with `contains_verbatim(&fold(text))` / `starts_with_verbatim(&fold(text))`.
+
+### Fixed
+
+- Module `address`: the `ETag` of the public list endpoints now changes when a list takes effect, not only when one is
+  imported (it combines the list in force on the `as_of` day with the latest imported list), so a cached copy gets 200
+  instead of 304 on the effective date. With the default `as_of`, `Cache-Control: max-age` is cut at midnight in Vietnam.
+- Module `address`: when the list of administrative units cannot be read, `POST /api/v1/address/validate` (and tool
+  `address.validate_address`) answers `503 address.unavailable` with `Retry-After` instead of a `422` field error.
+  `AdministrativeUnits::validate` now returns `Result<Result<Address, Vec<FieldError>>, Error>`: field errors inside,
+  server problems outside.
+- Module `audit`: a tenant split or merge reads the source audit log in batches of 1000 rows and plans a merge with
+  one count query, instead of loading every row of the tenant into memory.
+- Audit: when an audit chain key or checkpoint key row was edited by hand in the database (so it no longer opens), the
+  chain check (`autoxide doctor`, the verification job, `GET /api/v1/audit/verification`) reports the chain as `broken`
+  with that reason instead of failing with an internal error; the verification job stores that result even when it
+  cannot sign it. The kernel reports a data key that does not open with the stable code `kernel.data_key_unreadable`.
+- Module `audit`: deleting a tenant whose audit log does not verify (a changed entry, a cut-back chain, a changed
+  outside checkpoint) now answers `409 audit.chain_broken` with what the operator must check, instead of
+  `500 internal_error`; an audit checkpoint store that cannot be read or written answers `503 audit.anchor_unavailable`.
+  Nothing is deleted in either case.
+- A person entering a child tenant through a delegation whose role requires two-step sign-in they have not set up now gets 403 `mfa_enrollment_required` (as in their home tenant) instead of `permission_denied`.
+- Module `auth`: the member count the plan usage reconciliation reads now reads the latest commit, so a lagging read
+  replica no longer under-counts seats right after a tenant merge or a role change.
+- Module `auth`: listing the members of a unit (`PermissionHolders::members`, used to notify every member of a unit)
+  no longer slows down page after page on a unit with many members: walking 100 000 members at the root took 83 s on
+  SQLite and now takes about 3.4 s (Postgres: up to 8.7 s, now about 2 s); small units stay fast.
+- Merging a tenant into another is refused (409 `auth.merge_service_account_cap`) when the receiving tenant would end up with more than 50 service accounts; the plan says how many to delete.
+- Module `auth`: `GET /me` computes `mfa_required` for the tenant being entered (through a delegation: the delegated
+  roles and `auth.require_mfa` of either tenant), and each row of `GET /me/tenants` has `mfa_required`, so a client
+  sees which tenants wait for two-step sign-in.
+- Module `auth`: a database error (or an account deleted meanwhile) between counting a phone verification code against
+  the rate limits and sending the SMS no longer uses up the account, number, tenant, and server-wide limits: no SMS
+  left, so every counted send is given back.
+- `auth.revoked_refresh_token_used` is recorded at most once an hour per session: sending an ended session's refresh token again and again no longer adds an event each time.
+- Module `auth`: security alert mails an attacker can trigger repeatedly (refresh token reused, ended session
+  continued, OAuth refresh token reused) are limited to one per kind per person per hour counted from the last mail
+  sent, instead of per clock hour: two events seconds apart around the top of the hour no longer send two mails.
+- Support access events (`auth.support_access_granted`, `_started`, `_revoked`, `_expired`) now reach the tenant through the platform tenant's outbox, recorded in the same transaction as the change, so a failed write to the tenant's database no longer loses them — including the revocations made when a tenant turns support access off. The tenant may, rarely, receive one twice. The platform tenant now also records `auth.support_access_started`, `auth.support_access_expired` and the new `auth.support_access_disclosed`; the grant snapshot in these events gains `withhold_notice`.
+- Module `files`: upload and download links to the server signed before a root key rotation stay valid until they
+  expire, while the old key is kept in `AUTOXIDE_SECRET_KEY_PREVIOUS`.
+- Kernel: when the request log queue is full, a row for support access or "view as" waits up to 5 seconds in the
+  background (at most 1,000 rows at once) instead of being dropped; if it still cannot be queued it counts in
+  `kernel_request_log_traced_dropped_total` and logs a warning.
+- Kernel: sharing a record again at the same moment it is revoked can no longer bring the revoked share back; ending
+  shares by record and by sharer at once no longer deadlocks on PostgreSQL.
+- Kernel: in an offline-sync page, the records whose share to the caller ended come first and keep the cursor sent, so
+  a device that saves the cursor after each item and stops mid-page still drops them. The `notes_changes` table gets
+  an index by record (migration `m0002_changes_record_index`; modules with offline sync add it with
+  `sync::create_record_index`).
+- Kernel: offline sync pages through the records whose share ended with a keyset cursor (end time, share id), so a
+  page never holds more than `limit` entries, even when one command ended thousands of shares at once (indexes on
+  `kernel_shares` in migration `m0008_share_lifecycle`). A share that simply expired now reaches devices fenced to a
+  unit even after the record's old change rows were cleaned up. Revoking a share no longer writes a change row.
+- Kernel: offline sync tells a device to drop a record when the share that let its user read it ends — revoked,
+  expired, withdrawn with temporary access, or the record deleted. A revoked share is kept as ended
+  (`kernel_shares.ended_at`, migration `m0008_share_lifecycle`) until the sync retention period passes.
+- Kernel: offline sync (`SyncResource::shared_as`) includes records shared with the caller, and sharing a record
+  adds a change so the new viewer's devices receive it.
+- Module `mail`: a tenant with its own SMTP server (`mail.connection.smtp.url`) but no sender
+  (`mail.connection.smtp.from`) no longer sends as the server's sender: its mail fails at once with
+  `mail.sender_missing`, and the connection test says what to set.
+- Module `mail`: connections to tenants' own SMTP servers are kept per tenant and dropped once stale, instead of being
+  kept by URL (credentials included) for the life of the process.
+- Module `mail`: addresses in an SMTP server's error reply are masked before the error reaches logs and the job's
+  `last_error`.
+- Modules `mail` and `privacy`: lookups by keyed hash keep working after the root key is rotated, while the old key is
+  in `AUTOXIDE_SECRET_KEY_PREVIOUS`. In `mail` that covers the message log filter by address, bounce reports, the
+  personal data export and the blocks of mail with a private recipient (the next hard bounce writes a block under the
+  current key that keeps the old block's count; keep the old key for the bounce retention). In `privacy`, a data subject found with an old key gets its hash written again with the
+  current key when it is resolved again or asks for a request link by email, so it is still found after the old key
+  is removed.
+- Module `notifications`: the HTML of a mail now carries the language it is written in (`<html lang="vi">` for a
+  Vietnamese mail) instead of always `lang="en"`, so screen readers and translators read it right.
+- `auth.support_access_requested` now notifies the people who can approve the request (holders of `auth.support_access.approve` at the tenant's root), not only the tenant's admins; admins still receive it when no one holds that permission or no holder lookup is installed.
+- Module `notifications`: web push to a user with several browsers no longer stops at the first browser that fails;
+  the others still get the notification, a retry never sends it again to a browser that already got it, and a
+  browser the push service reports gone (404 / 410) is unsubscribed.
+- `scripts/release-time-to-first-request.sh` reads the first administrator's password with `autoxide initial-password`
+  (the image has no `cat`), as the README does; CI now runs the README quickstart against the image it builds, and the
+  release metrics job no longer hides a failure of that script.
+- Organizations: moving a unit runs the rules between per-unit settings on the values the moved branch would inherit,
+  as saving them does (422 when the move would break one).
+- Module `organizations`: moving a unit asks for a recent sign-in only when the move changes the inherited value of a
+  setting that needs one; other moves work with an API key again.
+- Module `organizations`: `PATCH /api/v1/organizations/units/{id}` and `POST …/units/{id}/move` answer
+  `403 org_out_of_scope` to a caller who can read the unit but not write it (was `404`); `404` stays for a unit the
+  caller cannot read.
+- Module `privacy`: after notifying the subjects of a breach publicly, the individual notice to each person can be
+  recorded (`subjects_individually_notified_at`), and the breach cannot be closed before it (Decree 356/2025, Article 29,
+  clause 3).
+- Module `privacy`: closing a `withdraw_consent` request without a purpose as `completed` now withdraws every consent
+  the person still holds, instead of withdrawing nothing.
+- Module `privacy`: the `Location` of `POST /api/v1/privacy/subject-requests` names the status page the sender can
+  read, and that of `POST /api/v1/privacy/purposes/{id}/notices` the notice version just published.
+- Tenant merge: the freeze step checks unique and reference conflicts again once both tenants stopped taking writes. A
+  row the receiving tenant wrote after the plan that collides with a row going now stops the run (both tenants are served
+  again) instead of leaving it retrying the verify step with both tenants unavailable.
+- Tenant split / merge: a row whose primary key another tenant of the target database holds (a copy kept by an earlier
+  split) is listed by the dry run as a `taken` conflict; a value unique across tenants is reported as such. One that
+  appears after the freeze step fails the run with `tenancy.relocation_rows_refused` before anything is written (a
+  merge also checks again inside the copy transaction and rolls back), and the tenants serve again, instead of the copy
+  skipping the row and the verify step looping.
+- Kernel: the report of `POST /tenants/{id}/erase` (`tables`, `rows`) counts the rows each deletion removed; data keys
+  kept for retained tables are no longer counted as deleted. A data key created while the tenant is being erased can
+  no longer slip in between the check and the commit on Postgres.
+- Erasing a tenant no longer makes encrypted values in retained tables unreadable: a module lists the key
+  purposes of its retained tables with `Manifest::retained_keys`; those data keys are wrapped again with the
+  installation key and kept before the tenant key is destroyed (migration `m0007_retained_data_keys`), every other
+  data key of the tenant is deleted. `DataKeysOn::discard` removes them once the kept rows are gone.
+- Module `audit`: right before a tenant is erased, a final checkpoint of its audit chain is signed and sent to the
+  checkpoint store (when one is configured); the chain and checkpoint keys are kept with the retained audit log, and
+  dropped by `audit.purge` once its last entry is removed. An erasure stops, with nothing deleted, if that checkpoint
+  cannot be made.
+- Kernel: a split / merge resumed after a stop reports the same row counts per table as one that never stopped; the
+  merged tenant's audit log is cleaned at the source in batches (each in its own transaction, resumable); the split
+  plan reads only two columns of the audit log (about 2× faster on large logs). `RelocateTable::clean_from` opens its
+  own transactions (`RelocationContext::begin_source`).
+- Text search gives the same result on SQLite and Postgres for accented letters: the notes list `q` and the
+  cross-module find over user names (callers without `auth.read_personal`) now ignore case and diacritics
+  (`ưu`, `ƯU` and `uu` all find `Ưu đãi`). Before, SQLite lowercased only ASCII letters and Postgres followed its
+  locale. Upgrading adds a folded column to `notes_note` and `auth_user` and fills it for existing rows.
+- Module `webhooks`: concurrent `POST /api/v1/webhooks` requests on PostgreSQL could together create more endpoints
+  than `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`; the count and the insert now run under a per-tenant lock.
+- Module `webhooks`: deciding whether an event reaches an endpoint of one unit now reads the latest data, not the read
+  replica, so an event at a unit created a moment ago is no longer skipped when `DATABASE_READ_URL` lags.
+
+### Security
+
+- Module `audit`: the sentences of `GET /api/v1/audit/activity` no longer show personal data (emails,
+  phone numbers) to a caller who lacks the module's personal-data permission; they are masked by the
+  same rule as the audit log itself.
+- Audit: fields an event declares `hashed` (an invited person's email, a verified phone number) are stored as a
+  per-tenant keyed hash (`hmac:<hex>`, HMAC-SHA256) instead of SHA-256. The data upgrade `u0003_unkeyed_hashes` removes
+  the data of entries an older version wrote with SHA-256; the hash chain stays checkable.
+- Auth: ending an activated eligible role early (by its holder, by removing the eligible membership or the activation
+  rule, or by deleting the account) now withdraws the record shares made with it at once, instead of leaving them
+  until the activation would have expired.
+- Module `auth`: the built-in `admin` role now requires two-step sign-in (`requires_mfa: true`) in new tenants and,
+  through migration `m0011_admin_requires_mfa`, in existing ones. An administrator without an authenticator app or
+  passkey can still sign in, read `GET /api/v1/auth/me` (`mfa_required: true`), turn on two-step sign-in and sign
+  out, but gets 403 `mfa_enrollment_required` for every permission (API keys included) until it is on. A tenant can
+  turn it off again with `PATCH /api/v1/auth/roles/{id}` after its administrator has two-step sign-in.
+- Module `auth`: access tokens of the default tenant are signed with a key derived for that tenant, like every other
+  tenant, never with the signing key itself. Access tokens issued before the upgrade stop working once (at most
+  `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`); clients refresh as usual. While 0.0.8 or older still serves beside this
+  release (a rolling update), or after a rollback to it, each side rejects the access tokens the other issued; refresh
+  tokens work on both, so clients that refresh on a 401 stay signed in.
+- Turning on a first second factor now also requires a mailbox token (`auth.mfa_enrollment_mailbox_required`) when the account's verified email is set and a role it uses through a delegation is held back in a child tenant for lack of two-step sign-in; someone who only knows the password can no longer enrol their own TOTP and then use the delegation.
+- Auth / kernel: deleting an account revokes its API keys one by one (each with an event, ending the records shared
+  with them) and removes the person's id from the shares they made.
+- Auth: disabling an account, locking every way into it (including when someone claims the account through a
+  sign-in link, email verification, registration or SCIM approval, or when SCIM changes its email), or deactivating it
+  through SCIM now ends its activated eligible roles and withdraws the record shares made with them, as deleting the
+  account does. Activating an eligible role on a disabled account fails with `auth.user_disabled`.
+- Module `auth`: when a role needs two-step sign-in and the account's email is verified, its first second factor (TOTP
+  or passkey) needs a `reauth_token` sent by mail (`POST /api/v1/auth/me/reauth`, method `email_link`); the current
+  password alone answers 403 `auth.mfa_enrollment_mailbox_required`. Someone who only knows an administrator's password
+  can no longer turn on their own authenticator and keep full access.
+- While two-step sign-in checks are paused after too many wrong codes (`auth.mfa_locked`), a valid recovery code is still accepted wherever recovery codes are, and resets the counter; someone who only knows the password can no longer lock the owner out for up to 24 hours. TOTP codes stay locked. A wrong recovery code is refused from a read of the latest data, without opening a write transaction, so repeated guesses do not hold the database's write lock.
+- Auth: losing the last second factor (turning off TOTP yourself, an administrator turning off two-step sign-in,
+  removing the last passkey, or a password change or reset that removes the passkeys) now ends the account's activated
+  eligible roles and withdraws the record shares made with them. Activating a role that requires two-step sign-in fails
+  with `auth.role_requires_mfa` while the account has no second factor.
+- Module `auth`: an already used (rotated) refresh token of an MCP / OAuth client sent again after the approval was
+  revoked (by the person, an administrator, a sign-out everywhere) now alerts the person who approved the client, once
+  per approval; the client's newest refresh token sent after a revocation does not. `auth.oauth_refresh_token_reused`
+  gains `after.already_revoked`. Only a hash of each refresh token of a revoked approval is kept, until the token would
+  have expired (migration `m0010_oauth_revoked_tokens`).
+- Module `auth`: passwords are normalized to Unicode NFKC before hashing, so a password typed with
+  decomposed accents (macOS) signs in where it was set with composed ones (Windows, phones). Hashes
+  stored earlier still verify and are rehashed at the next sign-in.
+- Module `auth`: a new password may not contain the account's email (or the part before `@`), its
+  name, the tenant's name or slug, or the service name; the error is the same field code
+  `common_password` as for breached passwords.
+- Module `auth`: a tenant sends at most `AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` (default 200) phone verification codes
+  per hour in all, so many accounts asking codes for many numbers cannot run up the SMS bill; past it,
+  `PUT /api/v1/auth/me/phone` answers 429 `auth.phone_code_throttled`.
+- Module `auth`: SCIM tokens expire (`expires_in_days`, 1 to 365, default 365) and may be limited to the identity
+  provider's addresses (`allowed_ips`); an expired token or a call from elsewhere gets 401. Tokens created before
+  expire 365 days after their creation, but not sooner than 30 days after the upgrade; expired tokens no longer count
+  toward the limit of 5.
+- Security alert mails mask the middle digits of any run of 7 or more digits in names users choose (passkeys, API keys, service accounts), so mail readers no longer turn a planted phone number into a tap-to-call link.
+- Module `auth`: work that writes as a person and was started from a sign-in session (bulk imports, mail sent on
+  their behalf) stops at its next check once that session is signed out, revoked or reaches its absolute lifetime
+  (`Authenticator::session_active`). A session that only expired from inactivity keeps such work running for up to
+  7 days, after which its tokens are cleaned up.
+- Shortening `auth.session_idle_minutes` or `auth.session_max_days` now ends sessions past the new limit at their next request (access tokens and "view as" / support sessions included), instead of when their stored expiry came.
+- A data key row marked retired by hand (`retired_at` set directly in the database) no longer opens: a key opens
+  only with the associated data of the state its row claims.
+- Email addresses with a part written only in letters of another script that look Latin (`аре` in Cyrillic reads as
+  `ape`) are refused with the field code `email_confusable`, unless the top-level domain belongs to that script: a
+  domain name under a delegated top-level domain written in it (`.рф`, `.бг`, `.ελ`, `.онлайн`…) or under `.ru`, `.gr`,
+  `.am`…; the part before `@` only under a delegated top-level domain written in it. User, invitation, email change and
+  SCIM requests now report `email_mixed_scripts` and `email_confusable` instead of the generic `email`.
+- Email addresses whose label mixes writing systems (a Cyrillic `а` inside a Latin word, in the local part or the
+  domain, `xn--` form included) are refused with the field code `email_mixed_scripts` (Unicode UTS #39, "Highly
+  Restrictive": Latin with Japanese, Korean or Chinese stays allowed), so an address cannot pass for another one. A
+  local part outside ASCII must also be unchanged by NFKC, so mathematical, fullwidth or letterlike look-alikes (`𝐚`,
+  `ｐ`, `ℓ`) are refused.
+- Notification recipients and `cc` / `bcc`, `AUTOXIDE_MAIL_RETURN_PATH` and a tenant's `mail.connection.smtp.from`
+  follow the same address rule as user accounts and mail recipients: the address as written must pass too, so
+  `КОТ@example.com` (Cyrillic, reads as Latin only in capitals) is refused. The list of non-Latin top-level domains
+  that exempt such names follows the IANA root zone.
+- Work that runs later as a person goes through one check (`PrincipalSnapshot::recheck`): bulk imports before each
+  batch, mails sent on someone's behalf when sent, and a unit's webhook owner on each event. A revoked API key or
+  OAuth grant (`credential_revoked`), an account deleted or locked (`access_revoked`), or a lost importer permission
+  (`permission_revoked`) stops the import before the next batch and fails the mail (its `failure` was
+  `mail.attachment_unavailable`). A webhook owner snapshot taken by someone who entered from another tenant now pauses
+  the endpoint (`owner_unavailable`). A server where no module publishes `Authenticator` refuses this work, and
+  callers who entered from another tenant (delegation, support, platform staff) can no longer start a bulk import
+  (`403 access_revoked`).
+- Kernel: requesting, downloading and linking a tenant data export (REST and MCP) needs a recent sign-in
+  (`step_up_required`); listing, reading and cancelling exports do not.
+- Bulk import writes in batches of 50 rows (was 500), checking again before each batch that the person who started it
+  may still import: someone whose API key, permission or account is revoked mid-run gets at most 50 more rows written.
+- Kernel: `Authenticator::credential_active` and `Authenticator::session_active` default to `false`, so an
+  authenticator that does not implement them refuses background work started with a key or a session; a bulk import
+  by someone viewing as another user is refused up front (`actor_revoked`).
+- Kernel record sharing: granting a share now checks the caller's scope and the receiving organization unit on the
+  latest committed data, never on a lagging read replica (`DATABASE_READ_URL`). Before, someone whose unit had just been
+  moved out of their branch could still share its records until the replica caught up.
+- Kernel: a share made while holding temporary access never outlives it (`expires_at` is capped) and is marked
+  (`kernel_shares.temporary_until`, migration `m0008_share_lifecycle`); `Shares::withdraw_temporary` removes
+  them when the temporary access ends early.
+- Kernel: sharing a record again with temporary access no longer replaces a lasting share of the same record,
+  subject and relation, so ending the temporary access does not remove a share someone else made.
+- Kernel: an action that needs a recent sign-in (`Principal::require_fresh`, e.g. turning off a tenant's step-up,
+  `kernel.data.export`) is refused with 403 `step_up_not_delegable` for an API key or OAuth client, also when the
+  tenant turned step-up off and in jobs they started; an agent command a person approved (`x-approval`) still works.
+- Kernel: a job a person started (such as an import) can do an action that needs a recent sign-in only if their
+  sign-in was recent when they started it (403 `step_up_not_at_start` otherwise). Revoking a share of a record that
+  offline apps sync now writes a change row, so devices fenced to a unit still drop the record.
+- Kernel: jobs queued before this version carry no record of a recent sign-in and are refused an action that needs one
+  (`step_up_not_at_start`); start them again. API keys and OAuth clients can no longer do any action a service guards
+  with a recent sign-in (`step_up_not_delegable`), even when the tenant turned re-confirmation off.
+- Kernel: an action that needs a recent sign-in (such as downloading a tenant data export) is refused while viewing as
+  someone else (403 `step_up_viewing`): the viewer carries no confirmation of their own.
+- Kernel: change-feed cursors of a caller with a unit fence only ever point at entries returned to them or at the
+  settle mark, never at a share the fence hides.
+- Kernel: the runtime tenant guard reads hand-written SQL more strictly. A statement on a tenant handle may only
+  write the handle's own tenant into `tenant_id` (`UPDATE … SET`, row-value `SET (…)`, `ON CONFLICT … DO UPDATE`,
+  `INSERT … SELECT`, `INSERT … VALUES … UNION`). A tenant filter counts only for the table it really filters: in the
+  `WHERE` / `ON` of the same query block (each subquery, CTE body and `UNION` part is its own block), standing alone
+  (not beside an unbracketed `OR`, not under `NOT`, not part of a larger expression), and in a `LEFT JOIN`'s `ON` only
+  for the joined table. Statements it cannot read surely are refused: `RIGHT` / `FULL` joins, joins nested without
+  brackets, a schema-qualified tenant table, a string as a table or column name, SQLite named parameters and `?NNN`
+  mixed with `?`, several statements in one, Postgres `U&"…"` names, `REPLACE INTO`.
+- Module `mail`: an address is also checked as written, not only lowercased, so a character that lowercasing turns
+  into a valid one (the Kelvin sign `K` becomes `k`) is refused instead of reaching the `To` header.
+- Module `mail`: the dedupe key of a `cc` / `bcc` copy in the job queue holds a keyed hash (HMAC with the tenant's
+  derived key) of the address instead of a plain SHA-256 that anyone could test a guessed address against. Dedupe keys
+  made before a root key rotation (copies, mail with a private recipient) still stop the same mail queued again while
+  the old key is configured. A copy queued by an earlier version whose job is still pending, or completed within the 7
+  days before the upgrade, is not recognized, so sending the same mail again across the upgrade can send that copy
+  twice.
+- Module `mail`: a sender can mark a mail's recipient private (`Mail::private_recipient()`). Such a mail has no row in
+  the mail log (REST, MCP, GraphQL, tenant data export, personal data export): its status lives in a separate log no
+  API reads and the tenant data export leaves out. It records no use of the SMTP connection, emits no
+  `mail.delivery_failed`, and is never held in a sandbox's fake mailbox, so module `mail` does not tell a tenant
+  administrator whether one was sent — except a spam complaint about it (below), and a server with no shared SMTP
+  server, where it goes through the tenant's own SMTP server and counts toward the tenant's limit. A hard bounce report naming a mail of the tenant with no log row for the reported address (cleared, or sent
+  elsewhere) is ignored. It goes through the server's shared SMTP server when one is configured, even if the tenant set its
+  own. The mail itself (raw address, subject, body) is kept out of the job queue and cleared once it is sent or given
+  up on. A hard bounce of such a mail does not enter the bounce list: it is counted against a keyed hash no API lists,
+  with the same rule as the bounce list (`AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`), and once at the limit blocks later private
+  mail to that address (released with the address's bounce record). A spam complaint about it enters the bounce
+  list like any complaint, which stops all mail to that address. Such a mail sent to a suppressed address is dropped.
+  Such a mail takes no `cc` / `bcc`.
+- CI checks the Prometheus scrape configuration (`promtool check config`) and the Kubernetes manifests
+  (kubeconform, strict, Kubernetes 1.35 to 1.37).
+- Module `mail`: an SMTP address with a password must use an encrypted connection: `smtps://` or
+  `smtp://…?tls=required`. Plain `smtp://user:password@…` and `?tls=opportunistic` (which could send the password
+  unencrypted) now stop the server at start-up for `AUTOXIDE_MAIL_SMTP_URL`, are refused when a tenant saves
+  `mail.connection.smtp.url`, and a stored one fails to send with `mail.smtp_unreachable`.
+- Notes: deleting an account clears the deleted person's id from the change feed of offline sync (`notes_changes`).
+- Module `notifications`: a manual send to `tenant_admins` (`POST /api/v1/notifications/messages`, MCP tool
+  `send_notification`) now always answers an empty `message_ids` and `skipped`. Before, their number told a caller
+  with only `notifications.send` how many admins the tenant has. With `notifications.messages.read`, find the
+  messages in the send log by `kind` (their `dedupe_key` is `~admins:<key>`).
+- Module `notifications`: notifications of module `privacy` to a raw address — a person without an account or a
+  guardian (a data request's outcome, a request link or token, a contact address confirmation) — no longer leave a row
+  in the send log: they go straight to module `mail` as private-recipient mail (its log `GET /mail/messages` shows no
+  recipient, and filtering it by `email` does not find them). Readers of the send log or of a tenant data export cannot
+  tell whether an address is on file. An upgrade migration deletes such rows written earlier. A failed outcome or
+  contact notice still makes the event retry; with no mail sender installed the notice is dropped with a log warning.
+- Module `notifications`: a web push subscription is accepted only on a push service named in
+  `AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS` (default: the push services of Chrome, Edge, Firefox, Opera, Samsung Internet and
+  Safari), or a subdomain of one; any other endpoint is refused with 422 `notifications.push_subscription_invalid`. One
+  rule checks the endpoint at registration and again at send time (`https`, no user info, a host name — no IP — on an
+  allowed push service, default port), and the normalized URL is stored. The setting refuses IP addresses and
+  single-label names. A subscription saved earlier on another host is skipped when sending (allowing its host again
+  resumes delivery) and is removed first when the user reaches the device limit.
+- Module `notifications`: the recipient key kept in the send log for a raw email address or phone number
+  (`recipient_key`, also in the tenant data export) is now an HMAC under a per-tenant key instead of a plain SHA-256,
+  so a reader can no longer hash a guessed address to learn whether that person was sent a notification. The upgrade
+  replaces the plain hashes of rows written earlier with `purged:<id>`, so an old event redelivered after the upgrade
+  to a raw address may send once more.
+- Module `notifications`: the MCP tool `send_group_notification` now declares both `notifications.send_group` and
+  `notifications.send`, like the REST endpoint; before, it declared only `notifications.send_group`, so it was listed
+  for a caller without `notifications.send` (the call itself was still refused). `retry_message` is no longer listed
+  for a caller without `notifications.messages.read`.
+- Module `notifications`: a user whose email address is not verified no longer receives notifications by email,
+  security ones included (skip reason `no_address`); in-app and other channels still reach them. Mail that must reach
+  an unverified address (email verification, password reset, sign-in link) is sent by `auth` directly and is unaffected.
+- Organizations: moving a unit decides whether it needs a fresh sign-in (or the guarding permission) from the
+  per-node settings as committed, read under the settings lock in the move's own transaction, instead of a
+  cached or replica copy that could still miss a value just set on another server. Kernel:
+  `SettingSystem::effective_in` resolves a per-node setting inside a write transaction.
+- Module `privacy`: an email address left with a data subject request that is not the subject's own address on
+  record (a parent or guardian, staff recording the request, a user making it for a child) must now be confirmed by
+  its owner before any news about the request is mailed there. A mail with a link (tenant setting
+  `privacy.link.contact_confirmation`) or a code, valid 7 days, goes to the address once (at most 3 per address per
+  day for requests not recorded by staff); `POST /api/v1/privacy/request-contacts/confirm` confirms it, and news the request already had is mailed right
+  after. An address not confirmed in time is deleted. New event `privacy.request_contact_added` and trait
+  `ContactConfirmations` for the module that sends mails; `notifications` sends the confirmation mail.
+- Module `privacy`: the event `privacy.request_link_requested` is now recorded for every ask to
+  `POST /api/v1/privacy/subject-requests/links`, whether or not the address matched a data subject, and carries only
+  `link_id` (no `subject_id`, no event subject). Before, the audit log and webhooks saw an event only when the address
+  was in the records, right after a public call. The table of asks (`privacy_request_link`) is left out of the tenant
+  data export.
+- Modules `privacy` and `notifications`: an ask for a request link by email (`POST /api/v1/privacy/subject-requests/links`)
+  whose address matches no data subject now gets a mail too, saying the address cannot be used to get a link
+  (`notifications.privacy_request_none`), so a matched and an unmatched ask leave the same traces in every table, the
+  mail queue and the logs (on a server with no shared SMTP server, the tenant's own SMTP server still sees which mail
+  it is). At most 60 asks per hour are taken for a whole tenant; beyond that the answer is
+  `429 privacy.request_link_busy` with `Retry-After`, the same for every address. `privacy::api::RequestLinks::request_link_mail` returns `RequestLinkReply` (`Link` or
+  `NoRecords`) instead of a bare `RequestLinkMail`; unmatched asks are kept for the same day as matched ones
+  (`privacy_request_link.resolved_at`).
+- Tenant split / merge: a tenant's own view of its request (`GET /api/v1/kernel/tenant/relocation-requests/{id}`, tool
+  `kernel.get_relocation_request`) leaves out the tables a module keeps out of the tenant's data export
+  (`Manifest::unexported_tables`): no row count in the plan or the run, no conflict or warning about them, and a plan
+  total without them. Conflicts and blocking reasons about them become one blocker `tenancy.relocation_withheld`, and
+  an internal error or a count of conflicts found after the plan shows as a generic sentence. Platform staff still see
+  every table.
+- Kernel: the runtime tenant guard reads more SQL the way the databases do. It no longer counts a `tenant_id`
+  comparison cast to a type other than `uuid` (`tenant_id::char = $1::char` matched other tenants), the `ON` of
+  `DISTINCT ON`, the `WHERE` of a conflict target (also nested: `ON CONFLICT ((id)) WHERE …`), a filter of the
+  `SELECT` part of an `INSERT … SELECT … ON CONFLICT DO UPDATE` for the rows the update changes, or a keyword used as
+  a name (`AS where`). It keeps the case of quoted names on PostgreSQL (SQLite lowercases ASCII only), splits names,
+  dollar-quote tags and whitespace as the databases do, reads `IS DISTINCT FROM` before a `RIGHT JOIN`, and takes an
+  alias only when what follows it is readable. It refuses what it cannot read surely: aliases spelled like keywords
+  (`"fetch"`, `*`, `AS n(…)`), a tenant table right after `(`, `(TABLE …)` without a filter, `UPDATE OR REPLACE`, a
+  PostgreSQL `DO` block, SQL naming a tenant table inside a string or dollar quote, SQLite `#name` parameters and a
+  NUL character. It no longer refuses a filtered subquery inside a `LEFT JOIN`'s `ON` or a comment after the last `;`.
+- Kernel: the runtime tenant guard ties a filter in an outer join's `ON` to that join's own `FROM` item, not to its
+  name (SQLite lets two `FROM` items share a name); refuses the Postgres dump functions and views written with a schema
+  (`pg_catalog.pg_stats`), the Postgres functions that run SQL given as a string (`query_to_xml`, `cursor_to_xml`,
+  `ts_stat`, `ts_rewrite`, `dblink`) or read data files, pages, WAL and logical decoding (`pg_read_file`,
+  `get_raw_page`, `bt_page_items`, `lo_import`, `pg_logical_slot_get_changes`, `pg_get_wal_block_info`), a Postgres
+  function named like a join word (`natural(…)`) read as a join, the SQLite "contains" index of a tenant table read in
+  any form other than the exact one the kernel's search builds (or named in a string, as `fts5vocab` takes it) and its
+  shadow tables (the table of an index is read from the live schema, not guessed from its name), a CTE named like a
+  tenant table, an FTS5 table whose table cannot be read from the schema, the Postgres catalog views and functions
+  that count or size every tenant's rows (`pg_class`, `pg_stat_user_tables`, `pg_stat_get_*`, `pg_relation_size`) or show
+  other sessions' statements (`pg_stat_activity`), the
+  SQLite tables that hold samples or raw pages of every table (`sqlite_stat4`, `sqlite_dbpage`,
+  `dbstat`), and two Postgres strings in a row; decodes escapes in `E'…'` strings before looking
+  for a tenant table's name; and refuses, instead of failing, a statement that starts with `)`.
+- Kernel: the runtime tenant guard accepts an `INSERT … VALUES` in a CTE without `RETURNING`, a set operation of
+  bracketed queries used as a `FROM` item (`((SELECT …) UNION ALL (SELECT …)) u`), and an `AS` alias on the tenant
+  value in the select list of `INSERT … SELECT`, an alias equal to the table's own name (`FROM t t`), and
+  `excluded.tenant_id = t.tenant_id`, and a join after `NATURAL LEFT JOIN`. Its error now says whether the statement uses a form the guard cannot read or
+  which table lacks a filter it can read.
+- Kernel: the runtime tenant guard now refuses hand-written SQL that could read or write another tenant's rows while
+  looking filtered: an unquoted column named like a clause keyword (Postgres `set`, `values`; SQLite `do`, `left`,
+  `natural`, `window`, `end`) followed by `OR`, a filter inside a `CASE … END` or a `BETWEEN … AND`, a column
+  named `conflict` in a `LEFT JOIN`'s `ON`, a number glued to `or` (`0or`), a Postgres table name longer than
+  63 bytes (Postgres cuts it to an existing table), and a Postgres `'…'` string holding a backslash (read differently
+  when `standard_conforming_strings` is `off`).
+- Kernel: the runtime tenant guard also refuses: a filter inside Postgres `ARRAY[…]` or next to `WITHIN GROUP`,
+  `UNION` inside brackets that do not open a query block, Postgres `MERGE`, two `DO UPDATE` in one block, a tenant
+  table after `IN`, the Postgres alias `values (…)`, SQLite join words in a non-standard order (`LEFT OUTER OUTER`,
+  `FULL LEFT`), the SQLite aliases `fetch` / `for` / `offset` before `NOT INDEXED` / `INDEXED BY`, and a NUL character
+  inside a comment or string, a keyword used as a column after `.` (`v.end`, `v.and`, `g.where`), a column named
+  `within` before `GROUP BY`, `tenant_id` listed twice in an `INSERT`, and SQLite parameters such as `$$` or `:$`.
+  Postgres tenant tables whose names hold capital letters are now guarded.
+- Kernel: a tenant filter in a join's `ON`, or inside the brackets of a `FROM` item, now counts only for the tables of
+  that join: the databases resolve its names there, so it never filtered a table listed before a comma, outside the
+  brackets, or in an outer query.
+- Kernel: the runtime tenant guard refuses `*`, `v.*` and Postgres `(v).*` in the select list of `INSERT … SELECT` or
+  in a `VALUES` row (they expand to several columns, so the value written to `tenant_id` is not the one checked), and
+  guards views (and Postgres materialized views) that have a `tenant_id` column.
+- Kernel: on a tenant handle the runtime tenant guard refuses the Postgres functions and views that read every table
+  without naming one (`table_to_xml`, `schema_to_xml`, `database_to_xml`, `pg_stats`, `pg_statistic`), reads the
+  middle part of a three-part name (`s.end.flag`) as a name, and checks an `INSERT` of many `VALUES` rows in time
+  linear in the number of rows.
+- A tenant's own view of a split / merge it asked for no longer shows job and event queues (their waiting work counted
+  mail whose sender hid the recipient), nor the tables that follow an unexported table at any depth (`follow` it, are
+  `referenced` by it or `handled_by` it). Tables that `follow` or are `handled_by` an unexported table are also left out
+  of the tenant's data export; `referenced` tables stay in it.
+- Jobs can be queued hidden from the tenant's staff (`EnqueueOptions::hidden`); `mail` hides the jobs of mail with a
+  private recipient. A hidden job that failed for good is left out of the dead-letter list and cannot be retried there
+  (404); operators still see and retry it with `autoxide jobs failed` / `retry`, which records no event in the tenant.
+  A hidden job cannot be tracked (`GET /api/v1/kernel/jobs`).
+- TLS now uses rustls with the `aws-lc-rs` crypto provider everywhere (HTTP client, SMTP, database driver), the only
+  provider in the build. Outgoing connections offer the post-quantum hybrid key exchange X25519MLKEM768 first, then
+  the classical groups P-384, X25519 and P-256.
+- Module `webhooks`: an `http://` endpoint saved while `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` was on is no longer sent to
+  once the setting is off. The delivery fails at once (not retried) and the server turns the endpoint off with
+  `paused_reason: "insecure_url"` (event `webhooks.endpoint_paused`); turning it on again needs an `https://` URL.
+- Module `webhooks`: the reconciliation of the `webhooks.endpoints` plan limit counts endpoints on the latest
+  data, not on a lagging read replica, so a tenant can no longer end up with more endpoints than its plan allows.
+
+### Breaking (Rust)
+
+- `autoxide-kernel` — enum marked #[non_exhaustive] (`enum_marked_non_exhaustive`).
+- `autoxide-kernel` — pub enum removed or renamed (`enum_missing`).
+- `autoxide-kernel` — pub fn removed or renamed (`function_missing`).
+- `autoxide-kernel` — pub method removed or renamed (`inherent_method_missing`).
+- `autoxide-kernel` — pub module removed or renamed (`module_missing`).
+- `autoxide-kernel` — pub struct removed or renamed (`struct_missing`).
+- `autoxide-testkit` — pub fn removed or renamed (`function_missing`).
+- `autoxide-testkit` — pub method removed or renamed (`inherent_method_missing`).
+- `autoxide-testkit` — pub module-level const is missing (`pub_module_level_const_missing`).
+- `autoxide-testkit` — pub struct removed or renamed (`struct_missing`).
+
 ## [0.0.8] - 2026-12-15
 
 ### Added
@@ -1140,7 +2027,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.8...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.9...HEAD
+[0.0.9]: https://github.com/thuongtamduy/autoxide/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/thuongtamduy/autoxide/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/thuongtamduy/autoxide/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/thuongtamduy/autoxide/compare/v0.0.5...v0.0.6
