@@ -103,7 +103,8 @@ impl PrivacyService {
             .await?;
         let active = state.as_ref().is_some_and(|state| state.granted || state.guardian_granted);
         if erased || !active {
-            let at = state.map_or_else(crate::service::now, |state| state.updated_at);
+            let at =
+                state.map_or_else(autoxide_kernel::time::Timestamp::now, |state| state.updated_at);
             return Ok((purpose, at));
         }
         let input = ConsentInput {

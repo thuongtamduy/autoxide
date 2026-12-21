@@ -273,6 +273,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không khai `jiff` / `chrono`. JSON RFC 3339 đuôi `Z`.
 - **Múi giờ một cách**: tên IANA từ cài đặt `organizations.timezone` của nút (kế thừa theo cây, mặc định UTC); module
   không giữ độ lệch UTC hay múi giờ riêng; giờ mùa hè qua `TimeZone` của kernel. Thời điểm lưu UTC (chủ dự án).
+- **Một nguồn giờ: `Timestamp::now()`**, không hàm `now()` riêng trong kernel / module. Nó đọc đồng hồ gắn vào task
+  hiện tại (`tokio::task_local`, `unstable::time::Clock`) nếu có, không thì giờ hệ thống. Testkit gắn một đồng hồ cho
+  mỗi `TestDatabase::run` (`TestDatabase::clock` / `TestApp::clock`: `set`, `advance`); kernel mang nó sang task tách ra
+  thay request (`DetachedTasks`) và job của `Worker`, nên service, handler, job (`run_at`) cùng thấy.
+  Vì: test luật theo thời gian không chờ, không so giờ thật; gắn theo task chứ không biến toàn cục nên test song song
+  không rò sang nhau; chạy thật chỉ tốn một lần đọc thread-local.
+  Giới hạn: không áp cho giờ database tự lấy trong câu SQL (lease theo đồng hồ database điều khiển), `Instant` (đo
+  khoảng, timeout), task test tự `tokio::spawn` (bọc bằng `TestClock::run`), vòng nền dựng sẵn của app.
 
 ### Tiền
 - **Biểu diễn.** Số nguyên đơn vị nhỏ nhất (`i64`) + mã ISO 4217 đang lưu hành, hai cột `<tên>_minor` + `<tên>_currency`
@@ -1277,7 +1285,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   với `access_on`. Vì: đo trang 100 dòng ở 60 nút, chủ khác nhau: 55–215 câu → 1–4 câu (cả hai database).
 
 - **Việc chạy nền thay người dùng kiểm lại người đó trước khi ghi** (`PrincipalSnapshot::recheck`, kernel
-  `security/access/recheck.rs`) — một cách duy nhất: nhập hàng loạt (lúc tạo lượt và trước MỖI lô), thư gửi thay
+  `security/access/recheck.rs`) — một cách duy nhất, API ổn định: module lấy `access::Recheck` bằng
+  `StartContext::recheck()` (bộ xác thực lấy muộn + danh mục permission), chụp `Principal::snapshot()` lúc hẹn, lúc chạy
+  gọi `snapshot.recheck(&tenant, &recheck, Rights::…, &[&PERMISSION])`; `Recheck::new` / `authenticator` ở hạng thử
+  nghiệm. Dùng ở: nhập hàng loạt (lúc tạo lượt và trước MỖI lô), thư gửi thay
   (`Mail::on_behalf_of`, lúc xếp hàng và lúc gửi), chủ endpoint webhooks (mỗi event). Bản chụp thu hẹp theo quyền
   HIỆN TẠI (grant và role chia sẻ), giữ key, rào, chỉ-đọc của bản chụp. Lỗi 403: `credential_revoked` (key / OAuth thu
   hồi, `credential_active`), `actor_revoked` (tài khoản xoá / khoá, phiên đăng nhập bắt đầu việc đã kết thúc —

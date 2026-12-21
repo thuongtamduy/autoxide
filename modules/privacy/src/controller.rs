@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::entity::Controller;
 use crate::events::{self, ControllerSnapshot};
 use crate::permissions::{DOSSIERS_MANAGE, DOSSIERS_READ};
-use crate::service::{PrivacyService, invalid, now, staff, text};
+use crate::service::{PrivacyService, invalid, staff, text};
 
 /// Giá trị mới của hồ sơ pháp nhân: thay TOÀN BỘ (trường bỏ trống là chưa khai).
 #[derive(Debug, Clone, Default)]
@@ -64,7 +64,7 @@ impl PrivacyService {
         let protection_contact =
             text(&mut problems, "protection_contact", &input.protection_contact, 0, 500);
         invalid(problems)?;
-        let at = now();
+        let at = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         let before = transaction.find::<Controller>().for_update().all().await?.into_iter().next();
         let after = match before {

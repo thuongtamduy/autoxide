@@ -27,10 +27,6 @@ pub(crate) struct IdentityRow {
 
 pub(crate) type Identity = IdentityRow;
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// Danh tính `subject` ở nhà cung cấp `provider_id` còn liên kết với người dùng `user_id`, đọc trong `transaction`.
 pub(crate) async fn linked_in(
     transaction: &TenantTx,
@@ -117,7 +113,7 @@ pub(crate) async fn insert(
     provider_id: Uuid,
     external: &External,
 ) -> Result<Identity, Error> {
-    let now = now();
+    let now = Timestamp::now();
     let row = IdentityRow {
         tenant_id: TenantKey::new(tenant.id()),
         id: Uuid::now_v7(),
@@ -145,7 +141,7 @@ pub(crate) async fn touch(
     let transaction = tenant.db().begin_write().await?;
     transaction
         .update::<IdentityRow>()
-        .set(IdentityRow::LAST_LOGIN_AT, Some(now()))
+        .set(IdentityRow::LAST_LOGIN_AT, Some(Timestamp::now()))
         .set(IdentityRow::EMAIL, external.email.clone())
         .set(IdentityRow::EMAIL_VERIFIED, external.email_verified)
         .filter(IdentityRow::ID.eq(id))

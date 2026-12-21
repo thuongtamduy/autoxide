@@ -1,31 +1,61 @@
 //! Checking again, before work that runs later as a person writes anything, that the person may still do it
-//! ([`PrincipalSnapshot::recheck`]): a bulk import, a mail sent on someone's behalf, a unit's webhook.
+//! ([`PrincipalSnapshot::recheck`]): a post scheduled for tomorrow 8:00, a bulk import, a mail sent on someone's behalf,
+//! a unit's webhook.
+
+use std::sync::Arc;
 
 use super::{Authenticator, Permission, PermissionCatalog, Principal, PrincipalSnapshot};
 use crate::error::Error;
+use crate::module::Later;
 use crate::tenancy::TenantContext;
 
-/// Error code when the person a background job acts for can no longer act: the account was deleted or locked, the
+/// Error code (403) when the person the work runs for can no longer act: the account was deleted or locked, the
 /// sign-in session the work was started from ended, they entered from another tenant, or nothing can check them any
 /// more.
 pub const ACTOR_REVOKED: &str = "actor_revoked";
 
-/// Error code when the API key or OAuth grant a background job was started with was revoked.
+/// Error code (403) when the API key or OAuth grant the work was started with was revoked.
 pub const CREDENTIAL_REVOKED: &str = "credential_revoked";
 
-/// Error code when the person a background job acts for still exists but lost a permission the job needs.
+/// Error code (403) when the person the work runs for still exists but lost a permission the work needs.
 pub const PERMISSION_REVOKED: &str = "permission_revoked";
 
 /// Which current permissions of the person [`PrincipalSnapshot::recheck`] narrows the snapshot to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Rights {
-    /// What they may do at this moment ([`Authenticator::acting_principal_of`]): limits on when they may act (a
-    /// membership's hours) apply. For work that writes as them now (a bulk import, a mail sent for them).
+    /// What they may do at this moment: limits on when they may act (a membership's hours) apply. For work that
+    /// writes as them now (a scheduled post, a bulk import, a mail sent for them).
     Acting,
-    /// Their standing permissions ([`Authenticator::principal_of`]): for something that keeps a reach on their
-    /// behalf and would stop for good on a refusal (a unit's webhook pauses), so it must not stop out of hours.
+    /// Their standing permissions: for something that keeps a reach on their behalf and would stop for good on a
+    /// refusal (a unit's webhook pauses), so it must not stop out of hours.
     Standing,
+}
+
+/// What [`PrincipalSnapshot::recheck`] asks: the account module's view of people, API keys and sign-in sessions, and
+/// every permission of the program. A module gets it in `start` with
+/// [`StartContext::recheck`](crate::module::StartContext::recheck), keeps it in its service, and uses it while
+/// serving or in a job — not during `start`, when the account module may not have started yet. Cloning is cheap.
+#[derive(Clone, Debug)]
+pub struct Recheck {
+    authenticator: Later<dyn Authenticator>,
+    catalog: PermissionCatalog,
+}
+
+impl Recheck {
+    /// From the account module's authenticator and the permission catalog — for tests and binaries that assemble
+    /// services themselves; a module uses `StartContext::recheck`.
+    #[autoxide_macros::unstable_pub]
+    pub fn new(authenticator: Later<dyn Authenticator>, catalog: PermissionCatalog) -> Self {
+        Recheck { authenticator, catalog }
+    }
+
+    /// The authenticator the account module published: `Ok(None)` when none is installed (or before every module has
+    /// started).
+    #[autoxide_macros::unstable_pub]
+    pub fn authenticator(&self) -> Result<Option<Arc<dyn Authenticator>>, Error> {
+        self.authenticator.get()
+    }
 }
 
 fn actor_revoked() -> Error {
@@ -55,24 +85,36 @@ fn permission_revoked(permission: &Permission) -> Error {
 }
 
 impl PrincipalSnapshot {
-    /// The snapshotted caller as they may act NOW, for work that runs later in their name: the snapshot narrowed to
-    /// what the person's current permissions (`rights`) also reach, so a permission or role revoked meanwhile is gone
-    /// and one granted meanwhile does not reach the work. Every other property of the snapshot stays (credential,
-    /// node and record fence, read-only).
+    /// The snapshotted caller as they may act NOW, for work that runs later in their name (taken with
+    /// [`Principal::snapshot`] when the work is queued, stored as JSON): the snapshot narrowed to what the person's
+    /// current permissions (`rights`) also reach, so a permission or role revoked meanwhile is gone and one granted
+    /// meanwhile does not reach the work. Every other property of the snapshot stays (credential, node and record
+    /// fence, read-only). Check permissions on the result as on a request's caller.
     ///
-    /// Fails with 403 [`CREDENTIAL_REVOKED`] when the API key or OAuth grant the snapshot carries was revoked
-    /// ([`Authenticator::credential_active`]); with 403 [`ACTOR_REVOKED`] when the account no longer acts (deleted,
-    /// locked), when the snapshot was taken in another tenant or by someone who entered from another tenant
-    /// (delegation, support, platform staff: their entry cannot be checked without a request) or who views as another
-    /// user (read-only), and when there is no `authenticator` to ask; with 403 [`PERMISSION_REVOKED`] when the result lacks one of `needs`. Any other error
-    /// comes from the authenticator (e.g. its database) and is worth retrying.
+    /// Errors (403, stable `code`):
     ///
-    /// Call it before the work starts and again between its batches. Work started from a request with a sign-in
-    /// session fails with [`ACTOR_REVOKED`] under [`Rights::Acting`] once that session ended, when the authenticator
-    /// answers [`Authenticator::session_active`]. With [`Rights::Acting`], a membership whose hours do not hold now
-    /// fails it; a plan that no longer allows API keys fails it too (the work does not wait for them).
-    #[autoxide_macros::unstable_pub]
+    /// - [`CREDENTIAL_REVOKED`]: the API key or OAuth grant the snapshot carries was revoked;
+    /// - [`ACTOR_REVOKED`]: the account no longer acts (deleted, locked); under [`Rights::Acting`], the sign-in session
+    ///   the work was started from ended; the snapshot was taken in another tenant, or by someone who entered from
+    ///   another tenant (delegation, support, platform staff: their entry cannot be checked without a request) or who
+    ///   views as another user (read-only); no account module is installed to ask;
+    /// - [`PERMISSION_REVOKED`]: the result lacks one of `needs` (under [`Rights::Acting`] also when a membership's
+    ///   hours do not hold now, or the plan no longer allows API keys).
+    ///
+    /// Any other error comes from the account module (e.g. its database) and is worth retrying. Call it when the work
+    /// starts and again between its batches.
     pub async fn recheck(
+        &self,
+        tenant: &TenantContext,
+        recheck: &Recheck,
+        rights: Rights,
+        needs: &[&Permission],
+    ) -> Result<Principal, Error> {
+        let authenticator = recheck.authenticator.get()?;
+        self.recheck_with(tenant, authenticator.as_deref(), &recheck.catalog, rights, needs).await
+    }
+
+    async fn recheck_with(
         &self,
         tenant: &TenantContext,
         authenticator: Option<&dyn Authenticator>,
@@ -217,20 +259,29 @@ mod tests {
             serde_json::from_value(serde_json::to_value(&snapshot).unwrap()).unwrap();
         assert_eq!(stored.session_id(), Some(session));
         let catalog = catalog();
-        stored.recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE]).await.unwrap();
+        stored
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE])
+            .await
+            .unwrap();
 
         fake.ended.lock().unwrap().insert(session);
         let error = stored
-            .recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE])
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE])
             .await
             .unwrap_err();
         assert_eq!(error.code(), ACTOR_REVOKED);
         // `Standing` (webhook của một nhánh): người cấu hình đăng xuất không tắt nó.
-        stored.recheck(&tenant, Some(&fake), &catalog, Rights::Standing, &[&WRITE]).await.unwrap();
+        stored
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Standing, &[&WRITE])
+            .await
+            .unwrap();
         // Không mang phiên: không hỏi phiên nào.
         let without = Principal::new(user, ["lab.write".to_owned()]).snapshot();
         assert_eq!(without.session_id(), None);
-        without.recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE]).await.unwrap();
+        without
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE])
+            .await
+            .unwrap();
     }
 
     // Bộ xác thực chỉ cài phần bắt buộc: không nói được key hay phiên còn hiệu lực → việc bắt đầu bằng key / phiên bị
@@ -269,7 +320,9 @@ mod tests {
         let minimal = Minimal(person.clone());
         let catalog = catalog();
         let run = async |snapshot: PrincipalSnapshot| {
-            snapshot.recheck(&tenant, Some(&minimal), &catalog, Rights::Acting, &[&WRITE]).await
+            snapshot
+                .recheck_with(&tenant, Some(&minimal), &catalog, Rights::Acting, &[&WRITE])
+                .await
         };
         let key = person.clone().via_api_key(Uuid::from_u128(9)).snapshot();
         assert_eq!(run(key).await.unwrap_err().code(), CREDENTIAL_REVOKED);
@@ -305,7 +358,7 @@ mod tests {
         let snapshot = Principal::new(user, ["lab.write".to_owned()]).via_api_key(key).snapshot();
         let catalog = catalog();
         let ok = snapshot
-            .recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE])
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE])
             .await
             .unwrap();
         assert_eq!(ok.credential_id(), Some(key), "vẫn là key, không thành phiên của người");
@@ -314,8 +367,10 @@ mod tests {
         // Bản chụp ở khách khác (cùng người): không kiểm lại được lối vào, đóng.
         let other = crate::tenancy::TenantId::from_uuid(Uuid::from_u128(0xbeef));
         let foreign = Principal::new(user, ["lab.write".to_owned()]).in_tenant(other).snapshot();
-        let error =
-            foreign.recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[]).await.unwrap_err();
+        let error = foreign
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[])
+            .await
+            .unwrap_err();
         assert_eq!(error.code(), ACTOR_REVOKED);
 
         // Người vào từ khách khác (nhân viên nền tảng, uỷ quyền, hỗ trợ): job không kiểm lại được lối vào, đóng.
@@ -332,7 +387,7 @@ mod tests {
         for principal in entered {
             let error = principal
                 .snapshot()
-                .recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[])
+                .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[])
                 .await
                 .unwrap_err();
             assert_eq!(error.code(), ACTOR_REVOKED, "{principal:?}");
@@ -345,8 +400,10 @@ mod tests {
         ];
         let with_roles =
             Principal::new(user, ["lab.write".to_owned()]).with_roles([sales, ops]).snapshot();
-        let ok =
-            with_roles.recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[]).await.unwrap();
+        let ok = with_roles
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[])
+            .await
+            .unwrap();
         assert_eq!(ok.roles(), [ops]);
         *fake.people.lock().unwrap() =
             vec![Principal::new(user, ["lab.write".to_owned(), "lab.read".to_owned()])];
@@ -357,26 +414,29 @@ mod tests {
             .via_api_key(key)
             .with_fence(branch)
             .snapshot();
-        let ok = fenced.recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[]).await.unwrap();
+        let ok =
+            fenced.recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[]).await.unwrap();
         assert_eq!(ok.fence(), Some(branch));
         // Key "chỉ bản ghi đã chọn" (rào bản ghi): giữ nguyên.
         let selected = Principal::new(user, ["lab.write".to_owned()])
             .via_api_key(key)
             .with_record_fence(["lab.write".to_owned()])
             .snapshot();
-        let ok =
-            selected.recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[]).await.unwrap();
+        let ok = selected
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[])
+            .await
+            .unwrap();
         assert!(ok.has_record_fence());
 
         // Ngoài khung giờ: việc ghi lúc này (`Acting`) bị từ chối, việc giữ quyền thường trực (`Standing`) thì không.
         *fake.off_hours.lock().unwrap() = true;
         let error = snapshot
-            .recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE])
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE])
             .await
             .unwrap_err();
         assert_eq!(error.code(), PERMISSION_REVOKED);
         let standing = snapshot
-            .recheck(&tenant, Some(&fake), &catalog, Rights::Standing, &[&WRITE])
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Standing, &[&WRITE])
             .await
             .unwrap();
         assert!(standing.has(&WRITE));
@@ -384,13 +444,13 @@ mod tests {
 
         // Không có bộ xác thực: đóng.
         let error =
-            snapshot.recheck(&tenant, None, &catalog, Rights::Acting, &[]).await.unwrap_err();
+            snapshot.recheck_with(&tenant, None, &catalog, Rights::Acting, &[]).await.unwrap_err();
         assert_eq!(error.code(), ACTOR_REVOKED);
 
         // Gỡ permission: lỗi nêu permission thiếu.
         *fake.people.lock().unwrap() = vec![Principal::new(user, ["lab.read".to_owned()])];
         let error = snapshot
-            .recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE])
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE])
             .await
             .unwrap_err();
         assert_eq!(error.code(), PERMISSION_REVOKED);
@@ -400,7 +460,7 @@ mod tests {
         *fake.people.lock().unwrap() = vec![Principal::new(user, ["lab.write".to_owned()])];
         fake.revoked.lock().unwrap().insert(key);
         let error = snapshot
-            .recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE])
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[&WRITE])
             .await
             .unwrap_err();
         assert_eq!(error.code(), CREDENTIAL_REVOKED);
@@ -409,7 +469,7 @@ mod tests {
         fake.revoked.lock().unwrap().clear();
         fake.people.lock().unwrap().clear();
         let error = snapshot
-            .recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[])
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[])
             .await
             .unwrap_err();
         assert_eq!(error.code(), ACTOR_REVOKED);

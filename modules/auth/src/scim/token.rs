@@ -47,10 +47,6 @@ pub(crate) struct CreatedScimToken {
     pub secret: String,
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// Ảnh chụp token cho event: không bao giờ có token hay hash của nó.
 fn token_snapshot(row: &ScimTokenRow) -> events::ScimTokenSnapshot {
     events::ScimTokenSnapshot { id: row.id, name: row.name.clone(), prefix: row.prefix.clone() }
@@ -181,9 +177,9 @@ impl ScimService {
             prefix: format!("{TOKEN_PREFIX}…{tail}"),
             token_hash: token::sha256(&secret),
             created_by: principal.user_id(),
-            created_at: now(),
+            created_at: Timestamp::now(),
             last_used_at: None,
-            expires_at: Some(now() + Duration::from_days(days)),
+            expires_at: Some(Timestamp::now() + Duration::from_days(days)),
             allowed_ips: crate::api_key::rules::stored(&networks),
         };
         let transaction = tenant.db().begin_write().await?;
@@ -208,7 +204,7 @@ impl ScimService {
         // Token đã hết hạn không tính: chúng không làm được gì, người quản trị không phải gỡ trước khi tạo token mới.
         let existing = transaction
             .find::<ScimTokenRow>()
-            .filter(ScimTokenRow::EXPIRES_AT.gt(Some(now())))
+            .filter(ScimTokenRow::EXPIRES_AT.gt(Some(Timestamp::now())))
             .count()
             .await?;
         if existing.unsigned_abs() >= MAX_TOKENS {
@@ -288,7 +284,7 @@ impl ScimService {
             .await?
             .ok_or_else(ScimError::unauthorized)?;
         // Hết hạn, hay gọi từ địa chỉ ngoài danh sách: như token lạ (401), log nói lý do cho người vận hành.
-        if row.expires_at.is_none_or(|at| at <= now()) {
+        if row.expires_at.is_none_or(|at| at <= Timestamp::now()) {
             tracing::info!(token_id = %row.id, "SCIM token refused: expired");
             return Err(ScimError::unauthorized());
         }
@@ -310,7 +306,7 @@ impl ScimService {
             tracing::info!(token_id = %row.id, "SCIM token refused: its creator cannot manage SCIM now");
             return Err(creator_cannot_manage());
         }
-        let now = now();
+        let now = Timestamp::now();
         if row.last_used_at.is_none_or(|used| used < now - Duration::from_mins(TOUCH_EVERY_MINUTES))
         {
             // Ghi lỗi thì chỉ ghi log: dấu "dùng lần cuối" không đáng làm hỏng lần đồng bộ.

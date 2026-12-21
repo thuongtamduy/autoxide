@@ -114,6 +114,7 @@ mod request_log;
 mod root_without_tree;
 mod sandbox_partners;
 mod sandbox_role;
+mod scheduled_work;
 mod seal;
 mod secret;
 mod secret_reseal;

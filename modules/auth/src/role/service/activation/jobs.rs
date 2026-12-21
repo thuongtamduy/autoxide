@@ -54,7 +54,7 @@ impl JobHandler for ActivationSweep {
         let sweep: AllTenants<'_> =
             job.sweep_all_tenants(&crate::cross_tenant::ROLE_ACTIVATIONS)?;
         // tenant-scope: job định kỳ của cả database, ghi từng dòng ở đúng khách của nó.
-        let now = now();
+        let now = Timestamp::now();
         let mut due = sweep
             .read()
             .find::<ActivationRow>()

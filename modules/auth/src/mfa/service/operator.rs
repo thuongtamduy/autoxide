@@ -83,7 +83,7 @@ impl MfaService {
             .filter(TotpRow::CONFIRMED_AT.is_null())
             .exec()
             .await?;
-        let now = now();
+        let now = Timestamp::now();
         transaction
             .insert(TotpRow {
                 id,

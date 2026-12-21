@@ -13,7 +13,6 @@ use uuid::Uuid;
 use crate::entity::{ConsentState, Request};
 use crate::events::{self, RequestSnapshot};
 use crate::requests::{CANCELLED, COMPLETED};
-use crate::service::now;
 
 /// Câu kết quả của mọi yêu cầu của người đã xoá tài khoản (thay kết quả tự do bị xoá), cho người đọc; logic dựa vào cột
 /// `subject_deleted_at`.
@@ -84,7 +83,7 @@ async fn close_gone(
         .for_update()
         .all()
         .await?;
-    let at = now();
+    let at = Timestamp::now();
     transaction
         .update::<Request>()
         .set(Request::DETAILS, String::new())

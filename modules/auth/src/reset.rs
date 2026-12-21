@@ -139,7 +139,7 @@ impl PasswordResets {
             return Ok(());
         }
         let language = self.users.mail_language(tenant, user.id, language).await?;
-        let now = now();
+        let now = Timestamp::now();
         let subject = user.id.to_string();
         let since = now - Duration::from_secs(COOLDOWN_SECONDS);
         let transaction = tenant.db().begin_write().await?;
@@ -269,10 +269,6 @@ fn invalid_token() -> Error {
     )
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,8 +315,8 @@ mod tests {
     async fn time_passes(services: &Services, minutes: i64) {
         crate::testing::set_token_times(
             &services.database,
-            now() - Duration::from_mins(minutes),
-            Some(now() + Duration::from_mins(30 - minutes)),
+            Timestamp::now() - Duration::from_mins(minutes),
+            Some(Timestamp::now() + Duration::from_mins(30 - minutes)),
         )
         .await;
     }

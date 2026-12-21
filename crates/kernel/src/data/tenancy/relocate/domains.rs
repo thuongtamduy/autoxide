@@ -1,9 +1,10 @@
 //! Moving a tenant's own domains when a tenant is split or merged (the `switch` step): split from `steps.rs` by
 //! responsibility.
 
+use crate::time::Timestamp;
 use uuid::Uuid;
 
-use super::run::{TenantRelocations, now};
+use super::run::TenantRelocations;
 use crate::db::{AllTenantsTx, Queries as _, TenantKey};
 use crate::error::Error;
 use crate::tenancy::TenantId;
@@ -73,7 +74,7 @@ impl TenantRelocations {
         // Lớp `db` không cho đổi cột khách bằng `update` (không dời dòng giữa các khách được): khoá và đọc bản hiện
         // tại của các dòng (job xác minh có thể vừa đổi trạng thái — giữ thay đổi đó), xoá, rồi chèn lại cùng id với
         // khách nhận, trong cùng transaction.
-        let moved = now();
+        let moved = Timestamp::now();
         for chunk in ids.chunks(500) {
             let current = control
                 .find::<DomainRow>()

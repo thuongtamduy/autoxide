@@ -32,9 +32,11 @@ impl Timestamp {
     /// The latest representable instant (year 9999).
     pub const MAX: Timestamp = Timestamp(jiff::Timestamp::MAX);
 
-    /// Now, truncated to microseconds.
+    /// Now, truncated to microseconds. The one source of the current time for the kernel and modules: in tests it
+    /// reads the test's clock (`autoxide_testkit::TestDatabase::clock`), so a rule that depends on time is tested by
+    /// moving that clock instead of waiting.
     pub fn now() -> Self {
-        Self::from(jiff::Timestamp::now())
+        super::clock::now()
     }
 
     /// Wraps keeping the precision unchanged — only for values read from storage (database, `chrono` bridge).

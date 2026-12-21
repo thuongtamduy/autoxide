@@ -6,7 +6,6 @@ use jiff::SignedDuration;
 use std::time::{Duration, Instant};
 
 use super::super::execute::{Ending, cleanup_table, dead_letter_stranded, stranded};
-use super::super::queue::now;
 use super::super::{EnqueueOptions, JobQueue, module_of, table_name};
 use super::{CLEANUP_EVERY, Placement, Worker};
 use crate::database::Database;
@@ -17,7 +16,7 @@ impl Worker {
     /// For each schedule, each database, each time slot: one database-wide job (`NO_TENANT`),
     /// deduplicated by `unique_key` - several workers running together still produce only one job per slot.
     pub(super) async fn enqueue_schedules(&self, databases: &[Placement]) -> Result<(), Error> {
-        let now = now();
+        let now = Timestamp::now();
         for target in databases {
             let (placement, _, database) = target;
             self.databases.isolate(target, self.enqueue_on(*placement, database, now)).await?;
@@ -181,7 +180,7 @@ impl Worker {
         for target in databases {
             let (placement, _, database) = target;
             let work = async {
-                let now = now();
+                let now = Timestamp::now();
                 let condition = stranded(now, now - grace);
                 let busy = crate::data::busy::tables_with(database, &tables, &condition).await?;
                 for (module, _) in self.modules.iter().zip(busy).filter(|(_, busy)| *busy) {

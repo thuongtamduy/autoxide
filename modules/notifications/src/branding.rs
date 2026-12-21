@@ -13,7 +13,7 @@ use crate::entity::Branding;
 use crate::events;
 use crate::layout::{Brand, DEFAULT_BACKGROUND, DEFAULT_PRIMARY, valid_color};
 use crate::permissions::BRANDING_MANAGE;
-use crate::service::{NotificationsService, now};
+use crate::service::NotificationsService;
 
 /// Thương hiệu gửi lên.
 #[derive(Debug, Clone, Default)]
@@ -113,7 +113,7 @@ impl NotificationsService {
             background_color: background.to_ascii_lowercase(),
             footer_text,
             updated_by: Some(principal.user_id()),
-            updated_at: now(),
+            updated_at: Timestamp::now(),
         };
         let transaction = tenant.db().begin_write().await?;
         transaction

@@ -34,6 +34,7 @@
 //! This crate may only be declared in `[dev-dependencies]` (checked by `cargo xtask check`).
 
 mod app;
+mod clock;
 // Hạng thử nghiệm: chỉ lệnh gieo dữ liệu đo dùng (module bật `unstable` cùng feature `bench-seed`), không phải hợp đồng
 // ổn định của testkit.
 #[cfg(feature = "unstable")]
@@ -77,6 +78,7 @@ mod template;
 mod tenancy;
 
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
+pub use clock::TestClock;
 // Người dùng giả đổi được giữa chừng: hạng thử nghiệm như `TestApp::modules`.
 #[cfg(feature = "unstable")]
 pub use app::FakeUsers;
@@ -252,6 +254,8 @@ pub struct TestDatabase {
     cleanup: Cleanup,
     /// Extra databases of the same test ([`TestDatabase::extra_database`]), cleaned up together.
     extras: std::sync::Mutex<Vec<Cleanup>>,
+    /// The test's clock ([`TestDatabase::clock`]).
+    clock: TestClock,
 }
 
 /// Work to clean up after the test has run.
@@ -293,7 +297,10 @@ impl TestDatabase {
         test: impl AsyncFnOnce(&TestDatabase) -> R,
     ) -> Result<R, TestDatabaseError> {
         let database = Self::create(Target::parse(configured_url)?).await?;
-        let result = test(&database).await;
+        // Cả bài test chạy dưới đồng hồ của nó: `Timestamp::now` ở service, handler, job đọc đồng hồ này. Gắn vào task
+        // của bài test (không phải biến toàn cục), nên bài test khác chạy song song không thấy.
+        let clock = database.clock.clone();
+        let result = clock.run(test(&database)).await;
         database.destroy().await?;
         Ok(result)
     }
@@ -314,6 +321,7 @@ impl TestDatabase {
                     backend: DatabaseBackend::Sqlite,
                     cleanup: Cleanup::SqliteDirectory(directory),
                     extras: std::sync::Mutex::default(),
+                    clock: TestClock::default(),
                 })
             }
             Target::Postgres(admin_url) => {
@@ -332,6 +340,7 @@ impl TestDatabase {
                     backend: DatabaseBackend::Postgres,
                     cleanup: Cleanup::PostgresDatabase { admin_url: admin_url.to_owned(), name },
                     extras: std::sync::Mutex::default(),
+                    clock: TestClock::default(),
                 })
             }
         }
@@ -358,6 +367,11 @@ impl TestDatabase {
                 Ok(dropped?)
             }
         }
+    }
+
+    /// The test's clock: what `Timestamp::now` reads inside [`run`](Self::run). See [`TestClock`].
+    pub fn clock(&self) -> &TestClock {
+        &self.clock
     }
 
     /// URL of this database, usable as `DATABASE_URL`.

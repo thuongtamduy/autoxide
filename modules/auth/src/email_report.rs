@@ -212,7 +212,9 @@ impl EmailVerifications {
             .await?;
         let restored = !taken;
         if restored && current != old_email {
-            self.users.apply_verified_email(&transaction, user_id, &old_email, now()).await?;
+            self.users
+                .apply_verified_email(&transaction, user_id, &old_email, Timestamp::now())
+                .await?;
         }
         let actor = Actor::user(user_id);
         self.users.lock_out_keeping_in(tenant, &transaction, actor, user_id, true).await?;
@@ -257,10 +259,6 @@ pub(crate) fn invalid_report_token() -> Error {
         "auth.invalid_email_change_report_token",
         "This link is unknown, expired or already used.",
     )
-}
-
-fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 #[cfg(test)]

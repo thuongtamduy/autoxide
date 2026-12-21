@@ -11,13 +11,14 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::{Category, Reason};
 use crate::entity::Inbox;
 use crate::events::{InboxAllRead, InboxReceived, InboxUpdated};
-use crate::service::{NotificationsService, now};
+use crate::service::NotificationsService;
 
 pub(crate) fn inbox_not_found() -> Error {
     Error::not_found(
@@ -245,7 +246,7 @@ impl NotificationsService {
         let transaction = tenant.db().begin_write().await?;
         let changed = transaction
             .update::<Inbox>()
-            .set(Inbox::READ_AT, Some(now()))
+            .set(Inbox::READ_AT, Some(Timestamp::now()))
             .filter(Inbox::ID.eq(id))
             .filter(Inbox::USER_ID.eq(principal.user_id()))
             .filter(Inbox::READ_AT.is_null())
@@ -274,7 +275,7 @@ impl NotificationsService {
         let transaction = tenant.db().begin_write().await?;
         let changed = transaction
             .update::<Inbox>()
-            .set(Inbox::READ_AT, Some(now()))
+            .set(Inbox::READ_AT, Some(Timestamp::now()))
             .filter(Inbox::USER_ID.eq(principal.user_id()))
             .filter(Inbox::READ_AT.is_null())
             .exec()
@@ -308,7 +309,7 @@ impl NotificationsService {
             )]));
         }
         let user = principal.user_id();
-        let at = now();
+        let at = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         // Trạng thái người dùng thấy (đọc / xong / lưu) trước khi đổi: không đổi gì (gọi lại cùng giá trị, hay
         // `read=false` rồi `done=true` trên tin đã đọc và xong) thì không phát event.

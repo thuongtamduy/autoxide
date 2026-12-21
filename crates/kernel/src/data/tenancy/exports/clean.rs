@@ -165,7 +165,7 @@ pub(crate) struct CleanRunner(pub(crate) Arc<TenantExports>);
 #[async_trait::async_trait]
 impl JobHandler for CleanRunner {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
-        self.0.clean(now()).await.map(|_| ())
+        self.0.clean(Timestamp::now()).await.map(|_| ())
     }
 }
 

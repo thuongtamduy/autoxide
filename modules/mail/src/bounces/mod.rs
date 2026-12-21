@@ -215,11 +215,6 @@ pub(crate) struct Bounces {
     pub entitlements: Option<autoxide_kernel::unstable::entitlement::EntitlementsHandle>,
 }
 
-/// Bây giờ (kernel cắt tới micro giây để hai database trả cùng giá trị).
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 fn not_found(id: Uuid) -> Error {
     Error::not_found("mail.bounce_not_found", "There is no bounce record `{id}`.")
         .with_param("id", id.to_string())
@@ -236,7 +231,7 @@ impl Bounces {
         address: &str,
         code: &str,
     ) -> Result<bool, Error> {
-        self.record_hard_at(transaction, tenant, address, code, now()).await
+        self.record_hard_at(transaction, tenant, address, code, Timestamp::now()).await
     }
 
     /// Như [`record_hard`](Self::record_hard), coi `at` là bây giờ (test đặt thời điểm).
@@ -413,7 +408,7 @@ impl Bounces {
                 "must be a mail address, like `ada@example.com`",
             )])
         })?;
-        let at = now();
+        let at = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         insert_blank(&transaction, tenant, &address, at).await?;
         // Mốc giữ tính lại từ lệnh chặn này (dòng cũ không bị dọn ngay sau khi vừa chặn), kể cả khi đã chặn từ trước.
@@ -491,7 +486,7 @@ impl Bounces {
             metrics::counter!("mail_skipped_suppressed_total").increment(1);
             return Ok(true);
         }
-        let at = now();
+        let at = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         let skipped = transaction
             .update::<Row>()
@@ -597,7 +592,7 @@ impl Bounces {
             transaction.commit().await?;
             return Ok(Bounce { row: before });
         }
-        let at = now();
+        let at = Timestamp::now();
         transaction
             .update::<Row>()
             .set(Row::SUPPRESSED_AT, None)
@@ -672,7 +667,7 @@ impl Bounces {
         principal: &Principal,
     ) -> Result<BounceStats, Error> {
         principal.require(&BOUNCES_READ)?;
-        let since = now() - Duration::from_hours(24 * 30);
+        let since = Timestamp::now() - Duration::from_hours(24 * 30);
         let read = tenant.db().read();
         let count = |condition: Cond<Row>| read.find::<Row>().filter(condition).count();
         let addresses = count(Cond::all()).await?;

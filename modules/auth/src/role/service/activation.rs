@@ -235,7 +235,7 @@ impl RoleService {
                     max_minutes,
                     requires_approval,
                     updated_by: Some(actor.user_id()),
-                    updated_at: now(),
+                    updated_at: Timestamp::now(),
                 };
                 transaction.insert(row.clone()).exec().await?;
                 Some(row)
@@ -308,7 +308,7 @@ impl RoleService {
         // Khoá dòng người dùng: hai lần kích hoạt đồng thời của cùng người nối đuôi nhau (không tạo hai lần sống).
         let locked = transaction
             .update::<UserRow>()
-            .set(UserRow::UPDATED_AT, now())
+            .set(UserRow::UPDATED_AT, Timestamp::now())
             .filter(UserRow::ID.eq(user_id))
             .exec()
             .await?;
@@ -372,7 +372,7 @@ impl RoleService {
                  eligible with `PUT /api/v1/auth/users/{id}/memberships` (`eligible_role_ids`).",
             ));
         }
-        let now = now();
+        let now = Timestamp::now();
         let live = transaction
             .find::<ActivationRow>()
             .filter(ActivationRow::USER_ID.eq(user_id))
@@ -518,7 +518,7 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(activation_not_found(id));
         };
-        let now = now();
+        let now = Timestamp::now();
         let live = row.status == PENDING
             || (row.status == ACTIVE && row.expires_at.is_some_and(|at| at > now));
         if !live {
@@ -558,7 +558,7 @@ impl RoleService {
         user_id: Option<Uuid>,
         rule_removed: bool,
     ) -> Result<(), Error> {
-        let now = now();
+        let now = Timestamp::now();
         let mut select = transaction
             .find::<ActivationRow>()
             .filter(ActivationRow::STATUS.is_in([PENDING.to_owned(), ACTIVE.to_owned()]));
@@ -638,7 +638,7 @@ pub(crate) async fn end_all_of_user(
     actor: Actor,
     user_id: Uuid,
 ) -> Result<(), Error> {
-    let now = now();
+    let now = Timestamp::now();
     let rows = transaction
         .find::<ActivationRow>()
         .filter(ActivationRow::USER_ID.eq(user_id))

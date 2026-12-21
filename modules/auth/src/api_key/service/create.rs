@@ -67,7 +67,7 @@ impl ApiKeyService {
         // Quyền của chủ key để kẹp permission của key: tài khoản dịch vụ thì quyền (tiềm năng) của nó; người tạo thì
         // chính `creator` (kiểm trong `check`).
         let owner_rights = self.owner_rights(tenant, creator, owner, &input).await?;
-        let now = now();
+        let now = Timestamp::now();
         // Kiểm đầu vào (gom mọi lỗi, kể cả thiếu mật khẩu) TRƯỚC khi kiểm mật khẩu. Xác nhận bằng
         // mã hay passkey thì không cần mật khẩu, nhưng không được gửi cả hai.
         let blank = match (&input.second_factor, input.current_password.trim().is_empty()) {
@@ -405,7 +405,9 @@ async fn at_key_limit(
         .filter(KeyRow::USER_ID.eq(user_id))
         .filter(super::super::rules::current())
         .filter(
-            Cond::any().with(KeyRow::EXPIRES_AT.is_null()).with(KeyRow::EXPIRES_AT.gt(Some(now()))),
+            Cond::any()
+                .with(KeyRow::EXPIRES_AT.is_null())
+                .with(KeyRow::EXPIRES_AT.gt(Some(Timestamp::now()))),
         );
     if let Some(replacing) = replacing {
         usable = usable.filter(KeyRow::ID.ne(replacing.id));

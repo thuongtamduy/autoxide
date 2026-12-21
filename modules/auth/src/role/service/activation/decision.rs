@@ -31,7 +31,7 @@ impl RoleService {
             transaction.rollback().await?;
             return Ok(());
         };
-        let now = now();
+        let now = Timestamp::now();
         let mut approved = decision.status == "approved";
         row.decided_by = decision.decided_by;
         // Người duyệt phải cấp được đúng role đó ở đúng nút (như gán role): quản lý một chi nhánh không mở được admin
@@ -111,7 +111,7 @@ impl RoleService {
     /// Ghi `expired` cho lần kích hoạt đã hết hạn của khách `tenant` (tối đa `limit` lần), kèm event. Quyền đã mất từ
     /// lúc hết hạn; đây chỉ là mốc cho audit.
     pub(super) async fn expire(&self, tenant: &TenantContext, ids: &[Uuid]) -> Result<(), Error> {
-        let now = now();
+        let now = Timestamp::now();
         for id in ids {
             let transaction = tenant.db().begin_write().await?;
             let row = transaction

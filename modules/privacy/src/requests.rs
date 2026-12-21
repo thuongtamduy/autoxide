@@ -32,8 +32,8 @@ use crate::purposes::purpose_not_found;
 use crate::request_contact::Contact;
 use crate::rules::{KINDS, RuleVersion, add_working_days};
 use crate::service::{
-    PrivacyService, first_reminder, invalid, keep_due, next_reminder, now, one_of, past_moment,
-    staff, text,
+    PrivacyService, first_reminder, invalid, keep_due, next_reminder, one_of, past_moment, staff,
+    text,
 };
 
 /// Kênh của yêu cầu chính chủ gửi khi đã đăng nhập.
@@ -98,7 +98,7 @@ impl PrivacyService {
         input: NewRequest,
     ) -> Result<Request, Error> {
         require_person(principal)?;
-        let at = now();
+        let at = Timestamp::now();
         let actor = Actor::from(principal);
         let by = Submitter { actor, user_id: Some(principal.user_id()), open_cap: None };
         self.insert_request(tenant, by, principal.user_id(), input, SELF_CHANNEL, at, Vec::new())
@@ -115,7 +115,8 @@ impl PrivacyService {
         staff(principal, &REQUESTS_MANAGE)?;
         let mut problems = Vec::new();
         one_of(&mut problems, "channel", &input.channel, &STAFF_CHANNELS);
-        let received = past_moment(&mut problems, "received_at", input.received_at, now());
+        let received =
+            past_moment(&mut problems, "received_at", input.received_at, Timestamp::now());
         let by = Submitter {
             actor: Actor::from(principal),
             user_id: Some(principal.user_id()),
@@ -242,7 +243,7 @@ impl PrivacyService {
             closed_by: None,
             remind_at: None,
             rule_version: rules.effective_from.clone(),
-            updated_at: now(),
+            updated_at: Timestamp::now(),
             evidence: None,
             lifted_at: None,
             lifted_by: None,
@@ -267,12 +268,13 @@ impl PrivacyService {
             request.contact_email = Some(email);
             request.contact_locale = locale;
             if !own_address {
-                request.contact_confirm_by = Some(crate::request_contact::confirm_by(now())?);
+                request.contact_confirm_by =
+                    Some(crate::request_contact::confirm_by(Timestamp::now())?);
             }
         }
-        plan(&mut request, rules, now())?;
+        plan(&mut request, rules, Timestamp::now())?;
         let lead = Duration::from_hours(rules.reminders.request_hours_before);
-        request.remind_at = first_reminder(&pending(&request), lead, now());
+        request.remind_at = first_reminder(&pending(&request), lead, Timestamp::now());
         transaction.insert(request.clone()).exec().await?;
         let event = events::RequestSubmitted(Change::created(RequestSnapshot::from(&request)));
         let subject = events::request_subject(request.id);
@@ -338,7 +340,7 @@ impl PrivacyService {
         let transaction = tenant.db().begin_write().await?;
         let before = open_request(&transaction, id).await?;
         let mut after = before.clone();
-        let at = now();
+        let at = Timestamp::now();
         if let Some(assignee) = changes.assignee_id {
             after.assignee_id = Some(assignee);
         }
@@ -396,7 +398,7 @@ impl PrivacyService {
             )
             .with_param("id", id));
         }
-        let at = now();
+        let at = Timestamp::now();
         // Gia hạn phải báo trước khi hết hạn; gia hạn sau hạn sẽ xoá dấu quá hạn lùi về trước.
         if before.due_at <= at {
             return Err(overdue(id));

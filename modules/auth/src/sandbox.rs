@@ -47,10 +47,6 @@ pub(crate) fn subscriptions() -> Vec<Subscription> {
     ]
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 fn uuid(event: &Delivered, field: &str) -> Option<Uuid> {
     event.payload[field].as_str().and_then(|raw| raw.parse().ok())
 }
@@ -107,7 +103,7 @@ impl EventHandler for SandboxAccess {
                     expires_at,
                     revoked_at: None,
                     revoked_by: None,
-                    created_at: now(),
+                    created_at: Timestamp::now(),
                 };
                 transaction.insert(row).exec().await?;
                 tracing::info!(sandbox_id = %sandbox, "sandbox delegation granted");
@@ -124,7 +120,7 @@ impl EventHandler for SandboxAccess {
             SANDBOX_DELETED => {
                 transaction
                     .update::<DelegationRow>()
-                    .set(DelegationRow::REVOKED_AT, Some(now()))
+                    .set(DelegationRow::REVOKED_AT, Some(Timestamp::now()))
                     .filter(DelegationRow::CHILD_TENANT_ID.eq(sandbox))
                     .filter(DelegationRow::REVOKED_AT.is_null())
                     .exec()
@@ -147,7 +143,7 @@ impl SandboxRecipients for StaffRecipients {
         let Some(source_id) = sandbox.sandbox_of() else { return Ok(false) };
         let source =
             self.tenants.open_other_tenant(source_id, &crate::cross_tenant::SANDBOX).await?;
-        let at = now();
+        let at = Timestamp::now();
         // Bản vừa commit: quyết định thư thật có rời sandbox không (uỷ quyền vừa thu hồi, tài khoản vừa khoá thì không).
         let read = source.db().read_latest();
         let roles: Vec<Uuid> = read

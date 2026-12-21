@@ -1,12 +1,12 @@
 //! Waits for the jobs / events of a tenant held at the source database to finish; shared by moving a tenant
 //! between placements and by splitting / merging tenants.
 
+use crate::time::Timestamp;
 use std::time::Duration;
 
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 
-use super::now;
 use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::{TenantId, errors};
@@ -28,7 +28,7 @@ pub(crate) async fn wait_claims(
 ) -> Result<(), Error> {
     let started = std::time::Instant::now();
     loop {
-        let at = now();
+        let at = Timestamp::now();
         let mut busy = 0u64;
         for (table, kind) in tables.queues() {
             let finished = match kind {

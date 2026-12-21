@@ -7,10 +7,11 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
 use super::deliveries::{ID_CLOCK_SLACK, RECOVER_BATCH, RECOVERS_PER_HOUR, first_id_at, throttle};
-use super::{Recovered, WebhookService, endpoint_disabled, endpoint_not_found, now, visible};
+use super::{Recovered, WebhookService, endpoint_disabled, endpoint_not_found, visible};
 use crate::delivery::{STATUS_PENDING, STATUS_SKIPPED};
 use crate::entity::{DeliveryRow, EndpointRow};
 use crate::events::{self, Recovery};
@@ -56,7 +57,7 @@ impl WebhookService {
             return Err(endpoint_disabled(id));
         }
         // Chỉ lần gửi còn thân: `body_kept_since` trong hạn (thân đã xoá thì cột `NULL`).
-        let since = now() - Duration::from_days(self.keep_bodies_days);
+        let since = Timestamp::now() - Duration::from_days(self.keep_bodies_days);
         let limit = u64::try_from(RECOVER_BATCH).unwrap_or(u64::MAX).saturating_add(1);
         let mut ids: Vec<(Uuid,)> = transaction
             .find::<DeliveryRow>()
@@ -82,7 +83,7 @@ impl WebhookService {
         let reopened = transaction
             .update::<DeliveryRow>()
             .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
-            .set(DeliveryRow::RETRY_FROM, Some(now()))
+            .set(DeliveryRow::RETRY_FROM, Some(Timestamp::now()))
             .set(DeliveryRow::BODY_KEPT_SINCE, None)
             .set(DeliveryRow::LAST_ERROR, None)
             .filter(DeliveryRow::ID.is_in(ids.into_iter().map(|(id,)| id)))

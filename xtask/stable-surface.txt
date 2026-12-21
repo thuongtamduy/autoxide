@@ -34,6 +34,11 @@ autoxide_kernel::access::Risk
 autoxide_kernel::access::Grant
 autoxide_kernel::access::AccessPath
 autoxide_kernel::access::PrincipalSnapshot
+autoxide_kernel::access::Recheck
+autoxide_kernel::access::Rights
+autoxide_kernel::access::ACTOR_REVOKED
+autoxide_kernel::access::CREDENTIAL_REVOKED
+autoxide_kernel::access::PERMISSION_REVOKED
 autoxide_kernel::access::Decision
 
 # ---- truy vấn ----
@@ -263,6 +268,7 @@ autoxide_testkit::TestDatabaseError
 autoxide_testkit::TestApp
 autoxide_testkit::TestAppBuilder
 autoxide_testkit::TestAppError
+autoxide_testkit::TestClock
 autoxide_testkit::TestRequest
 autoxide_testkit::TestResponse
 autoxide_testkit::TestStream

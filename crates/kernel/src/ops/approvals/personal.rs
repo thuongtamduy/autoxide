@@ -39,7 +39,7 @@ impl Job for CleanTenantApprovals {
 /// Queues the tenant's cleanup (after an agent's request was recorded), unless it is already waiting.
 pub(super) async fn queue_cleanup(tenant: &TenantContext) -> Result<(), Error> {
     let options = EnqueueOptions::default()
-        .run_at(now() + crate::time::Duration::from_std(EVERY))
+        .run_at(Timestamp::now() + crate::time::Duration::from_std(EVERY))
         .unique_while_pending(CLEAN_APPROVALS);
     let write = tenant.database().write();
     JobQueue::new(crate::builtin::NAME)
@@ -71,7 +71,8 @@ impl JobHandler for CleanApprovals {
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("an approval cleanup without a tenant"))?;
-        let before = now() - SignedDuration::from_hours(24 * i64::from(DETAILS_RETENTION_DAYS));
+        let before =
+            Timestamp::now() - SignedDuration::from_hours(24 * i64::from(DETAILS_RETENTION_DAYS));
         let mut cleared = 0;
         for _ in 0..PASSES {
             let old = SqlQuery::select()

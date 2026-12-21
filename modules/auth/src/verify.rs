@@ -322,7 +322,7 @@ impl EmailVerifications {
         language: Language,
         holder: Option<&autoxide_kernel::access::Principal>,
     ) -> Result<User, Error> {
-        let now = now();
+        let now = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người dùng TRƯỚC dòng token (thứ tự khoá chung: đổi mật khẩu, khoá tài khoản khoá người dùng rồi
         // mới thu hồi token của họ — khoá ngược thì hai bên chờ nhau trên Postgres). Xem token (không khoá) để biết ai.
@@ -430,7 +430,7 @@ impl EmailVerifications {
                 notify = None;
             }
         }
-        let now = now();
+        let now = Timestamp::now();
         let subject = user.id.to_string();
         let since = now - Duration::from_secs(COOLDOWN_SECONDS);
         let transaction = tenant.db().begin_write().await?;
@@ -508,10 +508,6 @@ fn already_verified() -> Error {
     Error::conflict("auth.email_already_verified", "This email address is already verified.")
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -558,8 +554,8 @@ mod tests {
     async fn time_passes(services: &Services, hours: i64) {
         crate::testing::set_token_times(
             &services.database,
-            now() - Duration::from_mins(2),
-            Some(now() + Duration::from_hours(24 - hours)),
+            Timestamp::now() - Duration::from_mins(2),
+            Some(Timestamp::now() + Duration::from_hours(24 - hours)),
         )
         .await;
     }

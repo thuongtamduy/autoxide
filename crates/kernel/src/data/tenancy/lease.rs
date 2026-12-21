@@ -32,7 +32,7 @@ pub(crate) trait DatabaseClock {
 impl DatabaseClock for DbBackend {
     fn now_millis(&self) -> Result<Expr, Error> {
         Ok(Expr::cust(match self {
-            // `clock_timestamp()`: giờ lúc chạy câu lệnh (`now()` là giờ bắt đầu transaction — transaction chờ lock lâu
+            // `clock_timestamp()`: giờ lúc chạy câu lệnh (`Timestamp::now()` là giờ bắt đầu transaction — transaction chờ lock lâu
             // thì lệch).
             DbBackend::Postgres => "CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT)",
             // `julianday('now')`: số ngày (có phần lẻ, tới mili giây) kể từ mốc Julian; 2440587.5 là ngày 1970-01-01.

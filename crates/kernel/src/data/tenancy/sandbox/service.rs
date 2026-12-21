@@ -28,10 +28,6 @@ use crate::tenancy::{
 };
 use crate::time::Duration;
 
-pub(super) fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are
 /// always simulated there and mail and webhooks do not leave it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -333,7 +329,7 @@ impl TenantSandboxes {
         {
             return Err(crate::entitlement::limit_exceeded(SANDBOXES_LIMIT.key(), used, max));
         }
-        let now = now();
+        let now = Timestamp::now();
         let id = Uuid::now_v7();
         let simple = id.simple().to_string();
         let prefix: String = source.slug().chars().take(40).collect();
@@ -471,8 +467,11 @@ impl TenantSandboxes {
         let write = plane.begin_write().await?;
         let updated = write
             .update::<SandboxRow>()
-            .set(SandboxRow::SANDBOX_EXPIRES_AT, Some(now() + Duration::from_days(self.days)))
-            .set(SandboxRow::UPDATED_AT, now())
+            .set(
+                SandboxRow::SANDBOX_EXPIRES_AT,
+                Some(Timestamp::now() + Duration::from_days(self.days)),
+            )
+            .set(SandboxRow::UPDATED_AT, Timestamp::now())
             .filter(SandboxRow::ID.eq(id))
             .returning()
             .await?;
@@ -534,7 +533,7 @@ impl TenantSandboxes {
     /// was deleted / merged. Returns the number of sandboxes deleted (operator commands and tests can call it
     /// directly).
     pub async fn expire_due(&self) -> Result<u64, Error> {
-        let now = now();
+        let now = Timestamp::now();
         let plane = self.plane();
         let read = plane.read();
         let rows = read

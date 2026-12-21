@@ -74,7 +74,7 @@ impl RoleService {
                     tenant_id: TenantKey::new(tenant.id()),
                     user_id,
                     created_by: Some(actor.user_id()),
-                    created_at: now(),
+                    created_at: Timestamp::now(),
                 })
                 .exec()
                 .await?;

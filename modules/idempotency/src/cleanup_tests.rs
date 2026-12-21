@@ -24,7 +24,8 @@ fn record(tenant: &TenantContext, key: String, expires_at: Timestamp) -> Row {
 
 /// Thêm `expired` key hết hạn và `fresh` key còn hạn cho `tenant`.
 async fn seed(tenant: &TenantContext, expired: usize, fresh: usize) {
-    let (past, future) = (now() - Duration::from_secs(60), now() + Duration::from_hours(1));
+    let (past, future) =
+        (Timestamp::now() - Duration::from_secs(60), Timestamp::now() + Duration::from_hours(1));
     let transaction = tenant.db().begin_write().await.unwrap();
     for index in 0..expired {
         transaction.insert(record(tenant, format!("old-{index}"), past)).exec().await.unwrap();
@@ -71,18 +72,22 @@ async fn don_theo_lo_toi_het_va_giu_key_con_han() {
                 1,
             )
             .declared_by(&crate::module().manifest());
-            let removed = remove_expired(&context, now(), batch).await.unwrap();
+            let removed = remove_expired(&context, Timestamp::now(), batch).await.unwrap();
             assert_eq!(removed, (expired_a + expired_default) as u64, "batch {batch}");
             let kept = remaining(app.database()).await;
             assert_eq!(kept, ["new-0", "new-0", "new-1"], "batch {batch}");
             // Chạy lại: không còn gì để dọn.
-            assert_eq!(remove_expired(&context, now(), batch).await.unwrap(), 0);
+            assert_eq!(remove_expired(&context, Timestamp::now(), batch).await.unwrap(), 0);
 
             // Khách `b` ở database riêng: job của database đó dọn phần của nó.
             let on_b =
                 JobContext::for_database(b.database().clone(), CLEANUP, serde_json::Value::Null, 1)
                     .declared_by(&crate::module().manifest());
-            assert_eq!(remove_expired(&on_b, now(), batch).await.unwrap(), 6, "batch {batch}");
+            assert_eq!(
+                remove_expired(&on_b, Timestamp::now(), batch).await.unwrap(),
+                6,
+                "batch {batch}"
+            );
             assert_eq!(remaining(b.database()).await, ["new-0"]);
         })
         .await

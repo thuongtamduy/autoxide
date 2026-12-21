@@ -11,9 +11,10 @@
 // sẽ bỏ qua). Dòng `pending` là job đã xếp mà chưa chạy: để yên, trừ khi quá [`STALE_PENDING_SECONDS`] (job đã mất).
 
 use crate::db::SqlQueries as _;
+use crate::time::Timestamp;
 use uuid::Uuid;
 
-use super::{ACTIVE, PlacementMigrationList, RunRow, now};
+use super::{ACTIVE, PlacementMigrationList, RunRow};
 use crate::database::Database;
 use crate::db::{ControlPlane, Queries as _};
 use crate::error::Error;
@@ -152,7 +153,7 @@ async fn try_insert_direct(
     placement: Option<&str>,
     kind: RunKind<'_>,
 ) -> Result<Option<Uuid>, Error> {
-    let at = now();
+    let at = Timestamp::now();
     let id = Uuid::now_v7();
     // Câu chèn chỉ ghi cột của `RunRow` (không đọc lại dòng); cột `backup` (m0045) không nằm trong record mà ghi
     // riêng: sổ lượt vẫn dùng được trên database đã lùi qua m0045.
@@ -217,7 +218,9 @@ pub(crate) async fn recover(
 fn stale(row: &RunRow) -> bool {
     match row.status.as_str() {
         "running" => true,
-        "pending" => now().duration_since(row.updated_at).as_secs() > STALE_PENDING_SECONDS,
+        "pending" => {
+            Timestamp::now().duration_since(row.updated_at).as_secs() > STALE_PENDING_SECONDS
+        }
         _ => false,
     }
 }
@@ -236,7 +239,7 @@ async fn running(
     let mut update = write
         .update::<RunRow>()
         .set(RunRow::STATUS, "running".to_owned())
-        .set(RunRow::UPDATED_AT, now())
+        .set(RunRow::UPDATED_AT, Timestamp::now())
         .set(RunRow::ACTIVE_KEY, Some(ACTIVE.to_owned()))
         .filter(RunRow::ID.eq(id));
     if let Some(scope) = scope {
@@ -271,7 +274,7 @@ pub(crate) async fn finish(
     let mut update = write
         .update::<RunRow>()
         .set(RunRow::STATUS, status.to_owned())
-        .set(RunRow::UPDATED_AT, now())
+        .set(RunRow::UPDATED_AT, Timestamp::now())
         .set(RunRow::ACTIVE_KEY, None)
         .set(RunRow::ERROR, error)
         .filter(RunRow::ID.eq(id));

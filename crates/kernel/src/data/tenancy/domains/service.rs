@@ -90,7 +90,7 @@ impl TenantDomains {
         }
         let row = match claims.into_iter().find(|row| row.tenant_id == me) {
             None => {
-                let now = now();
+                let now = Timestamp::now();
                 let row = DomainRow {
                     id: Uuid::now_v7(),
                     tenant_id: me,
@@ -119,7 +119,7 @@ impl TenantDomains {
             }
             Some(row) => {
                 // Dòng `failed` / `revoked` của chính khách này: nhận lại từ đầu, mã xác minh mới.
-                let now = now();
+                let now = Timestamp::now();
                 let tx = mine.begin_write().await?;
                 let updated = tx
                     .update::<DomainRow>()
@@ -186,7 +186,7 @@ impl TenantDomains {
         if row.status == REVOKED {
             return Ok(());
         }
-        let now = now();
+        let now = Timestamp::now();
         let plane = plane(self.control());
         let tx = plane.tenant(tenant.id()).begin_write().await?;
         let updated = tx

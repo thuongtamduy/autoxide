@@ -174,7 +174,7 @@ impl LoginLinks {
         }
         let language = self.users.mail_language(tenant, user.id, fallback).await?;
         let subject = user.id.to_string();
-        let since = now() - Duration::from_secs(COOLDOWN_SECONDS);
+        let since = Timestamp::now() - Duration::from_secs(COOLDOWN_SECONDS);
         // Link không gắn thiết bị: giãn cách bên dưới đủ giới hạn số mail. Link gắn thiết bị mỗi lần một ràng buộc mới
         // nên không bao giờ bị giãn cách bỏ qua: trần riêng theo tài khoản (đếm trước transaction ghi — bảng hạn mức ghi
         // bằng kết nối riêng); người lạ dùng hết trần này không chặn được link không gắn thiết bị của chủ.
@@ -394,7 +394,7 @@ impl LoginLinks {
         if let Some(error) = read_only {
             return Err(error);
         }
-        let now = now();
+        let now = Timestamp::now();
         transaction
             .update::<UserRow>()
             .set(UserRow::EMAIL_VERIFIED_AT, Some(now))
@@ -407,10 +407,6 @@ impl LoginLinks {
         tracing::info!(%user_id, "unverified account claimed by its email owner");
         Ok(Claim::Claimed)
     }
-}
-
-fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 /// Hash mật khẩu của người dùng `user_id` đọc trong `transaction` (`None`: không có mật khẩu hay không có tài khoản).

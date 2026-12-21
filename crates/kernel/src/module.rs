@@ -280,6 +280,15 @@ impl StartContext<'_> {
         self.permissions
     }
 
+    /// What checks again, when work queued for a person runs later (a post scheduled for tomorrow 8:00), that they
+    /// may still do it: snapshot the caller when queuing ([`Principal::snapshot`](crate::access::Principal::snapshot),
+    /// stored with the job), then call [`PrincipalSnapshot::recheck`](crate::access::PrincipalSnapshot::recheck) with
+    /// this when the job runs. Use it while serving or in jobs, not in `start`.
+    pub fn recheck(&mut self) -> crate::access::Recheck {
+        let authenticator = self.later::<dyn crate::access::Authenticator>();
+        crate::access::Recheck::new(authenticator, self.permissions.clone())
+    }
+
     /// The translations of the kernel and every module (e.g. to fill in mail templates per language).
     pub fn translations(&self) -> &Translations {
         self.translations

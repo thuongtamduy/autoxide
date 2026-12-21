@@ -2,6 +2,7 @@
 //! khai, đổi, bật / tắt mục đích; đăng phiên bản thông báo mới (không sửa bản cũ — bằng chứng người đó đã đồng ý với
 //! nội dung nào). Sổ đồng ý ở `consent.rs`.
 
+use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
@@ -15,7 +16,7 @@ use uuid::Uuid;
 use crate::entity::{Notice, Purpose};
 use crate::events::{self, PurposeSnapshot};
 use crate::permissions::PURPOSES_MANAGE;
-use crate::service::{PrivacyService, data_kinds, invalid, now, split_kinds, staff, text};
+use crate::service::{PrivacyService, data_kinds, invalid, split_kinds, staff, text};
 
 /// Một mục đích mới.
 #[derive(Debug, Clone)]
@@ -73,7 +74,7 @@ impl PrivacyService {
         let (notice_text, kinds) = check_notice(&mut problems, &input.notice);
         let (legal_basis, basis_detail) = self.check_basis(&mut problems, &input.notice, None);
         invalid(problems)?;
-        let at = now();
+        let at = Timestamp::now();
         let purpose = Purpose {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
@@ -242,7 +243,7 @@ impl PrivacyService {
         }
         after.name = name.unwrap_or(after.name);
         after.description = description.unwrap_or(after.description);
-        after.updated_at = now();
+        after.updated_at = Timestamp::now();
         transaction
             .update::<Purpose>()
             .set(Purpose::KEY, after.key.clone())
@@ -304,7 +305,7 @@ impl PrivacyService {
         // Khách đăng thông báo thì là bên kiểm soát nêu trong đó (cả với mục đích chuyển sang từ khách đã gộp).
         after.controller_id = controller;
         after.legal_basis = legal_basis.clone();
-        after.updated_at = now();
+        after.updated_at = Timestamp::now();
         let notice = Notice {
             id: Uuid::now_v7(),
             tenant_id: before.tenant_id,
@@ -436,7 +437,7 @@ impl PrivacyService {
             .unwrap_or_else(|| crate::rules::CONSENT_BASIS.to_owned());
         let allowed: Vec<&str> = self
             .rules
-            .at(now())
+            .at(Timestamp::now())
             .legal_bases
             .iter()
             .filter(|basis| basis.purpose)

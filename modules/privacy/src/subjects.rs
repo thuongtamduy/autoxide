@@ -15,13 +15,14 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Date;
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
 use uuid::Uuid;
 
 use crate::entity::{ConsentState, Subject};
 use crate::events::{self, SubjectSnapshot};
 use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, REQUESTS_EXPORT, REQUESTS_MANAGE};
-use crate::service::{PrivacyService, invalid, now, staff};
+use crate::service::{PrivacyService, invalid, staff};
 
 pub(crate) const USER: &str = "user";
 pub(crate) const EMAIL: &str = "email";
@@ -264,7 +265,7 @@ impl PrivacyService {
         if let Some(found) = found {
             return Ok(found);
         }
-        let at = now();
+        let at = Timestamp::now();
         let subject = Subject {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
@@ -399,7 +400,7 @@ impl PrivacyService {
         subject: &crate::api::Subject,
         birth_date: Date,
     ) -> Result<(), Error> {
-        let latest = crate::rules::vietnam_date(now());
+        let latest = crate::rules::vietnam_date(Timestamp::now());
         if birth_date.year() < 1900 || birth_date > latest {
             return Err(Error::validation(vec![FieldError::new(
                 "birth_date",
@@ -437,7 +438,7 @@ impl PrivacyService {
         }
         let mut after = before.clone();
         after.birth_date = birth_date;
-        after.updated_at = now();
+        after.updated_at = Timestamp::now();
         transaction
             .update::<Subject>()
             .set(Subject::BIRTH_DATE, after.birth_date)
@@ -473,7 +474,7 @@ impl PrivacyService {
         let before = live_for_update(&transaction, id).await?;
         let mut after = before.clone();
         after.representative_basis = basis;
-        after.updated_at = now();
+        after.updated_at = Timestamp::now();
         // Đổi cờ (đặt, gỡ, hay đổi căn cứ — người đại diện khác): câu trả lời đang giữ được đưa ra dưới tình trạng cũ
         // (của người đó khi chưa / không có năng lực, hay của người đại diện cũ) — không để chúng tự có hiệu lực lại
         // khi cờ đổi lần sau: vô hiệu như `takeover.rs` (dòng sổ rút kênh `voided`, event `privacy.consent_recorded`
@@ -523,7 +524,7 @@ impl PrivacyService {
             .filter(Purpose::ID.is_in(states.iter().map(|state| state.purpose_id)))
             .all()
             .await?;
-        let at = now();
+        let at = Timestamp::now();
         for state in states {
             transaction
                 .update::<ConsentState>()
@@ -605,7 +606,7 @@ impl PrivacyService {
         if subject.kind == USER {
             return Err(subject_is_user(id));
         }
-        let at = now();
+        let at = Timestamp::now();
         transaction.delete::<ConsentState>().filter(ConsentState::USER_ID.eq(id)).exec().await?;
         // Email thô của các lần người đó xin link (`request_links.rs`): không giữ sau khi xoá.
         transaction
@@ -693,7 +694,7 @@ pub(crate) fn subject_is_user(id: Uuid) -> Error {
 
 /// Ngày sinh `YYYY-MM-DD`: không ở tương lai (giờ Việt Nam), không trước 1900.
 fn parse_birth_date(text: &str) -> Result<Date, Error> {
-    let latest = crate::rules::vietnam_date(now());
+    let latest = crate::rules::vietnam_date(Timestamp::now());
     let parsed = Date::parse_from_str(text.trim(), "%Y-%m-%d")
         .ok()
         .filter(|date| date.year() >= 1900 && *date <= latest);

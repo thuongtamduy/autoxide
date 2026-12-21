@@ -82,7 +82,7 @@ impl TenantExports {
         let write = self.plane().sweep_all_tenants(&EXPORT_ROWS)?.begin_write().await?;
         let update = write
             .update::<ExportRow>()
-            .set(ExportRow::UPDATED_AT, now())
+            .set(ExportRow::UPDATED_AT, Timestamp::now())
             .filter(ExportRow::ID.eq(id))
             .filter(ExportRow::STATUS.eq("running".to_owned()));
         let update = match end {
@@ -149,7 +149,7 @@ impl TenantExports {
         let started = write
             .update::<ExportRow>()
             .set(ExportRow::STATUS, "running".to_owned())
-            .set(ExportRow::UPDATED_AT, now())
+            .set(ExportRow::UPDATED_AT, Timestamp::now())
             .filter(ExportRow::ID.eq(id))
             .filter(ExportRow::STATUS.is_in(unfinished_states()))
             .exec()
@@ -180,7 +180,7 @@ impl TenantExports {
         };
         match written {
             Ok((tables, size)) => {
-                let expires = now() + self.retention;
+                let expires = Timestamp::now() + self.retention;
                 let tables = serde_json::to_string(&tables).map_err(Error::internal)?;
                 let ready =
                     self.finish_running(id, Ending::Ready { tables, size, expires }).await?;
@@ -226,7 +226,7 @@ impl TenantExports {
         if !["pending", "running"].contains(&row.status.as_str()) {
             return Ok(true);
         }
-        if row.created_at < now() - REQUESTED_EVENT_WINDOW {
+        if row.created_at < Timestamp::now() - REQUESTED_EVENT_WINDOW {
             let message = "the run waited more than 6 days to start, too late to make sure its audit event is \
                            recorded; request a new export";
             self.fail_unfinished(row.id, message.to_owned(), true).await?;
@@ -283,7 +283,7 @@ impl TenantExports {
         let mut update = write
             .update::<ExportRow>()
             .set(ExportRow::ERROR, Some(message))
-            .set(ExportRow::UPDATED_AT, now());
+            .set(ExportRow::UPDATED_AT, Timestamp::now());
         if last {
             update = update.set(ExportRow::STATUS, "failed".to_owned());
         }
@@ -312,7 +312,7 @@ impl TenantExports {
                 .await
                 .map_err(|error| Error::internal(error.to_string()))?;
         let (sender, receiver) = tokio::sync::mpsc::channel(8);
-        let header = super::format::header(tenant, now());
+        let header = super::format::header(tenant, Timestamp::now());
         let mut first = serde_json::to_vec(&header).map_err(Error::internal)?;
         first.push(b'\n');
         sender.send(Ok(bytes::Bytes::from(first))).await.map_err(Error::internal)?;

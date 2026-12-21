@@ -394,9 +394,9 @@ impl<'a> Run<'a> {
             Err(error)
                 if matches!(
                     error.code(),
-                    crate::access::recheck::ACTOR_REVOKED
-                        | crate::access::recheck::CREDENTIAL_REVOKED
-                        | crate::access::recheck::PERMISSION_REVOKED
+                    crate::access::ACTOR_REVOKED
+                        | crate::access::CREDENTIAL_REVOKED
+                        | crate::access::PERMISSION_REVOKED
                 ) =>
             {
                 tracing::info!(import_id = %self.row.id, code = error.code(), "import stopped: its person may no longer import");

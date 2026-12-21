@@ -11,7 +11,7 @@ use autoxide_kernel::time::{Duration, Timestamp};
 
 use crate::config::NotificationsConfig;
 use crate::entity::{Inbox, Message};
-use crate::service::{NotificationsService, now};
+use crate::service::NotificationsService;
 
 pub(crate) const PURGE: &str = "notifications.purge";
 
@@ -133,7 +133,8 @@ pub(crate) struct DormantPurgeJob(pub NotificationsConfig);
 impl JobHandler for DormantPurgeJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let sweep = job.sweep_all_tenants(&crate::cross_tenant::PURGE)?;
-        let Purged { blanked, expired, done, rekeyed } = purge(&self.0, sweep, now()).await?;
+        let Purged { blanked, expired, done, rekeyed } =
+            purge(&self.0, sweep, Timestamp::now()).await?;
         tracing::info!(blanked, expired, done, rekeyed, "notifications purged (module turned off)");
         Ok(())
     }
@@ -146,7 +147,8 @@ pub(crate) struct PurgeJob(pub Arc<NotificationsService>);
 impl JobHandler for PurgeJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let sweep = job.sweep_all_tenants(&crate::cross_tenant::PURGE)?;
-        let Purged { blanked, expired, done, rekeyed } = self.0.purge(sweep, now()).await?;
+        let Purged { blanked, expired, done, rekeyed } =
+            self.0.purge(sweep, Timestamp::now()).await?;
         tracing::info!(blanked, expired, done, rekeyed, "notifications purged");
         Ok(())
     }

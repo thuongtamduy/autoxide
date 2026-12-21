@@ -64,11 +64,6 @@ pub(crate) fn staff(principal: &Principal, permission: &Permission) -> Result<()
     principal.require_at_root(permission)
 }
 
-/// Bây giờ (cắt tới micro giây như database lưu).
-pub(crate) fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// Kiểm độ dài văn bản (bỏ khoảng trắng hai đầu): `min` tới `max` ký tự; lỗi thêm vào `problems`. Trả bản đã cắt.
 pub(crate) fn text(
     problems: &mut Vec<FieldError>,

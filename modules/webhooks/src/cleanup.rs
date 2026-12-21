@@ -6,12 +6,12 @@ use autoxide_kernel::db::{AllTenants, Cond, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
 use crate::delivery::{KEEP_DELIVERIES_DAYS, STATUS_PENDING};
 use crate::entity::{AttemptRow, DeliveryRow, EndpointRow};
 use crate::service::first_id_at;
-use crate::service::now;
 
 /// Lịch dọn (mỗi database một job mỗi ngày) xoá dữ liệu quá hạn giữ của mọi khách trên database đó.
 pub(crate) const CLEANUP_REASON: autoxide_kernel::tenancy::CrossTenant =
@@ -37,7 +37,7 @@ impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let all = job.sweep_all_tenants(&CLEANUP_REASON)?;
         // Lần thử trước: theo index `attempted_at`, không để việc xoá lần gửi phải kéo theo nhiều dòng.
-        let before = now() - Duration::from_hours(24 * self.keep_attempts_days);
+        let before = Timestamp::now() - Duration::from_hours(24 * self.keep_attempts_days);
         let mut attempts = 0;
         loop {
             // `read_latest`: bản sao đọc trễ thì lô sau trả lại đúng các dòng vừa xoá, vòng lặp không dừng.
@@ -65,7 +65,7 @@ impl JobHandler for Cleanup {
         let bodies = self.remove_bodies(&all).await? + self.remove_unmarked_bodies(&all).await?;
         tracing::info!(removed = bodies, "webhook delivery bodies past retention removed");
 
-        let before = now() - Duration::from_hours(24 * KEEP_DELIVERIES_DAYS);
+        let before = Timestamp::now() - Duration::from_hours(24 * KEEP_DELIVERIES_DAYS);
         // Lần gửi `pending` (job còn chờ, vd module đang tắt) giữ lại; job bỏ cuộc thì `gave_up` đã đặt nó `failed`.
         // Xoá theo lô, mỗi lô một transaction ngắn: một câu xoá hàng triệu dòng giữ khoá ghi (SQLite: của cả
         // database) suốt lúc chạy. Lần thử còn lại của lần gửi bị xoá theo (khoá ngoại `ON DELETE CASCADE`).
@@ -98,7 +98,7 @@ impl JobHandler for Cleanup {
             .update::<EndpointRow>()
             .set(EndpointRow::PREVIOUS_SECRET, None)
             .set(EndpointRow::PREVIOUS_SECRET_EXPIRES_AT, None)
-            .filter(EndpointRow::PREVIOUS_SECRET_EXPIRES_AT.lt(Some(now())))
+            .filter(EndpointRow::PREVIOUS_SECRET_EXPIRES_AT.lt(Some(Timestamp::now())))
             .exec()
             .await?;
         transaction.commit().await?;
@@ -112,7 +112,7 @@ impl Cleanup {
     /// dòng lần gửi (trạng thái, mã HTTP, thời điểm). Theo lô qua index `webhooks_delivery_body_sweep_idx`: thân đã
     /// xoá thì `body_kept_since` về `NULL`, lô sau không quét lại.
     async fn remove_bodies(&self, all: &AllTenants<'_>) -> Result<u64, Error> {
-        let before = now() - Duration::from_days(self.keep_bodies_days);
+        let before = Timestamp::now() - Duration::from_days(self.keep_bodies_days);
         let mut removed = 0;
         loop {
             let ids: Vec<(Uuid,)> = all
@@ -150,11 +150,12 @@ impl Cleanup {
     /// xong — tức sau bản phát hành có cột này cộng [`KEEP_DELIVERIES_DAYS`] ngày (dòng cũ hơn đã bị xoá), và từ 1.x
     /// không còn nâng cấp nhảy từ bản trước cột.
     async fn remove_unmarked_bodies(&self, all: &AllTenants<'_>) -> Result<u64, Error> {
-        let before = now() - Duration::from_days(self.keep_bodies_days);
+        let before = Timestamp::now() - Duration::from_days(self.keep_bodies_days);
         // Lần thử cuối (hay lúc tạo) trước `before` thì lúc tạo cũng trước đó: cận trên của `id`. Cận dưới: lần gửi
         // cũ hơn hạn giữ lần gửi đã bị xoá (độ lệch một ngày cho đồng hồ, như cận `id` của bộ lọc).
         let slack = Duration::from_days(1);
-        let mut after = first_id_at(now() - Duration::from_days(KEEP_DELIVERIES_DAYS) - slack);
+        let mut after =
+            first_id_at(Timestamp::now() - Duration::from_days(KEEP_DELIVERIES_DAYS) - slack);
         let upper = first_id_at(before + slack);
         let unmarked = || {
             Cond::all()

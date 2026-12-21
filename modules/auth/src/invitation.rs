@@ -163,10 +163,6 @@ pub(crate) struct Invitations {
     pub forms: crate::antispam::PublicForms,
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 impl Invitations {
     /// Mời (người gọi đã có `auth.invitations.manage`; `principal`: người mời, `None` khi lệnh CLI
     /// của người vận hành — khi đó không kiểm phạm vi).
@@ -223,7 +219,7 @@ impl Invitations {
         if let Some(actor) = principal {
             self.roles.require_fresh_grant(read, actor, roles.iter().copied(), []).await?;
         }
-        let now = now();
+        let now = Timestamp::now();
         let row = InvitationRow {
             tenant_id: TenantKey::new(tenant.id()),
             id: Uuid::now_v7(),
@@ -340,7 +336,7 @@ impl Invitations {
         let revoked = transaction
             .update::<InvitationRow>()
             .set(InvitationRow::STATUS, "revoked".to_owned())
-            .set(InvitationRow::UPDATED_AT, now())
+            .set(InvitationRow::UPDATED_AT, Timestamp::now())
             .filter(InvitationRow::ID.eq(id))
             .filter(InvitationRow::STATUS.eq("pending".to_owned()))
             .exec()
@@ -382,7 +378,7 @@ impl Invitations {
         if current.status != "pending" {
             return Err(not_pending(id));
         }
-        let now = now();
+        let now = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         transaction
             .update::<InvitationRow>()
@@ -405,7 +401,7 @@ impl Invitations {
         job: &InvitationJob,
     ) -> Result<(), Error> {
         let Ok(invitation) = self.find(tenant, job.invitation_id).await else { return Ok(()) };
-        let now = now();
+        let now = Timestamp::now();
         if !invitation.open(now) {
             return Ok(());
         }
@@ -483,7 +479,7 @@ impl Invitations {
         // token đã đúng, để token bịa không dò được khách nào đang chỉ đọc.
         autoxide_kernel::unstable::tenancy::ensure_writable_from_token(&tenant, &self.entitlements)
             .await?;
-        if !invitation.open(now()) {
+        if !invitation.open(Timestamp::now()) {
             return Err(invalid().with_reason("closed"));
         }
         let existing = self.users.find_by_email(&tenant, &invitation.email).await?;

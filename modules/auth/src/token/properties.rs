@@ -29,30 +29,28 @@ async fn khoa_dan_xuat_on_dinh_giua_hai_tien_trinh() {
         let first = AccessTokens::derived(SecretKey::new(database.clone(), None), ttl);
         let second = AccessTokens::derived(SecretKey::new(database.clone(), None), ttl);
         let token = first
-            .issue(DEFAULT_TENANT, user, super::tests::now(), super::tests::stamp())
+            .issue(DEFAULT_TENANT, user, Timestamp::now(), super::tests::stamp())
             .await
             .unwrap();
-        assert_eq!(second.verify(&token, super::tests::now()).await.unwrap().user, user);
+        assert_eq!(second.verify(&token, Timestamp::now()).await.unwrap().user, user);
 
         // `AUTOXIDE_SECRET_KEY` cấu hình: hai máy chủ cùng giá trị nhận token của nhau.
         let master = b"a-configured-master-key-that-is-long-enough-01".to_vec();
         let configured = |key: &[u8]| SecretKey::new(database.clone(), Some(key.to_vec()));
         let one = AccessTokens::derived(configured(&master), ttl);
         let two = AccessTokens::derived(configured(&master), ttl);
-        let token = one
-            .issue(DEFAULT_TENANT, user, super::tests::now(), super::tests::stamp())
-            .await
-            .unwrap();
-        assert_eq!(two.verify(&token, super::tests::now()).await.unwrap().user, user);
+        let token =
+            one.issue(DEFAULT_TENANT, user, Timestamp::now(), super::tests::stamp()).await.unwrap();
+        assert_eq!(two.verify(&token, Timestamp::now()).await.unwrap().user, user);
 
         // Đổi khoá gốc: token ký bằng khoá cũ vẫn được nhận; khoá gốc lạ thì không.
         let next = b"the-next-master-key-after-rotation-0123456789".to_vec();
         let rotated =
             AccessTokens::derived(configured(&next).with_previous(vec![master.clone()]), ttl);
-        assert_eq!(rotated.verify(&token, super::tests::now()).await.unwrap().user, user);
+        assert_eq!(rotated.verify(&token, Timestamp::now()).await.unwrap().user, user);
         let stranger =
             AccessTokens::derived(configured(b"some-other-master-key-nobody-shares-0123456"), ttl);
-        assert!(stranger.verify(&token, super::tests::now()).await.is_err());
+        assert!(stranger.verify(&token, Timestamp::now()).await.is_err());
     })
     .await
     .unwrap();

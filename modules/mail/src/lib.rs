@@ -310,8 +310,7 @@ impl Module for MailModule {
         // điền sau khi mọi module khởi động xong.
         let attachments = Arc::new(attachments::Attachments::new(
             context.later::<dyn autoxide_files::api::Files>(),
-            context.later::<dyn autoxide_kernel::unstable::access::Authenticator>(),
-            context.permissions().clone(),
+            context.recheck(),
             config.limits,
         ));
         let sender = Arc::new(Sender::new(

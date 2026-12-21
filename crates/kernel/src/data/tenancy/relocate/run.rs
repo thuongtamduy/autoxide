@@ -28,10 +28,6 @@ use crate::tenancy::{DatabaseRegistry, TenantContext};
 /// A party holds a run for at most this long without extending; while running it extends every third of that.
 pub(super) const LEASE: Duration = Duration::from_secs(120);
 
-pub(super) fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// What to split or merge (CLI, REST).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -297,7 +293,7 @@ impl TenantRelocations {
         if !refusals.is_empty() {
             return Err(refusals.swap_remove(0));
         }
-        let at = now();
+        let at = Timestamp::now();
         let id = match request {
             Some(id) => {
                 let row = self.find(id).await?;
@@ -419,7 +415,7 @@ impl TenantRelocations {
         input.tenant = tenant.id().to_string();
         let spec = input.spec();
         spec.check(false)?;
-        let at = now();
+        let at = Timestamp::now();
         let id = store::new_id();
         let model = store::entity::ActiveModel {
             id: Set(id),
@@ -481,7 +477,7 @@ impl TenantRelocations {
         state: &str,
         update: impl FnOnce(sea_orm::UpdateMany<Entity>) -> Result<sea_orm::UpdateMany<Entity>, Error>,
     ) -> Result<(), Error> {
-        let at = now();
+        let at = Timestamp::now();
         let mut query = Entity::update_many()
             .col_expr(Column::State, Expr::value(state))
             .col_expr(Column::UpdatedAt, Expr::value(at))
@@ -508,7 +504,7 @@ impl TenantRelocations {
     /// error `in_progress` when another party took it over. Asked before work outside the control database that a
     /// stale party must not do.
     pub(super) async fn hold_lease(&self, row: &Model, runner: &str) -> Result<(), Error> {
-        let at = now();
+        let at = Timestamp::now();
         let until = at + SignedDuration::try_from(LEASE).map_err(Error::internal)?;
         let held = Entity::update_many()
             .col_expr(Column::RunnerUntil, Expr::value(until))
@@ -526,7 +522,7 @@ impl TenantRelocations {
 
     /// Takes the lease of run `id`. `None`: the run has ended. Another party holds it: `in_progress`.
     async fn acquire(&self, id: Uuid, runner: &str) -> Result<Option<Model>, Error> {
-        let at = now();
+        let at = Timestamp::now();
         let until = at + SignedDuration::try_from(LEASE).map_err(Error::internal)?;
         let taken = Entity::update_many()
             .col_expr(Column::Runner, Expr::value(runner))
@@ -578,7 +574,7 @@ impl TenantRelocations {
                 tracing::warn!(relocation_id = %id, error = %message, "tenant relocation stopped");
                 let _ = Entity::update_many()
                     .col_expr(Column::Error, Expr::value(message))
-                    .col_expr(Column::UpdatedAt, Expr::value(now()))
+                    .col_expr(Column::UpdatedAt, Expr::value(Timestamp::now()))
                     .filter(Column::Id.eq(id))
                     .exec(self.control().write())
                     .await;
@@ -601,7 +597,7 @@ impl TenantRelocations {
             ticker.tick().await;
             loop {
                 ticker.tick().await;
-                let until = now() + SignedDuration::from_secs(120);
+                let until = Timestamp::now() + SignedDuration::from_secs(120);
                 let renewed = Entity::update_many()
                     .col_expr(Column::RunnerUntil, Expr::value(until))
                     .filter(Column::Id.eq(id))

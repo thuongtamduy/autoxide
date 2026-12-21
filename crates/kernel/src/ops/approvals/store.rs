@@ -88,7 +88,7 @@ pub(super) fn brief(row: &sea_orm::QueryResult) -> Result<ApprovalView, Error> {
     let permissions: String = row.try_get("", "permissions")?;
     let expires_at: Timestamp = row.try_get("", "expires_at")?;
     let mut status: String = row.try_get("", "status")?;
-    if status == "pending" && expires_at <= now() {
+    if status == "pending" && expires_at <= Timestamp::now() {
         status = "expired".to_owned();
     }
     Ok(ApprovalView {
@@ -221,7 +221,7 @@ pub(crate) async fn page_for(
         Some("pending") => {
             select
                 .and_where(Expr::col(Alias::new("status")).eq("pending"))
-                .and_where(Expr::col(Alias::new("expires_at")).gt(now()));
+                .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()));
         }
         Some("expired") => {
             select.cond_where(
@@ -230,7 +230,7 @@ pub(crate) async fn page_for(
                     .add(
                         sea_orm::sea_query::Condition::all()
                             .add(Expr::col(Alias::new("status")).eq("pending"))
-                            .add(Expr::col(Alias::new("expires_at")).lte(now())),
+                            .add(Expr::col(Alias::new("expires_at")).lte(Timestamp::now())),
                     ),
             );
         }
@@ -280,7 +280,7 @@ pub(crate) async fn list_for(
         // Hộp việc đếm thường xuyên: chỉ đọc dòng còn chờ và còn hạn.
         select
             .and_where(Expr::col(Alias::new("status")).eq("pending"))
-            .and_where(Expr::col(Alias::new("expires_at")).gt(now()));
+            .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()));
     }
     let rows = tenant.database().read().query_all(&select).await?;
     let mut found = Vec::new();

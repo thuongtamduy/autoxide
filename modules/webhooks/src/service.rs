@@ -259,7 +259,7 @@ impl WebhookService {
         let org_id = (org != root_of(tenant.id())).then_some(org.as_uuid());
         let owner = Owner::of(tenant, org_id, principal)?;
         let secret = signature::new_secret()?;
-        let now = now();
+        let now = Timestamp::now();
         let id = Uuid::now_v7();
         // Lưu secret đã mã hoá: bản sao database không đủ để giả chữ ký. Header tuỳ biến (token của bên nhận) cũng vậy.
         let sealed = self.seal(tenant, id, &secret).await?;
@@ -438,7 +438,7 @@ impl WebhookService {
         if changes.disabled == Some(false) && before.disabled_at.is_some() && url.is_none() {
             self.check_url(&before.url).map_err(|problem| Error::validation(vec![problem]))?;
         }
-        let now = now();
+        let now = Timestamp::now();
         let mut update = transaction
             .update::<EndpointRow>()
             .set(EndpointRow::UPDATED_AT, now)
@@ -552,7 +552,7 @@ impl WebhookService {
         principal
             .require_write_at(&transaction, &WEBHOOKS_MANAGE, scope::target(tenant, row.org_id))
             .await?;
-        let now = now();
+        let now = Timestamp::now();
         // Secret cũ đã mã hoá theo đúng (khách, mục đích, id endpoint) — chuyển nguyên sang cột secret cũ, không mở ra.
         // Xoay lần nữa trong lúc chồng thì secret cũ hơn thôi ký ngay.
         let (previous, until) = if keep_previous_hours > 0 {
@@ -708,11 +708,6 @@ fn delivery_not_found(id: Uuid) -> Error {
 fn endpoint_not_found(id: Uuid) -> Error {
     Error::not_found("webhooks.endpoint_not_found", "There is no webhook `{id}`.")
         .with_param("id", id)
-}
-
-/// Bây giờ, cắt tới micro giây để hai database lưu cùng một giá trị.
-pub(crate) fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 #[cfg(test)]

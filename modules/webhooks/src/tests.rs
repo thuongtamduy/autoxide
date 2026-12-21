@@ -164,12 +164,13 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
         allow_http,
     ));
     let owners = crate::scope::Owners::new(
-        None,
-        autoxide_kernel::unstable::access::PermissionCatalog::new(vec![
-            ("demo", vec![DEMO_READ]),
-            ("webhooks", crate::permissions::all()),
-        ])
-        .unwrap(),
+        no_account_module(
+            autoxide_kernel::unstable::access::PermissionCatalog::new(vec![
+                ("demo", vec![DEMO_READ]),
+                ("webhooks", crate::permissions::all()),
+            ])
+            .unwrap(),
+        ),
         &catalog,
     );
     let owners = Arc::new(owners);
@@ -577,4 +578,11 @@ async fn kiem_dia_chi_va_ten_event() {
     })
     .await
     .unwrap();
+}
+
+/// Kiểm lại chủ endpoint khi không có module tài khoản nào (chủ không tra được).
+pub(crate) fn no_account_module(
+    catalog: autoxide_kernel::unstable::access::PermissionCatalog,
+) -> autoxide_kernel::access::Recheck {
+    autoxide_kernel::access::Recheck::new(autoxide_kernel::module::Later::ready(None), catalog)
 }

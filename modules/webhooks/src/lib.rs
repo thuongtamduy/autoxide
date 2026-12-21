@@ -163,11 +163,7 @@ impl Module for WebhooksModule {
             Arc::new(endpoint_limit::EndpointCounter),
         )?;
         // Chung cho bộ nhận event (lúc ghi lần gửi) và bộ gửi (xét lại khi endpoint đã đổi).
-        let owners = Arc::new(scope::Owners::new(
-            context.require::<dyn autoxide_kernel::unstable::access::Authenticator>().ok(),
-            context.permissions().clone(),
-            context.events(),
-        ));
+        let owners = Arc::new(scope::Owners::new(context.recheck(), context.events()));
         let sender = Arc::new(Sender {
             secrets: secrets.as_ref().clone(),
             client: Sender::client(config.timeout, config.allow_private_networks)?,
