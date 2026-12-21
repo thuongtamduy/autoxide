@@ -52,6 +52,12 @@ release may contain breaking changes, which are always listed under **Changed** 
 - Kernel (experimental tier): `PrincipalSnapshot::recheck` takes a `Recheck` instead of an authenticator and a
   permission catalog; `Rights` and the `*_REVOKED` codes moved from `unstable::access` to `access`.
 
+### Fixed
+
+- `cargo autoxide new`: the generated repository sets `RUST_MIN_STACK` (8 MiB) in `.cargo/config.toml`, like Autoxide's
+  own; without it a test that sends several requests could abort with "has overflowed its stack". In a repository
+  generated earlier, add `RUST_MIN_STACK = "8388608"` under `[env]` of that file.
+
 ## [0.1.0] - 2026-12-21
 
 ### Changed
