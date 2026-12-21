@@ -51,6 +51,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
+          set -o pipefail # git ls-remote lỗi thì dừng, không để `highest` chỉ còn bản đang phát hành (sẽ thành `latest` sai)
           version="${TAG#v}"
           if [[ "$version" == *-* ]]; then
             if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
@@ -323,13 +324,18 @@ jobs:
           mapfile -t tags < <(jq -r '.tags[] | "-t", .' <<< "$DOCKER_METADATA_OUTPUT_JSON")
           sources=()
           for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
-          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+          # Lấy digest ngay từ kết quả của lệnh tạo image (`--metadata-file`), không đọc lại registry: đọc lại ngay sau
+          # khi đẩy từng trả "not found" (registry chưa nhất quán), digest rỗng làm cả chuỗi attest hỏng.
+          docker buildx imagetools create --metadata-file "$RUNNER_TEMP/index-metadata.json" "${tags[@]}" "${sources[@]}"
       - id: index
         name: Digest of the multi-platform image
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          # Không dùng pipe nuốt lỗi: thiếu hay sai dạng digest thì thất bại ngay tại đây, không để bước attest nhận chuỗi rỗng.
+          digest="$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/index-metadata.json")"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid digest of the multi-platform image: '$digest'"
+            exit 1
+          fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       # Chứng thực nguồn gốc build (SLSA), ký và lưu ở GitHub lẫn registry:
       # `gh attestation verify oci://ghcr.io/<owner>/autoxide:X.Y.Z --owner <owner>`.

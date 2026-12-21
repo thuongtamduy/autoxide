@@ -64,6 +64,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          set -o pipefail # git ls-remote lỗi thì dừng, không để `highest` chỉ còn bản đang phát hành (sẽ thành `latest` sai)
           if [[ "$VERSION" == *-* ]]; then
             echo "latest=false" >> "$GITHUB_OUTPUT"
             echo "$VERSION is a release candidate: not latest."
@@ -186,13 +187,18 @@ jobs:
           if [ "$LATEST" = true ]; then tags+=(-t "$IMAGE:latest"); fi
           sources=()
           for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
-          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+          # Lấy digest ngay từ kết quả của lệnh tạo image (`--metadata-file`), không đọc lại registry: đọc lại ngay sau
+          # khi đẩy từng trả "not found" (registry chưa nhất quán), digest rỗng làm cả chuỗi attest hỏng.
+          docker buildx imagetools create --metadata-file "$RUNNER_TEMP/index-metadata.json" "${tags[@]}" "${sources[@]}"
       - id: index
         name: Digest of the multi-platform image
-        env:
-          VERSION: ${{ needs.tag.outputs.version }}
         run: |
-          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          # Không dùng pipe nuốt lỗi: thiếu hay sai dạng digest thì thất bại ngay tại đây, không để bước attest nhận chuỗi rỗng.
+          digest="$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/index-metadata.json")"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid digest of the multi-platform image: '$digest'"
+            exit 1
+          fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         id: attest1_1
