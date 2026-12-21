@@ -1,6 +1,7 @@
 //! The freeze step of a split / merge: the tenants stop serving, their queues drain, every server sees the freeze.
 
 use super::*;
+use crate::time::Timestamp;
 
 impl TenantRelocations {
     /// `planned` → `frozen`: the tenant becomes `maintenance` (requests get 503, workers keep running), waits
@@ -23,17 +24,18 @@ impl TenantRelocations {
             if changed != ids.len() as u64 {
                 return Err(errors::not_active(&row.source_tenant_id.to_string(), "not active"));
             }
-            options.frozen_at = Some(now());
+            options.frozen_at = Some(Timestamp::now());
             Entity::update_options(&control.transaction, row.id, &options).await?;
             control.commit().await?;
         }
         let prepared = self.prepare(&spec, Some(row)).await?;
         let (source, _) = databases(&prepared)?;
         let (tables, _) = self.resolve(&prepared, &source, &source, true).await?;
-        let started = options.frozen_at.unwrap_or_else(now);
+        let started = options.frozen_at.unwrap_or_else(Timestamp::now);
         let policies = self.setup.policies()?;
         let source_tenant = TenantId::from_uuid(row.source_tenant_id);
-        let waited = || std::time::Duration::try_from(now() - started).unwrap_or_default();
+        let waited =
+            || std::time::Duration::try_from(Timestamp::now() - started).unwrap_or_default();
         loop {
             // Rút hàng đợi khi khách `maintenance` (worker, bộ phát vẫn chạy việc của nó): vòng sau lần kiểm cuối còn việc,
             // hay chạy lại sau khi tiến trình chết lúc khách đã `moving`.
@@ -135,7 +137,7 @@ impl TenantRelocations {
             if let Some(condition) = policies.left_behind(table, kind, source_tenant) {
                 let update = sea_orm::sea_query::Query::update()
                     .table(sea_orm::sea_query::Alias::new(table))
-                    .value(sea_orm::sea_query::Alias::new("failed_at"), now())
+                    .value(sea_orm::sea_query::Alias::new("failed_at"), Timestamp::now())
                     .value(sea_orm::sea_query::Alias::new("last_error"), note.as_str())
                     .cond_where(condition)
                     .to_owned();

@@ -33,7 +33,7 @@ use crate::entity::Request;
 use crate::events::{self, ContactAdded, RequestContactAdded, RequestSnapshot};
 use crate::permissions::REQUESTS_MANAGE;
 use crate::requests::{COMPLETED, REJECTED, request_not_found};
-use crate::service::{PrivacyService, invalid, now, staff, text};
+use crate::service::{PrivacyService, invalid, staff, text};
 
 /// Địa chỉ nhận tin về yêu cầu: giữ trên dòng yêu cầu tới [`CONTACT_KEEP_HOURS`] giờ sau khi đóng (xem
 /// [`PrivacyService::purge_contacts`]).
@@ -142,7 +142,7 @@ impl PrivacyService {
     pub(crate) async fn purge_contacts(
         sweep: &autoxide_kernel::db::AllTenants<'_>,
     ) -> Result<u64, Error> {
-        let at = now();
+        let at = Timestamp::now();
         let cutoff = at - Duration::from_hours(CONTACT_KEEP_HOURS);
         let transaction = sweep.begin_write().await?;
         // Đã đóng quá hạn giữ: địa chỉ đã xác nhận trước (hay không cần xác nhận), hay xác nhận sau khi đóng nhưng cũng đã
@@ -230,7 +230,7 @@ impl PrivacyService {
         else {
             return Ok(None);
         };
-        if deadline <= now() {
+        if deadline <= Timestamp::now() {
             return Ok(None);
         }
         // Hạn mức cho yêu cầu người ngoài tự gửi (qua link, hay tài khoản tự gửi thay trẻ: ai cũng làm được, kể cả người
@@ -277,7 +277,7 @@ impl PrivacyService {
         let transaction = tenant.db().begin_write().await?;
         transaction
             .update::<Request>()
-            .set(Request::CONTACT_COUNTED_AT, Some(now()))
+            .set(Request::CONTACT_COUNTED_AT, Some(Timestamp::now()))
             .filter(Request::ID.eq(request_id))
             .filter(Request::CONTACT_COUNTED_AT.is_null())
             // Địa chỉ có thể vừa bị xoá (xoá chủ thể, job dọn): không để lại dấu trên dòng không còn địa chỉ.
@@ -363,7 +363,7 @@ impl PrivacyService {
                 return Ok(request_id);
             }
             Some(deadline) if deadline.as_unix_seconds() != expires => return Err(invalid_token()),
-            Some(_) if expires <= now().as_unix_seconds() => return Err(expired_token()),
+            Some(_) if expires <= Timestamp::now().as_unix_seconds() => return Err(expired_token()),
             Some(_) => {}
         }
         self.mark_confirmed(&transaction, tenant, Actor::public(), &request, None).await?;
@@ -402,7 +402,7 @@ impl PrivacyService {
                 return Ok(before);
             }
             // Quá hạn mà job dọn chưa chạy: như đã xoá — thư đã hứa địa chỉ bị xoá khi không xác nhận kịp.
-            Some(deadline) if kept && deadline > now() => {}
+            Some(deadline) if kept && deadline > Timestamp::now() => {}
             _ => return Err(contact_missing(id)),
         }
         let after = self
@@ -430,7 +430,7 @@ impl PrivacyService {
         request: &Request,
         by: Option<(Uuid, String)>,
     ) -> Result<Request, Error> {
-        let at = now();
+        let at = Timestamp::now();
         let mut after = request.clone();
         after.contact_confirm_by = None;
         after.contact_confirmed_at = Some(at);

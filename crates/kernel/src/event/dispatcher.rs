@@ -170,7 +170,8 @@ impl Dispatcher {
                 // Một câu hỏi bảng nào có event chờ, rồi chỉ đọc các bảng đó: lượt rảnh là một câu mỗi database thay
                 // vì một câu mỗi module (PT nền). Bảng thử lại theo bên nhận cùng điều kiện "chờ".
                 let busy =
-                    crate::data::busy::tables_with(database, &tables, &pending(now())).await?;
+                    crate::data::busy::tables_with(database, &tables, &pending(Timestamp::now()))
+                        .await?;
                 for (module, busy) in self.modules.iter().zip(&busy) {
                     if *busy {
                         handled += self.run_table(*placement, database, module).await?;
@@ -224,8 +225,8 @@ impl Dispatcher {
             }
             *last = Some(std::time::Instant::now());
         }
-        let before = now() - KEEP_DELIVERED;
-        let failed_before = now() - KEEP_FAILED;
+        let before = Timestamp::now() - KEEP_DELIVERED;
+        let failed_before = Timestamp::now() - KEEP_FAILED;
         for target in databases {
             let database = &target.2;
             let work = async {
@@ -256,7 +257,7 @@ impl Dispatcher {
         select
             .columns(event_columns(module))
             .from(table.clone())
-            .cond_where(pending(now()))
+            .cond_where(pending(Timestamp::now()))
             .order_by(Alias::new("id"), Order::Asc)
             .limit(BATCH);
         let rows = database.write().query_all(&select).await?;
@@ -297,7 +298,7 @@ impl Dispatcher {
                 continue;
             }
             // Giờ mới cho mỗi lần nhận: giao các event trước có thể đã mất thời gian.
-            if !claim(database, &table, event.id, now()).await? {
+            if !claim(database, &table, event.id, Timestamp::now()).await? {
                 continue; // tiến trình khác vừa nhận việc giao event này
             }
             handled += 1;
@@ -316,7 +317,7 @@ impl Dispatcher {
     ) -> Result<usize, Error> {
         let mut handled = 0;
         for retry in deliveries::due(database, BATCH).await? {
-            if !claim(database, &deliveries::table(), retry.id, now()).await? {
+            if !claim(database, &deliveries::table(), retry.id, Timestamp::now()).await? {
                 continue; // tiến trình khác vừa nhận dòng này
             }
             handled += 1;
@@ -595,7 +596,7 @@ async fn claim(
 
 /// The tenant of event `id` is being moved: retry later, without counting an attempt.
 async fn postpone(database: &Database, table: &Alias, id: Uuid) -> Result<(), Error> {
-    let now = now();
+    let now = Timestamp::now();
     let mut update = Query::update();
     update
         .table(table.clone())
@@ -614,7 +615,7 @@ async fn postpone_counted(
     attempts: i32,
     error: &str,
 ) -> Result<(), Error> {
-    let now = now();
+    let now = Timestamp::now();
     let mut update = Query::update();
     update
         .table(table.clone())
@@ -638,7 +639,7 @@ async fn mark_unreadable(
     let mut update = Query::update();
     update
         .table(table.clone())
-        .value(Alias::new("failed_at"), now())
+        .value(Alias::new("failed_at"), Timestamp::now())
         .value(Alias::new("last_error"), message)
         .and_where(Expr::col(Alias::new("id")).eq(id));
     database.write().execute(&update).await?;
@@ -730,10 +731,6 @@ const EVENT_COLUMNS: [&str; 12] = [
     "payload",
     "occurred_at",
 ];
-
-fn now() -> Timestamp {
-    Timestamp::now()
-}
 
 #[cfg(test)]
 mod tests {

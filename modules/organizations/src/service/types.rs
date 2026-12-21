@@ -7,9 +7,10 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgTree, TenantContext};
+use autoxide_kernel::time::Timestamp;
 
 use super::{
-    NewUnitType, OrgService, ROOT_TYPE, UnitRow, UnitTypeRow, find_type, length, now, too_long,
+    NewUnitType, OrgService, ROOT_TYPE, UnitRow, UnitTypeRow, find_type, length, too_long,
     type_not_found,
 };
 use crate::entity::UnitType;
@@ -58,7 +59,7 @@ impl OrgService {
         let (name, description) =
             check_type(Some(&code), Some(&input.name), Some(&input.description))?;
         self.ensure_root_cached(tenant).await?;
-        let now = now();
+        let now = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         let row = UnitType {
             tenant_id: TenantKey::new(tenant.id()),
@@ -102,7 +103,7 @@ impl OrgService {
         let before = find_type(&transaction, code).await?;
         let mut update = transaction
             .update::<UnitType>()
-            .set(UnitType::UPDATED_AT, now())
+            .set(UnitType::UPDATED_AT, Timestamp::now())
             .filter(UnitType::CODE.eq(code.to_owned()));
         if let Some(name) = name {
             update = update.set(UnitType::NAME, name);

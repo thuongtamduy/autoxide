@@ -152,10 +152,6 @@ pub(crate) struct ProviderService {
     pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 impl ProviderService {
     /// Mọi nhà cung cấp của khách, theo thứ tự tạo.
     pub(crate) async fn list(&self, tenant: &TenantContext) -> Result<Vec<Provider>, Error> {
@@ -259,7 +255,7 @@ impl ProviderService {
         }
         let kind = kind.unwrap_or(Kind::Oidc);
         let id = Uuid::now_v7();
-        let now = now();
+        let now = Timestamp::now();
         let mut row = Provider {
             tenant_id: TenantKey::new(tenant.id()),
             id,
@@ -390,7 +386,7 @@ impl ProviderService {
             row.client_secret = self.seal(tenant, id, secret.trim()).await?;
         }
         crate::role::refuse_grants(problems)?;
-        row.updated_at = now();
+        row.updated_at = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         // Chỉ các cột đổi được; khoá chính, `slug`, `kind`, `realm`, `created_at` giữ nguyên.
         let updated = transaction

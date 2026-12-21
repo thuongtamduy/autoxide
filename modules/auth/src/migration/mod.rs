@@ -14,6 +14,8 @@ mod m0011_admin_requires_mfa;
 mod m0012_user_name_search;
 mod m0013_scim_token_limits;
 mod m0014_user_phone;
+#[cfg(test)]
+mod upgrade_tests;
 
 use autoxide_kernel::migration::Migration;
 

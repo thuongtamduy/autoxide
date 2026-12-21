@@ -174,10 +174,6 @@ impl Job for MigratePlacements {
     const KIND: &'static str = MIGRATE_PLACEMENTS;
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// Migrates placements through the API.
 pub(crate) struct MigrationRuns {
     registry: DatabaseRegistry,
@@ -222,7 +218,7 @@ impl MigrationRuns {
         }
         let control = crate::db::ControlPlane::new(self.control().clone(), "kernel");
         let transaction = control.begin_write().await?;
-        let at = now();
+        let at = Timestamp::now();
         // Chèn kèm `active_key`: lượt chưa xong khác (kể cả lượt đang được chèn song song) giữ khoá
         // đó → vướng unique → 409. Postgres chờ bên kia commit rồi mới báo trùng.
         let row = RunRow {

@@ -49,6 +49,14 @@ async fn fixed_age() -> PublicCache<Data<u32>> {
     PublicCache::new(Data { data: 7 }, 120)
 }
 
+async fn expiring() -> PublicCache<Data<u32>> {
+    PublicCache::revalidate_for(Data { data: 7 }, 20).with_etag(Some("\"v1\"".to_owned()))
+}
+
+async fn expiring_later() -> PublicCache<Data<u32>> {
+    PublicCache::revalidate_for(Data { data: 7 }, 3600)
+}
+
 async fn secret() -> NoStore<Data<u32>> {
     NoStore(Data { data: 7 })
 }
@@ -65,6 +73,8 @@ fn app(seconds: &str) -> Router {
         .route("/plain", axum::routing::get(plain).post(plain))
         .route("/revalidate", axum::routing::get(revalidate))
         .route("/fixed-age", axum::routing::get(fixed_age))
+        .route("/expiring", axum::routing::get(expiring))
+        .route("/expiring-later", axum::routing::get(expiring_later))
         .route("/secret", axum::routing::get(secret));
     let Api { router, .. } = autoxide_kernel::unstable::http::build(
         &config,
@@ -177,4 +187,37 @@ async fn public_cache_va_no_store_tu_duong_on_dinh() {
     // `NoStore`: không proxy hay trình duyệt nào giữ bản trả lời.
     let response = call(&app, "GET", "/secret", &[]).await;
     assert_eq!(cache_control(&response), "no-store");
+}
+
+#[tokio::test]
+async fn revalidate_for_khong_vuot_thoi_diem_doi_noi_dung() {
+    // N (20 giây) nhỏ hơn cấu hình (60): s-maxage = N, không còn chỗ cho stale-while-revalidate.
+    let app60 = app("60");
+    let response = call(&app60, "GET", "/expiring", &[]).await;
+    assert_eq!(cache_control(&response), "public, max-age=0, s-maxage=20");
+    assert_eq!(response.headers()[header::ETAG], "\"v1\"");
+    let vary = vary(&response);
+    assert!(vary.contains("accept-language") && vary.contains("accept-encoding"), "{vary}");
+    // 304 vẫn hoạt động.
+    let response = call(&app60, "GET", "/expiring", &[("if-none-match", "\"v1\"")]).await;
+    assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+    // N lớn hơn cấu hình: theo cấu hình, stale-while-revalidate tối đa 300.
+    let response = call(&app60, "GET", "/expiring-later", &[]).await;
+    assert_eq!(
+        cache_control(&response),
+        "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
+    );
+    // N vừa quá cấu hình một chút: stale-while-revalidate chỉ còn phần dư.
+    let app10 = app("10");
+    let response = call(&app10, "GET", "/expiring", &[]).await;
+    assert_eq!(
+        cache_control(&response),
+        "public, max-age=0, s-maxage=10, stale-while-revalidate=10"
+    );
+    // Cấu hình 0: người vận hành tắt cache thì vẫn tắt.
+    let response = call(&app("0"), "GET", "/expiring", &[]).await;
+    assert_eq!(cache_control(&response), "public, no-cache");
+    // Đăng nhập: không bao giờ public.
+    let response = call(&app60, "GET", "/expiring", &[("authorization", "Bearer abc")]).await;
+    assert_eq!(cache_control(&response), "private, no-cache");
 }

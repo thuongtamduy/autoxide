@@ -87,7 +87,7 @@ impl UserService {
             Some(password) => Some(self.passwords.hash(password).await?),
             None => None,
         };
-        let now = now();
+        let now = Timestamp::now();
         let row = UserRow {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),

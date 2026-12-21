@@ -294,7 +294,7 @@ impl UserService {
         let mut update = transaction
             .update::<UserRow>()
             .set(UserRow::PASSWORD_HASH, Some(hash))
-            .set(UserRow::UPDATED_AT, now())
+            .set(UserRow::UPDATED_AT, Timestamp::now())
             .filter(UserRow::ID.eq(id))
             // Tài khoản dịch vụ không bao giờ có mật khẩu, theo mọi đường (đặt lần đầu, đặt lại, tự đổi).
             .filter(UserRow::KIND.eq(super::entity::PERSON.to_owned()));

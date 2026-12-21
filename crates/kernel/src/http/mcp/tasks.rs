@@ -211,10 +211,11 @@ impl McpServer {
             Err(error) => {
                 // `created_at` nằm trong id không ký: giờ ở tương lai (quá độ lệch đồng hồ) hay không đọc được thì
                 // không được hưởng cửa sổ "chưa thấy" — id giả không báo `working` mãi.
-                let age =
-                    handle.created_at.parse::<jiff::Timestamp>().ok().map(|at| {
-                        jiff::Timestamp::now().as_second().saturating_sub(at.as_second())
-                    });
+                let age = handle.created_at.parse::<jiff::Timestamp>().ok().map(|at| {
+                    jiff::Timestamp::from(crate::time::Timestamp::now())
+                        .as_second()
+                        .saturating_sub(at.as_second())
+                });
                 let young = age
                     .is_some_and(|age| (-CLOCK_SKEW_SECONDS..VISIBLE_AFTER_SECONDS).contains(&age));
                 match error.kind() {

@@ -11,17 +11,15 @@
 //!   (event `webhooks.endpoint_paused`); event ngoài nhánh hay không nêu nút thì chỉ bỏ qua.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use autoxide_kernel::access::Decision;
-use autoxide_kernel::access::{AccessPath, OrgTarget, Permission, Principal, PrincipalSnapshot};
+use autoxide_kernel::access::{
+    ACTOR_REVOKED, AccessPath, CREDENTIAL_REVOKED as CREDENTIAL_REVOKED_CODE, OrgTarget,
+    PERMISSION_REVOKED, Permission, Principal, PrincipalSnapshot, Recheck, Rights,
+};
 use autoxide_kernel::db::Executor;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
-use autoxide_kernel::unstable::access::{
-    ACTOR_REVOKED, Authenticator, CREDENTIAL_REVOKED as CREDENTIAL_REVOKED_CODE,
-    PERMISSION_REVOKED, PermissionCatalog, Rights,
-};
 use autoxide_kernel::unstable::event::EventCatalog;
 use uuid::Uuid;
 
@@ -138,9 +136,8 @@ pub(crate) enum Verdict {
 
 /// Kiểm lại chủ của endpoint nhánh lúc giao.
 pub(crate) struct Owners {
-    /// Bộ xác thực module `auth` công bố (`None`: không có — chủ không tra được, endpoint nhánh tạm dừng).
-    pub authenticator: Option<Arc<dyn Authenticator>>,
-    pub permissions: PermissionCatalog,
+    /// Kiểm lại chủ qua bộ xác thực module tài khoản công bố (không có: chủ không tra được, endpoint nhánh tạm dừng).
+    pub recheck: Recheck,
     /// Tên event → `stream_permission`.
     pub stream: HashMap<&'static str, Permission>,
     /// Tên event → quyền dữ liệu cá nhân của payload (`EventInfo::personal`).
@@ -148,11 +145,7 @@ pub(crate) struct Owners {
 }
 
 impl Owners {
-    pub(crate) fn new(
-        authenticator: Option<Arc<dyn Authenticator>>,
-        permissions: PermissionCatalog,
-        catalog: &EventCatalog,
-    ) -> Self {
+    pub(crate) fn new(recheck: Recheck, catalog: &EventCatalog) -> Self {
         let stream = catalog
             .iter()
             .filter_map(|info| info.stream_permission().map(|permission| (info.name(), permission)))
@@ -163,7 +156,7 @@ impl Owners {
                 info.personal_permission().map(|permission| (info.name(), permission))
             })
             .collect();
-        Owners { authenticator, permissions, stream, personal }
+        Owners { recheck, stream, personal }
     }
 
     /// Endpoint `endpoint` có được nhận event `name` xảy ra ở nút `event_org` không, theo chủ HIỆN TẠI của nó (nhánh:
@@ -242,8 +235,8 @@ impl Owners {
         endpoint: &Endpoint,
         name: &str,
     ) -> Result<Verdict, Error> {
-        if let (Some(authenticator), Some(credential)) =
-            (&self.authenticator, endpoint.owner_credential)
+        if let Some(credential) = endpoint.owner_credential
+            && let Some(authenticator) = self.recheck.authenticator()?
             && !authenticator.credential_active(tenant, credential).await?
         {
             return Ok(Verdict::Pause(CREDENTIAL_REVOKED));
@@ -275,15 +268,7 @@ impl Owners {
             return Ok(Err(OWNER_UNAVAILABLE));
         };
         let snapshot: PrincipalSnapshot = serde_json::from_str(raw).map_err(Error::internal)?;
-        let rechecked = snapshot
-            .recheck(
-                tenant,
-                self.authenticator.as_deref(),
-                &self.permissions,
-                Rights::Standing,
-                &[],
-            )
-            .await;
+        let rechecked = snapshot.recheck(tenant, &self.recheck, Rights::Standing, &[]).await;
         match rechecked {
             Ok(owner) => Ok(Ok(owner)),
             Err(error) if error.code() == CREDENTIAL_REVOKED_CODE => Ok(Err(CREDENTIAL_REVOKED)),

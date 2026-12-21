@@ -253,7 +253,7 @@ impl RoleService {
     ) -> Result<Role, Error> {
         let requires_mfa = input.requires_mfa;
         let (name, description, permissions) = self.check(input)?;
-        let now = now();
+        let now = Timestamp::now();
         let id = Uuid::now_v7();
         let transaction = tenant.db().begin_write().await?;
         transaction
@@ -422,7 +422,7 @@ impl RoleService {
             .set(RoleRow::REQUIRES_MFA, requires_mfa)
             .set(RoleRow::NAME, name.clone())
             .set(RoleRow::DESCRIPTION, description.clone())
-            .set(RoleRow::UPDATED_AT, now())
+            .set(RoleRow::UPDATED_AT, Timestamp::now())
             .filter(RoleRow::ID.eq(id));
         if let Some(expected) = expected {
             // Kiểm phiên bản ngay trong câu `UPDATE`.
@@ -775,10 +775,6 @@ fn to_role(row: RoleRow, rules: RoleRules) -> Role {
         created_at: row.created_at,
         updated_at: row.updated_at,
     }
-}
-
-fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 #[cfg(test)]

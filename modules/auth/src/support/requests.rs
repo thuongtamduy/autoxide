@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::policy::Mode;
-use super::{READ, SUPPORT, SupportGrantRow, SupportService, WRITE, describe, now, subject};
+use super::{READ, SUPPORT, SupportGrantRow, SupportService, WRITE, describe, subject};
 use crate::events;
 use crate::permissions::SUPPORT_ACCESS_APPROVE;
 
@@ -147,7 +147,7 @@ impl SupportService {
         if self.mode(&target).await? == Mode::Disabled {
             return Err(disabled());
         }
-        let now = now();
+        let now = Timestamp::now();
         let row = SupportRequestRow {
             tenant_id: TenantKey::new(platform.id()),
             id: Uuid::now_v7(),
@@ -226,7 +226,7 @@ impl SupportService {
             reason = row.reason,
         );
         // Người duyệt phải có permission duyệt ở nút gốc của khách (độ sâu `tenant`), không chỉ ở một nhánh.
-        let now = now();
+        let now = Timestamp::now();
         if row.expires_at <= now {
             return Ok(());
         }
@@ -349,7 +349,7 @@ impl SupportService {
             transaction.rollback().await?;
             return Err(request_not_found(id));
         }
-        if row.status != PENDING || row.expires_at <= now() {
+        if row.status != PENDING || row.expires_at <= Timestamp::now() {
             transaction.rollback().await?;
             return Err(request_closed(&row));
         }
@@ -425,7 +425,7 @@ impl SupportService {
             .filter(SupportRequestRow::ID.eq(id))
             .filter(SupportRequestRow::TARGET_TENANT_ID.eq(tenant.id().as_uuid()))
             .filter(SupportRequestRow::STATUS.eq(PENDING.to_owned()))
-            .filter(SupportRequestRow::EXPIRES_AT.gt(now()))
+            .filter(SupportRequestRow::EXPIRES_AT.gt(Timestamp::now()))
             .for_update()
             .one()
             .await?;
@@ -433,7 +433,7 @@ impl SupportService {
             transaction.rollback().await?;
             return Ok(());
         };
-        let now = now();
+        let now = Timestamp::now();
         if !approved {
             transaction
                 .update::<SupportRequestRow>()
@@ -497,7 +497,7 @@ impl SupportService {
         principal: &Principal,
     ) -> Result<(), Error> {
         let platform = self.platform()?;
-        let now = now();
+        let now = Timestamp::now();
         let transaction = platform.db().begin_write().await?;
         // Khoá yêu cầu đang chờ TRƯỚC lần cấp (cùng thứ tự với `decided`: khoá yêu cầu rồi mới tạo lần cấp), theo `id`:
         // `decided` đang giữ yêu cầu thì ở đây chờ nó commit, rồi thấy cả lần cấp nó vừa tạo. Huỷ đúng các yêu cầu đọc

@@ -272,7 +272,7 @@ impl UserService {
         } else {
             0
         };
-        let now = now();
+        let now = Timestamp::now();
         let mut update = transaction.update::<UserRow>().set(UserRow::UPDATED_AT, now);
         if let Some(name) = name {
             update = update.set(UserRow::SEARCH_TEXT, search_text(&before.email, &name));
@@ -707,12 +707,6 @@ pub(crate) fn name_folded(name: &str) -> String {
 /// Tìm toàn văn trong danh sách người dùng: theo từ / đầu từ, xếp theo mức khớp, trang keyset.
 pub(crate) const USER_SEARCH: TextSearch<UserRow> =
     TextSearch::new(UserRow::SEARCH_TEXT, UserRow::ID);
-
-/// Bây giờ, cắt tới micro giây: Postgres lưu tới micro giây, SQLite lưu nguyên.
-/// Cắt trước để hai database trả về cùng một giá trị.
-fn now() -> Timestamp {
-    Timestamp::now()
-}
 
 pub(crate) fn email_taken(email: &str) -> Error {
     Error::conflict(

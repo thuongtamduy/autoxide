@@ -1,6 +1,7 @@
 //! Điền sẵn hồ sơ theo luật: bản nháp đầu tiên của các trường có nguồn (`prefill` trong `rules/vn.json`), từ dữ liệu
 //! core. Chỉ di chuyển từ `dossiers.rs` để file đó gọn; không đổi cách làm.
 
+use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeMap, BTreeSet};
 
 use autoxide_kernel::db::Queries as _;
@@ -174,7 +175,7 @@ fn purpose_line(purpose: &Purpose) -> String {
 impl PrivacyService {
     /// "Tên (khoá): căn cứ (điều luật)" — đồng ý thì kèm phiên bản thông báo đang dùng; căn cứ khác thì kèm chi tiết.
     fn basis_line(&self, (purpose, notice): &(Purpose, Notice)) -> String {
-        let rule = self.rules.legal_basis(crate::service::now(), &notice.legal_basis, |_| true);
+        let rule = self.rules.legal_basis(Timestamp::now(), &notice.legal_basis, |_| true);
         let label = rule.map_or_else(
             || notice.legal_basis.clone(),
             |basis| format!("{} ({})", basis.label, basis.basis),

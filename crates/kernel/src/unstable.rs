@@ -79,6 +79,12 @@ pub mod imports {
     };
 }
 
+/// The experimental part of time: a clock moved by hand, which [`crate::time::Timestamp::now`] reads in work run
+/// under it. Module tests use `autoxide_testkit::TestDatabase::clock`.
+pub mod time {
+    pub use crate::values::time::clock::Clock;
+}
+
 /// Approval requests a module raises itself, e.g. activating an eligible role.
 /// The module records one with [`approvals::raise`] in its write transaction and acts on the event
 /// `kernel.approval_decided` ([`approvals::ApprovalDecided`]) of its own `kind`.
@@ -217,9 +223,6 @@ pub mod access {
     };
     pub use crate::security::access::oauth::{
         AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows,
-    };
-    pub use crate::security::access::recheck::{
-        ACTOR_REVOKED, CREDENTIAL_REVOKED, PERMISSION_REVOKED, Rights,
     };
     pub use crate::security::access::share::{
         RecordAccess, ShareKind, ShareRelation, ShareSubject, ShareTarget,

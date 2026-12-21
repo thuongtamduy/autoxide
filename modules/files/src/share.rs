@@ -33,7 +33,7 @@ use crate::entity::{FileRow, ShareLinkRow};
 use crate::events;
 use crate::permissions::{FILES_SHARE, FILES_SHARE_PERMANENT};
 use crate::range::RangeRequest;
-use crate::service::{FileService, file_not_found, now};
+use crate::service::{FileService, file_not_found};
 
 pub(crate) mod http;
 
@@ -93,7 +93,7 @@ impl FileService {
             principal.require(&FILES_SHARE_PERMANENT)?;
         }
         let file = self.get(tenant, principal, file_id).await?;
-        let created_at = now();
+        let created_at = Timestamp::now();
         let mut problems = Vec::new();
         let expires_at = match (input.permanent, input.expires_at) {
             (true, None) => permanent_until(),
@@ -231,7 +231,7 @@ impl FileService {
         }
         let revoked = transaction
             .update::<ShareLinkRow>()
-            .set(ShareLinkRow::REVOKED_AT, Some(now()))
+            .set(ShareLinkRow::REVOKED_AT, Some(Timestamp::now()))
             .set(ShareLinkRow::REVOKED_BY, Some(principal.user_id()))
             .filter(ShareLinkRow::ID.eq(link_id))
             .filter(ShareLinkRow::REVOKED_AT.is_null())
@@ -268,7 +268,7 @@ impl FileService {
             .one()
             .await?
             .ok_or_else(share_link_not_found)?;
-        let at = now();
+        let at = Timestamp::now();
         usable(&link, at)?;
         // File còn sống (không trong thùng rác) và tải được: kiểm lại dù việc xoá / cách ly đã thu hồi link.
         let file = tenant
@@ -364,7 +364,7 @@ pub(crate) async fn close_public_access(
 ) -> Result<(), Error> {
     transaction
         .update::<ShareLinkRow>()
-        .set(ShareLinkRow::REVOKED_AT, Some(now()))
+        .set(ShareLinkRow::REVOKED_AT, Some(Timestamp::now()))
         .filter(ShareLinkRow::FILE_ID.eq(file_id))
         .filter(ShareLinkRow::REVOKED_AT.is_null())
         .exec()
@@ -374,7 +374,7 @@ pub(crate) async fn close_public_access(
         .update::<FileRow>()
         .with_deleted()
         .set(FileRow::PUBLISHED_AT, None)
-        .set(FileRow::UPDATED_AT, now())
+        .set(FileRow::UPDATED_AT, Timestamp::now())
         .filter(FileRow::ID.eq(file_id))
         .filter(FileRow::PUBLISHED_AT.is_not_null())
         .exec()

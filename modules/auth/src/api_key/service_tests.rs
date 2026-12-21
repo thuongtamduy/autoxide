@@ -280,7 +280,7 @@ async fn thu_hoi_va_het_han() {
         let transaction = tenant.db().begin_write().await.unwrap();
         transaction
             .update::<KeyRow>()
-            .set(KeyRow::EXPIRES_AT, Some(now()))
+            .set(KeyRow::EXPIRES_AT, Some(Timestamp::now()))
             .filter(KeyRow::ID.eq(expiring.key.id))
             .exec()
             .await
@@ -321,14 +321,14 @@ async fn key_co_han_bat_buoc_va_gioi_han_dai_ip() {
         let (services, ada) = setup(test).await;
         let tenant = services.tenant.clone();
         let keys = &services.api_keys;
-        let before = now();
+        let before = Timestamp::now();
         let plain = keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap();
         let expires = plain.key.expires_at.unwrap();
         assert!(expires >= before + Duration::from_days(DEFAULT_MAX_DAYS));
         assert!(plain.key.allowed_ips.is_empty());
 
         let mut far = new_key(&["auth.users.read"]);
-        far.expires_at = Some(now() + Duration::from_days(DEFAULT_MAX_DAYS + 1));
+        far.expires_at = Some(Timestamp::now() + Duration::from_days(DEFAULT_MAX_DAYS + 1));
         far.allowed_ips = vec!["not an address".to_owned()];
         let error = keys.create(&tenant, &ada, far).await.unwrap_err();
         let fields: Vec<(&str, &str)> = error
@@ -543,7 +543,7 @@ async fn insert_rows(services: &Services, owner: Uuid, prefix: &str, count: i64)
                 rotated_from: None,
                 org_id: None,
                 last_used_at: None,
-                created_at: now(),
+                created_at: Timestamp::now(),
                 kind: "human".to_owned(),
                 status: "active".to_owned(),
                 approved_by: None,
@@ -630,7 +630,7 @@ async fn xoay_vong_khong_vuot_tran() {
         let transaction = tenant.db().begin_write().await.unwrap();
         transaction
             .update::<KeyRow>()
-            .set(KeyRow::EXPIRES_AT, Some(now()))
+            .set(KeyRow::EXPIRES_AT, Some(Timestamp::now()))
             .filter(KeyRow::ID.eq(first.key.id))
             .exec()
             .await

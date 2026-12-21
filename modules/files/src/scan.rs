@@ -47,7 +47,7 @@ use crate::entity::{
 };
 use crate::events;
 use crate::permissions::FILES_MANAGE;
-use crate::service::{FileRecord, FileService, details, file_not_found, now};
+use crate::service::{FileRecord, FileService, details, file_not_found};
 
 /// Job quét một file.
 pub(crate) const SCAN_FILE: &str = "files.scan_file";
@@ -200,8 +200,8 @@ impl FileService {
             .with_deleted()
             .set(FileRow::SCAN_STATUS, status.to_owned())
             .set(FileRow::SCAN_THREAT, threat.clone())
-            .set(FileRow::SCANNED_AT, Some(now()))
-            .set(FileRow::UPDATED_AT, now())
+            .set(FileRow::SCANNED_AT, Some(Timestamp::now()))
+            .set(FileRow::UPDATED_AT, Timestamp::now())
             .filter(FileRow::ID.eq(file.id))
             .filter(FileRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
             .filter(FileRow::SCAN_ID.eq(Some(scan_id)))
@@ -249,8 +249,8 @@ impl FileService {
             .with_deleted()
             .set(FileRow::SCAN_STATUS, SCAN_FAILED.to_owned())
             .set(FileRow::SCAN_THREAT, Some(threat_name(reason)))
-            .set(FileRow::SCANNED_AT, Some(now()))
-            .set(FileRow::UPDATED_AT, now())
+            .set(FileRow::SCANNED_AT, Some(Timestamp::now()))
+            .set(FileRow::UPDATED_AT, Timestamp::now())
             .filter(FileRow::ID.eq(id))
             .filter(FileRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
             .filter(FileRow::SCAN_ID.eq(Some(scan_id)))
@@ -292,7 +292,7 @@ impl FileService {
             .set(FileRow::SCAN_THREAT, None::<String>)
             .set(FileRow::SCANNED_AT, None::<Timestamp>)
             .set(FileRow::SCAN_ID, Some(Uuid::now_v7()))
-            .set(FileRow::UPDATED_AT, now())
+            .set(FileRow::UPDATED_AT, Timestamp::now())
             .filter(FileRow::ID.eq(id))
             .returning()
             .await?;

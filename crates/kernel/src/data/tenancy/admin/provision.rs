@@ -1,12 +1,13 @@
 //! Provisioning a tenant: seeding its initial data while holding the tenant lease (`tenancy::lease`), then activating
 //! it; split from `admin.rs` by responsibility.
 
+use crate::time::Timestamp;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use uuid::Uuid;
 
-use super::{Tenant, TenantAdmin, TenantChanged, TenantCreated, TenantRow, now, plane, subject};
+use super::{Tenant, TenantAdmin, TenantChanged, TenantCreated, TenantRow, plane, subject};
 use crate::data::tenancy::lease::{self, LEASE};
 use crate::data::tenancy::{TenantId, TenantStatus, errors};
 use crate::db::{Cond, Queries as _};
@@ -180,7 +181,7 @@ impl TenantAdmin {
         let activated = tx
             .update::<TenantRow>()
             .set(TenantRow::STATUS, TenantStatus::Active.as_str().to_owned())
-            .set(TenantRow::UPDATED_AT, now())
+            .set(TenantRow::UPDATED_AT, Timestamp::now())
             .filter(TenantRow::ID.eq(id))
             .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
             .filter(Cond::wrap(lease::held_by(hold.holder)))

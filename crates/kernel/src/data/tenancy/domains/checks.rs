@@ -40,7 +40,7 @@ impl TenantDomains {
 
     /// `pending` past its deadline → `failed`.
     async fn expire(&self, database: &Database, row: DomainRow) -> Result<(), Error> {
-        let now = now();
+        let now = Timestamp::now();
         let reason = format!(
             "Not verified within {PENDING_DAYS} days. Set the TXT record, then verify again."
         );
@@ -107,7 +107,7 @@ impl TenantDomains {
     ) -> Result<DomainRow, Error> {
         // Tra DNS NGOÀI mọi transaction: gọi mạng có thể chậm.
         let probe = self.probe(&row.domain, &row.verification_token).await;
-        let now = now();
+        let now = Timestamp::now();
         let plane = plane(database);
         let tx = owner(&plane, &row).begin_write().await?;
         // Chỉ ghi khi số lần trượt chưa bị bên khác đổi.
@@ -198,11 +198,11 @@ impl TenantDomains {
     ) -> Result<DomainRow, Error> {
         // Khách khác đã xác minh tên miền này: lượt chờ của khách này thua ngay, khỏi chờ bản ghi DNS vô ích.
         if self.verified_elsewhere(database, &row).await? {
-            return self.lost_race(database, row, now()).await;
+            return self.lost_race(database, row, Timestamp::now()).await;
         }
         // Tra DNS NGOÀI mọi transaction: gọi mạng có thể chậm.
         let probe = self.probe(&row.domain, &row.verification_token).await;
-        let now = now();
+        let now = Timestamp::now();
         match probe {
             Probe::Found => {
                 let plane = plane(database);

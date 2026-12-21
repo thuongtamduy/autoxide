@@ -15,6 +15,7 @@ mod render;
 
 pub(crate) mod http;
 
+use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -30,7 +31,7 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::entity::{FileRow, ShareLinkRow, VariantRow};
-use crate::service::{FileService, STORAGE_LIMIT, now};
+use crate::service::{FileService, STORAGE_LIMIT};
 
 /// Job dựng ảnh thu nhỏ của một file.
 pub(crate) const MAKE_VARIANTS: &str = "files.make_variants";
@@ -164,7 +165,7 @@ impl FileService {
                 width: i64::from(rendered.width),
                 height: i64::from(rendered.height),
                 sha256: crate::uploads::hex(&Sha256::digest(&rendered.bytes)),
-                created_at: now(),
+                created_at: Timestamp::now(),
             };
             // Hạn mức: giữ chỗ từng ảnh; hết chỗ thì bỏ các ảnh còn lại.
             let reference = variant_reference(&row);

@@ -108,7 +108,7 @@ impl Invitations {
             .update::<InvitationRow>()
             .set(InvitationRow::STATUS, "accepted".to_owned())
             .set(InvitationRow::ACCEPTED_USER_ID, Some(user_id))
-            .set(InvitationRow::UPDATED_AT, now())
+            .set(InvitationRow::UPDATED_AT, Timestamp::now())
             .filter(InvitationRow::ID.eq(id))
             .filter(InvitationRow::STATUS.eq("pending".to_owned()))
             .exec()
@@ -132,7 +132,7 @@ impl Invitations {
         if principal.is_none() {
             // Tài khoản mới: email nhận được mail mời là của người này.
             self.users
-                .apply_verified_email(&transaction, user_id, &invitation.email, now())
+                .apply_verified_email(&transaction, user_id, &invitation.email, Timestamp::now())
                 .await?;
         }
         // Tự nhận lời mời chính mình gửi: như tự gán role — role phải nằm trong quyền LÂU DÀI của người đó, đọc lại

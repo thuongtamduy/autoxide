@@ -27,7 +27,7 @@ use crate::entity::{Purpose, Request};
 use crate::events::{self, RestrictionSnapshot};
 use crate::permissions::REQUESTS_MANAGE;
 use crate::requests::{COMPLETED, IN_PROGRESS, LIFTED, RECEIVED, request_not_found};
-use crate::service::{PrivacyService, invalid, now, staff, text};
+use crate::service::{PrivacyService, invalid, staff, text};
 
 /// Loại yêu cầu làm dừng xử lý cho một mục đích (hay mọi mục đích).
 pub(crate) const RESTRICTING_KINDS: [&str; 2] = ["restrict", "object"];
@@ -203,7 +203,7 @@ impl PrivacyService {
             .with_param("id", id)
             .with_param("status", &before.status));
         }
-        let at = now();
+        let at = Timestamp::now();
         let mut after = before.clone();
         after.status = LIFTED.to_owned();
         after.lifted_at = Some(at);

@@ -39,10 +39,6 @@ pub(crate) use errors::{
     recipient_unknown,
 };
 
-pub(crate) fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// Số lần chạy tối đa của job gửi một tin; hết lượt mà vẫn lỗi tạm thời thì tin thành `failed`.
 pub(crate) const DELIVER_ATTEMPTS: i32 = 10;
 
@@ -575,7 +571,7 @@ impl NotificationsService {
         let mut schedule = None;
         if let (Some(user), false) = (who.user_id, security) {
             let found = self.schedule_for(tenant, user, who.time_zone.as_deref()).await?;
-            let at = now();
+            let at = Timestamp::now();
             let quiet = found.quiet_until(at);
             let digest = found.next_digest(at);
             for plan in plans.iter_mut().filter(|plan| plan.skip.is_none()) {
@@ -627,12 +623,12 @@ impl NotificationsService {
             && plans.iter().any(|plan| plan.digest_at.is_some())
         {
             crate::digest::lock_digest(transaction, user).await?;
-            let digest = schedule.next_digest(now());
+            let digest = schedule.next_digest(Timestamp::now());
             for plan in plans.iter_mut().filter(|plan| plan.digest_at.is_some()) {
                 plan.digest_at = digest;
             }
         }
-        let at = now();
+        let at = Timestamp::now();
         for plan in &mut plans {
             let id = Uuid::now_v7();
             let inserted = transaction

@@ -95,7 +95,7 @@ pub async fn track<C: crate::db::Executor>(
             "job {id} of `{module}` is hidden from the tenant's staff, so it cannot be tracked"
         )));
     }
-    let now = crate::job::queue::now();
+    let now = Timestamp::now();
     let insert = SqlQuery::insert()
         .into_table(Alias::new(TABLE))
         .columns([
@@ -194,7 +194,7 @@ pub(crate) async fn finish<C: ConnectionTrait>(
     id: Uuid,
     error: Option<&str>,
 ) -> Result<(), Error> {
-    let now = crate::job::queue::now();
+    let now = Timestamp::now();
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
         .value(Alias::new("status"), if error.is_some() { "failed" } else { "succeeded" })
@@ -290,7 +290,7 @@ const KEEP_FINISHED: jiff::SignedDuration = jiff::SignedDuration::from_hours(24 
 /// Deletes on `database` the tracked jobs finished more than [`KEEP_FINISHED`] ago, in batches; returns how many.
 /// Run by the worker's hourly cleanup.
 pub(crate) async fn purge(database: &crate::database::Database) -> Result<u64, Error> {
-    let before = crate::job::queue::now() - KEEP_FINISHED;
+    let before = Timestamp::now() - KEEP_FINISHED;
     // tenant-scope: dọn theo hạn mọi khách của database, không đọc dữ liệu nào ra.
     let expired =
         sea_orm::sea_query::Condition::all().add(Expr::col(Alias::new("finished_at")).lt(before));
@@ -417,7 +417,7 @@ mod tests {
             let database = connect(&[("DATABASE_URL", test.url())]).await;
             let tenant = TenantContext::default_on(database.clone());
             let day = jiff::SignedDuration::from_hours(24);
-            let now = crate::job::queue::now();
+            let now = Timestamp::now();
             let mut ids = Vec::new();
             for finished in [Some(now - day * 91), Some(now - day * 89), None] {
                 let id = Uuid::now_v7();

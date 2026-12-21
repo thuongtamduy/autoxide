@@ -71,7 +71,7 @@ impl SessionService {
         // vẫn bị phát hiện (dòng còn đó với `used_at`) và thu hồi cả họ.
         transaction
             .update::<RefreshTokenRow>()
-            .set(RefreshTokenRow::REVOKED_AT, Some(now()))
+            .set(RefreshTokenRow::REVOKED_AT, Some(Timestamp::now()))
             .filter(RefreshTokenRow::USER_ID.eq(user_id))
             .filter(RefreshTokenRow::USED_AT.is_null())
             .filter(RefreshTokenRow::REVOKED_AT.is_null())
@@ -153,7 +153,7 @@ impl SessionService {
             .db()
             .read()
             .find::<RefreshTokenRow>()
-            .filter(live_tokens(user_id, now()))
+            .filter(live_tokens(user_id, Timestamp::now()))
             .page_keyed(RefreshTokenRow::FAMILY_ID, |row| row.family_id, page)
             .await?;
         Ok(page.map(Session::from))
@@ -174,7 +174,7 @@ impl SessionService {
         lock_user(&transaction, user_id).await?;
         let revoked = transaction
             .update::<RefreshTokenRow>()
-            .set(RefreshTokenRow::REVOKED_AT, Some(now()))
+            .set(RefreshTokenRow::REVOKED_AT, Some(Timestamp::now()))
             .filter(RefreshTokenRow::USER_ID.eq(user_id))
             .filter(RefreshTokenRow::FAMILY_ID.eq(session_id))
             .filter(RefreshTokenRow::REVOKED_AT.is_null())
@@ -222,7 +222,7 @@ impl SessionService {
         user_id: Uuid,
         keep: Option<Uuid>,
     ) -> Result<u64, Error> {
-        let now = now();
+        let now = Timestamp::now();
         let mut live = transaction.find::<RefreshTokenRow>().filter(live_tokens(user_id, now));
         let mut revoke = transaction
             .update::<RefreshTokenRow>()
@@ -262,7 +262,7 @@ pub(super) async fn revoke_family(
 ) -> Result<(), Error> {
     transaction
         .update::<RefreshTokenRow>()
-        .set(RefreshTokenRow::REVOKED_AT, Some(now()))
+        .set(RefreshTokenRow::REVOKED_AT, Some(Timestamp::now()))
         .set(RefreshTokenRow::SIGNED_OUT, signed_out)
         .filter(RefreshTokenRow::FAMILY_ID.eq(family_id))
         .filter(RefreshTokenRow::REVOKED_AT.is_null())

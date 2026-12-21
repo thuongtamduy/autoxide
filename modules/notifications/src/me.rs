@@ -7,13 +7,14 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
 use crate::api::{Category, Channel};
 use crate::delivery::{DEVICE_TOKEN_PURPOSE, PUSH_AUTH_PURPOSE};
 use crate::entity::{DeviceToken, Preference, PushSubscription};
 use crate::events;
-use crate::service::{NotificationsService, now};
+use crate::service::NotificationsService;
 
 pub(crate) fn preference_locked() -> Error {
     Error::new(
@@ -180,7 +181,7 @@ impl NotificationsService {
         changes: &[PreferenceChange],
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
-        let at = now();
+        let at = Timestamp::now();
         for change in changes {
             transaction
                 .insert(Preference {
@@ -260,7 +261,7 @@ impl NotificationsService {
             &candidate.to_string(),
             input.auth.as_bytes(),
         )?;
-        let at = now();
+        let at = Timestamp::now();
         // Cùng trình duyệt đăng ký lại (có thể bởi người khác trên cùng máy): cập nhật dòng cũ.
         transaction
             .insert(PushSubscription {
@@ -449,7 +450,7 @@ impl NotificationsService {
                 app_id: input.app_id,
                 locale,
                 failures: 0,
-                created_at: now(),
+                created_at: Timestamp::now(),
                 last_used_at: None,
             })
             .on_conflict_update(

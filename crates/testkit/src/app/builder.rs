@@ -422,6 +422,7 @@ impl<'a> TestAppBuilder<'a> {
             dns,
             from_template,
             statements,
+            clock: self.test.clock().clone(),
             _scratch: scratch,
         })
     }

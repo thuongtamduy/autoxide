@@ -42,7 +42,7 @@ use crate::entity::{
     UPLOAD_PENDING, UploadRow, part_key,
 };
 use crate::events;
-use crate::service::{FileService, details, now};
+use crate::service::{FileService, details};
 use crate::sniff::{Refusal, Sniffer};
 
 /// Job hoàn tất một lượt.
@@ -232,7 +232,7 @@ impl FileService {
             Err(refusal) => return self.refuse(tenant, &store, id, type_refused(refusal)).await,
         };
 
-        let created = now();
+        let created = Timestamp::now();
         let file = FileRow {
             deleted_at: None,
             deleted_by: None,
@@ -349,7 +349,7 @@ impl FileService {
         if crate::scan::ensure_downloadable(file).is_ok() {
             self.queue_variants(&transaction, tenant, file).await?;
         }
-        let completed_at = now();
+        let completed_at = Timestamp::now();
         transaction
             .update::<UploadRow>()
             .set(UploadRow::STATUS, UPLOAD_COMPLETED.to_owned())
@@ -413,7 +413,7 @@ async fn mark_failed(transaction: &TenantTx, id: Uuid, code: &str) -> Result<(),
         .set(UploadRow::STATUS, UPLOAD_FAILED.to_owned())
         .set(UploadRow::ERROR, Some(code.to_owned()))
         // Từ đây `expires_at` là mốc giữ dòng (xem lỗi) trước khi job dọn xoá nó.
-        .set(UploadRow::EXPIRES_AT, now())
+        .set(UploadRow::EXPIRES_AT, Timestamp::now())
         .filter(UploadRow::ID.eq(id))
         .exec()
         .await

@@ -207,7 +207,7 @@ impl FileService {
             .update::<FileRow>()
             .set(FileRow::NAME, name.clone())
             .set(FileRow::SEARCH_TEXT, word_key(&name))
-            .set(FileRow::UPDATED_AT, now())
+            .set(FileRow::UPDATED_AT, Timestamp::now())
             .filter(FileRow::ID.eq(id))
             .filter(FileRow::UPDATED_AT.eq(before.updated_at));
         let after = update.returning().await?.into_iter().next();
@@ -535,11 +535,6 @@ fn file_unowned(id: Uuid) -> Error {
 
 pub(crate) fn file_not_found(id: Uuid) -> Error {
     Error::not_found("files.file_not_found", "File `{id}` does not exist.").with_param("id", id)
-}
-
-/// Bây giờ, cắt tới micro giây để hai database trả cùng giá trị.
-pub(crate) fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 /// Bộ đếm thật cho job đối soát của `plans`: tổng cỡ các file của khách.

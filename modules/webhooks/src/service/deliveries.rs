@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{
     Delivery, WebhookService, delivery_not_found, endpoint_disabled, endpoint_not_found, in_scope,
-    now, origin, visible,
+    origin, visible,
 };
 use crate::delivery::{
     STATUS_FAILED, STATUS_PENDING, STATUS_SANDBOXED, STATUS_SKIPPED, STATUS_SUCCEEDED,
@@ -326,7 +326,7 @@ impl WebhookService {
             .update::<DeliveryRow>()
             .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
             // Cửa sổ thử bắt đầu lại (`load`).
-            .set(DeliveryRow::RETRY_FROM, Some(now()))
+            .set(DeliveryRow::RETRY_FROM, Some(Timestamp::now()))
             // Đang chờ gửi: thân cần tới khi xong.
             .set(DeliveryRow::BODY_KEPT_SINCE, None)
             .filter(DeliveryRow::ID.eq(id))
@@ -389,7 +389,7 @@ impl WebhookService {
         since: Timestamp,
     ) -> Result<Recovered, Error> {
         principal.may_attempt(&WEBHOOKS_MANAGE)?;
-        if since > now() {
+        if since > Timestamp::now() {
             return Err(Error::validation(vec![FieldError::new(
                 "since",
                 "range",
@@ -445,7 +445,7 @@ impl WebhookService {
         let reopened = transaction
             .update::<DeliveryRow>()
             .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
-            .set(DeliveryRow::RETRY_FROM, Some(now()))
+            .set(DeliveryRow::RETRY_FROM, Some(Timestamp::now()))
             .set(DeliveryRow::BODY_KEPT_SINCE, None)
             .filter(DeliveryRow::ID.is_in(ids.into_iter().map(|(id,)| id)))
             .filter(DeliveryRow::STATUS.eq(STATUS_FAILED.to_owned()))

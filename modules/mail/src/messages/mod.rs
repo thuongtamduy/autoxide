@@ -162,10 +162,6 @@ pub(crate) struct MessageLog {
     secrets: Arc<SecretKey>,
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 fn not_found(id: Uuid) -> Error {
     Error::not_found("mail.message_not_found", "There is no mail `{id}` in the log.")
         .with_param("id", id.to_string())
@@ -388,7 +384,7 @@ impl MessageLog {
         id: Uuid,
         entry: Entry,
     ) -> Result<(), Error> {
-        let at = now();
+        let at = Timestamp::now();
         let row = Row {
             id,
             tenant_id: TenantKey::new(tenant.id()),
@@ -435,7 +431,7 @@ impl MessageLog {
         status: Status,
         code: Option<&str>,
     ) -> Result<(), Error> {
-        let at = now();
+        let at = Timestamp::now();
         let mut update = transaction
             .update::<Row>()
             .set(Row::STATUS, status.as_str().to_owned())
@@ -464,7 +460,7 @@ impl MessageLog {
             .update::<Row>()
             .set(Row::STATUS, Status::Failed.as_str().to_owned())
             .set(Row::FAILURE, Some(failure.to_owned()))
-            .set(Row::UPDATED_AT, now())
+            .set(Row::UPDATED_AT, Timestamp::now())
             .filter(Row::ID.eq(id))
             .filter(Row::STATUS.is_in(Status::OPEN.map(|open| open.as_str().to_owned())))
             .exec()
@@ -510,7 +506,7 @@ impl MessageLog {
         let mut update = transaction
             .update::<Row>()
             .set(Row::STATUS, status.as_str().to_owned())
-            .set(Row::UPDATED_AT, now())
+            .set(Row::UPDATED_AT, Timestamp::now())
             .filter(Row::ID.eq(message.id))
             .filter(Row::STATUS.eq(Status::Sent.as_str().to_owned()));
         if let Some(code) = code.and_then(clean_code) {
@@ -564,7 +560,7 @@ impl MessageLog {
         let mut update = transaction
             .update::<Row>()
             .set(Row::STATUS, status.as_str().to_owned())
-            .set(Row::UPDATED_AT, now())
+            .set(Row::UPDATED_AT, Timestamp::now())
             .filter(Row::ID.eq(id))
             .filter(Row::STATUS.eq(Status::Sent.as_str().to_owned()));
         if let Some(code) = code.and_then(clean_code) {
@@ -716,10 +712,14 @@ impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
         // Thư riêng tư mà job không kịp xoá, dấu chặn quá hạn: cùng lịch dọn, chạy cả khi phần nhật ký lỗi.
-        let forgotten =
-            crate::private::sweep(job.sweep_all_tenants(&SWEEP_RETENTION)?, now(), self.0, self.1)
-                .await;
-        let deleted = cleanup(self.0, sweep, now()).await;
+        let forgotten = crate::private::sweep(
+            job.sweep_all_tenants(&SWEEP_RETENTION)?,
+            Timestamp::now(),
+            self.0,
+            self.1,
+        )
+        .await;
+        let deleted = cleanup(self.0, sweep, Timestamp::now()).await;
         let (forgotten, deleted) = (forgotten?, deleted?);
         tracing::info!(
             deleted,

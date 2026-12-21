@@ -19,7 +19,7 @@ use crate::entity::{
     FileRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING, SCAN_UNSCANNED,
 };
 use crate::permissions::FILES_MANAGE;
-use crate::service::{FileService, now};
+use crate::service::FileService;
 
 /// Job đổi một lô file sang `pending_scan`.
 pub(crate) const RESCAN_FILES: &str = "files.rescan_files";
@@ -114,7 +114,7 @@ impl FileService {
                 .set(FileRow::SCAN_THREAT, None::<String>)
                 .set(FileRow::SCANNED_AT, None::<Timestamp>)
                 .set(FileRow::SCAN_ID, Some(Uuid::now_v7()))
-                .set(FileRow::UPDATED_AT, now())
+                .set(FileRow::UPDATED_AT, Timestamp::now())
                 .filter(FileRow::ID.eq(*id))
                 .filter(FileRow::SCAN_STATUS.eq(job.status.clone()))
                 .returning()

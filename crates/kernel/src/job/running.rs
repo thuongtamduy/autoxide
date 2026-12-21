@@ -41,7 +41,8 @@ impl Running {
         id: Uuid,
         kind: String,
     ) {
-        let task = self.tasks.spawn(task).id();
+        // Job chạy theo giờ của lượt chạy sinh ra nó (đồng hồ của test, `Timestamp::now`).
+        let task = self.tasks.spawn(crate::time::carry(task)).id();
         self.held.insert(task, Held { database: database.clone(), table, id, kind });
     }
 

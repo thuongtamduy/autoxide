@@ -386,7 +386,7 @@ async fn claim_erasable(
             .update::<FileRow>()
             .with_deleted()
             .set(FileRow::OWNER_ID, NO_OWNER)
-            .set(FileRow::UPDATED_AT, now())
+            .set(FileRow::UPDATED_AT, Timestamp::now())
             .filter(FileRow::ID.is_in(kept))
             .exec()
             .await?;

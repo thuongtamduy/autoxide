@@ -105,7 +105,8 @@ parts of the contract have no example in it; read them here.
 
 - Each migration is a file in `src/migration/` and a line at the end of `all()`. It implements
   `autoxide_kernel::migration::Migration`: `up` and `down` record steps in a `Plan` (schema builder, no SQL; a data
-  step is a `DataStep`). Every migration has a `down`. A released migration is never edited: add a new one.
+  step is a `DataStep`, [below](#data-steps)). Every migration has a `down`. A released migration is never edited: add
+  a new one.
 - Ids are UUIDv7 made in the application (`Uuid::now_v7()`). Times are UTC. Money: [below](#money).
 - An index for every list and lookup; a unique index for every uniqueness rule — the database, not a prior `SELECT`,
   settles concurrent writes.
@@ -261,6 +262,39 @@ A sandbox is a test copy of a tenant: its configuration, none of its personal da
   `link_copy`, skip and log a row that cannot be written. Never copy users, orders, ledgers, documents, private files,
   secrets or partner accounts.
 
+
+### Data steps
+
+A column computed in Rust (a folded search column, a normalized code) added to a table that has rows needs a data step
+that fills the existing rows: `plan.data(Fill)` after the `add_column`, where `Fill` implements `DataStep`. Its
+`MigrationDb` runs in the migration's transaction, across every tenant.
+
+1. Declare a private record (no `pub`) **in the migration file**, with only the columns the step reads or writes as
+   they are at that migration, a `#[record(primary_key)]`, and no `soft_delete` (trashed rows are filled too). Never
+   use the module's own records: they follow the current schema, and a migration runs on the schema of its own time
+   forever. Do not list it in `Manifest::records` (`cargo autoxide check` does not ask for private records in
+   `src/migration/`).
+2. Read in batches by key and write each batch back with `update_by_key`, which sends one `UPDATE` per batch (not one
+   per row), writes only the listed columns, and matches a tenant record on `tenant_id` and the key together:
+
+   ```rust
+   let mut after = Uuid::nil();
+   loop {
+       let rows = db.find::<Row>().filter(Row::ID.gt(after)).order_asc(Row::ID).limit(500).all().await?;
+       let Some(last) = rows.last() else { return Ok(()) };
+       after = last.id;
+       let filled = rows.into_iter().map(|row| Row { name_folded: fold(&row.name), ..row });
+       db.update_by_key(filled, [Row::NAME_FOLDED.updated()]).await?;
+   }
+   ```
+
+3. Compute the values from the row only, so a step that runs again gives the same result.
+4. Test it with `TestDatabase::run_upgrade` (rows written in the released shape, the upgrade, a rollback and the
+   upgrade again), on both databases.
+
+Hand-written SQL (`db.sql(…)` with `autoxide_kernel::unstable::db::SqlQueries`) is left for what records cannot
+express (copying a table, a set-based `UPDATE … SET a = b`).
+
 ## Service
 
 `src/service.rs` holds every rule. It takes the `TenantContext` and an `Actor` (`Actor::from(&principal)`). Each
@@ -293,7 +327,8 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   `PublicCache::revalidate(body).with_etag(Some(format!("\"{version}\"")))` (`autoxide_kernel::http`): the kernel turns
   it into the operator's CDN policy with `Vary`, answers `304` when `If-None-Match` matches, and never serves `public`
   to a signed-in request. `PublicCache::new(body, seconds)` picks the age itself (only for bodies independent of the
-  language). Do not use it for data that depends on who asks. An answer holding a secret shown once is
+  language). `PublicCache::revalidate_for(body, seconds)` is `revalidate` for content known to change in `seconds`
+  (a banner or promotion with a start / end time): the CDN never keeps it past that. Do not use it for data that depends on who asks. An answer holding a secret shown once is
   `NoStore(Created::new(…))`: `Cache-Control: no-store`, and the idempotency layer does not keep it. `Routes::no_index()` (like `Routes::no_store()` for
   `Cache-Control: no-store`) puts `X-Robots-Tag: noindex` on every response of the routes added so far, errors raised
   before the handler included: for public pages not meant to be found (draft previews, signed links).
@@ -490,6 +525,13 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 - **Tasks** (`context.task`): operator jobs run with `autoxide task <module>.<task> name=value`
   (`modules/address/src/import.rs`).
 - **Bulk import**: `Manifest::importers` + `context.import_handler` ([guide](guides/bulk-import.md)).
+- **Work that runs later as a person** (a post scheduled for 8:00 tomorrow): store `principal.snapshot()`
+  (`PrincipalSnapshot`, JSON) with the job; call `context.recheck()` in `start` and keep the `Recheck` in the job
+  handler. When the job runs, `snapshot.recheck(&tenant, &recheck, Rights::Acting, &[&POSTS_PUBLISH])` returns the
+  person as they may act now, or a 403 with code `permission_revoked`, `credential_revoked` (API key / OAuth grant
+  revoked) or `actor_revoked` (account deleted or locked, sign-in session ended). Treat those three as final (do not
+  retry). `Rights::Standing` is for a standing reach (a webhook) that must not stop out of a membership's hours.
+- **Current time**: always `Timestamp::now()` — it is what tests move (see [Tests](#tests)).
 
 ## What interfaces show
 
@@ -504,8 +546,8 @@ The sample (`modules/notes`) stores `title_folded = fold(&title)` (`autoxide_ker
 lowercase, no diacritics) with every title and filters its `q` box with
 `Note::TITLE_FOLDED.contains_verbatim(&fold(q))`: a `LIKE '%…%'` where `%`, `_` and `\` in `q` match literally, case and
 diacritics are ignored, and both databases give the same rows (the kernel never lowercases in SQL: SQLite folds only
-ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration data step that fills
-it (`plan.data(…)`, a `DataStep`; example: `modules/auth/src/migration/m0012_user_name_search.rs`). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::unstable::search`):
+ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration
+[data step](#data-steps) that fills it (example: `modules/auth/src/migration/m0012_user_name_search.rs`). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::unstable::search`):
 word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
 [BENCHMARKS.md](BENCHMARKS.md#list-full-text-search-searchtextsearch).
 
@@ -546,6 +588,10 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 
 - Also: `app.database()`, `app.api::<dyn Trait>()`, `app.run_jobs()`, `app.module_names()`,
   `app.control_plane_tables()`.
+- Time: each test has its own clock, `test.clock()` / `app.clock()` (`TestClock`). `set(at)` stops it, `advance(d)`
+  moves it; `Timestamp::now()` in services, handlers and jobs reads it, and `app.run_jobs()` runs a job once its
+  `run_at` has passed by it. Set a fixed instant first, so the test never compares against the real time. Other tests
+  in the process are not affected. Example: `crates/kernel/tests/integration/scheduled_work.rs`.
 - **Statement count** (catch N+1): `let (answer, statements) = test.statements(work).await;` returns every SQL
   statement `work` itself ran through a `Database` opened from `test` (`test.connect()` or a `TestApp` built on it),
   reads and writes; `app.statements(work)` is the same log. Pin that a list page costs the same with few and with

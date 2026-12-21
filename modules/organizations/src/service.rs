@@ -175,7 +175,7 @@ impl OrgService {
     }
 
     async fn create_root(&self, tenant: &TenantContext) -> Result<UnitRow, Error> {
-        let now = now();
+        let now = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         OrgTree::insert_root(&transaction, tenant.id()).await?;
         let has_type = transaction
@@ -348,7 +348,7 @@ impl OrgService {
         if !approved {
             OrgTree::set_writable(&transaction, tenant.id(), id, false).await?;
         }
-        let now = now();
+        let now = Timestamp::now();
         let row = UnitRow {
             id: id.as_uuid(),
             tenant_id: TenantKey::new(tenant.id()),
@@ -459,7 +459,7 @@ impl OrgService {
         // Chỉ ghi cột lệnh này đổi (không ghi lại cả dòng đã đọc).
         let mut update = transaction
             .update::<UnitRow>()
-            .set(UnitRow::UPDATED_AT, now())
+            .set(UnitRow::UPDATED_AT, Timestamp::now())
             .filter(UnitRow::ID.eq(id));
         if let Some(unit_type) = unit_type.filter(|unit_type| *unit_type != before.unit_type) {
             if before.parent_id.is_none() {
@@ -570,7 +570,7 @@ impl OrgService {
         let after = transaction
             .update::<UnitRow>()
             .set(UnitRow::PARENT_ID, Some(parent_id))
-            .set(UnitRow::UPDATED_AT, now())
+            .set(UnitRow::UPDATED_AT, Timestamp::now())
             .filter(UnitRow::ID.eq(id))
             .returning()
             .await?
@@ -762,9 +762,4 @@ fn snapshot(row: &UnitRow) -> UnitSnapshot {
         status: row.status.clone(),
         address: address::stored(row.address.as_deref()),
     }
-}
-
-/// Bây giờ, cắt tới micro giây: hai database trả cùng một giá trị.
-fn now() -> Timestamp {
-    Timestamp::now()
 }

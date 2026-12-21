@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::{STATUS_PENDING, STATUS_SKIPPED, body, enqueue};
 use crate::entity::{DeliveryRow, EndpointRow};
 use crate::scope::{Owners, Verdict};
-use crate::service::{Endpoint, now};
+use crate::service::Endpoint;
 
 /// Nhận mọi event, tạo lần gửi cho các endpoint muốn nó — **chỉ endpoint cùng khách với event**:
 /// event của khách này không bao giờ tới địa chỉ của khách khác.
@@ -36,7 +36,8 @@ impl EventHandler for Fanout {
         // chúng (lọc ngay trong câu đọc: dòng của endpoint tắt lâu không phải chuyển về và giải mã mỗi event; bảng
         // nhỏ nên không cần index trên `disabled_at`). Endpoint tắt
         // trong hạn vẫn đọc: event lẽ ra tới chúng được ghi `skipped` để gửi lại sau.
-        let skips_since = now() - autoxide_kernel::time::Duration::from_days(self.keep_bodies_days);
+        let skips_since =
+            Timestamp::now() - autoxide_kernel::time::Duration::from_days(self.keep_bodies_days);
         let rows = tenant
             .db()
             .read_latest()
@@ -211,7 +212,7 @@ pub(crate) async fn queue(
         response_status: None,
         last_error: None,
         response_body: None,
-        created_at: now(),
+        created_at: Timestamp::now(),
         last_attempt_at: None,
         delivered_at: None,
         retry_from: None,
@@ -254,7 +255,7 @@ async fn skip(
     body: &str,
     decided: Decided,
 ) -> Result<bool, Error> {
-    let moment = now();
+    let moment = Timestamp::now();
     let row = DeliveryRow {
         id: Uuid::now_v7(),
         tenant_id: TenantKey::new(tenant.id()),

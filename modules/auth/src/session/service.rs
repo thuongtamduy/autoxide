@@ -453,7 +453,7 @@ impl SessionService {
             transaction.rollback().await?;
             return Err(proof.refused());
         }
-        let raw = challenge::open_in(&transaction, tenant, user_id, now()).await?;
+        let raw = challenge::open_in(&transaction, tenant, user_id, Timestamp::now()).await?;
         transaction.commit().await?;
         Ok(LoginOutcome::MfaRequired {
             mfa_token: link_token(tenant, &raw),
@@ -587,7 +587,8 @@ impl SessionService {
         code: &str,
         user_agent: Option<&str>,
     ) -> Result<Tokens, Error> {
-        let (challenge_id, user_id) = challenge::claim_attempt(tenant, mfa_token, now()).await?;
+        let (challenge_id, user_id) =
+            challenge::claim_attempt(tenant, mfa_token, Timestamp::now()).await?;
         let user =
             self.users.get(tenant, user_id).await?.ok_or_else(challenge::invalid_mfa_token)?;
         // Trần lần sai theo tài khoản (chung với xác nhận lại, tắt TOTP…): lượt đăng nhập mới không mở thêm lượt đoán.
@@ -622,7 +623,7 @@ impl SessionService {
         proof: Proof,
     ) -> Result<Tokens, Error> {
         let (ttl, max) = self.session_limits(tenant).await?;
-        let now = now();
+        let now = Timestamp::now();
         // Phiên mới: token đầu tiên cũng không sống quá hạn tuyệt đối của phiên.
         let expires_at = now + ttl.min(max);
         let user_agent = user_agent
@@ -720,11 +721,6 @@ pub(crate) struct Stamp {
     /// Hạn của refresh token đang sống của phiên (không quá hạn tuyệt đối của phiên): access token cấp kèm không sống
     /// quá mốc này, để phiên hết hạn thì mọi token của nó cũng hết.
     pub ends_at: Timestamp,
-}
-
-/// Bây giờ, cắt tới micro giây để hai database lưu cùng một giá trị.
-fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 /// Khoá của login throttling: email của nhân sự giữ nguyên (bộ đếm cũ còn hiệu lực), của người

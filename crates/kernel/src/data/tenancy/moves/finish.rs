@@ -53,7 +53,7 @@ impl TenantMoves {
                 tracing::warn!(move_id = %moving.id, error = %error, "cannot delete the copied rows at the target; purge them later")
             }
         }
-        let at = now();
+        let at = Timestamp::now();
         let control = self.begin_control().await?;
         let transaction = &control.transaction;
         control

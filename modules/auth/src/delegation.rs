@@ -60,10 +60,6 @@ pub(crate) struct DelegationService {
     pub mfa_policy: crate::mfa::MfaPolicy,
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// Uỷ quyền còn hiệu lực lúc `at`.
 fn live(at: Timestamp) -> Cond<DelegationRow> {
     Cond::all().with(DelegationRow::REVOKED_AT.is_null()).with(
@@ -81,7 +77,7 @@ impl DelegationService {
         principal: &Principal,
         input: NewDelegation,
     ) -> Result<Delegation, Error> {
-        let now = now();
+        let now = Timestamp::now();
         let reason = input.reason.trim().to_owned();
         let mut problems = Vec::new();
         if reason.is_empty() || reason.chars().count() > REASON_MAX {
@@ -325,7 +321,7 @@ impl DelegationService {
         // cùng lúc, đúng một lần ghi và ghi event; lần kia thấy đã thu hồi.
         let updated = transaction
             .update::<DelegationRow>()
-            .set(DelegationRow::REVOKED_AT, Some(now()))
+            .set(DelegationRow::REVOKED_AT, Some(Timestamp::now()))
             .set(DelegationRow::REVOKED_BY, Some(principal.user_id()))
             .filter(DelegationRow::ID.eq(id))
             .filter(DelegationRow::REVOKED_AT.is_null())
@@ -469,7 +465,7 @@ impl DelegationService {
         let mut select = read
             .find::<DelegationRow>()
             .filter(DelegationRow::ROLE_ID.is_in(roles))
-            .filter(live(now()));
+            .filter(live(Timestamp::now()));
         if let Some(child) = child {
             select = select.filter(DelegationRow::CHILD_TENANT_ID.eq(child.as_uuid()));
         }
@@ -601,7 +597,7 @@ pub(crate) async fn delegated_mfa_pending(
         .read_latest()
         .find::<DelegationRow>()
         .filter(DelegationRow::ROLE_ID.is_in(roles))
-        .filter(live(now()))
+        .filter(live(Timestamp::now()))
         .all()
         .await?;
     if delegations.is_empty() {

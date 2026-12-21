@@ -5,6 +5,7 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::mail::Mail;
 use serde_json::Value;
 use uuid::Uuid;
@@ -17,7 +18,6 @@ use crate::custom::{
 use crate::entity::{Inbox, TemplateDraft, TemplateVersion};
 use crate::permissions::TEMPLATES_MANAGE;
 use crate::service::NotificationsService;
-use crate::service::now;
 
 pub(crate) fn test_send_unsupported() -> Error {
     Error::new(
@@ -183,7 +183,7 @@ impl NotificationsService {
                     done: false,
                     done_at: None,
                     saved: false,
-                    created_at: now(),
+                    created_at: Timestamp::now(),
                 };
                 let transaction = tenant.db().begin_write().await?;
                 transaction.insert(item.clone()).exec().await?;

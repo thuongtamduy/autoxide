@@ -5,12 +5,13 @@ use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::root_immutable;
 use uuid::Uuid;
 
 use super::quota::{Held, after_write, unit_changed};
 use super::{
-    OrgService, REASON_MAX, UnitRow, at, find, hidden, invalid_status, not_found, now, too_long,
+    OrgService, REASON_MAX, UnitRow, at, find, hidden, invalid_status, not_found, too_long,
 };
 use crate::api::UnitStatus;
 use crate::events::{self, UnitStatusAfter, UnitStatusBefore};
@@ -189,7 +190,7 @@ impl OrgService {
             .update::<UnitRow>()
             .set(UnitRow::STATUS, target.as_str().to_owned())
             .set(UnitRow::STATUS_REASON, reason)
-            .set(UnitRow::UPDATED_AT, now())
+            .set(UnitRow::UPDATED_AT, Timestamp::now())
             .filter(UnitRow::ID.eq(id));
         if before.status == UnitStatus::Archived.as_str() {
             // Nút bắt đầu được tính lại: dòng nút nhớ lần giữ chỗ của lệnh này cho cả mức chung lẫn mức theo loại.

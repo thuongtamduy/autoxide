@@ -22,7 +22,7 @@ impl SessionService {
         tenant: &TenantContext,
         refresh_token: &str,
     ) -> Result<Tokens, Error> {
-        let now = now();
+        let now = Timestamp::now();
         // Đọc trên kết nối ghi: token vừa cấp có thể chưa kịp sang read replica.
         let read = tenant.db().begin_write().await?;
         let row = read
@@ -154,7 +154,7 @@ impl SessionService {
         session: Uuid,
         multi_factor: bool,
     ) -> Result<String, Error> {
-        let now = now();
+        let now = Timestamp::now();
         // Đọc cài đặt khách TRƯỚC transaction ghi: transaction ngắn.
         let (_, max) = self.session_limits(tenant).await?;
         let transaction = tenant.db().begin_write().await?;

@@ -30,10 +30,6 @@ const ID_MAX_LENGTH: usize = 255;
 /// Độ dài tối đa của tên (như `auth_user.name`).
 const NAME_MAX_LENGTH: usize = 200;
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// Thân `User` đã đọc và kiểm.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct UserInput {
@@ -398,7 +394,7 @@ impl ScimService {
         if let Some(own) = own_id {
             same_email = same_email.filter(UserRow::ID.ne(own));
         }
-        let now = now();
+        let now = Timestamp::now();
         let (before, account, link_before) = match existing {
             Some((account, link)) => {
                 if same_email.exists().await? {

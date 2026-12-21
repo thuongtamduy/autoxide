@@ -187,7 +187,7 @@ async fn tai_khoan_bi_khoa_khong_dang_nhap_duoc() {
         let transaction = tenant.db().begin_write().await.unwrap();
         transaction
             .update::<UserRow>()
-            .set(UserRow::DISABLED_AT, Some(now()))
+            .set(UserRow::DISABLED_AT, Some(Timestamp::now()))
             .filter(UserRow::ID.eq(created.id))
             .exec()
             .await

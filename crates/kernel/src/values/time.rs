@@ -29,6 +29,8 @@
 //! `chrono` / `chrono-tz` have been removed entirely; tests compare against `chrono` values recorded in `time/golden.json`.
 
 mod civil;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod clock;
 mod date;
 mod duration;
 mod format;
@@ -42,6 +44,7 @@ use std::fmt;
 
 pub(crate) use civil::Zone;
 pub use civil::{DateTime, TimeOfDay, TimeZone, Weekday};
+pub(crate) use clock::carry;
 pub use date::Date;
 pub use duration::Duration;
 pub use timestamp::Timestamp;

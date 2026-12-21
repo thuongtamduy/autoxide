@@ -28,7 +28,7 @@ impl TenantMoves {
         let unfinished = self.unfinished(row.id).await?;
         let from_id = match &unfinished {
             Some(moving) => {
-                let now = now();
+                let now = Timestamp::now();
                 if moving.runner_until.is_some_and(|until| until > now) {
                     blockers.push(errors::tenant_move_running(&name_of(moving.to_placement_id)));
                 } else if moving.to_placement_id != target.id {

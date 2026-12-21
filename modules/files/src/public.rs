@@ -39,7 +39,7 @@ use crate::entity::FileRow;
 use crate::events;
 use crate::permissions::{FILES_SHARE, FILES_SHARE_PERMANENT};
 use crate::range::RangeRequest;
-use crate::service::{FileRecord, FileService, details, now, visible};
+use crate::service::{FileRecord, FileService, details, visible};
 
 pub(crate) mod http;
 
@@ -90,7 +90,7 @@ impl FileService {
             let url = Some(self.public_url_of(tenant, id));
             return Ok(Publication { file, url });
         }
-        let at = now();
+        let at = Timestamp::now();
         let updated = transaction
             .update::<FileRow>()
             .set(FileRow::PUBLISHED_AT, Some(at))
@@ -136,7 +136,7 @@ impl FileService {
         let updated = transaction
             .update::<FileRow>()
             .set(FileRow::PUBLISHED_AT, None::<Timestamp>)
-            .set(FileRow::UPDATED_AT, now())
+            .set(FileRow::UPDATED_AT, Timestamp::now())
             .filter(FileRow::ID.eq(id))
             .returning()
             .await?;

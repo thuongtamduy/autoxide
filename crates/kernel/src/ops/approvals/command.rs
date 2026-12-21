@@ -31,7 +31,7 @@ pub(super) async fn ask(
         Some(id) => id,
         None => {
             let id = Uuid::now_v7();
-            let now = now();
+            let now = Timestamp::now();
             let (path, query) =
                 target.split_once('?').map_or((target, None), |(path, query)| (path, Some(query)));
             // Cột `summary` dài 600 ký tự: đường dẫn dài hơn bị cắt (theo ký tự, không cắt giữa ký tự nhiều byte), đánh
@@ -148,7 +148,7 @@ async fn expire_stale(
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .cond_where(same_command(user_id, credential, hash))
         .and_where(Expr::col(Alias::new("status")).eq("pending"))
-        .and_where(Expr::col(Alias::new("expires_at")).lte(now()))
+        .and_where(Expr::col(Alias::new("expires_at")).lte(Timestamp::now()))
         .to_owned();
     tenant.database().write().execute(&update).await?;
     Ok(())
@@ -168,7 +168,7 @@ async fn pending_of(
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .cond_where(same_command(user_id, credential, hash))
         .and_where(Expr::col(Alias::new("status")).eq("pending"))
-        .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
+        .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()))
         .to_owned();
     let row = tenant.database().write().query_one(&select).await?;
     Ok(match row {
@@ -201,7 +201,7 @@ pub(super) async fn consume(
         .and_where(same_credential)
         .and_where(Expr::col(Alias::new("body_hash")).eq(hash))
         .and_where(Expr::col(Alias::new("status")).eq("approved"))
-        .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
+        .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()))
         .to_owned();
     if tenant.database().write().execute(&update).await?.rows_affected() != 1 {
         return Ok(None);

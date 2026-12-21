@@ -4,6 +4,7 @@
 //! on a merge it deletes every row of the merged tenant except tables retained by law, its keys and its queues (the
 //! rows a `merge_remap` left out included).
 
+use crate::time::Timestamp;
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query, Value};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
@@ -11,7 +12,7 @@ use uuid::Uuid;
 
 use super::policy::{Mode, Resolved, Treatment};
 use super::prepare::Prepared;
-use super::run::{TenantRelocations, now};
+use super::run::TenantRelocations;
 use super::store::{self, Column, Model, Options};
 use super::{RelocationContext, RelocationKind, errors};
 use crate::db::Queries as _;
@@ -102,7 +103,7 @@ impl TenantRelocations {
         let updated = control
             .update::<TenantRow>()
             .set(TenantRow::STATUS, status.as_str().to_owned())
-            .set(TenantRow::UPDATED_AT, now())
+            .set(TenantRow::UPDATED_AT, Timestamp::now())
             .filter(TenantRow::ID.is_in(ids.iter().copied()))
             .filter(TenantRow::STATUS.is_in(from.iter().map(|status| status.as_str().to_owned())))
             .exec()
@@ -321,7 +322,7 @@ impl TenantRelocations {
         if exists {
             return Ok(());
         }
-        let at = now();
+        let at = Timestamp::now();
         let tx = plane.begin_write().await?;
         let parent_path = match options.keep_parent {
             false => None,
@@ -672,8 +673,9 @@ async fn adopt_children<A: crate::db::Access>(
         let Some(rest) = row.path.strip_prefix(from.as_str()) else { continue };
         let mut update = control.update::<TenantRow>().set(TenantRow::PATH, format!("{to}{rest}"));
         if row.parent_id == Some(source) {
-            update =
-                update.set(TenantRow::PARENT_ID, Some(target)).set(TenantRow::UPDATED_AT, now());
+            update = update
+                .set(TenantRow::PARENT_ID, Some(target))
+                .set(TenantRow::UPDATED_AT, Timestamp::now());
         }
         update.filter(TenantRow::ID.eq(row.id)).exec().await?;
     }
@@ -683,7 +685,7 @@ async fn adopt_children<A: crate::db::Access>(
     control
         .update::<TenantRow>()
         .set(TenantRow::PARENT_ID, Some(target))
-        .set(TenantRow::UPDATED_AT, now())
+        .set(TenantRow::UPDATED_AT, Timestamp::now())
         .filter(TenantRow::PARENT_ID.eq(Some(source)))
         .filter(TenantRow::ID.ne(target))
         .exec()

@@ -221,10 +221,6 @@ struct ExportTenant {
     requested_by: Option<run::Requester>,
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// Id of event `name` about export `export` that happened at `at` (the request: `created_at`; the cancel:
 /// `updated_at`): a UUIDv7 at that moment (ordered like other events) whose random part is taken from the event
 /// name and the export id — the same event of the same export always gets the same id, and two events of one
@@ -418,8 +414,8 @@ impl TenantExports {
         let changed = write
             .update::<ExportRow>()
             .set(ExportRow::STATUS, "cancelled".to_owned())
-            .set(ExportRow::EXPIRES_AT, Some(now() + SignedDuration::from_hours(1)))
-            .set(ExportRow::UPDATED_AT, now())
+            .set(ExportRow::EXPIRES_AT, Some(Timestamp::now() + SignedDuration::from_hours(1)))
+            .set(ExportRow::UPDATED_AT, Timestamp::now())
             .filter(ExportRow::ID.eq(id))
             .filter(ExportRow::STATUS.is_in(unfinished_states()))
             .exec()
@@ -448,7 +444,7 @@ impl TenantExports {
         actor: Actor,
         row: &ExportRow,
     ) -> Result<(), Error> {
-        if row.updated_at < now() - SignedDuration::from_hours(24) {
+        if row.updated_at < Timestamp::now() - SignedDuration::from_hours(24) {
             return Ok(());
         }
         let event = ExportCancelled { export_id: row.id };
@@ -553,7 +549,7 @@ impl TenantExports {
         let write = self.plane().tenant(tenant).begin_write().await?;
         let mut update = write
             .update::<ExportRow>()
-            .set(ExportRow::UPDATED_AT, now())
+            .set(ExportRow::UPDATED_AT, Timestamp::now())
             .filter(ExportRow::ID.eq(id));
         match change {
             Change::Link { hash, expires_at } => {
@@ -592,7 +588,7 @@ impl TenantExports {
         // khách tạm khoá, nhưng tải qua endpoint `content` có đăng nhập).
         super::ensure_serving(&self.registry.tenant(tenant).await?)?;
         let raw = crate::secret::random_token(32)?;
-        let expires_at = now() + SignedDuration::from_hours(LINK_HOURS);
+        let expires_at = Timestamp::now() + SignedDuration::from_hours(LINK_HOURS);
         let hash = crate::secret::sha256(&raw);
         self.set(tenant, id, Change::Link { hash, expires_at }).await?;
         self.record(tenant, actor, id, &ExportAccessed { export_id: id, via: "link_created" })
@@ -642,7 +638,7 @@ impl TenantExports {
         let hashed = crate::secret::sha256(raw);
         let valid = row.link_hash.as_deref().is_some_and(|stored| {
             crate::provider::constant_time_eq(stored.as_bytes(), hashed.as_bytes())
-        }) && row.link_expires_at.is_some_and(|until| until > now())
+        }) && row.link_expires_at.is_some_and(|until| until > Timestamp::now())
             && origin.is_none_or(|owner| owner.as_uuid() == row.tenant_id.as_uuid());
         if !valid {
             return Err(missing());
@@ -703,7 +699,7 @@ pub(super) enum Change {
 
 /// A new `pending` export of tenant `tenant`.
 fn new_row(actor: Actor, tenant: TenantId, reason: &str) -> ExportRow {
-    let at = now();
+    let at = Timestamp::now();
     ExportRow {
         id: Uuid::now_v7(),
         tenant_id: TenantKey::new(tenant),

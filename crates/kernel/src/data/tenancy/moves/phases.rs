@@ -17,7 +17,7 @@ impl TenantMoves {
         // trong thời gian tối đa của một request.
         let ready_at =
             moving.moving_since + SignedDuration::try_from(self.settle).map_err(Error::internal)?;
-        if let Ok(wait) = std::time::Duration::try_from(ready_at - now()) {
+        if let Ok(wait) = std::time::Duration::try_from(ready_at - Timestamp::now()) {
             tracing::info!(move_id = %moving.id, seconds = wait.as_secs(), "waiting for other servers to see the move");
             tokio::time::sleep(wait).await;
         }
@@ -87,7 +87,7 @@ impl TenantMoves {
                 .await;
             return Err(error);
         }
-        let at = now();
+        let at = Timestamp::now();
         let control = self.begin_control().await?;
         let transaction = &control.transaction;
         let switched = control

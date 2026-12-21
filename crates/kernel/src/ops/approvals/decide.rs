@@ -113,7 +113,7 @@ async fn decide(
         .table(Alias::new(TABLE))
         .value(Alias::new("status"), status)
         .value(Alias::new("decided_by"), principal.user_id())
-        .value(Alias::new("decided_at"), now())
+        .value(Alias::new("decided_at"), Timestamp::now())
         .value(Alias::new("reason"), reason)
         // Yêu cầu do module tạo: giữ quyền của người quyết LÚC NÀY (đã qua rào của khách, điều kiện membership của
         // request này) — module kiểm lại theo đúng quyền đó (`decider`), không dựng lại ngoài request.
@@ -121,7 +121,7 @@ async fn decide(
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .and_where(Expr::col(Alias::new("status")).eq("pending"))
-        .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
+        .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()))
         .to_owned();
     if transaction.execute(&update).await?.rows_affected() == 0 {
         transaction.rollback().await?;

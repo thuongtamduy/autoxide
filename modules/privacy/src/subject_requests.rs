@@ -27,7 +27,7 @@ use crate::entity::Request;
 use crate::intake::Submitter;
 use crate::permissions::REQUESTS_MANAGE;
 use crate::requests::NewRequest;
-use crate::service::{PrivacyService, now, staff};
+use crate::service::{PrivacyService, staff};
 use crate::subjects::USER;
 
 /// Mục đích của khoá ký token (dẫn xuất riêng cho từng khách).
@@ -75,7 +75,7 @@ impl PrivacyService {
         subject_id: Uuid,
     ) -> Result<RequestToken, Error> {
         // Hạn tính bằng giây nguyên (nằm trong token và trong chữ ký).
-        let expires = (now() + Duration::from_days(TOKEN_DAYS)).as_unix_seconds();
+        let expires = (Timestamp::now() + Duration::from_days(TOKEN_DAYS)).as_unix_seconds();
         let expires_at = Timestamp::from_unix_seconds(expires)
             .ok_or_else(|| Error::internal("privacy: request token expiry out of range"))?;
         let token = self.sign_request_token(tenant, subject_id, expires).await?;
@@ -164,7 +164,15 @@ impl PrivacyService {
         let by =
             Submitter { actor: Actor::public(), user_id: None, open_cap: Some(MAX_OPEN_BY_LINK) };
         let request = self
-            .insert_request(tenant, by, subject_id, input, LINK_CHANNEL, now(), Vec::new())
+            .insert_request(
+                tenant,
+                by,
+                subject_id,
+                input,
+                LINK_CHANNEL,
+                Timestamp::now(),
+                Vec::new(),
+            )
             .await;
         // ID chủ thể không có trong lỗi trả cho người cầm token (chủ thể vừa bị xoá giữa chừng: như token sai).
         request.map_err(|error| {
@@ -221,7 +229,7 @@ impl PrivacyService {
         if !known {
             return Err(invalid_token());
         }
-        if expires <= now().as_unix_seconds() {
+        if expires <= Timestamp::now().as_unix_seconds() {
             return Err(expired_token());
         }
         Ok(subject_id)

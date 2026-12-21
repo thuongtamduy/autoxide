@@ -6,6 +6,7 @@
 //! lần sau thay lần trước. Lệnh hoàn tất chỉ đọc phần đã có dòng, và đổi lượt sang `completing` trước khi đọc — phần
 //! tới sau đó bị từ chối, nên nội dung đang ghép không đổi.
 
+use autoxide_kernel::time::Timestamp;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
@@ -20,7 +21,7 @@ use uuid::Uuid;
 use super::links::link_invalid;
 use super::{as_i64, as_u64, hex, part_length, part_mismatch, still_open};
 use crate::entity::{PartRow, TARGET_SERVER, UploadRow, part_key};
-use crate::service::{FileService, now};
+use crate::service::FileService;
 
 impl FileService {
     /// Nhận phần `number` của lượt `id` (khách `tenant`, lấy từ token) với phần `raw` của token: `content` phải đúng cỡ
@@ -88,7 +89,7 @@ impl FileService {
             number: as_i64(number)?,
             size: as_i64(size)?,
             sha256,
-            created_at: now(),
+            created_at: Timestamp::now(),
         };
         let replaced = match self.save_part(tenant, &part).await {
             Ok(replaced) => replaced,

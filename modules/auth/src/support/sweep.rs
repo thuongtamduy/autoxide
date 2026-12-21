@@ -1,6 +1,7 @@
 //! Lượt quét của hỗ trợ (5 phút một lần): yêu cầu vào chờ quá hạn → `expired`; lần cấp vừa hết hạn → event
 //! `auth.support_access_expired` (ghi ở khách nền tảng, `relay` chuyển sang khách).
 
+use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
@@ -10,7 +11,7 @@ use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use uuid::Uuid;
 
 use super::requests::{EXPIRED, PENDING, SupportRequestRow};
-use super::{SupportGrantRow, SupportService, describe, now, subject};
+use super::{SupportGrantRow, SupportService, describe, subject};
 use crate::events;
 
 impl SupportService {
@@ -18,7 +19,7 @@ impl SupportService {
     /// (mốc kết thúc trong nhật ký của khách), một lần mỗi lần cấp.
     pub(crate) async fn sweep(&self) -> Result<(), Error> {
         let platform = self.platform()?;
-        let now = now();
+        let now = Timestamp::now();
         let transaction = platform.db().begin_write().await?;
         // Khoá theo `id` trước khi đổi (cùng thứ tự với `close_all_support`): hai bên chồng nhau ở yêu cầu vừa quá hạn thì
         // một bên chờ bên kia, không khoá chéo.

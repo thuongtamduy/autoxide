@@ -25,9 +25,9 @@ use axum::http::request::Parts;
 use uuid::Uuid;
 
 mod any_of;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod recheck;
 mod snapshot;
+pub use recheck::{ACTOR_REVOKED, CREDENTIAL_REVOKED, PERMISSION_REVOKED, Recheck, Rights};
 pub use snapshot::PrincipalSnapshot;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod authenticator;

@@ -82,7 +82,7 @@ impl UserService {
         transaction
             .update::<UserRow>()
             .set(UserRow::PASSWORD_HASH, None)
-            .set(UserRow::UPDATED_AT, now())
+            .set(UserRow::UPDATED_AT, Timestamp::now())
             .filter(UserRow::ID.eq(id))
             .exec()
             .await?;

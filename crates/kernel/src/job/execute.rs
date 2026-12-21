@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
-use super::queue::now;
 use super::worker::Gate;
 use super::{ClaimedJob, JobContext, JobHandler, Sweeps, table_name};
 use crate::database::Database;
@@ -56,7 +55,7 @@ pub(super) async fn cleanup_table(
     module: &str,
     long_schedules: &[(&'static str, SignedDuration)],
 ) -> Result<(), Error> {
-    let now = now();
+    let now = Timestamp::now();
     let mut expired =
         Condition::any().add(Expr::col(Alias::new("completed_at")).lt(now - KEEP_COMPLETED)).add(
             Condition::all()
@@ -115,7 +114,7 @@ pub(super) async fn dead_letter_stranded(
     grace: SignedDuration,
     ending: Ending<'_>,
 ) -> Result<(), Error> {
-    let now = now();
+    let now = Timestamp::now();
     // `RETURNING`: lấy luôn các job vừa chuyển (một câu, cả SQLite và Postgres) để kết thúc chúng như lượt thử cuối
     // bị lỗi.
     let table = table_name(module);
@@ -381,7 +380,7 @@ pub(super) async fn run_job(
     };
     // Tới đây job không bị trả về vì khách đang dời: bỏ bộ đếm (kể cả job của cả database, không qua nhánh khách).
     bounces.forget(job.id);
-    let now = now();
+    let now = Timestamp::now();
     let mut update = Query::update();
     update
         .table(Alias::new(table))
@@ -481,7 +480,7 @@ async fn keep_claim(
         let mut update = Query::update();
         update
             .table(Alias::new(table))
-            .value(Alias::new("claimed_until"), now() + length)
+            .value(Alias::new("claimed_until"), Timestamp::now() + length)
             .and_where(Expr::col(Alias::new("id")).eq(id))
             .and_where(Expr::col(Alias::new("claimed_by")).eq(worker))
             .and_where(Expr::col(Alias::new("completed_at")).is_null())
@@ -580,7 +579,7 @@ async fn put_back_after(
         .value(Alias::new("claimed_by"), Option::<String>::None)
         .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
         .value(Alias::new("attempts"), Expr::col(Alias::new("attempts")).sub(1))
-        .value(Alias::new("run_at"), now() + delay)
+        .value(Alias::new("run_at"), Timestamp::now() + delay)
         .and_where(Expr::col(Alias::new("id")).eq(job.id))
         .and_where(Expr::col(Alias::new("claimed_by")).eq(worker));
     database.write().execute(&update).await?;
@@ -598,7 +597,7 @@ async fn put_off(
     deferred: super::defer::Deferred,
 ) -> Result<(), Error> {
     let ceiling = SignedDuration::try_from(super::defer::MAX_DEFER).unwrap_or(SignedDuration::ZERO);
-    let delay = (deferred.at() - now()).clamp(SignedDuration::ZERO, ceiling);
+    let delay = (deferred.at() - Timestamp::now()).clamp(SignedDuration::ZERO, ceiling);
     put_back_after(database, table, worker, job, delay).await?;
     metrics::counter!("jobs_deferred_total").increment(1);
     tracing::debug!(job_id = %job.id, kind = %job.kind, wait_ms = delay.as_millis(), "job put off by its runner");
@@ -622,7 +621,7 @@ pub(super) async fn end_lease(
     update
         .table(Alias::new(table))
         .value(Alias::new("claimed_by"), Option::<String>::None)
-        .value(Alias::new("claimed_until"), now())
+        .value(Alias::new("claimed_until"), Timestamp::now())
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .and_where(Expr::col(Alias::new("claimed_by")).eq(worker))
         .and_where(Expr::col(Alias::new("completed_at")).is_null())
@@ -647,7 +646,7 @@ async fn left_over(
         .table(Alias::new(table))
         .value(Alias::new("claimed_by"), Option::<String>::None)
         .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
-        .value(Alias::new("failed_at"), now())
+        .value(Alias::new("failed_at"), Timestamp::now())
         .value(Alias::new("last_error"), message)
         .and_where(Expr::col(Alias::new("id")).eq(job.id))
         .and_where(Expr::col(Alias::new("claimed_by")).eq(worker));
