@@ -32,7 +32,7 @@ const ADMIN_EMAIL: &str = "admin@example.com";
 /// Dữ liệu tham chiếu nạp lúc khởi động (cùng danh sách với `compose.quickstart.yml`).
 const SAMPLE_DATA_TASKS: &str = "address.import";
 
-/// Phần `--help` cuối của `demo`, dựng theo tên chương trình đang chạy (xem `command_named` ở `lib.rs`).
+// Phần `--help` cuối của `demo`, dựng theo tên chương trình đang chạy (xem `command_named` ở `lib.rs`).
 pub fn after_help(program: &str) -> String {
     format!(
         "Port busy? The demo listens on 127.0.0.1:8080. Set another address before the command:\n  \

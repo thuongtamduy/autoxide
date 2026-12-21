@@ -15,7 +15,7 @@ use super::{report_failure, report_invalid_configuration, run_with_observability
 use crate::runtime::{self, Migrations};
 use crate::settings::{self, Settings};
 
-/// Mô tả cờ `--password-stdin` của `user create`, dựng theo tên chương trình đang chạy.
+// Mô tả cờ `--password-stdin` của `user create`, dựng theo tên chương trình đang chạy.
 pub fn password_stdin_help(program: &str) -> String {
     format!(
         "Read the password from the first line of standard input instead of generating one: \

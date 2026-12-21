@@ -332,7 +332,7 @@ fn cli_command() -> clap::Command {
     Cli::command()
 }
 
-/// Lệnh clap mang tên chương trình, kèm các ví dụ trong `--help` nhắc đúng tên đó.
+// Lệnh clap mang tên chương trình, kèm các ví dụ trong `--help` nhắc đúng tên đó.
 fn command_named(name: &'static str) -> clap::Command {
     Cli::command()
         .name(name)
