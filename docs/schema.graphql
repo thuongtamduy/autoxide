@@ -3021,6 +3021,11 @@ type FileResponse {
 	"""
 	owner_id: ID
 	"""
+	When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
+	when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
+	"""
+	published_at: String
+	"""
 	Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
 	(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
 	`scan_failed` (not downloadable; `files.manage` can scan it again).
@@ -3043,8 +3048,8 @@ type FileResponse {
 	"""
 	size: Int64
 	"""
-	When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
-	file is this version.
+	When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
+	never). The `ETag` of the file is this version.
 	"""
 	updated_at: String
 }
@@ -6919,6 +6924,28 @@ type Mutation {
 		idempotency_key: String
 	): Boolean
 	"""
+	Make a file public.
+	
+	Anyone may then download it at its public address (`url`, answered here) without signing in, for embedding on a
+	website (profile pictures, menu icons, product images). The address stays the same when the file is made public
+	again, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing
+	the file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be
+	made public. Moving the file to the trash or a virus found in it ends it. Making a public file public again
+	changes nothing. Emits `files.file_published`.
+	
+	REST: `PUT /api/v1/files/{id}/public`. Permission: `files.share_permanent`.
+	"""
+	files_publish_file(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): PublicFileResponse
+	"""
 	Delete a file in the trash for good.
 	
 	Its content is deleted too and the storage quota freed; it cannot be restored afterwards.
@@ -7037,6 +7064,25 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: StartUploadRequestInput!
 	): UploadResponse
+	"""
+	Stop a file being public.
+	
+	Its public address answers `404` at once (a CDN in front of this API may keep a copy for up to
+	`AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS`). Anyone who may see the file (`files.upload` for your own, `files.manage` for
+	anyone's) can do it. A file that is not public changes nothing. Emits `files.file_unpublished`.
+	
+	REST: `DELETE /api/v1/files/{id}/public`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_unpublish_file(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): Boolean
 	"""
 	Rename a file.
 	
@@ -11742,6 +11788,27 @@ type ProviderResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+Whether a file is public, and its public address.
+"""
+type PublicFileResponse {
+	file_id: ID
+	"""
+	Whether anyone may download the file at `url` without signing in.
+	"""
+	public: Boolean
+	"""
+	When the file was made public; `null` when it is not.
+	"""
+	published_at: String
+	"""
+	The file's public address: the same every time the file is made public, so it can be stored and embedded
+	(`<img src>`). Add `?variant=<size>` for a thumbnail of an image. It may be relative to this API (it starts
+	with `/api/v1/`) when the server has no public URL set. `null` when the file is not public.
+	"""
+	url: String
 }
 
 """

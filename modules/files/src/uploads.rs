@@ -39,7 +39,7 @@ use crate::entity::{
     UPLOAD_FAILED, UPLOAD_PENDING, UploadRow, part_key,
 };
 use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
-use crate::service::{FileRecord, FileService, STORAGE_LIMIT, check_name, now, storage_reference};
+use crate::service::{FileRecord, FileService, STORAGE_LIMIT, check_name, storage_reference};
 
 mod cleanup;
 mod complete;
@@ -154,7 +154,7 @@ impl FileService {
         let id = Uuid::now_v7();
         let part_size = part_size_for(input.size, self.uploads.part_bytes);
         let part_count = input.size.div_ceil(part_size);
-        let created_at = now();
+        let created_at = Timestamp::now();
         let expires_at = created_at + self.uploads.ttl;
         let link_ttl = self.link_ttl(created_at, expires_at);
         // Hạn mức dung lượng: giữ chỗ theo cỡ khai (kiểm còn chỗ), dưới mã của file sẽ thành; ghi xong dòng lượt thì
@@ -382,7 +382,7 @@ impl FileService {
         }
         let store = self.store(tenant);
         let staging = staging_key(upload)?;
-        let ttl = self.link_ttl(now(), upload.expires_at);
+        let ttl = self.link_ttl(Timestamp::now(), upload.expires_at);
         let size = part_length(upload, number);
         let link = match &upload.multipart_id {
             Some(multipart_id) => {

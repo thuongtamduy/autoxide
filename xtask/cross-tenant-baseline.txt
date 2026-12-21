@@ -25,6 +25,7 @@ files.bench_seed
 files.clean_orphans
 files.download_link
 files.purge_trash
+files.public_file
 files.share_link
 files.sweep_uploads
 files.upload_link

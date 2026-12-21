@@ -482,6 +482,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.infected"></a>`files.infected` | [409](#status-409) | File `{id}` contains a virus and is quarantined: it cannot be downloaded. |
 | <a id="files.part_mismatch"></a>`files.part_mismatch` | [422](#status-422) | Part {number} does not match: {detail}. Send it again to the same address. |
 | <a id="files.part_too_large"></a>`files.part_too_large` | [413](#status-413) | The part is larger than {max} bytes, the largest part this server accepts. |
+| <a id="files.public_file_not_found"></a>`files.public_file_not_found` | [404](#status-404) | There is no public file at this address. |
 | <a id="files.quarantined"></a>`files.quarantined` | [409](#status-409) | File `{id}` contains a virus and is quarantined: only someone with `files.manage` can delete it. |
 | <a id="files.range_not_satisfiable"></a>`files.range_not_satisfiable` | [416](#status-416) | The requested range is outside the content, which is {size} bytes long. |
 | <a id="files.scan_failed"></a>`files.scan_failed` | [409](#status-409) | File `{id}` could not be scanned for viruses, so it cannot be downloaded. Someone with `files.manage` can scan it again. |

@@ -207,7 +207,7 @@ impl FileService {
             .update::<FileRow>()
             .set(FileRow::NAME, name.clone())
             .set(FileRow::SEARCH_TEXT, word_key(&name))
-            .set(FileRow::UPDATED_AT, now())
+            .set(FileRow::UPDATED_AT, Timestamp::now())
             .filter(FileRow::ID.eq(id))
             .filter(FileRow::UPDATED_AT.eq(before.updated_at));
         let after = update.returning().await?.into_iter().next();
@@ -239,7 +239,7 @@ impl FileService {
             return Err(file_not_found(id));
         }
         // Link chia sẻ chết cùng lúc file vào thùng rác (khôi phục file không làm link sống lại).
-        self.revoke_links_of(&transaction, id).await?;
+        self.close_public_access_of(&transaction, id).await?;
         let event = events::FileDeleted(Change::deleted(details(&file)));
         self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
         transaction.commit().await?;
@@ -432,6 +432,15 @@ impl crate::api::Files for FileService {
         let content = download.content.ok_or_else(|| file_not_found(id))?;
         Ok(crate::api::OpenedFile::new(info(&download.file), content))
     }
+
+    async fn public_url(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Option<String>, Error> {
+        FileService::public_url(self, tenant, principal, id).await
+    }
 }
 
 /// Người gọi xem được file nếu là chủ (và còn `files.upload`) hoặc có `files.manage`. File gắn vào bản ghi của module
@@ -526,11 +535,6 @@ fn file_unowned(id: Uuid) -> Error {
 
 pub(crate) fn file_not_found(id: Uuid) -> Error {
     Error::not_found("files.file_not_found", "File `{id}` does not exist.").with_param("id", id)
-}
-
-/// Bây giờ, cắt tới micro giây để hai database trả cùng giá trị.
-pub(crate) fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 /// Bộ đếm thật cho job đối soát của `plans`: tổng cỡ các file của khách.

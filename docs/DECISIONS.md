@@ -281,7 +281,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không rò sang nhau; chạy thật chỉ tốn một lần đọc thread-local.
   Giới hạn: không áp cho giờ database tự lấy trong câu SQL (lease theo đồng hồ database điều khiển), `Instant` (đo
   khoảng, timeout), giờ nằm trong ID `Uuid::now_v7()` (audit `occurred_at`, tuổi file, cursor đọc giờ từ ID vẫn theo
-  giờ thật), task test tự `tokio::spawn` (bọc bằng `TestClock::run`), vòng nền dựng sẵn của app.
+  giờ thật), task tự `tokio::spawn` của test hay module (event `auth` ghi trong task tách khi đăng nhập sai), vòng nền
+  dựng sẵn của app.
 
 ### Tiền
 - **Biểu diễn.** Số nguyên đơn vị nhỏ nhất (`i64`) + mã ISO 4217 đang lưu hành, hai cột `<tên>_minor` + `<tên>_currency`
@@ -2496,8 +2497,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `files` (test kiểm), trừ event chờ giao trong `files_events` tới khi kernel dọn (như mọi
   module). Tên và nội dung file là chứng từ của tổ chức, có thể nhắc tới người đó (tên trên hợp đồng): tổ
   chức giữ theo căn cứ của mình và xử lý yêu cầu xoá của chủ thể qua module `privacy`, như mọi dữ liệu nghiệp vụ.
-- **Không có loại "file công khai" riêng** (chủ dự án, 14/12/2026): file cần công khai lâu dài (ảnh đại diện, ảnh sản
-  phẩm) đi qua link chia sẻ; nếu cần link không hạn thì thêm tuỳ chọn đó kèm permission riêng, không mở đường truy cập thứ hai.
+- **Có file công khai** (chủ dự án, 21/12/2026): đánh dấu từng file (`PUT` / `DELETE /files/{id}/public`, cột
+  `published_at`), bật cần `files.share` + `files.share_permanent` và file đã quét sạch; địa chỉ cố định theo khách + ID
+  (`/files/public/<link_token(khách, ID)>`, khách chỉ lấy từ URL); không công khai / thùng rác / chưa quét sạch / khách
+  khác / token sai đều 404 `files.public_file_not_found`; thùng rác, cách ly virus, xoá tài khoản xoá dấu công khai cùng
+  transaction; cache công khai `no-cache` + ETag; chỉ ảnh raster hiển thị inline, còn lại tải về. Module khác hỏi bằng
+  `Files::public_url`. Vì: link chia sẻ không hạn chỉ trả token một lần, không tra lại được từ ID file, nên website chỉ
+  giữ ID ảnh thì không dựng được địa chỉ (thay quyết định 14/12/2026 "không có file công khai riêng").
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức
   `files.storage_bytes`, vì chiếm nơi lưu thật — không tính thì hạn mức chỉ là con số mềm.
@@ -3401,8 +3407,10 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Nén trong app** (gzip, brotli mức 1), ETag giữ mạnh; tắt bằng `AUTOXIDE_HTTP_COMPRESSION=false` khi proxy đã nén.
 
 ### Hiệu năng truy vấn
-- **Không N+1**: đường nóng giữ bằng test "cùng số câu khi số bản ghi tăng" (`app.statements(…)`) và
-  `LOADTEST_ONLY=queries scripts/loadtest.sh`; tra theo lô thay vì từng ID. Số đo ở `docs/BENCHMARKS.md`.
+- **Không N+1**: đường nóng giữ bằng test "cùng số câu khi số bản ghi tăng" (`test.statements(…)` hay
+  `app.statements(…)`, cùng một log) và `LOADTEST_ONLY=queries scripts/loadtest.sh`; tra theo lô thay vì từng ID. Số đo
+  ở `docs/BENCHMARKS.md`. Bộ đếm chỉ gắn ở `Database` testkit mở (`TestDatabase::connect`, `TestApp`), qua hàm gọi lại
+  có sẵn của SeaORM: binary thật không gắn nên không tốn gì; không thêm cờ hay đếm trong kernel.
 - **Ghi nhiều dòng** bằng `INSERT` nhiều dòng, lô 200, để giữ transaction ghi ngắn.
 - **Index**: không thêm index chưa đo được lợi; không dùng index chỉ một database có. Xác thực mỗi request giữ câu đọc
   tuần tự (song song đo thấy chậm hơn).
@@ -3555,6 +3563,12 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   ở CI bản đủ, ở PR vào `main` khi PR chạm dạng dữ liệu đã lưu (chủ dự án, 17/12/2026; cả `previous` / `oldest` trên hai
   database, như mức 3; push `develop` không chạy) và trước phát hành, ngoài gate. Job `gate`/`ci-ok` coi `upgrade` bị bỏ
   qua là đạt, đỏ thì ci-ok đỏ (`upgrade` nằm trong `needs` của `ci-ok`). `publish-check` (`cargo package`) xanh rồi mới merge PR phát hành.
+- **Test nâng cấp của một module** (không cần image cũ, chạy cùng test thường trên hai database):
+  `TestDatabase::run_upgrade(module, released, seed, check)`. `released` là tên migration của bản đã phát hành do test
+  ghi tay (module repo ngoài không có bảng `migration-releases.json`); lùi bằng đúng hàm của `autoxide rollback --to`,
+  so schema với lúc dựng (phải khớp hẳn), rồi nâng lại và `check` lần hai, nên `down` hỏng trên dữ liệu thật cũng lộ.
+  Bước `h…` của kernel: `rollback` hỏi chung cho mọi module, nên lúc dựng cũng bỏ bước `h…` mà module có và `released`
+  chưa có trên cả bảng phụ của kernel — hai chiều dùng một vị từ.
 - **Website tài liệu:** mdBook từ Markdown có sẵn (tiếng Anh), mỗi tag một thư mục + `/latest/`, nhánh `gh-pages`; bật
   Pages là việc của chủ dự án.
 - **Đăng gói** (npm, PyPI, crates.io) chỉ khi `PUBLISH_PACKAGES` = `true` (đang tắt, xem "Chỉ phát hành trên GitHub"). Khi

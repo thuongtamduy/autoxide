@@ -491,11 +491,11 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
   (`modules/address/src/import.rs`).
 - **Bulk import**: `Manifest::importers` + `context.import_handler` ([guide](guides/bulk-import.md)).
 - **Work that runs later as a person** (a post scheduled for 8:00 tomorrow): store `principal.snapshot()`
-  (`PrincipalSnapshot`, JSON) with the job; keep `context.recheck()` (`Recheck`) in the handler; when the job runs,
-  `snapshot.recheck(&tenant, &recheck, Rights::Acting, &[&POSTS_PUBLISH])` returns the person as they may act now, or a
-  403 with code `permission_revoked`, `credential_revoked` (API key / OAuth grant revoked) or `actor_revoked` (account
-  deleted or locked, sign-in session ended). Treat those three as final (do not retry). `Rights::Standing` is for a
-  standing reach (a webhook) that must not stop out of a membership's hours.
+  (`PrincipalSnapshot`, JSON) with the job; call `context.recheck()` in `start` and keep the `Recheck` in the job
+  handler. When the job runs, `snapshot.recheck(&tenant, &recheck, Rights::Acting, &[&POSTS_PUBLISH])` returns the
+  person as they may act now, or a 403 with code `permission_revoked`, `credential_revoked` (API key / OAuth grant
+  revoked) or `actor_revoked` (account deleted or locked, sign-in session ended). Treat those three as final (do not
+  retry). `Rights::Standing` is for a standing reach (a webhook) that must not stop out of a membership's hours.
 - **Current time**: always `Timestamp::now()` — it is what tests move (see [Tests](#tests)).
 
 ## What interfaces show
@@ -557,6 +557,15 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
   moves it; `Timestamp::now()` in services, handlers and jobs reads it, and `app.run_jobs()` runs a job once its
   `run_at` has passed by it. Set a fixed instant first, so the test never compares against the real time. Other tests
   in the process are not affected. Example: `crates/kernel/tests/integration/scheduled_work.rs`.
+- **Statement count** (catch N+1): `let (answer, statements) = test.statements(work).await;` returns every SQL
+  statement `work` itself ran through a `Database` opened from `test` (`test.connect()` or a `TestApp` built on it),
+  reads and writes; `app.statements(work)` is the same log. Pin that a list page costs the same with few and with
+  many rows (`modules/organizations/src/tests/statements.rs`).
+- **Upgrade with data**: `TestDatabase::run_upgrade(module, released, seed, check)` migrates the module only up to
+  `released` (the migration names a database of your last release records in `<module>_migrations`, kernel `h…`
+  steps included), runs `seed` to write rows in that shape, applies the newer migrations and runs `check`, reverts
+  them like `autoxide rollback --to` (the schema must be exactly the released one again), applies them again and
+  runs `check` once more. Example: `modules/organizations/src/tests/upgrade.rs`.
 - Fakes: `FakeTenantSettings`; of experimental contracts, behind the test kit's `unstable` feature: `FakeMailer`,
   `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
   and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature

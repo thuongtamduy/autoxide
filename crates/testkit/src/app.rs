@@ -190,9 +190,11 @@ impl TestApp {
         self.from_template
     }
 
-    /// Runs `work` and returns every SQL statement the app ran meanwhile —
-    /// so a test can pin the statement count of a request. Only statements run by `work` itself count, not
-    /// those of background tasks; with nested measurements the inner one takes its statements.
+    /// Runs `work` and returns every SQL statement it ran — so a test can pin the statement count of a request.
+    /// Same log as [`TestDatabase::statements`](crate::TestDatabase::statements): it also sees statements `work` runs
+    /// through another `Database` opened from the same test database. Only statements run by `work` itself count,
+    /// not those of background tasks; with nested measurements the inner one takes its statements, and two
+    /// measurements of one test database must nest, not overlap.
     pub async fn statements<T>(&self, work: impl Future<Output = T>) -> (T, Vec<String>) {
         self.statements.measure(work).await
     }

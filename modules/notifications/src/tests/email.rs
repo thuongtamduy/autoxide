@@ -57,6 +57,15 @@ impl Files for FakeFiles {
     ) -> Result<OpenedFile, Error> {
         Err(file_not_found())
     }
+
+    async fn public_url(
+        &self,
+        _tenant: &TenantContext,
+        _principal: &Principal,
+        _id: Uuid,
+    ) -> Result<Option<String>, Error> {
+        Err(file_not_found())
+    }
 }
 
 pub(super) struct Email {

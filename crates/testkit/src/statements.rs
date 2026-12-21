@@ -1,6 +1,6 @@
 //! Counts the SQL statements a piece of work runs: keeps the statement count of
 //! a hot path from rising again after N+1 has been merged away. Used through
-//! [`TestApp::statements`](crate::TestApp::statements).
+//! [`TestDatabase::statements`](crate::TestDatabase::statements) or [`TestApp::statements`](crate::TestApp::statements).
 //!
 //! ```no_run
 //! # async fn example(app: &autoxide_testkit::TestApp) {
@@ -30,7 +30,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 static NEXT_MEASUREMENT: AtomicU64 = AtomicU64::new(1);
 
 /// SQL statement log: records only while a measurement is active.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct StatementLog {
     // `Mutex<Option<…>>`: `None` = không đo (callback chỉ khoá rồi bỏ qua). Callback của SeaORM
     // chạy đồng bộ, không `await` bên trong nên Mutex của std là đủ.

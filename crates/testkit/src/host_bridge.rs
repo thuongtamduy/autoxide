@@ -15,6 +15,8 @@ pub(crate) use autoxide_kernel::host::testing::{all_tenants, control_plane};
 // Cửa sang khách khác của một module, dựng từ manifest của nó (`crate::tenant_directory`, `TestApp::tenant_directory`).
 #[cfg(feature = "unstable")]
 pub(crate) use autoxide_kernel::host::testing::tenant_directory;
+// Lùi migration như `autoxide rollback --to` (`TestDatabase::run_upgrade`).
+pub(crate) use autoxide_kernel::host::migration::rollback;
 // Đếm câu SQL theo phạm vi của một việc (`crate::statements`).
 pub(crate) use autoxide_kernel::host::database::{in_statement_scope, statement_scope};
 // Đóng băng bản đọc của một `Database` (mô phỏng bản sao đọc trễ, `TestDatabase::freeze_reads`).

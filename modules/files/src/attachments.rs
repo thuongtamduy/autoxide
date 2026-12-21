@@ -12,6 +12,7 @@
 //!   kết; file vẫn thuộc người tải lên. File mà người tải lên đã bị xoá tài khoản ([`NO_OWNER`]) và không còn gắn bản
 //!   ghi nào thì vào thùng rác (không ai còn "là chủ" để dọn nó), theo hạn giữ thường.
 
+use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -27,7 +28,7 @@ use crate::api::{FileInfo, OpenedFile, RecordKey};
 use crate::entity::{AttachmentRow, FileRow, NO_OWNER};
 use crate::events;
 use crate::range::RangeRequest;
-use crate::service::{FileService, details, file_not_found, info, now};
+use crate::service::{FileService, details, file_not_found, info};
 
 impl FileService {
     /// Gắn file `file_id` vào `record` (xem đầu file). Gắn lại: không lỗi, không event.
@@ -60,7 +61,7 @@ impl FileService {
             tenant_id: TenantKey::new(tenant.id()),
             record: record.as_str().to_owned(),
             file_id,
-            created_at: now(),
+            created_at: Timestamp::now(),
         };
         let inserted = transaction
             .insert(row)
@@ -240,7 +241,7 @@ pub(crate) async fn trash_unowned(
             continue;
         }
         transaction.trash::<FileRow>(None).filter(FileRow::ID.eq(file.id)).exec().await?;
-        crate::share::revoke_links(transaction, file.id).await?;
+        crate::share::close_public_access(transaction, file.id).await?;
         if let Some(outbox) = outbox {
             let event = events::FileDeleted(Change::deleted(details(&file)));
             let subject = events::file_subject(file.id);

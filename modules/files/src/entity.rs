@@ -38,6 +38,9 @@ pub(crate) struct FileRow {
     pub deleted_at: Option<Timestamp>,
     /// Người đưa file vào thùng rác.
     pub deleted_by: Option<Uuid>,
+    /// Lúc file được đánh dấu công khai (`public.rs`): ai cũng tải được ở địa chỉ công khai ổn định. `None`: không
+    /// công khai. Xoá về `None` khi file vào thùng rác hay bị cách ly (cùng lúc với thu hồi link chia sẻ).
+    pub published_at: Option<Timestamp>,
 }
 
 impl FileRow {
