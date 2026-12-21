@@ -10,6 +10,12 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [0.2.0] - 2026-12-21
 
+### Upgrade notes
+
+- Module repositories generated earlier by `cargo autoxide new` (or copied from the example): add
+  `RUST_MIN_STACK = "8388608"` under `[env]` in `.cargo/config.toml`, otherwise a longer test can abort with "has
+  overflowed its stack". Only tests need it: the server sets the stack of its own threads.
+
 ### Added
 
 - Module `files`: a file can be made public (`PUT /api/v1/files/{id}/public`, MCP tool `publish_file`; needs
@@ -55,8 +61,7 @@ release may contain breaking changes, which are always listed under **Changed** 
 ### Fixed
 
 - `cargo autoxide new`: the generated repository sets `RUST_MIN_STACK` (8 MiB) in `.cargo/config.toml`, like Autoxide's
-  own; without it a test that sends several requests could abort with "has overflowed its stack". In a repository
-  generated earlier, add `RUST_MIN_STACK = "8388608"` under `[env]` of that file.
+  own; without it a test that sends several requests could abort with "has overflowed its stack".
 
 ### Breaking (Rust)
 
