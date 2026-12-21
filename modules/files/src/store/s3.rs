@@ -10,9 +10,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::unstable::storage::{
-    ByteStream, DownloadHeaders, ObjectInfo, PresignedDownload, PresignedUpload, StoredFile,
-    UploadConstraints, UploadedPart,
+    DownloadHeaders, ObjectInfo, PresignedDownload, PresignedUpload, StoredFile, UploadConstraints,
+    UploadedPart,
 };
 use bytes::{Bytes, BytesMut};
 use futures_util::{StreamExt as _, TryStreamExt as _};

@@ -10,8 +10,9 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::storage::{ByteStream, Storage as _, TenantStorage};
+use autoxide_kernel::unstable::storage::{Storage as _, TenantStorage};
 use futures_util::StreamExt as _;
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;

@@ -180,6 +180,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kiểu thư viện bọc (`PublicCache::{new, revalidate, with_etag}`, `NoStore(T)` trường công khai, đóng theo bản chất).
   Đường `unstable::http::{PublicCache, NoStore}` đã gỡ. Phần còn lại của header trả lời (`Replayed`, tải file) vẫn ở
   `unstable::http`.
+- **`stream::ByteStream` lên ổn định** (21/12/2026, do AI chọn, theo phiên điều phối): `autoxide_files::api` là hợp
+  đồng Rust (`Files::open`, `Attachments::open`, `Scanner::scan` nhận / trả luồng byte), nên kiểu luồng phải ổn định.
+  Đường `unstable::storage::ByteStream` đã gỡ; trait `Storage` vẫn ở `unstable::storage`. `stable-signatures` và
+  `semver` kiểm thêm crate `autoxide-files`; mọi mục `pub` của nó (`module`, `api::*`, cả `Scanner`) ở
+  `xtask/stable-surface.txt`.
 - **`#[autoxide_macros::unstable_pub]`** trên phương thức của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm, vì Rust không
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module

@@ -9,7 +9,7 @@ use futures_util::{StreamExt as _, TryStreamExt as _};
 
 use super::{Disposition, content_disposition};
 use crate::error::{Error, ErrorKind};
-use crate::storage::ByteStream;
+use crate::stream::ByteStream;
 
 /// Why reading an [`Upload`] stopped early.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

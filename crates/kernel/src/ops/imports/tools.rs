@@ -180,7 +180,7 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
                             create.create_from_upload(&tenant, &principal, request, id).await
                         }
                         Source::Bytes(bytes) => {
-                            let stream: crate::storage::ByteStream = futures_util::stream::once(
+                            let stream: crate::stream::ByteStream = futures_util::stream::once(
                                 async move { Ok(bytes::Bytes::from(bytes)) },
                             )
                             .boxed();

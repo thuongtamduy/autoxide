@@ -5,8 +5,9 @@ mod dormant;
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::unstable::config::ConfigSource;
-use autoxide_kernel::unstable::storage::{ByteStream, Storage};
+use autoxide_kernel::unstable::storage::Storage;
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
 

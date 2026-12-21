@@ -113,7 +113,7 @@ impl autoxide_kernel::unstable::storage::Storage for FailingDeletes {
     async fn put(
         &self,
         key: &str,
-        content: autoxide_kernel::unstable::storage::ByteStream,
+        content: autoxide_kernel::stream::ByteStream,
     ) -> Result<u64, autoxide_kernel::error::Error> {
         self.0.put(key, content).await
     }

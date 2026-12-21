@@ -7,9 +7,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::unstable::storage::{
-    ByteStream, DownloadHeaders, PresignedDownload, PresignedUpload, Storage, StorageLocation,
-    StorageOpener, StoredFile, UploadConstraints, UploadedPart,
+    DownloadHeaders, PresignedDownload, PresignedUpload, Storage, StorageLocation, StorageOpener,
+    StoredFile, UploadConstraints, UploadedPart,
 };
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};

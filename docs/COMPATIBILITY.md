@@ -29,7 +29,7 @@ unchanged.
 | ---- | ---- | ------- |
 | **Stable** | Of the core and official modules ([`docs/MODULES.md`](MODULES.md)): REST `/api/v1` and `docs/openapi.json` (extensions, generated SDKs), error codes, MCP tools, events and webhooks, the CLI (`docs/cli.json`), backup and export files, migrations that never break a running installation, [stable settings](#configuration), the [stable Rust API for modules](#rust-api-for-modules) | Breaks only in a major release |
 | **Experimental** | Experimental modules (none ships with the core today), operations, tools and events marked experimental, GraphQL | May change in a minor release; every change in the changelog |
-| **Unstable** | The rest of the kernel and test kit (`autoxide_kernel::unstable::…`), the Rust `api` of every module, advanced settings | May change in a minor release; user-visible changes in the changelog |
+| **Unstable** | The rest of the kernel and test kit (`autoxide_kernel::unstable::…`), the Rust `api` of every module but `files`, advanced settings | May change in a minor release; user-visible changes in the changelog |
 | **Internal** | `autoxide-host`, database tables, log lines, text for people | None |
 
 ## What is a stable contract
@@ -202,6 +202,7 @@ what `examples/external-module` uses:
 | ---- | ------------ |
 | `autoxide_kernel::module` | `Module`, `Manifest`, `StartContext`, `DormantContext`, `Later`, `Stability` |
 | `autoxide_kernel::error` | `Error` and its constructors |
+| `autoxide_kernel::stream` | `ByteStream` (file content read chunk by chunk) |
 | `autoxide_kernel::access` | `Principal` (and `PrincipalSnapshot`), `Permission`, `Risk` and the scope types used to check a permission (`Realm`, `Scope`, `Grant`, `OrgTarget`, `ActorKind`, `AccessPath`) |
 | `autoxide_kernel::db` | `Record` (derive), `Queries`, `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, aggregates (`count`, `sum`…), the handles `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants` and what they return, `Executor` |
 | `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, `helper_tables`, `drop_helper_tables`, data upgrades (`DataUpgrade`, `UpgradeContext`) |
@@ -219,10 +220,13 @@ what `examples/external-module` uses:
 | `autoxide_kernel::{database, graphql}` | `Database` (the handle a test gets from `TestDatabase::connect`; opening one is internal); `Relation` (`Manifest::graphql`) |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fakes of stable contracts (`FakeTenantSettings`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
 | `autoxide` | `Autoxide` |
+| `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_url`), `FileInfo`, `OpenedFile`, `Attachments` (`attach`, `detach`, `detach_record`, `list`, `open`), `RecordKey`, `Scanner`, `ScanVerdict`, `ScanError` |
 
 The table is the promise, whatever path an item has today. Everything else public in `autoxide-kernel` and
-`autoxide-testkit` is **unstable** (see [Contract tiers](#contract-tiers-of-the-rust-api)); the Rust `api` of every
-module crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events.
+`autoxide-testkit` is **unstable** (see [Contract tiers](#contract-tiers-of-the-rust-api)). The Rust `api` of a module
+crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events — with
+one exception: `autoxide_files::api` (above), which business modules in other repositories call to read uploaded files,
+attach files to their records and get a file's public address.
 The list is [`xtask/stable-surface.txt`](../xtask/stable-surface.txt), enforced by `cargo xtask stable-signatures`: a
 new `pub` item outside it fails the gate; signatures are checked for listed items.
 
@@ -374,7 +378,7 @@ May change in any release, including a patch release that fixes a bug:
   releases; every change in the changelog, manual data steps in the upgrade notes.
 - Anything else marked experimental: operations with `"x-stability": "experimental"`, MCP tools with
   `"stability": "experimental"`, features documented as experimental.
-- The unstable and internal Rust tiers, and the Rust `api` of every module crate.
+- The unstable and internal Rust tiers, and the Rust `api` of every module crate but `autoxide_files::api`.
 - **Advanced settings** (not in the [stable list](#configuration)).
 - **GraphQL** (`/api/v1/graphql`): projects REST, but field names and limits may change in a minor release; use REST
   for the promise.

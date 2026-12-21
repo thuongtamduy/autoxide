@@ -5,7 +5,7 @@
 #   - mục `pub` mới đi tới được ở bản dựng mặc định mà KHÔNG có ở đây → gate đỏ (luật `stable-surface`): phải làm nó
 #     `pub(crate)`, đưa sang `unstable::` / `host::`, hay thêm vào file này có chủ ý — thêm vào là hứa SemVer;
 #   - dòng không khớp đường công khai nào (gõ sai, mục ổn định bị xoá / đổi tên) → đỏ (luật `stable-surface-list`);
-#   - `cargo xtask semver` so cả ba crate này với tag trước.
+#   - `cargo xtask semver` so cả bốn crate (kernel, testkit, `autoxide`, `autoxide-files`) với tag trước.
 #
 # Mỗi dòng một đường đầy đủ; một dòng phủ chính nó và mọi thứ nằm dưới nó (mô-đun, hay hàm / trường / biến thể của một
 # kiểu). Đường do `pub use` tạo ra là đường riêng (`migration::Plan` và `migration::prelude::Plan` đều phải có mặt).
@@ -21,6 +21,9 @@ autoxide_kernel::module::Stability
 
 # ---- lỗi ----
 autoxide_kernel::error
+
+# ---- luồng byte (nội dung file đọc từng đoạn; hợp đồng của `autoxide_files::api`) ----
+autoxide_kernel::stream::ByteStream
 
 # ---- quyền ----
 autoxide_kernel::access::Principal
@@ -307,3 +310,15 @@ autoxide_testkit::mcp::PromptMessage
 
 # ---- autoxide (thư viện): chỉ `Autoxide` ----
 autoxide::Autoxide
+
+# ---- autoxide-files: hợp đồng Rust của module `files` (ngoại lệ duy nhất trong các crate module, xem
+# docs/COMPATIBILITY.md); dòng phủ cả hàm / trường / biến thể bên dưới ----
+autoxide_files::module
+autoxide_files::api::Files
+autoxide_files::api::FileInfo
+autoxide_files::api::OpenedFile
+autoxide_files::api::Attachments
+autoxide_files::api::RecordKey
+autoxide_files::api::Scanner
+autoxide_files::api::ScanVerdict
+autoxide_files::api::ScanError

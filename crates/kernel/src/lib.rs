@@ -78,6 +78,7 @@ pub mod mcp;
 pub mod module;
 pub mod program;
 pub mod response;
+pub mod stream;
 #[cfg(feature = "unstable")]
 pub mod unstable;
 

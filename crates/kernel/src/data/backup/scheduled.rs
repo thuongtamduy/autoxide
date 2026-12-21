@@ -24,7 +24,8 @@ use super::{BACKUP_PREFIX, BackupOf, BackupSink, StorageSink, UnownedTables, wri
 use crate::database::Database;
 use crate::error::Error;
 use crate::job::{JobContext, JobHandler};
-use crate::storage::{ByteStream, Storage};
+use crate::storage::Storage;
+use crate::stream::ByteStream;
 use crate::tenancy::DatabaseRegistry;
 
 /// Job kind (and schedule name).

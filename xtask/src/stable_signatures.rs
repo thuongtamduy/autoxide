@@ -1,5 +1,6 @@
 //! `cargo xtask stable-signatures`: chữ ký của phần ổn
-//! định trong `autoxide-kernel` và `autoxide-testkit`, đọc từ rustdoc JSON với **feature mặc định**.
+//! định trong các crate của [`CRATES`] (kernel, testkit, `autoxide`, và `autoxide-files` — crate module duy nhất có
+//! `api` là hợp đồng), đọc từ rustdoc JSON với **feature mặc định**.
 //!
 //! Hai loại vi phạm, cùng tên luật `stable-signatures`:
 //!
@@ -44,12 +45,18 @@ pub mod modules;
 mod skeleton;
 
 /// Crate có phần ổn định được kiểm: (tên package, tên crate trong JSON).
-const CRATES: [(&str, &str); 3] = [
+const CRATES: [(&str, &str); 4] = [
     ("autoxide-kernel", "autoxide_kernel"),
     ("autoxide-testkit", "autoxide_testkit"),
     // Phần công khai của crate `autoxide` chỉ có `Autoxide`; kiểm để mục `pub` mới không lọt vào im lặng.
     ("autoxide", "autoxide"),
+    // Module duy nhất có `api` Rust là hợp đồng (module nghiệp vụ ở repo khác dùng `Files`, `Attachments`): kiểm như
+    // kernel, nên `pub` mới ở đây cũng phải vào `xtask/stable-surface.txt`.
+    (CONTRACT_MODULE, "autoxide_files"),
 ];
+
+/// Crate module có `api` Rust thuộc hợp đồng.
+pub const CONTRACT_MODULE: &str = "autoxide-files";
 
 /// Dựng rustdoc JSON của các crate trong [`CRATES`] rồi kiểm. `Err` là lỗi dựng / đọc, không phải vi phạm.
 pub fn run(workspace: &Workspace) -> Result<Vec<Violation>, String> {
@@ -91,7 +98,10 @@ pub fn run(workspace: &Workspace) -> Result<Vec<Violation>, String> {
         violations.extend(check(&json, &libraries, &unstable, &STABLE_FROM_UNSTABLE, &surface)?);
         violations.extend(check_host(&json, &host)?);
         violations.extend(stable_surface::check(&json, &surface)?);
-        violations.extend(modules::check_modules(&json, &module_crates)?);
+        // Một crate module không tự "nhắc tới module" khi nhắc tới chính nó.
+        let others: std::collections::HashSet<String> =
+            module_crates.iter().filter(|name| name.as_str() != krate).cloned().collect();
+        violations.extend(modules::check_modules(&json, &others)?);
     }
     Ok(violations)
 }

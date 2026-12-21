@@ -38,7 +38,7 @@ fn sha(content: &[u8]) -> String {
     hex(&sha2::Sha256::digest(content))
 }
 
-fn body(content: &[u8]) -> autoxide_kernel::unstable::storage::ByteStream {
+fn body(content: &[u8]) -> autoxide_kernel::stream::ByteStream {
     futures_util::stream::iter([Ok(Bytes::from(content.to_vec()))]).boxed()
 }
 

@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::storage::ByteStream;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use futures_util::TryStreamExt as _;

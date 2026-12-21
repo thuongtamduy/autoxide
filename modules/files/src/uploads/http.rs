@@ -11,11 +11,11 @@ use autoxide_kernel::http::{
 };
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::http::{Upload, UploadFailure};
 use autoxide_kernel::unstable::response::WithStatus;
-use autoxide_kernel::unstable::storage::ByteStream;
 use autoxide_kernel::unstable::tenancy::{OptionalTenant, TenantDirectory};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

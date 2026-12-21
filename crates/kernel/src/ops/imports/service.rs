@@ -19,7 +19,7 @@ use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::job::{EnqueueOptions, Job, JobQueue};
 use crate::pagination::{Page, PageRequest, page_of};
-use crate::storage::ByteStream;
+use crate::stream::ByteStream;
 use crate::tenancy::TenantContext;
 use crate::time::Timestamp;
 

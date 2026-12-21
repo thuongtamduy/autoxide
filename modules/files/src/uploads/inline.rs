@@ -4,8 +4,9 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::storage::{ByteStream, Storage as _};
+use autoxide_kernel::unstable::storage::Storage as _;
 use bytes::Bytes;
 
 use super::{StartUpload, UploadState, part_length, staging_key};

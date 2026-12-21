@@ -11,13 +11,17 @@
 //!   its record; `files` never grants access from a record key alone;
 //! - the [`Scanner`] trait: a virus scanner a module (often in another repository) plugs into `files`, e.g. a
 //!   ClamAV or cloud-scanner connector. `files` uses it if present, see [`Scanner`].
+//!
+//! Everything in this module, and `autoxide_files::module`, is a stable Rust contract under SemVer, unlike the `api` of
+//! other module crates (see `docs/COMPATIBILITY.md`). The `Storage` trait above is not: it belongs to the kernel's
+//! unstable tier.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::storage::ByteStream;
 use uuid::Uuid;
 
 /// Information about an uploaded file.
@@ -310,8 +314,7 @@ pub trait Attachments: Send + Sync {
 ///   `AUTOXIDE_FILES_MAX_BYTES`, several GiB).
 /// - Never block the thread (no blocking I/O, no long computation outside `tokio::task::spawn_blocking`): the time
 ///   limits only stop code that awaits.
-/// - The contract uses [`ByteStream`] from `autoxide_kernel::unstable::storage`, so the crate needs the kernel's
-///   `unstable` feature; that type may change in a minor release.
+/// - Content arrives as [`ByteStream`] (`autoxide_kernel::stream`), part of the stable contract.
 #[autoxide_kernel::async_trait]
 pub trait Scanner: Send + Sync {
     /// Scans `content`, the whole file, read to the end.

@@ -1,10 +1,11 @@
-//! Phần ổn định của kernel / testkit / `autoxide` không nhắc tới module, và hệ quả: gate nhanh bỏ được
-//! `stable-signatures` khi thay đổi chỉ chạm module (hay crate ngoài cây phụ thuộc của ba crate đó).
+//! Phần ổn định của kernel / testkit / `autoxide` / `autoxide-files` không nhắc tới module (khác chính nó), và hệ quả:
+//! gate nhanh bỏ được `stable-signatures` khi thay đổi chỉ chạm module khác `files` (hay crate ngoài cây phụ thuộc của
+//! các crate đó). `autoxide-files` là module mà `api` là hợp đồng: nó nằm trong [`inputs`] như kernel.
 //!
 //! Vì sao chắc chắn: rustdoc JSON của một crate chỉ phụ thuộc mã của nó và chữ ký của item ở crate khác mà phần công
 //! khai của nó nhắc tới. Kernel và testkit không phụ thuộc module nào; `autoxide` phụ thuộc mọi module nhưng luật
 //! [`check_modules`] (chạy mỗi lần bước này chạy) chặn mọi item đi tới được hay kiểu trong chữ ký thuộc crate module.
-//! Muốn phần ổn định nhắc tới module thì phải sửa mã của chính ba crate đó — mà khi ấy bước này chạy và luật đỏ.
+//! Muốn phần ổn định nhắc tới module khác thì phải sửa mã của chính các crate đó — mà khi ấy bước này chạy và luật đỏ.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -87,10 +88,11 @@ pub fn check_modules(json: &Value, modules: &HashSet<String>) -> Result<Vec<Viol
 /// danh sách của nó) cùng mọi crate trong workspace chúng phụ thuộc (thường và build; rustdoc `--lib` không dùng
 /// dev-dependency), trừ module (xem đầu file).
 pub fn inputs(workspace: &Workspace) -> BTreeSet<String> {
-    let mut set: BTreeSet<String> = ["autoxide-kernel", "autoxide-testkit", "autoxide", "xtask"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let mut set: BTreeSet<String> =
+        ["autoxide-kernel", "autoxide-testkit", "autoxide", super::CONTRACT_MODULE, "xtask"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
     loop {
         // Gom crate mới ra danh sách riêng rồi mới thêm: Rust không cho vừa duyệt `set` vừa sửa nó.
         let mut added = Vec::new();
@@ -114,8 +116,8 @@ pub fn inputs(workspace: &Workspace) -> BTreeSet<String> {
 /// Crate mà gate nhanh chấp nhận "chỉ đổi thân hàm" (xem [`super::skeleton`]): crate có phần ổn định và binary.
 /// Crate khác trong [`inputs`] luôn chạy: proc-macro (`autoxide-macros` — đổi thân hàm là đổi code nó sinh ra), xtask
 /// và crate nó dùng (chính bộ kiểm và danh sách của nó), crate mới chưa ai xét.
-const BODY_ONLY_CRATES: [&str; 4] =
-    ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-host"];
+const BODY_ONLY_CRATES: [&str; 5] =
+    ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-host", super::CONTRACT_MODULE];
 
 /// File gốc của crate hay mô-đun: chứa `mod`, `pub use`, thuộc tính cấp crate — luôn chạy, không xét khung.
 const ROOT_FILES: [&str; 4] = ["lib.rs", "mod.rs", "main.rs", "build.rs"];
@@ -372,7 +374,7 @@ mod tests {
         assert!(!inputs.contains("autoxide-notes") && !inputs.contains("tool"));
     }
 
-    /// Repo thật: module trong `modules/` không nằm trong đầu vào, kernel thì có.
+    /// Repo thật: module trong `modules/` không nằm trong đầu vào (trừ `autoxide-files`), kernel thì có.
     #[test]
     fn repo_that() {
         let workspace = crate::workspace::load().unwrap();
@@ -380,6 +382,9 @@ mod tests {
         assert!(inputs.contains("autoxide-kernel") && inputs.contains("autoxide-macros"));
         let modules = module_crates(&workspace);
         assert!(modules.contains("autoxide_notes"), "{modules:?}");
-        assert!(inputs.iter().all(|name| !modules.contains(&name.replace('-', "_"))), "{inputs:?}");
+        // Chỉ module có `api` là hợp đồng (`autoxide-files`) nằm trong đầu vào.
+        let in_modules: Vec<&String> =
+            inputs.iter().filter(|name| modules.contains(&name.replace('-', "_"))).collect();
+        assert_eq!(in_modules, [super::super::CONTRACT_MODULE], "{inputs:?}");
     }
 }

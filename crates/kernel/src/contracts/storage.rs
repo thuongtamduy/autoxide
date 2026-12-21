@@ -3,27 +3,19 @@
 //!
 //! One module (`files`) publishes `dyn Storage`; a module that needs to store files obtains it with
 //! `context.require::<dyn Storage>()` (registered AFTER the `files` module). Content travels as a
-//! byte stream ([`ByteStream`]): a large file is never held in memory in full.
+//! byte stream ([`ByteStream`], stable at `autoxide_kernel::stream`): a large file is never held in memory in full.
 
 use crate::time::Timestamp;
 use std::ops::Range;
-use std::pin::Pin;
 
-use bytes::Bytes;
-use futures_util::{Stream, StreamExt as _};
+use futures_util::StreamExt as _;
 
 use crate::error::Error;
+use crate::stream::ByteStream;
 
 mod location;
 
 pub use location::{S3Location, StorageLocation};
-
-/// Byte stream of a file, read incrementally in chunks.
-//
-// `Pin<Box<dyn Stream…>>`: kiểu cụ thể của luồng khác nhau theo nơi lưu; đóng hộp để
-// mọi cài đặt trả cùng một kiểu. `Pin`: luồng async có thể tự trỏ vào mình, nên không
-// được di chuyển sau khi bắt đầu đọc.
-pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, Error>> + Send>>;
 
 /// A file that was read: its size and content.
 #[non_exhaustive]
@@ -593,6 +585,7 @@ impl Storage for UnavailableStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bytes::Bytes;
     use futures_util::TryStreamExt as _;
 
     #[test]

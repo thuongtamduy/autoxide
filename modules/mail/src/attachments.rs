@@ -203,7 +203,7 @@ fn classify(error: Error, id: Uuid) -> LoadError {
 
 /// Đọc hết luồng, tối đa `max` byte; `None` khi vượt.
 async fn read_capped(
-    mut stream: autoxide_kernel::unstable::storage::ByteStream,
+    mut stream: autoxide_kernel::stream::ByteStream,
     max: u64,
 ) -> Result<Option<Vec<u8>>, Error> {
     let mut bytes = Vec::new();
