@@ -83,7 +83,7 @@ impl DatabaseNewer {
             "kernel.database_newer",
             "the database was migrated by a newer Autoxide than this program ({version}): module \
              `{module}` has {count} migration(s) this program does not know (first: {first}); run the newer \
-             program, or go back with that newer program (`autoxide rollback --to {version}`, or restore the \
+             program, or go back with that newer program (`{program} rollback --to {version}`, or restore the \
              backup taken before the upgrade), then use this one",
         )
         .with_param("version", env!("CARGO_PKG_VERSION"))

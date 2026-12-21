@@ -20,6 +20,7 @@ pub mod metric_labels;
 pub mod migration_legacy;
 pub mod permission_first;
 pub mod permission_prefix;
+pub mod program_name;
 pub mod scaffold;
 pub mod scoped_check;
 pub mod source;

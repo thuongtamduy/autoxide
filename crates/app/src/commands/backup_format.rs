@@ -9,7 +9,11 @@ use serde_json::Value;
 pub(crate) async fn read_manifest(directory: &Path) -> Result<Value, String> {
     let path = directory.join(MANIFEST);
     let text = tokio::fs::read_to_string(&path).await.map_err(|error| {
-        format!("{} is not a backup made by `autoxide backup`: {error}", directory.display())
+        format!(
+            "{} is not a backup made by `{program} backup`: {error}",
+            directory.display(),
+            program = autoxide_kernel::program::name()
+        )
     })?;
     let manifest: Value = serde_json::from_str(&text)
         .map_err(|error| format!("{} is damaged: {error}", path.display()))?;
@@ -30,8 +34,9 @@ pub(crate) fn check_format(manifest: &Value) -> Result<u64, String> {
             env!("CARGO_PKG_VERSION"),
         )),
         _ => Err(format!(
-            "`format` is {}, not a backup format number; this is not a backup made by `autoxide backup`",
-            manifest["format"]
+            "`format` is {}, not a backup format number; this is not a backup made by `{program} backup`",
+            manifest["format"],
+            program = autoxide_kernel::program::name()
         )),
     }
 }

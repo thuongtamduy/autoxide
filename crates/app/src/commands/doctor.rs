@@ -144,10 +144,10 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     if let Err(message) = crate::runtime::check_metrics_address(&config) {
         lines.push(line(
             "metrics",
-            Some(
-                Finding::failed(message)
-                    .with_hint("`autoxide serve` refuses to start with this configuration."),
-            ),
+            Some(Finding::failed(message).with_hint(format!(
+                "`{program} serve` refuses to start with this configuration.",
+                program = autoxide_kernel::program::name()
+            ))),
         ));
     }
     let database = match Database::connect(&config.database).await {
@@ -226,11 +226,11 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
             Ok(None) => {}
             Ok(Some(problem)) => lines.push(line(
                 "unowned_tables",
-                Some(Finding::warning(problem).with_hint(
-                    "`autoxide backup` and `autoxide upgrade` stop on them. Install the program that has their \
+                Some(Finding::warning(problem).with_hint(format!(
+                    "`{program} backup` and `{program} upgrade` stop on them. Install the program that has their \
                      module, drop the tables if their data is not needed, or pass `--leave-out-unowned` to back up \
-                     without them.",
-                )),
+                     without them.", program = autoxide_kernel::program::name(),
+                ))),
             )),
             Err(error) => lines.push(line(
                 "unowned_tables",
@@ -290,7 +290,10 @@ async fn probe_migrations(modules: &Modules, database: &Database) -> Finding {
                 listed.push_str(&format!(" and {} more", names.len() - SHOWN));
             }
             Finding::failed(format!("{} migration(s) have not been applied: {listed}", names.len()))
-                .with_hint("Run `autoxide migrate up`.")
+                .with_hint(format!(
+                    "Run `{program} migrate up`.",
+                    program = autoxide_kernel::program::name()
+                ))
         }
         Err(error) => Finding::failed(error),
     }
@@ -304,14 +307,16 @@ fn newer_database_hint(module: &str) -> String {
         .is_ok_and(|releases| releases.tracks_module(module));
     if tracked {
         format!(
-            "Run the newer Autoxide that migrated this database, or go back with `autoxide rollback --to \
-             {version}` run by that newer binary."
+            "Run the newer Autoxide that migrated this database, or go back with `{program} rollback --to \
+             {version}` run by that newer binary.",
+            program = autoxide_kernel::program::name()
         )
     } else {
         format!(
             "Run the newer binary that migrated this database, or restore the backup taken before the upgrade: \
-             module `{module}` is not in the release table of Autoxide {version}, so `autoxide rollback --to` \
-             leaves it as it is."
+             module `{module}` is not in the release table of Autoxide {version}, so `{program} rollback --to` \
+             leaves it as it is.",
+            program = autoxide_kernel::program::name()
         )
     }
 }
@@ -367,10 +372,10 @@ async fn probe_stale_settings(modules: &Modules) -> Option<Finding> {
             found.len(),
             listed.join(", ")
         ))
-        .with_hint(
-            "Run `autoxide tenant settings prune --dry-run` to list them all, then without `--dry-run` to remove \
-             them.",
-        ),
+        .with_hint(format!(
+            "Run `{program} tenant settings prune --dry-run` to list them all, then without `--dry-run` to remove \
+             them.", program = autoxide_kernel::program::name(),
+        )),
     )
 }
 
@@ -440,10 +445,10 @@ async fn probe_secret_key(key: Option<&SecretKey>) -> Finding {
         && let Err(error) = key.check_current().await
         && error.code() == "kernel.secret_key_retired"
     {
-        return Finding::failed(error.message()).with_hint(
+        return Finding::failed(error.message()).with_hint(format!(
             "Set AUTOXIDE_SECRET_KEY to the current root key, on every server; or, to return to this key on \
-             purpose, run `autoxide secrets reinstate-key` then `autoxide secrets reseal`.",
-        );
+             purpose, run `{program} secrets reinstate-key` then `{program} secrets reseal`.", program = autoxide_kernel::program::name(),
+        ));
     }
     match key {
         // Khoá tự sinh đã bị gỡ sau khi đặt biến môi trường, rồi biến môi trường lại mất: mọi việc cần khoá đều lỗi.
@@ -473,11 +478,11 @@ async fn probe_secret_key(key: Option<&SecretKey>) -> Finding {
                 "AUTOXIDE_SECRET_KEY is set, but the root key generated earlier is still stored in the \
                  database: a copy of the database (a backup) can still open what that key encrypted.",
             )
-            .with_hint(
-                "Run `autoxide secrets reseal` (encrypts stored secrets again) and `autoxide keys \
-                 rotate-kek`, then `autoxide secrets remove-generated-key` (refused while a table still needs \
-                 the old key).",
-            ),
+            .with_hint(format!(
+                "Run `{program} secrets reseal` (encrypts stored secrets again) and `{program} keys \
+                 rotate-kek`, then `{program} secrets remove-generated-key` (refused while a table still needs \
+                 the old key).", program = autoxide_kernel::program::name(),
+            )),
             Err(error) => Finding::warning(format!(
                 "cannot tell whether a root key is still stored in the database: {error}"
             )),
@@ -502,7 +507,10 @@ fn render(lines: &[Line], healthy: bool) -> String {
             format!("\nNo failed checks; {count} warning(s) to look at before going live.\n")
         }
         (false, _) => {
-            "\nFix the failed checks above, then run `autoxide doctor` again.\n".to_owned()
+            format!(
+                "\nFix the failed checks above, then run `{program} doctor` again.\n",
+                program = autoxide_kernel::program::name()
+            )
         }
     });
     out

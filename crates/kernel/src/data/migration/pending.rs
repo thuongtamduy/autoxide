@@ -20,7 +20,7 @@ pub fn pending_error(pending: &[MigrationState]) -> Error {
     Error::conflict(
         "kernel.migrations_pending",
         "{count} migration(s) have not been applied to the database (first: {first}); run \
-         `autoxide migrate up` first, or `autoxide migrate status` to list them",
+         `{program} migrate up` first, or `{program} migrate status` to list them",
     )
     .with_param("count", pending.len())
     .with_param("first", first)

@@ -42,7 +42,7 @@ enum Command {
     /// Works the same for SQLite and PostgreSQL, local disk and S3: the backup holds a
     /// SQLite copy of the database (read in one consistent snapshot, so the server may
     /// keep running) and a copy of every stored file. Restore it with
-    /// `autoxide restore`.
+    /// `restore`.
     Backup(commands::backup::BackupArguments),
 
     /// Try Autoxide in one command: a local server with an administrator.
@@ -88,7 +88,7 @@ enum Command {
 
     /// Print the generated password of the first administrator, or delete the file that holds it.
     ///
-    /// `autoxide serve` writes the email and the generated password to the file named by
+    /// `serve` writes the email and the generated password to the file named by
     /// `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_OUT` (default `data/initial-admin-password`, readable only by the
     /// server's user) when it creates the first administrator without a password you gave. This prints that
     /// file (the email, then the password) and, with `--remove`, deletes it once you have changed the
@@ -101,8 +101,8 @@ enum Command {
 
     /// Show, apply or revert the database migrations of the modules.
     ///
-    /// Run `autoxide migrate up` once per deployment, before starting the servers. (For one
-    /// server or a first try, AUTOXIDE_MIGRATE_ON_START=true makes `autoxide serve` apply them
+    /// Run `migrate up` once per deployment, before starting the servers. (For one
+    /// server or a first try, AUTOXIDE_MIGRATE_ON_START=true makes `serve` apply them
     /// on start.) Only one process applies migrations at a time: the others wait for it.
     Migrate(commands::migrate::Arguments),
 
@@ -146,7 +146,7 @@ enum Command {
     /// Manage the placements: the databases that keep tenants' data (multi-tenant mode).
     ///
     /// `add` stores the connection URL encrypted; `check` compares each placement's migrations
-    /// with the program. Run `autoxide migrate up --all` to bring placements up to date.
+    /// with the program. Run `migrate up --all` to bring placements up to date.
     Placement(commands::placement::Arguments),
 
     /// Roll the main database and every tenant database back to the migrations of an earlier release.
@@ -163,12 +163,12 @@ enum Command {
     /// Checks the upgrade is possible (the oldest release it upgrades from, the manual steps to
     /// confirm with `--confirm`), backs up every database and its files (unless `--no-backup`),
     /// applies the migrations of the main database then of every tenant database, runs the checks
-    /// of `autoxide doctor`, and prints a report (`--json` for scripts) with the way back. Running
+    /// of `doctor`, and prints a report (`--json` for scripts) with the way back. Running
     /// it again continues where it stopped. Exit code 0 done, 1 failed or refused, 2 invalid
     /// configuration, 3 done except for some tenant databases.
     Upgrade(commands::upgrade::Arguments),
 
-    /// Restore a backup made by `autoxide backup` into a new, empty database.
+    /// Restore a backup made by `backup` into a new, empty database.
     ///
     /// Restores into the database of `DATABASE_URL` (which gets every migration first)
     /// and the file storage configured now — they may differ from the backed-up server.
@@ -176,7 +176,7 @@ enum Command {
 
     /// Run the HTTP server until it receives Ctrl-C or SIGTERM.
     ///
-    /// Refuses to start while a migration has not been applied: run `autoxide migrate up`
+    /// Refuses to start while a migration has not been applied: run `migrate up`
     /// first, or set AUTOXIDE_MIGRATE_ON_START=true. On start it can also create the first
     /// administrator (AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL) and run maintenance tasks
     /// (AUTOXIDE_STARTUP_TASKS). On shutdown, it first keeps handling requests for
@@ -187,27 +187,27 @@ enum Command {
 
     /// List or run the maintenance tasks that modules declare.
     ///
-    /// `autoxide task` lists every task with its arguments; `autoxide task <module>.<task>
-    /// [name=value …]` runs one, e.g. `autoxide task address.import path=./units`.
+    /// `task` lists every task with its arguments; `task <module>.<task>
+    /// [name=value …]` runs one, e.g. `task address.import path=./units`.
     /// Runs with the rights of whoever operates the server. Exits with status 64 when the task
-    /// or an argument is wrong, 1 when the task fails. Run `autoxide migrate up` first.
+    /// or an argument is wrong, 1 when the task fails. Run `migrate up` first.
     Task(commands::task::Arguments),
 
     /// Encrypt stored secrets again with the current key (after rotating AUTOXIDE_SECRET_KEY).
     ///
-    /// `autoxide secrets reseal` encrypts again every sealed column the modules declare, then
-    /// reports which old key of AUTOXIDE_SECRET_KEY_PREVIOUS stored values still need. `autoxide
-    /// secrets remove-generated-key` removes the root key generated earlier in the database once
-    /// AUTOXIDE_SECRET_KEY is set. `autoxide secrets reinstate-key` returns to a root key that
-    /// `reseal` retired. Run `autoxide migrate up` first.
+    /// `secrets reseal` encrypts again every sealed column the modules declare, then
+    /// reports which old key of AUTOXIDE_SECRET_KEY_PREVIOUS stored values still need.
+    /// `secrets remove-generated-key` removes the root key generated earlier in the database once
+    /// AUTOXIDE_SECRET_KEY is set. `secrets reinstate-key` returns to a root key that
+    /// `reseal` retired. Run `migrate up` first.
     Secrets(commands::secrets::Arguments),
 
     /// Manage the keys that encrypt data at rest: create tenant keys, show them, rotate the
     /// installation key.
     ///
-    /// `autoxide keys init` creates the key of every tenant in AUTOXIDE_KEY_STORE; `autoxide
-    /// keys status` shows them; `autoxide keys rotate-kek` wraps them again after rotating
-    /// AUTOXIDE_SECRET_KEY. Run `autoxide migrate up` first.
+    /// `keys init` creates the key of every tenant in AUTOXIDE_KEY_STORE;
+    /// `keys status` shows them; `keys rotate-kek` wraps them again after rotating
+    /// AUTOXIDE_SECRET_KEY. Run `migrate up` first.
     Keys(commands::keys::Arguments),
 
     /// Manage the tenants (customers) of the installation: create, list, show, suspend, resume.
@@ -272,7 +272,8 @@ impl Autoxide {
         Self { name: "autoxide", version: env!("CARGO_PKG_VERSION"), extra: Vec::new() }
     }
 
-    /// The program name shown by `--help` and `--version` (default `autoxide`).
+    /// The program name (default `autoxide`): shown by `--help` and `--version`, and used in the
+    /// commands that messages tell the operator to run (`acme migrate up`).
     pub fn name(mut self, name: &'static str) -> Self {
         self.name = name;
         self
@@ -310,9 +311,10 @@ impl Autoxide {
         I: IntoIterator<Item = T>,
         T: Into<OsString> + Clone,
     {
+        // Tên đặt trước mọi thứ khác: lời nhắc lệnh trong lỗi, `doctor`, log khởi động đều đọc nó.
+        autoxide_host::program::set_name(self.name);
         // `get_matches_from` tự xử lý `--help`, `--version` và tham số sai (in rồi thoát).
-        let matches =
-            Cli::command().name(self.name).version(self.version).get_matches_from(arguments);
+        let matches = command_named(self.name).version(self.version).get_matches_from(arguments);
         let cli = match Cli::from_arg_matches(&matches) {
             Ok(cli) => cli,
             Err(error) => error.exit(),
@@ -328,6 +330,20 @@ impl Autoxide {
 // Cây lệnh đầy đủ của chương trình chính thức (nguồn của `docs/cli.json`).
 fn cli_command() -> clap::Command {
     Cli::command()
+}
+
+// Lệnh clap mang tên chương trình, kèm các ví dụ trong `--help` nhắc đúng tên đó.
+fn command_named(name: &'static str) -> clap::Command {
+    Cli::command()
+        .name(name)
+        .mut_subcommand("demo", |demo| demo.after_help(commands::demo::after_help(name)))
+        .mut_subcommand("user", |user| {
+            user.mut_subcommand("create", |create| {
+                create.mut_arg("password_stdin", |arg| {
+                    arg.help(commands::user::password_stdin_help(name))
+                })
+            })
+        })
 }
 
 fn dispatch(command: Command) -> ExitCode {
@@ -362,6 +378,20 @@ fn dispatch(command: Command) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_mang_ten_chuong_trinh() {
+        let mut command = super::command_named("acme");
+        let demo =
+            command.find_subcommand_mut("demo").expect("demo").render_long_help().to_string();
+        assert!(demo.contains("acme demo") && demo.contains("acme.exe demo"));
+        assert!(!demo.contains("autoxide demo") && !demo.contains("autoxide.exe"));
+        let user = command.find_subcommand_mut("user").expect("user");
+        let create =
+            user.find_subcommand_mut("create").expect("create").render_long_help().to_string();
+        assert!(create.contains("| acme user create"));
+        assert!(!create.contains("| autoxide user"));
+    }
+
     use super::*;
     use clap::CommandFactory;
     use clap::error::ErrorKind;

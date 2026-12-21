@@ -29,12 +29,12 @@ use crate::settings::Settings;
 
 pub const MIGRATE_ON_START: Setting = Setting::new(
     "AUTOXIDE_MIGRATE_ON_START",
-    "Apply the pending migrations when `autoxide serve` starts (`true` or `false`): the main \
+    "Apply the pending migrations when the `serve` command starts (`true` or `false`): the main \
      database before the server opens its port, then every placement (tenant database) in the \
      background, as a migration run (`GET /api/v1/kernel/placements/migrations` shows it); \
      tenants of a placement not migrated yet get 503 until it is. Servers starting at the same \
      time take turns (a lock), so only one applies them. Handy for one server or a first try; in \
-     production prefer running `autoxide migrate up --all` once per deployment, before starting \
+     production prefer running `migrate up --all` once per deployment, before starting \
      the servers.",
 )
 .stable()
@@ -42,7 +42,7 @@ pub const MIGRATE_ON_START: Setting = Setting::new(
 
 pub const BOOTSTRAP_ADMIN_EMAIL: Setting = Setting::new(
     "AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL",
-    "When set, and the default tenant has no administrator yet, `autoxide serve` creates an \
+    "When set, and the default tenant has no administrator yet, the `serve` command creates an \
      administrator account with this email on start; once an administrator exists it does \
      nothing. The password comes from AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD or \
      AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE; with neither, a random password is generated and \
@@ -72,7 +72,7 @@ pub const BOOTSTRAP_ADMIN_PASSWORD_FILE: Setting = Setting::new(
 
 pub const BOOTSTRAP_ADMIN_PASSWORD_OUT: Setting = Setting::new(
     "AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_OUT",
-    "File where `autoxide serve` writes the email and generated password of the first \
+    "File where the `serve` command writes the email and generated password of the first \
      administrator when AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL is set without a password; readable only \
      by the server's user. Relative paths start from the working directory (in the Docker image, \
      the data volume). Delete it once the password is changed.",
@@ -81,9 +81,9 @@ pub const BOOTSTRAP_ADMIN_PASSWORD_OUT: Setting = Setting::new(
 
 pub const STARTUP_TASKS: Setting = Setting::new(
     "AUTOXIDE_STARTUP_TASKS",
-    "Maintenance tasks `autoxide serve` runs on start, after the migrations and the first \
-     administrator: comma-separated `<module>.<task>` names, run without arguments (see \
-     `autoxide task`). Each must be safe to run again: e.g. `address.import` loads the reference \
+    "Maintenance tasks the `serve` command runs on start, after the migrations and the first \
+     administrator: comma-separated `<module>.<task>` names, run without arguments (see the \
+     `task` command). Each must be safe to run again: e.g. `address.import` loads the reference \
      data shipped with the server and changes nothing the second time. Empty: none.",
 )
 .stable()
@@ -91,11 +91,11 @@ pub const STARTUP_TASKS: Setting = Setting::new(
 
 pub const UNCHECKED_PLACEMENTS: Setting = Setting::new(
     "AUTOXIDE_UNCHECKED_PLACEMENTS",
-    "Placements (tenant databases, by name) that `autoxide serve` may start without checking, when it \
+    "Placements (tenant databases, by name) that the `serve` command may start without checking, when it \
      cannot reach them, for data of modules that are not selected (see AUTOXIDE_MODULES). Without it, one \
      unreachable placement stops the whole server, because a module turned off by mistake would silently \
      hide its data from that placement's tenants. A listed placement that can be reached is still checked. \
-     Remove the name once the placement is back, and run `autoxide doctor` to check it. Comma-separated; \
+     Remove the name once the placement is back, and run `doctor` to check it. Comma-separated; \
      empty: none.",
 )
 .with_example("eu-1");
@@ -104,7 +104,7 @@ pub const UNCHECKED_PLACEMENTS: Setting = Setting::new(
 // thuộc module nào). Chỉ `autoxide doctor` dùng.
 pub const UPDATE_CHECK: Setting = Setting::new(
     "AUTOXIDE_UPDATE_CHECK",
-    "Let `autoxide doctor` ask the project's GitHub page whether a newer release exists (`true`, or \
+    "Let the `doctor` command ask the project's GitHub page whether a newer release exists (`true`, or \
      `false` to turn it off). One HTTPS request of at most 3 seconds, made only by `doctor` (never by `serve`), \
      that sends nothing about this installation: no version, no host name, no identifier. Set \
      `false` on servers without Internet access or when you track releases another way.",
@@ -325,7 +325,7 @@ async fn queue_placement_migrations(runtime: &Runtime) {
         Ok(None) => {}
         Err(error) => tracing::warn!(
             error = %crate::commands::describe_error(&error),
-            "cannot queue the placement migrations; run `autoxide migrate up --all`"
+            "cannot queue the placement migrations; run `{program} migrate up --all`", program = autoxide_kernel::program::name()
         ),
     }
 }
@@ -470,8 +470,9 @@ async fn run_tasks(runtime: &Runtime, names: &[String]) -> Result<(), String> {
                 continue;
             }
             return Err(format!(
-                "AUTOXIDE_STARTUP_TASKS: there is no task `{name}`; run `autoxide task` to list \
-                 them"
+                "AUTOXIDE_STARTUP_TASKS: there is no task `{name}`; run `{program} task` to list \
+                 them",
+                program = autoxide_kernel::program::name()
             ));
         };
         let args = task

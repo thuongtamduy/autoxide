@@ -189,6 +189,8 @@ autoxide_kernel::config::parse_in_range
 autoxide_kernel::config::parse_bool
 autoxide_kernel::config::DatabaseBackend
 autoxide_kernel::i18n
+autoxide_kernel::program::command
+autoxide_kernel::program::name
 
 # ---- đa khách ----
 autoxide_kernel::tenancy::TenantContext

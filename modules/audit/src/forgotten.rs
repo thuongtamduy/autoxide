@@ -271,10 +271,11 @@ where
 pub(crate) fn rotation_unfinished(tenant: TenantKey) -> Error {
     Error::internal(format!(
         "the audit chain key of tenant {} was rotated but its account-deletion proofs are not signed again yet; \
-         nothing is appended. If you started that rotation, finish it with `autoxide task audit.rotate_chain_key \
+         nothing is appended. If you started that rotation, finish it with `{program} task audit.rotate_chain_key \
          confirm=true resume=true`; if nobody did, do NOT resume it — someone with write access to the database may \
          have changed the chain head: restore it from a backup",
-        tenant.as_uuid()
+        tenant.as_uuid(),
+        program = autoxide_kernel::program::name()
     ))
 }
 

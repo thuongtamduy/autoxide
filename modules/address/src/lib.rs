@@ -109,7 +109,7 @@ impl autoxide_kernel::unstable::doctor::Probe for Dataset {
                      server.",
                     dataset.title, dataset.effective_from
                 ))
-                .with_hint("Run `autoxide task address.import` to import the shipped list.")
+                .with_hint(format!("Run `{}` to import the shipped list.", autoxide_kernel::program::command("task address.import")))
             }
             Ok(Some(dataset)) => Finding::ok(format!(
                 "{} ({} provinces, {} communes), in force from {}, from {} retrieved on {}.",
@@ -121,7 +121,10 @@ impl autoxide_kernel::unstable::doctor::Probe for Dataset {
                 dataset.retrieved_on
             )),
             Ok(None) => Finding::warning("No list of administrative units is imported: addresses cannot be checked.")
-                .with_hint("Run `autoxide task address.import` to import the list shipped with the server (see docs/ADDRESS.md)."),
+                .with_hint(format!(
+                    "Run `{}` to import the list shipped with the server (see docs/ADDRESS.md).",
+                    autoxide_kernel::program::command("task address.import")
+                )),
             Err(error) => Finding::failed(format!("cannot read the administrative units: {error}")),
         }
     }

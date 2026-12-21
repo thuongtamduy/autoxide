@@ -102,7 +102,8 @@ where
         {
             return Err(Error::internal(format!(
                 "the audit log of the source tenant was tampered with at entry #{sequence} \
-                 ({reason}): it is not copied to the target; run `autoxide doctor`"
+                 ({reason}): it is not copied to the target; run `{program} doctor`",
+                program = autoxide_kernel::program::name()
             )));
         }
         Ok(SourceRows { handle, tenant, after: None, done: false })
@@ -384,7 +385,8 @@ where
     {
         return Err(Error::internal(format!(
             "the audit log of the target tenant was tampered with at entry #{sequence} ({reason}): \
-             nothing is copied; run `autoxide doctor`"
+             nothing is copied; run `{program} doctor`",
+            program = autoxide_kernel::program::name()
         )));
     }
     // Lượt xoay khoá chuỗi của khách nhận chưa xong: không nối (bằng chứng chưa ký lại sẽ không còn được nhận).

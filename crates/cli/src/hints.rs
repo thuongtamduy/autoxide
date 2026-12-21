@@ -187,6 +187,10 @@ const FIXES: &[(&str, &str)] = &[
         "Use the public path (`autoxide_kernel::db::…`, `autoxide_kernel::http::…`); `__private` is only for code the kernel's macros generate.",
     ),
     (
+        "program-name",
+        "Write the command as `{program} …` in an error message or its translation (filled with the program's name), or build it with `autoxide_kernel::program::command(\"…\")` in other text.",
+    ),
+    (
         "publish-ready",
         "Fill the missing crates.io field in the crate's Cargo.toml (description, license, repository, readme…), and keep the `version` pins in [workspace.dependencies] equal to the workspace version.",
     ),

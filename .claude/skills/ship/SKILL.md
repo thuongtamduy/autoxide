@@ -43,8 +43,9 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 - **Phiên con tự gộp vào `develop`** (chủ dự án): làm trên nhánh riêng tách từ `origin/develop`, test cả hai database,
   rồi:
   1. Việc chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly khách, migration: **kiểm độc lập** trước — gọi một
-     agent khác (Agent tool) chỉ đọc diff và hợp đồng, không đưa kết luận của mình; sửa mọi lỗi nó nêu, lỗi đã sửa
-     thì cho kiểm lại. Rủi ro nhỏ không sửa thì nêu trong tin báo phiên điều phối (bước 4).
+     agent khác (Agent tool) chỉ đọc diff và hợp đồng, không đưa kết luận của mình. **Một vòng** (chủ dự án,
+     21/12/2026): sửa mục chặn / cao / nên sửa, rồi **một** vòng xem lại phần đã sửa chỉ khi có mục chặn hay cao; mục
+     thấp sửa luôn nếu rẻ, không mở vòng kiểm mới. Rủi ro nhỏ không sửa thì nêu trong tin báo phiên điều phối (bước 4).
   2. `git fetch origin develop && git merge origin/develop`; xung đột ở baseline (`xtask/*.txt`) thì lấy bản
      `develop` rồi áp đúng phần giảm của mình; nhánh đổi API thì `cargo xtask sdk`.
   3. `cargo xtask check` (và `cargo xtask regen --check` nếu đổi cấu hình / API / migration), rồi
@@ -55,7 +56,10 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   con đã xong. Nhánh `claude/*` đã gộp hết vào `develop` do workflow `prune-branches.yml` tự xoá; chỉ nhánh lô
   `claude/batch-*` và nhánh phát hành còn lại thì liệt kê để chủ dự án xoá.
   - **Nhịp gộp vào `develop`** (chủ dự án, 13/12/2026): nhánh con xanh `./gate.sh --quick` + test vừa viết (chạm
-    database thì chạy thêm trên Postgres local) là gộp; **không** dispatch CI `databases=all` cho nhánh con trước khi
+    database thì chạy thêm trên Postgres local) là gộp. **Trên máy chỉ chạy test vừa viết hay sửa**, không chạy bộ test
+    cả workspace hay cả crate lớn (chủ dự án, 21/12/2026: chạy cả bộ trên máy 4 nhân, cả hai database, lặp mỗi vòng sửa
+    là chỗ làm chậm chính) — CI `develop` chạy mọi test SQLite, CI PR lô chạy Postgres; phiên con xem CI `develop` của
+    commit mình, đỏ thì sửa ngay; **không** dispatch CI `databases=all` cho nhánh con trước khi
     gộp — CI đầy đủ chạy ở PR lô / `main`. Kiểm độc lập (bước 1 ở trên) vẫn bắt buộc với việc chạm bảo mật / phân quyền,
     tiền, thuế, chứng từ, cách ly khách, migration.
   - **Báo chủ dự án bằng số đã tra:** thời gian CI, tốc độ, số test… lấy từ nguồn thật (`gh api …/actions/runs`,
@@ -63,11 +67,11 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     "đã kiểm" (tự xem diff / chạy / đọc CI) với "phiên con báo".
   - **Brief giao việc chép kèm các luật hay làm phiên con bị trả về** (chủ dự án, 13/12/2026 — giảm vòng trả về): không
     thêm dòng vào baseline `xtask/` (thiếu khả năng thì thêm API kernel); test không assert giờ thật (`elapsed()`), đo bằng
-    bộ đếm cố định; số liệu báo cáo lấy từ lệnh đã chạy, không tra được thì "chưa biết"; chạy test cả hai database
-    (`TEST_DATABASE_URL` Postgres local); vùng file được sửa / không được sửa (nêu phiên song song); việc chạm bảo mật /
+    bộ đếm cố định; số liệu báo cáo lấy từ lệnh đã chạy, không tra được thì "chưa biết"; chạy test vừa viết hay sửa trên
+    cả hai database (`TEST_DATABASE_URL` Postgres local), không chạy cả bộ; vùng file được sửa / không được sửa (nêu phiên song song); việc chạm bảo mật /
     phân quyền / cách ly khách / migration / dữ liệu cá nhân thì phiên con **tự gọi subagent kiểm độc lập trước khi báo
-    xong** (brief chỉ gồm nhánh, phạm vi diff, hợp đồng — không kèm kết luận), sửa hết mục chặn / nên sửa; điều phối
-    vẫn kiểm lần cuối. Chạy song song nhiều phiên (3–5) khi vùng file tách được. Brief nêu cách gộp **đúng như mục
+    xong** (brief chỉ gồm nhánh, phạm vi diff, hợp đồng — không kèm kết luận), một vòng như bước 1; điều phối
+    vẫn kiểm lần cuối. Việc nhỏ: mỗi phiên 1–3 mục; chạy song song nhiều phiên (3–5) khi vùng file tách được. Brief nêu cách gộp **đúng như mục
     "Phiên con tự gộp vào `develop`"** ở trên (chủ dự án giữ cách này, 14/12/2026) — không viết "chỉ push nhánh, báo SHA";
     điều phối đọc lại diff sau khi phiên con gộp, có lỗi thì giao sửa tiếp.
 - Gộp vào `main` **theo lô lớn, bằng nhánh lô cố định** (chủ dự án): nhiều phiên con gộp vào `develop` liên tục, nên PR

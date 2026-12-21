@@ -39,11 +39,11 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Err(Failure::Usage(message))) => {
-            eprintln!("autoxide task: {message}");
+            eprintln!("{} task: {message}", autoxide_kernel::program::name());
             ExitCode::from(EXIT_USAGE)
         }
         Ok(Err(Failure::Run(message))) => {
-            eprintln!("autoxide task: {message}");
+            eprintln!("{} task: {message}", autoxide_kernel::program::name());
             ExitCode::from(EXIT_FAILURE)
         }
         Err(error) => report_failure(&error),
@@ -66,7 +66,8 @@ async fn execute(modules: &Modules, name: Option<&str>, raw: &[String]) -> Resul
     };
     let Some((_, task)) = tasks.iter().find(|(full, _)| full == name) else {
         return Err(Failure::Usage(format!(
-            "there is no task `{name}`; run `autoxide task` to list them"
+            "there is no task `{name}`; run `{program} task` to list them",
+            program = autoxide_kernel::program::name()
         )));
     };
     let args = task.parse(raw).map_err(|error| Failure::Usage(error.to_string()))?;
@@ -79,7 +80,10 @@ fn list(tasks: &[(String, Task)]) -> String {
     if tasks.is_empty() {
         return "No module declares a task.".to_owned();
     }
-    let mut out = String::from("Tasks (run one with `autoxide task <name> [argument=value …]`):\n");
+    let mut out = format!(
+        "Tasks (run one with `{program} task <name> [argument=value …]`):\n",
+        program = autoxide_kernel::program::name()
+    );
     for (name, task) in tasks {
         out.push_str(&format!("\n{name} {}\n    {}\n", task.usage(), task.description));
         for argument in &task.arguments {

@@ -15,8 +15,12 @@ pub(crate) struct PlacementHealth {
     pub registry: DatabaseRegistry,
 }
 
-const FIX: &str = "Run `autoxide migrate up --all` (or `POST /api/v1/kernel/placements/migrations`); it \
-                   names the placement that fails and why.";
+fn fix() -> String {
+    format!(
+        "Run `{}` (or `POST /api/v1/kernel/placements/migrations`); it names the placement that fails and why.",
+        crate::program::command("migrate up --all")
+    )
+}
 
 #[async_trait::async_trait]
 impl Probe for PlacementHealth {
@@ -68,7 +72,7 @@ impl Probe for PlacementHealth {
                 ));
             }
         }
-        Finding::failed(problems.join("; ")).with_hint(FIX)
+        Finding::failed(problems.join("; ")).with_hint(fix())
     }
 }
 

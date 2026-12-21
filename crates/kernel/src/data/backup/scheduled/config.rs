@@ -13,7 +13,7 @@ pub const INTERVAL_HOURS: Setting = Setting::new(
     "AUTOXIDE_BACKUP_INTERVAL_HOURS",
     "Back up every database automatically every this many hours (1 to 720) into the file storage \
      (module `files`, a directory or S3) under `kernel/backups/`; `0` turns scheduled backups \
-     off. `autoxide doctor` warns when the newest backup is older than twice this.",
+     off. The `doctor` command warns when the newest backup is older than twice this.",
 )
 .stable()
 .with_default("24");
@@ -51,7 +51,7 @@ pub const SPEED_PERCENT: Setting = Setting::new(
      between batches, so the server keeps more CPU for requests while the backup runs, and the \
      backup takes about 100/this times as long (its time limit stretches the same way). Unset: 50 \
      on SQLite, 100 (no rest) on PostgreSQL, where the cost to requests is the backup's open \
-     snapshot rather than CPU, and resting only keeps it open longer. `autoxide backup` always runs \
+     snapshot rather than CPU, and resting only keeps it open longer. The `backup` command always runs \
      at full speed.",
 );
 

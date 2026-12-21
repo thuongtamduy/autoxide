@@ -60,16 +60,16 @@ enum BackupAction {
     /// the SHA-256 recorded in its `backup.json` (with `--all`, the placements inside too).
     ///
     /// Needs no database and no configuration. Exits with status 1 and names the first damaged or missing file
-    /// when the backup is not intact. `autoxide restore` runs the same check before it touches the database.
+    /// when the backup is not intact. `restore` runs the same check before it touches the database.
     Verify {
-        /// Directory made by `autoxide backup` (or one placement's `placements/<name>/` inside it).
+        /// Directory made by `backup` (or one placement's `placements/<name>/` inside it).
         directory: PathBuf,
     },
 }
 
 #[derive(Debug, Clone, clap::Args)]
 pub struct RestoreArguments {
-    /// Directory made by `autoxide backup` (for `--placement`: one made with `--all`, or its
+    /// Directory made by `backup` (for `--placement`: one made with `--all`, or its
     /// `placements/<name>/`).
     directory: PathBuf,
     /// Restore the backup of this tenant database (placement) into that same placement, whose database
@@ -399,8 +399,9 @@ async fn skipped_placements(
     tracing::warn!(placements = others.join(","), "backup does not copy dedicated placements");
     Ok(format!(
         "WARNING: only the main database was copied. The databases of these placements were NOT: \
-         {}. Run `autoxide backup --all` to back them up too, with their own file storage.\n",
-        others.join(", ")
+         {}. Run `{program} backup --all` to back them up too, with their own file storage.\n",
+        others.join(", "),
+        program = autoxide_kernel::program::name()
     ))
 }
 
@@ -414,7 +415,8 @@ pub(crate) async fn run_restore(settings: Settings, directory: PathBuf) -> Resul
     if let Some(name) = manifest["placement"]["name"].as_str() {
         return Err(format!(
             "this is the backup of placement `{name}`, not of the main database; restore it with \
-             `autoxide restore <directory> --placement {name}`"
+             `{program} restore <directory> --placement {name}`",
+            program = autoxide_kernel::program::name()
         ));
     }
     let migrator = settings.modules.migrator().map_err(|error| error.to_string())?;

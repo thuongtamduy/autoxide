@@ -60,9 +60,9 @@ pub(super) fn fresh_install_warning(parent: &Path) -> Option<String> {
             "the database is empty, so this is a NEW INSTALL (nothing to upgrade) — yet `{}` holds {} backup(s) \
              from earlier upgrades. If this is not a first install, the database is probably the wrong one (a \
              new database after a PostgreSQL major version change, an unmounted volume or a wrong DATABASE_URL): \
-             stop the server and fix that, or restore the newest backup with `autoxide restore`",
+             stop the server and fix that, or restore the newest backup with `{program} restore`",
             parent.display(),
-            earlier.len()
+            earlier.len(), program = autoxide_kernel::program::name()
         )
     })
 }

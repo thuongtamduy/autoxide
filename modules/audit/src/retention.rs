@@ -295,8 +295,8 @@ async fn prune_batch(
             transaction.rollback().await?;
             return Err(Error::internal(format!(
                 "the audit log of tenant {} has an entry inserted outside the chain: nothing is removed; run \
-                 `autoxide doctor`",
-                tenant.id()
+                 `{program} doctor`",
+                tenant.id(), program = autoxide_kernel::program::name()
             )));
         }
         // Lô đầu chuỗi theo index `(tenant_id, sequence)`; giữ phần liền mạch đã quá hạn.
@@ -335,8 +335,8 @@ async fn prune_batch(
                 transaction.rollback().await?;
                 return Err(Error::internal(format!(
                     "the audit log of tenant {} was tampered with at entry #{sequence} ({reason}): nothing is \
-                     removed; run `autoxide doctor`",
-                    tenant.id()
+                     removed; run `{program} doctor`",
+                    tenant.id(), program = autoxide_kernel::program::name()
                 )));
             }
         }

@@ -92,7 +92,7 @@ impl Cleared {
                 tracing::warn!(
                     tenant_id = %tenant,
                     "the audit chain keys of a tenant kept changing while its entries with unkeyed hashes were being \
-                     cleared; run `autoxide task audit.clear_unkeyed_hashes` again"
+                     cleared; run `{program} task audit.clear_unkeyed_hashes` again", program = autoxide_kernel::program::name()
                 );
                 self.pending.push(tenant);
             }
@@ -105,7 +105,7 @@ impl Cleared {
                     tenant_id = %tenant,
                     reason,
                     "the audit chain of a tenant does not verify: its entries with unkeyed hashes are left as they \
-                     are; repair the chain (`autoxide doctor`), then run `autoxide task audit.clear_unkeyed_hashes`"
+                     are; repair the chain (`{program} doctor`), then run `{program} task audit.clear_unkeyed_hashes`", program = autoxide_kernel::program::name()
                 );
                 self.skipped.push((tenant, reason));
             }

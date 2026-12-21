@@ -193,7 +193,10 @@ async fn restore_into(
         .into_iter()
         .find(|found| found.name == name && found.id != MAIN_PLACEMENT.as_uuid())
         .ok_or_else(|| {
-            format!("there is no placement `{name}`; add it first (`autoxide placement add`)")
+            format!(
+                "there is no placement `{name}`; add it first (`{program} placement add`)",
+                program = autoxide_kernel::program::name()
+            )
         })?;
     let meant = &manifest["placement"];
     if meant["name"].as_str() != Some(name)
@@ -242,7 +245,7 @@ async fn restore_into(
                 let _ = source.close().await;
                 return Err(format!(
                     "this backup of placement `{name}` holds files, but the placement has no file storage of its \
-                     own: a backup made by `autoxide backup` has none in that case"
+                     own: a backup made by `{program} backup` has none in that case", program = autoxide_kernel::program::name()
                 ));
             }
             None => super::backup::file_store(runtime),

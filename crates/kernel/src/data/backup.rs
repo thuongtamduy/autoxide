@@ -280,7 +280,8 @@ pub async fn write_backup_of(
                     "these tables hold rows but belong to no module of this program, so a backup cannot hold \
                      them: {listed}. Install the program that has their module (a turned-off module is backed up \
                      too), drop the tables if their data is not needed, or back up without them \
-                     (`--leave-out-unowned` of `autoxide backup` or `autoxide upgrade`)"
+                     (`--leave-out-unowned` of `{program} backup` or `{program} upgrade`)",
+                    program = crate::program::name()
                 )));
             }
             UnownedTables::LeaveOut => {

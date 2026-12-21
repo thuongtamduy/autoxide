@@ -68,7 +68,9 @@ curl -sS $API/api/v1/auth/me/mfa/totp/confirm -H "Authorization: Bearer $TOKEN" 
   --json '{"code":"<6 digits from the app>"}'     # keep the recovery codes it answers
 ```
 
-The same token works from then on; later sign-ins take the two steps above.
+The same token works from then on; later sign-ins take the two steps above. A code works once: right after
+`confirm`, wait for the next code (30 seconds) before signing in again, or `auth.invalid_mfa_code` ("wrong, expired
+or already used") answers.
 
 Give the role to a user with `PUT /api/v1/auth/users/{id}/roles`. Every endpoint, its fields and its permission are
 in `/api/docs`; task guides are in [`guides/`](guides/README.md).
@@ -122,6 +124,15 @@ cargo autoxide new bookmarks     # module `bookmarks`, server `acme`, tests, CI,
 cd bookmarks && ./check.sh       # format, lints, tests on SQLite; first run 10–15 min (compiles the core), then seconds
 cargo autoxide check             # the rules of the core, with how to fix each finding
 cargo run -p acme-server -- migrate up && cargo run -p acme-server -- serve
+```
+
+Need something newer than the last release (or no release exists yet)? Build on a checkout of the repository instead of
+a tag; the generated `Cargo.toml` then points at that folder by path, so switch to a tag before you share the repository:
+
+```bash
+git clone https://github.com/thuongtamduy/autoxide ~/autoxide
+cargo install --path ~/autoxide/crates/cli --locked
+cargo autoxide new bookmarks --core-path ~/autoxide
 ```
 
 `cargo autoxide new --help` lists the options. Next: [Writing a module](MODULE_GUIDE.md) explains every part, then

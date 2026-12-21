@@ -221,7 +221,8 @@ async fn rollback_locked(
     if lost > 0 && !arguments.accept_data_loss {
         return Err(format!(
             "{output}The rollback drops data ({lost} row(s) or value(s) above). Take a backup first \
-             (`autoxide backup`), then run again with `--accept-data-loss`."
+             (`{program} backup`), then run again with `--accept-data-loss`.",
+            program = autoxide_kernel::program::name()
         ));
     }
     // Bước không đo được: chưa biết mất gì, và chạy thử không xác minh được chúng chạy xong — cũng đòi xác nhận.
@@ -230,7 +231,8 @@ async fn rollback_locked(
         return Err(format!(
             "{output}The dry run could not check {unmeasured} step(s) marked \"Not measured\" above: how much \
              data they drop is unknown, and the rollback may stop partway through them (what is reverted stays \
-             reverted). Take a backup first (`autoxide backup`), then run again with `--accept-data-loss`."
+             reverted). Take a backup first (`{program} backup`), then run again with `--accept-data-loss`.",
+            program = autoxide_kernel::program::name()
         ));
     }
     if !arguments.yes {

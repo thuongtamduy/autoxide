@@ -133,8 +133,8 @@ pub(super) fn rollback_plan(report: &Report) -> Vec<String> {
     }
     if let Some(from) = from {
         steps.push(format!(
-            "Stop every server, then with THIS binary run `autoxide rollback --to {from} --dry-run`, then \
-             `autoxide rollback --to {from} --yes`, and start the servers of {from}."
+            "Stop every server, then with THIS binary run `{program} rollback --to {from} --dry-run`, then \
+             `{program} rollback --to {from} --yes`, and start the servers of {from}.", program = autoxide_kernel::program::name()
         ));
     }
     // Chạy lại: bản sao lưu của lần chạy đầu (trước khi nâng) là đường lui; bản của lần này có database chính đã ở bản mới.
@@ -151,20 +151,19 @@ pub(super) fn rollback_plan(report: &Report) -> Vec<String> {
     match (report.earlier_backup.as_deref(), backup) {
         (Some(earlier), _) => steps.push(format!(
             "Or restore the backup the first run of this upgrade took before it migrated anything ({earlier}) \
-             into new, empty databases with the binary of the earlier release (`autoxide restore`, \
-             docs/OPERATIONS.md, \"Restoring, step by step\")."
+             into new, empty databases with the binary of the earlier release (`{program} restore`, \
+             docs/OPERATIONS.md, \"Restoring, step by step\").", program = autoxide_kernel::program::name()
         )),
         (None, Some(backup)) => steps.push(format!(
             "Or restore the backup into new, empty databases with the binary of the earlier release: \
-             `autoxide restore {backup}` (and `--placement <name>` for each tenant database)."
+             `{program} restore {backup}` (and `--placement <name>` for each tenant database).", program = autoxide_kernel::program::name()
         )),
-        (None, None) if !report.recent_backups.is_empty() => steps.push(
+        (None, None) if !report.recent_backups.is_empty() => steps.push(format!(
             "Or restore the scheduled backups listed in `recent_backups` (taken before the upgrade, kept for 30 \
              days whatever AUTOXIDE_BACKUP_KEEP says) into new, empty databases with the binary of the earlier \
-             release: copy each `storage_prefix` folder out of the file storage, then `autoxide restore <directory>` (and `--placement <name>` for each tenant \
-             database); see docs/OPERATIONS.md, \"Restoring, step by step\"."
-                .to_owned(),
-        ),
+             release: copy each `storage_prefix` folder out of the file storage, then `{program} restore <directory>` (and `--placement <name>` for each tenant \
+             database); see docs/OPERATIONS.md, \"Restoring, step by step\".", program = autoxide_kernel::program::name(),
+        )),
         (None, None) => steps.push(
             "No backup was taken by this command: if `rollback --to` refuses (a migration that cannot be \
              reverted), go back with your own backup or point-in-time recovery of every database, taken before \
@@ -224,15 +223,15 @@ pub(super) fn render(report: &Report) -> String {
             if let Some(message) = &report.message {
                 out.push_str(&format!("{message}\n"));
             }
-            out.push_str(
+            out.push_str(&format!(
                 "The main database is upgraded; the tenant databases not migrated are left behind (their \
-                 tenants get 503 tenant_maintenance). Fix the cause and run `autoxide upgrade` again: what is \
-                 applied is skipped.\n",
-            );
+                 tenants get 503 tenant_maintenance). Fix the cause and run `{program} upgrade` again: what is \
+                 applied is skipped.\n", program = autoxide_kernel::program::name(),
+            ));
         }
         Outcome::Failed => out.push_str(&format!(
-            "The main database could not be upgraded: {}\nFix the cause and run `autoxide upgrade` again.\n",
-            report.message.as_deref().unwrap_or("")
+            "The main database could not be upgraded: {}\nFix the cause and run `{program} upgrade` again.\n",
+            report.message.as_deref().unwrap_or(""), program = autoxide_kernel::program::name()
         )),
         Outcome::UpToDate | Outcome::Refused => {}
     }
@@ -240,7 +239,10 @@ pub(super) fn render(report: &Report) -> String {
         out.push_str(&format!("Removed old backup: {path}\n"));
     }
     if !report.doctor_failed.is_empty() {
-        out.push_str("Checks of `autoxide doctor` that fail after the upgrade:\n");
+        out.push_str(&format!(
+            "Checks of `{program} doctor` that fail after the upgrade:\n",
+            program = autoxide_kernel::program::name()
+        ));
         for check in &report.doctor_failed {
             out.push_str(&format!("  {}: {}\n", check.name, check.message));
         }

@@ -26006,7 +26006,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List what needs attention on the server (platform staff only): the `autoxide doctor` checks that are not fine (mail server, file storage, signing keys…), failed ones first, each with what to do. Results are kept for a minute; `refresh: true` runs the checks now.",
+      "description": "List what needs attention on the server (platform staff only): the `doctor` command's checks that are not fine (mail server, file storage, signing keys…), failed ones first, each with what to do. Results are kept for a minute; `refresh: true` runs the checks now.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Whether to run the checks again, for `kernel.list_ops_alerts`.",

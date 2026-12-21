@@ -57,7 +57,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Err(message)) => {
-            eprintln!("autoxide keys: {message}");
+            eprintln!("{} keys: {message}", autoxide_kernel::program::name());
             ExitCode::from(EXIT_FAILURE)
         }
         Err(error) => report_failure(&error),
@@ -87,11 +87,13 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
                     .await
                     .map_err(|error| format!("tenant {}: {}", tenant.slug(), error.message()))?;
                 let state = match state {
-                    TenantKeyState::None => "no key (run `autoxide keys init`)",
-                    TenantKeyState::Ready => "key ready",
-                    TenantKeyState::Missing => "KEY MISSING from the key store",
-                    TenantKeyState::Destroyed => "key destroyed",
-                    _ => "unknown",
+                    TenantKeyState::None => {
+                        format!("no key (run `{}`)", autoxide_kernel::program::command("keys init"))
+                    }
+                    TenantKeyState::Ready => "key ready".to_owned(),
+                    TenantKeyState::Missing => "KEY MISSING from the key store".to_owned(),
+                    TenantKeyState::Destroyed => "key destroyed".to_owned(),
+                    _ => "unknown".to_owned(),
                 };
                 let counts = keys
                     .counts(&database_of(&registry, tenant).await?, tenant.id())

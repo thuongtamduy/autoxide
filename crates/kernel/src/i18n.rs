@@ -340,7 +340,8 @@ fn status_titles() -> Result<HashMap<u16, String>, String> {
         .collect()
 }
 
-/// Fills every `{name}` of `template` with `params`; `None` if any placeholder has no value.
+/// Fills every `{name}` of `template` with `params` (`{program}`: the program name, unless given); `None` if any other
+/// placeholder has no value.
 ///
 /// One pass, left to right: an already-filled value is not read again, so text typed by a user (e.g. a
 /// form's reply containing `{x}` or `{id}`) cannot break the template or be substituted again.
@@ -355,7 +356,11 @@ pub(crate) fn fill_all(template: &str, params: &[(&str, &str)]) -> Option<String
         });
         match name {
             Some(name) => {
-                let (_, value) = params.iter().find(|(key, _)| *key == name)?;
+                let value = params
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| *value)
+                    .or_else(|| crate::program::value_of(name))?;
                 text.push_str(value);
                 rest = &after[name.len() + 1..];
             }

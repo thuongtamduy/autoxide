@@ -172,7 +172,7 @@ pub(crate) fn tools(alerts: Arc<Alerts>) -> Vec<crate::mcp::Tool> {
     vec![
         crate::mcp::Tool::new(
             "list_ops_alerts",
-            "List what needs attention on the server (platform staff only): the `autoxide doctor` checks that \
+            "List what needs attention on the server (platform staff only): the `doctor` command's checks that \
              are not fine (mail server, file storage, signing keys…), failed ones first, each with what to do. \
              Results are kept for a minute; `refresh: true` runs the checks now.",
             move |_tenant: crate::tenancy::TenantContext, principal: Principal, input: AlertsInput| {

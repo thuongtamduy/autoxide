@@ -159,8 +159,9 @@ async fn execute_main(
             .collect();
         if !behind.is_empty() {
             report.push_str(&format!(
-                "Placements still waiting: {}. Run `autoxide migrate up --all`.\n",
-                behind.join(", ")
+                "Placements still waiting: {}. Run `{program} migrate up --all`.\n",
+                behind.join(", "),
+                program = autoxide_kernel::program::name()
             ));
         }
     }
@@ -211,10 +212,11 @@ fn render_failures(failed: &[PlacementFailure]) -> String {
     for failure in failed {
         output.push_str(&format!("  {}: {}\n", failure.name, failure.error));
     }
-    output.push_str(
+    output.push_str(&format!(
         "Their tenants get 503 tenant_maintenance until fixed. Fix the cause and run \
-         `autoxide migrate up --all` again: what is already applied is skipped.\n",
-    );
+         `{program} migrate up --all` again: what is already applied is skipped.\n",
+        program = autoxide_kernel::program::name(),
+    ));
     output
 }
 
@@ -307,7 +309,10 @@ fn render_lines(changed: &[(&str, &str)], verb: &str, nothing: &str) -> String {
         for (module, count) in per_module {
             output.push_str(&format!("  {module}: {count}\n"));
         }
-        output.push_str("List each one with `autoxide migrate status`.\n");
+        output.push_str(&format!(
+            "List each one with `{program} migrate status`.\n",
+            program = autoxide_kernel::program::name()
+        ));
         return output;
     }
     for (module, name) in changed {

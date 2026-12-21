@@ -15,6 +15,15 @@
 // Như `unstable.rs`: mô-đun gốc ở nhóm riêng (`data/`), ở đây chỉ mở đường. Trong kernel vẫn viết `crate::backup::…`.
 pub use crate::data::{backup, transfer};
 
+/// Naming the running program (see [`crate::program`]).
+pub mod program {
+    /// Names the running program, once, when it starts; later calls change nothing. Returns whether this call set
+    /// it.
+    pub fn set_name(name: &'static str) -> bool {
+        crate::program::set_name(name)
+    }
+}
+
 /// Opening a database: its error, and what only the binary and the test kit ask of it (whether a SQLite file is still
 /// empty, counting the statements a piece of work runs).
 pub mod database {

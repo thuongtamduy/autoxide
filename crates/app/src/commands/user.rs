@@ -15,6 +15,14 @@ use super::{report_failure, report_invalid_configuration, run_with_observability
 use crate::runtime::{self, Migrations};
 use crate::settings::{self, Settings};
 
+// Mô tả cờ `--password-stdin` của `user create`, dựng theo tên chương trình đang chạy.
+pub fn password_stdin_help(program: &str) -> String {
+    format!(
+        "Read the password from the first line of standard input instead of generating one: \
+`printf '%s' \"$PASSWORD\" | {program} user create …`."
+    )
+}
+
 #[derive(Debug, clap::Args)]
 pub struct Arguments {
     #[command(subcommand)]
@@ -26,7 +34,7 @@ pub enum Action {
     /// Create a user account and print its password.
     ///
     /// Without `--password-stdin`, a strong random password is generated and printed
-    /// once. Run `autoxide migrate up` first.
+    /// once. Run `migrate up` first.
     Create {
         /// Email of the account; it is also the sign-in name.
         #[arg(long)]
@@ -39,7 +47,7 @@ pub enum Action {
         #[arg(long)]
         admin: bool,
         /// Read the password from the first line of standard input instead of
-        /// generating one: `printf '%s' "$PASSWORD" | autoxide user create …`.
+        /// generating one (see the example below).
         #[arg(long)]
         password_stdin: bool,
         /// Short name (slug) of the tenant the account belongs to. Defaults to the default
@@ -49,9 +57,9 @@ pub enum Action {
     },
     /// Invite someone by email, with roles of the tenant.
     ///
-    /// The mail goes out shortly (the server must be running its worker, or run `autoxide jobs`);
+    /// The mail goes out shortly (the server must be running its worker, or run `jobs`);
     /// the link can be used once, within `AUTOXIDE_AUTH_INVITATION_DAYS` days. Run
-    /// `autoxide migrate up` first.
+    /// `migrate up` first.
     Invite {
         /// Email to invite.
         #[arg(long)]
@@ -226,7 +234,7 @@ async fn invite(
     ))
 }
 
-/// `autoxide user reset-mfa`.
+/// `user reset-mfa`.
 /// Việc khôi phục tài khoản của người vận hành, qua `AccountRecovery` của module `auth`.
 enum Recovery {
     ResetMfa(String),

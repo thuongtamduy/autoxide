@@ -70,9 +70,10 @@ pub(crate) async fn copy(settings: Settings, mut target: DatabaseConfig) -> Resu
     if !pending.is_empty() {
         let _ = source.close().await;
         return Err(format!(
-            "the source database has {} migration(s) not applied; run `autoxide migrate up` \
+            "the source database has {} migration(s) not applied; run `{program} migrate up` \
              first so both databases get the same schema",
-            pending.len()
+            pending.len(),
+            program = autoxide_kernel::program::name()
         ));
     }
     // Module tắt có bảng ở nguồn (chế độ "nghỉ"): bảng của nó đi theo bản chép, không bỏ lại dữ liệu.

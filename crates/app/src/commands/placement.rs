@@ -123,7 +123,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Err(message)) => {
-            eprintln!("autoxide placement: {message}");
+            eprintln!("{} placement: {message}", autoxide_kernel::program::name());
             ExitCode::from(EXIT_FAILURE)
         }
         Err(error) => report_failure(&error),

@@ -626,7 +626,7 @@ impl Worker {
         Err(Error::not_found(
             "job_not_found",
             "Module `{module}` has no failed job with id `{id}`. List failed jobs with \
-             `autoxide jobs failed`.",
+             `{program} jobs failed`.",
         )
         .with_param("module", module)
         .with_param("id", id))

@@ -192,7 +192,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Err(message)) => {
-            eprintln!("autoxide tenant: {message}");
+            eprintln!("{} tenant: {message}", autoxide_kernel::program::name());
             ExitCode::from(EXIT_FAILURE)
         }
         Err(error) => report_failure(&error),
@@ -261,8 +261,10 @@ async fn execute(
             if let Some(error) = &aborted.error {
                 report.push_str(&format!(
                     "\nThe copied rows on `{}` could not be deleted ({error}); delete them with \
-                     `autoxide tenant purge-copy {tenant} --placement {}`.",
-                    aborted.to, aborted.to
+                     `{program} tenant purge-copy {tenant} --placement {}`.",
+                    aborted.to,
+                    aborted.to,
+                    program = autoxide_kernel::program::name()
                 ));
             }
             Ok(report)
@@ -374,8 +376,9 @@ fn describe_stray(
         Some(to) => format!("Attached {total} rows of tenant `{tenant}` to unit {to}."),
         None => format!(
             "{total} rows of tenant `{tenant}` are attached to a unit that is not in its tree; \
-             attach a table's rows with `autoxide tenant stray-units {tenant} --attach-to <unit> \
-             --table <table>`."
+             attach a table's rows with `{program} tenant stray-units {tenant} --attach-to <unit> \
+             --table <table>`.",
+            program = autoxide_kernel::program::name()
         ),
     });
     lines.join("\n")
@@ -441,9 +444,11 @@ fn describe_move(tenant: &str, moved: &TenantMove) -> String {
     );
     if moved.keep_source {
         report.push_str(&format!(
-            " The old copy stays on `{}`; delete it with `autoxide tenant purge-copy {tenant} \
+            " The old copy stays on `{}`; delete it with `{program} tenant purge-copy {tenant} \
              --placement {}`.",
-            moved.from, moved.from
+            moved.from,
+            moved.from,
+            program = autoxide_kernel::program::name()
         ));
     } else {
         report.push_str(&format!(" The old copy on `{}` was deleted.", moved.from));

@@ -51,7 +51,7 @@
 // gọi `crate::boundaries::…` như trước.
 use autoxide_cli::{
     address_keys, boundaries, i18n, library_layer, mcp_principal, metric_labels, migration_legacy,
-    permission_first, permission_prefix, scoped_check, source, tenancy, tenant_scope,
+    permission_first, permission_prefix, program_name, scoped_check, source, tenancy, tenant_scope,
     unstable_feature, workspace,
 };
 
@@ -418,6 +418,8 @@ fn check() -> ExitCode {
         violations.extend(layer.violations);
         // Đường viết migration cũ (`MigrationTrait` + `SchemaManager`) đã gỡ: chặn nó quay lại, không có chỗ cũ.
         violations.extend(migration_legacy::check(&workspace)?);
+        // Lệnh trong thông báo dùng tên chương trình đang chạy, không viết cứng `autoxide …`.
+        violations.extend(program_name::check(&workspace)?);
         // Payload event có schema, mọi event.
         violations.extend(event_payload::check(&workspace.root)?);
         // Crate dùng `autoxide_kernel::unstable::…` phải bật feature `unstable` của kernel.

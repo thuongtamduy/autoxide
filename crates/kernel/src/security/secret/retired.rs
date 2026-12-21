@@ -54,10 +54,10 @@ fn retired() -> Error {
         crate::error::ErrorKind::Internal,
         "kernel.secret_key_retired",
         "The root key in use (AUTOXIDE_SECRET_KEY, or the key generated earlier in the database when it is unset) \
-         was retired by `autoxide secrets reseal` after it encrypted every stored value with a newer key: set \
+         was retired by `{program} secrets reseal` after it encrypted every stored value with a newer key: set \
          AUTOXIDE_SECRET_KEY to the current key on every server (an old key may stay in \
-         AUTOXIDE_SECRET_KEY_PREVIOUS). To return to this key on purpose, run `autoxide secrets reinstate-key` with \
-         it, then `autoxide secrets reseal`.",
+         AUTOXIDE_SECRET_KEY_PREVIOUS). To return to this key on purpose, run `{program} secrets reinstate-key` with \
+         it, then `{program} secrets reseal`.",
     )
 }
 
@@ -65,8 +65,8 @@ fn retired() -> Error {
 fn superseded() -> Error {
     Error::conflict(
         "kernel.reseal_superseded",
-        "Another `autoxide secrets reseal` run with a different AUTOXIDE_SECRET_KEY finished first and retired this \
-         run's key, so this run retired no key; stored values may now be encrypted with either key. Run `autoxide \
+        "Another `{program} secrets reseal` run with a different AUTOXIDE_SECRET_KEY finished first and retired this \
+         run's key, so this run retired no key; stored values may now be encrypted with either key. Run `{program} \
          secrets reseal` again with the key that run kept as AUTOXIDE_SECRET_KEY (this one in \
          AUTOXIDE_SECRET_KEY_PREVIOUS).",
     )

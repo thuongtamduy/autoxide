@@ -34,7 +34,7 @@ pub fn run() -> ExitCode {
             tracing::warn!(
                 variable = %name,
                 did_you_mean = ?nearest,
-                "this AUTOXIDE_ variable is not a setting and is ignored (run `autoxide config` for the list)"
+                "this AUTOXIDE_ variable is not a setting and is ignored (run `{program} config` for the list)", program = autoxide_kernel::program::name()
             );
         }
         // Biến đặt bằng tên cũ (`Setting::renamed_from`, docs/COMPATIBILITY.md): vẫn chạy, nhắc đổi tên.

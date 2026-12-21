@@ -5,7 +5,7 @@ use super::{ConfigReader, Invalid, Setting, parse_in_range};
 
 pub const ROLE: Setting = Setting::new(
     "AUTOXIDE_PROCESS_ROLE",
-    "What `autoxide serve` runs: `all` (the API and the background work), `api` (only the \
+    "What the `serve` command runs: `all` (the API and the background work), `api` (only the \
      API) or `worker` (only background work — jobs, scheduled jobs, event delivery — plus the \
      health checks). Split them to scale the API and the workers separately; run at least one \
      process with `all` or `worker`, or background work never happens.",
