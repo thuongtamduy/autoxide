@@ -680,9 +680,9 @@
 <a href=#680 id=680 data-nosnippet>680</a>                <span class="kw">if </span>!states.is_empty() &amp;&amp; entry.pending == states.len() {
 <a href=#681 id=681 data-nosnippet>681</a>                    entry.error = <span class="prelude-val">Some</span>(<span class="string">"its database has no Autoxide tables"</span>.to_owned());
 <a href=#682 id=682 data-nosnippet>682</a>                    problems.push(<span class="macro">format!</span>(
-<a href=#683 id=683 data-nosnippet>683</a>                        <span class="string">"placement `{}` has no Autoxide tables (check its address with `autoxide placement \
+<a href=#683 id=683 data-nosnippet>683</a>                        <span class="string">"placement `{}` has no Autoxide tables (check its address with `{program} placement \
 <a href=#684 id=684 data-nosnippet>684</a>                         list`, and that its volume is mounted)"</span>,
-<a href=#685 id=685 data-nosnippet>685</a>                        placement.name
+<a href=#685 id=685 data-nosnippet>685</a>                        placement.name, program = autoxide_kernel::program::name()
 <a href=#686 id=686 data-nosnippet>686</a>                    ));
 <a href=#687 id=687 data-nosnippet>687</a>                }
 <a href=#688 id=688 data-nosnippet>688</a>            }

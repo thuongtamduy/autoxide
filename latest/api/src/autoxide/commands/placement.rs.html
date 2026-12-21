@@ -123,7 +123,7 @@
 <a href=#123 id=123 data-nosnippet>123</a>            ExitCode::SUCCESS
 <a href=#124 id=124 data-nosnippet>124</a>        }
 <a href=#125 id=125 data-nosnippet>125</a>        <span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(message)) =&gt; {
-<a href=#126 id=126 data-nosnippet>126</a>            <span class="macro">eprintln!</span>(<span class="string">"autoxide placement: {message}"</span>);
+<a href=#126 id=126 data-nosnippet>126</a>            <span class="macro">eprintln!</span>(<span class="string">"{} placement: {message}"</span>, autoxide_kernel::program::name());
 <a href=#127 id=127 data-nosnippet>127</a>            ExitCode::from(EXIT_FAILURE)
 <a href=#128 id=128 data-nosnippet>128</a>        }
 <a href=#129 id=129 data-nosnippet>129</a>        <span class="prelude-val">Err</span>(error) =&gt; report_failure(<span class="kw-2">&amp;</span>error),

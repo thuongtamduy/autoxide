@@ -60,9 +60,9 @@
 <a href=#60 id=60 data-nosnippet>60</a>            <span class="string">"the database is empty, so this is a NEW INSTALL (nothing to upgrade) — yet `{}` holds {} backup(s) \
 <a href=#61 id=61 data-nosnippet>61</a>             from earlier upgrades. If this is not a first install, the database is probably the wrong one (a \
 <a href=#62 id=62 data-nosnippet>62</a>             new database after a PostgreSQL major version change, an unmounted volume or a wrong DATABASE_URL): \
-<a href=#63 id=63 data-nosnippet>63</a>             stop the server and fix that, or restore the newest backup with `autoxide restore`"</span>,
+<a href=#63 id=63 data-nosnippet>63</a>             stop the server and fix that, or restore the newest backup with `{program} restore`"</span>,
 <a href=#64 id=64 data-nosnippet>64</a>            parent.display(),
-<a href=#65 id=65 data-nosnippet>65</a>            earlier.len()
+<a href=#65 id=65 data-nosnippet>65</a>            earlier.len(), program = autoxide_kernel::program::name()
 <a href=#66 id=66 data-nosnippet>66</a>        )
 <a href=#67 id=67 data-nosnippet>67</a>    })
 <a href=#68 id=68 data-nosnippet>68</a>}

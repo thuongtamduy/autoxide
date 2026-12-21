@@ -78,7 +78,7 @@
 <a href=#78 id=78 data-nosnippet>78</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tenant_placement_behind(placement: <span class="kw-2">&amp;</span>str) -&gt; Error {
 <a href=#79 id=79 data-nosnippet>79</a>    Error::conflict(
 <a href=#80 id=80 data-nosnippet>80</a>        <span class="string">"tenant_placement_behind"</span>,
-<a href=#81 id=81 data-nosnippet>81</a>        <span class="string">"The placement `{placement}` has migrations to apply: run `autoxide migrate up --all` \
+<a href=#81 id=81 data-nosnippet>81</a>        <span class="string">"The placement `{placement}` has migrations to apply: run `{program} migrate up --all` \
 <a href=#82 id=82 data-nosnippet>82</a>         first."</span>,
 <a href=#83 id=83 data-nosnippet>83</a>    )
 <a href=#84 id=84 data-nosnippet>84</a>    .with_param(<span class="string">"placement"</span>, placement)
@@ -166,7 +166,7 @@
 <a href=#166 id=166 data-nosnippet>166</a>    Error::conflict(
 <a href=#167 id=167 data-nosnippet>167</a>        <span class="string">"tenant_moving"</span>,
 <a href=#168 id=168 data-nosnippet>168</a>        <span class="string">"The tenant is being moved to another placement. Wait until the move is done, or \
-<a href=#169 id=169 data-nosnippet>169</a>         abort it with `autoxide tenant move &lt;tenant&gt; --abort`."</span>,
+<a href=#169 id=169 data-nosnippet>169</a>         abort it with `{program} tenant move &lt;tenant&gt; --abort`."</span>,
 <a href=#170 id=170 data-nosnippet>170</a>    )
 <a href=#171 id=171 data-nosnippet>171</a>}
 <a href=#172 id=172 data-nosnippet>172</a>
@@ -206,7 +206,7 @@
 <a href=#206 id=206 data-nosnippet>206</a>    Error::conflict(
 <a href=#207 id=207 data-nosnippet>207</a>        <span class="string">"tenant_status_locked"</span>,
 <a href=#208 id=208 data-nosnippet>208</a>        <span class="string">"The tenant is `{status}` and cannot be set to `{wanted}` by hand: a provisioning tenant becomes \
-<a href=#209 id=209 data-nosnippet>209</a>         active only once provisioned (`autoxide tenant provision &lt;tenant&gt;`), or can be deleted as it is; a \
+<a href=#209 id=209 data-nosnippet>209</a>         active only once provisioned (`{program} tenant provision &lt;tenant&gt;`), or can be deleted as it is; a \
 <a href=#210 id=210 data-nosnippet>210</a>         tenant in maintenance returns to `active` when its split / merge finishes or fails."</span>,
 <a href=#211 id=211 data-nosnippet>211</a>    )
 <a href=#212 id=212 data-nosnippet>212</a>    .with_param(<span class="string">"status"</span>, status)
@@ -250,7 +250,7 @@
 <a href=#250 id=250 data-nosnippet>250</a>        <span class="string">"tenant_move_unfinished"</span>,
 <a href=#251 id=251 data-nosnippet>251</a>        <span class="string">"A move of this tenant to the placement `{placement}` stopped before the end. Resume \
 <a href=#252 id=252 data-nosnippet>252</a>         it by moving the tenant to `{placement}` again, or abort it with \
-<a href=#253 id=253 data-nosnippet>253</a>         `autoxide tenant move &lt;tenant&gt; --abort`."</span>,
+<a href=#253 id=253 data-nosnippet>253</a>         `{program} tenant move &lt;tenant&gt; --abort`."</span>,
 <a href=#254 id=254 data-nosnippet>254</a>    )
 <a href=#255 id=255 data-nosnippet>255</a>    .with_param(<span class="string">"placement"</span>, placement)
 <a href=#256 id=256 data-nosnippet>256</a>}
@@ -267,7 +267,7 @@
 <a href=#267 id=267 data-nosnippet>267</a>    Error::conflict(
 <a href=#268 id=268 data-nosnippet>268</a>        <span class="string">"tenant_move_schema_differs"</span>,
 <a href=#269 id=269 data-nosnippet>269</a>        <span class="string">"The placement `{placement}` has {pending} migration(s) not applied: run \
-<a href=#270 id=270 data-nosnippet>270</a>         `autoxide migrate up --all` so both databases have the same schema."</span>,
+<a href=#270 id=270 data-nosnippet>270</a>         `{program} migrate up --all` so both databases have the same schema."</span>,
 <a href=#271 id=271 data-nosnippet>271</a>    )
 <a href=#272 id=272 data-nosnippet>272</a>    .with_param(<span class="string">"placement"</span>, placement)
 <a href=#273 id=273 data-nosnippet>273</a>    .with_param(<span class="string">"pending"</span>, pending)

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.0.9</title>
+        <title>Writing a module - Autoxide documentation v0.1.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
+            window.path_to_searchindex_js = "../searchindex-2dd568d8.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-40164c62.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.1.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.9/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.9/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.1.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.1.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
 </tbody>
 </table>
 </div>
@@ -519,7 +519,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
 <p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
@@ -744,12 +744,13 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.9/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.1.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
-<code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag).</p>
+<code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
+<a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a>).</p>
 <ul>
 <li>
 <p><strong>Dependencies</strong>: <code>autoxide</code>, <code>autoxide-kernel</code> and <code>autoxide-testkit</code> from git, <strong>all at the same tag</strong> (two tags
@@ -819,6 +820,7 @@ they run in your repository with no checkout of the core.</p>
 <tr><td><code>module-name</code></td><td>A table prefix (from the crate name or <code>[package.metadata.autoxide] module</code>) different from <code>Manifest::new("…")</code></td></tr>
 <tr><td><code>entity-tenant</code>, <code>tenant-scope</code>, <code>tenant-context</code>, <code>raw-database</code>, <code>raw-sql</code></td><td>A customer table without <code>tenant_id</code>; a query not filtered by tenant; <code>TenantContext::database()</code>; hand-written SQL without <code>// raw-sql: &lt;measured reason&gt;</code> on the line or right above it (migrations excluded)</td></tr>
 <tr><td><code>wrapped-libraries</code>, <code>wrapped-paths</code>, <code>raw-statement</code>, <code>record-registered</code>, <code>migration-legacy</code></td><td><code>sea-orm</code>, <code>sqlx</code>, <code>axum</code>… declared or called past the kernel layer; the removed migration API; a <code>#[derive(Record)]</code> missing from <code>Manifest::records()</code></td></tr>
+<tr><td><code>program-name</code></td><td>A command written as <code>`autoxide …`</code> in a message or translation: write <code>{program} …</code> in an error or <code>locales/vi.json</code> (filled with the program’s name), or build it with <code>autoxide_kernel::program::command("…")</code></td></tr>
 <tr><td><code>dependency</code>, <code>host-tier</code>, <code>private-paths</code>, <code>unstable-feature</code></td><td>A dependency a module must not have; kernel features meant for the test kit or the server; <code>autoxide_kernel::__private</code>; <code>autoxide_kernel::unstable</code> used without the <code>unstable</code> feature</td></tr>
 <tr><td><code>i18n</code>, <code>i18n-field</code>, <code>error-code-prefix</code></td><td>An error <code>code</code> without the module prefix or without its <code>locales/vi.json</code> text</td></tr>
 <tr><td><code>permission-prefix</code>, <code>mcp-principal</code>, <code>permission-first</code>, <code>scoped-check</code></td><td>A permission not named <code>&lt;module&gt;.&lt;action&gt;</code>; a scoped tool that does not pass the principal to the service; a list handler that reads the page parameters before checking the permission; a unit-level permission checked only as “held somewhere”</td></tr>
@@ -888,7 +890,8 @@ and checks) with the new binary before the new servers start
 <li>
 <p><strong>Everything else</strong> is the same as for the official binary: reverse proxy and TLS (DEPLOY.md A.4), backups
 (<code>acme backup</code>, <code>acme restore</code>), health (<code>acme healthcheck</code>, <code>/health/ready</code>), metrics and tenants. Read <code>acme</code>
-where those pages say <code>autoxide</code>, and <code>/var/lib/acme</code> for <code>/var/lib/autoxide</code>.</p>
+where those pages say <code>autoxide</code>, and <code>/var/lib/acme</code> for <code>/var/lib/autoxide</code>; the program’s own messages (errors,
+<code>doctor</code> hints, CLI output) already name <code>acme</code>.</p>
 </li>
 </ol>
 <h2 id="stability-of-the-module-contract"><a class="header" href="#stability-of-the-module-contract">Stability of the module contract</a></h2>

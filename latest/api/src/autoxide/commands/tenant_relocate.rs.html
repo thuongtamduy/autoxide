@@ -145,118 +145,119 @@
 <a href=#145 id=145 data-nosnippet>145</a>            <span class="string">"\nStopped before changing anything: {error}\nFix it and start again."
 <a href=#146 id=146 data-nosnippet>146</a>        </span>)),
 <a href=#147 id=147 data-nosnippet>147</a>        (<span class="prelude-val">Some</span>(error), <span class="kw">_</span>) =&gt; report.push_str(<span class="kw-2">&amp;</span><span class="macro">format!</span>(
-<a href=#148 id=148 data-nosnippet>148</a>            <span class="string">"\nStopped: {error}\nRun `autoxide tenant {} --resume {}` to continue."</span>,
+<a href=#148 id=148 data-nosnippet>148</a>            <span class="string">"\nStopped: {error}\nRun `{program} tenant {} --resume {}` to continue."</span>,
 <a href=#149 id=149 data-nosnippet>149</a>            relocation.kind.as_str(),
-<a href=#150 id=150 data-nosnippet>150</a>            relocation.id
-<a href=#151 id=151 data-nosnippet>151</a>        )),
-<a href=#152 id=152 data-nosnippet>152</a>        <span class="kw">_ </span>=&gt; {}
-<a href=#153 id=153 data-nosnippet>153</a>    }
-<a href=#154 id=154 data-nosnippet>154</a>    report
-<a href=#155 id=155 data-nosnippet>155</a>}
-<a href=#156 id=156 data-nosnippet>156</a>
-<a href=#157 id=157 data-nosnippet>157</a><span class="attr">#[cfg(test)]
-<a href=#158 id=158 data-nosnippet>158</a></span><span class="kw">mod </span>tests {
-<a href=#159 id=159 data-nosnippet>159</a>    <span class="kw">use </span>autoxide_kernel::database::Database;
-<a href=#160 id=160 data-nosnippet>160</a>    <span class="kw">use </span>autoxide_kernel::event::Actor;
-<a href=#161 id=161 data-nosnippet>161</a>    <span class="kw">use </span>autoxide_kernel::tenancy::{OrgId, OrgTree};
-<a href=#162 id=162 data-nosnippet>162</a>    <span class="kw">use </span>autoxide_kernel::unstable::config::ConfigSource;
-<a href=#163 id=163 data-nosnippet>163</a>    <span class="kw">use </span>autoxide_kernel::unstable::tenancy::{NewTenant, TenantAdmin};
-<a href=#164 id=164 data-nosnippet>164</a>    <span class="kw">use </span>autoxide_testkit::TestDatabase;
-<a href=#165 id=165 data-nosnippet>165</a>
-<a href=#166 id=166 data-nosnippet>166</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#167 id=167 data-nosnippet>167</a>    <span class="kw">use </span><span class="kw">crate</span>::runtime::{<span class="self">self</span>, Migrations};
-<a href=#168 id=168 data-nosnippet>168</a>
-<a href=#169 id=169 data-nosnippet>169</a>    <span class="doccomment">/// `tenant split` / `merge` / `relocation-status`: dry-run in kế hoạch không đổi gì; tách thật
-<a href=#170 id=170 data-nosnippet>170</a>    /// chạy ngay tới xong; xem lượt; gộp lại.
-<a href=#171 id=171 data-nosnippet>171</a>    </span><span class="attr">#[tokio::test]
-<a href=#172 id=172 data-nosnippet>172</a>    </span><span class="kw">async fn </span>tach_va_gop_khach_bang_lenh() {
-<a href=#173 id=173 data-nosnippet>173</a>        TestDatabase::run(<span class="kw">async </span>|test| {
-<a href=#174 id=174 data-nosnippet>174</a>            <span class="kw">let </span>source = ConfigSource::from_pairs([
-<a href=#175 id=175 data-nosnippet>175</a>                (<span class="string">"DATABASE_URL"</span>, test.url()),
-<a href=#176 id=176 data-nosnippet>176</a>                (<span class="string">"AUTOXIDE_TENANCY_MODE"</span>, <span class="string">"multi"</span>),
-<a href=#177 id=177 data-nosnippet>177</a>                (<span class="string">"AUTOXIDE_SECRET_KEY"</span>, <span class="string">"a-configured-secret-that-is-long-enough-0123"</span>),
-<a href=#178 id=178 data-nosnippet>178</a>                (<span class="string">"AUTOXIDE_TENANCY_CACHE_SECONDS"</span>, <span class="string">"1"</span>),
-<a href=#179 id=179 data-nosnippet>179</a>                (<span class="string">"AUTOXIDE_RELOCATION_DRAIN_SECONDS"</span>, <span class="string">"5"</span>),
-<a href=#180 id=180 data-nosnippet>180</a>            ]);
-<a href=#181 id=181 data-nosnippet>181</a>            <span class="kw">let </span>settings = <span class="kw">crate</span>::settings::read(<span class="kw-2">&amp;</span>source).unwrap();
-<a href=#182 id=182 data-nosnippet>182</a>            autoxide_testkit::prepare_from_template(
-<a href=#183 id=183 data-nosnippet>183</a>                <span class="kw-2">&amp;</span>settings.config.database,
-<a href=#184 id=184 data-nosnippet>184</a>                <span class="kw-2">&amp;</span>settings.modules.migrator().unwrap(),
-<a href=#185 id=185 data-nosnippet>185</a>            )
-<a href=#186 id=186 data-nosnippet>186</a>            .<span class="kw">await</span>;
-<a href=#187 id=187 data-nosnippet>187</a>            <span class="kw">let </span>database = Database::connect(<span class="kw-2">&amp;</span>settings.config.database).<span class="kw">await</span>.unwrap();
-<a href=#188 id=188 data-nosnippet>188</a>            settings.modules.migrator().unwrap().up(<span class="kw-2">&amp;</span>database).<span class="kw">await</span>.unwrap();
-<a href=#189 id=189 data-nosnippet>189</a>            database.close().<span class="kw">await</span>.unwrap();
-<a href=#190 id=190 data-nosnippet>190</a>            <span class="kw">let </span>runtime = runtime::start(settings, Migrations::RequireApplied).<span class="kw">await</span>.unwrap();
-<a href=#191 id=191 data-nosnippet>191</a>            <span class="comment">// Bước đóng băng không chờ TTL cache + thời gian tối đa của request.
-<a href=#192 id=192 data-nosnippet>192</a>            </span>runtime
-<a href=#193 id=193 data-nosnippet>193</a>                .modules
-<a href=#194 id=194 data-nosnippet>194</a>                .api::&lt;autoxide_kernel::unstable::tenancy::TenantRelocations&gt;()
-<a href=#195 id=195 data-nosnippet>195</a>                .unwrap()
-<a href=#196 id=196 data-nosnippet>196</a>                .skip_settle();
-<a href=#197 id=197 data-nosnippet>197</a>            <span class="kw">let </span>registry = runtime.modules.tenancy().unwrap();
-<a href=#198 id=198 data-nosnippet>198</a>            <span class="kw">let </span>placements =
-<a href=#199 id=199 data-nosnippet>199</a>                autoxide_host::tenancy::placements(<span class="kw-2">&amp;</span>runtime.modules, <span class="kw-2">&amp;</span>registry).unwrap();
-<a href=#200 id=200 data-nosnippet>200</a>            <span class="kw">let </span>url = test.extra_database().<span class="kw">await</span>.unwrap();
-<a href=#201 id=201 data-nosnippet>201</a>            <span class="kw">let </span>new = autoxide_host::tenancy::NewPlacement::new(
-<a href=#202 id=202 data-nosnippet>202</a>                <span class="string">"spare"</span>,
-<a href=#203 id=203 data-nosnippet>203</a>                autoxide_kernel::unstable::tenancy::PlacementKind::Dedicated,
-<a href=#204 id=204 data-nosnippet>204</a>                url.parse().unwrap(),
-<a href=#205 id=205 data-nosnippet>205</a>            );
-<a href=#206 id=206 data-nosnippet>206</a>            placements.add(new).<span class="kw">await</span>.unwrap();
-<a href=#207 id=207 data-nosnippet>207</a>            placements.up_all().<span class="kw">await</span>.unwrap();
-<a href=#208 id=208 data-nosnippet>208</a>            <span class="kw">let </span>admin = runtime.modules.api::&lt;TenantAdmin&gt;().unwrap();
-<a href=#209 id=209 data-nosnippet>209</a>            <span class="kw">let </span>service = runtime.modules.api::&lt;TenantRelocations&gt;().unwrap();
-<a href=#210 id=210 data-nosnippet>210</a>            <span class="kw">let </span>input = NewTenant::new(<span class="string">"acme"</span>, <span class="string">"Acme"</span>);
-<a href=#211 id=211 data-nosnippet>211</a>            <span class="kw">let </span>acme = admin.create(Actor::system(), input).<span class="kw">await</span>.unwrap();
-<a href=#212 id=212 data-nosnippet>212</a>            <span class="kw">let </span>tenant = registry
-<a href=#213 id=213 data-nosnippet>213</a>                .tenant(autoxide_kernel::tenancy::TenantId::from_uuid(acme.id))
-<a href=#214 id=214 data-nosnippet>214</a>                .<span class="kw">await
-<a href=#215 id=215 data-nosnippet>215</a>                </span>.unwrap();
-<a href=#216 id=216 data-nosnippet>216</a>            <span class="kw">let </span>north = OrgId::from_uuid(Uuid::now_v7());
-<a href=#217 id=217 data-nosnippet>217</a>            <span class="kw">let </span>write = tenant.db().begin_write().<span class="kw">await</span>.unwrap();
-<a href=#218 id=218 data-nosnippet>218</a>            <span class="kw">let </span>root = OrgTree::insert_root(<span class="kw-2">&amp;</span>write, tenant.id()).<span class="kw">await</span>.unwrap();
-<a href=#219 id=219 data-nosnippet>219</a>            OrgTree::insert(<span class="kw-2">&amp;</span>write, tenant.id(), north, root, <span class="number">8</span>).<span class="kw">await</span>.unwrap();
-<a href=#220 id=220 data-nosnippet>220</a>            write.commit().<span class="kw">await</span>.unwrap();
-<a href=#221 id=221 data-nosnippet>221</a>            <span class="comment">// Event của lúc tạo khách: giao hết (tách chờ hàng đợi của khách rỗng).
-<a href=#222 id=222 data-nosnippet>222</a>            </span><span class="kw">let </span>dispatcher = runtime.modules.dispatcher().unwrap();
-<a href=#223 id=223 data-nosnippet>223</a>            <span class="kw">while </span>dispatcher.run_once().<span class="kw">await</span>.unwrap() &gt; <span class="number">0 </span>{}
-<a href=#224 id=224 data-nosnippet>224</a>
-<a href=#225 id=225 data-nosnippet>225</a>            <span class="kw">let </span>split = || {
-<a href=#226 id=226 data-nosnippet>226</a>                <span class="prelude-val">Some</span>(split_input(
-<a href=#227 id=227 data-nosnippet>227</a>                    <span class="string">"acme"</span>.to_owned(),
-<a href=#228 id=228 data-nosnippet>228</a>                    <span class="prelude-val">Some</span>(north.as_uuid()),
-<a href=#229 id=229 data-nosnippet>229</a>                    <span class="prelude-val">Some</span>(<span class="string">"acme-north"</span>.to_owned()),
-<a href=#230 id=230 data-nosnippet>230</a>                    <span class="prelude-val">Some</span>(<span class="string">"Acme North"</span>.to_owned()),
-<a href=#231 id=231 data-nosnippet>231</a>                    <span class="prelude-val">Some</span>(<span class="string">"spare"</span>.to_owned()),
-<a href=#232 id=232 data-nosnippet>232</a>                    <span class="bool-val">true</span>,
-<a href=#233 id=233 data-nosnippet>233</a>                    <span class="prelude-val">Some</span>(<span class="string">"contract"</span>.to_owned()),
-<a href=#234 id=234 data-nosnippet>234</a>                ))
-<a href=#235 id=235 data-nosnippet>235</a>            };
-<a href=#236 id=236 data-nosnippet>236</a>            <span class="kw">let </span>plan = relocate(<span class="kw-2">&amp;</span>service, split(), <span class="bool-val">true</span>, <span class="prelude-val">None</span>).<span class="kw">await</span>.unwrap();
-<a href=#237 id=237 data-nosnippet>237</a>            <span class="macro">assert!</span>(plan.contains(<span class="string">"Split unit"</span>), <span class="string">"{plan}"</span>);
-<a href=#238 id=238 data-nosnippet>238</a>            <span class="macro">assert!</span>(plan.contains(<span class="string">"Nothing blocks"</span>), <span class="string">"{plan}"</span>);
-<a href=#239 id=239 data-nosnippet>239</a>            <span class="kw">let </span>done = relocate(<span class="kw-2">&amp;</span>service, split(), <span class="bool-val">false</span>, <span class="prelude-val">None</span>).<span class="kw">await</span>.unwrap();
-<a href=#240 id=240 data-nosnippet>240</a>            <span class="macro">assert!</span>(done.contains(<span class="string">"split"</span>) &amp;&amp; done.contains(<span class="string">": done;"</span>), <span class="string">"{done}"</span>);
-<a href=#241 id=241 data-nosnippet>241</a>            <span class="kw">let </span>id: Uuid = done.split_whitespace().nth(<span class="number">1</span>).unwrap().parse().unwrap();
-<a href=#242 id=242 data-nosnippet>242</a>            <span class="kw">let </span>shown = status(<span class="kw-2">&amp;</span>service, id).<span class="kw">await</span>.unwrap();
-<a href=#243 id=243 data-nosnippet>243</a>            <span class="macro">assert!</span>(shown.contains(<span class="string">": done;"</span>), <span class="string">"{shown}"</span>);
-<a href=#244 id=244 data-nosnippet>244</a>            <span class="comment">// Event `kernel.relocation_finished` và job dời kho báo cáo của khách mới: chạy hết.
-<a href=#245 id=245 data-nosnippet>245</a>            </span><span class="kw">let </span>worker = runtime.modules.worker(<span class="number">4</span>).unwrap();
-<a href=#246 id=246 data-nosnippet>246</a>            <span class="kw">while </span>dispatcher.run_once().<span class="kw">await</span>.unwrap() + worker.run_once().<span class="kw">await</span>.unwrap() &gt; <span class="number">0 </span>{}
-<a href=#247 id=247 data-nosnippet>247</a>            <span class="kw">let </span>merge = merge_input(
-<a href=#248 id=248 data-nosnippet>248</a>                <span class="string">"acme-north"</span>.to_owned(),
-<a href=#249 id=249 data-nosnippet>249</a>                <span class="prelude-val">Some</span>(<span class="string">"acme"</span>.to_owned()),
-<a href=#250 id=250 data-nosnippet>250</a>                <span class="prelude-val">Some</span>(root.as_uuid()),
-<a href=#251 id=251 data-nosnippet>251</a>                <span class="prelude-val">Some</span>(<span class="string">"back"</span>.to_owned()),
-<a href=#252 id=252 data-nosnippet>252</a>            );
-<a href=#253 id=253 data-nosnippet>253</a>            <span class="kw">let </span>back = relocate(<span class="kw-2">&amp;</span>service, <span class="prelude-val">Some</span>(merge), <span class="bool-val">false</span>, <span class="prelude-val">None</span>).<span class="kw">await</span>.unwrap();
-<a href=#254 id=254 data-nosnippet>254</a>            <span class="macro">assert!</span>(back.starts_with(<span class="string">"merge"</span>) &amp;&amp; back.contains(<span class="string">": done;"</span>), <span class="string">"{back}"</span>);
-<a href=#255 id=255 data-nosnippet>255</a>            <span class="macro">assert!</span>(relocate(<span class="kw-2">&amp;</span>service, <span class="prelude-val">None</span>, <span class="bool-val">false</span>, <span class="prelude-val">Some</span>(id)).<span class="kw">await</span>.unwrap().contains(<span class="string">": done;"</span>));
-<a href=#256 id=256 data-nosnippet>256</a>            runtime.database.close().<span class="kw">await</span>.unwrap();
-<a href=#257 id=257 data-nosnippet>257</a>        })
-<a href=#258 id=258 data-nosnippet>258</a>        .<span class="kw">await
-<a href=#259 id=259 data-nosnippet>259</a>        </span>.unwrap();
-<a href=#260 id=260 data-nosnippet>260</a>    }
-<a href=#261 id=261 data-nosnippet>261</a>}
+<a href=#150 id=150 data-nosnippet>150</a>            relocation.id,
+<a href=#151 id=151 data-nosnippet>151</a>            program = autoxide_kernel::program::name()
+<a href=#152 id=152 data-nosnippet>152</a>        )),
+<a href=#153 id=153 data-nosnippet>153</a>        <span class="kw">_ </span>=&gt; {}
+<a href=#154 id=154 data-nosnippet>154</a>    }
+<a href=#155 id=155 data-nosnippet>155</a>    report
+<a href=#156 id=156 data-nosnippet>156</a>}
+<a href=#157 id=157 data-nosnippet>157</a>
+<a href=#158 id=158 data-nosnippet>158</a><span class="attr">#[cfg(test)]
+<a href=#159 id=159 data-nosnippet>159</a></span><span class="kw">mod </span>tests {
+<a href=#160 id=160 data-nosnippet>160</a>    <span class="kw">use </span>autoxide_kernel::database::Database;
+<a href=#161 id=161 data-nosnippet>161</a>    <span class="kw">use </span>autoxide_kernel::event::Actor;
+<a href=#162 id=162 data-nosnippet>162</a>    <span class="kw">use </span>autoxide_kernel::tenancy::{OrgId, OrgTree};
+<a href=#163 id=163 data-nosnippet>163</a>    <span class="kw">use </span>autoxide_kernel::unstable::config::ConfigSource;
+<a href=#164 id=164 data-nosnippet>164</a>    <span class="kw">use </span>autoxide_kernel::unstable::tenancy::{NewTenant, TenantAdmin};
+<a href=#165 id=165 data-nosnippet>165</a>    <span class="kw">use </span>autoxide_testkit::TestDatabase;
+<a href=#166 id=166 data-nosnippet>166</a>
+<a href=#167 id=167 data-nosnippet>167</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#168 id=168 data-nosnippet>168</a>    <span class="kw">use </span><span class="kw">crate</span>::runtime::{<span class="self">self</span>, Migrations};
+<a href=#169 id=169 data-nosnippet>169</a>
+<a href=#170 id=170 data-nosnippet>170</a>    <span class="doccomment">/// `tenant split` / `merge` / `relocation-status`: dry-run in kế hoạch không đổi gì; tách thật
+<a href=#171 id=171 data-nosnippet>171</a>    /// chạy ngay tới xong; xem lượt; gộp lại.
+<a href=#172 id=172 data-nosnippet>172</a>    </span><span class="attr">#[tokio::test]
+<a href=#173 id=173 data-nosnippet>173</a>    </span><span class="kw">async fn </span>tach_va_gop_khach_bang_lenh() {
+<a href=#174 id=174 data-nosnippet>174</a>        TestDatabase::run(<span class="kw">async </span>|test| {
+<a href=#175 id=175 data-nosnippet>175</a>            <span class="kw">let </span>source = ConfigSource::from_pairs([
+<a href=#176 id=176 data-nosnippet>176</a>                (<span class="string">"DATABASE_URL"</span>, test.url()),
+<a href=#177 id=177 data-nosnippet>177</a>                (<span class="string">"AUTOXIDE_TENANCY_MODE"</span>, <span class="string">"multi"</span>),
+<a href=#178 id=178 data-nosnippet>178</a>                (<span class="string">"AUTOXIDE_SECRET_KEY"</span>, <span class="string">"a-configured-secret-that-is-long-enough-0123"</span>),
+<a href=#179 id=179 data-nosnippet>179</a>                (<span class="string">"AUTOXIDE_TENANCY_CACHE_SECONDS"</span>, <span class="string">"1"</span>),
+<a href=#180 id=180 data-nosnippet>180</a>                (<span class="string">"AUTOXIDE_RELOCATION_DRAIN_SECONDS"</span>, <span class="string">"5"</span>),
+<a href=#181 id=181 data-nosnippet>181</a>            ]);
+<a href=#182 id=182 data-nosnippet>182</a>            <span class="kw">let </span>settings = <span class="kw">crate</span>::settings::read(<span class="kw-2">&amp;</span>source).unwrap();
+<a href=#183 id=183 data-nosnippet>183</a>            autoxide_testkit::prepare_from_template(
+<a href=#184 id=184 data-nosnippet>184</a>                <span class="kw-2">&amp;</span>settings.config.database,
+<a href=#185 id=185 data-nosnippet>185</a>                <span class="kw-2">&amp;</span>settings.modules.migrator().unwrap(),
+<a href=#186 id=186 data-nosnippet>186</a>            )
+<a href=#187 id=187 data-nosnippet>187</a>            .<span class="kw">await</span>;
+<a href=#188 id=188 data-nosnippet>188</a>            <span class="kw">let </span>database = Database::connect(<span class="kw-2">&amp;</span>settings.config.database).<span class="kw">await</span>.unwrap();
+<a href=#189 id=189 data-nosnippet>189</a>            settings.modules.migrator().unwrap().up(<span class="kw-2">&amp;</span>database).<span class="kw">await</span>.unwrap();
+<a href=#190 id=190 data-nosnippet>190</a>            database.close().<span class="kw">await</span>.unwrap();
+<a href=#191 id=191 data-nosnippet>191</a>            <span class="kw">let </span>runtime = runtime::start(settings, Migrations::RequireApplied).<span class="kw">await</span>.unwrap();
+<a href=#192 id=192 data-nosnippet>192</a>            <span class="comment">// Bước đóng băng không chờ TTL cache + thời gian tối đa của request.
+<a href=#193 id=193 data-nosnippet>193</a>            </span>runtime
+<a href=#194 id=194 data-nosnippet>194</a>                .modules
+<a href=#195 id=195 data-nosnippet>195</a>                .api::&lt;autoxide_kernel::unstable::tenancy::TenantRelocations&gt;()
+<a href=#196 id=196 data-nosnippet>196</a>                .unwrap()
+<a href=#197 id=197 data-nosnippet>197</a>                .skip_settle();
+<a href=#198 id=198 data-nosnippet>198</a>            <span class="kw">let </span>registry = runtime.modules.tenancy().unwrap();
+<a href=#199 id=199 data-nosnippet>199</a>            <span class="kw">let </span>placements =
+<a href=#200 id=200 data-nosnippet>200</a>                autoxide_host::tenancy::placements(<span class="kw-2">&amp;</span>runtime.modules, <span class="kw-2">&amp;</span>registry).unwrap();
+<a href=#201 id=201 data-nosnippet>201</a>            <span class="kw">let </span>url = test.extra_database().<span class="kw">await</span>.unwrap();
+<a href=#202 id=202 data-nosnippet>202</a>            <span class="kw">let </span>new = autoxide_host::tenancy::NewPlacement::new(
+<a href=#203 id=203 data-nosnippet>203</a>                <span class="string">"spare"</span>,
+<a href=#204 id=204 data-nosnippet>204</a>                autoxide_kernel::unstable::tenancy::PlacementKind::Dedicated,
+<a href=#205 id=205 data-nosnippet>205</a>                url.parse().unwrap(),
+<a href=#206 id=206 data-nosnippet>206</a>            );
+<a href=#207 id=207 data-nosnippet>207</a>            placements.add(new).<span class="kw">await</span>.unwrap();
+<a href=#208 id=208 data-nosnippet>208</a>            placements.up_all().<span class="kw">await</span>.unwrap();
+<a href=#209 id=209 data-nosnippet>209</a>            <span class="kw">let </span>admin = runtime.modules.api::&lt;TenantAdmin&gt;().unwrap();
+<a href=#210 id=210 data-nosnippet>210</a>            <span class="kw">let </span>service = runtime.modules.api::&lt;TenantRelocations&gt;().unwrap();
+<a href=#211 id=211 data-nosnippet>211</a>            <span class="kw">let </span>input = NewTenant::new(<span class="string">"acme"</span>, <span class="string">"Acme"</span>);
+<a href=#212 id=212 data-nosnippet>212</a>            <span class="kw">let </span>acme = admin.create(Actor::system(), input).<span class="kw">await</span>.unwrap();
+<a href=#213 id=213 data-nosnippet>213</a>            <span class="kw">let </span>tenant = registry
+<a href=#214 id=214 data-nosnippet>214</a>                .tenant(autoxide_kernel::tenancy::TenantId::from_uuid(acme.id))
+<a href=#215 id=215 data-nosnippet>215</a>                .<span class="kw">await
+<a href=#216 id=216 data-nosnippet>216</a>                </span>.unwrap();
+<a href=#217 id=217 data-nosnippet>217</a>            <span class="kw">let </span>north = OrgId::from_uuid(Uuid::now_v7());
+<a href=#218 id=218 data-nosnippet>218</a>            <span class="kw">let </span>write = tenant.db().begin_write().<span class="kw">await</span>.unwrap();
+<a href=#219 id=219 data-nosnippet>219</a>            <span class="kw">let </span>root = OrgTree::insert_root(<span class="kw-2">&amp;</span>write, tenant.id()).<span class="kw">await</span>.unwrap();
+<a href=#220 id=220 data-nosnippet>220</a>            OrgTree::insert(<span class="kw-2">&amp;</span>write, tenant.id(), north, root, <span class="number">8</span>).<span class="kw">await</span>.unwrap();
+<a href=#221 id=221 data-nosnippet>221</a>            write.commit().<span class="kw">await</span>.unwrap();
+<a href=#222 id=222 data-nosnippet>222</a>            <span class="comment">// Event của lúc tạo khách: giao hết (tách chờ hàng đợi của khách rỗng).
+<a href=#223 id=223 data-nosnippet>223</a>            </span><span class="kw">let </span>dispatcher = runtime.modules.dispatcher().unwrap();
+<a href=#224 id=224 data-nosnippet>224</a>            <span class="kw">while </span>dispatcher.run_once().<span class="kw">await</span>.unwrap() &gt; <span class="number">0 </span>{}
+<a href=#225 id=225 data-nosnippet>225</a>
+<a href=#226 id=226 data-nosnippet>226</a>            <span class="kw">let </span>split = || {
+<a href=#227 id=227 data-nosnippet>227</a>                <span class="prelude-val">Some</span>(split_input(
+<a href=#228 id=228 data-nosnippet>228</a>                    <span class="string">"acme"</span>.to_owned(),
+<a href=#229 id=229 data-nosnippet>229</a>                    <span class="prelude-val">Some</span>(north.as_uuid()),
+<a href=#230 id=230 data-nosnippet>230</a>                    <span class="prelude-val">Some</span>(<span class="string">"acme-north"</span>.to_owned()),
+<a href=#231 id=231 data-nosnippet>231</a>                    <span class="prelude-val">Some</span>(<span class="string">"Acme North"</span>.to_owned()),
+<a href=#232 id=232 data-nosnippet>232</a>                    <span class="prelude-val">Some</span>(<span class="string">"spare"</span>.to_owned()),
+<a href=#233 id=233 data-nosnippet>233</a>                    <span class="bool-val">true</span>,
+<a href=#234 id=234 data-nosnippet>234</a>                    <span class="prelude-val">Some</span>(<span class="string">"contract"</span>.to_owned()),
+<a href=#235 id=235 data-nosnippet>235</a>                ))
+<a href=#236 id=236 data-nosnippet>236</a>            };
+<a href=#237 id=237 data-nosnippet>237</a>            <span class="kw">let </span>plan = relocate(<span class="kw-2">&amp;</span>service, split(), <span class="bool-val">true</span>, <span class="prelude-val">None</span>).<span class="kw">await</span>.unwrap();
+<a href=#238 id=238 data-nosnippet>238</a>            <span class="macro">assert!</span>(plan.contains(<span class="string">"Split unit"</span>), <span class="string">"{plan}"</span>);
+<a href=#239 id=239 data-nosnippet>239</a>            <span class="macro">assert!</span>(plan.contains(<span class="string">"Nothing blocks"</span>), <span class="string">"{plan}"</span>);
+<a href=#240 id=240 data-nosnippet>240</a>            <span class="kw">let </span>done = relocate(<span class="kw-2">&amp;</span>service, split(), <span class="bool-val">false</span>, <span class="prelude-val">None</span>).<span class="kw">await</span>.unwrap();
+<a href=#241 id=241 data-nosnippet>241</a>            <span class="macro">assert!</span>(done.contains(<span class="string">"split"</span>) &amp;&amp; done.contains(<span class="string">": done;"</span>), <span class="string">"{done}"</span>);
+<a href=#242 id=242 data-nosnippet>242</a>            <span class="kw">let </span>id: Uuid = done.split_whitespace().nth(<span class="number">1</span>).unwrap().parse().unwrap();
+<a href=#243 id=243 data-nosnippet>243</a>            <span class="kw">let </span>shown = status(<span class="kw-2">&amp;</span>service, id).<span class="kw">await</span>.unwrap();
+<a href=#244 id=244 data-nosnippet>244</a>            <span class="macro">assert!</span>(shown.contains(<span class="string">": done;"</span>), <span class="string">"{shown}"</span>);
+<a href=#245 id=245 data-nosnippet>245</a>            <span class="comment">// Event `kernel.relocation_finished` và job dời kho báo cáo của khách mới: chạy hết.
+<a href=#246 id=246 data-nosnippet>246</a>            </span><span class="kw">let </span>worker = runtime.modules.worker(<span class="number">4</span>).unwrap();
+<a href=#247 id=247 data-nosnippet>247</a>            <span class="kw">while </span>dispatcher.run_once().<span class="kw">await</span>.unwrap() + worker.run_once().<span class="kw">await</span>.unwrap() &gt; <span class="number">0 </span>{}
+<a href=#248 id=248 data-nosnippet>248</a>            <span class="kw">let </span>merge = merge_input(
+<a href=#249 id=249 data-nosnippet>249</a>                <span class="string">"acme-north"</span>.to_owned(),
+<a href=#250 id=250 data-nosnippet>250</a>                <span class="prelude-val">Some</span>(<span class="string">"acme"</span>.to_owned()),
+<a href=#251 id=251 data-nosnippet>251</a>                <span class="prelude-val">Some</span>(root.as_uuid()),
+<a href=#252 id=252 data-nosnippet>252</a>                <span class="prelude-val">Some</span>(<span class="string">"back"</span>.to_owned()),
+<a href=#253 id=253 data-nosnippet>253</a>            );
+<a href=#254 id=254 data-nosnippet>254</a>            <span class="kw">let </span>back = relocate(<span class="kw-2">&amp;</span>service, <span class="prelude-val">Some</span>(merge), <span class="bool-val">false</span>, <span class="prelude-val">None</span>).<span class="kw">await</span>.unwrap();
+<a href=#255 id=255 data-nosnippet>255</a>            <span class="macro">assert!</span>(back.starts_with(<span class="string">"merge"</span>) &amp;&amp; back.contains(<span class="string">": done;"</span>), <span class="string">"{back}"</span>);
+<a href=#256 id=256 data-nosnippet>256</a>            <span class="macro">assert!</span>(relocate(<span class="kw-2">&amp;</span>service, <span class="prelude-val">None</span>, <span class="bool-val">false</span>, <span class="prelude-val">Some</span>(id)).<span class="kw">await</span>.unwrap().contains(<span class="string">": done;"</span>));
+<a href=#257 id=257 data-nosnippet>257</a>            runtime.database.close().<span class="kw">await</span>.unwrap();
+<a href=#258 id=258 data-nosnippet>258</a>        })
+<a href=#259 id=259 data-nosnippet>259</a>        .<span class="kw">await
+<a href=#260 id=260 data-nosnippet>260</a>        </span>.unwrap();
+<a href=#261 id=261 data-nosnippet>261</a>    }
+<a href=#262 id=262 data-nosnippet>262</a>}
 </code></pre></div></section></main></body></html>

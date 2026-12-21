@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["LimitKind","Period","TenantAccess"],"fn":["hold_missing","limit_exceeded","quota_exhausted","reference_reused"],"struct":["CatalogFeature","CatalogLimit","EntitlementCatalog","EntitlementsHandle","Feature","Limit","TenantEntitlements","TenantPlanView"],"trait":["Entitlements","UsageCounter"]};

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Getting started - Autoxide documentation v0.0.9</title>
+        <title>Getting started - Autoxide documentation v0.1.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
+            window.path_to_searchindex_js = "../searchindex-2dd568d8.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-40164c62.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.1.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -240,7 +240,9 @@ shows <code>"mfa_required": true</code>; other requests answer 403 <code>mfa_enr
 curl -sS $API/api/v1/auth/me/mfa/totp/confirm -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"code":"&lt;6 digits from the app&gt;"}'     # keep the recovery codes it answers
 </code></pre>
-<p>The same token works from then on; later sign-ins take the two steps above.</p>
+<p>The same token works from then on; later sign-ins take the two steps above. A code works once: right after
+<code>confirm</code>, wait for the next code (30 seconds) before signing in again, or <code>auth.invalid_mfa_code</code> (“wrong, expired
+or already used”) answers.</p>
 <p>Give the role to a user with <code>PUT /api/v1/auth/users/{id}/roles</code>. Every endpoint, its fields and its permission are
 in <code>/api/docs</code>; task guides are in <a href="guides/README.html"><code>guides/</code></a>.</p>
 <h3 id="your-first-organization-tree"><a class="header" href="#your-first-organization-tree">Your first organization tree</a></h3>
@@ -278,6 +280,12 @@ cd bookmarks &amp;&amp; ./check.sh       # format, lints, tests on SQLite; first
 cargo autoxide check             # the rules of the core, with how to fix each finding
 cargo run -p acme-server -- migrate up &amp;&amp; cargo run -p acme-server -- serve
 </code></pre>
+<p>Need something newer than the last release (or no release exists yet)? Build on a checkout of the repository instead of
+a tag; the generated <code>Cargo.toml</code> then points at that folder by path, so switch to a tag before you share the repository:</p>
+<pre><code class="language-bash">git clone https://github.com/thuongtamduy/autoxide ~/autoxide
+cargo install --path ~/autoxide/crates/cli --locked
+cargo autoxide new bookmarks --core-path ~/autoxide
+</code></pre>
 <p><code>cargo autoxide new --help</code> lists the options. Next: <a href="MODULE_GUIDE.html">Writing a module</a> explains every part, then
 <a href="guides/module-recipes.html">module recipes</a> add one part at a time. The Rust API you code against (kernel, test kit) is
 in the <a href="https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/">API reference</a>.</p>
@@ -287,7 +295,7 @@ PostgreSQL, port 8080), or on your own machine:</p>
 <pre><code class="language-bash">cargo xtask doctor      # read-only: the tools you need, one install command each
 ./gate.sh --quick       # what "done" means before a commit
 </code></pre>
-<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.9/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
+<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
 
                     </main>
 

@@ -601,7 +601,7 @@
 <a href=#601 id=601 data-nosnippet>601</a>        Error::conflict(
 <a href=#602 id=602 data-nosnippet>602</a>            <span class="string">"tenancy.relocation_same_database"</span>,
 <a href=#603 id=603 data-nosnippet>603</a>            <span class="string">"The target placement `{placement}` is the database of the source tenant. Split into \
-<a href=#604 id=604 data-nosnippet>604</a>             another database, or move one tenant first with `autoxide tenant move`."</span>,
+<a href=#604 id=604 data-nosnippet>604</a>             another database, or move one tenant first with `{program} tenant move`."</span>,
 <a href=#605 id=605 data-nosnippet>605</a>        )
 <a href=#606 id=606 data-nosnippet>606</a>        .with_param(<span class="string">"placement"</span>, placement)
 <a href=#607 id=607 data-nosnippet>607</a>    }
@@ -643,7 +643,7 @@
 <a href=#643 id=643 data-nosnippet>643</a>        Error::conflict(
 <a href=#644 id=644 data-nosnippet>644</a>            <span class="string">"tenancy.relocation_schema_differs"</span>,
 <a href=#645 id=645 data-nosnippet>645</a>            <span class="string">"The database of placement `{placement}` misses {pending} migrations. Run \
-<a href=#646 id=646 data-nosnippet>646</a>             `autoxide migrate up --all` first."</span>,
+<a href=#646 id=646 data-nosnippet>646</a>             `{program} migrate up --all` first."</span>,
 <a href=#647 id=647 data-nosnippet>647</a>        )
 <a href=#648 id=648 data-nosnippet>648</a>        .with_param(<span class="string">"placement"</span>, placement)
 <a href=#649 id=649 data-nosnippet>649</a>        .with_param(<span class="string">"pending"</span>, pending)

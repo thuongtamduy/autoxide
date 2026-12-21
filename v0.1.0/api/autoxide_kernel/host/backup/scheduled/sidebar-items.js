@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["BACKUP_JOB","BACKUP_TIMEOUT","FIRST_DELAY_MINUTES","INCLUDE_FILES","INTERVAL_HOURS","KEEP","SPEED_PERCENT"],"enum":["BackupOutcome"],"fn":["latest_successes","newest_good","pin","prefix_of"],"struct":["BackupConfig","GoodBackup","LatestBackup","ScheduledBackups"]};

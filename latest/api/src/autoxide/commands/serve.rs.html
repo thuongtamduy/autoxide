@@ -34,8 +34,8 @@
 <a href=#34 id=34 data-nosnippet>34</a>            <span class="macro">tracing::warn!</span>(
 <a href=#35 id=35 data-nosnippet>35</a>                variable = %name,
 <a href=#36 id=36 data-nosnippet>36</a>                did_you_mean = <span class="question-mark">?</span>nearest,
-<a href=#37 id=37 data-nosnippet>37</a>                <span class="string">"this AUTOXIDE_ variable is not a setting and is ignored (run `autoxide config` for the list)"
-<a href=#38 id=38 data-nosnippet>38</a>            </span>);
+<a href=#37 id=37 data-nosnippet>37</a>                <span class="string">"this AUTOXIDE_ variable is not a setting and is ignored (run `{program} config` for the list)"</span>, program = autoxide_kernel::program::name()
+<a href=#38 id=38 data-nosnippet>38</a>            );
 <a href=#39 id=39 data-nosnippet>39</a>        }
 <a href=#40 id=40 data-nosnippet>40</a>        <span class="comment">// Biến đặt bằng tên cũ (`Setting::renamed_from`, docs/COMPATIBILITY.md): vẫn chạy, nhắc đổi tên.
 <a href=#41 id=41 data-nosnippet>41</a>        </span><span class="kw">for </span>(old, new, warning) <span class="kw">in </span>settings::rename_warnings(<span class="kw-2">&amp;</span>settings.values) {

@@ -71,9 +71,9 @@
 <a href=#71 id=71 data-nosnippet>71</a>            <span class="string">"Autoxide {latest} is available; this server runs {current}."
 <a href=#72 id=72 data-nosnippet>72</a>        </span>))
 <a href=#73 id=73 data-nosnippet>73</a>        .with_hint(<span class="macro">format!</span>(
-<a href=#74 id=74 data-nosnippet>74</a>            <span class="string">"Read the upgrade notes of the releases after {current} ({}), then run `autoxide upgrade` with the \
+<a href=#74 id=74 data-nosnippet>74</a>            <span class="string">"Read the upgrade notes of the releases after {current} ({}), then run `{program} upgrade` with the \
 <a href=#75 id=75 data-nosnippet>75</a>             new release (docs/OPERATIONS.md, \"Upgrading and rolling back\"). Set AUTOXIDE_UPDATE_CHECK=false to stop this check."</span>,
-<a href=#76 id=76 data-nosnippet>76</a>            <span class="macro">concat!</span>(<span class="macro">env!</span>(<span class="string">"CARGO_PKG_REPOSITORY"</span>), <span class="string">"/releases"</span>)
+<a href=#76 id=76 data-nosnippet>76</a>            <span class="macro">concat!</span>(<span class="macro">env!</span>(<span class="string">"CARGO_PKG_REPOSITORY"</span>), <span class="string">"/releases"</span>), program = autoxide_kernel::program::name()
 <a href=#77 id=77 data-nosnippet>77</a>        )),
 <a href=#78 id=78 data-nosnippet>78</a>        <span class="kw">_ </span>=&gt; Finding::ok(<span class="macro">format!</span>(<span class="string">"This is the newest release ({current})."</span>)),
 <a href=#79 id=79 data-nosnippet>79</a>    }

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["QUERY_TIMEOUT"],"fn":["is_query_timeout","is_transient"],"struct":["Sql"],"trait":["FromRow","SqlQueries"]};

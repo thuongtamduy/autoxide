@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.0.9</title>
+        <title>MCP tools - Autoxide documentation v0.1.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-a684eaf6.js";
+            window.path_to_searchindex_js = "../searchindex-2dd568d8.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-40164c62.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.9</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.1.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -339,7 +339,7 @@
 <li><strong><code>kernel.list_jobs</code></strong> (read-only): List tracked background jobs (imports, exports, rebuilds…), newest first: the ones you started, or every one of your tenant with <code>kernel.jobs.read</code>. Filter by <code>status</code> (<code>queued</code>, <code>running</code>, <code>succeeded</code>, <code>failed</code>) or <code>kind</code>.</li>
 <li><strong><code>kernel.list_modules</code></strong> (read-only): List the modules installed in this server, in start order, with the permissions, events, jobs, schedules, MCP tools, deprecated endpoints and migrations each declares. Use it to learn what this server can do.</li>
 <li><strong><code>kernel.list_my_feature_flags</code></strong> (read-only): List every feature flag as it applies to you (on or off), by key.</li>
-<li><strong><code>kernel.list_ops_alerts</code></strong> (read-only): List what needs attention on the server (platform staff only): the <code>autoxide doctor</code> checks that are not fine (mail server, file storage, signing keys…), failed ones first, each with what to do. Results are kept for a minute; <code>refresh: true</code> runs the checks now.</li>
+<li><strong><code>kernel.list_ops_alerts</code></strong> (read-only): List what needs attention on the server (platform staff only): the <code>doctor</code> command’s checks that are not fine (mail server, file storage, signing keys…), failed ones first, each with what to do. Results are kept for a minute; <code>refresh: true</code> runs the checks now.</li>
 <li><strong><code>kernel.list_placement_migrations</code></strong> (read-only): List the recent placement migration runs, newest first. Platform staff only.</li>
 <li><strong><code>kernel.list_placements</code></strong> (read-only): List the placements (databases where tenants’ data is kept) by name, without their connection addresses (platform staff only).</li>
 <li><strong><code>kernel.list_plans</code></strong> (read-only): List the plans of the platform with their modules, features and limit levels, oldest first (platform staff only).</li>

@@ -136,9 +136,9 @@
 <a href=#136 id=136 data-nosnippet>136</a>    <span class="kw">let </span>source_tables = module_tables(<span class="kw-2">&amp;</span>snapshot, modules).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#137 id=137 data-nosnippet>137</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(missing) = tables.iter().find(|table| !source_tables.contains(table)) {
 <a href=#138 id=138 data-nosnippet>138</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(TransferError(<span class="macro">format!</span>(
-<a href=#139 id=139 data-nosnippet>139</a>            <span class="string">"table `{missing}` exists in the target but not in the source: apply the same \
-<a href=#140 id=140 data-nosnippet>140</a>             migrations to both (`autoxide migrate up`)"
-<a href=#141 id=141 data-nosnippet>141</a>        </span>)));
+<a href=#139 id=139 data-nosnippet>139</a>            <span class="string">"table `{missing}` is in the target but not in the source: run `{}` on both"</span>,
+<a href=#140 id=140 data-nosnippet>140</a>            <span class="kw">crate</span>::program::command(<span class="string">"migrate up"</span>)
+<a href=#141 id=141 data-nosnippet>141</a>        )));
 <a href=#142 id=142 data-nosnippet>142</a>    }
 <a href=#143 id=143 data-nosnippet>143</a>    <span class="comment">// Đọc cột của mọi bảng TRƯỚC khi mở transaction: SQLite chỉ có một kết nối ghi,
 <a href=#144 id=144 data-nosnippet>144</a>    // đang giữ transaction thì không hỏi thêm được gì qua kết nối đó.
@@ -503,9 +503,9 @@
 <a href=#503 id=503 data-nosnippet>503</a>        <span class="kw">for </span>name <span class="kw">in </span>names {
 <a href=#504 id=504 data-nosnippet>504</a>            <span class="kw">if </span>!source_names.contains(<span class="kw-2">&amp;</span>name) {
 <a href=#505 id=505 data-nosnippet>505</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(TransferError(<span class="macro">format!</span>(
-<a href=#506 id=506 data-nosnippet>506</a>                    <span class="string">"table `{name}` exists in the target but not in the source: apply the same \
-<a href=#507 id=507 data-nosnippet>507</a>                     migrations to both (`autoxide migrate up --all`)"
-<a href=#508 id=508 data-nosnippet>508</a>                </span>)));
+<a href=#506 id=506 data-nosnippet>506</a>                    <span class="string">"table `{name}` is in the target but not in the source: run `{}`"</span>,
+<a href=#507 id=507 data-nosnippet>507</a>                    <span class="kw">crate</span>::program::command(<span class="string">"migrate up --all"</span>)
+<a href=#508 id=508 data-nosnippet>508</a>                )));
 <a href=#509 id=509 data-nosnippet>509</a>            }
 <a href=#510 id=510 data-nosnippet>510</a>            <span class="kw">let </span>from = columns(source.write(), <span class="kw-2">&amp;</span>name).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#511 id=511 data-nosnippet>511</a>            <span class="kw">let </span>to = columns(target.write(), <span class="kw-2">&amp;</span>name).<span class="kw">await</span><span class="question-mark">?</span>;
