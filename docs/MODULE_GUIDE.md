@@ -105,7 +105,8 @@ parts of the contract have no example in it; read them here.
 
 - Each migration is a file in `src/migration/` and a line at the end of `all()`. It implements
   `autoxide_kernel::migration::Migration`: `up` and `down` record steps in a `Plan` (schema builder, no SQL; a data
-  step is a `DataStep`). Every migration has a `down`. A released migration is never edited: add a new one.
+  step is a `DataStep`, [below](#data-steps)). Every migration has a `down`. A released migration is never edited: add
+  a new one.
 - Ids are UUIDv7 made in the application (`Uuid::now_v7()`). Times are UTC. Money: [below](#money).
 - An index for every list and lookup; a unique index for every uniqueness rule — the database, not a prior `SELECT`,
   settles concurrent writes.
@@ -260,6 +261,38 @@ A sandbox is a test copy of a tenant: its configuration, none of its personal da
   own service (`context.principal`), skip what `copied(context.sandbox, kind, id)` already finds, record each copy with
   `link_copy`, skip and log a row that cannot be written. Never copy users, orders, ledgers, documents, private files,
   secrets or partner accounts.
+
+
+### Data steps
+
+A column computed in Rust (a folded search column, a normalized code) added to a table that has rows needs a data step
+that fills the existing rows: `plan.data(Fill)` after the `add_column`, where `Fill` implements `DataStep`. Its
+`MigrationDb` runs in the migration's transaction, across every tenant.
+
+1. Declare a record **in the migration file**, with only the columns the step reads or writes as they are at that
+   migration, a `#[record(primary_key)]`, and no `soft_delete` (trashed rows are filled too). Never use the module's
+   own records: they follow the current schema, and a migration runs on the schema of its own time forever. Do not list
+   it in `Manifest::records` (`cargo xtask check` does not ask for records in `src/migration/`).
+2. Read in batches by key and write each batch back with `update_by_key`, which sends one `UPDATE` per batch (not one
+   per row) and writes only the listed columns:
+
+   ```rust
+   let mut after = Uuid::nil();
+   loop {
+       let rows = db.find::<Row>().filter(Row::ID.gt(after)).order_asc(Row::ID).limit(500).all().await?;
+       let Some(last) = rows.last() else { return Ok(()) };
+       after = last.id;
+       let filled = rows.into_iter().map(|row| Row { name_folded: fold(&row.name), ..row });
+       db.update_by_key(filled, [Row::NAME_FOLDED.updated()]).await?;
+   }
+   ```
+
+3. Compute the values from the row only, so a step that runs again gives the same result.
+4. Test it with `TestDatabase::run_upgrade` (rows written in the released shape, the upgrade, a rollback and the
+   upgrade again), on both databases.
+
+Hand-written SQL (`db.sql(…)` with `autoxide_kernel::unstable::db::SqlQueries`) is left for what records cannot
+express (copying a table, a set-based `UPDATE … SET a = b`).
 
 ## Service
 
@@ -512,8 +545,8 @@ The sample (`modules/notes`) stores `title_folded = fold(&title)` (`autoxide_ker
 lowercase, no diacritics) with every title and filters its `q` box with
 `Note::TITLE_FOLDED.contains_verbatim(&fold(q))`: a `LIKE '%…%'` where `%`, `_` and `\` in `q` match literally, case and
 diacritics are ignored, and both databases give the same rows (the kernel never lowercases in SQL: SQLite folds only
-ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration data step that fills
-it (`plan.data(…)`, a `DataStep`; example: `modules/auth/src/migration/m0012_user_name_search.rs`). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::unstable::search`):
+ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration
+[data step](#data-steps) that fills it (example: `modules/auth/src/migration/m0012_user_name_search.rs`). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::unstable::search`):
 word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
 [BENCHMARKS.md](BENCHMARKS.md#list-full-text-search-searchtextsearch).
 

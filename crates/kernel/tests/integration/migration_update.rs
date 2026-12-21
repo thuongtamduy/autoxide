@@ -1,0 +1,341 @@
+//! `MigrationDb::update_by_key`: bước dữ liệu của migration đọc theo lô bằng record khai ngay trong migration rồi ghi
+//! lại theo khoá chính — nhiều lô (cả lô của người gọi lẫn lô câu lệnh kernel tự chia), nhiều kiểu cột, chạy lại cho
+//! cùng kết quả, lỗi rõ trước khi gửi câu nào. Cả SQLite và Postgres.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use autoxide_kernel::config::ConfigReader;
+use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{MigrationDb, Queries as _, Record, TenantKey};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::{DataStep, Migration, ModuleMigrations, Plan, Table, schema};
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::migration::Migrator;
+use autoxide_testkit::TestDatabase;
+use autoxide_testkit::all_tenants;
+use uuid::Uuid;
+
+/// Số dòng có sẵn: hơn hai lô của người gọi (`CALLER_BATCH`), và lô 700 dòng vượt 500 dòng một câu của kernel.
+const ROWS: usize = 1203;
+const CALLER_BATCH: u64 = 700;
+
+/// Dòng đầy đủ của bảng thử, để ghi dữ liệu mẫu và đọc lại.
+#[derive(Record, Debug, Clone, PartialEq)]
+#[record(table = "kernel_fill_item", scope = tenant)]
+struct Item {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: TenantKey,
+    title: String,
+    title_folded: String,
+    rank: i64,
+    small: i32,
+    flag: bool,
+    note: Option<String>,
+    ref_id: Option<Uuid>,
+    seen_at: Option<Timestamp>,
+}
+
+/// Record khai "trong migration": chỉ các cột bước dữ liệu cần.
+#[derive(Record, Debug, Clone)]
+#[record(table = "kernel_fill_item", scope = tenant)]
+struct Fill {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: TenantKey,
+    title: String,
+    title_folded: String,
+    rank: i64,
+    small: i32,
+    flag: bool,
+    note: Option<String>,
+    ref_id: Option<Uuid>,
+    seen_at: Option<Timestamp>,
+}
+
+/// Record không khai khoá chính: `update_by_key` từ chối.
+#[derive(Record, Debug, Clone)]
+#[record(table = "kernel_fill_item", scope = tenant)]
+struct NoKey {
+    id: Uuid,
+    tenant_id: TenantKey,
+    title_folded: String,
+}
+
+fn seen() -> Timestamp {
+    Timestamp::from_unix_seconds(1_766_275_200).unwrap()
+}
+
+struct CreateItems;
+
+impl Migration for CreateItems {
+    fn name(&self) -> &'static str {
+        "m0001_create_items"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("kernel_fill_item")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("title", 50))
+                .column(schema::string("title_folded").default(""))
+                .column(schema::big_integer("rank"))
+                .column(schema::integer("small"))
+                .column(schema::boolean("flag"))
+                .column(schema::text_null("note"))
+                .column(schema::uuid_null("ref_id"))
+                .column(schema::timestamp_with_time_zone_null("seen_at")),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("kernel_fill_item");
+    }
+}
+
+/// Bước dữ liệu mẫu: điền mọi cột trừ `title` từ chính dòng (nên chạy lại cho cùng kết quả), đọc theo lô `id`.
+struct FillStep {
+    changed: Arc<AtomicU64>,
+}
+
+#[autoxide_kernel::async_trait]
+impl DataStep for FillStep {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        let mut after = Uuid::nil();
+        loop {
+            let batch = db
+                .find::<Fill>()
+                .filter(Fill::ID.gt(after))
+                .order_asc(Fill::ID)
+                .limit(CALLER_BATCH)
+                .all()
+                .await?;
+            let Some(last) = batch.last() else { return Ok(()) };
+            after = last.id;
+            let mut filled: Vec<Fill> = batch
+                .into_iter()
+                .map(|row| Fill {
+                    title_folded: row.title.to_lowercase(),
+                    rank: i64::from(row.small) * 1_000_000_000_000,
+                    flag: row.title.len() % 2 == 0,
+                    note: (row.small % 3 != 0).then(|| format!("note {}", row.small)),
+                    ref_id: (row.small % 2 == 0).then_some(row.id),
+                    seen_at: (row.small % 5 == 0).then(seen),
+                    ..row
+                })
+                .collect();
+            // Khoá không có trong bảng: bỏ qua, không tính vào số dòng đổi.
+            filled.push(Fill {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(TenantId::from_uuid(Uuid::now_v7())),
+                title: String::new(),
+                title_folded: "ghost".to_owned(),
+                rank: 0,
+                small: 0,
+                flag: false,
+                note: None,
+                ref_id: None,
+                seen_at: None,
+            });
+            let changed = db
+                .update_by_key(
+                    filled,
+                    [
+                        Fill::TITLE_FOLDED.updated(),
+                        Fill::RANK.updated(),
+                        Fill::FLAG.updated(),
+                        Fill::NOTE.updated(),
+                        Fill::REF_ID.updated(),
+                        Fill::SEEN_AT.updated(),
+                    ],
+                )
+                .await?;
+            self.changed.fetch_add(changed, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Migration chỉ có bước dữ liệu, tên tuỳ chọn (chạy bước hai lần bằng hai migration).
+struct FillMigration {
+    name: &'static str,
+    changed: Arc<AtomicU64>,
+}
+
+impl Migration for FillMigration {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.data(FillStep { changed: Arc::clone(&self.changed) });
+    }
+
+    // Bước dữ liệu không lùi được về giá trị cũ, và không cần: cột vẫn còn, giá trị đã điền đúng.
+    fn down(&self, _plan: &mut Plan) {}
+}
+
+async fn connect(database: &TestDatabase) -> Database {
+    let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
+    let mut reader = ConfigReader::new(&source);
+    let config = DatabaseConfig::read(&mut reader);
+    Database::connect(&reader.finish(config).unwrap().0).await.unwrap()
+}
+
+fn migrator(migrations: Vec<Box<dyn Migration>>) -> Migrator {
+    Migrator::new(vec![ModuleMigrations::new("fill", migrations)]).unwrap()
+}
+
+/// `ROWS` dòng của hai khách, ghi theo dạng của `m0001` (cột điền sau còn mặc định).
+async fn seed(db: &Database) -> Vec<Item> {
+    let tenants = [Uuid::now_v7(), Uuid::now_v7()];
+    let rows: Vec<Item> = (0..ROWS)
+        .map(|index| {
+            let small = i32::try_from(index).unwrap();
+            Item {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(TenantId::from_uuid(tenants[index % 2])),
+                title: format!("Tiêu ĐỀ {index}"),
+                title_folded: String::new(),
+                rank: -1,
+                small,
+                flag: true,
+                note: Some("old".to_owned()),
+                ref_id: None,
+                seen_at: None,
+            }
+        })
+        .collect();
+    let tx = all_tenants(db).begin_write().await.unwrap();
+    tx.insert_many(rows.clone()).exec().await.unwrap();
+    tx.commit().await.unwrap();
+    rows
+}
+
+async fn stored(db: &Database) -> Vec<Item> {
+    all_tenants(db).read().find::<Item>().order_asc(Item::ID).all().await.unwrap()
+}
+
+#[tokio::test]
+async fn buoc_du_lieu_ghi_theo_khoa_nhieu_lo_va_chay_lai_cho_cung_ket_qua() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        migrator(vec![Box::new(CreateItems)]).up(&db).await.unwrap();
+        let mut seeded = seed(&db).await;
+        seeded.sort_by_key(|item| item.id);
+
+        let first = Arc::new(AtomicU64::new(0));
+        let second = Arc::new(AtomicU64::new(0));
+        migrator(vec![
+            Box::new(CreateItems),
+            Box::new(FillMigration { name: "m0002_fill", changed: Arc::clone(&first) }),
+        ])
+        .up(&db)
+        .await
+        .unwrap();
+        // Mọi dòng của mọi khách, không tính khoá ma của mỗi lô.
+        assert_eq!(first.load(Ordering::SeqCst), u64::try_from(ROWS).unwrap());
+
+        let after = stored(&db).await;
+        assert_eq!(after.len(), ROWS);
+        for (old, new) in seeded.iter().zip(&after) {
+            let expected = Item {
+                title_folded: old.title.to_lowercase(),
+                rank: i64::from(old.small) * 1_000_000_000_000,
+                flag: old.title.len() % 2 == 0,
+                note: (old.small % 3 != 0).then(|| format!("note {}", old.small)),
+                ref_id: (old.small % 2 == 0).then_some(old.id),
+                seen_at: (old.small % 5 == 0).then(seen),
+                ..old.clone()
+            };
+            assert_eq!(*new, expected);
+        }
+
+        // Chạy lại cùng bước trên dữ liệu đã điền: không đổi gì.
+        migrator(vec![
+            Box::new(CreateItems),
+            Box::new(FillMigration { name: "m0002_fill", changed: Arc::new(AtomicU64::new(0)) }),
+            Box::new(FillMigration { name: "m0003_fill_again", changed: Arc::clone(&second) }),
+        ])
+        .up(&db)
+        .await
+        .unwrap();
+        assert_eq!(stored(&db).await, after);
+        // Số dòng khớp `WHERE` (cả hai database đếm dòng khớp, kể cả khi giá trị không đổi).
+        assert_eq!(second.load(Ordering::SeqCst), u64::try_from(ROWS).unwrap());
+    })
+    .await
+    .unwrap();
+}
+
+/// Bước gọi `update_by_key` sai cách.
+#[derive(Clone, Copy)]
+enum Misuse {
+    DuplicateKey,
+    NoPrimaryKey,
+    WritesKey,
+    NoColumn,
+}
+
+#[autoxide_kernel::async_trait]
+impl DataStep for Misuse {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        let row = db.find::<Fill>().limit(1).one().await?.unwrap();
+        match self {
+            Misuse::DuplicateKey => {
+                db.update_by_key([row.clone(), row], [Fill::TITLE_FOLDED.updated()]).await?
+            }
+            Misuse::NoPrimaryKey => {
+                let row = NoKey { id: row.id, tenant_id: row.tenant_id, title_folded: row.title };
+                db.update_by_key([row], [NoKey::TITLE_FOLDED.updated()]).await?
+            }
+            Misuse::WritesKey => db.update_by_key([row], [Fill::ID.updated()]).await?,
+            Misuse::NoColumn => db.update_by_key([row], []).await?,
+        };
+        Ok(())
+    }
+}
+
+struct MisuseMigration(Misuse);
+
+impl Migration for MisuseMigration {
+    fn name(&self) -> &'static str {
+        "m0002_misuse"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.data(self.0);
+    }
+
+    fn down(&self, _plan: &mut Plan) {}
+}
+
+#[tokio::test]
+async fn update_by_key_dung_sai_la_loi_ro_va_khong_ghi_gi() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        migrator(vec![Box::new(CreateItems)]).up(&db).await.unwrap();
+        seed(&db).await;
+        let before = stored(&db).await;
+        for (misuse, expected) in [
+            (Misuse::DuplicateKey, "two rows have the same `id`"),
+            (Misuse::NoPrimaryKey, "declares no `#[record(primary_key)]`"),
+            (Misuse::WritesKey, "`id` is the primary key"),
+            (Misuse::NoColumn, "no column to write"),
+        ] {
+            let error = migrator(vec![Box::new(CreateItems), Box::new(MisuseMigration(misuse))])
+                .up(&db)
+                .await
+                .unwrap_err();
+            assert!(format!("{error:?}").contains(expected), "{expected}: {error:?}");
+        }
+        assert_eq!(stored(&db).await, before);
+    })
+    .await
+    .unwrap();
+}

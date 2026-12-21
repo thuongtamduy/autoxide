@@ -172,6 +172,8 @@ fn thu_vien_database_thang_bi_bao() {
 fn record_chua_dang_ky_bi_bao() {
     let bad = "#[derive(Record)]\npub(crate) struct Note {\n    id: String,\n}\n";
     assert!(has(&rules(&[("src/entity.rs", bad)]), "record-registered"));
+    // Record khai trong migration theo schema của thời nó: không khai ở `Manifest::records()`.
+    assert!(!has(&rules(&[("src/migration/m0002_fill.rs", bad)]), "record-registered"));
 }
 
 #[cfg(unix)]

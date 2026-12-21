@@ -4,7 +4,7 @@
 //! Postgres). A data step fills it for the users already stored. No index: a "contains" search reads the rows the other
 //! filters left.
 
-use autoxide_kernel::db::MigrationDb;
+use autoxide_kernel::db::{MigrationDb, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::DataStep;
 use autoxide_kernel::migration::prelude::*;
@@ -12,7 +12,7 @@ use autoxide_kernel::unstable::search::fold;
 use uuid::Uuid;
 
 /// Dòng đọc mỗi lượt khi điền `name_folded` cho người dùng đã có.
-const BATCH: i64 = 500;
+const BATCH: u64 = 500;
 
 pub(crate) struct Migration;
 
@@ -35,61 +35,42 @@ impl autoxide_kernel::migration::Migration for Migration {
     }
 }
 
+/// `auth_user` như bước dữ liệu của migration này thấy nó: chỉ các cột bước cần, theo schema lúc đó. Không phải record
+/// của module (`crate::user::entity`): record đó theo schema hiện tại, còn migration này chạy mãi trên schema của thời
+/// nó. Không khai ở `Manifest::records`.
+#[derive(Record)]
+#[record(table = "auth_user", scope = tenant)]
+struct User {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: TenantKey,
+    name: String,
+    name_folded: String,
+}
+
 /// Điền `name_folded` (từ `name`) cho mọi người dùng có sẵn của mọi khách (cột tính trong Rust nên không viết được bằng
-/// một câu `UPDATE` thuần SQL), đọc từng lô theo `id` để không nạp cả bảng vào bộ nhớ, và ghi MỖI LÔ bằng một câu
-/// `UPDATE … SET name_folded = CASE id WHEN … END WHERE id IN (…)` — không một câu mỗi dòng: bảng trăm nghìn người
-/// dùng là vài trăm câu thay vì trăm nghìn lượt đi về database. Cú pháp `CASE` / `IN` chuẩn SQL, chạy như nhau trên
-/// SQLite và Postgres; 500 dòng là 1500 tham số, dưới trần của cả hai (SQLite 32766, Postgres 65535). Cả migration
-/// chạy trong một transaction: bảng bị khoá ghi tới khi xong.
+/// một câu `UPDATE` thuần SQL), đọc từng lô theo `id` để không nạp cả bảng vào bộ nhớ; `update_by_key` ghi mỗi lô bằng
+/// một câu, không một câu mỗi dòng. Giá trị tính từ chính dòng nên chạy lại cho cùng kết quả. Cả migration chạy trong
+/// một transaction: bảng bị khoá ghi tới khi xong.
 struct FillNameFolded;
 
 #[autoxide_kernel::async_trait]
 impl DataStep for FillNameFolded {
     async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
-        use autoxide_kernel::unstable::db::SqlQueries as _;
         let mut after = Uuid::nil();
         loop {
-            let rows = db
-                .sql("SELECT id, name FROM auth_user WHERE id > :after ORDER BY id LIMIT :batch")
-                .bind("after", after)
-                .bind("batch", BATCH)
-                .all::<(Uuid, String)>()
+            let users = db
+                .find::<User>()
+                .filter(User::ID.gt(after))
+                .order_asc(User::ID)
+                .limit(BATCH)
+                .all()
                 .await?;
-            let Some((last, _)) = rows.last() else { return Ok(()) };
-            after = *last;
-            let (sql, binds) = batch_update(&rows);
-            let mut update = db.sql(&sql);
-            for (name, value) in binds {
-                update = match value {
-                    Bound::Id(id) => update.bind(&name, id),
-                    Bound::Text(text) => update.bind(&name, text),
-                };
-            }
-            update.execute().await?;
+            let Some(last) = users.last() else { return Ok(()) };
+            after = last.id;
+            let filled =
+                users.into_iter().map(|user| User { name_folded: fold(&user.name), ..user });
+            db.update_by_key(filled, [User::NAME_FOLDED.updated()]).await?;
         }
     }
-}
-
-/// Giá trị gắn vào câu lệnh của một lô.
-enum Bound {
-    Id(Uuid),
-    Text(String),
-}
-
-/// Câu `UPDATE` cho một lô `rows` (id, tên) và các tham số của nó (`:i<n>` id, `:f<n>` tên đã fold).
-fn batch_update(rows: &[(Uuid, String)]) -> (String, Vec<(String, Bound)>) {
-    let mut cases = String::new();
-    let mut ids = Vec::with_capacity(rows.len());
-    let mut binds = Vec::with_capacity(rows.len() * 2);
-    for (index, (id, name)) in rows.iter().enumerate() {
-        cases.push_str(&format!(" WHEN :i{index} THEN :f{index}"));
-        ids.push(format!(":i{index}"));
-        binds.push((format!("i{index}"), Bound::Id(*id)));
-        binds.push((format!("f{index}"), Bound::Text(fold(name))));
-    }
-    let sql = format!(
-        "UPDATE auth_user SET name_folded = CASE id{cases} END WHERE id IN ({})",
-        ids.join(", ")
-    );
-    (sql, binds)
 }

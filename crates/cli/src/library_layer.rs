@@ -7,8 +7,8 @@
 //! - `raw-sql`: số chỗ gọi `.sql(` (SQL viết tay của lớp `db`) trong mã không phải test của module, theo
 //!   [`BASELINE`] chỉ được giảm: kiểm `:tenant` của nó chỉ là rào phụ, nên mỗi chỗ mới là một quyết định có lý do.
 //!   File migration (`src/migration.rs`, `src/migration/**`) không tính: `Plan::sql` và `DataStep` (qua
-//!   `db::MigrationDb::sql`) là cách làm đã chốt của lớp migration (`docs/DECISIONS.md` mục "Migration") — migration
-//!   chạy trên schema của thời nó nên không dùng `Record` được, và quét mọi khách theo thiết kế.
+//!   `db::MigrationDb`) là cách làm đã chốt của lớp migration (`docs/DECISIONS.md` mục "Migration") — migration chạy
+//!   trên schema của thời nó, quét mọi khách theo thiết kế.
 
 use std::fs;
 use std::path::Path;
@@ -127,7 +127,9 @@ pub const RAW_SQL_MARKER: &str = "raw-sql:";
 /// Luật không có danh sách chỗ cũ, cho module đã chuyển và cho mọi crate:
 ///
 /// - `record-registered`: mọi `#[derive(Record)]` trong mã không phải test của module có mặt trong
-///   `Manifest::records()` (`RecordInfo::of::<Tên>()`), để bước đối chiếu lúc khởi động thấy nó.
+///   `Manifest::records()` (`RecordInfo::of::<Tên>()`), để bước đối chiếu lúc khởi động thấy nó. Trừ file migration:
+///   record khai ở đó theo schema của thời migration (cho `MigrationDb::find` / `update_by_key`), không được đối chiếu
+///   với schema hiện tại.
 /// - `wrapped-paths`: module đã bỏ hết thư viện bọc (không còn dòng `wrapped-libraries`) không gọi `sea_orm` / `sea_query`
 ///   hay hàm thô của chúng ở đâu cả, kể cả migration (viết bằng `Plan` / `DataStep`) — SeaORM không thành lối đi vòng
 ///   quanh handle của `db`.
@@ -195,7 +197,9 @@ fn check_module_paths(
     for (file, text) in files.iter().filter(|(file, _)| !is_test_file(file)) {
         let syntax =
             syn::parse_file(text).map_err(|error| format!("{}/{file}: {error}", package.dir))?;
-        collect_records(&syntax.items, &module_path(file), file, &mut derived);
+        if !is_migration_file(file) {
+            collect_records(&syntax.items, &module_path(file), file, &mut derived);
+        }
         registered.extend(registered_paths(&quote::ToTokens::to_token_stream(&syntax).to_string()));
     }
     for (path, file) in &derived {

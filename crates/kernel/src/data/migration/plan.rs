@@ -62,8 +62,10 @@ pub trait Migration: Send + Sync {
     }
 }
 
-/// A data step of a migration (`plan.data(…)`): reads and writes rows with hand-written SQL through
-/// `MigrationDb::sql`, in the migration's transaction. Must run on both databases.
+/// A data step of a migration (`plan.data(…)`): reads and writes rows in the migration's transaction, across every
+/// tenant. Must run on both databases. Prefer a record declared in the migration file (the columns as they are at this
+/// migration) read with `find` and written back in batches with [`MigrationDb::update_by_key`]; hand-written SQL
+/// (`db.sql(…)`, `autoxide_kernel::unstable::db::SqlQueries`) is for what records cannot express.
 ///
 /// About the SQL text of `db.sql(…)`:
 ///

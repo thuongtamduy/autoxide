@@ -88,6 +88,7 @@ mod migration_lock;
 mod migration_plan;
 mod migration_primary;
 mod migration_rollback;
+mod migration_update;
 mod module;
 mod module_catalog;
 mod module_optional;
