@@ -7,3 +7,7 @@ LIBSQLITE3_FLAGS = "-DSQLITE_ENABLE_QPSG"
 # Build AWS-LC (the TLS crypto library) from the source shipped with `aws-lc-sys`, never from a copy installed on the
 # build machine, so the binary is the same on every machine.
 AWS_LC_SYS_USE_SYSTEM = "0"
+# 8 MiB of stack for the threads `std` creates, which run the tests: a `#[tokio::test]` sends whole requests on its own
+# thread, and a debug build of the middleware needs about the default 2 MiB, so a longer test aborts with "has
+# overflowed its stack". The server gives its own threads the same size.
+RUST_MIN_STACK = "8388608"
