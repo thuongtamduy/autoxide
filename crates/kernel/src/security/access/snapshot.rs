@@ -8,10 +8,13 @@ use uuid::Uuid;
 
 use super::*;
 
-/// Snapshot of a [`Principal`] to write into a job's payload: the job runs later, with no
-/// request, but must check permissions exactly as the person who requested it — the same grants at the same
-/// nodes, the same API key fence. If permissions are revoked after the job is enqueued, the job still runs
-/// with the permissions at request time (like every job queue): jobs are short and audited.
+/// Snapshot of a [`Principal`] to write into a job's payload (JSON): the job runs later, with no request, but checks
+/// permissions as the person who requested it — the same grants at the same nodes, the same API key fence.
+///
+/// For work that acts as the person later (a scheduled post, an import, a mail sent for them), call
+/// [`recheck`](Self::recheck) when it runs: a permission revoked, an API key revoked or an account locked meanwhile
+/// stops it. [`restore`](Self::restore) gives the permissions of request time unchecked — only for work meant to run
+/// with them whatever happens meanwhile (short jobs finishing a request).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrincipalSnapshot {
     user_id: Uuid,
@@ -131,7 +134,8 @@ impl PrincipalSnapshot {
 }
 
 impl Principal {
-    /// Snapshots the caller so a job running later checks permissions as them ([`PrincipalSnapshot::restore`]).
+    /// Snapshots the caller so work running later acts as them: checked again when it runs with
+    /// [`PrincipalSnapshot::recheck`] (or rebuilt as is with [`PrincipalSnapshot::restore`]).
     pub fn snapshot(&self) -> PrincipalSnapshot {
         let grants = match &self.grants {
             Grants::All => None,

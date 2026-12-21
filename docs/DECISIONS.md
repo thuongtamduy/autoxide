@@ -280,7 +280,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: test luật theo thời gian không chờ, không so giờ thật; gắn theo task chứ không biến toàn cục nên test song song
   không rò sang nhau; chạy thật chỉ tốn một lần đọc thread-local.
   Giới hạn: không áp cho giờ database tự lấy trong câu SQL (lease theo đồng hồ database điều khiển), `Instant` (đo
-  khoảng, timeout), task test tự `tokio::spawn` (bọc bằng `TestClock::run`), vòng nền dựng sẵn của app.
+  khoảng, timeout), giờ nằm trong ID `Uuid::now_v7()` (audit `occurred_at`, tuổi file, cursor đọc giờ từ ID vẫn theo
+  giờ thật), task test tự `tokio::spawn` (bọc bằng `TestClock::run`), vòng nền dựng sẵn của app.
 
 ### Tiền
 - **Biểu diễn.** Số nguyên đơn vị nhỏ nhất (`i64`) + mã ISO 4217 đang lưu hành, hai cột `<tên>_minor` + `<tên>_currency`

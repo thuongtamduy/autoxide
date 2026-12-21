@@ -26,7 +26,9 @@ use autoxide_kernel::unstable::time::Clock;
 /// # }
 /// ```
 ///
-/// Tasks the test spawns itself (`tokio::spawn`) do not see it; run their body inside [`run`](Self::run).
+/// Not covered: tasks the test spawns itself (`tokio::spawn`; run their body inside [`run`](Self::run)), the time the
+/// database reads itself in SQL, and the instant inside UUIDv7 IDs (a rule that reads the time from an ID still sees
+/// the real time).
 #[derive(Clone, Debug, Default)]
 pub struct TestClock(Clock);
 

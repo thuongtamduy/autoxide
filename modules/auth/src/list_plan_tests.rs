@@ -162,65 +162,65 @@ pub(crate) async fn seed(database: &autoxide_kernel::db::AllTenants<'_>, values:
         format!(
             "INSERT INTO auth_user (tenant_id, id, email, name, realm, kind, created_at, updated_at) \
              SELECT {tenant}, {user}, 'seed' || n || '@example.com', 'Seed', \
-             CASE WHEN n % 4 = 0 THEN 'staff' ELSE 'end_user' END, 'person', Timestamp::now(), Timestamp::now() \
+             CASE WHEN n % 4 = 0 THEN 'staff' ELSE 'end_user' END, 'person', now(), now() \
              FROM generate_series(1, {ROWS}) AS n"
         ),
         format!(
             "INSERT INTO auth_api_key (tenant_id, id, user_id, name, prefix, key_hash, status, created_at) \
              SELECT {tenant}, gen_random_uuid(), {owner}, 'seed', 'axk1_seed', md5(n::text), \
-             CASE WHEN n % 10 = 0 THEN 'pending' ELSE 'active' END, Timestamp::now() FROM generate_series(1, {ROWS}) AS n"
+             CASE WHEN n % 10 = 0 THEN 'pending' ELSE 'active' END, now() FROM generate_series(1, {ROWS}) AS n"
         ),
         format!(
             "INSERT INTO auth_user_role (tenant_id, id, user_id, role_id, org_id, created_at) \
-             SELECT {tenant}, gen_random_uuid(), {owner}, {role}, gen_random_uuid(), Timestamp::now() \
+             SELECT {tenant}, gen_random_uuid(), {owner}, {role}, gen_random_uuid(), now() \
              FROM generate_series(1, {ROWS}) AS n"
         ),
         format!(
             "INSERT INTO auth_refresh_token (tenant_id, id, family_id, user_id, token_hash, expires_at, created_at) \
              SELECT {tenant}, gen_random_uuid(), gen_random_uuid(), {owner}, md5(n::text), \
-             Timestamp::now() + interval '1 day', Timestamp::now() FROM generate_series(1, {ROWS}) AS n"
+             now() + interval '1 day', now() FROM generate_series(1, {ROWS}) AS n"
         ),
         format!(
             "INSERT INTO auth_invitation (tenant_id, id, email, name, org_id, role_ids, status, expires_at, \
              created_at, updated_at) \
              SELECT {tenant}, gen_random_uuid(), 'seed' || n || '@example.com', 'Seed', gen_random_uuid(), '[]', \
-             CASE WHEN n % 10 = 0 THEN 'pending' ELSE 'accepted' END, Timestamp::now() + interval '1 day', Timestamp::now(), Timestamp::now() \
+             CASE WHEN n % 10 = 0 THEN 'pending' ELSE 'accepted' END, now() + interval '1 day', now(), now() \
              FROM generate_series(1, {ROWS}) AS n"
         ),
         format!(
             "INSERT INTO auth_passkey (tenant_id, id, user_id, credential_id, user_handle, static_state, \
              dynamic_state, name, created_at) \
              SELECT {tenant}, gen_random_uuid(), {owner}, decode(md5(n::text), 'hex'), '\\x00'::bytea, \
-             '\\x00'::bytea, '\\x00'::bytea, 'seed', Timestamp::now() FROM generate_series(1, {ROWS}) AS n"
+             '\\x00'::bytea, '\\x00'::bytea, 'seed', now() FROM generate_series(1, {ROWS}) AS n"
         ),
         format!(
             "INSERT INTO auth_role_activations (id, tenant_id, user_id, role_id, org_id, reason, minutes, status, \
              created_at) \
              SELECT gen_random_uuid(), {tenant}, {owner}, {role}, gen_random_uuid(), 'seed', 60, \
-             CASE WHEN n % 2 = 0 THEN 'ended' ELSE 'active' END, Timestamp::now() FROM generate_series(1, {ROWS}) AS n"
+             CASE WHEN n % 2 = 0 THEN 'ended' ELSE 'active' END, now() FROM generate_series(1, {ROWS}) AS n"
         ),
         format!(
             "INSERT INTO auth_emergency_accounts (id, tenant_id, user_id, created_at) \
-             SELECT gen_random_uuid(), {tenant}, {user}, Timestamp::now() FROM generate_series(1, {ROWS}) AS n"
+             SELECT gen_random_uuid(), {tenant}, {user}, now() FROM generate_series(1, {ROWS}) AS n"
         ),
         format!(
             "INSERT INTO auth_support_requests (id, tenant_id, target_tenant_id, staff_user_id, role_id, scope, \
              hours, reason, status, expires_at, created_at, permissions) \
              SELECT gen_random_uuid(), {tenant}, gen_random_uuid(), {owner}, {role}, 'tenant', 1, 'seed', \
-             'pending', Timestamp::now() + interval '1 day', Timestamp::now(), '[]' FROM generate_series(1, {ROWS}) AS n"
+             'pending', now() + interval '1 day', now(), '[]' FROM generate_series(1, {ROWS}) AS n"
         ),
         format!(
             "INSERT INTO auth_delegation (tenant_id, id, child_tenant_id, role_id, org_id, reason, expires_at, \
              revoked_at, created_at) \
              SELECT {tenant}, gen_random_uuid(), gen_random_uuid(), \
              CASE WHEN n % 50 = 0 THEN {role} ELSE gen_random_uuid() END, gen_random_uuid(), 'seed', NULL, \
-             CASE WHEN n % 3 = 0 THEN Timestamp::now() ELSE NULL END, Timestamp::now() FROM generate_series(1, {ROWS}) AS n"
+             CASE WHEN n % 3 = 0 THEN now() ELSE NULL END, now() FROM generate_series(1, {ROWS}) AS n"
         ),
         format!(
             "INSERT INTO auth_tenant_guardrails (id, tenant_id, set_by_tenant_id, max_permissions, updated_by, \
              updated_at) \
              SELECT gen_random_uuid(), gen_random_uuid(), \
-             CASE WHEN n % 50 = 0 THEN {real_tenant} ELSE gen_random_uuid() END, '[]', gen_random_uuid(), Timestamp::now() \
+             CASE WHEN n % 50 = 0 THEN {real_tenant} ELSE gen_random_uuid() END, '[]', gen_random_uuid(), now() \
              FROM generate_series(1, {ROWS}) AS n"
         ),
     ];
@@ -304,7 +304,7 @@ fn inline(sql: &str, values: &Values) -> String {
         } else if column == "id" || column.ends_with("_id") {
             "'00000000-0000-0000-0000-000000000001'::uuid".to_owned()
         } else if column.ends_with("_at") {
-            "Timestamp::now()".to_owned()
+            "now()".to_owned()
         } else if column == "status" {
             "'pending'".to_owned()
         } else if column == "realm" {
@@ -363,7 +363,7 @@ async fn membership_theo_nhanh_khong_sap_lai() {
             write
                 .sql(&format!(
                     "INSERT INTO auth_user_role (tenant_id, id, user_id, role_id, org_id, created_at) \
-                     SELECT {tenant_expr}, gen_random_uuid(), {owner}, '{role}'::uuid, {org}, Timestamp::now() \
+                     SELECT {tenant_expr}, gen_random_uuid(), {owner}, '{role}'::uuid, {org}, now() \
                      FROM generate_series(1, 50000) AS n"
                 ))
                 .execute()

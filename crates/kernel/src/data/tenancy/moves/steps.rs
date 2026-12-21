@@ -232,7 +232,8 @@ impl TenantMoves {
     ) -> Result<T, Error> {
         let control = self.control().clone();
         let runner = runner.to_owned();
-        let renew = tokio::spawn(async move {
+        // `carry`: gia hạn theo cùng đồng hồ với lượt chạy (đồng hồ của test, `Timestamp::now`).
+        let renew = tokio::spawn(crate::time::carry(async move {
             let mut ticker = tokio::time::interval(LEASE / 3);
             ticker.tick().await;
             loop {
@@ -251,7 +252,7 @@ impl TenantMoves {
                     tracing::warn!(move_id = %id, error = %error, "cannot extend the tenant move lease");
                 }
             }
-        });
+        }));
         let outcome = work.await;
         renew.abort();
         outcome

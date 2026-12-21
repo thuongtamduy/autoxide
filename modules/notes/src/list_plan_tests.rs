@@ -156,7 +156,7 @@ pub(crate) async fn plan(
         let value = if before.ends_with("LIMIT ") {
             "21".to_owned()
         } else if before.contains("expires_at") {
-            "Timestamp::now()".to_owned()
+            "now()".to_owned()
         } else if before.contains("tenant_id\" = ") {
             format!("'{tenant}'::uuid")
         } else if before.contains("_id\" = ") || before.contains("\"id\" = ") {
