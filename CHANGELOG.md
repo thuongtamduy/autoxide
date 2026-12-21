@@ -882,6 +882,19 @@ release may contain breaking changes, which are always listed under **Changed** 
 - Module `webhooks`: the reconciliation of the `webhooks.endpoints` plan limit counts endpoints on the latest
   data, not on a lagging read replica, so a tenant can no longer end up with more endpoints than its plan allows.
 
+### Breaking (Rust)
+
+- `autoxide-kernel` — enum marked #[non_exhaustive] (`enum_marked_non_exhaustive`).
+- `autoxide-kernel` — pub enum removed or renamed (`enum_missing`).
+- `autoxide-kernel` — pub fn removed or renamed (`function_missing`).
+- `autoxide-kernel` — pub method removed or renamed (`inherent_method_missing`).
+- `autoxide-kernel` — pub module removed or renamed (`module_missing`).
+- `autoxide-kernel` — pub struct removed or renamed (`struct_missing`).
+- `autoxide-testkit` — pub fn removed or renamed (`function_missing`).
+- `autoxide-testkit` — pub method removed or renamed (`inherent_method_missing`).
+- `autoxide-testkit` — pub module-level const is missing (`pub_module_level_const_missing`).
+- `autoxide-testkit` — pub struct removed or renamed (`struct_missing`).
+
 ## [0.0.8] - 2026-12-15
 
 ### Added
