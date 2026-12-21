@@ -314,8 +314,7 @@ impl Autoxide {
         // Tên đặt trước mọi thứ khác: lời nhắc lệnh trong lỗi, `doctor`, log khởi động đều đọc nó.
         autoxide_host::program::set_name(self.name);
         // `get_matches_from` tự xử lý `--help`, `--version` và tham số sai (in rồi thoát).
-        let matches =
-            Cli::command().name(self.name).version(self.version).get_matches_from(arguments);
+        let matches = command_named(self.name).version(self.version).get_matches_from(arguments);
         let cli = match Cli::from_arg_matches(&matches) {
             Ok(cli) => cli,
             Err(error) => error.exit(),
@@ -331,6 +330,20 @@ impl Autoxide {
 // Cây lệnh đầy đủ của chương trình chính thức (nguồn của `docs/cli.json`).
 fn cli_command() -> clap::Command {
     Cli::command()
+}
+
+/// Lệnh clap mang tên chương trình, kèm các ví dụ trong `--help` nhắc đúng tên đó.
+fn command_named(name: &'static str) -> clap::Command {
+    Cli::command()
+        .name(name)
+        .mut_subcommand("demo", |demo| demo.after_help(commands::demo::after_help(name)))
+        .mut_subcommand("user", |user| {
+            user.mut_subcommand("create", |create| {
+                create.mut_arg("password_stdin", |arg| {
+                    arg.help(commands::user::password_stdin_help(name))
+                })
+            })
+        })
 }
 
 fn dispatch(command: Command) -> ExitCode {
@@ -365,6 +378,20 @@ fn dispatch(command: Command) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_mang_ten_chuong_trinh() {
+        let mut command = super::command_named("acme");
+        let demo =
+            command.find_subcommand_mut("demo").expect("demo").render_long_help().to_string();
+        assert!(demo.contains("acme demo") && demo.contains("acme.exe demo"));
+        assert!(!demo.contains("autoxide demo") && !demo.contains("autoxide.exe"));
+        let user = command.find_subcommand_mut("user").expect("user");
+        let create =
+            user.find_subcommand_mut("create").expect("create").render_long_help().to_string();
+        assert!(create.contains("| acme user create"));
+        assert!(!create.contains("| autoxide user"));
+    }
+
     use super::*;
     use clap::CommandFactory;
     use clap::error::ErrorKind;

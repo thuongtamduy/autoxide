@@ -15,6 +15,14 @@ use super::{report_failure, report_invalid_configuration, run_with_observability
 use crate::runtime::{self, Migrations};
 use crate::settings::{self, Settings};
 
+/// Mô tả cờ `--password-stdin` của `user create`, dựng theo tên chương trình đang chạy.
+pub fn password_stdin_help(program: &str) -> String {
+    format!(
+        "Read the password from the first line of standard input instead of generating one: \
+`printf '%s' \"$PASSWORD\" | {program} user create …`."
+    )
+}
+
 #[derive(Debug, clap::Args)]
 pub struct Arguments {
     #[command(subcommand)]
@@ -39,7 +47,7 @@ pub enum Action {
         #[arg(long)]
         admin: bool,
         /// Read the password from the first line of standard input instead of
-        /// generating one: `printf '%s' "$PASSWORD" | autoxide user create …`.
+        /// generating one (see the example below).
         #[arg(long)]
         password_stdin: bool,
         /// Short name (slug) of the tenant the account belongs to. Defaults to the default
