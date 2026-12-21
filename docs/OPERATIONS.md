@@ -250,7 +250,8 @@ One server without a balancer: keep drain `0`.
 
 1. **Checks** the installed release (from applied migrations): refuses one older than it supports, or a database of a
    newer release (`kernel.database_newer`); lists manual steps of releases in between — do each, rerun with
-   `--confirm <id>`.
+   `--confirm <id>`. Releases that add no migration leave the database unchanged, so `from` is the newest release with
+   the same migrations: it can be a patch release after the one you ran.
 2. **Backs up** (like `autoxide backup --all`) the main database and every tenant database with pending migrations,
    with files, into `--backup-dir` (default `backups/upgrade-<from>-to-<to>-<time>`; in a container, a volume). Backup
    fails → nothing migrated. It refuses an unreadable or empty tenant database (wrong address, unmounted volume) and a
