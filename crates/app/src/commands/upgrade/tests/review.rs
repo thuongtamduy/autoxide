@@ -120,7 +120,7 @@ async fn scheduled_backup(
         let runtime =
             crate::runtime::start(settings, crate::runtime::Migrations::Ignore).await.unwrap();
         let storage = runtime.modules.api::<dyn Storage>().unwrap();
-        let body: autoxide_kernel::unstable::storage::ByteStream =
+        let body: autoxide_kernel::stream::ByteStream =
             Box::pin(futures_util::stream::once(async { Ok(bytes::Bytes::from_static(b"{}")) }));
         storage.put(&format!("{prefix}backup.json"), body).await.unwrap();
         runtime.database.close().await.unwrap();

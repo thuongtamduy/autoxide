@@ -29,7 +29,7 @@ pub(crate) async fn grant_admin(
             user_id,
             role_id: admin.id,
             org_id: Some(root),
-            created_at: now(),
+            created_at: Timestamp::now(),
             conditions,
             eligible: false,
         })
@@ -137,7 +137,7 @@ impl autoxide_kernel::tenancy::TenantSeed for AdminRoleSeed {
             transaction.rollback().await?;
             return Ok(());
         }
-        let now = now();
+        let now = Timestamp::now();
         let row = RoleRow {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),

@@ -194,7 +194,7 @@ impl PasskeyService {
             static_state: registered.static_state,
             dynamic_state: registered.dynamic_state,
             name,
-            created_at: now(),
+            created_at: Timestamp::now(),
             last_used_at: None,
             aaguid: registered.aaguid,
         };
@@ -417,7 +417,7 @@ impl PasskeyService {
         let transaction = tenant.db().begin_write().await?;
         let mut update = transaction
             .update::<PasskeyRow>()
-            .set(PasskeyRow::LAST_USED_AT, Some(now()))
+            .set(PasskeyRow::LAST_USED_AT, Some(Timestamp::now()))
             .filter(PasskeyRow::ID.eq(stored.id));
         let counted = dynamic.is_some();
         if let Some(dynamic) = dynamic {
@@ -451,7 +451,7 @@ impl PasskeyService {
                 tenant_id: TenantKey::new(tenant.id()),
                 user_id,
                 state,
-                expires_at: now() + Duration::from_mins(CEREMONY_MINUTES),
+                expires_at: Timestamp::now() + Duration::from_mins(CEREMONY_MINUTES),
             })
             .exec()
             .await?;
@@ -471,7 +471,7 @@ impl PasskeyService {
         let row = transaction.find::<CeremonyRow>().filter(CeremonyRow::ID.eq(id)).one().await?;
         transaction.rollback().await?;
         let row = row
-            .filter(|row| row.user_id == user_id && row.expires_at > now())
+            .filter(|row| row.user_id == user_id && row.expires_at > Timestamp::now())
             .ok_or_else(invalid_ceremony)?;
         Ok(row.state)
     }
@@ -532,10 +532,6 @@ fn sign_in_failed() -> Error {
 
 fn passkey_not_found(id: Uuid) -> Error {
     Error::not_found("auth.passkey_not_found", "You have no passkey `{id}`.").with_param("id", id)
-}
-
-pub(super) fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 /// Event `auth.passkey_removed`; quản trị viên gỡ thì `after.by_administrator` (như

@@ -336,10 +336,6 @@ impl Event for DomainUpdated {
     const NAME: &'static str = "kernel.domain_updated";
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 fn describe(row: DomainRow) -> TenantDomain {
     TenantDomain {
         record: DomainRecord {

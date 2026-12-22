@@ -30,7 +30,8 @@ use crate::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use crate::database::Database;
 use crate::error::Error;
 use crate::migration::Migrator;
-use crate::storage::{ByteStream, Storage};
+use crate::storage::Storage;
+use crate::stream::ByteStream;
 use crate::transfer::{Pace, copy_modules_paced, unowned_tables};
 
 /// Name of the description file.

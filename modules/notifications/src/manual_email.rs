@@ -12,6 +12,7 @@ use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::mail::Mail;
 use serde_json::Value;
 use uuid::Uuid;
@@ -257,7 +258,7 @@ impl NotificationsService {
             error_code: None,
             dedupe_key: String::new(),
             recipient_key: String::new(),
-            created_at: crate::service::now(),
+            created_at: Timestamp::now(),
             sent_at: None,
             deliver_after: None,
             mail_extras: None,

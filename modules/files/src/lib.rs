@@ -24,6 +24,7 @@ mod import_source;
 mod migration;
 mod permissions;
 mod processors;
+mod public;
 mod range;
 mod retention;
 mod scan;
@@ -93,8 +94,8 @@ pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
         "The operator's benchmark seed command fills the tenant it names by short name with made-up file records and share links.",
     );
 
-/// Module `files`, để binary đăng ký trong `crates/app/src/modules.rs` — TRƯỚC các
-/// module lưu file.
+/// The `files` module, to register before every module that stores files (the binary does it in
+/// `crates/app/src/modules.rs`).
 pub fn module() -> impl Module {
     FilesModule::default()
 }
@@ -164,6 +165,7 @@ impl Module for FilesModule {
             uploads::LINK_REASON,
             downloads::DOWNLOAD_LINK_REASON,
             share::SHARE_LINK_REASON,
+            public::PUBLIC_FILE_REASON,
             BENCH_SEED,
         ])
     }
@@ -427,6 +429,18 @@ pub(crate) mod testing {
             Some(vec![7; 32]),
         )));
         (Arc::new(service), database)
+    }
+
+    /// Khách thứ hai trên cùng database (dòng của hai khách nằm chung bảng).
+    pub fn other_tenant(database: &Database) -> TenantContext {
+        TenantContext::new(
+            autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
+            "other",
+            "Other",
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
+            database.clone(),
+        )
     }
 
     pub fn no_limits() -> Limits {

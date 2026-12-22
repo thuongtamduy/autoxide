@@ -108,10 +108,6 @@ pub(crate) struct SupportService {
     pub mfa_policy: crate::mfa::MfaPolicy,
 }
 
-pub(super) fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 impl SupportService {
     fn platform(&self) -> Result<TenantContext, Error> {
         self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM)
@@ -242,7 +238,7 @@ impl SupportService {
                 policy::Mode::Standing => {}
             }
         }
-        let now = now();
+        let now = Timestamp::now();
         let row = SupportGrantRow {
             tenant_id: TenantKey::new(platform.id()),
             id: Uuid::now_v7(),
@@ -362,7 +358,7 @@ impl SupportService {
         let transaction = platform.db().begin_write().await?;
         let changed = transaction
             .update::<SupportGrantRow>()
-            .set(SupportGrantRow::REVOKED_AT, Some(now()))
+            .set(SupportGrantRow::REVOKED_AT, Some(Timestamp::now()))
             .set(SupportGrantRow::REVOKED_BY, Some(principal.user_id()))
             .set(SupportGrantRow::REVOKED_BY_TENANT, by_tenant)
             .filter(SupportGrantRow::ID.eq(id))
@@ -448,7 +444,7 @@ impl SupportService {
         target: Option<TenantId>,
     ) -> Result<Vec<SupportGrant>, Error> {
         let platform = self.platform()?;
-        let now = now();
+        let now = Timestamp::now();
         // Bản vừa commit: lần cấp vừa thu hồi hết hiệu lực ngay ở request kế tiếp.
         let read = platform.db().read_latest();
         let mut select = read
@@ -525,7 +521,7 @@ impl SupportService {
             let transaction = platform.db().begin_write().await?;
             let claimed = transaction
                 .update::<SupportGrantRow>()
-                .set(SupportGrantRow::FIRST_USED_AT, Some(now()))
+                .set(SupportGrantRow::FIRST_USED_AT, Some(Timestamp::now()))
                 .filter(SupportGrantRow::ID.eq(grant.id))
                 .filter(SupportGrantRow::FIRST_USED_AT.is_null())
                 .exec()

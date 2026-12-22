@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::access::Principal;
 use crate::error::Error;
-use crate::storage::ByteStream;
+use crate::stream::ByteStream;
 use crate::tenancy::TenantContext;
 
 /// An uploaded file opened for an import.

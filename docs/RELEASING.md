@@ -29,13 +29,13 @@ báo. Chưa có tag nào: `api-diff`, `semver` in "nothing to compare", `upgrade
 ## Kiểm hợp đồng Rust (`cargo-semver-checks`)
 
 `cargo xtask semver` chạy `cargo semver-checks` (phiên bản ghim ở `docs/STACK.md`) trên `autoxide-kernel`,
-`autoxide-testkit`, `autoxide` (thư viện); phần ổn định do `xtask/stable-surface.txt` quyết. Baseline là tag git. Job
+`autoxide-testkit`, `autoxide` (thư viện), `autoxide-files` (`api`, `module`); phần ổn định do `xtask/stable-surface.txt` quyết. Baseline là tag git. Job
 `semver` của `ci.yml`:
 
 | PR | So gì |
 | -- | ----- |
 | PR phát hành (đổi `version`), hay sửa `xtask/src/semver.rs` | mọi crate hợp đồng với tag trước; tóm tắt job có mục `### Breaking (Rust)` cho bước 4 |
-| PR chạm `crates/kernel/`, `crates/testkit/`, `crates/app/src/lib.rs` | chỉ crate bị chạm, với gốc của PR |
+| PR chạm `crates/kernel/`, `crates/testkit/`, `crates/app/src/lib.rs`, `modules/files/src/{api,lib}.rs`, `modules/files/Cargo.toml` | chỉ crate bị chạm, với gốc của PR |
 | Khác | bỏ qua |
 
 - Chia 3 máy (`--shard k/3`); job gộp **"Rust API compatibility (cargo-semver-checks)"** là tên check ổn định.

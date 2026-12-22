@@ -4,6 +4,7 @@
 //! Mail tổng hợp là một tin thường của loại `notifications.digest`: dùng chung mẫu (khách soạn được), thương hiệu,
 //! nhật ký gửi và thử lại như mọi tin.
 
+use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
@@ -16,7 +17,7 @@ use uuid::Uuid;
 use crate::api::{Channel, SkipReason};
 use crate::entity::{DeliverySetting, Message};
 use crate::registry::DIGEST;
-use crate::service::{Deliver, NotificationsService, deliver_options, now};
+use crate::service::{Deliver, NotificationsService, deliver_options};
 
 /// Số tin tối đa trong một mail tổng hợp; còn nữa thì gửi thêm mail ngay sau.
 const DIGEST_LIMIT: u64 = 50;
@@ -118,7 +119,7 @@ impl NotificationsService {
                 });
             }
             let id = Uuid::now_v7();
-            let at = now();
+            let at = Timestamp::now();
             // Đổi trạng thái trước: tin đã bị huỷ giữa chừng (tài khoản bị xoá) thì bỏ lượt này, job chạy lại.
             let changed = transaction
                 .update::<Message>()

@@ -99,9 +99,8 @@ impl Wiring {
             context.entitlements(),
             // `later`: module `files` (bên cung cấp) đăng ký sau kernel.
             context.later::<dyn super::UploadedFiles>(),
-            // `later`: module tài khoản (bên công bố bộ xác thực) đăng ký sau kernel.
-            context.later::<dyn crate::access::Authenticator>(),
-            context.permissions().clone(),
+            // Kiểm lại người nhập lúc job chạy; bộ xác thực của module tài khoản (đăng ký sau kernel) lấy muộn.
+            context.recheck(),
         );
         self.service = Some(Arc::new(service));
         Ok(())

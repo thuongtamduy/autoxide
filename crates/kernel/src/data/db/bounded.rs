@@ -112,7 +112,7 @@ fn timeout_or(error: DbErr) -> Error {
     if code(&error).as_deref() == Some(POSTGRES_CANCELED) { query_timeout() } else { error.into() }
 }
 
-// Giờ bắt đầu transaction hiện tại, micro giây từ epoch (`now()` là giờ bắt đầu transaction, cũng là
+// Giờ bắt đầu transaction hiện tại, micro giây từ epoch (`now()` của SQL là giờ bắt đầu transaction, cũng là
 // `pg_stat_activity.xact_start`).
 const XACT_START_MICROS: &str = "(extract(epoch FROM now()) * 1000000)::bigint";
 

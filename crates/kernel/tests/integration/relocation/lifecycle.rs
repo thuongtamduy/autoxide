@@ -112,7 +112,7 @@ async fn gop_xong_don_file_con_lai_cua_khach_nguon() {
         while dispatcher.run_once().await.unwrap() > 0 {}
         let north = tenant(&app, "a-north").await;
         let item = Uuid::now_v7();
-        let body = |text: &'static str| -> autoxide_kernel::unstable::storage::ByteStream {
+        let body = |text: &'static str| -> autoxide_kernel::stream::ByteStream {
             Box::pin(futures_util::stream::iter([Ok(bytes::Bytes::from_static(text.as_bytes()))]))
         };
         let prefix = format!("tenants/{}/", north.id());

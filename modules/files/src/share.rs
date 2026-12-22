@@ -13,7 +13,7 @@
 //!   hạn, còn lượt) — hai request cùng lúc không vượt `max_downloads` — và ghi event `files.share_link_downloaded`
 //!   trong cùng transaction (audit). Link có `max_downloads` thì bỏ qua `Range`: mỗi request là một lượt cả file.
 //! - Link chết khi bị thu hồi, hết hạn, hết lượt; khi file vào thùng rác hay bị cách ly (nhiễm virus) mọi link còn
-//!   sống của nó bị thu hồi trong cùng transaction, và lúc tải còn kiểm lại file còn sống và tải được. Xoá vĩnh viễn
+//!   sống của nó bị thu hồi (và file thôi công khai, `public.rs`) trong cùng transaction, và lúc tải còn kiểm lại file còn sống và tải được. Xoá vĩnh viễn
 //!   file thì xoá cả dòng link.
 //! - Tạo / thu hồi / tải đều ghi event (audit log nhận).
 
@@ -33,7 +33,7 @@ use crate::entity::{FileRow, ShareLinkRow};
 use crate::events;
 use crate::permissions::{FILES_SHARE, FILES_SHARE_PERMANENT};
 use crate::range::RangeRequest;
-use crate::service::{FileService, file_not_found, now};
+use crate::service::{FileService, file_not_found};
 
 pub(crate) mod http;
 
@@ -93,7 +93,7 @@ impl FileService {
             principal.require(&FILES_SHARE_PERMANENT)?;
         }
         let file = self.get(tenant, principal, file_id).await?;
-        let created_at = now();
+        let created_at = Timestamp::now();
         let mut problems = Vec::new();
         let expires_at = match (input.permanent, input.expires_at) {
             (true, None) => permanent_until(),
@@ -231,7 +231,7 @@ impl FileService {
         }
         let revoked = transaction
             .update::<ShareLinkRow>()
-            .set(ShareLinkRow::REVOKED_AT, Some(now()))
+            .set(ShareLinkRow::REVOKED_AT, Some(Timestamp::now()))
             .set(ShareLinkRow::REVOKED_BY, Some(principal.user_id()))
             .filter(ShareLinkRow::ID.eq(link_id))
             .filter(ShareLinkRow::REVOKED_AT.is_null())
@@ -268,7 +268,7 @@ impl FileService {
             .one()
             .await?
             .ok_or_else(share_link_not_found)?;
-        let at = now();
+        let at = Timestamp::now();
         usable(&link, at)?;
         // File còn sống (không trong thùng rác) và tải được: kiểm lại dù việc xoá / cách ly đã thu hồi link.
         let file = tenant
@@ -344,26 +344,42 @@ impl FileService {
         transaction.commit().await
     }
 
-    /// Thu hồi (người làm là hệ thống) mọi link còn sống của file `file_id`, trong `transaction` đưa file vào thùng rác
-    /// hay cách ly nó.
-    pub(crate) async fn revoke_links_of(
+    /// Đóng mọi đường công khai của file `file_id` (người làm là hệ thống), trong `transaction` đưa file vào thùng rác
+    /// hay cách ly nó: thu hồi link chia sẻ còn sống và thôi công khai ([`close_public_access`]).
+    pub(crate) async fn close_public_access_of(
         &self,
         transaction: &TenantTx,
         file_id: Uuid,
-    ) -> Result<u64, Error> {
-        revoke_links(transaction, file_id).await
+    ) -> Result<(), Error> {
+        close_public_access(transaction, file_id).await
     }
 }
 
-/// Thu hồi (người làm là hệ thống) mọi link còn sống của file `file_id`, trong `transaction`.
-pub(crate) async fn revoke_links(transaction: &TenantTx, file_id: Uuid) -> Result<u64, Error> {
+/// Đóng mọi đường công khai của file `file_id` (người làm là hệ thống), trong `transaction`: thu hồi link chia sẻ còn
+/// sống và xoá dấu công khai (`published_at`). Khôi phục file từ thùng rác không mở lại đường nào. Không ghi event
+/// riêng: event của việc gây ra (xoá, cách ly) đã ghi.
+pub(crate) async fn close_public_access(
+    transaction: &TenantTx,
+    file_id: Uuid,
+) -> Result<(), Error> {
     transaction
         .update::<ShareLinkRow>()
-        .set(ShareLinkRow::REVOKED_AT, Some(now()))
+        .set(ShareLinkRow::REVOKED_AT, Some(Timestamp::now()))
         .filter(ShareLinkRow::FILE_ID.eq(file_id))
         .filter(ShareLinkRow::REVOKED_AT.is_null())
         .exec()
-        .await
+        .await?;
+    // `with_deleted`: lệnh gọi có thể vừa đưa dòng vào thùng rác trong cùng transaction.
+    transaction
+        .update::<FileRow>()
+        .with_deleted()
+        .set(FileRow::PUBLISHED_AT, None)
+        .set(FileRow::UPDATED_AT, Timestamp::now())
+        .filter(FileRow::ID.eq(file_id))
+        .filter(FileRow::PUBLISHED_AT.is_not_null())
+        .exec()
+        .await?;
+    Ok(())
 }
 
 /// Link `link` còn dùng được lúc `at` không; không thì lỗi nói rõ vì sao.

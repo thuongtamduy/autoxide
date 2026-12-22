@@ -7,7 +7,7 @@
 //! thử câu trả lời trước khi coi là lỗi mạng.
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::unstable::storage::ByteStream;
+use autoxide_kernel::stream::ByteStream;
 use futures_util::StreamExt as _;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;

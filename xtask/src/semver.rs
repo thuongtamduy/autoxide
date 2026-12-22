@@ -1,10 +1,10 @@
 //! `cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown]`: báo thay đổi phá vỡ của
 //! hợp đồng Rust so với tag phát hành trước, bằng `cargo semver-checks`.
 //!
-//! - Hợp đồng (`docs/COMPATIBILITY.md`): chỉ `autoxide-kernel`, `autoxide-testkit` và crate `autoxide` (thư viện,
-//!   `autoxide::Autoxide`). `api` Rust của crate module không còn là hợp đồng nên không kiểm; hợp đồng của module
-//!   official là REST / MCP / event, do `api-diff` giữ.
-//! - Chữ ký nào của ba crate này thuộc hạng ổn định do `xtask/stable-surface.txt` quyết (gate `stable-signatures`
+//! - Hợp đồng (`docs/COMPATIBILITY.md`): `autoxide-kernel`, `autoxide-testkit`, crate `autoxide` (thư viện,
+//!   `autoxide::Autoxide`) và `autoxide-files` (`api` và `module`). `api` Rust của crate module khác không là hợp đồng
+//!   nên không kiểm; hợp đồng của module official là REST / MCP / event, do `api-diff` giữ.
+//! - Chữ ký nào của các crate này thuộc hạng ổn định do `xtask/stable-surface.txt` quyết (gate `stable-signatures`
 //!   chặn mục `pub` mới nằm ngoài danh sách); `semver-checks` so cả crate bằng feature mặc định.
 //! - `--changed <rev>`: chỉ kiểm crate có file thuộc phần công khai đổi so với `<rev>` (job CI của pull request).
 //!
@@ -34,11 +34,16 @@ use crate::affected::Shard;
 
 /// Crate nền luôn là hợp đồng, kèm đường dẫn của phần
 /// công khai: sửa file ở đó thì job CI của pull request kiểm crate này.
-const BASE_CRATES: [(&str, &[&str]); 3] = [
+const BASE_CRATES: [(&str, &[&str]); 4] = [
     ("autoxide-kernel", &["crates/kernel/"]),
     ("autoxide-testkit", &["crates/testkit/"]),
     // Phần công khai của crate `autoxide` chỉ có `Autoxide` ở `lib.rs`; phần còn lại là `mod` riêng.
     ("autoxide", &["crates/app/src/lib.rs"]),
+    // Phần công khai của `files`: `api` và `module` (ở `lib.rs`).
+    (
+        "autoxide-files",
+        &["modules/files/src/api.rs", "modules/files/src/lib.rs", "modules/files/Cargo.toml"],
+    ),
 ];
 
 /// Một crate thuộc hợp đồng và các tiền tố đường dẫn của phần công khai của nó.
@@ -59,7 +64,7 @@ impl Contract {
     }
 }
 
-/// Mọi crate thuộc hợp đồng Rust: ba crate nền.
+/// Mọi crate thuộc hợp đồng Rust: các crate nền.
 pub fn contract() -> Vec<Contract> {
     BASE_CRATES
         .iter()
@@ -470,9 +475,9 @@ Failed in:
 ";
 
     #[test]
-    fn semver_hop_dong_chi_co_ba_crate_nen() {
+    fn semver_hop_dong_chi_co_cac_crate_nen() {
         let crates: Vec<String> = contract().into_iter().map(|contract| contract.krate).collect();
-        assert_eq!(crates, ["autoxide-kernel", "autoxide-testkit", "autoxide"]);
+        assert_eq!(crates, ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-files"]);
     }
 
     #[test]

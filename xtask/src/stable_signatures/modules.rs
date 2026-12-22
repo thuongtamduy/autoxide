@@ -1,10 +1,11 @@
-//! Phần ổn định của kernel / testkit / `autoxide` không nhắc tới module, và hệ quả: gate nhanh bỏ được
-//! `stable-signatures` khi thay đổi chỉ chạm module (hay crate ngoài cây phụ thuộc của ba crate đó).
+//! Phần ổn định của kernel / testkit / `autoxide` / `autoxide-files` không nhắc tới module (khác chính nó), và hệ quả:
+//! gate nhanh bỏ được `stable-signatures` khi thay đổi chỉ chạm module khác `files` (hay crate ngoài cây phụ thuộc của
+//! các crate đó). `autoxide-files` là module mà `api` là hợp đồng: nó nằm trong [`inputs`] như kernel.
 //!
 //! Vì sao chắc chắn: rustdoc JSON của một crate chỉ phụ thuộc mã của nó và chữ ký của item ở crate khác mà phần công
 //! khai của nó nhắc tới. Kernel và testkit không phụ thuộc module nào; `autoxide` phụ thuộc mọi module nhưng luật
 //! [`check_modules`] (chạy mỗi lần bước này chạy) chặn mọi item đi tới được hay kiểu trong chữ ký thuộc crate module.
-//! Muốn phần ổn định nhắc tới module thì phải sửa mã của chính ba crate đó — mà khi ấy bước này chạy và luật đỏ.
+//! Muốn phần ổn định nhắc tới module khác thì phải sửa mã của chính các crate đó — mà khi ấy bước này chạy và luật đỏ.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -74,23 +75,24 @@ pub fn check_modules(json: &Value, modules: &HashSet<String>) -> Result<Vec<Viol
             rule: "stable-signatures-module",
             location,
             message: format!(
-                "`{name}` exposes `{path}` of a module crate; the stable surface of the kernel, the test kit and \
-                 `autoxide` must not name module items (the quick gate relies on it to skip this step when only \
-                 modules change)"
+                "`{name}` exposes `{path}` of a module crate; the stable surface of the kernel, the test kit, \
+                 `autoxide` and `autoxide-files` must not name items of another module (the quick gate relies on \
+                 it to skip this step when only other modules change)"
             ),
         })
         .collect();
     Ok(violations)
 }
 
-/// Crate mà đổi thì kết quả của `stable-signatures` có thể đổi: kernel, testkit, `autoxide`, xtask (chính bộ kiểm và
-/// danh sách của nó) cùng mọi crate trong workspace chúng phụ thuộc (thường và build; rustdoc `--lib` không dùng
-/// dev-dependency), trừ module (xem đầu file).
+/// Crate mà đổi thì kết quả của `stable-signatures` có thể đổi: kernel, testkit, `autoxide`, `autoxide-files`, xtask
+/// (chính bộ kiểm và danh sách của nó) cùng mọi crate trong workspace chúng phụ thuộc (thường và build; rustdoc `--lib`
+/// không dùng dev-dependency), trừ module khác (xem đầu file).
 pub fn inputs(workspace: &Workspace) -> BTreeSet<String> {
-    let mut set: BTreeSet<String> = ["autoxide-kernel", "autoxide-testkit", "autoxide", "xtask"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let mut set: BTreeSet<String> =
+        ["autoxide-kernel", "autoxide-testkit", "autoxide", super::CONTRACT_MODULE, "xtask"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
     loop {
         // Gom crate mới ra danh sách riêng rồi mới thêm: Rust không cho vừa duyệt `set` vừa sửa nó.
         let mut added = Vec::new();
@@ -114,8 +116,8 @@ pub fn inputs(workspace: &Workspace) -> BTreeSet<String> {
 /// Crate mà gate nhanh chấp nhận "chỉ đổi thân hàm" (xem [`super::skeleton`]): crate có phần ổn định và binary.
 /// Crate khác trong [`inputs`] luôn chạy: proc-macro (`autoxide-macros` — đổi thân hàm là đổi code nó sinh ra), xtask
 /// và crate nó dùng (chính bộ kiểm và danh sách của nó), crate mới chưa ai xét.
-const BODY_ONLY_CRATES: [&str; 4] =
-    ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-host"];
+const BODY_ONLY_CRATES: [&str; 5] =
+    ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-host", super::CONTRACT_MODULE];
 
 /// File gốc của crate hay mô-đun: chứa `mod`, `pub use`, thuộc tính cấp crate — luôn chạy, không xét khung.
 const ROOT_FILES: [&str; 4] = ["lib.rs", "mod.rs", "main.rs", "build.rs"];
@@ -168,8 +170,8 @@ pub fn needed(
     (
         false,
         format!(
-            "only {} changed: modules, or crates outside the dependency tree of the kernel, the test kit and \
-             `autoxide`, which their stable surface never names",
+            "only {} changed: modules other than `autoxide-files`, or crates outside the dependency tree of the \
+             kernel, the test kit, `autoxide` and `autoxide-files`, which their stable surface never names",
             if changed.is_empty() {
                 "files outside every crate".to_owned()
             } else {
@@ -238,7 +240,8 @@ mod tests {
         }
     }
 
-    /// macros ← kernel ← testkit; kernel ← notes ← autoxide → host; cli ← xtask; tool đứng riêng.
+    /// macros ← kernel ← testkit; kernel ← notes ← autoxide → host; kernel ← files ← autoxide; cli ← xtask; tool đứng
+    /// riêng.
     fn workspace() -> Workspace {
         use DepKind::{Dev, Normal};
         Workspace {
@@ -252,11 +255,20 @@ mod tests {
                     "modules/notes",
                     &[("autoxide-kernel", Normal), ("autoxide-testkit", Dev)],
                 ),
+                package(
+                    "autoxide-files",
+                    "modules/files",
+                    &[("autoxide-kernel", Normal), ("autoxide-testkit", Dev)],
+                ),
                 package("autoxide-host", "crates/host", &[("autoxide-kernel", Normal)]),
                 package(
                     "autoxide",
                     "crates/app",
-                    &[("autoxide-notes", Normal), ("autoxide-host", Normal)],
+                    &[
+                        ("autoxide-notes", Normal),
+                        ("autoxide-files", Normal),
+                        ("autoxide-host", Normal),
+                    ],
                 ),
                 package("autoxide-cli", "crates/cli", &[]),
                 package("xtask", "xtask", &[("autoxide-cli", Normal)]),
@@ -333,6 +345,20 @@ mod tests {
         assert!(needed);
     }
 
+    /// `autoxide-files` có `api` là hợp đồng: đổi chữ ký hay file gốc thì chạy, chỉ đổi thân hàm thì bỏ như kernel.
+    #[test]
+    fn module_files_la_dau_vao() {
+        for file in ["modules/files/src/api.rs", "modules/files/src/public.rs"] {
+            let (needed, reason) = needed_with(&[file], Some((OLD, SIGNATURE)));
+            assert!(needed, "{file}: {reason}");
+            let (needed, reason) = needed_with(&[file], Some((OLD, BODY)));
+            assert!(!needed, "{file}: {reason}");
+        }
+        assert!(needed_with(&["modules/files/src/lib.rs"], Some((OLD, BODY))).0);
+        assert!(needed_for(&["modules/files/Cargo.toml"]));
+        assert!(!needed_for(&["modules/notes/src/lib.rs"]));
+    }
+
     #[test]
     fn chi_sua_module_thi_bo() {
         // `crates/cli/src/template.rs` có TEST đọc `modules/` lúc chạy: không làm đổi rustdoc của cli.
@@ -370,9 +396,10 @@ mod tests {
         assert!(inputs.contains("autoxide-macros") && inputs.contains("autoxide-host"));
         assert!(inputs.contains("autoxide-cli"));
         assert!(!inputs.contains("autoxide-notes") && !inputs.contains("tool"));
+        assert!(inputs.contains("autoxide-files"));
     }
 
-    /// Repo thật: module trong `modules/` không nằm trong đầu vào, kernel thì có.
+    /// Repo thật: module trong `modules/` không nằm trong đầu vào (trừ `autoxide-files`), kernel thì có.
     #[test]
     fn repo_that() {
         let workspace = crate::workspace::load().unwrap();
@@ -380,6 +407,9 @@ mod tests {
         assert!(inputs.contains("autoxide-kernel") && inputs.contains("autoxide-macros"));
         let modules = module_crates(&workspace);
         assert!(modules.contains("autoxide_notes"), "{modules:?}");
-        assert!(inputs.iter().all(|name| !modules.contains(&name.replace('-', "_"))), "{inputs:?}");
+        // Chỉ module có `api` là hợp đồng (`autoxide-files`) nằm trong đầu vào.
+        let in_modules: Vec<&String> =
+            inputs.iter().filter(|name| modules.contains(&name.replace('-', "_"))).collect();
+        assert_eq!(in_modules, [super::super::CONTRACT_MODULE], "{inputs:?}");
     }
 }

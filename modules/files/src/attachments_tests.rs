@@ -13,7 +13,7 @@ use futures_util::TryStreamExt as _;
 use serde_json::json;
 
 use crate::filter::FileFilter;
-use crate::testing::{no_limits, service, upload};
+use crate::testing::{no_limits, other_tenant, service, upload};
 
 pub(super) fn att(files: &FileService) -> &dyn crate::api::Attachments {
     files
@@ -33,17 +33,6 @@ pub(super) fn first_page() -> PageRequest {
 
 pub(super) fn order(id: &str) -> RecordKey {
     RecordKey::new("shop.order", id).unwrap()
-}
-
-pub(super) fn other_tenant(database: &Database) -> TenantContext {
-    TenantContext::new(
-        autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
-        "other",
-        "Other",
-        autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-        autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
-        database.clone(),
-    )
 }
 
 pub(super) async fn read(opened: OpenedFile) -> Vec<u8> {

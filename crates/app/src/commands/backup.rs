@@ -679,7 +679,7 @@ async fn load_files(
 }
 
 /// Nội dung của file đã mở, đọc dần từng khúc 64 KiB.
-fn stream_of(file: tokio::fs::File) -> autoxide_kernel::unstable::storage::ByteStream {
+fn stream_of(file: tokio::fs::File) -> autoxide_kernel::stream::ByteStream {
     use futures_util::StreamExt as _;
     use tokio::io::AsyncReadExt as _;
     futures_util::stream::unfold(Some(file), |file| async move {

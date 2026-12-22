@@ -6,15 +6,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::ErrorKind;
+use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::storage::ByteStream;
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use bytes::Bytes;
 use futures_util::TryStreamExt as _;
 use serde_json::json;
 
 use super::*;
-use crate::testing::{no_limits, service, service_on};
+use crate::testing::{no_limits, other_tenant, service, service_on};
 
 #[derive(Clone, Copy)]
 enum Mode {
@@ -477,31 +477,20 @@ async fn ghi_dong_thoi() {
     .unwrap();
 }
 
-fn other_tenant(database: &Database) -> TenantContext {
-    TenantContext::new(
-        autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
-        "other",
-        "Other",
-        autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-        autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
-        database.clone(),
-    )
-}
-
 async fn variant_jobs(database: &Database) -> i64 {
     count(database, "SELECT COUNT(*) FROM files_jobs WHERE kind = 'files.make_variants'").await
 }
 
 /// Ảnh chờ quét: chưa dựng ảnh thu nhỏ; quét sạch thì job ảnh thu nhỏ được đẩy cùng lúc ghi kết quả. File bị cách ly
-/// (quét lại ra nhiễm): mọi link chia sẻ của nó bị thu hồi, tải bằng link không được.
+/// (quét lại ra nhiễm): mọi link chia sẻ của nó bị thu hồi, tải bằng link không được, file thôi công khai.
 #[tokio::test]
 async fn quet_sach_moi_dung_anh_nhiem_thi_thu_hoi_link() {
     TestDatabase::run(async |test| {
         let fake = Fake::new(Mode::Clean);
         let (files, database) = scanning(test, &fake).await;
         let tenant = TenantContext::default_on(database.clone());
-        let ada =
-            Principal::new(Uuid::now_v7(), ["files.upload".to_owned(), "files.share".to_owned()]);
+        let permissions = ["files.upload", "files.share", "files.share_permanent"];
+        let ada = Principal::new(Uuid::now_v7(), permissions.map(str::to_owned));
         let mut image = Vec::new();
         image::ImageBuffer::from_fn(400, 300, |x, _| image::Rgb([x as u8, 1, 2]))
             .write_to(&mut std::io::Cursor::new(&mut image), image::ImageFormat::Png)
@@ -522,6 +511,8 @@ async fn quet_sach_moi_dung_anh_nhiem_thi_thu_hoi_link() {
         let raw = created.url.rsplit('/').next().unwrap().to_owned();
         let whole = crate::range::RangeRequest::default();
         assert!(files.download_shared(&tenant, &raw, &whole, |_| false).await.is_ok());
+        files.publish(&tenant, &ada, file.id).await.unwrap();
+        assert!(files.download_public(&tenant, file.id, None, &whole, |_| false).await.is_ok());
 
         files.rescan(&tenant, &manager(), file.id).await.unwrap();
         fake.set(Mode::Infected);
@@ -531,6 +522,11 @@ async fn quet_sach_moi_dung_anh_nhiem_thi_thu_hoi_link() {
         assert!(link.revoked_at.is_some() && link.revoked_by.is_none(), "{link:?}");
         let error = files.download_shared(&tenant, &raw, &whole, |_| false).await.err().unwrap();
         assert_eq!(error.code(), "files.share_link_revoked");
+        // Cách ly cũng thôi công khai: địa chỉ công khai 404, dấu công khai bị xoá (quét sạch lại không công khai lại).
+        let error =
+            files.download_public(&tenant, file.id, None, &whole, |_| false).await.err().unwrap();
+        assert_eq!(error.code(), "files.public_file_not_found");
+        assert!(status(&files, &tenant, file.id).await.published_at.is_none());
         // Cũng không tạo link mới được cho file nhiễm.
         let input = crate::share::NewShareLink {
             expires_at: Some(expires_at),

@@ -8,7 +8,7 @@ use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::time::{Duration, Timestamp};
 
 use super::entity::MailBounce as Row;
-use super::{Bounces, Reason, now};
+use super::{Bounces, Reason};
 
 /// Xoá dòng quá thời hạn giữ (`retention_days` ngày) của mọi khách trên database của `sweep`, tính từ lần dội và lần
 /// bỏ thư cuối. Dùng chung cho module bật ([`Cleanup`]) và tắt ([`DormantCleanup`]).
@@ -58,7 +58,7 @@ pub(crate) struct Cleanup(pub Arc<Bounces>);
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
-        let deleted = self.0.cleanup(sweep, now()).await?;
+        let deleted = self.0.cleanup(sweep, Timestamp::now()).await?;
         tracing::info!(deleted, "mail bounce records past their retention deleted");
         Ok(())
     }
@@ -72,7 +72,7 @@ pub(crate) struct DormantCleanup(pub u32);
 impl JobHandler for DormantCleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
-        let deleted = cleanup(self.0, sweep, now()).await?;
+        let deleted = cleanup(self.0, sweep, Timestamp::now()).await?;
         tracing::info!(
             deleted,
             "mail bounce records past their retention deleted (module turned off)"

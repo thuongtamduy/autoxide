@@ -417,11 +417,11 @@ impl PlanService {
     /// are now limited).
     fn reconcile_soon(&self) {
         let Some(me) = self.me.upgrade() else { return };
-        tokio::spawn(async move {
+        tokio::spawn(crate::time::carry(async move {
             if let Err(error) = me.reconcile().await {
                 tracing::warn!(code = error.code(), error = %error, "usage not reconciled after the default plan changed; the upkeep job retries");
             }
-        });
+        }));
     }
 
     /// The entitlements a source grants.

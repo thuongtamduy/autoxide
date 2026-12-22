@@ -8,6 +8,7 @@
 //! jobs split the free slots evenly (at least one per tenant, the starting point rotating between rounds);
 //! leftover slots go to the earliest-due jobs of any tenant.
 
+use crate::time::Timestamp;
 use futures_util::FutureExt as _;
 use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
@@ -23,7 +24,7 @@ use uuid::Uuid;
 
 use super::claim::pending;
 use super::execute::{JobEnv, run_job};
-use super::queue::{self, now};
+use super::queue::{self};
 use super::running::Running;
 use super::{
     ClaimRequest, ClaimedJob, JobHandler, JobRecord, JobStatus, Schedule, claim_for, table_name,
@@ -276,7 +277,7 @@ impl Worker {
                         ran += 1;
                         let task =
                             self.job_task(*placement, database, module, job, claimed_at, None);
-                        running.spawn(task);
+                        running.spawn(crate::time::carry(task));
                     }
                 }
                 for module in self.dormant_on(*placement, database).await? {
@@ -286,7 +287,7 @@ impl Worker {
                                 ran += 1;
                                 let task = self
                                     .job_task(*placement, database, module, job, claimed_at, None);
-                                running.spawn(task);
+                                running.spawn(crate::time::carry(task));
                             }
                         }
                         Err(error) => self.forget(*placement, module, &error),
@@ -385,7 +386,8 @@ impl Worker {
                 // Một câu hỏi bảng nào có job tới hạn, rồi chỉ nhận ở các bảng đó: lượt rảnh là một câu mỗi database thay
                 // vì một câu mỗi module.
                 let busy =
-                    crate::data::busy::tables_with(database, &tables, &pending(now())).await?;
+                    crate::data::busy::tables_with(database, &tables, &pending(Timestamp::now()))
+                        .await?;
                 let mut due: Vec<&'static str> = open
                     .iter()
                     .zip(busy)
@@ -404,7 +406,7 @@ impl Worker {
                         dormant.iter().map(|module| table_name(module)).collect();
                     let kinds: Vec<&'static str> =
                         self.dormant.iter().flat_map(|(_, kinds)| kinds.iter().copied()).collect();
-                    let condition = super::claim::pending_of(now(), Some(&kinds));
+                    let condition = super::claim::pending_of(Timestamp::now(), Some(&kinds));
                     match crate::data::busy::tables_with(database, &dormant_tables, &condition)
                         .await
                     {
@@ -468,7 +470,7 @@ impl Worker {
         limit: u64,
     ) -> Result<(Instant, Vec<ClaimedJob>), Error> {
         let claimed_at = Instant::now();
-        let now = now();
+        let now = Timestamp::now();
         let until = now + SignedDuration::try_from(self.lease).map_err(Error::internal)?;
         let table = table_name(module);
         let claim = claim_for(database.backend());

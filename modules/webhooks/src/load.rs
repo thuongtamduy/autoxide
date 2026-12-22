@@ -24,7 +24,6 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use crate::entity::{EndpointRow, SlotRow};
-use crate::service::now;
 
 /// Từ lần thử lỗi liên tiếp thứ ngần này (của mọi lần gửi tới endpoint), endpoint bắt đầu chờ. Một vài lỗi lẻ (bên
 /// nhận khởi động lại) không làm chậm các lần gửi khác.
@@ -143,7 +142,7 @@ pub(crate) async fn acquire(
     endpoint_id: Uuid,
     limits: Limits,
 ) -> Result<Option<Slot>, Error> {
-    let now = now();
+    let now = Timestamp::now();
     let held_until = now + limits.hold;
     let holder = Uuid::now_v7();
     let transaction = tenant.db().begin_write().await?;

@@ -122,7 +122,7 @@ impl Throttle {
 
     /// Whether key `key` of tenant `tenant` is currently blocked, WITHOUT counting.
     pub async fn check(&self, tenant: &TenantContext, key: &str) -> Result<Outcome, Error> {
-        let now = now();
+        let now = Timestamp::now();
         let select = Query::select()
             .column(Alias::new("locked_until"))
             .from(Alias::new(&self.table))
@@ -152,7 +152,7 @@ impl Throttle {
             return Ok(before);
         }
         let hashed = stored_key(tenant, key).await?;
-        let now = now();
+        let now = Timestamp::now();
         let counted = self.count(tenant, &hashed, now).await?;
         // Một lượt đồng thời khác vừa khoá (và đặt lại số đếm về 0) sau khi lượt này qua bước
         // `check`: số đếm trả về lại nhỏ, nhưng khoá đang có hiệu lực — vẫn phải chặn.
@@ -169,7 +169,7 @@ impl Throttle {
     /// Counts once for `key` without evaluating (e.g. recording one failed login).
     pub async fn record(&self, tenant: &TenantContext, key: &str) -> Result<(), Error> {
         let hashed = stored_key(tenant, key).await?;
-        let now = now();
+        let now = Timestamp::now();
         if self.count(tenant, &hashed, now).await?.count > i64::from(self.limit) {
             self.lock_if_exceeded(tenant, &hashed, now).await?;
         }
@@ -226,7 +226,7 @@ impl Throttle {
     /// exceed `limit`. It does not touch `locked_until` (that belongs to [`hit`](Self::hit)).
     pub async fn take(&self, tenant: &TenantContext, key: &str, n: u32) -> Result<Taken, Error> {
         let wanted = <i32 as TryFrom<u32>>::try_from(n).map_err(Error::internal)?;
-        let now = now();
+        let now = Timestamp::now();
         let table = Alias::new(&self.table);
         let column = |name: &str| Expr::col((table.clone(), Alias::new(name)));
         let fresh = column("window_started_at").gt(now - self.window);
@@ -308,7 +308,7 @@ impl Throttle {
             connection,
             &self.table,
             &["tenant_id", "key"],
-            expired(before, now()),
+            expired(before, Timestamp::now()),
         )
         .await
     }
@@ -391,10 +391,6 @@ fn seconds_up(duration: SignedDuration) -> u64 {
     Ord::max(<u64 as TryFrom<i64>>::try_from((millis + 999) / 1000).unwrap_or(1), 1)
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 fn table_name(module: &str) -> String {
     format!("{module}_throttle")
 }
@@ -415,7 +411,8 @@ async fn stored_key(tenant: &TenantContext, key: &str) -> Result<String, Error> 
 /// [`Throttle`], enabled or turned off) of `database`: rows whose window started more than 25 hours ago and that are
 /// not blocked. The job worker calls it in its hourly clean-up of every database. Returns the number of rows deleted.
 pub(crate) async fn purge_all(database: &Database) -> Result<u64, Error> {
-    let before = now() - SignedDuration::try_from(KEEP_AFTER_WINDOW).map_err(Error::internal)?;
+    let before =
+        Timestamp::now() - SignedDuration::try_from(KEEP_AFTER_WINDOW).map_err(Error::internal)?;
     let mut deleted = 0;
     for table in throttle_tables(database).await? {
         let throttle =

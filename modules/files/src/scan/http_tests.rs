@@ -2,7 +2,7 @@
 //! TCP: cấu hình `AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS`, upload, worker thật chạy job quét, tải xuống / khu cách ly /
 //! quét lại; bước kiểm `doctor` (PING).
 
-use autoxide_kernel::unstable::storage::ByteStream;
+use autoxide_kernel::stream::ByteStream;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use bytes::Bytes;

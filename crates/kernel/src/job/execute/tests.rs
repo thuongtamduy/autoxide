@@ -62,7 +62,7 @@ async fn database_with_job(test: &TestDatabase) -> (Database, Uuid) {
 // job nhận được.
 async fn claim(database: &Database, worker: &str, lease: Duration) -> (Instant, usize) {
     let claimed_at = Instant::now();
-    let now = now();
+    let now = Timestamp::now();
     let until = now + SignedDuration::try_from(lease).unwrap();
     let request = ClaimRequest::new(TABLE, worker, now, until, 1);
     let jobs = claim_for(database.backend()).claim(database, &request).await.unwrap();

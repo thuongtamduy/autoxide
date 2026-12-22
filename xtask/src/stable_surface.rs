@@ -1,8 +1,8 @@
 //! Danh sách bề mặt Rust ổn định (`xtask/stable-surface.txt`) và luật của nó trong `cargo xtask stable-signatures`.
 //!
 //! Hợp đồng Rust ổn định (`docs/COMPATIBILITY.md`, mục "Rust API for modules") chỉ gồm một tập nhỏ đường của
-//! `autoxide-kernel`, `autoxide-testkit` và `autoxide`; phần còn lại của ba crate này đổi tự do. File danh sách là
-//! nguồn duy nhất của tập đó, hai việc dựa vào nó:
+//! `autoxide-kernel`, `autoxide-testkit`, `autoxide` và `autoxide-files`; phần còn lại của các crate này đổi tự do.
+//! File danh sách là nguồn duy nhất của tập đó, hai việc dựa vào nó:
 //!
 //! - Chữ ký (kiểu thư viện bọc, kiểu thử nghiệm) chỉ kiểm cho mục thuộc danh sách: [`Surface::covered_ids`].
 //! - Luật `stable-surface` ([`check`]): mọi **đường công khai** của bản dựng mặc định (kể cả đường do `pub use`) phải

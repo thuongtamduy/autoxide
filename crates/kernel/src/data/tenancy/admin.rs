@@ -329,10 +329,6 @@ impl std::fmt::Debug for TenantAdmin {
     }
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 pub(super) fn is_slug(slug: &str) -> bool {
     (1..=63).contains(&slug.len())
         && !slug.starts_with('-')
@@ -498,7 +494,7 @@ impl TenantAdmin {
         if taken {
             return Err(errors::tenant_slug_taken(&slug));
         }
-        let now = now();
+        let now = Timestamp::now();
         let id = Uuid::now_v7();
         // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
         let tx = plane.begin_write().await?;
@@ -614,7 +610,7 @@ impl TenantAdmin {
         }
         let before = self.describe(row.clone()).await?;
         let tx = plane(self.control()).begin_write().await?;
-        let mut update = tx.update::<TenantRow>().set(TenantRow::UPDATED_AT, now());
+        let mut update = tx.update::<TenantRow>().set(TenantRow::UPDATED_AT, Timestamp::now());
         if let Some(name) = name {
             update = update.set(TenantRow::NAME, name);
         }

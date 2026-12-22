@@ -44,10 +44,6 @@ async fn current_group<H: Handle<Access = InTenant>>(
     Ok(render(row, Some(members.get(&row.id).map(Vec::as_slice).unwrap_or_default())))
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 fn group_not_found(id: &str) -> ScimError {
     ScimError::not_found("Group", id)
 }
@@ -524,7 +520,7 @@ impl ScimService {
                 )));
             }
         }
-        let now = now();
+        let now = Timestamp::now();
         let row = ScimGroupRow {
             tenant_id: TenantKey::new(tenant.id()),
             id: own_id.unwrap_or_else(Uuid::now_v7),

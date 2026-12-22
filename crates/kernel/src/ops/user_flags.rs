@@ -106,10 +106,6 @@ impl Handle {
     }
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// A well-formed key: 1–100 characters from `a-z`, `0-9`, `.`, `_`, `-`.
 fn is_key(key: &str) -> bool {
     (1..=KEY_MAX).contains(&key.len())
@@ -224,7 +220,7 @@ impl UserFlags {
                 return Err(limit_reached(self.max));
             }
         }
-        let now = now();
+        let now = Timestamp::now();
         let row = FlagRow {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),

@@ -116,10 +116,6 @@ pub trait BeforeTenantErased: Send + Sync {
 /// One module's hook, with the module name (so an error says which module failed).
 pub(crate) type NamedEraseHook = (&'static str, Arc<dyn BeforeTenantErased>);
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 pub(crate) fn tenant_not_suspended() -> Error {
     Error::new(
         ErrorKind::Conflict,
@@ -367,7 +363,7 @@ impl TenantAdmin {
             .update::<TenantRow>()
             .set(TenantRow::STATUS, TenantStatus::Deleted.as_str().to_owned())
             .set(TenantRow::READ_ONLY, true)
-            .set(TenantRow::UPDATED_AT, now())
+            .set(TenantRow::UPDATED_AT, Timestamp::now())
             .filter(TenantRow::ID.eq(row.id))
             .filter(TenantRow::STATUS.eq(row.status.clone()))
             .filter(TenantRow::PLACEMENT_ID.eq(row.placement_id))

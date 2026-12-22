@@ -21,6 +21,7 @@
 //!   lỗi hẳn (payload job không mang email, nên hàng job chết không giữ nó) — và ở tin của bên gửi thư (hạn lưu của bên
 //!   đó). Khoá đếm lưu dạng HMAC (kernel dọn sau một ngày).
 
+use autoxide_kernel::time::Timestamp;
 use std::net::IpAddr;
 use std::sync::Arc;
 
@@ -37,7 +38,7 @@ use uuid::Uuid;
 
 use crate::entity::RequestLink;
 use crate::events::{RequestLinkAsk, RequestLinkRequested};
-use crate::service::{PrivacyService, now};
+use crate::service::PrivacyService;
 use crate::subjects::{EMAIL, Identifier};
 
 /// Loại job gửi link yêu cầu.
@@ -164,7 +165,7 @@ impl PrivacyService {
             subject_id: None,
             email,
             locale: language.tag().to_owned(),
-            created_at: now(),
+            created_at: Timestamp::now(),
             resolved_at: None,
         };
         let job = RequestLinkJob { link_id: ask.id };
@@ -214,7 +215,7 @@ impl PrivacyService {
         let claimed = transaction
             .update::<RequestLink>()
             .set(RequestLink::SUBJECT_ID, found.as_ref().map(|subject| subject.subject_id))
-            .set(RequestLink::RESOLVED_AT, Some(now()))
+            .set(RequestLink::RESOLVED_AT, Some(Timestamp::now()))
             .filter(RequestLink::ID.eq(ask.id))
             .filter(RequestLink::RESOLVED_AT.is_null())
             .exec()
@@ -256,7 +257,9 @@ impl PrivacyService {
             .filter(RequestLink::ID.eq(link_id))
             .one()
             .await?;
-        let fresh = |ask: &RequestLink| ask.created_at > now() - Duration::from_hours(KEEP_HOURS);
+        let fresh = |ask: &RequestLink| {
+            ask.created_at > Timestamp::now() - Duration::from_hours(KEEP_HOURS)
+        };
         let Some(ask) = ask.filter(|ask| fresh(ask) && ask.resolved_at.is_some()) else {
             return Ok(None);
         };
@@ -305,7 +308,7 @@ impl crate::api::RequestLinks for PrivacyService {
 /// Xoá các lần xin cũ hơn [`KEEP_HOURS`] giờ của mọi khách trên database của job nhắc hạn (gọi mỗi giờ). Trả số dòng đã
 /// xoá.
 pub(crate) async fn purge(sweep: &autoxide_kernel::db::AllTenants<'_>) -> Result<u64, Error> {
-    let cutoff = now() - Duration::from_hours(KEEP_HOURS);
+    let cutoff = Timestamp::now() - Duration::from_hours(KEEP_HOURS);
     let transaction = sweep.begin_write().await?;
     let deleted = transaction
         .delete::<RequestLink>()

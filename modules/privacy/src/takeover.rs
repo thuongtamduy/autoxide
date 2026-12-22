@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::entity::{Consent, ConsentState, Purpose};
 use crate::events::{self, ConsentSnapshot};
-use crate::service::{PrivacyService, now};
+use crate::service::PrivacyService;
 
 /// Kênh của dòng sổ vô hiệu một đồng ý không do chủ thể đưa ra.
 pub(crate) const VOIDED_CHANNEL: &str = "voided";
@@ -70,7 +70,7 @@ impl PrivacyService {
             .await?;
         let mut voided = 0usize;
         for state in states {
-            let at = now();
+            let at = Timestamp::now();
             // Điều kiện lặp lại trong câu `UPDATE`: lần ghi đồng thời (chủ thể vừa đồng ý lại) thắng thì không đè.
             let changed = transaction
                 .update::<ConsentState>()

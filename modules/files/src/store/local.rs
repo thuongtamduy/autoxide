@@ -8,7 +8,8 @@ use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::unstable::storage::{ByteStream, ObjectInfo, StoredFile};
+use autoxide_kernel::stream::ByteStream;
+use autoxide_kernel::unstable::storage::{ObjectInfo, StoredFile};
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};

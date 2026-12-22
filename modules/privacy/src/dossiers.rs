@@ -24,7 +24,7 @@ use crate::entity::Dossier;
 use crate::events::{self, DossierSnapshot};
 use crate::permissions::{DOSSIERS_MANAGE, DOSSIERS_READ};
 use crate::rules::{DOSSIER_KINDS, DossierRule, RuleVersion};
-use crate::service::{PrivacyService, invalid, now, one_of, past_moment, staff, text};
+use crate::service::{PrivacyService, invalid, one_of, past_moment, staff, text};
 
 pub(crate) const DRAFT: &str = "draft";
 pub(crate) const FINAL: &str = "final";
@@ -92,7 +92,7 @@ impl PrivacyService {
         input: NewDossier,
     ) -> Result<Dossier, Error> {
         staff(principal, &DOSSIERS_MANAGE)?;
-        let at = now();
+        let at = Timestamp::now();
         let rules = self.rules.at(at);
         let mut problems = Vec::new();
         one_of(&mut problems, "kind", &input.kind, &DOSSIER_KINDS);
@@ -192,7 +192,7 @@ impl PrivacyService {
         staff(principal, &DOSSIERS_MANAGE)?;
         let mut problems = Vec::new();
         let title = changes.title.map(|value| text(&mut problems, "title", &value, 1, 200));
-        let at = now();
+        let at = Timestamp::now();
         // Bản nháp luôn theo bộ quy định ĐANG hiệu lực (như lúc lập): luật đổi bộ trường trong lúc soạn thì sửa nháp
         // theo bộ mới được ngay, không kẹt giữa bộ cũ (lúc mở nháp) và bộ mới (lúc lập).
         let rules = self.rules.at(at);
@@ -227,7 +227,7 @@ impl PrivacyService {
         id: Uuid,
     ) -> Result<Dossier, Error> {
         staff(principal, &DOSSIERS_MANAGE)?;
-        let at = now();
+        let at = Timestamp::now();
         let rules = self.rules.at(at);
         let transaction = tenant.db().begin_write().await?;
         let before = locked(&transaction, id).await?;
@@ -284,7 +284,7 @@ impl PrivacyService {
         reference: Option<String>,
     ) -> Result<Dossier, Error> {
         staff(principal, &DOSSIERS_MANAGE)?;
-        let at = now();
+        let at = Timestamp::now();
         let mut problems = Vec::new();
         let submitted_at = past_moment(&mut problems, "submitted_at", submitted_at, at);
         let reference = reference.map(|value| text(&mut problems, "reference", &value, 1, 200));
@@ -350,7 +350,7 @@ impl PrivacyService {
         id: Uuid,
     ) -> Result<Dossier, Error> {
         staff(principal, &DOSSIERS_MANAGE)?;
-        let at = now();
+        let at = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         let base = locked(&transaction, id).await?;
         if base.superseded_by.is_some() {
@@ -432,7 +432,7 @@ impl PrivacyService {
         let dossier = find_dossier(tenant, id).await?;
         // Nháp: theo bộ quy định đang hiệu lực (như lúc lập), để `missing` rỗng đúng khi lập được.
         let version = if dossier.status == DRAFT {
-            self.rules.at(now())
+            self.rules.at(Timestamp::now())
         } else {
             self.rule_version_of(&dossier)?
         };

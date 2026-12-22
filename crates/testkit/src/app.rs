@@ -109,6 +109,8 @@ pub struct TestApp {
     /// The database was copied from the template database instead of migrated from scratch.
     from_template: bool,
     statements: Arc<StatementLog>,
+    /// The test's clock (the one of the [`TestDatabase`] the app was built on).
+    clock: crate::TestClock,
     /// Temporary directory for uploaded files and the app's mail files; deleted when the `TestApp` is dropped.
     _scratch: Option<ScratchDir>,
 }
@@ -188,9 +190,11 @@ impl TestApp {
         self.from_template
     }
 
-    /// Runs `work` and returns every SQL statement the app ran meanwhile —
-    /// so a test can pin the statement count of a request. Only statements run by `work` itself count, not
-    /// those of background tasks; with nested measurements the inner one takes its statements.
+    /// Runs `work` and returns every SQL statement it ran — so a test can pin the statement count of a request.
+    /// Same log as [`TestDatabase::statements`](crate::TestDatabase::statements): it also sees statements `work` runs
+    /// through another `Database` opened from the same test database. Only statements run by `work` itself count,
+    /// not those of background tasks; with nested measurements the inner one takes its statements, and two
+    /// measurements of one test database must nest, not overlap.
     pub async fn statements<T>(&self, work: impl Future<Output = T>) -> (T, Vec<String>) {
         self.statements.measure(work).await
     }
@@ -316,6 +320,12 @@ impl TestApp {
     /// [`schema_tenancy_violations`](crate::schema_tenancy_violations).
     pub fn control_plane_tables(&self) -> Vec<&'static str> {
         self.modules.control_plane_tables()
+    }
+
+    /// The test's clock — the same as [`TestDatabase::clock`] of the database the app was built on: move it to make
+    /// time pass for the app's services, requests and jobs.
+    pub fn clock(&self) -> &crate::TestClock {
+        &self.clock
     }
 
     /// Runs the due jobs once with one worker, as the server's worker does on each round (scheduled jobs are

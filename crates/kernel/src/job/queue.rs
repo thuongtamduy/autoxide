@@ -200,7 +200,7 @@ impl JobQueue {
                 }
             }
         }
-        let now = now();
+        let now = Timestamp::now();
         let id = Uuid::now_v7();
         let mut columns = vec![
             Alias::new("tenant_id"),
@@ -421,7 +421,7 @@ pub(crate) async fn retry<C: ConnectionTrait>(
         .table(Alias::new(table_name(module)))
         .value(Alias::new("failed_at"), Option::<Timestamp>::None)
         .value(Alias::new("attempts"), 0i32)
-        .value(Alias::new("run_at"), now())
+        .value(Alias::new("run_at"), Timestamp::now())
         .value(Alias::new("claimed_by"), Option::<String>::None)
         .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
         .and_where(Expr::col(Alias::new("id")).eq(id))
@@ -430,8 +430,4 @@ pub(crate) async fn retry<C: ConnectionTrait>(
         update.and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()));
     }
     Ok(connection.execute(&update).await?.rows_affected() == 1)
-}
-
-pub(crate) fn now() -> Timestamp {
-    Timestamp::now()
 }

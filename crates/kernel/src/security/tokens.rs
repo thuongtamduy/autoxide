@@ -102,7 +102,7 @@ impl OneTimeTokens {
         let connection = &crate::db::Via::of(connection);
         let token = random_token(32)?;
         let id = Uuid::now_v7();
-        let now = now();
+        let now = Timestamp::now();
         let expires_at = now + ttl.into();
         let insert = Query::insert()
             .into_table(Alias::new(&self.table))
@@ -181,7 +181,7 @@ impl OneTimeTokens {
             .and_where(Expr::col(Alias::new("purpose")).eq(purpose))
             .and_where(Expr::col(Alias::new("subject")).eq(subject))
             .and_where(Expr::col(Alias::new("used_at")).is_null())
-            .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
+            .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()))
             .order_by(Alias::new("created_at"), Order::Desc)
             .to_owned();
         let rows = connection.query_all(&select).await?;
@@ -207,7 +207,7 @@ impl OneTimeTokens {
     ) -> Result<Option<Consumed>, Error> {
         let connection = &crate::db::Via::of(connection);
         let hash = sha256(token);
-        let now = now();
+        let now = Timestamp::now();
         let tenant = tenant.id().as_uuid();
         let claim = Query::update()
             .table(Alias::new(&self.table))
@@ -256,7 +256,7 @@ impl OneTimeTokens {
             .and_where(Expr::col(Alias::new("token_hash")).eq(sha256(token).as_str()))
             .and_where(Expr::col(Alias::new("purpose")).eq(purpose))
             .and_where(Expr::col(Alias::new("used_at")).is_null())
-            .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
+            .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()))
             .to_owned();
         let Some(row) = connection.query_one(&select).await? else {
             return Ok(None);
@@ -292,7 +292,7 @@ impl OneTimeTokens {
         if row.try_get::<Option<Timestamp>>("", "used_at")?.is_some() {
             return Ok(TokenRejection::Used);
         }
-        if row.try_get::<Timestamp>("", "expires_at")? <= now() {
+        if row.try_get::<Timestamp>("", "expires_at")? <= Timestamp::now() {
             return Ok(TokenRejection::Expired);
         }
         // Còn hạn, chưa dùng: vừa có bên khác dùng xong giữa hai câu, hay sai mục đích.
@@ -311,7 +311,7 @@ impl OneTimeTokens {
         let connection = &crate::db::Via::of(connection);
         let update = Query::update()
             .table(Alias::new(&self.table))
-            .value(Alias::new("used_at"), Some(now()))
+            .value(Alias::new("used_at"), Some(Timestamp::now()))
             .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
             .and_where(Expr::col(Alias::new("purpose")).eq(purpose))
             .and_where(Expr::col(Alias::new("subject")).eq(subject))
@@ -351,10 +351,6 @@ impl OneTimeTokens {
         crate::db::delete_in_batches(&crate::db::Via::of(connection), &self.table, &["id"], expired)
             .await
     }
-}
-
-fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 fn table_name(module: &str) -> String {

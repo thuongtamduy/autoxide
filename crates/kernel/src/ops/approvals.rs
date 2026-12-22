@@ -439,7 +439,3 @@ async fn within_requested(
     let limit = Principal::with_grants(principal.user_id(), limit).in_tenant(principal.tenant_id());
     principal.bounded_by(tenant, &limit, catalog).await
 }
-
-fn now() -> Timestamp {
-    Timestamp::now()
-}

@@ -126,7 +126,11 @@ async fn tree_setup(test: &TestDatabase) -> (Setup, Tree, Arc<Directory>) {
     ])
     .unwrap();
     let authenticator: Arc<dyn Authenticator> = directory.clone();
-    let owners = Arc::new(Owners::new(Some(authenticator), permissions, &catalog));
+    let recheck = autoxide_kernel::access::Recheck::new(
+        autoxide_kernel::module::Later::ready(Some(authenticator)),
+        permissions,
+    );
+    let owners = Arc::new(Owners::new(recheck, &catalog));
     setup.sender.owners = owners.clone();
     setup.fanout = Fanout {
         owners,

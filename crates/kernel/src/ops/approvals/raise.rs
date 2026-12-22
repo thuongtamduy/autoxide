@@ -94,7 +94,7 @@ pub async fn raise<E: crate::db::Executor + ?Sized>(
             return Ok(id);
         }
     }
-    let now = now();
+    let now = Timestamp::now();
     let expires_at = now + approval.lifetime;
     let insert = SqlQuery::insert()
         .into_table(Alias::new(TABLE))
@@ -143,7 +143,7 @@ pub async fn withdraw<E: crate::db::Executor + ?Sized>(
     let connection = &crate::db::Via::of(connection);
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
-        .value(Alias::new("expires_at"), now())
+        .value(Alias::new("expires_at"), Timestamp::now())
         // Lưu `expired` (không chỉ dựa vào hạn): máy chủ có đồng hồ chậm vài giây cũng không duyệt được nữa.
         .value(Alias::new("status"), "expired")
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))

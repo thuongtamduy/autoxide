@@ -78,6 +78,8 @@ impl DetachedTasks {
         let future = crate::database::carry_statement_scope(future);
         // Lệnh vẫn là của request: event nó ghi mang nguồn request (id, IP, cổng).
         let future = crate::event::origin::carry(future);
+        // Cùng giờ với request (đồng hồ của test, `Timestamp::now`).
+        let future = crate::time::carry(future);
         tokio::spawn(async move {
             let output = future.await;
             drop(alive);

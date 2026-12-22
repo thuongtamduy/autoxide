@@ -1,6 +1,7 @@
 //! The clean step of a split / merge: delete at the source what has gone.
 
 use super::*;
+use crate::time::Timestamp;
 
 impl TenantRelocations {
     /// `switched` → `cleaned`: deletes at the source the rows that have gone (tables that point to others first,
@@ -80,7 +81,7 @@ impl TenantRelocations {
                 }
                 let update = Query::update()
                     .table(Alias::new(table))
-                    .value(Alias::new("failed_at"), now())
+                    .value(Alias::new("failed_at"), Timestamp::now())
                     .value(
                         Alias::new("last_error"),
                         "the tenant was merged into another tenant; this work never ran",

@@ -239,7 +239,7 @@ impl MfaService {
                 secret: sealed,
                 confirmed_at: None,
                 last_used_step: None,
-                created_at: now(),
+                created_at: Timestamp::now(),
                 failed_attempts: 0,
                 locked_until: None,
             })
@@ -280,7 +280,7 @@ impl MfaService {
         }
         let step =
             self.matching_step(tenant, &row, code, unix_now()).await?.ok_or_else(invalid_code)?;
-        let now = now();
+        let now = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người dùng: link đăng nhập nhận tài khoản chưa xác minh (khoá cùng dòng) xét "đã bật TOTP chưa"
         // rồi mới gỡ — không khoá thì TOTP vừa bật giữa hai bước đó bị gỡ mất mà phiên mở không hỏi mã.
@@ -341,7 +341,7 @@ impl MfaService {
                 return Ok(false);
             }
             let transaction = tenant.db().begin_write().await?;
-            let used = recovery::redeem(&transaction, user_id, code, now()).await?;
+            let used = recovery::redeem(&transaction, user_id, code, Timestamp::now()).await?;
             if used {
                 // Cùng transaction với lần dùng mã: thư cảnh báo tới chủ tài khoản (mã dự phòng dùng được khi mất app
                 // xác thực — kẻ có mật khẩu và một mã cũng vào được). Không mang mã.
@@ -378,7 +378,8 @@ impl MfaService {
         // Khoá dòng người dùng trước khi thay recovery code (cùng thứ tự với khoá tài khoản).
         crate::user::lock_row_in(&transaction, user_id).await?;
         let codes =
-            recovery::replace(&transaction, TenantKey::new(tenant.id()), user_id, now()).await?;
+            recovery::replace(&transaction, TenantKey::new(tenant.id()), user_id, Timestamp::now())
+                .await?;
         let event = events::RecoveryCodesReplaced::default();
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
@@ -546,10 +547,6 @@ async fn totp_of(transaction: &TenantTx, user_id: Uuid) -> Result<Option<TotpRow
 
 fn unix_now() -> u64 {
     u64::try_from(Timestamp::now().as_unix_seconds()).unwrap_or(0)
-}
-
-fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 /// Mã sai, hết hạn hay đã dùng: một lỗi chung (không cho biết mã gần đúng tới đâu).

@@ -1,5 +1,6 @@
 //! Gửi tin (job `notifications.deliver`) trên từng kênh.
 
+use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
@@ -18,7 +19,7 @@ use uuid::Uuid;
 use crate::api::{Channel, NotificationKind, SkipReason};
 use crate::entity::{DeviceToken as DeviceRow, Inbox, Message, PushSubscription};
 use crate::mail_extras::EmailContent;
-use crate::service::{NotificationsService, now};
+use crate::service::NotificationsService;
 use crate::templates::Rendered;
 
 /// Mục đích mã hoá secret `auth` của đăng ký web push.
@@ -53,7 +54,7 @@ pub(crate) enum Sent {
 impl NotificationsService {
     /// Ghi kết quả cuối của tin (chỉ khi tin còn đang chờ: chạy lại không ghi đè).
     async fn finish(&self, tenant: &TenantContext, row: &Message, sent: Sent) -> Result<(), Error> {
-        let at = now();
+        let at = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         let mut update = transaction
             .update::<Message>()
@@ -416,7 +417,7 @@ impl NotificationsService {
             .set(DeviceRow::FAILURES, failures)
             .filter(DeviceRow::ID.eq(id));
         if used {
-            update = update.set(DeviceRow::LAST_USED_AT, Some(now()));
+            update = update.set(DeviceRow::LAST_USED_AT, Some(Timestamp::now()));
         }
         update.exec().await?;
         transaction.commit().await
@@ -427,7 +428,7 @@ impl NotificationsService {
         let transaction = tenant.db().begin_write().await?;
         transaction
             .update::<PushSubscription>()
-            .set(PushSubscription::LAST_USED_AT, Some(now()))
+            .set(PushSubscription::LAST_USED_AT, Some(Timestamp::now()))
             .filter(PushSubscription::ID.eq(id))
             .exec()
             .await?;

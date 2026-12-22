@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::PublicCache;
 use autoxide_kernel::http::{
     Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
@@ -11,7 +12,6 @@ use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::http::PublicCache;
 use serde::{Deserialize, Serialize};
 
 use crate::api::{Address, AddressInput, AdministrativeUnit, UnitMapping};

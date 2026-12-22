@@ -109,7 +109,7 @@ pub(crate) struct Cleanup;
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let removed = remove_expired(job, now(), CLEANUP_BATCH).await?;
+        let removed = remove_expired(job, Timestamp::now(), CLEANUP_BATCH).await?;
         metrics::counter!("idempotency_records_removed_total").increment(removed);
         tracing::info!(removed, "expired idempotency keys removed");
         Ok(())
@@ -146,10 +146,6 @@ async fn remove_expired(job: &JobContext, cutoff: Timestamp, batch: u64) -> Resu
             return Ok(removed);
         }
     }
-}
-
-fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 // Test ở file riêng (`*_tests.rs`): luật `raw-database` miễn file test, và `TestApp::database()` cần cho test.

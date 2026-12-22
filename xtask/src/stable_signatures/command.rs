@@ -36,8 +36,8 @@ pub fn needed_since(base: &str) -> ExitCode {
     }
 }
 
-/// `stable-signatures`: chữ ký và phạm vi của phần ổn định — rustdoc JSON của kernel, testkit và `autoxide` với feature
-/// mặc định.
+/// `stable-signatures`: chữ ký và phạm vi của phần ổn định — rustdoc JSON của kernel, testkit, `autoxide` và
+/// `autoxide-files` với feature mặc định.
 pub fn run() -> ExitCode {
     let result = workspace::load()
         .map_err(|error| error.to_string())

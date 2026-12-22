@@ -18,9 +18,9 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     chạy `xtask check`, SDK, gitleaks (`on`: thêm test-affected, không crate đổi thì không build) và in bước đã bỏ.
     Commit chỉ sửa tài liệu vì thế mất vài phút. File Rust đọc lúc chạy thì khai ở `xtask/src/affected/readers.rs`
     (`xtask check` đỏ nếu thiếu), và không bao giờ được vào danh sách.
-  - Chỉ sửa module (`modules/…`) hay crate ngoài cây phụ thuộc của kernel / testkit / `autoxide` / xtask, hay chỉ đổi
-    thân hàm / comment trong file `.rs` thường (không phải `lib.rs`, `mod.rs`, `main.rs`, `build.rs`) của kernel /
-    testkit / `autoxide` / host: gate nhanh bỏ `stable-signatures` (in lý do; không chắc thì chạy; CI luôn chạy).
+  - Chỉ sửa module khác `files` (`modules/…`; `api` của `files` là hợp đồng) hay crate ngoài cây phụ thuộc của kernel /
+    testkit / `autoxide` / `files` / xtask, hay chỉ đổi thân hàm / comment trong file `.rs` thường (không phải `lib.rs`,
+    `mod.rs`, `main.rs`, `build.rs`) của kernel / testkit / `autoxide` / host / `files`: gate nhanh bỏ `stable-signatures` (in lý do; không chắc thì chạy; CI luôn chạy).
     Gate gọi `regen --check --test-build` (binary của bản build test cả workspace, bước test sau đó không biên dịch
     lại); `regen --check` gõ tay vẫn dựng bản phát hành.
   - Gate nhanh bỏ `cargo clippy -p autoxide` khi `cargo xtask release-clippy --needed-since` in `false`: bản dựng binary

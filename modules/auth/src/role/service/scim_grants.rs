@@ -261,7 +261,7 @@ impl RoleService {
         }
         let admins_before = count_active_admins(&transaction).await?;
         let before = memberships_json(&memberships_of(&transaction, tenant, user_id).await?);
-        let now = now();
+        let now = Timestamp::now();
         let tenant_key = TenantKey::new(tenant.id());
         for row in &stale {
             transaction.delete::<ScimGrantRow>().filter(ScimGrantRow::ID.eq(row.id)).exec().await?;

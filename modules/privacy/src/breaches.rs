@@ -16,7 +16,7 @@ use crate::events::{self, BreachSnapshot};
 use crate::permissions::{BREACHES_MANAGE, BREACHES_READ};
 use crate::rules::RuleVersion;
 use crate::service::{
-    PrivacyService, data_kinds, first_reminder, invalid, keep_due, next_reminder, now, one_of,
+    PrivacyService, data_kinds, first_reminder, invalid, keep_due, next_reminder, one_of,
     past_moment, staff, text,
 };
 
@@ -87,7 +87,7 @@ impl PrivacyService {
         input: BreachInput,
     ) -> Result<Breach, Error> {
         staff(principal, &BREACHES_MANAGE)?;
-        let at = now();
+        let at = Timestamp::now();
         let mut problems = Vec::new();
         let title = text(&mut problems, "title", &input.title, 1, 200);
         let description = text(&mut problems, "description", &input.description, 1, 20_000);
@@ -226,7 +226,7 @@ impl PrivacyService {
         let transaction = tenant.db().begin_write().await?;
         let before = open_breach(&transaction, id).await?;
         let mut after = before.clone();
-        let at = now();
+        let at = Timestamp::now();
         after.title = title.unwrap_or(after.title);
         after.description = description.unwrap_or(after.description);
         after.severity = changes.severity.unwrap_or(after.severity);
@@ -310,7 +310,7 @@ impl PrivacyService {
         input: NotificationInput,
     ) -> Result<Breach, Error> {
         staff(principal, &BREACHES_MANAGE)?;
-        let at = now();
+        let at = Timestamp::now();
         let mut problems = Vec::new();
         one_of(&mut problems, "target", &input.target, &TARGETS);
         let notified_at = past_moment(&mut problems, "notified_at", input.notified_at, at);
@@ -473,7 +473,7 @@ fn check_confirmation(
         (Some(reference), Some(confirmed_at)) => {
             let reference = text(problems, "confirmation_reference", &reference, 1, 200);
             // Cho lệch đồng hồ 5 phút như các mốc khác.
-            if confirmed_at > now() + Duration::from_mins(5) {
+            if confirmed_at > Timestamp::now() + Duration::from_mins(5) {
                 problems.push(FieldError::new(
                     "confirmed_at",
                     "range",
@@ -500,7 +500,7 @@ pub(crate) async fn purge_expired(
     sweep: &autoxide_kernel::db::AllTenants<'_>,
     rules: &crate::rules::Rules,
 ) -> Result<u64, Error> {
-    let cutoff = now() - Duration::from_days(i64::from(rules.breach_keep_days()));
+    let cutoff = Timestamp::now() - Duration::from_days(i64::from(rules.breach_keep_days()));
     let transaction = sweep.begin_write().await?;
     let deleted =
         transaction.delete::<Breach>().filter(Breach::CLOSED_AT.lte(Some(cutoff))).exec().await?;

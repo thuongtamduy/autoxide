@@ -13,7 +13,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantSetting, TenantSettings, par
 use autoxide_kernel::time::{Duration, Timestamp};
 
 use crate::entity::EndpointRow;
-use crate::service::{Endpoint, now, snapshot};
+use crate::service::{Endpoint, snapshot};
 
 /// Lý do tạm dừng: không lần gửi nào thành công suốt [`PAUSE_AFTER`] ngày kể từ một lần hỏng hẳn.
 pub(crate) const DELIVERY_FAILING: &str = "delivery_failing";
@@ -80,7 +80,7 @@ async fn pause_if(
     reason: &'static str,
     failing_before: Option<Timestamp>,
 ) -> Result<bool, Error> {
-    let now = now();
+    let now = Timestamp::now();
     let transaction = tenant.db().begin_write().await?;
     let mut update = transaction.update::<EndpointRow>();
     if let Some(cutoff) = failing_before {
@@ -118,7 +118,7 @@ pub(crate) async fn failed(
     tenant: &TenantContext,
     endpoint: &Endpoint,
 ) -> Result<(), Error> {
-    let now = now();
+    let now = Timestamp::now();
     match endpoint.failing_since {
         None => {
             // Điều kiện `IS NULL`: lần hỏng chạy song song không ghi đè mốc đầu tiên.

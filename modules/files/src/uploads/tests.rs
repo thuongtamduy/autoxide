@@ -19,7 +19,7 @@ use uuid::Uuid;
 use super::*;
 use crate::config::Limits;
 use crate::service::FileService;
-use crate::testing::{link_raw, no_limits, send_parts, service, service_on};
+use crate::testing::{link_raw, no_limits, other_tenant, send_parts, service, service_on};
 
 fn uploader() -> Principal {
     Principal::new(Uuid::now_v7(), ["files.upload".to_owned()])
@@ -38,7 +38,7 @@ fn sha(content: &[u8]) -> String {
     hex(&sha2::Sha256::digest(content))
 }
 
-fn body(content: &[u8]) -> autoxide_kernel::unstable::storage::ByteStream {
+fn body(content: &[u8]) -> autoxide_kernel::stream::ByteStream {
     futures_util::stream::iter([Ok(Bytes::from(content.to_vec()))]).boxed()
 }
 
@@ -569,15 +569,4 @@ async fn tai_len_qua_tool() {
     })
     .await
     .unwrap();
-}
-
-fn other_tenant(database: &Database) -> TenantContext {
-    TenantContext::new(
-        autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
-        "other",
-        "Other",
-        autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-        autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
-        database.clone(),
-    )
 }

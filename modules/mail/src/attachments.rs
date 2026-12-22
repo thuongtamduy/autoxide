@@ -14,13 +14,13 @@
 //!   không đọc được thì `application/octet-stream`.
 
 use autoxide_files::api::{FileInfo, Files};
-use autoxide_kernel::access::{Principal, PrincipalSnapshot};
+use autoxide_kernel::access::{
+    ACTOR_REVOKED, CREDENTIAL_REVOKED, PERMISSION_REVOKED, Principal, PrincipalSnapshot, Recheck,
+    Rights,
+};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::module::Later;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::access::{
-    ACTOR_REVOKED, Authenticator, CREDENTIAL_REVOKED, PERMISSION_REVOKED, PermissionCatalog, Rights,
-};
 use futures_util::StreamExt as _;
 use uuid::Uuid;
 
@@ -44,8 +44,7 @@ pub(crate) enum LoadError {
 
 pub(crate) struct Attachments {
     files: Later<dyn Files>,
-    authenticator: Later<dyn Authenticator>,
-    permissions: PermissionCatalog,
+    recheck: Recheck,
     limits: Limits,
 }
 
@@ -65,13 +64,8 @@ fn unavailable() -> Error {
 }
 
 impl Attachments {
-    pub(crate) fn new(
-        files: Later<dyn Files>,
-        authenticator: Later<dyn Authenticator>,
-        permissions: PermissionCatalog,
-        limits: Limits,
-    ) -> Self {
-        Attachments { files, authenticator, permissions, limits }
+    pub(crate) fn new(files: Later<dyn Files>, recheck: Recheck, limits: Limits) -> Self {
+        Attachments { files, recheck, limits }
     }
 
     /// Người gửi với quyền HIỆN TẠI, không rộng hơn bản chụp `snapshot` — cơ chế chung của kernel cho việc chạy sau thay
@@ -82,10 +76,7 @@ impl Attachments {
         tenant: &TenantContext,
         snapshot: &PrincipalSnapshot,
     ) -> Result<Principal, Error> {
-        let authenticator = self.authenticator.get()?;
-        snapshot
-            .recheck(tenant, authenticator.as_deref(), &self.permissions, Rights::Acting, &[])
-            .await
+        snapshot.recheck(tenant, &self.recheck, Rights::Acting, &[]).await
     }
 
     /// Lúc xếp hàng: mọi file tồn tại và người gửi xem được, tổng dung lượng trong giới hạn. Trả lỗi đầu tiên gặp
@@ -203,7 +194,7 @@ fn classify(error: Error, id: Uuid) -> LoadError {
 
 /// Đọc hết luồng, tối đa `max` byte; `None` khi vượt.
 async fn read_capped(
-    mut stream: autoxide_kernel::unstable::storage::ByteStream,
+    mut stream: autoxide_kernel::stream::ByteStream,
     max: u64,
 ) -> Result<Option<Vec<u8>>, Error> {
     let mut bytes = Vec::new();

@@ -57,10 +57,6 @@ pub(crate) struct Added {
     pub member_count: u64,
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 pub(crate) fn group_not_found(id: Uuid) -> Error {
     Error::not_found("organizations.group_not_found", "There is no unit group `{id}`.")
         .with_param("id", id)
@@ -209,7 +205,7 @@ impl OrgService {
         principal.require(&GROUPS_MANAGE)?;
         let checked = check(Some(name), Some(description))?;
         let name = checked.name.unwrap_or_default();
-        let now = now();
+        let now = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         let row = Group {
             tenant_id: TenantKey::new(tenant.id()),
@@ -254,8 +250,10 @@ impl OrgService {
         let transaction = tenant.db().begin_write().await?;
         let before = find(&transaction, id).await?;
         // Chỉ ghi cột lệnh này đổi (không ghi lại cả dòng đã đọc).
-        let mut update =
-            transaction.update::<Group>().set(Group::UPDATED_AT, now()).filter(Group::ID.eq(id));
+        let mut update = transaction
+            .update::<Group>()
+            .set(Group::UPDATED_AT, Timestamp::now())
+            .filter(Group::ID.eq(id));
         if let Some(name) = &checked.name {
             update = update
                 .set(Group::NAME_FOLDED, fold(name))
@@ -355,7 +353,7 @@ impl OrgService {
         // single-writer trên SQLite), nên trần 1 000 nút đếm đúng.
         transaction
             .update::<Group>()
-            .set(Group::UPDATED_AT, now())
+            .set(Group::UPDATED_AT, Timestamp::now())
             .filter(Group::ID.eq(id))
             .exec()
             .await?;
@@ -377,7 +375,7 @@ impl OrgService {
             )
             .with_param("ids", missing.join(", ")));
         }
-        let now = now();
+        let now = Timestamp::now();
         let rows = wanted.iter().map(|org| GroupMember {
             tenant_id: TenantKey::new(tenant.id()),
             group_id: id,

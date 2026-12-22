@@ -128,7 +128,7 @@ impl autoxide_kernel::unstable::storage::Storage for RestoreOnDelete {
     async fn put(
         &self,
         key: &str,
-        content: autoxide_kernel::unstable::storage::ByteStream,
+        content: autoxide_kernel::stream::ByteStream,
     ) -> Result<u64, Error> {
         self.inner.put(key, content).await
     }
@@ -213,7 +213,7 @@ impl autoxide_kernel::unstable::storage::Storage for AttachOnDelete {
     async fn put(
         &self,
         key: &str,
-        content: autoxide_kernel::unstable::storage::ByteStream,
+        content: autoxide_kernel::stream::ByteStream,
     ) -> Result<u64, Error> {
         self.inner.put(key, content).await
     }

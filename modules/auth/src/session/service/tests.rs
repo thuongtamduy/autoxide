@@ -248,7 +248,7 @@ async fn refresh_token_het_han_khong_dung_duoc() {
         let transaction = tenant.db().begin_write().await.unwrap();
         transaction
             .update::<RefreshTokenRow>()
-            .set(RefreshTokenRow::EXPIRES_AT, now())
+            .set(RefreshTokenRow::EXPIRES_AT, Timestamp::now())
             .exec()
             .await
             .unwrap();

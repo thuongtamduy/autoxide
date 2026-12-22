@@ -40,7 +40,7 @@ fn other(database: &Database) -> TenantContext {
     )
 }
 
-fn body(text: &'static str) -> autoxide_kernel::unstable::storage::ByteStream {
+fn body(text: &'static str) -> autoxide_kernel::stream::ByteStream {
     futures_util::stream::iter([Ok(Bytes::from_static(text.as_bytes()))]).boxed()
 }
 

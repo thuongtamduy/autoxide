@@ -25,7 +25,7 @@ use crate::entity::{Consent, ConsentState, Purpose};
 use crate::events::{self, ConsentSnapshot};
 use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD};
 use crate::purposes::purpose_not_found;
-use crate::service::{PrivacyService, invalid, now, one_of, staff, text};
+use crate::service::{PrivacyService, invalid, one_of, staff, text};
 
 /// Kênh chính chủ tự ghi qua API.
 pub(crate) const SELF_CHANNELS: [&str; 3] = ["web", "app", "api"];
@@ -299,7 +299,7 @@ impl PrivacyService {
                 return Err(crate::intake::not_a_child(subject_id));
             }
         }
-        let at = now();
+        let at = Timestamp::now();
         let tenant_key = TenantKey::new(tenant.id());
         let guardian_grant = input.granted && matches!(input.party, Party::Guardian(_));
         let own_grant = input.granted && !guardian_grant;
@@ -375,7 +375,7 @@ impl PrivacyService {
             channel: input.channel,
             recorded_by: by.user_id(),
             evidence: input.evidence.map(|evidence| evidence.trim().to_owned()),
-            recorded_at: now(),
+            recorded_at: Timestamp::now(),
             party: input.party.as_str().to_owned(),
             guardian_relation,
             guardian_name,

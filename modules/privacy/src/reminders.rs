@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use crate::entity::{Breach, Dossier, Request};
 use crate::events::{self, Deadline};
-use crate::service::{PrivacyService, next_reminder, now};
+use crate::service::{PrivacyService, next_reminder};
 
 /// Loại job (cũng là tên lịch).
 pub(crate) const REMIND: &str = "privacy.remind";
@@ -52,7 +52,7 @@ pub(crate) struct Reminders {
 #[autoxide_kernel::async_trait]
 impl JobHandler for Reminders {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let at = now();
+        let at = Timestamp::now();
         let sweep = job.sweep_all_tenants(&REMIND_REASON)?;
         let read = sweep.read();
         let requests: Vec<(Uuid, autoxide_kernel::db::TenantKey)> = read

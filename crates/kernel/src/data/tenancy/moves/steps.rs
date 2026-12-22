@@ -26,7 +26,7 @@ impl TenantMoves {
                 // Chạy lại lượt đã bỏ cuộc: job mới có đủ lượt thử, xoá cờ.
                 Entity::update_many()
                     .col_expr(Column::GaveUp, Expr::value(false))
-                    .col_expr(Column::UpdatedAt, Expr::value(now()))
+                    .col_expr(Column::UpdatedAt, Expr::value(Timestamp::now()))
                     .filter(Column::Id.eq(moving.id))
                     .exec(self.control().write())
                     .await?;
@@ -44,7 +44,7 @@ impl TenantMoves {
             return self.describe(moving).await;
         }
         let row = checked.tenant;
-        let at = now();
+        let at = Timestamp::now();
         let model = entity::ActiveModel {
             id: Set(Uuid::now_v7()),
             tenant_id: Set(row.id),
@@ -132,7 +132,7 @@ impl TenantMoves {
                 tracing::warn!(move_id = %id, error = %message, "tenant move stopped");
                 let _ = Entity::update_many()
                     .col_expr(Column::Error, Expr::value(message))
-                    .col_expr(Column::UpdatedAt, Expr::value(now()))
+                    .col_expr(Column::UpdatedAt, Expr::value(Timestamp::now()))
                     .filter(Column::Id.eq(id))
                     .exec(self.control().write())
                     .await;
@@ -146,13 +146,13 @@ impl TenantMoves {
     pub(super) async fn give_up(&self, id: Uuid, runner: &str) {
         let marked = Entity::update_many()
             .col_expr(Column::GaveUp, Expr::value(true))
-            .col_expr(Column::UpdatedAt, Expr::value(now()))
+            .col_expr(Column::UpdatedAt, Expr::value(Timestamp::now()))
             .filter(Column::Id.eq(id))
             .filter(Column::State.is_in(UNFINISHED))
             .filter(
                 Condition::any()
                     .add(Column::RunnerUntil.is_null())
-                    .add(Column::RunnerUntil.lt(now()))
+                    .add(Column::RunnerUntil.lt(Timestamp::now()))
                     .add(Column::Runner.eq(runner)),
             )
             .exec(self.control().write())
@@ -178,7 +178,7 @@ impl TenantMoves {
     /// Takes the lease of move `id`. `None`: the move has ended. Held by another party:
     /// `tenant_move_running`.
     pub(super) async fn acquire(&self, id: Uuid, runner: &str) -> Result<Option<Model>, Error> {
-        let at = now();
+        let at = Timestamp::now();
         let until = at + SignedDuration::try_from(LEASE).map_err(Error::internal)?;
         // Ai giành được lease là đang chạy tiếp lượt dời: xoá cờ "job đã bỏ cuộc" (lượt thử cuối lỗi thì
         // `give_up` đặt lại sau).
@@ -232,12 +232,13 @@ impl TenantMoves {
     ) -> Result<T, Error> {
         let control = self.control().clone();
         let runner = runner.to_owned();
-        let renew = tokio::spawn(async move {
+        // `carry`: gia hạn theo cùng đồng hồ với lượt chạy (đồng hồ của test, `Timestamp::now`).
+        let renew = tokio::spawn(crate::time::carry(async move {
             let mut ticker = tokio::time::interval(LEASE / 3);
             ticker.tick().await;
             loop {
                 ticker.tick().await;
-                let until = now()
+                let until = Timestamp::now()
                     + SignedDuration::from_secs(
                         <i64 as TryFrom<u64>>::try_from(LEASE.as_secs()).unwrap_or(120),
                     );
@@ -251,7 +252,7 @@ impl TenantMoves {
                     tracing::warn!(move_id = %id, error = %error, "cannot extend the tenant move lease");
                 }
             }
-        });
+        }));
         let outcome = work.await;
         renew.abort();
         outcome
@@ -296,7 +297,7 @@ impl TenantMoves {
         state: &str,
         tables: Option<&[CopiedTable]>,
     ) -> Result<(), Error> {
-        let at = now();
+        let at = Timestamp::now();
         let mut update = Entity::update_many()
             .col_expr(Column::State, Expr::value(state))
             .col_expr(Column::Error, Expr::value(Option::<String>::None))

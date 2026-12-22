@@ -138,3 +138,33 @@ async fn dong_bang_song_song_voi_tao_va_doi_nut() {
     .await
     .unwrap();
 }
+
+/// Trang danh sách nút: số câu SQL không tăng theo số nút trên trang (không N+1 khi dựng từng dòng — loại, cha, phạm
+/// vi). Đếm bằng `TestDatabase::statements`: mọi câu qua `Database` mở từ database của test, đọc lẫn ghi.
+#[tokio::test]
+async fn trang_danh_sach_nut_khong_tang_cau_sql_theo_so_dong() {
+    TestDatabase::run(async |test| {
+        let app = build(test, |builder| builder).await;
+        let tree = tree(&app).await;
+        let page = async || {
+            // Lần đầu làm nóng (bộ nhớ đệm quyền, gốc đã biết); đo lần sau.
+            let _ = call(&app, "GET", "/units?limit=100", "admin", None).await;
+            let ((status, body), statements) =
+                test.statements(call(&app, "GET", "/units?limit=100", "admin", None)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            (body["data"].as_array().unwrap().len(), statements)
+        };
+        let (few, small) = page().await;
+        for n in 0..40 {
+            let body =
+                json!({"parent_id": tree.s1, "unit_type": "store", "name": format!("Kiosk {n}")});
+            expect(&app, "POST", "/units", "admin", Some(body), StatusCode::CREATED).await;
+        }
+        let (many, large) = page().await;
+        assert_eq!((few, many), (4, 44));
+        assert!(!small.is_empty(), "the measurement saw no statement");
+        assert_eq!(small.len(), large.len(), "{small:#?}\n{large:#?}");
+    })
+    .await
+    .unwrap();
+}

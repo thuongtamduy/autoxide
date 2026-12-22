@@ -11,10 +11,6 @@ use uuid::Uuid;
 
 use crate::user::UserService;
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// Tài khoản tự đăng ký mà người đăng ký chưa chứng minh giữ hộp thư (`auth_pending_registration`): còn dòng này thì
 /// email chưa được chủ hộp thư xác nhận cho chính người đặt mật khẩu. Xoá khi email được xác minh (hay tài khoản bị xoá).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
@@ -35,7 +31,7 @@ pub(crate) async fn mark_pending_in(
     let row = PendingRegistrationRow {
         user_id,
         tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
-        created_at: now(),
+        created_at: Timestamp::now(),
     };
     transaction.insert(row).exec().await?;
     Ok(())
@@ -100,7 +96,7 @@ pub(crate) async fn claim_pending_in(
         return Ok(false);
     }
     users.lock_out_in(tenant, transaction, Actor::user(user_id), user_id).await?;
-    let now = now();
+    let now = Timestamp::now();
     transaction
         .update::<UserRow>()
         .set(UserRow::EMAIL_VERIFIED_AT, Some(now))

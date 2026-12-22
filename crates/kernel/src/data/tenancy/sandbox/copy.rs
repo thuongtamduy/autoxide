@@ -94,10 +94,6 @@ impl SandboxCatalog {
     }
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// Records that sandbox record `record_id` is a copy of `source_id` (kind `kind`). Calling again adds no
 /// second row.
 pub async fn link_copy(
@@ -106,7 +102,7 @@ pub async fn link_copy(
     record_id: Uuid,
     source_id: Uuid,
 ) -> Result<(), Error> {
-    let at = now();
+    let at = Timestamp::now();
     let row = LinkRow {
         id: Uuid::now_v7(),
         tenant_id: TenantKey::new(sandbox.id()),

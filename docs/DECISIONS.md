@@ -60,8 +60,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Ngôn ngữ tài liệu** (chủ dự án, 11/12/2026): luật ở `CLAUDE.md`; thêm: `README.vi.md` giữ cùng khung tiêu đề với
   `README.md`, website tài liệu chỉ dựng bản `en`, vì hai bản gấp đôi việc sửa và hay lệch nhau.
 - **Tra cứu API Rust trên website tài liệu.** `scripts/build-docs-site.py --api` dựng rustdoc của `autoxide-kernel`,
-  `autoxide-testkit`, `autoxide` vào `/<tag>/api/` (feature mặc định, không dựng phần phụ thuộc); `latest/api/` theo bản mới nhất.
-  Vì: người viết module ở repo riêng chỉ phụ thuộc ba crate này (chưa đăng crates.io nên không có docs.rs).
+  `autoxide-testkit`, `autoxide`, `autoxide-files` vào `/<tag>/api/` (feature mặc định, không dựng phần phụ thuộc);
+  `latest/api/` theo bản mới nhất.
+  Vì: người viết module ở repo riêng chỉ phụ thuộc các crate này (chưa đăng crates.io nên không có docs.rs).
   Link doc hỏng (`rustdoc::broken_intra_doc_links`) làm đỏ lần dựng, kể cả trên PR chạm các crate đó.
   Giới hạn: module `unstable` bật bằng feature nên không hiện trong bản dựng mặc định (kernel `//!` nói rõ).
 - **Pháp lý do AI rà** (chủ dự án 03/12/2026): luật ở `CLAUDE.md`; nhãn cũ "cần đối chiếu văn bản gốc / người có
@@ -174,11 +175,22 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: bề mặt ổn định nhỏ; không đưa lên ổn định chỉ để `notes` sạch (`text_key_cursor` / `text_key_after` ở thử nghiệm).
   `Sealer::open` trả `secret::Plaintext` của kernel (bọc `zeroize::Zeroizing`, xoá bản rõ khỏi bộ nhớ khi bỏ, đọc qua
   `Deref<Target = [u8]>`): `zeroize` không nằm trong hợp đồng công khai.
+- **`http::PublicCache` và `http::NoStore` lên ổn định** (21/12/2026, do AI chọn): module nào có endpoint công khai
+  cần `Cache-Control: public, no-cache` + ETag cho lớp cache / CDN của kernel, hay trả secret chỉ hiện một lần, đều cần
+  hai kiểu bọc này; bắt module bật `unstable` cho chúng là trái hợp đồng "module chỉ dùng API ổn định". Chữ ký không lộ
+  kiểu thư viện bọc (`PublicCache::{new, revalidate, with_etag}`, `NoStore(T)` trường công khai, đóng theo bản chất).
+  Đường `unstable::http::{PublicCache, NoStore}` đã gỡ. Phần còn lại của header trả lời (`Replayed`, tải file) vẫn ở
+  `unstable::http`.
 - **`#[autoxide_macros::unstable_pub]`** trên phương thức của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm, vì Rust không
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
-  chỉ áp cho giao thức ngoài và dữ liệu. Không có gate `module-api-tier`, `semver` không kiểm crate module
-  (chủ dự án 05/12).
+  chỉ áp cho giao thức ngoài và dữ liệu. Không có gate `module-api-tier`, `semver` không kiểm crate module trừ
+  `autoxide-files` (chủ dự án 05/12). **Ngoại lệ** (chủ dự án, 21/12/2026): `autoxide_files::api` và
+  `autoxide_files::module` là hợp đồng ổn định, vì module nghiệp vụ ở repo riêng cần đọc file, gắn file và lấy địa chỉ
+  công khai qua Rust; `stable-signatures` và `semver` kiểm crate `autoxide-files`, mọi mục `pub` của nó (cả `Scanner`) ở
+  `xtask/stable-surface.txt`. Vì `Files::open`, `Attachments::open`, `Scanner::scan` nhận / trả luồng byte, `ByteStream`
+  lên ổn định ở `autoxide_kernel::stream` (đường `unstable::storage::ByteStream` đã gỡ; trait `Storage` vẫn ở
+  `unstable::storage`).
 - **`#[non_exhaustive]`** cho kiểu sẽ lớn thêm; `match` ngoài crate có `_` an toàn (bỏ qua + `warn`, hay từ chối). Enum
   quyết định cho / không cho và tiền giữ exhaustive (`xtask/exhaustive-allow.txt`, `match` không `_`), vì biến thể mới
   phải làm vỡ biên dịch ở chỗ quyết định.
@@ -267,6 +279,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không khai `jiff` / `chrono`. JSON RFC 3339 đuôi `Z`.
 - **Múi giờ một cách**: tên IANA từ cài đặt `organizations.timezone` của nút (kế thừa theo cây, mặc định UTC); module
   không giữ độ lệch UTC hay múi giờ riêng; giờ mùa hè qua `TimeZone` của kernel. Thời điểm lưu UTC (chủ dự án).
+- **Một nguồn giờ: `Timestamp::now()`**, không hàm `now()` riêng trong kernel / module. Nó đọc đồng hồ gắn vào task
+  hiện tại (`tokio::task_local`, `unstable::time::Clock`) nếu có, không thì giờ hệ thống. Testkit gắn một đồng hồ cho
+  mỗi `TestDatabase::run` (`TestDatabase::clock` / `TestApp::clock`: `set`, `advance`); kernel mang nó sang task tách ra
+  thay request (`DetachedTasks`) và job của `Worker`, nên service, handler, job (`run_at`) cùng thấy.
+  Vì: test luật theo thời gian không chờ, không so giờ thật; gắn theo task chứ không biến toàn cục nên test song song
+  không rò sang nhau; chạy thật chỉ tốn một lần đọc thread-local.
+  Giới hạn: không áp cho giờ database tự lấy trong câu SQL (lease theo đồng hồ database điều khiển), `Instant` (đo
+  khoảng, timeout), giờ nằm trong ID `Uuid::now_v7()` (audit `occurred_at`, tuổi file, cursor đọc giờ từ ID vẫn theo
+  giờ thật), task tự `tokio::spawn` của test hay module (event `auth` ghi trong task tách khi đăng nhập sai), vòng nền
+  dựng sẵn của app.
 
 ### Tiền
 - **Biểu diễn.** Số nguyên đơn vị nhỏ nhất (`i64`) + mã ISO 4217 đang lưu hành, hai cột `<tên>_minor` + `<tên>_currency`
@@ -293,9 +315,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`Migration` + `Plan` không lộ sea-query / SeaORM**, để chữ ký ổn định qua bản lớn của thư viện: `up` / `down` đồng
   bộ chỉ ghi bước, kernel dựng SQL. Kế hoạch là dữ liệu: `rollback` chạy thử `down`, gate `migration-safety` đọc thân
   `fn up`.
-- **Bước dữ liệu là `DataStep`** (`db::MigrationDb`, chỉ `sql(…)`, quét mọi khách, trong transaction của migration),
-  không `Record` / `Find`, có test dữ liệu mẫu trước / sau trên cả hai database. Vì vậy gate `raw-sql` không tính file
-  migration (`src/migration.rs`, `src/migration/**`); `raw-database` vẫn áp.
+- **Bước dữ liệu là `DataStep`** (`db::MigrationDb`, quét mọi khách, trong transaction của migration): đọc `find`, ghi
+  theo lô `update_by_key` (record cấp khách khớp cả `tenant_id`) qua record riêng tư khai **trong file migration**
+  (chỉ cột cần, theo schema lúc đó, không khai `Manifest::records`, không dùng record của module); `sql(…)` chỉ cho việc
+  record không diễn đạt được. Test bằng `TestDatabase::run_upgrade` trên cả hai database. Gate `raw-sql` không tính
+  file migration (`src/migration.rs`, `src/migration/**`), `record-registered` không tính record riêng tư ở đó;
+  `raw-database` vẫn áp.
   Vì: entity đổi theo bản, còn migration cũ phải chạy mãi trên schema của thời nó.
 - **Viết lại mã Rust của migration đã commit** chỉ khi ảnh chụp `xtask/migration-schema/<module>.<sqlite|postgres>.txt`
   không đổi (sinh lại: `cargo xtask migration-schema`); chỉ có DDL thì được sinh máy móc `plan.sql_for(…)` từ câu cũ.
@@ -1271,7 +1296,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   với `access_on`. Vì: đo trang 100 dòng ở 60 nút, chủ khác nhau: 55–215 câu → 1–4 câu (cả hai database).
 
 - **Việc chạy nền thay người dùng kiểm lại người đó trước khi ghi** (`PrincipalSnapshot::recheck`, kernel
-  `security/access/recheck.rs`) — một cách duy nhất: nhập hàng loạt (lúc tạo lượt và trước MỖI lô), thư gửi thay
+  `security/access/recheck.rs`) — một cách duy nhất, API ổn định: module lấy `access::Recheck` bằng
+  `StartContext::recheck()` (bộ xác thực lấy muộn + danh mục permission), chụp `Principal::snapshot()` lúc hẹn, lúc chạy
+  gọi `snapshot.recheck(&tenant, &recheck, Rights::…, &[&PERMISSION])`; `Recheck::new` / `authenticator` ở hạng thử
+  nghiệm. Dùng ở: nhập hàng loạt (lúc tạo lượt và trước MỖI lô), thư gửi thay
   (`Mail::on_behalf_of`, lúc xếp hàng và lúc gửi), chủ endpoint webhooks (mỗi event). Bản chụp thu hẹp theo quyền
   HIỆN TẠI (grant và role chia sẻ), giữ key, rào, chỉ-đọc của bản chụp. Lỗi 403: `credential_revoked` (key / OAuth thu
   hồi, `credential_active`), `actor_revoked` (tài khoản xoá / khoá, phiên đăng nhập bắt đầu việc đã kết thúc —
@@ -2478,8 +2506,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `files` (test kiểm), trừ event chờ giao trong `files_events` tới khi kernel dọn (như mọi
   module). Tên và nội dung file là chứng từ của tổ chức, có thể nhắc tới người đó (tên trên hợp đồng): tổ
   chức giữ theo căn cứ của mình và xử lý yêu cầu xoá của chủ thể qua module `privacy`, như mọi dữ liệu nghiệp vụ.
-- **Không có loại "file công khai" riêng** (chủ dự án, 14/12/2026): file cần công khai lâu dài (ảnh đại diện, ảnh sản
-  phẩm) đi qua link chia sẻ; nếu cần link không hạn thì thêm tuỳ chọn đó kèm permission riêng, không mở đường truy cập thứ hai.
+- **Có file công khai** (chủ dự án, 21/12/2026): đánh dấu từng file (`PUT` / `DELETE /files/{id}/public`, cột
+  `published_at`), bật cần `files.share` + `files.share_permanent` và file đã quét sạch; địa chỉ cố định theo khách + ID
+  (`/files/public/<link_token(khách, ID)>`, khách chỉ lấy từ URL); không công khai / thùng rác / chưa quét sạch / khách
+  khác / token sai đều 404 `files.public_file_not_found`; thùng rác, cách ly virus, xoá tài khoản xoá dấu công khai cùng
+  transaction; cache công khai `no-cache` + ETag; chỉ ảnh raster hiển thị inline, còn lại tải về. Module khác hỏi bằng
+  `Files::public_urls`. Vì: link chia sẻ không hạn chỉ trả token một lần, không tra lại được từ ID file, nên website chỉ
+  giữ ID ảnh thì không dựng được địa chỉ (thay quyết định 14/12/2026 "không có file công khai riêng").
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức
   `files.storage_bytes`, vì chiếm nơi lưu thật — không tính thì hạn mức chỉ là con số mềm.
@@ -3383,8 +3416,10 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Nén trong app** (gzip, brotli mức 1), ETag giữ mạnh; tắt bằng `AUTOXIDE_HTTP_COMPRESSION=false` khi proxy đã nén.
 
 ### Hiệu năng truy vấn
-- **Không N+1**: đường nóng giữ bằng test "cùng số câu khi số bản ghi tăng" (`app.statements(…)`) và
-  `LOADTEST_ONLY=queries scripts/loadtest.sh`; tra theo lô thay vì từng ID. Số đo ở `docs/BENCHMARKS.md`.
+- **Không N+1**: đường nóng giữ bằng test "cùng số câu khi số bản ghi tăng" (`test.statements(…)` hay
+  `app.statements(…)`, cùng một log) và `LOADTEST_ONLY=queries scripts/loadtest.sh`; tra theo lô thay vì từng ID. Số đo
+  ở `docs/BENCHMARKS.md`. Bộ đếm chỉ gắn ở `Database` testkit mở (`TestDatabase::connect`, `TestApp`), qua hàm gọi lại
+  có sẵn của SeaORM: binary thật không gắn nên không tốn gì; không thêm cờ hay đếm trong kernel.
 - **Ghi nhiều dòng** bằng `INSERT` nhiều dòng, lô 200, để giữ transaction ghi ngắn.
 - **Index**: không thêm index chưa đo được lợi; không dùng index chỉ một database có. Xác thực mỗi request giữ câu đọc
   tuần tự (song song đo thấy chậm hơn).
@@ -3432,9 +3467,10 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   Đúng nhờ luật `rust-free-paths`: danh sách không chứa đầu vào của fmt / api-diff / deny (`SKIPPED_STEP_INPUTS`), file
   Rust đọc lúc chạy khai ở `READERS` (`xtask/src/affected/readers.rs`).
 - **Bỏ `stable-signatures`** (chỉ gate nhanh; gate đầy đủ, `--pr`, CI luôn chạy) khi chỉ chạm crate ngoài cây phụ thuộc
-  của kernel / testkit / `autoxide` / xtask (phần ổn định không được nhắc kiểu của module), hay khi file `.rs` thường
-  của kernel / testkit / `autoxide` / host chỉ đổi thân hàm / comment: "khung" (token trừ comment, thân `fn`) ở mốc và
-  hiện tại bằng nhau (`xtask/src/stable_signatures/skeleton.rs`) (chủ dự án chấp nhận, 14/12/2026).
+  của kernel / testkit / `autoxide` / `autoxide-files` / xtask (phần ổn định không được nhắc kiểu của module khác), hay
+  khi file `.rs` thường của kernel / testkit / `autoxide` / host chỉ đổi thân hàm / comment: "khung" (token trừ
+  comment, thân `fn`) ở mốc và hiện tại bằng nhau (`xtask/src/stable_signatures/skeleton.rs`) (chủ dự án chấp nhận,
+  14/12/2026; phạm vi thêm `autoxide-files` 21/12/2026).
   Vì: bước 231 s mỗi gate nhanh sửa kernel. Giới hạn: bảo thủ — file gốc (`lib.rs`, `mod.rs`, `main.rs`, `build.rs`,
   `unstable.rs`, `host.rs`), file mới / xoá, không phải `.rs`, proc-macro, xtask, thân hàm chứa `impl` / `macro_rules`
   / lời gọi macro ngoài danh sách macro biểu thức (macro sinh được item), `{` trong `<…>` của chữ ký → chạy; lời gọi
@@ -3537,6 +3573,12 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   ở CI bản đủ, ở PR vào `main` khi PR chạm dạng dữ liệu đã lưu (chủ dự án, 17/12/2026; cả `previous` / `oldest` trên hai
   database, như mức 3; push `develop` không chạy) và trước phát hành, ngoài gate. Job `gate`/`ci-ok` coi `upgrade` bị bỏ
   qua là đạt, đỏ thì ci-ok đỏ (`upgrade` nằm trong `needs` của `ci-ok`). `publish-check` (`cargo package`) xanh rồi mới merge PR phát hành.
+- **Test nâng cấp của một module** (không cần image cũ, chạy cùng test thường trên hai database):
+  `TestDatabase::run_upgrade(module, released, seed, check)`. `released` là tên migration của bản đã phát hành do test
+  ghi tay (module repo ngoài không có bảng `migration-releases.json`); lùi bằng đúng hàm của `autoxide rollback --to`,
+  so schema với lúc dựng (phải khớp hẳn), rồi nâng lại và `check` lần hai, nên `down` hỏng trên dữ liệu thật cũng lộ.
+  Bước `h…` của kernel: `rollback` hỏi chung cho mọi module, nên lúc dựng cũng bỏ bước `h…` mà module có và `released`
+  chưa có trên cả bảng phụ của kernel — hai chiều dùng một vị từ.
 - **Website tài liệu:** mdBook từ Markdown có sẵn (tiếng Anh), mỗi tag một thư mục + `/latest/`, nhánh `gh-pages`; bật
   Pages là việc của chủ dự án.
 - **Đăng gói** (npm, PyPI, crates.io) chỉ khi `PUBLISH_PACKAGES` = `true` (đang tắt, xem "Chỉ phát hành trên GitHub"). Khi
@@ -3577,7 +3619,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   khi bộ đọc cũ không đọc được nữa; bố cục là hợp đồng, bảng / cột bên trong thì không. Mỗi định dạng có file mẫu
   (`crates/app/fixtures/backup-v<N>/`, `crates/kernel/fixtures/tenant-export-v<N>.jsonl`) đọc lại trên cả hai database; từ
   `1.x` không sửa file mẫu. Khi `0.x`, `backup-v1` được làm lại khi migration chưa phát hành đổi tên (test `backup_format`).
-- **`semver`** (`cargo-semver-checks`) chỉ cho kernel, testkit, `autoxide`; `0.x` cảnh báo, `1.x` chặn.
+- **`semver`** (`cargo-semver-checks`) chỉ cho kernel, testkit, `autoxide`, `autoxide-files`; `0.x` cảnh báo, `1.x` chặn.
 - **`stable-signatures`:** chữ ký mục trong `xtask/stable-surface.txt` không lộ kiểu thư viện bọc
   (`crates/cli/wrapped-libraries.txt`) hay kiểu chỉ có qua `unstable::`; đường công khai ngoài danh sách là vi phạm
   (không baseline).

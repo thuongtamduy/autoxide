@@ -177,7 +177,7 @@ impl Storage for HangingStorage {
     async fn put(
         &self,
         key: &str,
-        content: autoxide_kernel::unstable::storage::ByteStream,
+        content: autoxide_kernel::stream::ByteStream,
     ) -> Result<u64, autoxide_kernel::error::Error> {
         if !key.contains("exports/") {
             return self.inner.put(key, content).await;

@@ -57,6 +57,14 @@ impl Files for FakeFiles {
     ) -> Result<OpenedFile, Error> {
         Err(file_not_found())
     }
+
+    async fn public_urls(
+        &self,
+        _tenant: &TenantContext,
+        _ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, Error> {
+        Ok(HashMap::new())
+    }
 }
 
 pub(super) struct Email {

@@ -75,7 +75,7 @@ impl TaskRun for Seed {
         }
         let hash = Passwords::new().hash(BENCH_PASSWORD.to_owned()).await?;
         let tenant_key = TenantKey::new(tenant.id());
-        let now = now();
+        let now = Timestamp::now();
         let role = member_role(tenant_key, now);
         let role_id = role.id;
         let transaction = tenant.db().begin_write().await?;
@@ -175,10 +175,6 @@ pub(crate) fn user(
         realm: entity::realm_str(autoxide_kernel::access::Realm::Staff).to_owned(),
         kind: entity::PERSON.to_owned(),
     }
-}
-
-fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 #[cfg(test)]

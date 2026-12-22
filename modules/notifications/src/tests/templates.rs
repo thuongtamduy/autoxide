@@ -327,7 +327,7 @@ async fn publish_directly(app: &TestApp, kind: &str, subject: &str, body_text: &
     use crate::entity::{TemplateLive, TemplateVersion};
     use autoxide_kernel::db::TenantKey;
     let tenant = app.default_tenant();
-    let at = crate::service::now();
+    let at = Timestamp::now();
     let transaction = tenant.db().begin_write().await.unwrap();
     transaction
         .insert(TemplateVersion {

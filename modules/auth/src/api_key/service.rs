@@ -370,10 +370,6 @@ pub(super) fn tenant_hex(tenant: TenantId) -> Simple {
     tenant.as_uuid().simple()
 }
 
-pub(super) fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 /// Xoá dòng key `id` (permission của nó đi theo nhờ foreign key `ON DELETE CASCADE` của migration).
 async fn delete_key(transaction: &TenantTx, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
     transaction.delete::<KeyRow>().filter(KeyRow::ID.eq(id)).exec().await?;

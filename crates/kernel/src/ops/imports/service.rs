@@ -13,13 +13,13 @@ use super::rows::{ChunkRow, ErrorRow, ImportRunRow};
 use super::source::{CHUNK_BYTES, Format};
 pub(crate) use super::views::{ErrorView, ImportView, ImporterView};
 use super::{CatalogImporter, ImportRegistry, ImportSettings};
-use crate::access::{Permission, Principal, PrincipalSnapshot};
+use crate::access::{Permission, Principal, PrincipalSnapshot, Rights};
 use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::job::{EnqueueOptions, Job, JobQueue};
 use crate::pagination::{Page, PageRequest, page_of};
-use crate::storage::ByteStream;
+use crate::stream::ByteStream;
 use crate::tenancy::TenantContext;
 use crate::time::Timestamp;
 
@@ -158,8 +158,7 @@ pub(crate) struct ImportService {
     uploaded: crate::module::Later<dyn super::UploadedFiles>,
     /// The module that knows the accounts, to check again before and during a run that the person who started it
     /// may still import ([`PrincipalSnapshot::recheck`]).
-    authenticator: crate::module::Later<dyn crate::access::Authenticator>,
-    permissions: crate::access::PermissionCatalog,
+    recheck: crate::access::Recheck,
 }
 
 impl std::fmt::Debug for ImportService {
@@ -175,20 +174,10 @@ impl ImportService {
         settings: ImportSettings,
         entitlements: crate::entitlement::EntitlementsHandle,
         uploaded: crate::module::Later<dyn super::UploadedFiles>,
-        authenticator: crate::module::Later<dyn crate::access::Authenticator>,
-        permissions: crate::access::PermissionCatalog,
+        recheck: crate::access::Recheck,
     ) -> Self {
         let jobs = JobQueue::new(crate::builtin::NAME);
-        ImportService {
-            registry,
-            outbox,
-            jobs,
-            settings,
-            entitlements,
-            uploaded,
-            authenticator,
-            permissions,
-        }
+        ImportService { registry, outbox, jobs, settings, entitlements, uploaded, recheck }
     }
 
     /// The person of `snapshot` as they may import with `found` NOW (see [`PrincipalSnapshot::recheck`]): 403
@@ -199,12 +188,8 @@ impl ImportService {
         snapshot: &PrincipalSnapshot,
         found: &CatalogImporter,
     ) -> Result<Principal, Error> {
-        let authenticator = self.authenticator.get()?;
         let permission = found.importer.permission();
-        let rights = crate::access::recheck::Rights::Acting;
-        snapshot
-            .recheck(tenant, authenticator.as_deref(), &self.permissions, rights, &[&permission])
-            .await
+        snapshot.recheck(tenant, &self.recheck, Rights::Acting, &[&permission]).await
     }
 
     /// Starts an import of file `file_id` the user already uploaded (module `files`), read under that module's

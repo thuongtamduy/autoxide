@@ -16,10 +16,11 @@
 use autoxide_kernel::access::{Permission, Principal, Risk};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::link_token;
 use uuid::Uuid;
 
-use super::{Bounces, address_of, now};
+use super::{Bounces, address_of};
 use crate::api::{Feedback, FeedbackKind, FeedbackOutcome, MailFeedback};
 
 /// Ghi phản hồi của nhà cung cấp mail: làm địa chỉ bị chặn được, nên tách khỏi quyền xem.
@@ -173,7 +174,7 @@ impl Bounces {
         copy: Option<(Uuid, bool)>,
         named: bool,
     ) -> Result<FeedbackOutcome, Error> {
-        let at = now();
+        let at = Timestamp::now();
         // Mã băm người nhận của nhật ký thư: tính trước khi mở transaction (đọc khoá của khách).
         let hash = match (&self.messages, copy, named) {
             (Some(messages), None, false) => {

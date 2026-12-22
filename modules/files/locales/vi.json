@@ -18,6 +18,7 @@
   "field:must be valid base64": "phải là base64 hợp lệ",
   "field:must list at least one media type": "phải nêu ít nhất một loại nội dung",
   "field:must list at least one of `unscanned`, `scan_failed`, `clean`, `infected`": "phải nêu ít nhất một trong `unscanned`, `scan_failed`, `clean`, `infected`",
+  "field:must list at most {max} files": "tối đa {max} file",
   "field:must list media types like `image/*,application/pdf`": "phải liệt kê loại nội dung như `image/*,application/pdf`",
   "field:must not be before `created_from`": "không được sớm hơn `created_from`",
   "field:must not be empty": "không được để trống",
@@ -35,6 +36,7 @@
   "files.scan_unavailable": "Chưa cấu hình máy quét virus (module quét virus, hay AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS) nên không quét file được.",
   "files.share_link_expired": "Link chia sẻ này đã hết hạn; hãy xin người chia sẻ một link mới.",
   "files.share_link_not_found": "Không có link chia sẻ này.",
+  "files.public_file_not_found": "Không có file công khai ở địa chỉ này.",
   "files.share_link_revoked": "Link chia sẻ này đã bị thu hồi; hãy xin người chia sẻ một link mới.",
   "files.share_link_used_up": "Link chia sẻ này đã dùng hết số lượt cho phép; hãy xin người chia sẻ một link mới.",
   "files.too_large_for_tool": "File này lớn hơn {max} byte, mức lớn nhất tool trả được. Hãy tải nó qua `GET /api/v1/files/{id}/content`.",
@@ -66,5 +68,7 @@
   "text:See, download and delete the files of every user.": "Xem, tải xuống và xoá tệp của mọi người dùng.",
   "text:Someone downloaded a file through a public share link; `downloads` counts this one.": "Có người tải một file qua link chia sẻ công khai; `downloads` đã tính cả lượt này.",
   "text:The virus scanner found a threat in a file; the file is quarantined (nobody can download it) until someone with `files.manage` deletes it.": "Máy quét virus thấy mối đe doạ trong một file; file bị cách ly (không ai tải xuống được) tới khi người có `files.manage` xoá nó.",
-  "text:Upload files, and see, download and delete the files you uploaded.": "Tải tệp lên, và xem, tải xuống, xoá các tệp bạn đã tải lên."
+  "text:Upload files, and see, download and delete the files you uploaded.": "Tải tệp lên, và xem, tải xuống, xoá các tệp bạn đã tải lên.",
+  "text:A file was made public: anyone may download it at its public address, without signing in.": "Một file được công khai: ai cũng tải được ở địa chỉ công khai của nó, không cần đăng nhập.",
+  "text:A file stopped being public by hand (moving it to the trash or a virus found in it also ends it, recorded as those events).": "Một file thôi công khai do người làm (đưa vào thùng rác hay phát hiện virus cũng chấm dứt, ghi bằng các event đó)."
 }

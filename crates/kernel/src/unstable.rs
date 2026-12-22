@@ -79,6 +79,12 @@ pub mod imports {
     };
 }
 
+/// The experimental part of time: a clock moved by hand, which [`crate::time::Timestamp::now`] reads in work run
+/// under it. Module tests use `autoxide_testkit::TestDatabase::clock`.
+pub mod time {
+    pub use crate::values::time::clock::Clock;
+}
+
 /// Approval requests a module raises itself, e.g. activating an eligible role.
 /// The module records one with [`approvals::raise`] in its write transaction and acts on the event
 /// `kernel.approval_decided` ([`approvals::ApprovalDecided`]) of its own `kind`.
@@ -185,8 +191,8 @@ pub mod module {
 }
 
 /// The experimental part of the HTTP layer: assembling the whole app (the test kit and the binary use it), answers
-/// whose shape another standard fixes, cache and download headers, uploads, raw bodies, webhooks a module documents.
-/// The stable part (declaring routes, input and output types) stays in [`crate::http`].
+/// whose shape another standard fixes, download headers, uploads, raw bodies, webhooks a module documents.
+/// The stable part (declaring routes, input and output types, cache headers) stays in [`crate::http`].
 pub mod http {
     pub use crate::http::app::{API_PREFIX, Api, AppRouter, build};
     pub use crate::http::body_limit::BodyLimit;
@@ -197,7 +203,7 @@ pub mod http {
     pub use crate::http::llms::LLMS_PATH;
     pub use crate::http::mcp::MCP_PATH;
     pub use crate::http::openapi::lint;
-    pub use crate::http::output::{NoStore, PublicCache, Replayed};
+    pub use crate::http::output::Replayed;
     pub use crate::http::raw_body::RawBody;
     pub use crate::http::reply::Reply;
     pub use crate::http::security_headers::{API_CSP, DOCS_CSP};
@@ -217,9 +223,6 @@ pub mod access {
     };
     pub use crate::security::access::oauth::{
         AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows,
-    };
-    pub use crate::security::access::recheck::{
-        ACTOR_REVOKED, CREDENTIAL_REVOKED, PERMISSION_REVOKED, Rights,
     };
     pub use crate::security::access::share::{
         RecordAccess, ShareKind, ShareRelation, ShareSubject, ShareTarget,

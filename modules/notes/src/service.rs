@@ -245,7 +245,7 @@ impl NoteService {
         let PreparedNote { id, title, body, org, owner } = note;
         // Nút do người gọi nêu: ngoài phạm vi → 403 `org_out_of_scope`; nút đang khoá → `org_frozen`.
         principal.require_write_at(transaction, &NOTES_WRITE, at(org, owner)).await?;
-        let now = now();
+        let now = Timestamp::now();
         let note = Note {
             id,
             tenant_id: TenantKey::new(tenant.id()),
@@ -323,8 +323,10 @@ impl NoteService {
             .await?
             .ok_or_else(|| not_found(id))?;
         writable(principal, &transaction, &before).await?;
-        let mut update =
-            transaction.update::<Note>().set(Note::UPDATED_AT, now()).filter(Note::ID.eq(id));
+        let mut update = transaction
+            .update::<Note>()
+            .set(Note::UPDATED_AT, Timestamp::now())
+            .filter(Note::ID.eq(id));
         if let Some(title) = &title {
             update = update.set(Note::TITLE, title.clone()).set(Note::TITLE_FOLDED, fold(title));
         }
@@ -764,12 +766,6 @@ fn not_found(id: Uuid) -> Error {
 /// Những gì bên nhận event cần biết về một ghi chú: chỉ id và nút, không nội dung.
 fn snapshot(note: &Note) -> NoteRef {
     NoteRef { id: note.id, org_id: note.org_id }
-}
-
-/// Bây giờ, cắt tới micro giây: Postgres lưu tới micro giây, SQLite lưu nguyên. Cắt
-/// trước để hai database trả về cùng một giá trị.
-fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 /// Bộ đếm thật cho job đối soát: số ghi chú của khách, KỂ CẢ ghi chú trong thùng rác (vẫn tính vào hạn mức tới khi

@@ -5,12 +5,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::http::NoStore;
 use autoxide_kernel::http::{State, ValidJson, Validate, endpoint};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Created;
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::http::NoStore;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, all_tenants};
 use serde::Deserialize;
@@ -18,7 +18,7 @@ use serde::Deserialize;
 /// Đặt cột thời gian `column` của mọi dòng về một giây trước (giả lập quá hạn giữ / hết hạn).
 async fn set_all(database: &Database, column: autoxide_kernel::db::Col<Row, Timestamp>) {
     let transaction = all_tenants(database).begin_write().await.unwrap();
-    let past = now() - autoxide_kernel::time::Duration::from_secs(1);
+    let past = Timestamp::now() - autoxide_kernel::time::Duration::from_secs(1);
     transaction.update::<Row>().set(column, past).exec().await.unwrap();
     transaction.commit().await.unwrap();
 }
@@ -381,7 +381,7 @@ async fn key_het_han_va_lan_dau_chet_giua_chung() {
         let (app, _, database) = setup(test).await;
         let store = Store::default();
         let tenant = app.default_tenant();
-        let soon = now() + autoxide_kernel::time::Duration::from_secs(60);
+        let soon = Timestamp::now() + autoxide_kernel::time::Duration::from_secs(60);
 
         let Begin::Started { id } = store.begin(&tenant, "s", "k", "f", soon).await.unwrap() else {
             panic!("first request must start");
@@ -437,7 +437,7 @@ async fn cung_key_o_hai_khach_deu_chay() {
             .build()
             .await
             .unwrap();
-        let soon = now() + autoxide_kernel::time::Duration::from_secs(60);
+        let soon = Timestamp::now() + autoxide_kernel::time::Duration::from_secs(60);
         let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
         let store = Store::default();
         for tenant in [&a, &b, &app.default_tenant()] {
@@ -614,7 +614,7 @@ async fn lan_chay_cu_het_khoa_khong_de_lan_moi() {
         let (app, _, database) = setup(test).await;
         let tenant = app.default_tenant();
         let store = Store::default();
-        let soon = now() + autoxide_kernel::time::Duration::from_secs(60);
+        let soon = Timestamp::now() + autoxide_kernel::time::Duration::from_secs(60);
         let Begin::Started { id: old } = store.begin(&tenant, "s", "k", "f", soon).await.unwrap()
         else {
             panic!("first run must start");
@@ -661,7 +661,7 @@ async fn dong_thoi_lan_cu_luu_muon_khong_de_lan_moi() {
                 Arc::new(Store::default())
             }
         };
-        let soon = now() + autoxide_kernel::time::Duration::from_secs(60);
+        let soon = Timestamp::now() + autoxide_kernel::time::Duration::from_secs(60);
         for round in 0..5 {
             let key = format!("k{round}");
             let Begin::Started { id: old } =

@@ -206,8 +206,8 @@ jobs:
             echo "image=$(pr_touches '^(Dockerfile|\.dockerignore|compose(\.[a-z0-9-]+)?\.ya?ml|deploy/compose\.quickstart\.yml|scripts/release-time-to-first-request\.sh|\.config/about\.(toml|hbs)|rust-toolchain\.toml)$|^\.github/workflows/(release|release-image)\.yml$')"
             # OAuth cho MCP bằng client MCP chính thức.
             echo "mcp=$(touches '^modules/auth/|^crates/kernel/src/(http|mcp|security|data/|module)|^crates/app/|^scripts/mcp-oauth|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
-            # Chữ ký của phần ổn định trong kernel / testkit.
-            echo "signatures=$(pr_touches '^crates/(kernel|testkit|macros)/|^crates/app/src/lib\.rs$|^xtask/|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
+            # Chữ ký của phần ổn định trong kernel / testkit / `autoxide` / `autoxide-files`.
+            echo "signatures=$(pr_touches '^crates/(kernel|testkit|macros)/|^crates/app/src/lib\.rs$|^modules/files/|^xtask/|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
             # Luật cảnh báo Prometheus.
             echo "alerts=$(touches '^deploy/prometheus/|^\.github/workflows/ci\.yml$')"
             # Manifest Kubernetes mẫu.
@@ -228,7 +228,7 @@ jobs:
             version() { sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' | head -n 1; }
             before="$(git show "$BASE_SHA:Cargo.toml" | version)"
             after="$(version < Cargo.toml)"
-            public='^(crates/kernel/|crates/testkit/|crates/app/src/lib\.rs$|xtask/stable-surface\.txt$)'
+            public='^(crates/kernel/|crates/testkit/|crates/app/src/lib\.rs$|modules/files/src/(api|lib)\.rs$|modules/files/Cargo\.toml$|xtask/stable-surface\.txt$)'
             [ "$before" != "$after" ] && release=true
             if [ "$release" = true ] || grep -Eq '^xtask/src/semver\.rs$' <<<"$changed"; then
               semver=release
@@ -440,15 +440,17 @@ jobs:
           MCP_OAUTH_POSTGRES_URL: ${{ inputs.databases != 'sqlite' && 'postgres://postgres:postgres@127.0.0.1:5432/postgres' || '' }}
 
   # Hợp đồng Rust (docs/COMPATIBILITY.md): `cargo semver-checks` so phần công khai của
-  # autoxide-kernel, autoxide-testkit và `autoxide` (thư viện); `api` Rust của crate module không còn là hợp đồng.
+  # autoxide-kernel, autoxide-testkit, `autoxide` (thư viện) và autoxide-files (`api`, `module`); `api` Rust của crate
+  # module khác không là hợp đồng.
   # - PR PHÁT HÀNH (đổi `version` của Cargo.toml gốc): mọi crate hợp đồng so với tag phát hành trước; mục
   #   `### Breaking (Rust)` ghi vào tóm tắt của job để chép vào CHANGELOG.md trước khi merge. PR sửa chính bộ kiểm
   #   (`xtask/src/semver.rs`) cũng so mọi crate với tag trước, để chứng minh nó còn chạy xong trong giới hạn.
-  # - PR khác chạm phần công khai (crates/kernel, crates/testkit, crates/app/src/lib.rs): chỉ crate bị chạm, so với nhánh gốc của PR — báo sớm cho người sửa.
+  # - PR khác chạm phần công khai (crates/kernel, crates/testkit, crates/app/src/lib.rs, modules/files/src/{api,lib}.rs,
+  #   modules/files/Cargo.toml): chỉ crate bị chạm, so với nhánh gốc của PR — báo sớm cho người sửa.
   # - Còn lại: bỏ qua, job vẫn báo xong. Job riêng, không nằm trên đường của gate.
   # Còn `0.x` thì chỉ cảnh báo; từ phiên bản chính 1 trở lên `cargo xtask semver` tự thất bại khi có phá vỡ (công tắc theo
   # `version` của workspace, không bật tay) — xem docs/RELEASING.md, mục "Kiểm hợp đồng Rust".
-  # Ba crate hợp đồng chia ra 3 máy (`--shard k/3`), mỗi máy một target dir riêng; job
+  # Bốn crate hợp đồng chia ra 3 máy (`--shard k/3`), mỗi máy một target dir riêng; job
   # "Rust API compatibility (cargo-semver-checks)" gộp kết quả và là tên check ổn định.
   # Chế độ (release / pull-request / skip) do job `plan` tính.
   semver-shards:
@@ -456,7 +458,7 @@ jobs:
     needs: plan
     if: ${{ needs.plan.outputs.semver != 'skip' }}
     runs-on: ubuntu-24.04
-    # Giới hạn chỉ để chặn job treo (ba crate: kernel, testkit, `autoxide`).
+    # Giới hạn chỉ để chặn job treo (tối đa hai crate mỗi máy: kernel, testkit, `autoxide`, `autoxide-files`).
     timeout-minutes: 45
     strategy:
       matrix:
@@ -503,9 +505,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Phần ổn định của kernel, testkit và `autoxide` (`xtask/stable-surface.txt`): không lộ kiểu thử nghiệm (`unstable::`)
+  # Phần ổn định của kernel, testkit, `autoxide` và `autoxide-files` (`xtask/stable-surface.txt`): không lộ kiểu thử nghiệm (`unstable::`)
   # hay kiểu của thư viện kernel bọc, và không mục `pub` mới nằm ngoài danh sách: dựng rustdoc JSON với feature mặc định. Tách khỏi job lint vì cần một lần dựng tài
-  # liệu; chỉ chạy khi thay đổi chạm kernel, testkit, xtask hay thư viện.
+  # liệu; chỉ chạy khi thay đổi chạm kernel, testkit, `modules/files`, xtask hay thư viện.
   stable-signatures:
     name: stable API signatures
     needs: plan

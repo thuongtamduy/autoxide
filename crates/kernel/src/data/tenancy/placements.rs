@@ -123,10 +123,6 @@ impl std::fmt::Debug for Placements {
     }
 }
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 impl Placements {
     /// `migrator`: the migrations of every module (`Modules::migrator`).
     pub fn new(registry: DatabaseRegistry, migrator: Migrator) -> Self {
@@ -212,7 +208,7 @@ impl Placements {
         let tx = plane.begin_write().await?;
         tx.update::<PlacementRow>()
             .set(PlacementRow::STORAGE_SEALED, sealed)
-            .set(PlacementRow::UPDATED_AT, now())
+            .set(PlacementRow::UPDATED_AT, Timestamp::now())
             .filter(PlacementRow::ID.eq(row.id))
             .exec()
             .await?;
@@ -287,7 +283,7 @@ impl Placements {
             DatabaseBackend::Postgres => "postgres",
             DatabaseBackend::Sqlite => "sqlite",
         };
-        let at = now();
+        let at = Timestamp::now();
         let inserted = PlacementRow {
             id: id.as_uuid(),
             name: name.clone(),
@@ -356,7 +352,7 @@ impl Placements {
         seen: &str,
         state: SchemaState,
     ) -> Result<(), Error> {
-        let at = now();
+        let at = Timestamp::now();
         let plane = plane(self.registry.control());
         let tx = plane.begin_write().await?;
         tx.update::<PlacementRow>()

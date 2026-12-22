@@ -16,6 +16,7 @@
 //! 3. `Cleanup` (`cleanup`) chạy mỗi ngày, xoá lần gửi cũ hơn [`KEEP_DELIVERIES_DAYS`] ngày và lịch sử lần thử quá
 //!    hạn giữ.
 
+use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,7 +34,7 @@ use uuid::Uuid;
 
 use crate::entity::{AttemptRow, DeliveryRow, EndpointRow};
 use crate::scope::{Owners, Verdict};
-use crate::service::{Endpoint, now};
+use crate::service::Endpoint;
 use crate::signature;
 
 /// Số lần thử gửi tối đa. Job queue chờ 2, 4, 8… giây (tối đa một giờ) trước lần thử kế, nhân hệ số ngẫu nhiên
@@ -201,7 +202,7 @@ impl JobHandler for Sender {
         // Lần đầu bình thường thì lần gửi luôn đang `pending`.
         if row.status == STATUS_FAILED && job.attempt == 1 && self.reopen(tenant, &row).await? {
             row.status = STATUS_PENDING.to_owned();
-            row.retry_from = Some(now());
+            row.retry_from = Some(Timestamp::now());
         }
         if row.status != STATUS_PENDING {
             return Ok(());
@@ -271,7 +272,7 @@ impl JobHandler for Sender {
 
         // Endpoint đang chờ sau chuỗi lỗi, hay hết chỗ gửi: hoãn (không giữ worker, không tính lần thử) — trừ khi lần
         // gửi đã quá cửa sổ thử, khi đó nó hỏng hẳn như lần gửi đã hết lần thử: hoãn không kéo dài lần gửi mãi.
-        let moment = now();
+        let moment = Timestamp::now();
         let waited = moment.since(row.retry_from.unwrap_or(row.created_at));
         if let Some(until) = crate::load::waiting(&target, moment) {
             if crate::load::window_over(waited) {
@@ -304,8 +305,8 @@ impl JobHandler for Sender {
                 .update::<DeliveryRow>()
                 .set(DeliveryRow::STATUS, STATUS_FAILED.to_owned())
                 .set(DeliveryRow::LAST_ERROR, Some(GAVE_UP.to_owned()))
-                .set(DeliveryRow::LAST_ATTEMPT_AT, Some(now()))
-                .set(DeliveryRow::BODY_KEPT_SINCE, Some(now()))
+                .set(DeliveryRow::LAST_ATTEMPT_AT, Some(Timestamp::now()))
+                .set(DeliveryRow::BODY_KEPT_SINCE, Some(Timestamp::now()))
                 .filter(DeliveryRow::ID.eq(input.delivery_id))
                 .filter(DeliveryRow::STATUS.eq(STATUS_PENDING.to_owned()))
                 .exec()
@@ -419,7 +420,7 @@ impl Sender {
         row: &DeliveryRow,
         target: EndpointRow,
     ) -> Result<(), Error> {
-        let now = now();
+        let now = Timestamp::now();
         let timestamp = now.as_unix_seconds();
         let message_id = row.id.to_string();
         let sealer = self.secrets.sealer().await?;
@@ -553,7 +554,7 @@ impl Sender {
         let reopened = transaction
             .update::<DeliveryRow>()
             .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
-            .set(DeliveryRow::RETRY_FROM, Some(now()))
+            .set(DeliveryRow::RETRY_FROM, Some(Timestamp::now()))
             .set(DeliveryRow::BODY_KEPT_SINCE, None)
             .filter(DeliveryRow::ID.eq(row.id))
             .filter(DeliveryRow::STATUS.eq(STATUS_FAILED.to_owned()))
@@ -577,7 +578,7 @@ impl Sender {
         answer: Answer,
         error: Option<&str>,
     ) -> Result<(), Error> {
-        let now = now();
+        let now = Timestamp::now();
         let error = error.map(|error| error.chars().take(MAX_ERROR_LENGTH).collect::<String>());
         let sent = answer.sent;
         let transaction = tenant.db().begin_write().await?;

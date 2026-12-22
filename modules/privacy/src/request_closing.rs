@@ -2,6 +2,7 @@
 //! Điều 14 khoản 2), rút đồng ý khi đóng yêu cầu rút đồng ý, bằng chứng đã xoá. Phần còn lại của vòng đời yêu cầu ở
 //! `requests.rs`.
 
+use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
@@ -16,7 +17,7 @@ use crate::consent::{ConsentInput, Party, REQUEST_CHANNEL};
 use crate::entity::{ConsentState, Request};
 use crate::permissions::REQUESTS_MANAGE;
 use crate::requests::{COMPLETED, REFUSAL_NEEDS_BASIS, REJECTED, open_request, request_not_found};
-use crate::service::{PrivacyService, invalid, now, one_of, staff, text};
+use crate::service::{PrivacyService, invalid, one_of, staff, text};
 
 impl PrivacyService {
     /// Đóng yêu cầu: `completed` (đã làm) hay `rejected` (không làm, kèm lý do theo luật). Đóng `completed` một yêu
@@ -56,7 +57,7 @@ impl PrivacyService {
         };
         let transaction = tenant.db().begin_write().await?;
         let before = open_request(&transaction, id).await?;
-        let at = now();
+        let at = Timestamp::now();
         let mut after = before.clone();
         after.refusal_basis = refusal_basis;
         if after.kind == "delete" && outcome == COMPLETED {
@@ -153,7 +154,7 @@ impl PrivacyService {
         }
         let allowed: Vec<&str> = self
             .rules
-            .at(now())
+            .at(Timestamp::now())
             .legal_bases
             .iter()
             .filter(|basis| basis.refuses.iter().any(|refused| refused == kind))
@@ -200,7 +201,7 @@ impl PrivacyService {
             .collect();
         let evidence = json!({"confirmed": {
             "by": principal.user_id(),
-            "checked_at": now(),
+            "checked_at": Timestamp::now(),
             "remaining": remaining,
         }});
         Ok(Some(evidence.to_string()))

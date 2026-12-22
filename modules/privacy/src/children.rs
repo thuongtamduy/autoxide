@@ -76,7 +76,7 @@ pub(crate) fn full_years(born: Date, today: Date) -> i64 {
 impl PrivacyService {
     /// Đồng ý cần có bây giờ với chủ thể `subject` (`None`: chưa có dòng).
     pub(crate) fn requires(&self, subject: Option<&Subject>) -> Requires {
-        requires_for(&self.rules, subject, crate::service::now())
+        requires_for(&self.rules, subject, Timestamp::now())
     }
 
     /// Đồng ý cần có bây giờ với chủ thể `subject_id` (ID người dùng hay ID chủ thể): đọc ngày sinh và người đại diện

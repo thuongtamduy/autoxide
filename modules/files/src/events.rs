@@ -46,6 +46,15 @@ pub(crate) const SHARE_LINK_DOWNLOADED: EventInfo = EventInfo::of::<ShareLinkDow
     "Someone downloaded a file through a public share link; `downloads` counts this one.",
 )
 .about_tenant();
+pub(crate) const FILE_PUBLISHED: EventInfo = EventInfo::of::<FilePublished>(
+    "A file was made public: anyone may download it at its public address, without signing in.",
+)
+.about_tenant();
+pub(crate) const FILE_UNPUBLISHED: EventInfo = EventInfo::of::<FileUnpublished>(
+    "A file stopped being public by hand (moving it to the trash or a virus found in it also ends it, recorded as \
+     those events).",
+)
+.about_tenant();
 
 /// A public share link, as events tell it (never its token).
 #[derive(Debug, Serialize, Schema)]
@@ -167,6 +176,29 @@ impl Event for FilePurged {
     const NAME: &'static str = "files.file_purged";
 }
 
+/// Payload of `files.file_published` and `files.file_unpublished`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct PublicationSnapshot {
+    pub file_id: Uuid,
+    pub file: FileSnapshot,
+}
+
+/// Payload of `files.file_published`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct FilePublished(pub PublicationSnapshot);
+
+impl Event for FilePublished {
+    const NAME: &'static str = "files.file_published";
+}
+
+/// Payload of `files.file_unpublished`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct FileUnpublished(pub PublicationSnapshot);
+
+impl Event for FileUnpublished {
+    const NAME: &'static str = "files.file_unpublished";
+}
+
 /// Payload of `files.file_infected`.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct FileInfected {
@@ -194,6 +226,8 @@ pub(crate) fn all() -> Vec<EventInfo> {
         SHARE_LINK_CREATED,
         SHARE_LINK_REVOKED,
         SHARE_LINK_DOWNLOADED,
+        FILE_PUBLISHED,
+        FILE_UNPUBLISHED,
     ]
 }
 

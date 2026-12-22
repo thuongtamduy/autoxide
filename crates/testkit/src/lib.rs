@@ -34,6 +34,7 @@
 //! This crate may only be declared in `[dev-dependencies]` (checked by `cargo xtask check`).
 
 mod app;
+mod clock;
 // Hạng thử nghiệm: chỉ lệnh gieo dữ liệu đo dùng (module bật `unstable` cùng feature `bench-seed`), không phải hợp đồng
 // ổn định của testkit.
 #[cfg(feature = "unstable")]
@@ -75,8 +76,10 @@ mod storage;
 mod subscriber;
 mod template;
 mod tenancy;
+mod upgrade;
 
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
+pub use clock::TestClock;
 // Người dùng giả đổi được giữa chừng: hạng thử nghiệm như `TestApp::modules`.
 #[cfg(feature = "unstable")]
 pub use app::FakeUsers;
@@ -252,6 +255,11 @@ pub struct TestDatabase {
     cleanup: Cleanup,
     /// Extra databases of the same test ([`TestDatabase::extra_database`]), cleaned up together.
     extras: std::sync::Mutex<Vec<Cleanup>>,
+    /// The test's clock ([`TestDatabase::clock`]).
+    clock: TestClock,
+    /// Statements run on every `Database` opened from this one ([`connect`](Self::connect), [`TestApp`]); read
+    /// through [`statements`](Self::statements).
+    statements: std::sync::Arc<statements::StatementLog>,
 }
 
 /// Work to clean up after the test has run.
@@ -293,7 +301,10 @@ impl TestDatabase {
         test: impl AsyncFnOnce(&TestDatabase) -> R,
     ) -> Result<R, TestDatabaseError> {
         let database = Self::create(Target::parse(configured_url)?).await?;
-        let result = test(&database).await;
+        // Cả bài test chạy dưới đồng hồ của nó: `Timestamp::now` ở service, handler, job đọc đồng hồ này. Gắn vào task
+        // của bài test (không phải biến toàn cục), nên bài test khác chạy song song không thấy.
+        let clock = database.clock.clone();
+        let result = clock.run(test(&database)).await;
         database.destroy().await?;
         Ok(result)
     }
@@ -314,6 +325,8 @@ impl TestDatabase {
                     backend: DatabaseBackend::Sqlite,
                     cleanup: Cleanup::SqliteDirectory(directory),
                     extras: std::sync::Mutex::default(),
+                    clock: TestClock::default(),
+                    statements: std::sync::Arc::default(),
                 })
             }
             Target::Postgres(admin_url) => {
@@ -332,6 +345,8 @@ impl TestDatabase {
                     backend: DatabaseBackend::Postgres,
                     cleanup: Cleanup::PostgresDatabase { admin_url: admin_url.to_owned(), name },
                     extras: std::sync::Mutex::default(),
+                    clock: TestClock::default(),
+                    statements: std::sync::Arc::default(),
                 })
             }
         }
@@ -358,6 +373,11 @@ impl TestDatabase {
                 Ok(dropped?)
             }
         }
+    }
+
+    /// The test's clock: what `Timestamp::now` reads inside [`run`](Self::run). See [`TestClock`].
+    pub fn clock(&self) -> &TestClock {
+        &self.clock
     }
 
     /// URL of this database, usable as `DATABASE_URL`.
@@ -397,9 +417,36 @@ impl TestDatabase {
         let config = DatabaseConfig::read(&mut reader);
         let (config, _) =
             reader.finish(config).map_err(|error| TestDatabaseError(error.to_string()))?;
-        autoxide_kernel::database::Database::connect(&config)
+        let mut database = autoxide_kernel::database::Database::connect(&config)
             .await
-            .map_err(|error| TestDatabaseError(error.to_string()))
+            .map_err(|error| TestDatabaseError(error.to_string()))?;
+        // Bộ đếm gắn trước khi ai clone `database`. Chỉ ghi khi đang đo (`statements`); ngoài lúc đo mỗi câu chỉ khoá
+        // rồi bỏ một Mutex — chỉ có trong test, binary thật không bao giờ gắn.
+        database.observe_statements(self.statements.observer());
+        Ok(database)
+    }
+
+    /// Runs `work` and returns every SQL statement it ran through a `Database` opened from this test database —
+    /// [`connect`](Self::connect) or a [`TestApp`] built on it — reads and writes alike, in order. Pins the
+    /// statement count of a service call or a request, e.g. to catch N+1: a list page must cost the same with 3
+    /// rows as with 300.
+    ///
+    /// Only statements of `work` itself count, not those of background tasks (or of `tokio::spawn`ed work);
+    /// with nested measurements the inner one takes its statements; two measurements must nest, not overlap
+    /// (`tokio::join!` of two). Same log as [`TestApp::statements`].
+    ///
+    /// ```no_run
+    /// # async fn example(test: &autoxide_testkit::TestDatabase, app: &autoxide_testkit::TestApp) {
+    /// let (answer, statements) = test.statements(app.get("/api/v1/notes").token("ada").send()).await;
+    /// assert_eq!(answer.unwrap().status_code(), 200);
+    /// assert!(statements.len() <= 3, "{statements:#?}");
+    /// # }
+    /// ```
+    pub async fn statements<T>(
+        &self,
+        work: impl std::future::Future<Output = T>,
+    ) -> (T, Vec<String>) {
+        self.statements.measure(work).await
     }
 }
 

@@ -14,7 +14,7 @@ use autoxide_kernel::time::{DateTime, TimeOfDay, TimeZone, Timestamp};
 use uuid::Uuid;
 
 use crate::entity::DeliverySetting;
-use crate::service::{NotificationsService, now};
+use crate::service::NotificationsService;
 
 /// Giờ địa phương gửi mail tổng hợp hằng ngày.
 const DAILY_DIGEST_HOUR: i8 = 8;
@@ -271,7 +271,7 @@ impl NotificationsService {
                     quiet_end: None,
                     time_zone: None,
                     digest: Digest::Off.as_str().to_owned(),
-                    updated_at: now(),
+                    updated_at: Timestamp::now(),
                 },
                 false,
             ),
@@ -297,7 +297,7 @@ impl NotificationsService {
             quiet_end,
             time_zone: zone,
             digest: digest.as_str().to_owned(),
-            updated_at: now(),
+            updated_at: Timestamp::now(),
         };
         let transaction = tenant.db().begin_write().await?;
         transaction

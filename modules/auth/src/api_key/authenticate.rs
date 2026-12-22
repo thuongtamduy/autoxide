@@ -12,7 +12,7 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use super::entity::{KeyPermissionRow, KeyRow};
-use super::service::{API_KEY_PREFIX, ApiKeyService, KeyKind as _, now};
+use super::service::{API_KEY_PREFIX, ApiKeyService, KeyKind as _};
 use crate::token;
 
 /// Ghi `last_used_at` nhiều nhất một lần mỗi chừng này giây cho mỗi key: biết key còn
@@ -29,7 +29,7 @@ impl ApiKeyService {
         secret: &str,
         facts: &crate::role::conditions::RequestFacts,
     ) -> Result<Principal, Error> {
-        let now = now();
+        let now = Timestamp::now();
         // Bản vừa commit, không bản sao có thể trễ: key vừa thu hồi (xoá dòng) bị từ chối ngay ở request kế tiếp.
         let read = tenant.db().read_latest();
         // Key và permission của nó trong MỘT câu (đường nóng của mọi request bằng API key): mỗi dòng là dòng key kèm

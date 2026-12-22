@@ -101,10 +101,6 @@ const LEASE: Duration = Duration::from_secs(120);
 /// The `kernel` outbox table: gets the extra event `kernel.tenant_moved` at the target.
 const KERNEL_EVENTS: &str = "kernel_events";
 
-fn now() -> Timestamp {
-    Timestamp::now()
-}
-
 mod entity {
     //! The `kernel_tenant_moves` table (control plane).
     use crate::time::Timestamp;

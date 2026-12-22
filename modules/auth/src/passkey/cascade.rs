@@ -4,10 +4,11 @@ use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
 use super::entity::{CeremonyRow, PasskeyRow};
-use super::service::{now, removed_event};
+use super::service::removed_event;
 use crate::events;
 
 /// Xoá mọi passkey của người dùng `user_id` trong `transaction` (của bên gọi, vd đặt lại mật khẩu — chủ tài khoản
@@ -58,7 +59,7 @@ pub(crate) async fn still_registered_in(
 ) -> Result<bool, Error> {
     let touched = transaction
         .update::<PasskeyRow>()
-        .set(PasskeyRow::LAST_USED_AT, Some(now()))
+        .set(PasskeyRow::LAST_USED_AT, Some(Timestamp::now()))
         .filter(PasskeyRow::ID.eq(id))
         .filter(PasskeyRow::USER_ID.eq(user_id))
         .exec()

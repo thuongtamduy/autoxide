@@ -8,6 +8,7 @@ use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::template::{Output, TemplateSchema, Variable};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -17,7 +18,7 @@ use crate::entity::{Message, TemplateDraft, TemplateLive, TemplateVersion};
 use crate::events;
 use crate::layout::{mail_html, text_to_html};
 use crate::permissions::{TEMPLATES_MANAGE, TEMPLATES_READ};
-use crate::service::{NotificationsService, now};
+use crate::service::NotificationsService;
 
 /// Số bản đã xuất bản giữ lại cho mỗi (loại, kênh, ngôn ngữ).
 const KEEP_VERSIONS: i32 = 20;
@@ -402,7 +403,7 @@ impl NotificationsService {
                 body_html: content.body_html,
                 short: content.short,
                 updated_by: Some(principal.user_id()),
-                updated_at: now(),
+                updated_at: Timestamp::now(),
             })
             .on_conflict_update(
                 [
@@ -485,7 +486,7 @@ impl NotificationsService {
             .one()
             .await?
             .map_or(0, |row| row.version);
-        let at = now();
+        let at = Timestamp::now();
         let version = TemplateVersion {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
@@ -655,7 +656,7 @@ async fn set_live(
             locale: key.2.to_owned(),
             version,
             updated_by: Some(principal.user_id()),
-            updated_at: now(),
+            updated_at: Timestamp::now(),
         })
         .on_conflict_update(
             [

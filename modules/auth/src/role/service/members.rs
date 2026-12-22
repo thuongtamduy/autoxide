@@ -139,7 +139,7 @@ impl RoleService {
         // chỉ một bên ghi. Đồng thời biết người dùng có tồn tại không.
         let touched = transaction
             .update::<UserRow>()
-            .set(UserRow::UPDATED_AT, now())
+            .set(UserRow::UPDATED_AT, Timestamp::now())
             .filter(UserRow::ID.eq(user_id))
             // Người dùng cuối không có role: như không có người dùng này.
             .filter(UserRow::REALM.eq("staff".to_owned()))
@@ -224,7 +224,7 @@ impl RoleService {
             .filter(UserRoleRow::ORG_ID.eq(Some(root)))
             .exec()
             .await?;
-        let now = now();
+        let now = Timestamp::now();
         for role_id in &role_ids {
             transaction
                 .insert(UserRoleRow {
@@ -360,7 +360,7 @@ impl RoleService {
         // Khoá dòng người dùng (như `set_user_roles`): hai lần gán cho cùng người nối đuôi nhau.
         let touched = transaction
             .update::<UserRow>()
-            .set(UserRow::UPDATED_AT, now())
+            .set(UserRow::UPDATED_AT, Timestamp::now())
             .filter(UserRow::ID.eq(user_id))
             // Người dùng cuối không có role: như không có người dùng này.
             .filter(UserRow::REALM.eq("staff".to_owned()))
@@ -464,7 +464,7 @@ impl RoleService {
         let admins_before = count_active_admins(&transaction).await?;
         let before = memberships_json(&memberships_of(&transaction, tenant, user_id).await?);
         transaction.delete::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).exec().await?;
-        let now = now();
+        let now = Timestamp::now();
         for (((org_id, roles), conditions), eligible) in
             wanted.iter().zip(&conditions_of).zip(&eligible_of)
         {
@@ -616,7 +616,7 @@ pub(crate) async fn add_roles(
         .map(|row| row.role_id)
         .collect();
     let conditions = unit_conditions(transaction, user_id, org_id).await?;
-    let now = now();
+    let now = Timestamp::now();
     for role_id in roles.difference(&held) {
         transaction
             .insert(UserRoleRow {
