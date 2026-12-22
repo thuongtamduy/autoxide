@@ -10,8 +10,9 @@
 //!   deleted even while the module is off.
 //! - Instead the kernel calls [`Module::dormant`](super::Module::dormant) after every enabled module has
 //!   started. The module registers there its part of a person's data export
-//!   ([`DormantContext::personal_data`]) and what it deletes when an account is deleted
-//!   ([`DormantContext::on_user_deleted`]) — usually the same objects it registers in `start`.
+//!   ([`DormantContext::personal_data`]), what it deletes when an account is deleted
+//!   ([`DormantContext::on_user_deleted`]) and its part about people without an account
+//!   ([`DormantContext::subject_data`]) — usually the same objects it registers in `start`.
 //! - The kernel calls those parts only for a tenant whose database has the module's tables (its migration
 //!   history): a database that never ran the module holds none of its data.
 //! - The tenant lifecycle covers the tables of turned-off modules by their declarations: deleting, exporting and
@@ -26,7 +27,7 @@ use super::{Apis, ModuleError};
 use crate::error::Error;
 use crate::event::{Delivered, EventHandler, Subscription};
 use crate::i18n::Translations;
-use crate::privacy::{PersonalData, PersonalDataExport, USER_DELETED};
+use crate::privacy::{PersonalData, PersonalDataExport, SubjectData, USER_DELETED};
 use crate::tenancy::{DatabaseRegistry, TenantContext};
 
 /// What a turned-off module can use and register in [`Module::dormant`](super::Module::dormant).
@@ -151,6 +152,12 @@ impl DormantContext<'_> {
     /// `start`). Called only for tenants whose database has the module's tables.
     pub fn personal_data(&mut self, exporter: Arc<dyn PersonalData>) -> Result<(), Error> {
         self.personal_data.register_dormant(self.module, exporter)
+    }
+
+    /// Registers the module's part about people without an account (the same [`SubjectData`] it contributes in
+    /// `start`). Called only for tenants whose database has the module's tables.
+    pub fn subject_data(&mut self, part: Arc<dyn SubjectData>) -> Result<(), Error> {
+        self.personal_data.subjects().register_dormant(self.module, part)
     }
 
     /// Registers what the module deletes or anonymizes when an account is deleted

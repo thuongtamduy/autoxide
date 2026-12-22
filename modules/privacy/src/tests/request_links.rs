@@ -201,7 +201,7 @@ async fn trang_thai_token_khong_hop_le_cung_mot_loi() {
 
         // Token đúng ở đúng khách: 200; chủ thể bị xoá: như token sai.
         assert_eq!(status_of(&app, Some("one"), &token).await.0, StatusCode::OK);
-        let (status, _) = rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo-one", None).await;
+        let (status, _) = super::erase_subject(&app, "dpo-one", &id).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let answer = status_of(&app, Some("one"), &token).await;
         assert_eq!(answer.1["code"].as_str(), Some("privacy.invalid_request_token"), "{answer:?}");
@@ -225,7 +225,7 @@ async fn xin_link_bang_email_khong_do_duoc_ai_co_trong_so() {
         let id = resolve(&app, "dpo", EMAIL).await;
         // Chủ thể đã xoá: email của họ không còn khớp.
         let gone = resolve(&app, "dpo", "gone@example.com").await;
-        let (status, _) = rest(&app, "DELETE", &format!("/subjects/{gone}"), "dpo", None).await;
+        let (status, _) = super::erase_subject(&app, "dpo", &gone).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let links = "/subject-requests/links";
         let known = public(&app, None, links, json!({"email": " walk.in@example.COM "})).await;
@@ -311,7 +311,7 @@ async fn xin_link_bang_email_khong_do_duoc_ai_co_trong_so() {
         assert!(links.request_link_mail(&tenant, Uuid::now_v7()).await.unwrap().is_none());
 
         // Chủ thể bị xoá sau lúc xin: lệnh xoá dọn email thô của các lần xin đã gắn — không còn gì để gửi.
-        let (status, _) = rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo", None).await;
+        let (status, _) = super::erase_subject(&app, "dpo", &id).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert!(links.request_link_mail(&tenant, link_id).await.unwrap().is_none());
         assert!(

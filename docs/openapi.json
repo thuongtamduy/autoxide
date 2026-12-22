@@ -9558,7 +9558,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -10313,7 +10313,7 @@
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
-            "description": "What the module keeps about a data subject without an account (never an email or phone number).",
+            "description": "Everything held about a data subject without an account.",
             "properties": {
               "consents": {
                 "description": "Every consent and withdrawal, oldest first.",
@@ -10321,6 +10321,13 @@
                   "$ref": "#/components/schemas/ConsentRecordResponse"
                 },
                 "type": "array"
+              },
+              "modules": {
+                "description": "What each other module holds, by module name (`null`: nothing); `null` when they were left out\n(`skip_modules`).",
+                "type": [
+                  "object",
+                  "null"
+                ]
               },
               "subject": {
                 "$ref": "#/components/schemas/SubjectResponse"
@@ -24666,7 +24673,7 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                  "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                   "type": [
                     "object",
                     "null"
@@ -29506,7 +29513,7 @@
             "type": "string"
           },
           "evidence": {
-            "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+            "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
             "type": [
               "object",
               "null"
@@ -31445,6 +31452,31 @@
         ],
         "type": "object"
       },
+      "SubjectDataRequest": {
+        "additionalProperties": false,
+        "description": "How to find what the other modules hold about a data subject.",
+        "properties": {
+          "skip_modules": {
+            "description": "`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a\nsubject of a merged tenant). What they hold stays there.",
+            "example": false,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "value": {
+            "description": "The person's email address or phone number, required for a subject of kind `email` or `phone`: only a hash of\nit is kept, so it is checked against the hash and passed to every module. Never stored or returned. Omit it for\nkind `contact`; it may also be omitted while a request of the person keeps that address (`contact_email`).",
+            "example": "guest@example.com",
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true,
+            "x-autoxide-untrusted": true
+          }
+        },
+        "type": "object"
+      },
       "SubjectDataResponse": {
         "description": "The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…).",
         "properties": {
@@ -31459,7 +31491,7 @@
         "type": "object"
       },
       "SubjectExport": {
-        "description": "What the module keeps about a data subject without an account (never an email or phone number).",
+        "description": "Everything held about a data subject without an account.",
         "properties": {
           "consents": {
             "description": "Every consent and withdrawal, oldest first.",
@@ -31467,6 +31499,13 @@
               "$ref": "#/components/schemas/ConsentRecordResponse"
             },
             "type": "array"
+          },
+          "modules": {
+            "description": "What each other module holds, by module name (`null`: nothing); `null` when they were left out\n(`skip_modules`).",
+            "type": [
+              "object",
+              "null"
+            ]
           },
           "subject": {
             "$ref": "#/components/schemas/SubjectResponse"
@@ -85914,7 +85953,7 @@
     },
     "/api/v1/privacy/requests/{id}/close": {
       "post": {
-        "description": "Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its\n`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which\ncloses the person's open requests by itself. A closed request cannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
+        "description": "Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its\n`purpose_id`, or, without one, for every purpose the person still consents to. A\n`delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`) or, for a person without\none, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); both close the person's open requests by\nthemselves. A closed request cannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_close_privacy_request",
         "parameters": [
           {
@@ -86022,7 +86061,7 @@
                 }
               }
             },
-            "description": "Already closed; code `privacy.request_closed`."
+            "description": "Already closed (`privacy.request_closed`), or a `delete` request of a subject without an account closed as `completed` (`privacy.subject_without_account`: erase the subject instead)."
           },
           "422": {
             "content": {
@@ -86326,7 +86365,7 @@
                 }
               }
             },
-            "description": "Not an `access` or `provide` request (`privacy.request_kind_mismatch`), or closed (`privacy.request_closed`)."
+            "description": "Not an `access` or `provide` request (`privacy.request_kind_mismatch`), closed (`privacy.request_closed`), or the subject has no account (`privacy.subject_without_account`: use `POST /privacy/subjects/{id}/export`)."
           },
           "422": {
             "content": {
@@ -87252,144 +87291,6 @@
       }
     },
     "/api/v1/privacy/subjects/{id}": {
-      "delete": {
-        "description": "Their identifier (the email or phone number no longer finds them), birth date and current consents are removed;\nthe consent history stays under the bare id as proof. Event `privacy.subject_erased` tells other modules. For a\nuser, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call waits\nfor a person's approval (202).",
-        "operationId": "privacy_erase_subject",
-        "parameters": [
-          {
-            "description": "Id of the subject.",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "examples": [
-                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
-              ],
-              "maxLength": 255,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
-          },
-          "204": {
-            "description": "Erased."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No subject with this id; code `privacy.subject_not_found`."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The subject is a user account; code `privacy.subject_is_user`."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Erase a data subject without an account.",
-        "tags": [
-          "privacy"
-        ],
-        "x-approval": "agent",
-        "x-permissions": [
-          "privacy.requests.manage"
-        ]
-      },
       "get": {
         "description": "Requires `privacy.consents.read` for the whole tenant.",
         "operationId": "privacy_get_subject",
@@ -88032,9 +87933,159 @@
         ]
       }
     },
+    "/api/v1/privacy/subjects/{id}/erase": {
+      "post": {
+        "description": "Every other module erases what it holds about them, then their identifier (the email or phone number no longer finds\nthem), birth date and current consents are removed and their open requests closed; the consent history stays under\nthe bare id as proof. If a module fails, the subject stays and the error is returned: send the same call again to\nfinish. For a user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI\nagent's call waits for a person's approval (202).",
+        "operationId": "privacy_erase_subject",
+        "parameters": [
+          {
+            "description": "Id of the subject.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubjectDataRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "204": {
+            "description": "Erased."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No subject with this id, or already erased; code `privacy.subject_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The subject is a user account; code `privacy.subject_is_user`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`value` is missing, invalid or not this subject's; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Erase a data subject without an account.",
+        "tags": [
+          "privacy"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "privacy.requests.manage"
+        ]
+      }
+    },
     "/api/v1/privacy/subjects/{id}/export": {
-      "get": {
-        "description": "Their kind, birth date and consent history (never an email or phone number: the module keeps only a keyed hash).\nFor a user, export through the account instead. Requires `privacy.requests.export` for the whole tenant.",
+      "post": {
+        "description": "Their kind, birth date and consent history, and what every other module holds about them, to send to them.\nRecorded in the audit log. For a user, export through the account instead. Requires `privacy.requests.export` for\nthe whole tenant. The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets\n`409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_export_subject",
         "parameters": [
           {
@@ -88058,8 +88109,31 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubjectDataRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -88070,6 +88144,16 @@
               }
             },
             "description": "The subject's data."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -88089,7 +88173,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.requests.export` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "Missing permission `privacy.requests.export` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -88111,8 +88195,28 @@
             },
             "description": "The subject is a user account; code `privacy.subject_is_user`."
           },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`value` is missing, invalid or not this subject's; see `errors`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -88126,10 +88230,11 @@
             "apiKey": []
           }
         ],
-        "summary": "Export what the module keeps about a data subject without an account.",
+        "summary": "Export everything held about a data subject without an account.",
         "tags": [
           "privacy"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "privacy.requests.export"
         ]

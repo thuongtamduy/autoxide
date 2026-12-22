@@ -192,6 +192,7 @@ impl PrivacyService {
         if request.kind != "delete" || request.closed_at.is_some() {
             return Ok(None);
         }
+        self.require_account(tenant, &request).await?;
         let data = self.export.export(tenant, request.user_id).await?;
         let remaining: BTreeMap<&str, usize> = data
             .iter()

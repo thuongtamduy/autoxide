@@ -30,11 +30,14 @@ pub use crate::data::sync;
 pub use crate::ops::{connections, find, work};
 
 /// The registries of personal data the kernel fills at start: every module's export part
-/// ([`privacy::PersonalDataExport`], gathered by the account-management module) and every module's retention periods
+/// ([`privacy::PersonalDataExport`], gathered by the account-management module; its part about people without an
+/// account, [`privacy::SubjectDataRegistry`], by the privacy module) and every module's retention periods
 /// ([`privacy::RetentionCatalog`], read by the privacy module). Modules declare their part through the stable
-/// `crate::privacy` (`PersonalData`, `RetentionPolicy`).
+/// `crate::privacy` (`PersonalData`, `SubjectData`, `RetentionPolicy`).
 pub mod privacy {
-    pub use crate::contracts::privacy::registries::{PersonalDataExport, RetentionCatalog};
+    pub use crate::contracts::privacy::registries::{
+        PersonalDataExport, RetentionCatalog, SubjectDataRegistry,
+    };
 }
 
 /// Trace context on outgoing calls: [`telemetry::propagate`] adds the current span's `traceparent` to a `reqwest`

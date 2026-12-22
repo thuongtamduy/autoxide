@@ -205,21 +205,25 @@ async fn dat_co_dong_thoi_voi_dong_y() {
 #[tokio::test]
 async fn nguoi_khong_tai_khoan_co_nguoi_dai_dien() {
     TestDatabase::run(async |test| {
-        use crate::api::{Guardian, Subject, SubjectConsent, SubjectConsents};
+        use crate::api::Subjects;
+        use autoxide_kernel::privacy::{
+            ConsentChannel, Guardian, GuardianRelation, Subject, SubjectConsent, SubjectConsents,
+        };
         let app = app(test).await;
         purpose(&app, "photos").await;
         let consents = app.api::<dyn SubjectConsents>().unwrap();
+        let subjects = app.api::<dyn Subjects>().unwrap();
         let tenant = app.default_tenant();
         let person = Subject::Contact(Uuid::from_u128(0xad17));
-        let id = consents.subject_id(&tenant, &person).await.unwrap();
+        let id = subjects.subject_id(&tenant, &person).await.unwrap();
         let basis = json!({"basis": "Decision 9/2026/QD-TA"});
         let (status, _) =
             rest(&app, "PUT", &format!("/subjects/{id}/representative"), "dpo", Some(basis)).await;
         assert_eq!(status, StatusCode::OK);
-        let own = SubjectConsent::new("photos", true, 1, "web");
+        let own = SubjectConsent::grant("photos", 1, ConsentChannel::Web);
         assert!(!consents.record_subject_consent(&tenant, &person, own).await.unwrap());
-        let by_representative = SubjectConsent::new("photos", true, 1, "paper")
-            .by_guardian(Guardian::new("court_appointed", "Nguyen Van Binh"))
+        let by_representative = SubjectConsent::grant("photos", 1, ConsentChannel::Paper)
+            .guardian(Guardian::new(GuardianRelation::CourtAppointed, "Nguyen Van Binh"))
             .evidence("court decision 9/2026");
         assert!(
             consents.record_subject_consent(&tenant, &person, by_representative).await.unwrap()

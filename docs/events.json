@@ -14651,7 +14651,63 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A data subject without an account was erased: their identifier, birth date and current consents are gone; the consent history stays under the bare id. Delete what you keep about `contact_id`.",
+      "description": "Everything held about a data subject without an account was exported for them by a staff member.",
+      "hashed": [],
+      "module": "privacy",
+      "name": "privacy.subject_data_exported",
+      "payload": {
+        "$defs": {
+          "SubjectSnapshot": {
+            "description": "A data subject known to the module (without its email or phone number, which the module never keeps).",
+            "properties": {
+              "birth_date_recorded": {
+                "description": "A birth date is recorded (whether the person is a child is then decided by age).",
+                "type": "boolean"
+              },
+              "contact_id": {
+                "description": "The person record of another module, for kind `contact`.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "description": "`user`, `email`, `phone` or `contact`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "representative_recorded": {
+                "description": "A legal representative is recorded for this adult (consent and requests then go through them).",
+                "type": "boolean"
+              },
+              "subject_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "subject_id",
+              "kind",
+              "birth_date_recorded",
+              "representative_recorded"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/SubjectSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "SubjectDataExported"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A data subject without an account was erased: their identifier, birth date and current consents are gone; the consent history stays under the bare id. The other modules erased what they held about them first, unless staff left them out.",
       "hashed": [],
       "module": "privacy",
       "name": "privacy.subject_erased",

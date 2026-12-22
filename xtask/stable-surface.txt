@@ -217,6 +217,14 @@ autoxide_kernel::tenancy::parsed_setting
 
 # ---- dữ liệu cá nhân, phiên bản (ETag), thời gian, tiền, secret ----
 autoxide_kernel::privacy::PersonalData
+autoxide_kernel::privacy::Subject
+autoxide_kernel::privacy::SubjectData
+autoxide_kernel::privacy::SubjectConsents
+autoxide_kernel::privacy::SubjectConsent
+autoxide_kernel::privacy::CurrentNotice
+autoxide_kernel::privacy::ConsentChannel
+autoxide_kernel::privacy::Guardian
+autoxide_kernel::privacy::GuardianRelation
 autoxide_kernel::privacy::USER_DELETED
 autoxide_kernel::privacy::deleted_user
 autoxide_kernel::privacy::DataProcessors

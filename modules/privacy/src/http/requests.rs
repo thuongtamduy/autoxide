@@ -432,8 +432,10 @@ pub(super) async fn extend_privacy_request(
 /// Close a request as completed or rejected.
 ///
 /// Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
-/// `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
-/// closes the person's open requests by itself. A closed request cannot be reopened. Requires
+/// `purpose_id`, or, without one, for every purpose the person still consents to. A
+/// `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`) or, for a person without
+/// one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); both close the person's open requests by
+/// themselves. A closed request cannot be reopened. Requires
 /// `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
 #[endpoint(
     post,
@@ -446,7 +448,7 @@ pub(super) async fn extend_privacy_request(
         (status = 200, description = "The closed request.", body = Data<RequestResponse>),
         (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
-        (status = 409, description = "Already closed; code `privacy.request_closed`.", body = Problem),
+        (status = 409, description = "Already closed (`privacy.request_closed`), or a `delete` request of a subject without an account closed as `completed` (`privacy.subject_without_account`: erase the subject instead).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -554,7 +556,7 @@ pub(super) async fn confirm_privacy_request_contact(
         (status = 200, description = "The subject's data, by module.", body = Data<SubjectDataResponse>),
         (status = 403, description = "Missing permission `privacy.requests.export` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
-        (status = 409, description = "Not an `access` or `provide` request (`privacy.request_kind_mismatch`), or closed (`privacy.request_closed`).", body = Problem),
+        (status = 409, description = "Not an `access` or `provide` request (`privacy.request_kind_mismatch`), closed (`privacy.request_closed`), or the subject has no account (`privacy.subject_without_account`: use `POST /privacy/subjects/{id}/export`).", body = Problem),
     )
 )]
 pub(super) async fn export_privacy_request_data(

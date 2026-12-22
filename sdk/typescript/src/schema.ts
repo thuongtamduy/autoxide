@@ -3527,7 +3527,8 @@ export type Data_RequestResponse = {
      * Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
      * account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
      * `completed` by staff — who, when, and how many entries each module still held in the person's export then
-     * (`privacy` itself excluded).
+     * (`privacy` itself excluded). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
+     * who, and the modules that erased what they held (`null`: left out with `skip_modules`).
      */
     evidence?: Record<string, unknown> | null;
     /** Days added by the one extension (0: none). */
@@ -3796,10 +3797,15 @@ export type Data_SubjectDataResponse = {
 
 /** Envelope of a single result. */
 export type Data_SubjectExport = {
-  /** What the module keeps about a data subject without an account (never an email or phone number). */
+  /** Everything held about a data subject without an account. */
   data: {
     /** Every consent and withdrawal, oldest first. */
     consents: ConsentRecordResponse[];
+    /**
+     * What each other module holds, by module name (`null`: nothing); `null` when they were left out
+     * (`skip_modules`).
+     */
+    modules?: Record<string, unknown> | null;
     subject: SubjectResponse;
   };
 };
@@ -8799,7 +8805,8 @@ export type Page_RequestResponse = {
      * Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
      * account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
      * `completed` by staff — who, when, and how many entries each module still held in the person's export then
-     * (`privacy` itself excluded).
+     * (`privacy` itself excluded). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
+     * who, and the modules that erased what they held (`null`: left out with `skip_modules`).
      */
     evidence?: Record<string, unknown> | null;
     /** Days added by the one extension (0: none). */
@@ -10531,7 +10538,8 @@ export type RequestResponse = {
    * Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
    * account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
    * `completed` by staff — who, when, and how many entries each module still held in the person's export then
-   * (`privacy` itself excluded).
+   * (`privacy` itself excluded). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
+   * who, and the modules that erased what they held (`null`: left out with `skip_modules`).
    */
   evidence?: Record<string, unknown> | null;
   /** Days added by the one extension (0: none). */
@@ -11282,16 +11290,36 @@ export type SubjectConsentRequest = {
   notice_version: number;
 };
 
+/** How to find what the other modules hold about a data subject. */
+export type SubjectDataRequest = {
+  /**
+   * `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
+   * subject of a merged tenant). What they hold stays there.
+   */
+  skip_modules?: boolean | null;
+  /**
+   * The person's email address or phone number, required for a subject of kind `email` or `phone`: only a hash of
+   * it is kept, so it is checked against the hash and passed to every module. Never stored or returned. Omit it for
+   * kind `contact`; it may also be omitted while a request of the person keeps that address (`contact_email`).
+   */
+  value?: string | null;
+};
+
 /** The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…). */
 export type SubjectDataResponse = {
   /** One entry per module that keeps personal data, named after the module. */
   modules: Record<string, unknown>;
 };
 
-/** What the module keeps about a data subject without an account (never an email or phone number). */
+/** Everything held about a data subject without an account. */
 export type SubjectExport = {
   /** Every consent and withdrawal, oldest first. */
   consents: ConsentRecordResponse[];
+  /**
+   * What each other module holds, by module name (`null`: nothing); `null` when they were left out
+   * (`skip_modules`).
+   */
+  modules?: Record<string, unknown> | null;
   subject: SubjectResponse;
 };
 
@@ -19002,22 +19030,6 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Erase a data subject without an account. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
   };
   "/api/v1/privacy/subjects/{id}/birth-date": {
     /** Record or clear the birth date of a data subject. */
@@ -19080,17 +19092,40 @@ export interface paths {
       };
     };
   };
-  "/api/v1/privacy/subjects/{id}/export": {
-    /** Export what the module keeps about a data subject without an account. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+  "/api/v1/privacy/subjects/{id}/erase": {
+    /** Erase a data subject without an account. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: SubjectDataRequest;
       responses: {
-        200: Data_SubjectExport;
+        202: Record<string, unknown>;
+        204: void;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subjects/{id}/export": {
+    /** Export everything held about a data subject without an account. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: SubjectDataRequest;
+      responses: {
+        200: Data_SubjectExport;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

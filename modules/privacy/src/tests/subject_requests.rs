@@ -3,13 +3,14 @@
 //! database gate đang chọn.
 
 use autoxide_kernel::event::Outbox;
+use autoxide_kernel::privacy::Subject;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{ALL, app, events, rest};
-use crate::api::{Subject, SubjectConsents};
+use crate::api::Subjects;
 
 const EMAIL: &str = "walk.in@example.com";
 /// Tên người giám hộ: không được lọt vào event.
@@ -109,7 +110,7 @@ async fn gui_yeu_cau_qua_link_khong_can_tai_khoan() {
         );
 
         // Module khác lấy được token cho người nhận thư; người dùng thì phải đăng nhập.
-        let consents = app.api::<dyn SubjectConsents>().unwrap();
+        let consents = app.api::<dyn Subjects>().unwrap();
         let tenant = app.default_tenant();
         let module_token =
             consents.request_token(&tenant, &Subject::Email(EMAIL.to_owned())).await.unwrap();
@@ -200,7 +201,7 @@ async fn token_sai_het_han_khach_khac_khong_do_duoc_chu_the() {
         assert_eq!(code(&answer), (StatusCode::BAD_REQUEST, Some("privacy.request_token_expired")));
 
         // Chủ thể đã xoá: token cũ còn hạn trả như token sai.
-        let (status, _) = rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo-one", None).await;
+        let (status, _) = super::erase_subject(&app, "dpo-one", &id).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let answer = submit(&app, Some("one"), json!({"token": token, "kind": "access"})).await;
         assert_eq!(code(&answer), (StatusCode::BAD_REQUEST, Some("privacy.invalid_request_token")));
@@ -308,7 +309,7 @@ async fn nhan_vien_ghi_thay_can_quyen() {
         let (status, problem) = rest(&app, "GET", &format!("/subjects/{user}/request-token"), "dpo", None).await;
         assert_eq!((status, problem["code"].as_str()), (StatusCode::CONFLICT, Some("privacy.subject_is_user")));
 
-        let (status, _) = rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo", None).await;
+        let (status, _) = super::erase_subject(&app, "dpo", &id).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let gone = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
         assert_eq!(code(&gone), (StatusCode::NOT_FOUND, Some("privacy.subject_not_found")));
@@ -329,7 +330,7 @@ async fn xoa_chu_the_dong_yeu_cau() {
             let body = json!({"token": token, "kind": kind, "details": "My name is Walk In."});
             assert_eq!(submit(&app, None, body).await.0, StatusCode::CREATED);
         }
-        let (status, _) = rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo", None).await;
+        let (status, _) = super::erase_subject(&app, "dpo", &id).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let (_, listed) =
             rest(&app, "GET", &format!("/requests?user_id={id}&order=asc"), "dpo", None).await;
@@ -432,11 +433,11 @@ async fn xoa_chu_the_dong_thoi_voi_gui_yeu_cau() {
         let id = resolve(&app, "dpo", EMAIL).await;
         let token = request_token(&app, "dpo", &id).await;
         let body = json!({"token": token, "kind": "access"});
-        let erase = format!("/subjects/{id}");
+        let erase = format!("/subjects/{id}/erase");
         let (one, two, erased, three, four) = tokio::join!(
             submit(&app, None, body.clone()),
             submit(&app, None, body.clone()),
-            rest(&app, "DELETE", &erase, "dpo", None),
+            rest(&app, "POST", &erase, "dpo", Some(json!({"skip_modules": true}))),
             submit(&app, None, body.clone()),
             submit(&app, None, body.clone()),
         );

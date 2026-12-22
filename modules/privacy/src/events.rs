@@ -361,6 +361,7 @@ event!(ControllerUpdated, Change<ControllerSnapshot>, "privacy.controller_update
 event!(SubjectRegistered, Change<SubjectSnapshot>, "privacy.subject_registered");
 event!(SubjectUpdated, Change<SubjectSnapshot>, "privacy.subject_updated");
 event!(SubjectErased, SubjectSnapshot, "privacy.subject_erased");
+event!(SubjectDataExported, SubjectSnapshot, "privacy.subject_data_exported");
 event!(RequestLinkRequested, RequestLinkAsk, "privacy.request_link_requested");
 event!(RequestContactAdded, ContactAdded, "privacy.request_contact_added");
 
@@ -391,7 +392,12 @@ pub(crate) fn all() -> Vec<EventInfo> {
         .about_tenant(),
         EventInfo::of::<SubjectErased>(
             "A data subject without an account was erased: their identifier, birth date and current consents are gone; \
-             the consent history stays under the bare id. Delete what you keep about `contact_id`.",
+             the consent history stays under the bare id. The other modules erased what they held about them first, \
+             unless staff left them out.",
+        )
+        .about_tenant(),
+        EventInfo::of::<SubjectDataExported>(
+            "Everything held about a data subject without an account was exported for them by a staff member.",
         )
         .about_tenant(),
         EventInfo::of::<RequestLinkRequested>(

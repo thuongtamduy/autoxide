@@ -62,11 +62,11 @@ async fn xac_nhan_dong_thoi_voi_xoa_chu_the() {
             let mail = confirmations.contact_confirmation(&tenant, request).await.unwrap().unwrap();
             let staff_confirm = json!({"reason": "Came in person."});
             let (confirm_uri, erase_uri) =
-                (format!("/requests/{request}/contact/confirm"), format!("/subjects/{kid}"));
+                (format!("/requests/{request}/contact/confirm"), format!("/subjects/{kid}/erase"));
             let ((token, _), (staff, staff_body), (erased, _)) = tokio::join!(
                 post_confirm(&app, &mail.token),
                 rest(&app, "POST", &confirm_uri, "dpo", Some(staff_confirm)),
-                rest(&app, "DELETE", &erase_uri, "dpo", None),
+                rest(&app, "POST", &erase_uri, "dpo", Some(json!({"skip_modules": true}))),
             );
             assert!(erased.is_success(), "vòng {round}: xoá {erased}");
             assert!(
@@ -115,10 +115,10 @@ async fn thu_xac_nhan_dong_thoi_voi_xoa_chu_the() {
                 .unwrap();
             assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
             let request: Uuid = answer.json()["data"]["id"].as_str().unwrap().parse().unwrap();
-            let erase_uri = format!("/subjects/{kid}");
+            let erase_uri = format!("/subjects/{kid}/erase");
             let (mail, (erased, _)) = tokio::join!(
                 confirmations.contact_confirmation(&tenant, request),
-                rest(&app, "DELETE", &erase_uri, "dpo", None),
+                rest(&app, "POST", &erase_uri, "dpo", Some(json!({"skip_modules": true}))),
             );
             mail.unwrap();
             assert!(erased.is_success(), "vòng {round}: xoá {erased}");

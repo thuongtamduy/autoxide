@@ -64,7 +64,7 @@ pub(crate) struct NewRequest {
     pub details: String,
     pub purpose_id: Option<Uuid>,
     /// Cha, mẹ hay người giám hộ gửi thay trẻ em; `None`: chính chủ thể.
-    pub guardian: Option<crate::api::Guardian>,
+    pub guardian: Option<crate::consent::Guardian>,
     /// Nơi báo kết quả cho người không tài khoản hay người gửi thay; bỏ qua (không lưu) với người dùng tự gửi.
     pub contact: Option<Contact>,
 }
@@ -441,6 +441,7 @@ impl PrivacyService {
         if request.closed_at.is_some() {
             return Err(request_closed(id));
         }
+        self.require_account(tenant, &request).await?;
         // Xuất NGOÀI transaction ghi (đọc mọi module, có thể lâu); event ghi sau trong một transaction ngắn.
         let data = self.export.export(tenant, request.user_id).await?;
         let transaction = tenant.db().begin_write().await?;

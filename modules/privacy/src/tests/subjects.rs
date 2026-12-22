@@ -1,13 +1,14 @@
 //! Chủ thể không có tài khoản: tra / đăng ký theo email (chuẩn hoá), đồng ý / rút / hỏi, link rút đồng ý, không lộ
 //! email thô, hai khách tách biệt, xuất / xoá, ghi đồng thời — trên database gate đang chọn.
 
+use autoxide_kernel::privacy::{ConsentChannel, Subject, SubjectConsent, SubjectConsents};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{ALL, app, events, purpose, rest};
-use crate::api::{Subject, SubjectConsent, SubjectConsents};
+use crate::api::Subjects;
 
 const EMAIL: &str = "guest.buyer@example.com";
 
@@ -116,10 +117,14 @@ async fn khong_lo_email_tho_va_can_quyen() {
             ("POST", "/subjects/resolve".to_owned()),
             ("GET", format!("/subjects/{id}")),
             ("GET", format!("/subjects/{id}/consents")),
-            ("GET", format!("/subjects/{id}/export")),
-            ("DELETE", format!("/subjects/{id}")),
+            ("POST", format!("/subjects/{id}/export")),
+            ("POST", format!("/subjects/{id}/erase")),
         ] {
-            let body = (method == "POST").then(|| json!({"kind": "email", "value": EMAIL}));
+            let body = match uri.rsplit('/').next() {
+                Some("resolve") => Some(json!({"kind": "email", "value": EMAIL})),
+                Some("export" | "erase") => Some(json!({"value": EMAIL})),
+                _ => None,
+            };
             let (status, _) = rest(&app, method, &uri, "ada", body).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
         }
@@ -129,12 +134,16 @@ async fn khong_lo_email_tho_va_can_quyen() {
             format!("/subjects/{id}"),
             format!("/subjects/{id}/consents"),
             format!("/subjects/{id}/consents/history"),
-            format!("/subjects/{id}/export"),
         ] {
             let (status, body) = rest(&app, "GET", &uri, "dpo", None).await;
             assert_eq!(status, StatusCode::OK, "{uri}: {body}");
             seen.push_str(&body.to_string());
         }
+        let export = format!("/subjects/{id}/export");
+        let (status, body) =
+            rest(&app, "POST", &export, "dpo", Some(json!({"value": EMAIL}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        seen.push_str(&body.to_string());
         // Bảng và event cũng không.
         let rows: Vec<(String,)> = {
             use autoxide_kernel::unstable::db::SqlQueries as _;
@@ -214,24 +223,32 @@ async fn xuat_va_xoa_theo_chu_the() {
         let app = app(test).await;
         purpose(&app, "newsletter").await;
         let consents = app.api::<dyn SubjectConsents>().unwrap();
+        let subjects = app.api::<dyn Subjects>().unwrap();
         let tenant = app.default_tenant();
         let guest = Subject::Phone("+84 912 345 678".to_owned());
-        let consent = SubjectConsent::new("newsletter", true, 1, "web").evidence("signup 7");
+        let consent =
+            SubjectConsent::grant("newsletter", 1, ConsentChannel::Web).evidence("signup 7");
         assert!(consents.record_subject_consent(&tenant, &guest, consent).await.unwrap());
-        let id = consents.subject_id(&tenant, &guest).await.unwrap();
+        let id = subjects.subject_id(&tenant, &guest).await.unwrap();
         assert_eq!(
             id,
-            consents.subject_id(&tenant, &Subject::Phone("0084912345678".into())).await.unwrap()
+            subjects.subject_id(&tenant, &Subject::Phone("0084912345678".into())).await.unwrap()
         );
 
-        let (status, exported) =
-            rest(&app, "GET", &format!("/subjects/{id}/export"), "dpo", None).await;
+        let (status, exported) = rest(
+            &app,
+            "POST",
+            &format!("/subjects/{id}/export"),
+            "dpo",
+            Some(json!({"value": "+84912345678"})),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK, "{exported}");
         assert_eq!(exported["data"]["subject"]["kind"], "phone");
         assert_eq!(exported["data"]["consents"][0]["channel"], "web");
         assert!(!exported.to_string().contains("912345678"));
 
-        let (status, _) = rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo", None).await;
+        let (status, _) = super::erase_subject(&app, "dpo", &id).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert!(!consents.has_subject_consent(&tenant, &guest, "newsletter").await.unwrap());
         let (status, problem) = rest(&app, "GET", &format!("/subjects/{id}"), "dpo", None).await;
@@ -243,15 +260,16 @@ async fn xuat_va_xoa_theo_chu_the() {
         let (_, history) =
             rest(&app, "GET", &format!("/subjects/{id}/consents/history"), "dpo", None).await;
         assert_eq!(history["data"].as_array().unwrap().len(), 1);
-        assert_ne!(consents.subject_id(&tenant, &guest).await.unwrap(), id);
+        assert_ne!(subjects.subject_id(&tenant, &guest).await.unwrap(), id);
         assert!(events(app.database()).await.iter().any(|name| name == "privacy.subject_erased"));
 
         // Người dùng: xuất / xoá qua tài khoản.
         let body = json!({"kind": "user", "value": Uuid::from_u128(super::ADA).to_string()});
         let (_, user) = rest(&app, "POST", "/subjects/resolve", "dpo", Some(body)).await;
         assert_eq!(user["data"]["id"], Uuid::from_u128(super::ADA).to_string());
-        let uri = format!("/subjects/{}", Uuid::from_u128(super::ADA));
-        let (status, problem) = rest(&app, "DELETE", &uri, "dpo", None).await;
+        let uri = format!("/subjects/{}/erase", Uuid::from_u128(super::ADA));
+        let (status, problem) =
+            rest(&app, "POST", &uri, "dpo", Some(json!({"skip_modules": true}))).await;
         assert_eq!(
             (status, problem["code"].as_str()),
             (StatusCode::CONFLICT, Some("privacy.subject_is_user"))
@@ -340,9 +358,9 @@ async fn tool_mcp_chu_the() {
         assert_eq!(history["data"][0]["channel"], "sms");
         let token = call("get_subject_withdrawal_token", json!({"id": id, "purpose_id": purpose_id})).await;
         assert!(token["data"]["token"].as_str().unwrap().starts_with("v1."), "{token}");
-        let exported = call("export_subject", json!({"id": id})).await;
+        let exported = call("export_subject", json!({"id": id, "value": EMAIL})).await;
         assert_eq!(exported["data"]["subject"]["kind"], "email", "{exported}");
-        call("erase_subject", json!({"id": id})).await;
+        call("erase_subject", json!({"id": id, "value": EMAIL})).await;
         let (status, _) = rest(&app, "GET", &format!("/subjects/{id}"), "dpo", None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     })
@@ -363,6 +381,7 @@ async fn chu_the_da_xoa_khong_song_lai_va_link_bam_lai_khong_ghi() {
         let uri = format!("/subjects/{id}/consents/{purpose_id}");
         assert_eq!(rest(&app, "PUT", &uri, "dpo", Some(grant.clone())).await.0, StatusCode::OK);
         let consents = app.api::<dyn SubjectConsents>().unwrap();
+        let subjects = app.api::<dyn Subjects>().unwrap();
         let tenant = app.default_tenant();
         let guest = Subject::Email(EMAIL.to_owned());
         let token = consents.withdrawal_token(&tenant, &guest, "newsletter").await.unwrap();
@@ -376,10 +395,7 @@ async fn chu_the_da_xoa_khong_song_lai_va_link_bam_lai_khong_ghi() {
         assert_eq!(added, ["privacy.consent_recorded"]);
 
         assert_eq!(rest(&app, "PUT", &uri, "dpo", Some(grant.clone())).await.0, StatusCode::OK);
-        assert_eq!(
-            rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo", None).await.0,
-            StatusCode::NO_CONTENT
-        );
+        assert_eq!(super::erase_subject(&app, "dpo", &id).await.0, StatusCode::NO_CONTENT);
         // Link cũ: OK, không ghi gì, không tạo lại trạng thái.
         let before = events(app.database()).await.len();
         assert_eq!(withdraw(&app, None, &token).await.0, StatusCode::OK);
@@ -395,9 +411,9 @@ async fn chu_the_da_xoa_khong_song_lai_va_link_bam_lai_khong_ghi() {
         let unknown = format!("/subjects/{}/consents/{purpose_id}", Uuid::now_v7());
         assert_eq!(rest(&app, "PUT", &unknown, "dpo", Some(grant)).await.0, StatusCode::NOT_FOUND);
         // Module ghi qua trait sau khi xoá: chủ thể MỚI (email tra ra dòng mới), không phải ID đã xoá.
-        let consent = SubjectConsent::new("newsletter", true, 1, "web");
+        let consent = SubjectConsent::grant("newsletter", 1, ConsentChannel::Web);
         assert!(consents.record_subject_consent(&tenant, &guest, consent).await.unwrap());
-        assert_ne!(consents.subject_id(&tenant, &guest).await.unwrap().to_string(), id);
+        assert_ne!(subjects.subject_id(&tenant, &guest).await.unwrap().to_string(), id);
     })
     .await
     .unwrap();

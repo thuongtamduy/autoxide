@@ -80,7 +80,7 @@ impl Module for NotesModule {
 - **Kernel handles**: `context.kernel::<H>()` — `Outbox`, `JobQueue`, `SyncLog`, `EntitlementsHandle`, `Trash`,
   `ControlPlane`, `DatabaseRegistry`, `unstable::privacy::PersonalDataExport`… (types that implement `KernelHandle`).
 - **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`, `SandboxCopy`,
-  `SwitchHook`, `RelocationCheck`, `PersonalData`, `DataProcessors`, `WorkSource`, `FinderSource`, `ConnectionProbe`. Always name the
+  `SwitchHook`, `RelocationCheck`, `PersonalData`, `SubjectData`, `DataProcessors`, `WorkSource`, `FinderSource`, `ConnectionProbe`. Always name the
   trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
 - The contract grows only by new `Manifest` and `StartContext` functions; a module written for an older release keeps
   compiling.
@@ -451,8 +451,35 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 - `Manifest::retention`: one `privacy::RetentionPolicy` per kind (`<module>.<kind>`, `DataCategory`,
   `Keep::Days(n)` / `UntilDeleted` / `Forever`, the setting that sets it; example: `modules/notes/src/lib.rs`). Check
   each period against the law.
-- `Module::dormant`: a turned-off module still exports and deletes — register `context.personal_data` and
-  `context.on_user_deleted` built without the service (`modules/notes/src/lib.rs`), keep clean-up with
+- **People without an account** (a form sender, a newsletter reader, a guest buyer) have the same rights. A module that
+  keeps an email address, a phone number or a record of such a person:
+  - stores the normalized form, `Subject::Email(typed).normalized()?`, in an indexed column (tenant, then the value);
+  - contributes `privacy::SubjectData`: `export` returns what it holds about the `Subject`, `erase` deletes it and may
+    be called again. Staff export or erase a person through the `privacy` module, which calls every module with the
+    normalized value ([PRIVACY](PRIVACY.md#people-without-an-account));
+  - records and asks consent through `privacy::SubjectConsents` (`context.require::<dyn SubjectConsents>()`), and puts
+    its `withdrawal_token` in every mail;
+  - never writes the address or number to a log, an event or an error message.
+
+  ```rust
+  #[autoxide_kernel::async_trait]
+  impl SubjectData for Submissions {
+      async fn export(&self, tenant: &TenantContext, subject: &Subject) -> Result<Value, Error> {
+          let Subject::Email(email) = subject else { return Ok(Value::Null) };
+          let rows = tenant.db().read_latest().find::<Submission>().filter(Submission::EMAIL.eq(email.clone())).all().await?;
+          Ok(json!(rows.iter().map(|row| json!({"sent_at": row.created_at, "message": row.message})).collect::<Vec<_>>()))
+      }
+
+      async fn erase(&self, tenant: &TenantContext, subject: &Subject) -> Result<(), Error> {
+          let Subject::Email(email) = subject else { return Ok(()) };
+          let transaction = tenant.db().begin_write().await?;
+          transaction.delete::<Submission>().filter(Submission::EMAIL.eq(email.clone())).exec().await?;
+          transaction.commit().await
+      }
+  }
+  ```
+- `Module::dormant`: a turned-off module still exports and deletes — register `context.personal_data`,
+  `context.subject_data` and `context.on_user_deleted` built without the service (`modules/notes/src/lib.rs`), keep clean-up with
   `context.retention_job` (`modules/notifications/src/lib.rs`), delete what you keep outside the tenant's database
   with `context.before_tenant_erased`, and keep split / merge rules with `context.relocation_check`
   (`modules/webhooks/src/lib.rs`).
@@ -791,7 +818,8 @@ module in `examples/external-module/bookmarks` tests with the stable contract on
 - [ ] Logic only in the service; each write records its event in the same transaction
 - [ ] Every route documented (summary, permission, every response); MCP tools for what agents should do
 - [ ] Error codes prefixed and translated
-- [ ] Personal data exported, deleted on `USER_DELETED`, also when dormant
+- [ ] Personal data exported, deleted on `USER_DELETED`, also when dormant; data about people without an account through
+      `SubjectData`
 - [ ] Money as integer minor units + currency; balances with `adjust`, locks in id order
 - [ ] Limits reserved before the write, confirmed or released after
 - [ ] Input size and per-request cost bounded ([Input size and cost](#input-size-and-cost))

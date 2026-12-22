@@ -431,6 +431,7 @@
   "kernel.public_url_not_allowed": "Địa chỉ này không dùng được làm `kernel.public_url` của khách.",
   "tenant_rate_limited": "Khách này gửi quá nhiều request. Chờ {seconds} giây rồi thử lại; gửi chậm hơn, hoặc chuyển sang gói có tốc độ cao hơn.",
   "field:must be a domain name in lower case such as `shop.example`, not an IP address, without `https://`, port or path": "phải là tên miền viết thường như `shop.example`, không phải địa chỉ IP, không có `https://`, port hay đường dẫn",
+  "field:must be a phone number in international format: `+`, then the country code and number (8 to 15 digits)": "phải là số điện thoại dạng quốc tế: `+`, rồi mã nước và số (8 đến 15 chữ số)",
   "kernel.version_changed": "Bản ghi đã bị sửa từ lúc bạn đọc nó. Hãy đọc lại, áp lại thay đổi của bạn, rồi gửi `version` mới.",
   "graphql_disabled": "GraphQL đang tắt trên máy chủ này. Hãy dùng REST API (/api/v1/openapi.json), hoặc đặt AUTOXIDE_GRAPHQL=true rồi khởi động lại.",
   "graphql_batch_unsupported": "Không nhận request GraphQL gộp lô: gửi từng request (một object JSON), hoặc chọn nhiều field trong một query.",

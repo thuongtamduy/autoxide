@@ -185,6 +185,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kiểu thư viện bọc (`PublicCache::{new, revalidate, with_etag}`, `NoStore(T)` trường công khai, đóng theo bản chất).
   Đường `unstable::http::{PublicCache, NoStore}` đã gỡ. Phần còn lại của header trả lời (`Replayed`, tải file) vẫn ở
   `unstable::http`.
+- **Hợp đồng dữ liệu của người không có tài khoản là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo
+  riêng): `kernel::privacy::{Subject, SubjectData, SubjectConsents, SubjectConsent, CurrentNotice, ConsentChannel,
+  Guardian, GuardianRelation}` và `DormantContext::subject_data`. Đặt ở kernel, module `privacy` cài, vì `api` Rust của
+  module không thuộc SemVer; module ngoài không phụ thuộc crate `autoxide-privacy`. `SubjectConsents` chỉ có bốn hàm
+  module cần (thông báo hiện hành, ghi, hỏi, token rút); phần còn lại (`subject_id`, `request_token`,
+  `record_birth_date`) ở `autoxide_privacy::api::Subjects`, không ổn định.
 - **`#[autoxide_macros::unstable_pub]`** trên phương thức của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm, vì Rust không
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
@@ -2987,6 +2993,21 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   theo người dùng — module khác tự nghe `privacy.subject_erased`; `privacy` không phụ thuộc `auth` nên không kiểm một ID
   `user` có là người dùng của khách không (chỉ ảnh hưởng chính khách đó); số điện thoại không bỏ số 0 sau mã nước
   (`+840912…` khác `+84912…`).
+- **Xuất / xoá người không có tài khoản ở mọi module** (22/12/2026, do AI chọn): module giữ dữ liệu theo email, số điện
+  thoại hay bản ghi người góp `privacy::SubjectData` (`export`, `erase`), kể cả khi tắt (`DormantContext::subject_data`).
+  `privacy` gọi mọi module khi nhân sự xuất (`POST /subjects/{id}/export`) hay xoá (`POST /subjects/{id}/erase`); ở hai
+  việc này mục trên được thay: module ngoài dùng `kernel::privacy::SubjectConsents`, không nghe `privacy.subject_erased`
+  để xoá. Nhân sự nêu lại giá trị (`value`), service so với mã băm rồi mới chuyển cho module; không nêu thì dùng địa chỉ
+  của chính người đó còn giữ trong yêu cầu của họ; không ai còn biết thì `skip_modules: true` (chỉ phần của `privacy`).
+  Module xoá trước, dòng chủ thể sau cùng: module nào lỗi thì chủ thể còn nguyên, gọi lại đúng lệnh đó.
+  Vì: `privacy` chỉ giữ mã băm; lưu thêm bản thô (hay cho nó vào event / payload job) để gọi module sau là giữ đúng thứ
+  luật bảo phải xoá. Đường yêu cầu theo tài khoản (`POST /requests/{id}/export`, đóng `delete` là `completed`) từ chối
+  người không có tài khoản (`409 privacy.subject_without_account`): nó không thấy gì về họ nên sẽ trả bản thiếu và ghi
+  bằng chứng sai.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1, Điều 14 (như hai mục bên cạnh; do AI rà 15–16/12/2026).
+  Giới hạn: nhật ký gửi của `mail` / `notifications` và lời mời của `auth` chưa góp phần (hết hạn theo hạn lưu của
+  chúng; thư riêng tư cố ý không lộ người nhận); dữ liệu module ghi cho người đó trong lúc lệnh xoá đang chạy có thể sót;
+  email của người có tài khoản nằm trong dữ liệu gửi lúc chưa đăng nhập phải xoá riêng theo email.
 - **Yêu cầu của chủ thể không có tài khoản** (chủ dự án, 14/12/2026: mọi chủ thể, không chỉ người dùng). Ba đường,
   cùng hạn luật định và nhắc hạn: người dùng tự gửi (`/me/requests`); link trong thư — token ký HMAC theo khách
   (`r1.<chủ thể>.<hết hạn>.<HMAC>`, khoá dẫn xuất riêng, không mở được bằng token rút), phát cho nhân sự có

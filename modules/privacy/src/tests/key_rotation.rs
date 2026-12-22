@@ -3,6 +3,7 @@
 //! không mất chủ thể. Lần tra chỉ đọc không ghi gì. Chạy trên database gate đang chọn (SQLite và Postgres).
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::privacy::{Subject as ApiSubject, SubjectConsents};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
@@ -12,7 +13,6 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{ALL, rest};
-use crate::api::{Subject as ApiSubject, SubjectConsents};
 use crate::entity::Subject;
 use crate::subjects::{EMAIL, Identifier, LOOKUP_KEY, hash_with, renew_hash};
 

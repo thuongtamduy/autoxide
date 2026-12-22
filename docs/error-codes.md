@@ -585,6 +585,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="forms.busy"></a>`forms.busy` | [503](#status-503) | Try again. |
 | <a id="privacy.birth_date_recorded"></a>`privacy.birth_date_recorded` | [409](#status-409) | A birth date is already recorded for you. Ask the staff handling personal data to correct it. |
 | <a id="privacy.breach_already_notified"></a>`privacy.breach_already_notified` | [409](#status-409) | The `{target}` notification of breach `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.breach_closed"></a>`privacy.breach_closed` | [409](#status-409) | Breach `{id}` is closed and cannot change. |
@@ -631,6 +632,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.subject_id_taken"></a>`privacy.subject_id_taken` | [409](#status-409) | Id `{id}` already names another data subject of this tenant, or an erased one. |
 | <a id="privacy.subject_is_user"></a>`privacy.subject_is_user` | [409](#status-409) | Data subject `{id}` is a user account: export or delete its data through the account (`GET /api/v1/auth/me/export`, account deletion). |
 | <a id="privacy.subject_not_found"></a>`privacy.subject_not_found` | [404](#status-404) | There is no data subject `{id}`. Find or register it with `POST /api/v1/privacy/subjects/resolve`. |
+| <a id="privacy.subject_without_account"></a>`privacy.subject_without_account` | [409](#status-409) | The subject `{id}` of this request has no account. Export their data with `POST /api/v1/privacy/subjects/{id}/export`, erase it with `POST /api/v1/privacy/subjects/{id}/erase` (which also closes their requests). |
 | <a id="privacy.too_many_open_requests"></a>`privacy.too_many_open_requests` | [429](#status-429) | You already have {max} open requests. Wait for an answer to them before making another. |
 
 ## Module `webhooks`
