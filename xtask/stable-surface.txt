@@ -50,6 +50,7 @@ autoxide_kernel::access::PhoneVerification
 autoxide_kernel::access::IdentityVerification
 autoxide_kernel::access::IdentityMethod
 autoxide_kernel::access::IdentityRecorder
+autoxide_kernel::access::IdentityConfirmation
 
 # ---- truy vấn ----
 autoxide_kernel::db::Record

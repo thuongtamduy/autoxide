@@ -10,9 +10,11 @@
 //! - Mã tham chiếu của nhà cung cấp chỉ lưu HMAC gắn với khách, tài khoản và nhà cung cấp: bảng bị lộ thì không dò
 //!   ngược, không nối được hai tài khoản của cùng một người.
 
-use autoxide_kernel::access::{IdentityMethod, IdentityRecorder, IdentityVerification, Principal};
+use autoxide_kernel::access::{
+    IdentityConfirmation, IdentityMethod, IdentityRecorder, IdentityVerification, Principal,
+};
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
-use autoxide_kernel::error::Error;
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
@@ -34,21 +36,29 @@ pub(crate) const LOCKED_OUT: &str = "locked_out";
 /// Tên nhà cung cấp của lần nhân viên đối chiếu giấy tờ bằng chức năng có sẵn.
 pub(crate) const BUILT_IN_PROVIDER: &str = "autoxide";
 
-/// The kind of identity document staff compared with the person.
-//
-// Chỉ LOẠI giấy tờ, không bao giờ số giấy tờ. `Schema`: `///` ở đây vào OpenAPI nên viết tiếng Anh.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, autoxide_kernel::http::Schema)]
-#[serde(rename_all = "snake_case")]
+/// Loại giấy tờ nhân viên đã đối chiếu: chỉ LOẠI, không bao giờ số giấy tờ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum IdentityDocument {
-    /// National identity card.
     IdentityCard,
-    /// Passport.
     Passport,
-    /// Another official document.
     Other,
 }
 
 impl IdentityDocument {
+    /// Loại giấy tờ có mã `code`; mã lạ thì lỗi ô `document`. (Tool MCP không nhận kiểu lồng nên nhận chuỗi rồi đổi ở đây.)
+    pub(crate) fn parse(code: &str) -> Result<Self, Error> {
+        [Self::IdentityCard, Self::Passport, Self::Other]
+            .into_iter()
+            .find(|document| document.code() == code)
+            .ok_or_else(|| {
+                Error::validation(vec![FieldError::new(
+                    "document",
+                    "invalid",
+                    "must be `identity_card`, `passport` or `other`",
+                )])
+            })
+    }
+
     const fn code(self) -> &'static str {
         match self {
             IdentityDocument::IdentityCard => "identity_card",
@@ -140,21 +150,23 @@ pub(crate) async fn latest_rows(
 
 impl IdentityVerificationService {
     /// Quản trị viên gỡ xác thực của `user_id` (người gọi đã kiểm quyền): của mọi nhà cung cấp, chỉ phương thức `method`
-    /// khi có nêu. Không có thì không đổi gì.
+    /// khi có nêu. `false`: không có gì để gỡ.
     pub(crate) async fn remove_by_administrator(
         &self,
         tenant: &TenantContext,
         actor: Actor,
         user_id: Uuid,
         method: Option<&str>,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let transaction = tenant.db().begin_write().await?;
         lock_row_in(&transaction, user_id).await?;
         let which =
             |row: &IdentityVerificationRow| method.is_none_or(|method| row.method == method);
-        remove_in(&transaction, tenant, &self.outbox, actor, user_id, BY_ADMINISTRATOR, which)
-            .await?;
-        transaction.commit().await
+        let removed =
+            remove_in(&transaction, tenant, &self.outbox, actor, user_id, BY_ADMINISTRATOR, which)
+                .await?;
+        transaction.commit().await?;
+        Ok(removed)
     }
 
     /// Nhân viên `principal` ghi đã đối chiếu giấy tờ `document` của `user_id` với chính người đó (người gọi đã kiểm
@@ -169,41 +181,16 @@ impl IdentityVerificationService {
     ) -> Result<(), Error> {
         crate::access::require_session(principal)?;
         crate::access::require_home_account(principal)?;
-        let staff = principal.user_id();
-        if self.same_person(tenant, staff, user_id).await? {
-            return Err(Error::forbidden(
-                "auth.identity_self_verification",
-                "You cannot verify your own identity. Ask another member of staff to check your documents.",
-            ));
-        }
+        // Trao cho tài khoản kia thứ có giá trị về sau: máy ở quầy bỏ mở phiên từ sáng không ghi được.
+        principal.require_fresh(&crate::permissions::IDENTITY_VERIFICATIONS_VERIFY)?;
         let identity = IdentityVerification::by_operator(
             IdentityMethod::InPerson,
             BUILT_IN_PROVIDER,
             Timestamp::now(),
         )?;
-        let by = RecordedBy { document: Some(document), staff: Some(staff) };
-        self.store(tenant, Actor::from(principal), user_id, identity, None, by).await
-    }
-
-    /// Hai tài khoản là một, hay cùng email: email chỉ duy nhất trong từng loại tài khoản, nên một người có thể có cả tài
-    /// khoản nhân sự lẫn tài khoản người dùng cuối với cùng email. Đọc bản vừa commit: quyết định một lần ghi.
-    async fn same_person(
-        &self,
-        tenant: &TenantContext,
-        staff: Uuid,
-        user_id: Uuid,
-    ) -> Result<bool, Error> {
-        if staff == user_id {
-            return Ok(true);
-        }
-        let users = tenant
-            .db()
-            .read_latest()
-            .find::<UserRow>()
-            .filter(UserRow::ID.is_in([staff, user_id]))
-            .all()
-            .await?;
-        Ok(matches!(users.as_slice(), [a, b] if !a.email.is_empty() && a.email == b.email))
+        let by = RecordedBy { document: Some(document), staff: Some(principal.user_id()) };
+        let confirmation = IdentityConfirmation::by(principal);
+        self.store(tenant, Actor::from(principal), user_id, identity, confirmation, by).await
     }
 
     async fn store(
@@ -212,11 +199,21 @@ impl IdentityVerificationService {
         actor: Actor,
         user_id: Uuid,
         identity: IdentityVerification,
-        reference: Option<&str>,
+        confirmation: IdentityConfirmation,
         by: RecordedBy,
     ) -> Result<(), Error> {
+        let session = match confirmation.session() {
+            Some((_, None)) => return Err(crate::access::session_required()),
+            Some((user, Some(session))) => Some((user, session)),
+            None => None,
+        };
+        if identity.is_by_owner() && session.is_some_and(|(user, _)| user != user_id) {
+            return Err(Error::internal(
+                "a verification by the owner of an account began in the session of another account",
+            ));
+        }
         // Khoá băm lấy TRƯỚC transaction ghi: lần đầu trong tiến trình có thể phải đọc khoá gốc từ database.
-        let reference_hash = match reference.map(str::trim).filter(|given| !given.is_empty()) {
+        let reference_hash = match confirmation.given_reference() {
             Some(reference) => {
                 let key = self.secrets.derive_for(tenant.id(), REFERENCE_KEY_PURPOSE).await?;
                 Some(hash_with(&key, user_id, identity.provider(), reference))
@@ -229,9 +226,9 @@ impl IdentityVerificationService {
         let verified_at = Timestamp::from_unix_micros(given.as_unix_micros())
             .unwrap_or(given)
             .min(Timestamp::now());
-        let row = IdentityVerificationRow {
-            user_id,
+        let mut row = IdentityVerificationRow {
             tenant_id: TenantKey::new(tenant.id()),
+            user_id,
             method: identity.method().code().into_owned(),
             by_owner: identity.is_by_owner(),
             provider: identity.provider().to_owned(),
@@ -242,13 +239,19 @@ impl IdentityVerificationService {
         };
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng tài khoản: hai lần ghi đồng thời (chưa có dòng xác thực nào để khoá) và lần khoá / nhận / xoá tài
-        // khoản xét lần lượt, nên `before` của event luôn đúng.
-        let user = transaction
-            .find::<UserRow>()
-            .filter(UserRow::ID.eq(user_id))
-            .for_update()
-            .one()
-            .await?
+        // khoản xét lần lượt, nên `before` của event luôn đúng. Cả dòng của người bắt đầu (nhân viên): xoá hay khoá họ
+        // chen giữa thì thấy ở lần kiểm phiên bên dưới. Theo thứ tự ID: hai nhân viên ghi cho nhau không khoá chéo.
+        let mut ids = vec![user_id];
+        ids.extend(session.map(|(user, _)| user).filter(|user| *user != user_id));
+        ids.sort_unstable();
+        let mut users = Vec::with_capacity(ids.len());
+        for id in ids {
+            let find = transaction.find::<UserRow>().filter(UserRow::ID.eq(id));
+            users.extend(find.for_update().one().await?);
+        }
+        let user = users
+            .iter()
+            .find(|user| user.id == user_id)
             .ok_or_else(|| crate::user::user_not_found(user_id))?;
         if user.kind == SERVICE {
             return Err(crate::user::not_a_person(user_id));
@@ -257,10 +260,31 @@ impl IdentityVerificationService {
         if crate::pending_registration::is_pending_in(&transaction, user_id).await? {
             return Err(crate::pending_registration::verify_email_first());
         }
+        if let Some((begun_by, session)) = session
+            && !crate::session::session_of_live_in(&transaction, begun_by, session).await?
+        {
+            return Err(crate::token::session_ended());
+        }
+        // Tự xác thực: cùng tài khoản, hay cùng email — email chỉ duy nhất trong từng loại tài khoản, nên một người có thể
+        // có cả tài khoản nhân sự lẫn tài khoản người dùng cuối với cùng email.
+        if let Some(staff) = by.staff {
+            let same_email = |other: &UserRow| !user.email.is_empty() && other.email == user.email;
+            if staff == user_id || users.iter().any(|other| other.id == staff && same_email(other))
+            {
+                return Err(self_verification());
+            }
+        }
         let before = rows_in(&transaction, user_id)
             .await?
             .into_iter()
             .find(|before| before.method == row.method);
+        // Ghi lại y hệt mà lần này không kèm mã tham chiếu: giữ mã đã có.
+        if let Some(before) = &before
+            && row.reference_hash.is_none()
+            && before.snapshot() == row.snapshot()
+        {
+            row.reference_hash.clone_from(&before.reference_hash);
+        }
         if before.as_ref() == Some(&row) {
             return Ok(());
         }
@@ -304,9 +328,10 @@ impl IdentityRecorder for IdentityVerificationService {
         actor: Actor,
         user_id: Uuid,
         identity: IdentityVerification,
-        reference: Option<&str>,
+        confirmation: IdentityConfirmation,
     ) -> Result<(), Error> {
-        self.store(tenant, actor, user_id, identity, reference, RecordedBy::default()).await
+        refuse_built_in(identity.provider())?;
+        self.store(tenant, actor, user_id, identity, confirmation, RecordedBy::default()).await
     }
 
     async fn remove(
@@ -316,6 +341,7 @@ impl IdentityRecorder for IdentityVerificationService {
         user_id: Uuid,
         provider: &str,
     ) -> Result<bool, Error> {
+        refuse_built_in(provider)?;
         let transaction = tenant.db().begin_write().await?;
         lock_row_in(&transaction, user_id).await?;
         // Chỉ của nhà cung cấp này, xét dưới khoá: nhà cung cấp cũ báo gỡ muộn không gỡ nhầm lần xác thực mới của bên khác.
@@ -355,6 +381,33 @@ impl IdentityRecorder for IdentityVerificationService {
             })
         }))
     }
+}
+
+/// Tên nhà cung cấp của phương thức có sẵn: module ngoài không ghi dưới tên đó, không gỡ lần nhân viên đã ghi.
+fn refuse_built_in(provider: &str) -> Result<(), Error> {
+    if provider == BUILT_IN_PROVIDER {
+        return Err(Error::internal(
+            "the identity provider name `autoxide` is taken by the verification built into `auth`; use your own",
+        ));
+    }
+    Ok(())
+}
+
+fn self_verification() -> Error {
+    Error::forbidden(
+        "auth.identity_self_verification",
+        "You cannot verify your own identity. Ask another member of staff to check your documents.",
+    )
+}
+
+/// Người dùng không có lần xác thực bằng phương thức được nêu.
+pub(crate) fn verification_not_found(method: &str) -> Error {
+    Error::not_found(
+        "auth.identity_verification_not_found",
+        "The user has no identity verification by the method `{method}`. See `GET \
+         /api/v1/auth/users/{id}/identity-verification` for the methods.",
+    )
+    .with_param("method", method)
 }
 
 /// Các dòng của `user_id`, đọc trong `transaction`. Bên gọi giữ khoá dòng tài khoản, nên không ai khác đổi chúng.

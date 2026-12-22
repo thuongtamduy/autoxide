@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{
-    AccountVerification, IdentityMethod, IdentityRecorder, IdentityVerification, Principal,
+    AccessPath, AccountVerification, IdentityConfirmation, IdentityMethod, IdentityRecorder,
+    IdentityVerification, Principal,
 };
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
@@ -13,6 +14,8 @@ use autoxide_kernel::http::{NoContent, State, endpoint};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Problem;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::access::StepUp;
 use autoxide_testkit::{TestDatabase, tool};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -45,7 +48,8 @@ async fn confirm(
 ) -> Result<NoContent, Error> {
     let identity = owner(IdentityMethod::ElectronicId2, 0);
     let actor = Actor::from(&principal);
-    identities.record(&tenant, actor, principal.user_id(), identity, Some(REFERENCE)).await?;
+    let from = IdentityConfirmation::by(&principal).reference(REFERENCE);
+    identities.record(&tenant, actor, principal.user_id(), identity, from).await?;
     Ok(NoContent)
 }
 
@@ -153,7 +157,12 @@ async fn module_ngoai_ghi_module_khac_hoi_chu_xem_quan_tri_go() {
         // Gỡ đúng một phương thức thì các phương thức khác còn; gõ sai tên tham số thì không gỡ gì.
         let desk = IdentityVerification::by_operator(IdentityMethod::InPerson, "desk", at(5));
         record(&identity_service(&services), &tenant, buyer, &desk.unwrap()).await;
-        for (query, expected) in [("?methd=in_person", 400), ("?method=in_person", 204)] {
+        for (query, expected) in [
+            ("?methd=in_person", 400),
+            ("?method=electronic_id", 404),
+            ("?method=", 404),
+            ("?method=in_person", 204),
+        ] {
             let path = format!("{theirs}{query}");
             let (status, _, body) = call(&app, "DELETE", &path, Some(&admin_session), None).await;
             assert_eq!(status, expected, "{query} {body}");
@@ -346,22 +355,27 @@ async fn doi_chieu_giay_to_can_nhan_vien_cua_khach_dang_dang_nhap() {
         let service = identity_service(&services);
         let ada = person(&services, tenant, "ada@example.com").await;
         let bob = person(&services, tenant, "bob@example.com").await;
-        let without_session = Principal::with_all_permissions(ada).in_tenant(tenant.id());
-        let session = Uuid::now_v7();
-        let delegated = Principal::with_all_permissions(ada)
+        let tokens = services.sessions.open_session(tenant, ada, "password", None).await.unwrap();
+        let staff = Principal::with_all_permissions(ada)
             .in_tenant(tenant.id())
-            .with_session(session)
-            .with_access(autoxide_kernel::access::AccessPath::Delegation(Uuid::now_v7()));
-        for (principal, code) in [
-            (without_session.clone(), "auth.session_required"),
-            (delegated, "auth.home_account_required"),
-        ] {
+            .with_session(tokens.session_id);
+        // Đăng nhập một giờ trước, cửa sổ xác nhận lại 15 phút.
+        let hour_ago = Timestamp::now() - Duration::from_mins(60);
+        let stale = StepUp::new(Some(hour_ago), Duration::from_mins(15));
+        const HOME: &str = "auth.home_account_required";
+        let refused_for = [
+            (staff.clone().via_api_key(Uuid::now_v7()), "auth.session_required"),
+            (staff.clone().with_access(AccessPath::Delegation(Uuid::now_v7())), HOME),
+            (staff.clone().with_access(AccessPath::Support(Uuid::now_v7())), HOME),
+            (staff.clone().with_step_up(stale), "step_up_required"),
+            (staff.clone().with_session(Uuid::now_v7()), "auth.session_ended"),
+        ];
+        for (principal, code) in refused_for {
             let refused =
                 service.verify_in_person(tenant, &principal, bob, IdentityDocument::Passport).await;
             assert_eq!(refused.unwrap_err().code(), code);
         }
         assert_eq!(ask(&services, tenant, bob).await, []);
-        let staff = without_session.with_session(session);
         service.verify_in_person(tenant, &staff, bob, IdentityDocument::Passport).await.unwrap();
         assert_eq!(ask(&services, tenant, bob).await.len(), 1);
     })

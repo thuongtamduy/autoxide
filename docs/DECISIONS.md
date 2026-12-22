@@ -1029,14 +1029,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `AccountVerification::identities`, ghi qua `IdentityRecorder` (module nối nhà cung cấp ở repo riêng gọi). `auth` cài,
   bảng `auth_identity_verification`: phương thức, chủ tự làm hay ghi hộ, tên nhà cung cấp, lúc xác thực, HMAC của mã
   tham chiếu. Không có chỗ cho số định danh, họ tên, ngày sinh; tên nhà cung cấp / phương thức sai dạng bị từ chối
-  (module lỡ truyền số định danh thì không lọt).
+  (chặn lỗi hay gặp như truyền nhầm số định danh, không chặn được mọi thứ).
   Phương thức (`IdentityMethod`): tài khoản định danh điện tử mức 1 / mức 2 / không mức, chip căn cước + khuôn mặt, chữ
   ký số, nhân viên đối chiếu giấy tờ, `Other(tên)` do module đặt (không bao giờ đọc thành phương thức có sẵn). Core
   không quyết phương thức nào đủ: module hỏi `used_any_of(&[…])`; luật mỗi lĩnh vực nhận một kiểu.
   Có sẵn một phương thức, không cần bên thứ ba (chủ dự án, 22/12/2026, qua điều phối): nhân viên có
   `auth.identity_verifications.verify` ghi "đã đối chiếu giấy tờ" (`in_person`), lưu loại giấy tờ, thời điểm, người ghi;
   không số giấy tờ, không ảnh. Chỉ trong phiên đăng nhập và tài khoản của chính khách (key, agent, người vào bằng uỷ quyền
-  hay hỗ trợ thì không), không cho chính mình hay tài khoản cùng email; ghi `by_owner: false`. Xoá tài khoản nhân viên thì
+  hay hỗ trợ thì không), không cho chính mình hay tài khoản cùng email; đòi xác nhận lại gần đây (step-up: máy
+  ở quầy bỏ mở phiên thì không ghi được); ghi `by_owner: false`. Xoá tài khoản nhân viên thì
   bỏ ID của họ. VNeID, chip căn cước, chữ ký số chỉ là phương thức trong chỗ cắm.
   Vì: hợp đồng ghi tách khỏi hợp đồng đọc để module chỉ hỏi không cầm được quyền ghi. Mỗi phương thức một lần xác thực
   hiện tại (nhân viên ghi giấy tờ không xoá mất liên kết VNeID); lịch sử ở audit. Khoá chính ghép (khách, tài khoản,
@@ -1045,6 +1046,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   người. Khoá tài khoản vì nghi bị chiếm thì gỡ luôn (danh tính có thể là của kẻ chiếm); tách / gộp khách thì đi theo tài
   khoản. Không bao giờ dùng để đăng nhập, khôi phục hay làm yếu tố thứ hai. Permission riêng
   `auth.identity_verifications.read` / `.manage` / `.verify`, cho cả nhân sự và người dùng cuối.
+  Lượt xác thực gắn với phiên bắt đầu nó (`IdentityConfirmation`), kiểm lại dưới khoá dòng tài khoản lúc ghi. Vì: kẻ chiếm
+  phiên bắt đầu, chủ khoá tài khoản, rồi nhà cung cấp mới trả lời — không gắn thì danh tính kẻ chiếm dính vào tài khoản.
   Luật nào nhận phương thức nào (do AI rà 22/12/2026):
   - NĐ 69/2024 Điều 40 khoản 9: chỉ tài khoản định danh điện tử, không nêu mức, không nêu cách thay thế.
   - NĐ 147/2024 Điều 23 khoản 3 điểm e, Điều 27 khoản 3 điểm b: số di động Việt Nam; chỉ khi người dùng xác nhận không có
@@ -1052,8 +1055,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     số định danh cá nhân.
   - Luật Thương mại điện tử 122/2025/QH15 (hiệu lực 01/07/2026) Điều 17 khoản 1 điểm c (người bán), Điều 22 khoản 4
     (livestream bán hàng), Điều 25 khoản 1 điểm a (tiếp thị liên kết): xác thực điện tử theo pháp luật về định danh và xác
-    thực điện tử; người nước ngoài thì qua giấy tờ hợp pháp. NĐ 248/2026/NĐ-CP Điều 18 khoản 1: trong nước đối chiếu họ
-    tên, ngày sinh, số định danh; nước ngoài hộ chiếu còn hạn ít nhất 6 tháng. Nghĩa vụ với người bán và người livestream
+    thực điện tử; người nước ngoài thì qua giấy tờ hợp pháp. NĐ 248/2026/NĐ-CP Điều 18 khoản 1 (chỉ nói về người bán):
+    trong nước đối chiếu họ tên, ngày sinh, số định danh; nước ngoài hộ chiếu còn hạn ít nhất 6 tháng. Nghĩa vụ với người bán và người livestream
     từ 01/01/2027 (Điều 52 khoản 2).
   - Không văn bản nào ở trên nhận chữ ký số, hay nhân viên đối chiếu giấy tờ của người trong nước, là đủ. Coi chip căn
     cước qua dịch vụ xác thực là "xác thực điện tử" của Luật Thương mại điện tử là cách AI hiểu, chưa có hướng dẫn nào nói
@@ -1080,7 +1083,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - NĐ 69/2024 và NĐ 320/2026 không buộc nền tảng giữ số định danh làm bằng chứng đã liên kết. Nghĩa vụ lưu ở luật khác
     (NĐ 147/2024 Điều 23 khoản 3 điểm đ, Điều 27 khoản 3 điểm a: mạng xã hội lưu họ tên, ngày sinh, số di động hay số định
     danh lúc đăng ký; thông tin người bán ở thương mại điện tử) là việc của module sản phẩm, core không làm.
-  Giới hạn: core tin module ghi (chữ ký của nhà cung cấp, gắn câu trả lời với đúng tài khoản, không phát lại câu trả lời
+  Giới hạn: hai nhân viên ghi cho nhau, hay một nhân viên ghi cho tài khoản thứ hai của mình bằng email khác, kỹ thuật
+  không chặn được: ít người giữ permission, xem audit. Tách khách chép cả ID nhân viên đã ghi sang khách mới (chỉ UUID,
+  như `invited_by`), xoá nhân viên ở khách nguồn không dọn được bản đó. Core tin module ghi (chữ ký của nhà cung cấp, gắn câu trả lời với đúng tài khoản, không phát lại câu trả lời
   cũ là việc của module đó). Sau tách / gộp, hay khi khoá gốc cũ bị bỏ, mã tham chiếu không đối soát được nữa. Lịch sử
   khai thác phải cung cấp cho cơ quan quản lý (Điều 18 khoản 6, sửa) do người vận hành thoả thuận với nhà cung cấp.
 - **Email trong core** (chủ dự án): SMTP qua job queue, đặt lại mật khẩu, xác minh email. Xác minh email không chặn

@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use autoxide_kernel::access::{
-    AccountVerification, IdentityRecorder, IdentityVerification, PhoneVerification,
+    AccountVerification, IdentityConfirmation, IdentityRecorder, IdentityVerification,
+    PhoneVerification,
 };
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
@@ -17,7 +18,7 @@ use uuid::Uuid;
 /// `builder.provide::<dyn IdentityRecorder>(fake.clone())`.
 ///
 /// It knows no accounts: recording works for any id, where `auth` refuses an unknown account, a service account, and
-/// one whose owner did not confirm its email yet.
+/// one whose owner did not confirm its email yet, and a verification whose sign-in session has ended.
 #[derive(Debug, Default)]
 pub struct FakeAccountVerification(Mutex<HashMap<(TenantId, Uuid), Verified>>);
 
@@ -101,9 +102,10 @@ impl IdentityRecorder for FakeAccountVerification {
         _actor: Actor,
         user_id: Uuid,
         identity: IdentityVerification,
-        reference: Option<&str>,
+        confirmation: IdentityConfirmation,
     ) -> Result<(), Error> {
-        self.put_identity(tenant.id(), user_id, identity, reference.map(str::to_owned));
+        let reference = confirmation.given_reference().map(str::to_owned);
+        self.put_identity(tenant.id(), user_id, identity, reference);
         Ok(())
     }
 

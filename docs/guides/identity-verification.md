@@ -23,11 +23,12 @@ The duty is on **whoever operates the service**, not on the software. Installing
 | Decree 69/2024, Article 40.9 | Only linking to an **electronic identification account**; no level is named. The text offers no other method | `owner_linked_electronic_id()` |
 | Decree 147/2024 (posting) | A **Vietnamese mobile number**. Only when the user confirms having none: the personal identification number, under the law on electronic identification | [`AccountVerification::phone`](../MODULE_GUIDE.md#other-modules), else `owner_linked_electronic_id()` |
 | Decree 147/2024 (livestream with a commercial purpose) | The **personal identification number**, under the law on electronic identification; a phone number is not enough | `owner_linked_electronic_id()` |
-| E-commerce Law (sellers, livestream sellers, affiliates in Vietnam) | **Electronic authentication** under the law on electronic identification, with name, birth date and identification number (Decree 248/2026, Article 18.1.a) | `owner_linked_electronic_id()`; `IdCardChip` when your provider's service checks those data against the national database |
-| E-commerce Law (foreign sellers, livestream sellers, affiliates) | **Legal documents**: a passport or equivalent valid for 6 more months, a business registration (Decree 248/2026, Article 18.1.b) | `InPerson` (built in), or a method you name (`Other("passport")`) |
+| E-commerce Law (sellers, livestream sellers, affiliates in Vietnam) | **Electronic authentication** under the law on electronic identification. For sellers, by name, birth date and identification number (Decree 248/2026, Article 18.1.a) | `owner_linked_electronic_id()`; `IdCardChip` when your provider's service checks those data against the national database |
+| E-commerce Law (foreign sellers, livestream sellers, affiliates) | **Legal documents**. For sellers, a passport or equivalent valid for 6 more months, or a business registration (Decree 248/2026, Article 18.1.b) | `InPerson` (built in), or a method you name (`Other("passport")`) |
 
 None of these texts names a **digital signature**, or staff comparing papers for a person in Vietnam, as enough on its own:
-use those methods for rules of your own (a contract, an internal policy). Mapping an identification number check to
+use those methods for rules of your own (a contract, an internal policy). Decree 248/2026 lists the information for sellers
+only; asking livestream sellers and affiliates for the same is our reading. Mapping an identification number check to
 `owner_linked_electronic_id()` or `IdCardChip` is our reading; confirm it with your provider and counsel.
 
 Reviewed by AI on 22/12/2026 from the signed originals of the decrees on `datafiles.chinhphu.vn` (scans, read with text
@@ -99,11 +100,13 @@ your own module.
 `PUT /api/v1/auth/users/{id}/identity-verification/in-person` with `{"document": "identity_card"}` (or `passport`, `other`);
 MCP `auth.verify_user_identity_in_person`. For staff who had the person and their documents in front of them.
 
-- Needs `auth.identity_verifications.verify`, every permission the user has, a session (an API key or an agent cannot look at a
-  card), and an account in this tenant. Nobody can do it for themselves, nor for an account with their own email.
-- Recorded as `in_person`, `by_owner: false`, provider `autoxide` (do not use that name in a module), with the staff member's
+- Needs `auth.identity_verifications.verify`, every permission the user has, a session (an API key or an agent cannot look at
+  a card) signed in or [confirmed recently](../ACCESS.md#step-up-re-confirm-before-sensitive-actions), and an account in this
+  tenant. Nobody can do it for themselves, nor for an account with their own email.
+- Recorded as `in_person`, `by_owner: false`, provider `autoxide` (a module cannot use that name), with the staff member's
   account. The person sees the kind of document, not who checked. Deleting the staff account clears it.
-- The server trusts the staff member. Give the permission to few people, and read `auth.identity_verified` in the audit log.
+- The server trusts the staff member: it cannot tell two of them verifying each other, or one verifying their own second
+  account under another email. Give the permission to few people, and read `auth.identity_verified` in the audit log.
 
 ## Write the provider module
 
@@ -111,16 +114,23 @@ In your own repository, registered after `auth`. Read [provider adapters](provid
 tenant, signed webhooks, no network call inside a transaction. Then record the outcome:
 
 ```rust
-use autoxide_kernel::access::{IdentityMethod, IdentityRecorder, IdentityVerification};
+use autoxide_kernel::access::{
+    IdentityConfirmation, IdentityMethod, IdentityRecorder, IdentityVerification,
+};
 
 // start:   let identities = context.require::<dyn IdentityRecorder>()?;
-// Once the provider's signature AND the single-use value you gave this account at the start were checked:
+// The person starts, signed in: store `principal.snapshot()` with a single-use value (hashed) sent to the provider.
+// The provider answers. Once its signature was checked, and the stored value found and used up:
 let identity = IdentityVerification::by_owner(IdentityMethod::ElectronicId2, "acme-id", answer.verified_at)?;
-identities.record(&tenant, Actor::user(user_id), user_id, identity, Some(&answer.transaction_id)).await?;
+let from = IdentityConfirmation::begun_by(&stored.snapshot).reference(&answer.transaction_id);
+identities.record(&tenant, Actor::user(user_id), user_id, identity, from).await?;
 ```
 
 - **Tie the answer to the account.** Create a random single-use value when a signed-in person starts, store it (hashed) with
   their account id, and accept an answer only for it. Without that, one person can verify another person's account.
+- **Keep the session with it.** `begun_by` (or `by(&principal)` in the same request) lets the core refuse an answer that arrives
+  after the session ended (`auth.session_ended`): otherwise someone who held the account for a moment could still attach their
+  own identity after its owner locked them out. `unattended()` is for imports, never for something a person began.
 - **Call `record` once per confirmation.** The same answer replayed after an administrator removed the verification would
   bring it back: use up the single-use value in your own transaction.
 - **Tell the method as it was.** Electronic identification account with an unknown level: `ElectronicId`. Never report a

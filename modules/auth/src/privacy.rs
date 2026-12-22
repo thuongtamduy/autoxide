@@ -187,7 +187,8 @@ impl PersonalData for AuthPersonalData {
                 "provider": row.provider,
                 "verified_at": row.verified_at,
                 "document": row.document,
-                "recorded_by": row.recorded_by,
+                // Không nêu nhân viên nào: đó là dữ liệu của họ (như `GET /me/identity-verification`).
+                "recorded_by_staff": row.document.is_some(),
                 "provider_reference_hash_kept": row.reference_hash.is_some(),
             })).collect::<Vec<_>>(),
             // Dấu tài khoản khẩn cấp (break-glass); `null`: không phải.

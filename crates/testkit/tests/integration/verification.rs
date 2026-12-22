@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{
-    AccountVerification, IdentityMethod, IdentityRecorder, IdentityVerification, PhoneVerification,
-    Principal,
+    AccountVerification, IdentityConfirmation, IdentityMethod, IdentityRecorder,
+    IdentityVerification, PhoneVerification, Principal,
 };
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
@@ -113,7 +113,8 @@ async fn do_gia_ghi_va_doc_xac_thuc_danh_tinh() {
         assert_eq!(fake.identities(&a, ada).await.unwrap(), []);
 
         let system = Actor::system();
-        fake.record(&a, system, ada, identity.clone(), Some("tx-1")).await.unwrap();
+        let confirmation = IdentityConfirmation::unattended().reference("tx-1");
+        fake.record(&a, system, ada, identity.clone(), confirmation).await.unwrap();
         assert_eq!(fake.identities(&a, ada).await.unwrap(), [identity.clone()]);
         assert_eq!(fake.identities(&b, ada).await.unwrap(), []);
         assert!(fake.matches_reference(&a, ada, "acme", "tx-1").await.unwrap());

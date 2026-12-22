@@ -5,7 +5,8 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{
-    AccountVerification, IdentityMethod, IdentityRecorder, IdentityVerification,
+    AccountVerification, IdentityConfirmation, IdentityMethod, IdentityRecorder,
+    IdentityVerification, Principal,
 };
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Actor;
@@ -19,7 +20,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::http::test_support::PASSWORD;
-use crate::identity_verification::{IdentityVerificationRow, IdentityVerificationService};
+use crate::identity_verification::{
+    IdentityDocument, IdentityVerificationRow, IdentityVerificationService,
+};
 use crate::testing::{Services, identity_service, recorded_events};
 use crate::user::NewUser;
 
@@ -42,13 +45,20 @@ pub(crate) fn owner(method: IdentityMethod, second: i64) -> IdentityVerification
     IdentityVerification::by_owner(method, "acme", at(second)).unwrap()
 }
 
+/// Không bắt đầu trong phiên nào.
+fn unattended(reference: Option<&str>) -> IdentityConfirmation {
+    let confirmation = IdentityConfirmation::unattended();
+    reference.into_iter().fold(confirmation, IdentityConfirmation::reference)
+}
+
 pub(crate) async fn record(
     service: &IdentityVerificationService,
     tenant: &TenantContext,
     user: Uuid,
     identity: &IdentityVerification,
 ) {
-    service.record(tenant, Actor::system(), user, identity.clone(), Some(REFERENCE)).await.unwrap();
+    let from = unattended(Some(REFERENCE));
+    service.record(tenant, Actor::system(), user, identity.clone(), from).await.unwrap();
 }
 
 /// Câu trả lời như module khác nhận: qua trait của kernel.
@@ -88,7 +98,10 @@ async fn ghi_doc_thay_go_va_event_khong_mang_ma_tham_chieu() {
 
         // Ghi lại y hệt (nhà cung cấp gửi lại): không đổi, không thêm event. Chỉ mã tham chiếu đổi: cũng không event.
         record(&service, tenant, ada, &first).await;
-        service.record(tenant, Actor::system(), ada, first.clone(), Some("tx-2")).await.unwrap();
+        service
+            .record(tenant, Actor::system(), ada, first.clone(), unattended(Some("tx-2")))
+            .await
+            .unwrap();
         assert_eq!(payloads(&services, "auth.identity_verified").await.len(), 1);
         assert!(service.matches_reference(tenant, ada, "acme", "tx-2").await.unwrap());
 
@@ -171,8 +184,14 @@ async fn ma_tham_chieu_chi_luu_ban_bam_va_doi_soat_duoc_sau_khi_doi_khoa() {
         let forgotten = SecretKey::new(database, Some(new));
         assert!(!matches(&keyed(forgotten), "acme", REFERENCE).await);
 
-        // Không đưa mã (hay mã trắng): không có gì để khớp, kể cả chuỗi rỗng.
-        service.record(tenant, Actor::system(), ada, identity, Some("  ")).await.unwrap();
+        // Ghi lại y hệt mà không kèm mã: giữ mã đã có. Lần xác thực mới không kèm mã (hay mã trắng): không có gì để khớp,
+        // kể cả chuỗi rỗng.
+        let system = Actor::system();
+        service.record(tenant, system, ada, identity, unattended(None)).await.unwrap();
+        assert!(matches(&service, "acme", REFERENCE).await);
+        let newer = owner(IdentityMethod::ElectronicId2, 9);
+        service.record(tenant, system, ada, newer, unattended(Some("  "))).await.unwrap();
+        assert!(!matches(&service, "acme", REFERENCE).await);
         assert!(!matches(&service, "acme", "").await);
     })
     .await
@@ -187,7 +206,8 @@ async fn tu_choi_tai_khoan_khong_co_dich_vu_va_chua_xac_minh_email() {
         let service = identity_service(&services);
         let refuse = async |user: Uuid| {
             let identity = owner(IdentityMethod::ElectronicId2, 0);
-            let refused = service.record(tenant, Actor::system(), user, identity, None).await;
+            let refused =
+                service.record(tenant, Actor::system(), user, identity, unattended(None)).await;
             refused.unwrap_err().code().to_owned()
         };
         assert_eq!(refuse(Uuid::now_v7()).await, "auth.user_not_found");
@@ -326,7 +346,8 @@ async fn khach_khac_khong_thay_khong_ghi_khong_go_duoc() {
         assert!(!service.matches_reference(&b, in_a, "acme", REFERENCE).await.unwrap());
         assert!(!service.remove(&b, Actor::system(), in_a, "acme").await.unwrap());
         service.remove_by_administrator(&b, Actor::system(), in_a, None).await.unwrap();
-        let refused = service.record(&b, Actor::system(), in_a, identity.clone(), None).await;
+        let refused =
+            service.record(&b, Actor::system(), in_a, identity.clone(), unattended(None)).await;
         assert_eq!(refused.unwrap_err().code(), "auth.user_not_found");
         assert_eq!(ask(&services, a, in_a).await, [identity]);
     })
@@ -422,7 +443,7 @@ async fn ban_xuat_du_lieu_ca_nhan_co_xac_thuc_danh_tinh() {
                 "provider": "acme",
                 "verified_at": serde_json::to_value(at(0)).unwrap(),
                 "document": null,
-                "recorded_by": null,
+                "recorded_by_staff": false,
                 "provider_reference_hash_kept": true,
             }])
         );
@@ -449,7 +470,7 @@ async fn gop_khach_thi_xac_thuc_di_theo_tai_khoan() {
         let identities = app.api::<dyn IdentityRecorder>().unwrap();
         let accounts = app.api::<dyn AccountVerification>().unwrap();
         let identity = owner(IdentityMethod::ElectronicId2, 0);
-        let (system, reference) = (Actor::system(), Some(REFERENCE));
+        let (system, reference) = (Actor::system(), unattended(Some(REFERENCE)));
         identities.record(&source, system, ada, identity.clone(), reference).await.unwrap();
         assert!(identities.matches_reference(&source, ada, "acme", REFERENCE).await.unwrap());
         assert_eq!(accounts.identities(&target, ada).await.unwrap(), []);
@@ -468,7 +489,10 @@ async fn gop_khach_thi_xac_thuc_di_theo_tai_khoan() {
         write.commit().await.unwrap();
         let later = owner(IdentityMethod::ElectronicId2, 30);
         for (tenant, identity) in [(&source, &identity), (&target, &later)] {
-            identities.record(tenant, system, copied.id, identity.clone(), None).await.unwrap();
+            identities
+                .record(tenant, system, copied.id, identity.clone(), unattended(None))
+                .await
+                .unwrap();
         }
         settle(&app).await;
 
@@ -487,6 +511,134 @@ async fn gop_khach_thi_xac_thuc_di_theo_tai_khoan() {
         assert_eq!(accounts.identities(&target, ada).await.unwrap(), [identity]);
         assert_eq!(accounts.identities(&target, copied.id).await.unwrap(), [later]);
         assert!(!identities.matches_reference(&target, ada, "acme", REFERENCE).await.unwrap());
+    })
+    .await
+    .unwrap();
+}
+
+/// Chủ tài khoản đang đăng nhập (phiên thật trong database).
+async fn signed_in(services: &Services, user: Uuid) -> Principal {
+    let tenant = &services.tenant;
+    let tokens = services.sessions.open_session(tenant, user, "password", None).await.unwrap();
+    Principal::with_grants(user, []).in_tenant(tenant.id()).with_session(tokens.session_id)
+}
+
+/// Lượt xác thực gắn với phiên bắt đầu nó: kẻ chiếm phiên bắt đầu, chủ thật khoá tài khoản, rồi câu trả lời của nhà cung
+/// cấp mới tới — bị từ chối. Bắt đầu bằng API key, hay trong phiên của người khác, cũng không ghi được.
+#[tokio::test]
+async fn cau_tra_loi_toi_sau_khi_khoa_tai_khoan_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let service = identity_service(&services);
+        let ada = person(&services, tenant, "ada@example.com").await;
+        let bob = person(&services, tenant, "bob@example.com").await;
+        let identity = owner(IdentityMethod::ElectronicId2, 0);
+        let record = async |user: Uuid, from: IdentityConfirmation| {
+            service.record(tenant, Actor::user(user), user, identity.clone(), from).await
+        };
+        let begun = signed_in(&services, ada).await;
+        // Module lưu bản chụp cùng giá trị dùng một lần, đọc lại khi webhook tới.
+        let stored = serde_json::to_string(&begun.snapshot()).unwrap();
+        let later = || IdentityConfirmation::begun_by(&serde_json::from_str(&stored).unwrap());
+        record(ada, later()).await.unwrap();
+        assert_eq!(ask(&services, tenant, ada).await, [identity.clone()]);
+
+        let write = tenant.db().begin_write().await.unwrap();
+        services.users.lock_out_in(tenant, &write, Actor::system(), ada).await.unwrap();
+        write.commit().await.unwrap();
+        let refused = record(ada, later()).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.session_ended");
+        assert_eq!(ask(&services, tenant, ada).await, []);
+
+        let key = Principal::with_grants(bob, []).in_tenant(tenant.id());
+        let refused = record(bob, IdentityConfirmation::by(&key)).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.session_required");
+        // Phiên của người khác mà nói là chính chủ: lỗi của module, không ghi.
+        let other = person(&services, tenant, "eve@example.com").await;
+        let other = signed_in(&services, other).await;
+        assert!(record(bob, IdentityConfirmation::by(&other)).await.is_err());
+        assert_eq!(ask(&services, tenant, bob).await, []);
+        record(bob, IdentityConfirmation::by(&signed_in(&services, bob).await)).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Tên `autoxide` là của phương thức có sẵn: module ngoài không ghi dưới tên đó, không gỡ lần nhân viên đã ghi.
+#[tokio::test]
+async fn ten_cua_phuong_thuc_co_san_khong_dung_duoc() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let service = identity_service(&services);
+        let bob = person(&services, tenant, "bob@example.com").await;
+        let staff = person(&services, tenant, "ada@example.com").await;
+        let staff = signed_in(&services, staff).await;
+        service.verify_in_person(tenant, &staff, bob, IdentityDocument::Passport).await.unwrap();
+        let taken =
+            IdentityVerification::by_operator(IdentityMethod::InPerson, "autoxide", at(0)).unwrap();
+        let system = Actor::system();
+        assert!(service.record(tenant, system, bob, taken, unattended(None)).await.is_err());
+        assert!(service.remove(tenant, system, bob, "autoxide").await.is_err());
+        assert_eq!(ask(&services, tenant, bob).await.len(), 1);
+
+        // Bản xuất nói có nhân viên ghi, không nói là ai.
+        let data = crate::privacy::AuthPersonalData {
+            users: services.users.clone(),
+            roles: services.roles.clone(),
+            sessions: services.sessions.clone(),
+            api_keys: services.api_keys.clone(),
+            passkeys: services.passkeys.clone(),
+            mfa: services.mfa.clone(),
+        };
+        let export = data.export(tenant, bob).await.unwrap();
+        let exported = &export["identity_verifications"][0];
+        assert_eq!(exported["document"], "passport");
+        assert_eq!(exported["recorded_by_staff"], true);
+        assert!(!exported.to_string().contains(&staff.user_id().to_string()), "{exported}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhân viên ghi đua với việc xoá chính tài khoản họ: hoặc ghi xong rồi ID được dọn, hoặc bị từ chối; không bao giờ còn
+/// ID của người đã xoá. Hai nhân viên ghi cho nhau cùng lúc: không khoá chéo.
+#[tokio::test]
+async fn nhan_vien_ghi_dua_voi_xoa_va_ghi_cho_nhau() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let service = Arc::new(identity_service(&services));
+        let verify = |staff: Principal, target: Uuid| {
+            let (service, tenant) = (service.clone(), tenant.clone());
+            tokio::spawn(async move {
+                service.verify_in_person(&tenant, &staff, target, IdentityDocument::Passport).await
+            })
+        };
+        let buyer = person(&services, &tenant, "buyer@example.com").await;
+        for round in 0..6 {
+            let staff = person(&services, &tenant, &format!("staff{round}@example.com")).await;
+            let writing = verify(signed_in(&services, staff).await, buyer);
+            let (users, home) = (services.users.clone(), tenant.clone());
+            let deleting =
+                tokio::spawn(async move { users.delete(&home, Actor::system(), staff).await });
+            if let Err(refused) = writing.await.unwrap() {
+                assert_eq!(refused.code(), "auth.session_ended");
+            }
+            deleting.await.unwrap().unwrap();
+            let rows = tenant.db().read_latest().find::<IdentityVerificationRow>().all().await;
+            assert!(rows.unwrap().iter().all(|row| row.recorded_by.is_none()));
+        }
+
+        let ada = person(&services, &tenant, "ada@example.com").await;
+        let bob = person(&services, &tenant, "bob@example.com").await;
+        let (as_ada, as_bob) = (signed_in(&services, ada).await, signed_in(&services, bob).await);
+        for _ in 0..6 {
+            let (one, two) = (verify(as_ada.clone(), bob), verify(as_bob.clone(), ada));
+            one.await.unwrap().unwrap();
+            two.await.unwrap().unwrap();
+        }
     })
     .await
     .unwrap();

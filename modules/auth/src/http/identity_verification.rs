@@ -69,8 +69,10 @@ pub(crate) struct VerifiedIdentity {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct VerifyInPersonRequest {
-    /// Kind of document. Never send its number, or anything written on it.
-    document: IdentityDocument,
+    /// Kind of document: `identity_card`, `passport` or `other`. Never send its number, or anything written on it.
+    #[validate(length(max = 32))]
+    #[schema(example = "identity_card")]
+    document: String,
 }
 
 impl IdentityVerificationResponse {
@@ -153,7 +155,8 @@ async fn get_user_identity_verification(
 /// Requires `auth.identity_verifications.manage`, and every permission the user has (you cannot act on someone with
 /// more power than you). For a verification that is wrong (`method` names it), or when the person withdraws their
 /// consent (all of them, without `method`). It stops counting at once; the event `auth.identity_verification_removed`
-/// says so for each. The provider is not told. Succeeds also when there is nothing to remove. An AI agent's call waits
+/// says so for each. The provider is not told. Without `method`, succeeds also when there is nothing to
+/// remove. An AI agent's call waits
 /// for a person's approval (202, see `x-approval`).
 #[endpoint(
     delete,
@@ -166,7 +169,7 @@ async fn get_user_identity_verification(
         (status = 204, description = "The user has no such verification now."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes. Or you did not sign in or confirm it is you recently (code `step_up_required`).", body = Problem),
         (status = 403, description = "Missing permission `auth.identity_verifications.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
-        (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
+        (status = 404, description = "No user has this id (code `auth.user_not_found`), or the user has no verification by `method` (code `auth.identity_verification_not_found`).", body = Problem),
     )
 )]
 async fn remove_user_identity_verification(
@@ -182,8 +185,8 @@ async fn remove_user_identity_verification(
 
 /// Record that you compared a user's identity documents.
 ///
-/// Requires `auth.identity_verifications.verify`, a session (not an API key or an app's token), and every permission the
-/// user has. For staff who had the person and their documents in front of them: the account gets the method `in_person`
+/// Requires `auth.identity_verifications.verify`, a session (not an API key or an app's token) signed in or confirmed
+/// recently (`POST /api/v1/auth/me/reauth`), and every permission the user has. For staff who had the person and their documents in front of them: the account gets the method `in_person`
 /// with `by_owner: false`, the kind of document, the time and your account; doing it again replaces that. Nothing written
 /// on the document is taken. You cannot do it for yourself, nor in a tenant where you have no account. The event
 /// `auth.identity_verified` records it. Whether this method is enough is for each module, and the law it applies.
@@ -196,7 +199,7 @@ async fn remove_user_identity_verification(
     request_body = VerifyInPersonRequest,
     responses(
         (status = 200, description = "The user's identity verifications now.", body = Data<IdentityVerificationResponse>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 401, description = "Not signed in, or your session ended (see `GET /api/v1/auth/me` for the codes); or you did not sign in or confirm it is you recently (code `step_up_required`).", body = Problem),
         (status = 403, description = "Missing permission `auth.identity_verifications.verify` (code `permission_denied`), called with an API key (code `auth.session_required`), you have no account in this tenant (code `auth.home_account_required`), it is your own account or has your email (code `auth.identity_self_verification`), the user has permissions you lack (code `auth.target_has_more_permissions`), or the user signed up by themselves and did not confirm their email yet (code `auth.email_verification_required`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "The user is a service account; code `auth.not_a_person`.", body = Problem),
@@ -210,7 +213,7 @@ async fn verify_user_identity_in_person(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<VerifyInPersonRequest>,
 ) -> Result<Data<IdentityVerificationResponse>, Error> {
-    Ok(Data { data: verify_in_person(&state, &tenant, &principal, id, input.document).await? })
+    Ok(Data { data: verify_in_person(&state, &tenant, &principal, id, &input.document).await? })
 }
 
 // Thân dùng chung của REST và tool MCP: kiểm quyền rồi gọi service.
@@ -230,7 +233,9 @@ async fn check_target(
     principal: &Principal,
     id: Uuid,
 ) -> Result<(), Error> {
-    let user = state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
+    // Bản vừa commit: tài khoản vừa tạo ở quầy phải thấy được.
+    let user =
+        state.users.get_latest(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
     // Người dùng cuối không bao giờ có role hay permission, nên không có gì để so; `require_covers` chỉ nhận nhân sự.
     if user.realm != Realm::EndUser {
         state.roles.require_covers(tenant, principal, id).await?;
@@ -243,9 +248,10 @@ pub(crate) async fn verify_in_person(
     tenant: &TenantContext,
     principal: &Principal,
     id: Uuid,
-    document: IdentityDocument,
+    document: &str,
 ) -> Result<IdentityVerificationResponse, Error> {
     principal.require(&IDENTITY_VERIFICATIONS_VERIFY)?;
+    let document = IdentityDocument::parse(document)?;
     check_target(state, tenant, principal, id).await?;
     state.identities.verify_in_person(tenant, principal, id, document).await?;
     Ok(IdentityVerificationResponse::of(latest_rows(tenant, id).await?, true))
@@ -268,8 +274,18 @@ pub(crate) async fn remove_of_user(
     principal: &Principal,
     id: Uuid,
     method: Option<&str>,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     principal.require(&IDENTITY_VERIFICATIONS_MANAGE)?;
     check_target(state, tenant, principal, id).await?;
-    state.identities.remove_by_administrator(tenant, Actor::from(principal), id, method).await
+    let removed = state
+        .identities
+        .remove_by_administrator(tenant, Actor::from(principal), id, method)
+        .await?;
+    match method {
+        // Nêu đích danh mà không có: nói ra, không để người gõ sai tưởng đã gỡ.
+        Some(method) if !removed => {
+            Err(crate::identity_verification::verification_not_found(method))
+        }
+        _ => Ok(removed),
+    }
 }

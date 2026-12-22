@@ -54,7 +54,7 @@ use devices::*;
 pub(crate) use issue::acr;
 use issue::{SessionDetails, new_refresh_token};
 use proof::{Proof, lock_active_user, lock_user};
-pub(crate) use proof::{lock_grant, session_live_in, session_not_ended};
+pub(crate) use proof::{lock_grant, session_live_in, session_not_ended, session_of_live_in};
 
 /// Mã lỗi khi sai email hoặc mật khẩu (tạo ở `user::service`).
 const INVALID_CREDENTIALS: &str = "auth.invalid_credentials";

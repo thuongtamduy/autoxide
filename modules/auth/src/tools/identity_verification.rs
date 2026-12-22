@@ -13,7 +13,6 @@ use uuid::Uuid;
 
 use crate::http::HttpState;
 use crate::http::identity_verification::{of_me, of_user, remove_of_user, verify_in_person};
-use crate::identity_verification::IdentityDocument;
 use crate::permissions::{
     IDENTITY_VERIFICATIONS_MANAGE, IDENTITY_VERIFICATIONS_READ, IDENTITY_VERIFICATIONS_VERIFY,
 };
@@ -43,14 +42,15 @@ pub(crate) struct RemoveIdentityVerificationInput {
 pub(crate) struct VerifyInPersonInput {
     /// Id of the user (staff or end user).
     id: Uuid,
-    /// Kind of document. Never its number.
-    document: IdentityDocument,
+    /// Kind of document: `identity_card`, `passport` or `other`. Never its number.
+    #[validate(length(max = 32))]
+    document: String,
 }
 
 /// The identity verification was removed.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct IdentityVerificationRemoved {
-    /// Always `true`.
+    /// `false`: the user had none.
     removed: bool,
 }
 
@@ -89,7 +89,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: VerifyInPersonInput| {
                 let state = user_verify.clone();
                 async move {
-                    verify_in_person(&state, &tenant, &principal, input.id, input.document).await
+                    verify_in_person(&state, &tenant, &principal, input.id, &input.document).await
                 }
             },
         )
@@ -105,9 +105,10 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                   input: RemoveIdentityVerificationInput| {
                 let state = user_remove.clone();
                 async move {
-                    remove_of_user(&state, &tenant, &principal, input.id, input.method.as_deref())
-                        .await?;
-                    Ok::<_, Error>(IdentityVerificationRemoved { removed: true })
+                    let method = input.method.as_deref();
+                    let removed =
+                        remove_of_user(&state, &tenant, &principal, input.id, method).await?;
+                    Ok::<_, Error>(IdentityVerificationRemoved { removed })
                 }
             },
         )

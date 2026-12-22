@@ -7,6 +7,7 @@ use std::borrow::Cow;
 
 use uuid::Uuid;
 
+use super::{Principal, PrincipalSnapshot};
 use crate::error::Error;
 use crate::event::Actor;
 use crate::tenancy::TenantContext;
@@ -106,7 +107,8 @@ impl IdentityVerification {
     ///
     /// `provider` is a name the module chooses and keeps: a lowercase letter, then lowercase letters, digits, `_`, `-`
     /// or `.`, 64 characters at most; so is the name in [`IdentityMethod::Other`]. Another shape is a bug of the
-    /// module: an internal error, so nothing about the person can end up there by mistake.
+    /// module: an internal error. This stops common mistakes (an identification number, a name with capitals or spaces),
+    /// not all: never build it from the person's data.
     pub fn by_owner(
         method: IdentityMethod,
         provider: &str,
@@ -180,34 +182,116 @@ impl IdentityVerification {
     }
 }
 
+/// Where a verification comes from, for [`IdentityRecorder::record`]: the sign-in session it began in, and the
+/// provider's reference.
+//
+// Lý do có phiên: kẻ chiếm phiên bắt đầu xác thực, chủ thật khoá tài khoản, rồi câu trả lời của nhà cung cấp mới tới — không
+// gắn với phiên thì danh tính của kẻ chiếm dính vào tài khoản đã trả lại chủ.
+#[derive(Clone, PartialEq, Eq)]
+pub struct IdentityConfirmation {
+    begun: Begun,
+    reference: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Begun {
+    /// Người dùng, và phiên của họ (`None`: họ không gọi bằng phiên — bị từ chối lúc ghi).
+    By(Uuid, Option<Uuid>),
+    Unattended,
+}
+
+impl IdentityConfirmation {
+    /// It began, and ends, in the request of `principal`.
+    pub fn by(principal: &Principal) -> Self {
+        Self::begun(Begun::By(principal.user_id(), principal.session_id()))
+    }
+
+    /// It began earlier in the request `principal` was taken from: the provider answers later, by a webhook. Store
+    /// `principal.snapshot()` with the single-use value. Refused when that session has ended meanwhile (signed out,
+    /// revoked, account locked out).
+    pub fn begun_by(principal: &PrincipalSnapshot) -> Self {
+        Self::begun(Begun::By(principal.user_id(), principal.session_id()))
+    }
+
+    /// No one began it in a session here (an import, a decision of the operator). Nothing then protects an account
+    /// that changed hands meanwhile: never use it for an answer to something a person began here.
+    pub fn unattended() -> Self {
+        Self::begun(Begun::Unattended)
+    }
+
+    /// The provider's code of this confirmation, to compare later with
+    /// [`IdentityRecorder::matches_reference`]; only a keyed hash of it is stored. Never an identification number.
+    #[must_use]
+    pub fn reference(mut self, reference: &str) -> Self {
+        self.reference = Some(reference.trim().to_owned()).filter(|given| !given.is_empty());
+        self
+    }
+
+    fn begun(begun: Begun) -> Self {
+        IdentityConfirmation { begun, reference: None }
+    }
+
+    /// The user and the session it began in, for the module that implements [`IdentityRecorder`]; `None`: unattended.
+    /// A user without a session called with an API key or another credential that is not a session.
+    #[autoxide_macros::unstable_pub]
+    pub fn session(&self) -> Option<(Uuid, Option<Uuid>)> {
+        match self.begun {
+            Begun::By(user, session) => Some((user, session)),
+            Begun::Unattended => None,
+        }
+    }
+
+    /// The reference as given, for the module that implements [`IdentityRecorder`]: hash it, never store it.
+    #[autoxide_macros::unstable_pub]
+    pub fn given_reference(&self) -> Option<&str> {
+        self.reference.as_deref()
+    }
+}
+
+// Không in mã tham chiếu ra log.
+impl std::fmt::Debug for IdentityConfirmation {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("IdentityConfirmation")
+            .field("begun", &self.begun)
+            .field("reference", &self.reference.as_ref().map(|_| "…"))
+            .finish()
+    }
+}
+
 /// Records that the identity of an account was verified. Published by the module that owns accounts (`auth`); used by
 /// the module that talks to an identity provider, with `context.require::<dyn IdentityRecorder>()?` in `start`
 /// (register it after `auth`). Tests use `autoxide_testkit::FakeAccountVerification`.
 ///
 /// The caller decides that the provider's answer is genuine and belongs to this account: check its signature, and tie
 /// each confirmation to the account that started it (a single-use value) before calling. Call it once per
-/// confirmation: an old answer replayed after the verification was removed would bring it back.
+/// confirmation: an old answer replayed after the verification was removed would bring it back, and of two answers by
+/// the same method the last call wins, whatever their times.
+///
+/// The provider name `autoxide` is taken by the verification built into `auth` (staff compared the documents): using it
+/// here is an internal error.
 //
 // Hợp đồng ổn định: hàm thêm sau phải có thân mặc định.
 #[async_trait::async_trait]
 pub trait IdentityRecorder: Send + Sync {
     /// Account `user_id` of tenant `tenant` is verified as `identity` says. An account has one verification per method:
     /// this replaces the one of the same method and leaves the others. A `verified_at` in the future is stored as now.
-    /// Recording the same thing again changes nothing.
+    /// Recording the same `identity` again changes nothing, except a new reference.
     ///
-    /// `reference`: the provider's code of this confirmation, to compare later with
-    /// [`matches_reference`](Self::matches_reference); only a keyed hash of it is stored. Never pass an identification
-    /// number.
+    /// `confirmation` says where it comes from. A verification [by the owner](IdentityVerification::by_owner) must have
+    /// begun in a session of that same account, or be unattended.
     ///
     /// Errors: 404 `auth.user_not_found`, 409 `auth.not_a_person` (a service account), 403
-    /// `auth.email_verification_required` (the account signed up by itself and did not confirm its email yet).
+    /// `auth.email_verification_required` (the account signed up by itself and did not confirm its email yet), 403
+    /// `auth.session_required` (it began with an API key or an app's token), 401 `auth.session_ended` (the session it
+    /// began in is over: the person starts again).
     async fn record(
         &self,
         tenant: &TenantContext,
         actor: Actor,
         user_id: Uuid,
         identity: IdentityVerification,
-        reference: Option<&str>,
+        confirmation: IdentityConfirmation,
     ) -> Result<(), Error>;
 
     /// Provider `provider` no longer vouches for account `user_id`, or its owner withdrew: forget every verification
@@ -295,5 +379,21 @@ mod tests {
             IdentityVerification::by_operator(IdentityMethod::ElectronicId2, "acme", now).unwrap();
         assert!(!staff.owner_linked_electronic_id());
         assert!(!staff.is_by_owner());
+    }
+
+    #[test]
+    fn nguon_goc_mang_phien_va_khong_in_ma_tham_chieu() {
+        let (user, session) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let principal = Principal::with_all_permissions(user).with_session(session);
+        let now = IdentityConfirmation::by(&principal).reference(" tx-1 ");
+        assert_eq!(now.session(), Some((user, Some(session))));
+        assert_eq!(now.given_reference(), Some("tx-1"));
+        assert!(!format!("{now:?}").contains("tx-1"));
+        let later = IdentityConfirmation::begun_by(&principal.snapshot());
+        assert_eq!(later.session(), Some((user, Some(session))));
+        assert_eq!(later.reference("  ").given_reference(), None);
+        let key = IdentityConfirmation::by(&Principal::with_all_permissions(user));
+        assert_eq!(key.session(), Some((user, None)));
+        assert_eq!(IdentityConfirmation::unattended().session(), None);
     }
 }

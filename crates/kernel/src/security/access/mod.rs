@@ -62,7 +62,7 @@ pub(crate) use bound::{covered, within_fence};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use catalog::{PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
-pub use identity::{IdentityMethod, IdentityRecorder, IdentityVerification};
+pub use identity::{IdentityConfirmation, IdentityMethod, IdentityRecorder, IdentityVerification};
 pub(crate) use limits::read_only_access;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use oauth::{AuthorizationServer, OAuthAccess, canonical_resource};
