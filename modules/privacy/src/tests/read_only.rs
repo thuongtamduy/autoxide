@@ -229,6 +229,7 @@ async fn check(by_plan: bool) {
         let body = json!({"user_id": ada, "kind": "access", "channel": "paper"});
         let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
+        let access = body["data"]["id"].as_str().unwrap().to_owned();
         let body = json!({"kind": "email", "value": EMAIL});
         let (status, body) = rest(&app, "POST", "/subjects/resolve", "dpo", Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -237,14 +238,14 @@ async fn check(by_plan: bool) {
             rest(&app, "PATCH", &path, "dpo", Some(json!({"responded": true}))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let extend = json!({"days": 1, "reason": "Another system holds a copy."});
-        let steps = [
-            ("extend", Some(extend)),
-            ("export", None),
-            ("close", Some(json!({"outcome": "completed", "resolution": "Deleted."}))),
-        ];
-        for (step, body) in steps {
-            let (status, body) = rest(&app, "POST", &format!("{path}/{step}"), "dpo", body).await;
-            assert_eq!(status, StatusCode::OK, "{step}: {body}");
+        let close = json!({"outcome": "completed", "resolution": "Deleted."});
+        for (path, body) in [
+            (format!("{path}/extend"), Some(extend)),
+            (format!("{path}/close"), Some(close)),
+            (format!("/requests/{access}/export"), None),
+        ] {
+            let (status, body) = rest(&app, "POST", &path, "dpo", body).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {body}");
         }
         // Địa chỉ đã xác nhận bằng link ở trên: nhân sự xác nhận lại vẫn tới được handler.
         let path = format!("/requests/{guarded}/contact/confirm");
