@@ -10,7 +10,8 @@
     "0.0.8",
     "0.0.9",
     "0.1.0",
-    "0.2.0"
+    "0.2.0",
+    "0.3.0"
   ],
   "introduced": {
     "address/h0001_jobs_dead_letter_idx": "0.0.9",
@@ -50,6 +51,7 @@
     "auth/m0012_user_name_search": "0.0.9",
     "auth/m0013_scim_token_limits": "0.0.9",
     "auth/m0014_user_phone": "0.0.9",
+    "auth/m0015_identity_verification": "0.3.0",
     "files/h0001_jobs_dead_letter_idx": "0.0.5",
     "files/h0002_events_request_origin": "0.0.9",
     "files/h0003_jobs_hidden": "0.0.9",
