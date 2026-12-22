@@ -450,6 +450,17 @@ async fn route_danh_dau_qua_ca_hai_lop_chi_doc() {
             assert_eq!(listed, ["comments.take_down"], "{label}");
             assert_eq!(answers, [None, Some("tenant_read_only".to_owned())], "{label}");
             assert_eq!(setup.ran.take(), ["take_down"], "{label}");
+            // Gửi lại y nguyên lời gọi tool với cùng `Idempotency-Key`: chỉ chạy một lần, như route.
+            let key = uuid::Uuid::now_v7().to_string();
+            for _ in 0..2 {
+                let body = json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                    "params": {"name": "comments.take_down", "arguments": {}}});
+                let request = setup.app.post("/mcp").token("clerk").header("Idempotency-Key", &key);
+                let request = request.header("accept", "application/json, text/event-stream");
+                let answer = request.json(body).send().await.unwrap();
+                assert!(answer.text().contains("take_down"), "{label}: {}", answer.text());
+            }
+            assert_eq!(setup.ran.take(), ["take_down"], "{label}");
             // Lô ghi đồng bộ: từng lệnh như gọi thẳng (cùng path, `PUT` đánh dấu, `POST` không).
             let results = setup.batch(&["PUT", "POST"]).await;
             assert_eq!(results[0]["status"], 204, "{label}: {results}");
@@ -471,8 +482,10 @@ async fn route_danh_dau_qua_ca_hai_lop_chi_doc() {
             setup.plan.missing.store(true, Ordering::SeqCst);
             let answer = setup.post("take-down", None).await;
             assert_eq!(answer, refused("module_not_enabled"), "{label}");
-            let (listed, _) = setup.mcp().await;
+            let (listed, answers) = setup.mcp().await;
             assert!(listed.is_empty(), "{label}: {listed:?}");
+            // Chốt trạng thái khách đứng trước gói, như REST; tool đánh dấu qua được chốt đó rồi dừng ở gói.
+            assert_eq!(answers[0].as_deref(), Some("module_not_enabled"), "{label}");
             assert!(setup.ran.take().is_empty(), "{label}");
             setup.plan.missing.store(false, Ordering::SeqCst);
         }

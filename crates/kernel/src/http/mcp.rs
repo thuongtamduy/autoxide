@@ -154,8 +154,8 @@ async fn authenticate(
     next: Next,
 ) -> Response {
     let (mut parts, body) = request.into_parts();
-    // Mọi lệnh MCP là `POST`: khách chỉ đọc không bị chặn ở đây mà ở `call_tool`, theo cờ
-    // `read_only` của từng tool.
+    // Mọi lệnh MCP là `POST`: khách chỉ đọc không bị chặn ở đây mà ở `call_tool`, theo từng
+    // tool (`Tool::runs_while_read_only`).
     parts.extensions.insert(crate::tenancy::AllowedWhileReadOnly);
     let authenticated =
         Box::pin(crate::tenancy::request::authenticate(&authenticator, &mut parts)).await;

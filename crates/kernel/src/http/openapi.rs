@@ -122,7 +122,7 @@ one tenant ignores both.
 tenant is suspended: nothing works, reads included), `403` with code `tenant_read_only` (the \
 tenant can only read for now: `GET` works, as do sign-in, exports, links from mails, refusing mail, \
 withdrawing consent, requests about personal data, erasing a person and recording a data breach; other changes are \
-refused, through MCP tools too) or `503` with code \
+refused, and so is an MCP tool that writes unless `tools/list` still shows it) or `503` with code \
 `tenant_maintenance` and a `Retry-After` header.
 - **Webhooks**: events sent to your webhook endpoints are described under `webhooks`: a signed \
 `POST` (Standard Webhooks) that you acknowledge with any `2xx`.

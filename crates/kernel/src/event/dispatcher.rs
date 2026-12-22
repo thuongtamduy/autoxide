@@ -37,8 +37,9 @@ use crate::job::backoff::retry_delay;
 use crate::tenancy::{DatabaseRegistry, PlacementId, TenantId, TenantStatus};
 
 /// The maximum number of delivery attempts of an event to ONE subscribing module; beyond it that module's
-/// delivery goes to the dead-letter queue (`failed_at` of its `kernel_event_deliveries` row), except account
-/// deletion events ([`USER_DELETED`](crate::privacy::USER_DELETED)) and revocation events
+/// delivery goes to the dead-letter queue (`failed_at` of its `kernel_event_deliveries` row), except deletion
+/// events ([`USER_DELETED`](crate::privacy::USER_DELETED), [`SUBJECT_ERASED`](crate::privacy::SUBJECT_ERASED)) and
+/// revocation events
 /// ([`ACCESS_REVOKED`](crate::accounts::ACCESS_REVOKED), [`API_KEY_REVOKED`](crate::accounts::API_KEY_REVOKED),
 /// [`OAUTH_REVOKED`](crate::accounts::OAUTH_REVOKED)), which retry forever. Other modules are not affected.
 pub const MAX_ATTEMPTS: i32 = 10;

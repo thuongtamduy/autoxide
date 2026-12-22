@@ -263,8 +263,9 @@ pub(super) async fn mark_failed(
 /// Events whose delivery to a subscriber never gives up (retried at most hourly after `MAX_ATTEMPTS`).
 // Thu hồi một API key / grant OAuth cũng vậy: bên nhận dừng thứ credential đó đã dựng (luật tự động hoá chạy bằng
 // quyền của nó); bỏ cuộc thì việc dừng chỉ còn trông vào lần kiểm lại lúc chạy.
-const NEVER_GIVE_UP: [&str; 4] = [
+const NEVER_GIVE_UP: [&str; 5] = [
     crate::privacy::USER_DELETED,
+    crate::privacy::SUBJECT_ERASED,
     crate::accounts::ACCESS_REVOKED,
     crate::accounts::API_KEY_REVOKED,
     crate::accounts::OAUTH_REVOKED,

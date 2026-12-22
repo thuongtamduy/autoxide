@@ -511,7 +511,7 @@ pub(crate) const NOTE_CREATED: EventInfo = EventInfo::of::<NoteCreated>("A note 
 - Subscribers (`context.subscribe`) must accept the same event twice and events in any order: a later event can arrive
   first, so compare `occurred_at` (or a version in the payload) with what you stored. `Delivered::origin` names the
   request that recorded the event (request id, client IP and port), `None` outside a request. Each module is retried on its own (2, 4, 8…
-  seconds, at most an hour apart; after 10 attempts to the dead-letter queue, except `privacy::USER_DELETED`, retried
+  seconds, at most an hour apart; after 10 attempts to the dead-letter queue, except `privacy::USER_DELETED` and `privacy::SUBJECT_ERASED`, retried
   hourly until it succeeds); an error, panic or run past 50 seconds does not stop other modules.
 - An event about one unit carries `org_id` (top level or inside `before` / `after`); `Delivered::org_id()` reads it.
 - `.activity("{actor} created …", PERMISSION)` gives a readable history line; `.streamable(PERMISSION)` pushes it on

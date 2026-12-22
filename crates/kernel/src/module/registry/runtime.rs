@@ -387,10 +387,11 @@ impl Modules {
         for module in &self.modules {
             for subscription in module.registered().subscriptions.clone() {
                 let event = subscription.event();
-                // `privacy::USER_DELETED` là hợp đồng của kernel: module dọn dữ liệu được đăng ký nhận nó kể cả khi
-                // chưa cài module quản lý tài khoản nào.
+                // `privacy::USER_DELETED`, `privacy::SUBJECT_ERASED` là hợp đồng của kernel: module dọn dữ liệu được đăng
+                // ký nhận chúng kể cả khi chưa cài module phát ra.
                 let known = event == Subscription::ALL
                     || event == crate::privacy::USER_DELETED
+                    || event == crate::privacy::SUBJECT_ERASED
                     || self.events.contains(event);
                 if !known && subscription.is_optional() {
                     // Module phát event chưa cài: không lỗi, chỉ ghi lại để người vận hành biết.

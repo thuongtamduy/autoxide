@@ -33,9 +33,8 @@ impl<'a> PlanAdmission<'a> {
 
     /// Whether `subscription` of the module receives the event.
     pub(super) async fn admits(&mut self, subscription: &Subscription) -> Result<bool, Error> {
-        // Xoá tài khoản, xoá chủ thể không tài khoản: không gói nào chặn được, nên không hỏi gói. Dữ liệu của
-        // người đó trong bảng của module vẫn phải xoá, như khi module tắt (`Module::dormant`); event bị bỏ qua không giao
-        // lại, tức là không bao giờ xoá.
+        // Xoá tài khoản, xoá chủ thể không tài khoản: không gói nào chặn được, nên không hỏi gói. Dữ liệu của người đó
+        // trong bảng của module vẫn phải xoá; event bị bỏ qua không giao lại, tức là không bao giờ xoá.
         if matches!(
             subscription.event,
             crate::privacy::USER_DELETED | crate::privacy::SUBJECT_ERASED

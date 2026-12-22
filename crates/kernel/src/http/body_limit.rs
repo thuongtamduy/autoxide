@@ -34,11 +34,6 @@ impl BodyLimits {
         self.default
     }
 
-    /// Whether the route of `request` runs while the tenant is read-only (`Routes::allowed_while_read_only`).
-    pub(super) fn runs_while_read_only(&self, request: &Request) -> bool {
-        self.routes.of(request).is_some_and(|marks| marks.while_read_only)
-    }
-
     /// The limit for `request`.
     pub(super) fn for_request(&self, request: &Request) -> usize {
         self.routes.of(request).and_then(|marks| marks.body_limit).unwrap_or(self.default)

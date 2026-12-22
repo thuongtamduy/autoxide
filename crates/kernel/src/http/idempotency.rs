@@ -173,15 +173,13 @@ async fn run(
     };
     // Khách người gọi đang làm việc (kể cả nhân sự nền tảng vào khách khác bằng header).
     let tenant = databases.tenant(principal.tenant_id()).await?;
-    // Khách tạm khoá / chỉ đọc: lệnh ghi bị từ chối vì một trạng thái sẽ qua —
-    // không lưu câu trả lời đó, để gửi lại cùng key sau khi khách mở lại thì lệnh được làm thật.
+    // Khách tạm khoá: mọi lệnh bị từ chối vì một trạng thái sẽ qua — không lưu câu trả lời đó, để gửi lại cùng key sau
+    // khi khách mở lại thì lệnh được làm thật.
     // Người gọi chỉ đọc ("xem như", lần cấp hỗ trợ `read`): lệnh ghi luôn bị từ chối ở extractor; không đọc,
     // không lưu gì vào phạm vi key của người bị xem.
-    // Route đánh dấu chạy cả khi khách chỉ đọc thì lệnh chạy thật: gửi lại cùng key không được làm hai lần.
-    if (tenant.read_only() && !settings.body_limits.runs_while_read_only(&request))
-        || principal.is_read_only()
-        || crate::tenancy::ensure_serving(&tenant).is_err()
-    {
+    // Khách chỉ đọc vẫn đi tiếp: route và tool đánh dấu `allowed_while_read_only` chạy thật nên gửi lại cùng key không được
+    // làm hai lần; lời từ chối `tenant_read_only` thì `settle` không giữ (`is_retryable`).
+    if principal.is_read_only() || crate::tenancy::ensure_serving(&tenant).is_err() {
         return Ok(next.run(request).await);
     }
     // Người gọi trong khách: cùng tài khoản (cùng `user_id`) ở hai khách là hai phạm vi. Khách mặc

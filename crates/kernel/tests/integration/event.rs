@@ -340,6 +340,7 @@ async fn ben_nhan_loi_thi_giao_lai_roi_danh_dau_hong() {
 async fn event_xoa_tai_khoan_thu_lai_mai() {
     for name in [
         autoxide_kernel::privacy::USER_DELETED,
+        autoxide_kernel::privacy::SUBJECT_ERASED,
         autoxide_kernel::unstable::accounts::ACCESS_REVOKED,
         autoxide_kernel::unstable::accounts::API_KEY_REVOKED,
         autoxide_kernel::unstable::accounts::OAUTH_REVOKED,
@@ -405,6 +406,18 @@ async fn nhieu_bo_phat_dong_thoi_khong_giao_trung() {
         }
         assert_eq!(counts.len(), 30);
         assert!(counts.values().all(|count| *count == 1), "{counts:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Module dọn dữ liệu đăng ký nhận tin xoá chủ thể được cả khi không cài module nào phát tin đó.
+#[tokio::test]
+async fn dang_ky_tin_xoa_chu_the_khong_can_module_phat() {
+    TestDatabase::run(async |test| {
+        let event = autoxide_kernel::privacy::SUBJECT_ERASED;
+        let setup = setup(test, Listener { event, recorder: Arc::default() }).await;
+        assert!(setup.modules.dispatcher().is_ok());
     })
     .await
     .unwrap();
