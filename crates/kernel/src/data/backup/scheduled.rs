@@ -42,9 +42,10 @@ const TABLE: &str = "kernel_backups";
 
 mod config;
 
-pub use config::{
-    BackupConfig, FIRST_DELAY_MINUTES, INCLUDE_FILES, INTERVAL_HOURS, KEEP, SPEED_PERCENT,
-};
+pub use config::BackupConfig;
+// Tên các biến cấu hình chỉ đi ra ngoài qua `host::backup` (binary).
+#[cfg(feature = "host")]
+pub use config::{FIRST_DELAY_MINUTES, INCLUDE_FILES, INTERVAL_HOURS, KEEP, SPEED_PERCENT};
 
 /// Result of one run for one database.
 #[derive(Debug, Clone, PartialEq, Eq)]
