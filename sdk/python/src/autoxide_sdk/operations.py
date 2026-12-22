@@ -5535,7 +5535,10 @@ class Operations:
         the current record. Each write needs the permission of its endpoint. Each write counts as one
         request against the rate limits (per address, per API key, per tenant), on top of the batch
         request: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its
-        result and is not run; send it again later with the same key.
+        result and is not run; send it again later with the same key. The answer of the batch
+        itself is not kept. With the results in hand, send again only the writes that answered `429` or
+        `503`; if the answer was lost, send the whole batch again. Either way use a new `Idempotency-Key`
+        header and keep the `idempotency_key` of each write.
         """
         return cast(
             'list[BatchResult]',
