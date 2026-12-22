@@ -151,6 +151,7 @@ async fn khach_chi_doc_moi_duong_dang_nhap_nhu_nhau() {
             name: "Admin".to_owned(),
             password: Some(PASSWORD.to_owned()),
         };
+        crate::testing::admin_without_mfa(&tenant).await;
         services.users.create_with_roles(&tenant, Actor::system(), admin, true).await.unwrap();
         let mut asked = Vec::new();
         for email in ["one@alpha.example", "two@alpha.example"] {

@@ -7057,8 +7057,8 @@ class Operations:
 
         Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
         `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request
-        of a user is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`, refused while an operator keeps
-        the tenant read-only), which closes the person's open requests by itself. A closed request cannot be reopened. Requires
+        of a user is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
+        closes the person's open requests by itself. A closed request cannot be reopened. Requires
         `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
         """
         return cast(
