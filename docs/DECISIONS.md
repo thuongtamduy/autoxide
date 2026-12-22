@@ -2129,6 +2129,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Tên miền riêng
 - **Xác minh bằng TXT qua `DnsTxtLookup`** (`hickory-resolver`; test dùng `FakeDns`); từ chối IP, `localhost`, host nền
   tảng. Nhiều khách được cùng chờ một tên miền, khách xác minh trước thắng; `verified` kiểm lại định kỳ.
+- **Module biết website của chi nhánh nào qua extractor `tenancy::RequestDomain`, hạng ổn định** (22/12/2026, do AI
+  chọn, theo yêu cầu của module ở repo riêng): `name()` = tên miền riêng mà request tới, `org()` = nút gắn với nó.
+  Vì: extractor chứ không phải hàm trên `TenantContext`, vì ngữ cảnh khách còn đi vào job, event và cache — ở đó không có
+  "tên miền của request", câu trả lời rỗng dễ bị hiểu nhầm là "cả khách". Đọc từ ảnh chụp tên miền có sẵn (không thêm
+  câu truy vấn); chủ và nút lấy từ cùng một dòng rồi so với khách của request, nên khách chọn bằng header trên tên miền
+  của khách khác không nhận được nút đó. Gắn / gỡ nút bỏ ảnh chụp ngay ở máy chủ đó.
+  Header `Autoxide-Tenant` nêu đúng khách của tên miền thì vẫn là website của tên miền (client hay gửi kèm header).
+  Gộp khách: tên miền không gắn nút của khách bị gộp theo nút gốc cũ của khách đó, để website của họ không thành
+  website của cả khách nhận.
+  `Origin` không tính: trang ở tên miền chi nhánh gọi API ở địa chỉ chung thì rỗng.
+  Giới hạn: `Host` ai cũng gửi được nên chỉ để chọn dữ liệu công khai, không phải phân quyền; máy chủ khác thấy thay đổi
+  sau tối đa `AUTOXIDE_TENANCY_CACHE_SECONDS`; chế độ `single` luôn rỗng (tên miền riêng chỉ có ở `multi`).
 
 ### Cây tổ chức, uỷ quyền, cài đặt
 - **Cây là của kernel** (`kernel_org_units`, `kernel_org_closure`), vì lọc theo nhánh cần subquery ở mọi module; `OrgTree`

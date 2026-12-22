@@ -212,6 +212,33 @@ of one unit carries `org_id`; permissions reach it with a scope: `own`, `unit`, 
 - **Branch leak test**: `TestApp::builder(…).member(token, user, org, &[("notes.read", Scope::Subtree)])` on sibling
   units, then `autoxide_testkit::branch_leak_check(&app, "south", marker, &[("id", id)])` returns no leak.
 
+### One site per unit
+
+A tenant can attach a verified domain of its own to a unit (`PATCH /api/v1/kernel/domains/{id}`), so each store has its
+own site. A handler, `public` ones included, takes `RequestDomain` to know which site the request came through:
+
+```rust
+async fn list_products(
+    State(service): State<Arc<Shop>>,
+    tenant: TenantContext,
+    domain: RequestDomain,
+    Query(page): Query<PageQuery>,
+) -> Result<Page<Product>, Error> {
+    service.public_products(&tenant, domain.org(), page).await // `None`: the whole tenant
+}
+```
+
+- `org()` is `None` for a domain of the whole tenant (`name()` still gives it) and for a request that did not come
+  through a domain of its tenant: the server's common address, the `Autoxide-Tenant` header, `single` mode. A page on
+  the store's domain that calls the API at the common address counts as the common address: serve the API on the
+  store's domain too, or let the page name the unit in a parameter.
+- Anyone can send any `Host`: the unit chooses which **public** data to show, never what the caller may do. Take the unit
+  of a record someone writes from it only where the public could name any unit anyway (a contact form).
+- The unit may be suspended or archived: filter by `OrgTree::subtree` or check the unit as for any other `org_id`.
+- Changes to a domain reach the other servers within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
+- In tests: `TestAppBuilder::domain(tenant, "store.test")`, attach it with the `PATCH` above (needs a module that keeps
+  the tree, `organizations`), then `app.get(…).host("store.test")`.
+
 ### Splitting and merging tenants
 
 Staff can split a branch into its own tenant or merge tenants

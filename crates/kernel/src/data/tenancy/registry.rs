@@ -28,6 +28,7 @@ use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query, SelectStatement};
 use sea_orm::{ConnectionTrait, QueryResult};
 use uuid::Uuid;
 
+use super::verified_domains::DomainOwner;
 use super::{
     DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, TenancyConfig, TenancyMode,
     TenantContext, TenantId, TenantStatus, errors,
@@ -304,13 +305,13 @@ impl DatabaseRegistry {
     /// domains).
     pub async fn tenant_by_domain(&self, host: &str) -> Result<Option<TenantContext>, Error> {
         match self.domain_owner(host).await? {
-            Some(id) => self.tenant(id).await.map(Some),
+            Some(owner) => self.tenant(owner.tenant).await.map(Some),
             None => Ok(None),
         }
     }
 
-    /// The tenant that verified domain `host`. `single` mode: always `None`.
-    pub(crate) async fn domain_owner(&self, host: &str) -> Result<Option<TenantId>, Error> {
+    /// The tenant that verified domain `host` and the unit the domain is attached to. `single` mode: always `None`.
+    pub(crate) async fn domain_owner(&self, host: &str) -> Result<Option<DomainOwner>, Error> {
         if self.0.mode == TenancyMode::Single {
             return Ok(None);
         }
@@ -327,14 +328,13 @@ impl DatabaseRegistry {
         // Quá trần của ảnh chụp (hơn 100 000 tên miền): tên miền ngoài ảnh chụp đọc thẳng database, không cache.
         let select = Query::select()
             .column(Alias::new("tenant_id"))
+            .column(Alias::new("org_id"))
             .from(Alias::new("kernel_tenant_domains"))
             .and_where(Expr::col(Alias::new("domain")).eq(host.as_str()))
             .and_where(Expr::col(Alias::new("status")).eq("verified"))
             .to_owned();
-        Ok(match self.0.control.read().query_one(&select).await? {
-            Some(row) => Some(TenantId::from_uuid(row.try_get::<Uuid>("", "tenant_id")?)),
-            None => None,
-        })
+        let row = self.0.control.read().query_one(&select).await?;
+        row.as_ref().map(DomainOwner::of).transpose()
     }
 
     /// The tenant that verified domain `domain` (already normalized), from a snapshot of every verified domain
@@ -348,7 +348,7 @@ impl DatabaseRegistry {
             return Ok(None);
         }
         let known = self.0.verified.known(&self.0.control, self.ttl()).await?;
-        Ok(known.owner(domain))
+        Ok(known.owner(domain).map(|owner| owner.tenant))
     }
 
     /// Number of times the verified-domain snapshot was read from the database (tests).
@@ -376,7 +376,7 @@ impl DatabaseRegistry {
         }
     }
 
-    /// Drops the domain `domain` from the cache (after verifying it, revoking it, or changing its tenant on
+    /// Drops the domain `domain` from the cache (after verifying it, revoking it, or changing its tenant or unit on
     /// this server): the next request re-reads the table.
     pub fn invalidate_domain(&self, _domain: &str) {
         // Ảnh chụp đọc lại cả bảng nên không cần biết tên miền nào đổi.

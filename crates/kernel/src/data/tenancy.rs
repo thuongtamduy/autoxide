@@ -45,6 +45,7 @@ pub(crate) mod placements;
 pub(crate) mod registry;
 pub(crate) mod relocate;
 pub(crate) mod request;
+mod request_domain;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod sandbox;
 pub(crate) mod settings;
@@ -66,6 +67,7 @@ use crate::error::Error;
 pub use admin::TenantSeed;
 pub use directory::CrossTenant;
 pub use org_tree::{OrgTree, root_of};
+pub use request_domain::RequestDomain;
 pub use settings::{SettingValue, TenantSetting, TenantSettings, parsed_setting};
 
 // Phần thử nghiệm (mở ra ngoài ở `crate::unstable::tenancy`) và nội bộ (`crate::host::tenancy`, chỉ binary dùng);

@@ -212,6 +212,7 @@ autoxide_kernel::tenancy::TenantId
 autoxide_kernel::tenancy::OrgId
 autoxide_kernel::tenancy::OrgTree
 autoxide_kernel::tenancy::root_of
+autoxide_kernel::tenancy::RequestDomain
 autoxide_kernel::tenancy::TenantSeed
 autoxide_kernel::tenancy::TenantSetting
 autoxide_kernel::tenancy::TenantSettings

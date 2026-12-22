@@ -1,12 +1,14 @@
-//! Snapshot of every verified tenant domain → its tenant, for CORS (`http::cors`) and for finding the tenant of a
-//! request's `Host` (`DatabaseRegistry::tenant_by_domain`).
+//! Snapshot of every verified tenant domain → its tenant and organization unit, for CORS (`http::cors`), for finding
+//! the tenant of a request's `Host` (`DatabaseRegistry::tenant_by_domain`) and the unit of its site
+//! (`tenancy::RequestDomain`).
 //!
 //! - The domains table lives only in the control database, so one query reads them all; an origin or host
 //!   that is nobody's domain is a map lookup, never a query, and leaves nothing behind (a flood of random
 //!   `Host` values cannot push real domains out).
 //! - Re-read lazily, at most once per TTL (`AUTOXIDE_TENANCY_CACHE_SECONDS`), by one party at a time: the
 //!   others wait and use what it read.
-//! - [`VerifiedDomains::invalidate`] (a domain was verified, revoked, failed or moved on this server) drops
+//! - [`VerifiedDomains::invalidate`] (a domain was verified, revoked, failed, moved or attached to another unit on
+//!   this server) drops
 //!   the snapshot at once and bumps a generation number: a read that started before the change does not
 //!   store its now-stale result.
 //! - A read that takes longer than [`READ_TIMEOUT`] (a hung control database) counts as failed.
@@ -23,7 +25,7 @@ use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
 use uuid::Uuid;
 
-use super::TenantId;
+use super::{OrgId, TenantId};
 use crate::database::Database;
 use crate::error::Error;
 
@@ -38,17 +40,35 @@ pub(crate) const FAILURE_PAUSE: Duration = Duration::from_secs(1);
 /// pool's own timeout behind a hung control database.
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// Who a verified domain belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DomainOwner {
+    pub(crate) tenant: TenantId,
+    /// Unit of the tenant's organization tree the domain is attached to; `None`: the tenant as a whole.
+    pub(crate) org: Option<OrgId>,
+}
+
+impl DomainOwner {
+    /// From a row of `kernel_tenant_domains` with the columns `tenant_id` and `org_id`.
+    pub(crate) fn of(row: &sea_orm::QueryResult) -> Result<Self, Error> {
+        Ok(DomainOwner {
+            tenant: TenantId::from_uuid(row.try_get::<Uuid>("", "tenant_id")?),
+            org: row.try_get::<Option<Uuid>>("", "org_id")?.map(OrgId::from_uuid),
+        })
+    }
+}
+
 /// What one read of the table found.
 #[derive(Debug, Default)]
 pub(crate) struct Known {
-    owners: HashMap<String, TenantId>,
+    owners: HashMap<String, DomainOwner>,
     /// Every verified domain is in `owners` (not cut at [`MAX_VERIFIED_DOMAINS`]).
     complete: bool,
 }
 
 impl Known {
-    /// The tenant of `domain` (already normalized), if the snapshot holds it.
-    pub(crate) fn owner(&self, domain: &str) -> Option<TenantId> {
+    /// Who `domain` (already normalized) belongs to, if the snapshot holds it.
+    pub(crate) fn owner(&self, domain: &str) -> Option<DomainOwner> {
         self.owners.get(domain).copied()
     }
 
@@ -165,6 +185,7 @@ async fn read(control: &Database) -> Result<Known, Error> {
     let select = Query::select()
         .column(Alias::new("domain"))
         .column(Alias::new("tenant_id"))
+        .column(Alias::new("org_id"))
         .from(Alias::new("kernel_tenant_domains"))
         .and_where(Expr::col(Alias::new("status")).eq("verified"))
         .order_by(Alias::new("id"), Order::Asc)
@@ -182,8 +203,7 @@ async fn read(control: &Database) -> Result<Known, Error> {
     let mut owners = HashMap::with_capacity(rows.len());
     for row in rows.iter().take(MAX_VERIFIED_DOMAINS as usize) {
         let domain = row.try_get::<String>("", "domain")?;
-        let tenant = TenantId::from_uuid(row.try_get::<Uuid>("", "tenant_id")?);
-        owners.insert(domain, tenant);
+        owners.insert(domain, DomainOwner::of(row)?);
     }
     Ok(Known { owners, complete })
 }
@@ -196,6 +216,10 @@ mod tests {
     use crate::tenancy::{DatabaseRegistry, TenancyConfig, TenancyMode};
     use crate::time::Timestamp;
     use autoxide_testkit::TestDatabase;
+
+    fn nobody() -> DomainOwner {
+        DomainOwner { tenant: TenantId::from_uuid(Uuid::nil()), org: None }
+    }
 
     async fn registry(test: &TestDatabase, mode: TenancyMode) -> DatabaseRegistry {
         let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
@@ -270,7 +294,7 @@ mod tests {
             }
             assert_eq!(
                 registry.domain_owner("Shop.Test.").await.unwrap(),
-                Some(TenantId::from_uuid(owner))
+                Some(DomainOwner { tenant: TenantId::from_uuid(owner), org: None })
             );
             assert_eq!(registry.domain_owner("wait.test").await.unwrap(), None);
             assert_eq!(registry.verified_domain_reads(), 1);
@@ -331,7 +355,7 @@ mod tests {
         tokio::time::sleep(FAILURE_PAUSE).await;
         let answer = || async {
             Ok(Known {
-                owners: HashMap::from([("shop.test".to_owned(), TenantId::from_uuid(Uuid::nil()))]),
+                owners: HashMap::from([("shop.test".to_owned(), nobody())]),
                 complete: true,
             })
         };
@@ -345,7 +369,7 @@ mod tests {
         let snapshot = VerifiedDomains::default();
         let ttl = Duration::from_secs(60);
         let map: Snapshot = Arc::new(Known {
-            owners: HashMap::from([("shop.test".to_owned(), TenantId::from_uuid(Uuid::nil()))]),
+            owners: HashMap::from([("shop.test".to_owned(), nobody())]),
             complete: true,
         });
         // Lượt đọc lấy thế hệ, thu hồi chạy trước khi nó lưu: không lưu bản cũ.

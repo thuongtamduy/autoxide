@@ -380,11 +380,11 @@ async fn split_then_merge_roundtrip_restores_original_data() {
         assert_eq!(allowed.header("access-control-allow-origin"), "https://shared.test");
         assert_eq!(dump(&main, a.id()).await, before);
         let select = Query::select()
-            .columns([Alias::new("domain"), Alias::new("status"), Alias::new("tenant_id")])
+            .columns(["domain", "status", "tenant_id", "org_id"].map(Alias::new))
             .from(Alias::new("kernel_tenant_domains"))
             .order_by(Alias::new("domain"), sea_orm::sea_query::Order::Asc)
             .to_owned();
-        let rows: Vec<(String, String, Uuid)> = app
+        let rows: Vec<(String, String, Uuid, Option<Uuid>)> = app
             .database()
             .write()
             .query_all(&select)
@@ -396,16 +396,20 @@ async fn split_then_merge_roundtrip_restores_original_data() {
                     row.try_get("", "domain").unwrap(),
                     row.try_get("", "status").unwrap(),
                     row.try_get("", "tenant_id").unwrap(),
+                    row.try_get("", "org_id").unwrap(),
                 )
             })
             .collect();
+        // Tên miền của cả khách `a-north` theo nút gốc cũ của nó (nay là một nút của `a`), không thành của cả `a`; dòng
+        // sẵn của `a` giữ nguyên.
         let a_id = a.id().as_uuid();
+        let north_unit = Some(seeded.north.as_uuid());
         assert_eq!(
             rows,
             vec![
-                ("north-only.test".to_owned(), "pending".to_owned(), a_id),
-                ("shared.test".to_owned(), "verified".to_owned(), a_id),
-                ("waiting.test".to_owned(), "pending".to_owned(), a_id),
+                ("north-only.test".to_owned(), "pending".to_owned(), a_id, north_unit),
+                ("shared.test".to_owned(), "verified".to_owned(), a_id, north_unit),
+                ("waiting.test".to_owned(), "pending".to_owned(), a_id, None),
             ]
         );
         for left in ["shop_items", "shop_settings", "shop_jobs", "shop_events", "kernel_user_flags"]
