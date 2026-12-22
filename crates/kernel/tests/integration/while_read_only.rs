@@ -546,13 +546,22 @@ async fn phan_viec_thuong_cua_route_danh_dau_van_bi_chan() {
             assert_eq!(answer(false, &other).await.0, StatusCode::NO_CONTENT, "{by_plan}");
             let asked = setup.post("questions/1/answer", None).await;
             assert_eq!(asked, refused("tenant_read_only"), "{by_plan}");
+            // Tool ghi thường: bị từ chối, và cùng key chạy thật khi khách ghi lại được (gửi lại ở dưới).
+            let poke = uuid::Uuid::now_v7().to_string();
+            let client = setup.app.mcp("clerk").await.unwrap();
+            let client = client.with_header("Idempotency-Key", &poke);
+            let call = json!({"name": "comments.write", "arguments": {}});
+            let poked = client.request("tools/call", call.clone()).await.unwrap();
+            assert!(poked.to_string().contains("tenant_read_only"), "{by_plan}: {poked}");
             let removed = setup.post("remove", None).await;
             assert_eq!(removed, refused("permission_denied"), "{by_plan}");
             assert_eq!(setup.ran.take(), ["answer"], "{by_plan}");
 
             lock(false).await;
             assert_eq!(answer(true, &key).await.0, StatusCode::NO_CONTENT, "{by_plan}");
-            assert_eq!(setup.ran.take(), ["answer"], "{by_plan}");
+            let done = client.request("tools/call", call).await.unwrap();
+            assert_eq!(done["isError"], json!(false), "{by_plan}: {done}");
+            assert_eq!(setup.ran.take(), ["answer", "write"], "{by_plan}");
         }
     })
     .await

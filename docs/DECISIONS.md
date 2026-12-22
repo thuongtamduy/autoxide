@@ -394,7 +394,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Tên và đăng ký.** Event `<module>.<việc>`, payload JSON; nghe event không ai khai là lỗi khởi động. Payload không
   bao giờ chứa mật khẩu, hash, secret, token, API key.
 - **Giao từng bên nhận độc lập**: bên lỗi không chặn bên sau, thử lại / dead-letter riêng bên đó; event `NEVER_GIVE_UP`
-  (xoá người dùng, thu hồi truy cập / API key / OAuth) không bao giờ vào dead-letter. Lỗi tra khách tạm thời thì hoãn,
+  (xoá người dùng, xoá chủ thể, thu hồi truy cập / API key / OAuth) không bao giờ vào dead-letter. Lỗi tra khách tạm thời thì hoãn,
   không đánh dấu hỏng (mất event vì lỗi tạm). Đã giao xoá sau 7 ngày; dead-letter giữ 90 ngày để người vận hành xem.
 - **Không giữ thứ tự.** Giao ít nhất một lần và không theo thứ tự, kể cả event của cùng một bản ghi: lượt giao lỗi
   thử lại riêng trong khi event sau đi tiếp, nhiều tiến trình cùng giao, id lấy lúc ghi chứ không lúc commit. Bên nhận
@@ -755,8 +755,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Idempotency và chống ghi đè
 - **`Idempotency-Key` cho `POST/PUT/PATCH/DELETE` mọi endpoint, ở lớp HTTP, chỉ request đã xác thực;** phạm vi = khách +
-  người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx, 429 / 408, lệnh agent đang chờ duyệt và response
-  `no-store` không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
+  người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx, 429 / 408, lệnh agent đang chờ duyệt, response
+  `no-store` và lời từ chối vì trạng thái khách sẽ qua (`tenant_read_only`, `module_not_enabled`) không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
 - **Key bắt buộc với `POST` của người đã đăng nhập** (`400 idempotency_key_required`) ở thao tác có `x-permissions`;
   endpoint công khai (SCIM, OAuth, webhook…) giữ key tuỳ chọn. SDK tự sinh key cho mỗi `POST`.
   Vì: `POST` là method duy nhất không idempotent (RFC 9110 §9.2.2); `PATCH` ở đây đặt giá trị và nhận `If-Match`.

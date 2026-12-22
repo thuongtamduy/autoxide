@@ -455,7 +455,8 @@ pub(crate) struct AllowedWhileReadOnly;
 /// Checks whether a request (`method`, `extensions`) is allowed for `tenant`: a read-only tenant accepts
 /// only `GET`, `HEAD`, `OPTIONS`, and routes marked [`AllowedWhileReadOnly`]; anything else gets
 /// `tenant_read_only`. The kernel calls it where the request's tenant is resolved (extractors
-/// `TenantContext`, `OptionalTenant`); MCP tools check by the tool's `read_only` flag.
+/// `TenantContext`, `OptionalTenant`); MCP tools check by the tool's `read_only` and
+/// `allowed_while_read_only` marks.
 pub(crate) fn ensure_writable(
     tenant: &TenantContext,
     method: &axum::http::Method,
