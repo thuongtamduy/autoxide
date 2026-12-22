@@ -93,7 +93,7 @@ async fn ghi_doc_thay_go_va_event_khong_mang_ma_tham_chieu() {
 
         let first = owner(IdentityMethod::ElectronicId1, 0);
         record(&service, tenant, ada, &first).await;
-        assert_eq!(ask(&services, tenant, ada).await, [first.clone()]);
+        assert_eq!(ask(&services, tenant, ada).await, std::slice::from_ref(&first));
         assert!(first.owner_linked_electronic_id());
 
         // Ghi lại y hệt (nhà cung cấp gửi lại): không đổi, không thêm event. Chỉ mã tham chiếu đổi: cũng không event.
@@ -542,7 +542,7 @@ async fn cau_tra_loi_toi_sau_khi_khoa_tai_khoan_bi_tu_choi() {
         let stored = serde_json::to_string(&begun.snapshot()).unwrap();
         let later = || IdentityConfirmation::begun_by(&serde_json::from_str(&stored).unwrap());
         record(ada, later()).await.unwrap();
-        assert_eq!(ask(&services, tenant, ada).await, [identity.clone()]);
+        assert_eq!(ask(&services, tenant, ada).await, std::slice::from_ref(&identity));
 
         let write = tenant.db().begin_write().await.unwrap();
         services.users.lock_out_in(tenant, &write, Actor::system(), ada).await.unwrap();
