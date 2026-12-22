@@ -115,7 +115,7 @@ async fn do_gia_ghi_va_doc_xac_thuc_danh_tinh() {
         let system = Actor::system();
         let confirmation = IdentityConfirmation::unattended().reference("tx-1");
         fake.record(&a, system, ada, identity.clone(), confirmation).await.unwrap();
-        assert_eq!(fake.identities(&a, ada).await.unwrap(), [identity.clone()]);
+        assert_eq!(fake.identities(&a, ada).await.unwrap(), std::slice::from_ref(&identity));
         assert_eq!(fake.identities(&b, ada).await.unwrap(), []);
         assert!(fake.matches_reference(&a, ada, "acme", "tx-1").await.unwrap());
         assert!(!fake.matches_reference(&a, ada, "acme", "tx-2").await.unwrap());
