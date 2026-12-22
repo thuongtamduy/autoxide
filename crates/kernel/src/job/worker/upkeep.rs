@@ -91,7 +91,7 @@ impl Worker {
     }
 
     /// Deletes jobs finished more than [`KEEP_COMPLETED`](super::super::execute::KEEP_COMPLETED) ago and old limiter
-    /// rows ([`purge_all`](crate::throttle::purge_all)), once an hour, on every database.
+    /// rows ([`purge_all`](crate::throttle::purge_all)) and expired form tokens, once an hour, on every database.
     pub(super) async fn cleanup(&self, databases: &[Placement]) -> Result<(), Error> {
         {
             let mut last = self.last_cleanup.lock().map_err(|_| Error::internal("cleanup lock"))?;
@@ -147,6 +147,14 @@ impl Worker {
                 Ok(_) => {}
                 Err(error) => {
                     tracing::warn!(placement = %name, error = %error, "purging limiter tables failed")
+                }
+            }
+            // Mọi bảng `<module>_antispam_nonces` (token form đã dùng, quá hạn), cùng cách.
+            match crate::antispam::purge_all(database).await {
+                Ok(deleted) if deleted > 0 => tracing::info!(deleted, "expired form tokens purged"),
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(placement = %name, error = %error, "purging form token tables failed")
                 }
             }
             if let Err(error) = refresh_planner_statistics(database).await {

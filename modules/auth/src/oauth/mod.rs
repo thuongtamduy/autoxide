@@ -27,11 +27,11 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::http::Schema;
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::http::Reply;
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use serde_json::{Map, Value, json};
 
 pub(crate) use self::clients::{
@@ -122,12 +122,12 @@ impl OAuthService {
     ) -> Result<RegisteredClient, OAuthError> {
         let platform = self.platform().await?;
         if let Some(ip) = ip {
-            let throttle = autoxide_kernel::unstable::throttle::Throttle::new(
+            let throttle = autoxide_kernel::throttle::Throttle::new(
                 "auth",
                 REGISTRATIONS_PER_HOUR,
                 std::time::Duration::from_secs(3600),
             )?;
-            let key = autoxide_kernel::unstable::throttle::address_key("oauth_register", ip);
+            let key = autoxide_kernel::throttle::address_key("oauth_register", ip);
             if !throttle.hit(&platform, &key).await?.is_allowed() {
                 return Err(OAuthError::new(
                     429,

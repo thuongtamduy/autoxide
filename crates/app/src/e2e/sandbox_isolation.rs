@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
-use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsSender};
 use autoxide_testkit::http::{Method, StatusCode};
@@ -186,6 +187,49 @@ async fn isolation(dedicated: bool) {
             (status, refused["code"].as_str()),
             (StatusCode::CONFLICT, Some("tenancy.sandbox_only"))
         );
+
+        // `send_in` cách ly như `send`: người ngoài vào hộp thư giả (theo transaction: rollback thì không ghi), nhân viên
+        // nhận thật; thư riêng tư bị từ chối.
+        let transaction = sandbox.db().begin_write().await.unwrap();
+        let undone = Mail::new("undone@example.com", "Undone", "Hello");
+        mailer.send_in(&transaction, &sandbox, undone).await.unwrap();
+        transaction.rollback().await.unwrap();
+        let transaction = sandbox.db().begin_write().await.unwrap();
+        let staff = Mail::new("owner@shop.example", "Sandbox in a transaction", "Hello");
+        mailer.send_in(&transaction, &sandbox, staff).await.unwrap();
+        let stranger = Mail::new("outsider@example.com", "Held in a transaction", "Hello");
+        mailer.send_in(&transaction, &sandbox, stranger).await.unwrap();
+        let private =
+            Mail::new("ward@example.com", "Your request", "Secret body").private_recipient();
+        let error = mailer.send_in(&transaction, &sandbox, private).await.unwrap_err();
+        assert_eq!(error.code(), "internal_error", "{error}");
+        transaction.commit().await.unwrap();
+        // Chỉ thư tới nhân viên thành job của module `mail` (đọc trước khi chạy: job xong thì payload bị xoá trắng).
+        let queued = async || -> Vec<(String, String)> {
+            autoxide_testkit::all_tenants(sandbox.database())
+                .read_latest()
+                .sql("SELECT kind, payload FROM mail_jobs WHERE completed_at IS NULL")
+                .all()
+                .await
+                .unwrap()
+        };
+        let accepted: Vec<String> = queued()
+            .await
+            .into_iter()
+            .filter(|(kind, _)| kind == "mail.accept")
+            .map(|(_, payload)| payload)
+            .collect();
+        assert_eq!(accepted.len(), 1, "{accepted:?}");
+        assert!(accepted[0].contains("Sandbox in a transaction"), "{accepted:?}");
+        settle(&app).await;
+        assert!(queued().await.is_empty());
+        let (_, held) =
+            call(&app, Method::GET, "/kernel/sandbox/messages?channel=mail", &token, &id, None)
+                .await;
+        let items = held["data"].as_array().unwrap();
+        assert_eq!(items.len(), 5, "{held}");
+        assert_eq!(items[0]["recipient"], "outsider@example.com", "{held}");
+        assert!(!held.to_string().contains("undone@example.com"), "{held}");
     })
     .await
     .unwrap();

@@ -18,13 +18,13 @@ use crate::user::NewUser;
 /// `fresh@alpha.example` (chưa xác minh) ở `alpha`.
 async fn setup(test: &TestDatabase) -> (TestApp, crate::testing::Services) {
     let services = crate::testing::services(test).await;
-    let mailer: Arc<dyn autoxide_kernel::unstable::mail::Mailer> = services.mails.clone();
+    let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
     let app = TestApp::builder(test)
         .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
         .setting("AUTOXIDE_AUTH_LOGIN_LINK", "true")
         .user("ops", 1, &["kernel.tenants.read", "kernel.tenants.manage"])
         .tenant(TENANT)
-        .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
+        .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
         .module(crate::module())
         .build()
         .await

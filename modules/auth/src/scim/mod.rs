@@ -52,8 +52,8 @@ use autoxide_kernel::access::ActorKind;
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Feature};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use uuid::Uuid;
 
 use self::entity::{ScimMemberRow, ScimUserRow};

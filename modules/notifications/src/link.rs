@@ -2,8 +2,8 @@
 //! cho kênh ngoài (email, SMS, push); hộp thư trong ứng dụng giữ link tương đối.
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::tenancy::SiteLinks;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::tenancy::SiteLinks;
 
 /// Độ dài tối đa của link, tính bằng byte.
 const MAX_LINK_BYTES: usize = 2000;

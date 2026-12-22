@@ -5,8 +5,8 @@ use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables}
 
 const MODULE: &str = "webhooks";
 
-/// Helper tables the kernel defines and this module owns.
-const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs];
+/// Helper tables the kernel defines and this module owns (`Throttle`: test sends and bulk resends per endpoint).
+const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs, HelperTable::Throttle];
 
 pub(crate) struct Migration;
 
@@ -18,12 +18,9 @@ impl autoxide_kernel::migration::Migration for Migration {
     fn up(&self, plan: &mut Plan) {
         create_tables(plan);
         helper_tables(plan, MODULE, HELPERS);
-        // Giới hạn tần suất gửi thử / gửi lại hàng loạt theo endpoint (`webhooks_throttle`).
-        autoxide_kernel::unstable::throttle::create_table(plan, MODULE);
     }
 
     fn down(&self, plan: &mut Plan) {
-        autoxide_kernel::unstable::throttle::drop_table(plan, MODULE);
         drop_helper_tables(plan, MODULE, HELPERS);
         for table in ["webhooks_attempt", "webhooks_delivery", "webhooks_endpoint"] {
             plan.drop_table(table);

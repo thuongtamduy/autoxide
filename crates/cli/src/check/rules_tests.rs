@@ -65,7 +65,7 @@ fn ten_lenh_viet_cung_bi_bao() {
 #[cfg(unix)]
 #[test]
 fn unstable_thieu_feature_bi_bao() {
-    let code = "use autoxide_kernel::unstable::throttle::address_key;\n";
+    let code = "use autoxide_kernel::unstable::search::fold;\n";
     let bad = rules(&[("src/service.rs", code)]);
     assert!(has(&bad, "unstable-feature"), "{bad:?}");
     let manifest = format!(

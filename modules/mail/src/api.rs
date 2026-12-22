@@ -1,14 +1,14 @@
 //! Contract of the `mail` module for other modules.
 //!
-//! Sending mail goes through the shared trait `autoxide_kernel::unstable::mail::Mailer`. This module adds
+//! Sending mail goes through the shared trait `autoxide_kernel::mail::Mailer`. This module adds
 //! [`MailFeedback`]: how a provider connector (a module in your own repository that receives a mail provider's
 //! bounce and complaint webhooks and checks their signature) tells the core what happened to a mail, in a shape
 //! that names no provider. Get it in `start` with `context.require::<dyn MailFeedback>()`, registering your
 //! module after `mail`. [`MailCheck`] checks a mail against the sending rules without queuing it.
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::mail::Mail;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::mail::Mail;
 
 /// What a mail provider reported about one recipient address.
 #[derive(Debug, Clone, PartialEq, Eq)]

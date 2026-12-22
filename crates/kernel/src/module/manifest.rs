@@ -75,7 +75,6 @@ pub struct Manifest {
     pub(crate) resource_events: Vec<crate::resource::ResourceEvent>,
     pub(crate) schedules: Vec<crate::job::Schedule>,
     pub(crate) deprecations: Vec<crate::http::Deprecation>,
-    pub(crate) body_limits: Vec<crate::http::BodyLimit>,
     pub(crate) graphql: Vec<crate::graphql::Relation>,
     pub(crate) translations: Vec<(&'static str, &'static str)>,
     pub(crate) error_docs: Option<&'static str>,
@@ -120,7 +119,6 @@ impl Manifest {
             resource_events: Vec::new(),
             schedules: Vec::new(),
             deprecations: Vec::new(),
-            body_limits: Vec::new(),
             graphql: Vec::new(),
             translations: Vec::new(),
             error_docs: None,
@@ -478,14 +476,6 @@ impl Manifest {
         deprecations: impl IntoIterator<Item = crate::http::Deprecation>,
     ) -> Self {
         self.deprecations.extend(deprecations);
-        self
-    }
-
-    /// Routes that need a request body larger than the shared limit (`AUTOXIDE_HTTP_BODY_LIMIT_BYTES`), such as
-    /// file uploads. Read after `configure`, so the limit may come from the module's configuration.
-    #[autoxide_macros::unstable_pub]
-    pub fn body_limits(mut self, limits: impl IntoIterator<Item = crate::http::BodyLimit>) -> Self {
-        self.body_limits.extend(limits);
         self
     }
 

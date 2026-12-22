@@ -5,8 +5,8 @@ use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables}
 
 const MODULE: &str = "mail";
 
-/// Helper tables the kernel defines and this module owns.
-const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs];
+/// Helper tables the kernel defines and this module owns (`Throttle`: test sends, `POST /mail/test`).
+const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs, HelperTable::Throttle];
 
 pub(crate) struct Migration;
 
@@ -18,12 +18,9 @@ impl autoxide_kernel::migration::Migration for Migration {
     fn up(&self, plan: &mut Plan) {
         create_tables(plan);
         helper_tables(plan, MODULE, HELPERS);
-        // Đếm lượt gửi thử (`POST /mail/test`).
-        autoxide_kernel::unstable::throttle::create_table(plan, MODULE);
     }
 
     fn down(&self, plan: &mut Plan) {
-        autoxide_kernel::unstable::throttle::drop_table(plan, MODULE);
         drop_helper_tables(plan, MODULE, HELPERS);
         plan.drop_table("mail_messages");
         plan.drop_table("mail_bounces");

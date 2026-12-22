@@ -3,8 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;

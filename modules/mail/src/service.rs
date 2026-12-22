@@ -6,10 +6,11 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::PrincipalSnapshot;
+use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
+use autoxide_kernel::mail::{Mail, MailPriority, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::mail::{Mail, MailPriority, Mailer};
 use lettre::message::Mailbox;
 use serde::{Deserialize, Serialize};
 
@@ -250,10 +251,23 @@ struct Checked {
 }
 
 impl MailService {
-    /// Mọi kiểm tra của [`Mailer::send`] trước khi xếp hàng: địa chỉ, header, giới hạn số người nhận / số file, người
-    /// gửi khi có đính kèm, rồi quyền xem và tổng dung lượng file (đọc qua module `files`, ngoài transaction). Dùng
-    /// chung cho `send` và [`api::MailCheck`](crate::api::MailCheck): một chỗ giữ luật.
+    /// Mọi kiểm tra của [`Mailer::send`] trước khi xếp hàng: [`well_formed`](Self::well_formed), rồi quyền xem và tổng
+    /// dung lượng file (đọc qua module `files`, ngoài transaction). Dùng chung cho `send` và
+    /// [`api::MailCheck`](crate::api::MailCheck): một chỗ giữ luật.
     async fn checked(&self, tenant: &TenantContext, mail: &Mail) -> Result<Checked, Error> {
+        let checked = self.well_formed(mail)?;
+        // Đính kèm: kiểm quyền xem và dung lượng TRƯỚC khi mở transaction ghi (đọc qua module `files`).
+        if let Some(snapshot) = &mail.on_behalf_of
+            && !checked.attachments.is_empty()
+        {
+            self.attachments.check(tenant, snapshot, &checked.attachments).await?;
+        }
+        Ok(checked)
+    }
+
+    /// Phần kiểm được từ chính lá thư, không hỏi database: địa chỉ, header, giới hạn số người nhận / số file, người gửi
+    /// khi có đính kèm.
+    fn well_formed(&self, mail: &Mail) -> Result<Checked, Error> {
         let mut problems = Vec::new();
         if !mailbox_ok(&mail.to) {
             problems.push(not_an_address("to".to_owned()));
@@ -337,12 +351,6 @@ impl MailService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        // Đính kèm: kiểm quyền xem và dung lượng TRƯỚC khi mở transaction ghi (đọc qua module `files`).
-        if let Some(snapshot) = &mail.on_behalf_of
-            && !attachments.is_empty()
-        {
-            self.attachments.check(tenant, snapshot, &attachments).await?;
-        }
         Ok(Checked { recipients, attachments })
     }
 }
@@ -357,6 +365,41 @@ impl crate::api::MailCheck for MailService {
 #[autoxide_kernel::async_trait]
 impl Mailer for MailService {
     async fn send(&self, tenant: &TenantContext, mail: Mail) -> Result<(), Error> {
+        self.queue(tenant, mail, None).await
+    }
+
+    /// Chỉ ghi MỘT job `mail.accept` mang cả thư vào transaction của bên gọi; phần còn lại của `send` (hỏi sổ dội, đọc
+    /// khoá của khách, đọc file đính kèm, ghi nhật ký) chạy sau khi commit, trong [`crate::accept`]. Không làm ngay ở đây
+    /// được: mấy việc đó mở transaction riêng, mà SQLite chỉ có một bên ghi nên sẽ chờ chính transaction này.
+    async fn send_in(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        mail: Mail,
+    ) -> Result<(), Error> {
+        self.well_formed(&mail)?;
+        let job = crate::accept::AcceptMail::new(mail)?;
+        // Không đính kèm thì chỉ còn lỗi tạm: thử lại lâu như `mail.send`, hết lượt là mất thư. Có đính kèm thì lỗi có thể
+        // là vĩnh viễn (file đã xoá, mất quyền): giữ số lần mặc định để job vào dead-letter sớm cho người vận hành thấy.
+        let mut options = EnqueueOptions::default();
+        if job.attachments.is_empty() {
+            options = options.max_attempts(SEND_ATTEMPTS);
+        }
+        self.queue.enqueue(transaction, tenant, &job, options).await?;
+        Ok(())
+    }
+}
+
+impl MailService {
+    /// Thân của [`Mailer::send`]. `rerun_key`: khoá chống trùng khi bên gửi không cho khoá — job `mail.accept` chạy lại
+    /// (máy chủ dừng ngay sau khi thư đã vào hàng) không gửi hai lần. Khoá này chỉ nằm trong `unique_key` của job
+    /// `mail.send`: nhật ký thư và event chỉ mang khoá do bên gửi cho.
+    pub(crate) async fn queue(
+        &self,
+        tenant: &TenantContext,
+        mail: Mail,
+        rerun_key: Option<&str>,
+    ) -> Result<(), Error> {
         let Checked { recipients, attachments } = self.checked(tenant, &mail).await?;
         // Header `Cc`: danh sách ĐÃ bỏ trùng (đúng các địa chỉ được đếm vào giới hạn), không phải danh sách gốc.
         let cc_header: Vec<String> = recipients
@@ -400,7 +443,7 @@ impl Mailer for MailService {
             if mail.private_recipient {
                 options = options.hidden();
             }
-            if let Some(key) = dedupe {
+            if let Some(key) = dedupe.or(rerun_key) {
                 let address = crate::bounces::address_of(&recipient).unwrap_or_default();
                 // Thư riêng tư: khoá của bên gửi (vd mã yêu cầu) chỉ còn dạng HMAC theo khoá của khách trong bảng job
                 // (giữ 7 ngày sau khi xong) — cùng khoá vẫn ra cùng mã, chống trùng như thường.

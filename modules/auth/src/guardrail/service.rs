@@ -10,9 +10,10 @@ use autoxide_kernel::db::{AllTenantsTx, Cond, ControlPlane, Handle, Queries as _
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox, Subscription};
 use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::access::PermissionCatalog;
-use autoxide_kernel::unstable::tenancy::{TenancyMode, TenantDirectory};
+use autoxide_kernel::unstable::tenancy::TenancyMode;
 use uuid::Uuid;
 
 use super::entity::GuardrailRow;

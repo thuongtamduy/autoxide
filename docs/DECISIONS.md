@@ -179,12 +179,31 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `remove`, `revoke`, `sign_in`, `end_session`), `TestApp::users`, `TestAppBuilder::publish_users` — module ở repo riêng
   thử `PrincipalSnapshot::recheck` mà không bật `unstable`. Người giả chỉ có phiên đăng nhập khi test gọi `sign_in`.
   `FakeUsers::authenticator` ở lại `unstable` vì trả trait thử nghiệm của kernel.
+- **Gửi thư và link trong thư là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
+  `mail::{Mailer, Mail, MailPriority, MailTemplate, Rendered, DELIVERY_FAILED}`, `public_url::PublicUrl`,
+  `tenancy::{link_token, split_link_token, OptionalTenant, TenantDirectory, SiteLinks}`, `FakeMailer` của testkit; đường
+  `unstable::` cũ đã gỡ. `TenantDirectory` ổn định chỉ có `resolve_link_token` và `ensure_writable`, `SiteLinks` chỉ có
+  `link`; hàm khác của hai kiểu sau feature `unstable`.
+  Vì: module nào gửi thư có link xác nhận / huỷ nhận cũng cần, mà link mở ở địa chỉ chung không nêu khách.
+  `ensure_writable` là hàm của `TenantDirectory` (sổ tự giữ gói của khách) để chữ ký không lộ `EntitlementsHandle`;
+  bản `resolve_link_token` nhận cả sổ khách chỉ kernel dùng.
+  Giới hạn: về quyền, `resolve_link_token` tương đương mở khách theo ID (ai viết token thì chọn khách); an toàn dựa vào
+  việc module kiểm phần thô ở khách đó, còn lý do khai trước và số đo để rà.
 - **`http::PublicCache` và `http::NoStore` lên ổn định** (21/12/2026, do AI chọn): module nào có endpoint công khai
   cần `Cache-Control: public, no-cache` + ETag cho lớp cache / CDN của kernel, hay trả secret chỉ hiện một lần, đều cần
   hai kiểu bọc này; bắt module bật `unstable` cho chúng là trái hợp đồng "module chỉ dùng API ổn định". Chữ ký không lộ
   kiểu thư viện bọc (`PublicCache::{new, revalidate, with_etag}`, `NoStore(T)` trường công khai, đóng theo bản chất).
   Đường `unstable::http::{PublicCache, NoStore}` đã gỡ. Phần còn lại của header trả lời (`Replayed`, tải file) vẫn ở
   `unstable::http`.
+- **Chống spam form công khai và giới hạn số lần lên ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo
+  riêng): `antispam::{SpamGuard, Submission, Limits, Checked, Verdict, Claim}`, `throttle::{Throttle, Outcome,
+  address_key}`, bảng phụ bằng `HelperTable::{Throttle, AntispamNonces}`. Scope của form là `<module>:<form>` và chỉ ra
+  bảng nonce, nên `Checked::claim(&transaction, result)` không nhận lại khách hay tên module (truyền lệch là token dùng
+  lại được). Kernel tự dọn cả hai bảng mỗi giờ. Phần dựng / thay `SpamGuard`, `Throttle::{check, record, take, purge}` ở
+  lại `unstable`: `check` rồi `record` cho nhiều lượt đồng thời lọt, module dùng `hit` rồi `refund`.
+- **Trần thân request riêng khai ở `Routes::body_limit(byte)`** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo
+  riêng), như `no_store`: nhỏ hay lớn hơn mức chung, lấy được từ cấu hình. Không khai bằng đường dẫn trong `Manifest`:
+  gõ sai đường dẫn thì route âm thầm giữ mức chung.
 - **`#[autoxide_macros::unstable_pub]`** trên phương thức của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm, vì Rust không
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
@@ -334,7 +353,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gộp migration trước bản phát hành đầu**: mỗi module một `m0001_create_<module>` (không có database cũ cần nâng); từ
   bản phát hành đầu, migration đã phát hành không sửa — thêm migration mới (chủ dự án, 09/12/2026). `audit` thêm
   `u0001_sign_chain_heads` vì ký đầu chuỗi cần khoá chương trình. Bảng phụ của kernel tạo bằng hàm ghi vào `Plan` ở dạng
-  cuối (`helper_tables`, `unstable::{throttle, tokens, antispam, sync}::create_table`).
+  cuối (`helper_tables` với `HelperTable`; `unstable::{tokens, sync}::create_table`).
 - **"Đã phát hành"** = có trong `crates/app/migration-releases.json` (nhúng binary; phát hành chạy
   `cargo xtask migration-releases record X.Y.Z`). Bản đang cài suy từ migration đã áp, không có cột phiên bản.
 - **Khoá migration** `MigrationLock` cho mọi đường migrate; placement có khoá riêng + một lượt `active` trong
@@ -1087,7 +1106,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bền khác (OAuth, SCIM, lời mời) đã từ chối họ. Vì: phiên nằm ở khách nhà, transaction duyệt ở khách được vào; kiểm dưới
   khoá phải giữ hai transaction ghi cùng lúc — trên SQLite mặc định (hai khách chung một file) là hai writer trên cùng
   database: lệnh thứ hai chờ `busy_timeout` rồi lỗi. Khoảng hở chỉ là vài ms giữa lúc xác thực request và lúc commit.
-- **Credential tự mang khách** (token SCIM, link token, state OIDC) qua `ensure_writable_from_token` trước khi ghi. Token
+- **Credential tự mang khách** (token SCIM, link token, state OIDC) qua `TenantDirectory::ensure_writable` trước khi ghi. Token
   SCIM và lời mời dùng quyền của người tạo / người mời LÚC DÙNG (mất quyền hay bị khoá → từ chối).
 - **Khách chỉ đọc vẫn cho đăng nhập** theo mọi đường (kể cả ghi sổ của credential: phiên, `last_used_at`…), xác nhận
   email, đặt lại mật khẩu, báo "không phải tôi"; chặn việc đổi dữ liệu khách (tạo / nhận tài khoản, liên kết OIDC, nhận lời mời, SCIM).
@@ -1180,8 +1199,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth_throttle`, một câu "thêm hay cộng" nên event giao đồng thời chỉ một lượt nhận suất; gửi lỗi thì `clear` để lần
   giao lại gửi được. Giới hạn (giữ có chủ ý): tiến trình chết giữa lúc lấy suất và lúc gửi thì lần giao lại không có
   suất, thư đó mất (tối đa một giờ không có thư loại đó cho người đó; event vẫn trong audit). Vì: khoảng hở là một lượt
-  khứ hồi database (~1 ms) giữa hai commit; đóng hẳn cần `Mailer::send` trong transaction của bên gọi và `Throttle::take`
-  trên transaction — đổi hợp đồng kernel và module `mail` cho một ca hiếm. Thư không mang token,
+  khứ hồi database (~1 ms) giữa hai commit; đóng hẳn cần `Mailer::send_in` cùng `Throttle::take`
+  trên một transaction — `Throttle` chưa có, không thêm cho một ca hiếm. Thư không mang token,
   mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
   tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
   ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
@@ -1579,7 +1598,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: tầng khách chỉ đếm người đã xác thực, nên người ngoài không rút cạn hạn mức của khách; nhân sự nền tảng / quyền
   hỗ trợ không tính, để còn hỗ trợ khách đang chạm trần. Lô ghi `/kernel/sync/batch` và GraphQL tính từng lệnh / field
   ở cả ba tầng (mô hình mối đe doạ 04/12).
-- **Bộ đếm `Throttle`** (`unstable::throttle`, bảng `<module>_throttle`): một câu `INSERT … ON CONFLICT DO UPDATE …
+- **Bộ đếm `Throttle`** (`autoxide_kernel::throttle`, bảng `<module>_throttle`): một câu `INSERT … ON CONFLICT DO UPDATE …
   RETURNING count` (chủ dự án); đếm trước rồi xét; lượt bị chặn chỉ một `SELECT` không khoá dòng. Khoá đếm lưu HMAC
   theo khách (bản sao bảng không dò ngược IPv4 / số điện thoại); job worker tự dọn mọi bảng `*_throttle`.
 - **Khoá theo địa chỉ** chỉ dựng bằng `throttle::address_key` (một IPv4, khối /64 IPv6); nơi cần gom rộng hơn gom trước khi gọi (đăng nhập IPv6 /56, form công khai IPv4 /24); gate `address-key`, ngoại lệ
@@ -1689,7 +1708,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Chống spam
 
-- **`SpamGuard` hai pha** (module nội bộ `antispam`): người lạ không bao giờ biết kết luận (`Discard` / `Quarantine`);
+- **`SpamGuard` hai pha** (module nội bộ `antispam`): người lạ không bao giờ biết kết luận (`Discard` / `Quarantine`),
+  nên mọi thứ trả lỗi (token, đề) xét trước bẫy, token đã dùng và giới hạn; nonce giữ 25 giờ bất kể cấu hình;
   ALTCHA PoW v2 tự viết (crate `altcha` kéo bản cũ `hmac` / `sha2`), bật bằng `AUTOXIDE_ANTISPAM_CHALLENGE=altcha`,
   widget ghim `altcha@3.5.0`. Chi tiết: doc `security/antispam/`.
 - **Form công khai của `auth`** (đăng ký, quên mật khẩu, link đăng nhập, nhận lời mời): `AUTOXIDE_AUTH_ANTISPAM`, mặc
@@ -2291,6 +2311,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gửi qua job.** `Mailer::send` chỉ kiểm rồi xếp job `mail.send` trên database của khách; `lettre` (rustls / `aws-lc-rs`)
   khi có `AUTOXIDE_MAIL_SMTP_URL`, không thì ghi `.eml`. Khách dùng SMTP riêng qua `mail.connection.smtp.*`. Không gửi
   mật khẩu qua mail.
+- **Thư cùng transaction với thay đổi: `Mailer::send_in`** (22/12/2026, do AI chọn). Ghi MỘT job `mail.accept` mang cả thư
+  vào transaction của module gửi; job đó làm phần còn lại của `send`, chạy lại không gửi hai lần (khoá theo ID job).
+  Vì: `send` hỏi sổ dội, đọc khoá của khách, đọc file và mở transaction riêng — làm trong transaction của bên gọi thì
+  SQLite (một bên ghi) tự chờ chính mình; để mỗi module tự viết job trung gian là lặp cùng một việc.
+  Tài khoản nhận (`to_user`) bị xoá trong lúc job chờ thì bỏ thư, để không tạo lại dữ liệu của người đã xoá.
+  Giới hạn: đính kèm hỏng chỉ biết sau commit (job vào dead-letter, không có dòng nhật ký); thư riêng tư bị từ chối vì
+  nội dung không được nằm trong bảng job.
+- **`mail.delivery_failed` không mang địa chỉ hay mã băm địa chỉ** (22/12/2026, do AI chọn): bên gửi nhận lại `dedupe_key`
+  của mình, đặt nó theo ID dòng của mình thì tra ra người nhận. Vì: khoá đó đã có sẵn; mã băm là thêm một định danh cá
+  nhân trong event và webhook, sống lâu hơn dữ liệu gốc.
 - **Lỗi người nhận** chỉ là SMTP 5xx mã `5.1.x` / `5.2.x` (không retry, phát `mail.delivery_failed`); 5xx khác retry.
 - **Thử lại vài ngày:** job `mail.send` chạy tối đa 120 lần (`SEND_ATTEMPTS`, qua `EnqueueOptions::max_attempts` của
   kernel; backoff của kernel 2, 4, 8… giây rồi trần một giờ, hệ số 0,5–1) — khoảng 2,3 tới 4,5 ngày trước dead-letter.
@@ -2419,7 +2449,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khi token đúng là khách gọi mà nhật ký không còn bản đã gửi tới địa chỉ đó (đã dọn theo hạn giữ, thư xếp hàng trước
   bản này): ghi theo địa chỉ như phản hồi không nêu thư, vì khiếu nại là lời từ chối phải chặn ngay (NĐ 91/2020 Điều 13 khoản 4) và chỉ chạm
   sổ của chính khách gọi; `record_for_message` thì bỏ (không kiểm được địa chỉ thuộc thư). `record_for_message` không ghi vào
-  khách chỉ đọc (`ensure_writable_from_token`, như không gán được) và chỉ dành cho bộ nối của SMTP chung của server;
+  khách chỉ đọc (`TenantDirectory::ensure_writable`, như không gán được) và chỉ dành cho bộ nối của SMTP chung của server;
   bộ nối của nhà cung cấp thuộc một khách gọi `record(khách)`. Bộ nối SMTP chung (không
   biết khách) gọi `MailFeedback::record_for_message` trong process, khách lấy qua `TenantDirectory::resolve_link_token`
   (lý do `mail.feedback_routing`). Vì: `Message-ID` là header nhà cung cấp và thư báo dội (RFC 3464) đều trả lại, không
@@ -2910,7 +2940,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `notifications.unsubscribe`) + ID người dùng, 8 hex băm khoá loại tin, 32 hex HMAC-SHA256 (khoá `derive_for(khách,
   "notifications.unsubscribe")`, nhận cả khoá cũ sau đổi khoá gốc); không hạn dùng (thư cũ vẫn huỷ được, token chỉ tắt
   đúng một loại email của một người); chỉ `POST` (trình quét link GET không huỷ); khách chỉ đọc → 403
-  (`ensure_writable_from_token`); tài khoản đã xoá → trả như thành công, không ghi (không tạo lại dữ liệu gắn ID người đã
+  (`TenantDirectory::ensure_writable`); tài khoản đã xoá → trả như thành công, không ghi (không tạo lại dữ liệu gắn ID người đã
   xoá). Không có link: tin bảo mật, tin tới địa chỉ thô, mail tổng hợp, `AUTOXIDE_HTTP_PUBLIC_URL` chưa đặt hay không
   `https` (RFC 8058). Link dùng địa chỉ máy chủ, không `kernel.public_url` của khách (đó là giao diện).
   Giới hạn: ai có thư (người nhận chuyển tiếp thư) tắt được email loại đó của người nhận — chỉ một kênh, bật lại được.

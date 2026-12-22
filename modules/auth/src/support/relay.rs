@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Change, Delivered, Event, EventHandler, Outbox, Subscription};
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::TenantId;
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use crate::events::{self, SupportGrantSnapshot};
 

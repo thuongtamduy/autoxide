@@ -390,8 +390,7 @@ async fn tu_dang_ky_loi_giua_chung_khong_de_lai_tai_khoan() {
         use super::tests::{approve, callback, start};
         let fake = fake_server().await;
         let services = crate::testing::services(test).await;
-        let mailer: std::sync::Arc<dyn autoxide_kernel::unstable::mail::Mailer> =
-            services.mails.clone();
+        let mailer: std::sync::Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
         let plan: std::sync::Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements> =
             std::sync::Arc::new(NoSeats);
         let app = autoxide_testkit::TestApp::builder(test)
@@ -399,7 +398,7 @@ async fn tu_dang_ky_loi_giua_chung_khong_de_lai_tai_khoan() {
             .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
             .setting("AUTOXIDE_AUTH_OIDC", "true")
             .setting("AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS", "true")
-            .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
+            .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
             .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(plan)
             .module(crate::module())
             .build()

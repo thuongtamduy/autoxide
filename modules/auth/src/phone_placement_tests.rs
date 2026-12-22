@@ -25,7 +25,7 @@ async fn tran_chung_dem_chung_khi_khach_o_database_khac_nhau() {
             .tenant_dedicated("b")
             .tenant_dedicated("c")
             .provide::<dyn SmsSender>(sms.clone())
-            .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(Arc::new(
+            .provide::<dyn autoxide_kernel::mail::Mailer>(Arc::new(
                 autoxide_testkit::FakeMailer::default(),
             ))
             .module(crate::module())

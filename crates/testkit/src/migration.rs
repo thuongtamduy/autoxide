@@ -1,5 +1,5 @@
 //! A migration built from two functions, for tests that create tables with the kernel's helpers
-//! (`migration::helper_tables`, `unstable::throttle::create_table`…) without writing a migration type.
+//! (`migration::helper_tables`, `unstable::tokens::create_table`…) without writing a migration type.
 
 use autoxide_kernel::migration::{Migration, Plan};
 

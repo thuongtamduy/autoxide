@@ -117,7 +117,6 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
                 &crate::testing::manifest(),
             ),
             forms: Default::default(),
-            entitlements: Default::default(),
         }),
         delegations: Arc::new(crate::delegation::DelegationService {
             tenants: autoxide_testkit::tenant_directory(

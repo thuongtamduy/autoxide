@@ -239,6 +239,13 @@ impl<A: Access> Snapshot<A> {
     }
 }
 
+impl Tx<InTenant> {
+    /// The tenant the transaction writes for.
+    pub(crate) fn tenant(&self) -> crate::tenancy::TenantId {
+        crate::tenancy::TenantId::from_uuid(self.access.0)
+    }
+}
+
 impl<A: Access> Tx<A> {
     /// Commits the transaction.
     pub async fn commit(self) -> Result<(), Error> {

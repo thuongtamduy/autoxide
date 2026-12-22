@@ -8,9 +8,9 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, Outbox};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::{JobContext, JobHandler};
+use autoxide_kernel::mail::DELIVERY_FAILED;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSettings};
 use autoxide_kernel::unstable::job::Deferred;
-use autoxide_kernel::unstable::mail::DELIVERY_FAILED;
 use lettre::Address;
 use lettre::message::Mailbox;
 use serde::Serialize;
@@ -330,9 +330,8 @@ impl Sender {
         };
         // `Message-ID` mang khách gửi (như token trong link): phản hồi của nhà cung cấp về thư này, qua máy chủ SMTP chung
         // của mọi khách, gán được về đúng khách và đúng thư (`bounces/feedback.rs`).
-        let token = mail
-            .message_id
-            .map(|id| autoxide_kernel::unstable::tenancy::link_token(tenant, &id.to_string()));
+        let token =
+            mail.message_id.map(|id| autoxide_kernel::tenancy::link_token(tenant, &id.to_string()));
         let message = compose(&mail, token, (route.from, route.envelope_from), to, rcpt, loaded)?;
         // Ghi lần dùng của kết nối SMTP: người quản trị thấy lỗi cuối mà không đọc log. Thư riêng tư không ghi: giờ dùng
         // cuối của kết nối đổi ngay sau một yêu cầu qua API công khai thì lộ người nhận như một dòng nhật ký.

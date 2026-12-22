@@ -160,7 +160,7 @@ async fn bo_dem_loi_thi_hoan_cac_bac_da_dem() {
         let app = TestApp::builder(test)
             .tenant_dedicated("b")
             .provide::<dyn SmsSender>(sms.clone())
-            .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(Arc::new(
+            .provide::<dyn autoxide_kernel::mail::Mailer>(Arc::new(
                 autoxide_testkit::FakeMailer::default(),
             ))
             .module(crate::module())

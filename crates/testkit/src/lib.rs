@@ -49,7 +49,6 @@ pub mod http;
 #[cfg(feature = "unstable")]
 mod idempotency;
 mod leak;
-#[cfg(feature = "unstable")]
 mod mail;
 pub mod mcp;
 #[cfg(feature = "unstable")]
@@ -82,7 +81,7 @@ mod verification;
 pub use app::FakeUsers;
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
 pub use clock::TestClock;
-// Hạng thử nghiệm của testkit (feature `unstable`): đồ giả của hợp đồng thử nghiệm của kernel (DNS, idempotency, mail,
+// Hạng thử nghiệm của testkit (feature `unstable`): đồ giả của hợp đồng thử nghiệm của kernel (DNS, idempotency,
 // lưu file, nhà cung cấp, S3) và công cụ của chính repo này (đo độ phủ API, database mẫu, ghi log theo thread, chụp văn
 // bản). Hợp đồng ổn định của testkit chỉ là các mục trong `xtask/stable-surface.txt`.
 #[cfg(feature = "unstable")]
@@ -95,7 +94,6 @@ pub use holders::FakeHolders;
 #[cfg(feature = "unstable")]
 pub use idempotency::MemoryIdempotencyStore;
 pub use leak::{branch_leak_check, cursor_leak_check, leak_check};
-#[cfg(feature = "unstable")]
 pub use mail::FakeMailer;
 // Migration dựng từ hai hàm (bảng phụ của kernel trong test): hạng thử nghiệm.
 #[cfg(feature = "unstable")]
@@ -157,10 +155,11 @@ pub fn control_plane(
 pub fn tenant_directory(
     database: &autoxide_kernel::database::Database,
     manifest: &autoxide_kernel::module::Manifest,
-) -> autoxide_kernel::unstable::tenancy::TenantDirectory {
+) -> autoxide_kernel::tenancy::TenantDirectory {
     host_bridge::tenant_directory(
         autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
         manifest,
+        autoxide_kernel::unstable::entitlement::EntitlementsHandle::default(),
     )
 }
 

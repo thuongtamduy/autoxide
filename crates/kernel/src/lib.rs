@@ -6,7 +6,7 @@
 //! other), `data/` (database), `security/`, `ops/` (operations), `values/` (value types). On top are the
 //! parts every module touches: `error`, `response`, `i18n`, `module`, `config`, `http`, `event`, `job`,
 //! `mcp`. Public paths do NOT carry the group name: the `pub use` below keeps
-//! `autoxide_kernel::unstable::mail::Mailer` for modules in separate repos, and `crate::mail::…` inside the
+//! `autoxide_kernel::mail::Mailer` for modules in separate repos, and `crate::mail::…` inside the
 //! kernel - the group is private so there is no second path (`autoxide_kernel::contracts::mail`). A new
 //! module goes into the group that fits it (each group file records which modules belong there)
 //! and is then added to `pub use`; the test `tests/public_paths.rs` guards every public path.
@@ -30,9 +30,9 @@ mod security;
 mod untrusted;
 mod values;
 
-pub use contracts::privacy;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use contracts::{accounts, mail, provider, push, resource, sms, storage};
+pub(crate) use contracts::{accounts, provider, push, resource, sms, storage};
+pub use contracts::{mail, privacy};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use data::search;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
@@ -52,15 +52,15 @@ pub(crate) use ops::work;
 pub(crate) use ops::{builtin, module_catalog, user_flags};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use ops::{doctor, task};
-pub use security::{access, secret};
+pub use security::{access, antispam, secret, throttle};
 // `tls`: cài provider của rustls trước khi dựng HTTP client — hạng thử nghiệm (`unstable::tls`).
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use security::tls;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use security::{antispam, entitlement, idempotency, ip_hash, net, throttle};
-pub use values::{currency, time};
+pub(crate) use security::{entitlement, idempotency, ip_hash, net};
+pub use values::{currency, public_url, time};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use values::{email, public_url, template};
+pub(crate) use values::{email, template};
 // Hạng thử nghiệm: các mô-đun trên ở `pub(crate) use` chỉ cho mã bên trong kernel
 // (`crate::blocks::…`); bên ngoài đi qua `autoxide_kernel::unstable::…` khi bật feature `unstable`. Tắt feature thì
 // phần mà chỉ module dùng thành "không ai gọi" — `allow` ở trên và ở chỗ khai mô-đun là vì thế, không phải mã chết.

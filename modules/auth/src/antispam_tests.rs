@@ -2,10 +2,11 @@
 //! bị chặn bằng lỗi `antispam.*`; đúng thì qua; gửi lại cùng token thì không làm gì thêm. Chạy trên SQLite và Postgres.
 
 use autoxide_kernel::access::Realm;
+use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::unstable::antispam::{AntispamConfig, ChallengeKind, SpamGuard};
+use autoxide_kernel::unstable::antispam::{AntispamConfig, ChallengeKind};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

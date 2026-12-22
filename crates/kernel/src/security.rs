@@ -2,7 +2,6 @@
 //! addresses, idempotency, TLS, anti-spam, keys for data at rest.
 
 pub mod access;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod antispam;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod entitlement;
@@ -18,7 +17,6 @@ pub mod net;
 pub mod keys;
 mod seal;
 pub mod secret;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod throttle;
 pub mod tls;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]

@@ -40,7 +40,7 @@ pub(super) async fn reuse_payloads(tenant: &TenantContext) -> Vec<Value> {
 }
 
 /// Thư tới boss, sau khi bỏ mọi thư cũ.
-pub(super) fn take(services: &Services) -> Vec<autoxide_kernel::unstable::mail::Mail> {
+pub(super) fn take(services: &Services) -> Vec<autoxide_kernel::mail::Mail> {
     let mails = services.mails.to("boss@example.com");
     services.mails.clear();
     mails

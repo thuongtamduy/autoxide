@@ -40,8 +40,8 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::{SecretKey, random_token};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
-use autoxide_kernel::unstable::tenancy::link_token;
+use autoxide_kernel::tenancy::TenantDirectory;
+use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -455,11 +455,7 @@ impl OidcService {
                 }
                 // Tự liên kết là ghi dữ liệu của khách (liên kết mới): khách chỉ đọc thì không, như tạo tài khoản bên
                 // dưới. Đăng nhập bằng liên kết đã có vẫn được.
-                autoxide_kernel::unstable::tenancy::ensure_writable_from_token(
-                    tenant,
-                    &self.entitlements,
-                )
-                .await?;
+                self.tenants.ensure_writable(tenant).await?;
                 self.link(tenant, user.id, provider, external, "verified_email", None).await?;
                 Ok(user.id)
             }
@@ -471,11 +467,7 @@ impl OidcService {
                     .ok_or_else(email_unverified)?;
                 // Đăng nhập vẫn được ở khách chỉ đọc; tạo tài khoản mới thì không. Khách lấy từ `state` (request không
                 // nêu khách) không qua chốt của kernel: kiểm ở đây.
-                autoxide_kernel::unstable::tenancy::ensure_writable_from_token(
-                    tenant,
-                    &self.entitlements,
-                )
-                .await?;
+                self.tenants.ensure_writable(tenant).await?;
                 self.signup(tenant, provider, external, realm, email).await
             }
         }

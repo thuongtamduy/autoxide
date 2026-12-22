@@ -353,9 +353,9 @@ async fn rest_so_cua_toi_va_quyen_cua_quan_tri() {
         let services = crate::testing::services(test).await;
         let sms = Arc::new(FakeSmsSender::new());
         let sender: Arc<dyn SmsSender> = sms.clone();
-        let mailer: Arc<dyn autoxide_kernel::unstable::mail::Mailer> = services.mails.clone();
+        let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
         let app = TestApp::builder(test)
-            .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
+            .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
             .provide::<dyn SmsSender>(sender)
             .module(crate::module())
             .build()
@@ -563,7 +563,7 @@ async fn job_don_bo_so_cho_het_han() {
             1,
         )
         .declared_by(&crate::testing::manifest());
-        crate::cleanup::Cleanup { spam: None, signups: None }.run(&context).await.unwrap();
+        crate::cleanup::Cleanup { signups: None }.run(&context).await.unwrap();
 
         let rows: Vec<(Option<String>, Option<String>, Option<String>)> =
             autoxide_testkit::all_tenants(&services.database)

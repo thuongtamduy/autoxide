@@ -31,9 +31,9 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::tenancy::link_token;
 use uuid::Uuid;
 
 use crate::downloads::Download;

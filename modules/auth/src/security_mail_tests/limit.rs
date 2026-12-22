@@ -101,6 +101,15 @@ impl Mailer for FailsOnce {
         }
         self.inner.send(tenant, mail).await
     }
+
+    async fn send_in(
+        &self,
+        _: &autoxide_kernel::db::TenantTx,
+        tenant: &TenantContext,
+        mail: Mail,
+    ) -> Result<(), Error> {
+        self.send(tenant, mail).await
+    }
 }
 
 #[tokio::test]

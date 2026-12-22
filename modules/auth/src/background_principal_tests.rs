@@ -198,7 +198,7 @@ async fn job_don_khong_xoa_ngay_phien_chi_het_han() {
             1,
         )
         .declared_by(&crate::testing::manifest());
-        crate::cleanup::Cleanup { spam: None, signups: None }.run(&context).await.unwrap();
+        crate::cleanup::Cleanup { signups: None }.run(&context).await.unwrap();
 
         let authenticator = app.modules().api::<dyn Authenticator>().unwrap();
         assert!(authenticator.session_active(&tenant, ada.id, recent.session_id).await.unwrap());

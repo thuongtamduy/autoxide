@@ -17,8 +17,8 @@ use crate::time::Timestamp;
 use super::NAME;
 
 /// Helper tables of the kernel module itself: `kernel.setting_changed` and the other kernel events, the kernel's jobs
-/// (`kernel.verify_domains`…).
-const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs];
+/// (`kernel.verify_domains`…), the shared rate-limit counters.
+const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs, HelperTable::Throttle];
 
 pub(crate) struct CreateKernel;
 
@@ -32,14 +32,11 @@ impl Migration for CreateKernel {
         plan.data(SeedMain);
         tenant::create(plan);
         crate::migration::helper_tables(plan, NAME, HELPERS);
-        // Bảng đếm rate limit theo API key dùng chung mọi máy chủ.
-        crate::throttle::create_table(plan, NAME);
     }
 
     fn down(&self, plan: &mut Plan) {
         // Kiểm trước, bỏ bảng sau, cùng transaction của migration: còn khoá của khách thì không bảng nào bị bỏ.
         plan.data(crate::security::keys::schema::RefuseKeyLoss);
-        crate::throttle::drop_table(plan, NAME);
         crate::migration::drop_helper_tables(plan, NAME, HELPERS);
         tenant::drop(plan);
         control::drop(plan);

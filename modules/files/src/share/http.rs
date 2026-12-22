@@ -13,10 +13,10 @@ use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::routes;
+use autoxide_kernel::tenancy::OptionalTenant;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::http::{IsHead, StreamedDownload};
-use autoxide_kernel::unstable::tenancy::OptionalTenant;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -250,16 +250,13 @@ async fn download_shared(
     let resolved =
         public.tenants.resolve_link_token(&SHARE_LINK_REASON, request.as_ref(), &token).await?;
     let (tenant, raw) = resolved.ok_or_else(share_link_not_found)?;
-    // Mỗi lượt tải ghi vào database của khách (đếm lượt, audit): khách chỉ đọc thì không phục vụ.
-    autoxide_kernel::unstable::tenancy::ensure_writable_from_token(
-        &tenant,
-        &public.service.entitlements,
-    )
-    .await?;
+    let link = public.service.shared_link(&tenant, raw).await?;
+    // Mỗi lượt tải ghi vào database của khách (đếm lượt, audit): khách chỉ đọc thì không phục vụ. Sau khi token đã đúng.
+    public.tenants.ensure_writable(&tenant).await?;
     let range = RangeRequest::from_headers(&request_headers, head);
     let mut matched = None;
     let unchanged = crate::http::none_match(&request_headers, &mut matched);
-    let shared = public.service.download_shared(&tenant, raw, &range, unchanged).await?;
+    let shared = public.service.download_shared(&tenant, link, &range, unchanged).await?;
     // Người nhận link không đăng nhập: cache dùng chung (proxy) không được giữ (lượt tải phải tới máy chủ để được đếm).
     crate::http::reply(shared.download, matched, "private, no-store", shared.ranges)
 }

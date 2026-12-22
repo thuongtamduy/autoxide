@@ -34,8 +34,8 @@ use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 /// Giá trị `iss` của mọi token Autoxide cấp.
 const ISSUER: &str = "autoxide";
@@ -386,7 +386,7 @@ pub(crate) fn hash_refresh_token(token: &str) -> String {
 }
 
 /// Khách và phần thô của token một lần mà client gửi lại (refresh token, `mfa_token`, token
-/// trong mail): token cấp ra mang khách bằng `autoxide_kernel::unstable::tenancy::link_token` (khách mặc
+/// trong mail): token cấp ra mang khách bằng `autoxide_kernel::tenancy::link_token` (khách mặc
 /// định giữ dạng cũ, khách khác `t<ID khách>.<phần thô>`), nên tra được ở database của đúng khách
 /// TRƯỚC khi tra bản băm của phần thô — kể cả khi request tới tên miền chính không header
 /// (`request` là `None`). `None`: token sai dạng, khách không có / không phục vụ được, hay khách

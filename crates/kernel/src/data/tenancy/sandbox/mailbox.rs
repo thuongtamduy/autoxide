@@ -134,6 +134,17 @@ fn short(text: Option<String>) -> Option<String> {
 
 /// Writes a held-back item into the fake mailbox of sandbox `tenant`. Call it outside a transaction.
 pub async fn hold_back(tenant: &TenantContext, message: HeldMessage) -> Result<(), Error> {
+    let write = tenant.db().begin_write().await?;
+    hold_back_in(&write, tenant, message).await?;
+    write.commit().await
+}
+
+/// Like [`hold_back`], in the caller's write transaction: rolled back with it.
+pub(crate) async fn hold_back_in(
+    transaction: &crate::db::TenantTx,
+    tenant: &TenantContext,
+    message: HeldMessage,
+) -> Result<(), Error> {
     let id = Uuid::now_v7();
     let row = MessageRow {
         id,
@@ -146,9 +157,7 @@ pub async fn hold_back(tenant: &TenantContext, message: HeldMessage) -> Result<(
         body: message.body.to_string(),
         created_at: Timestamp::now(),
     };
-    let write = tenant.db().begin_write().await?;
-    write.insert(row).exec().await?;
-    write.commit().await?;
+    transaction.insert(row).exec().await?;
     tracing::info!(
         message_id = %id,
         channel = message.channel.as_str(),

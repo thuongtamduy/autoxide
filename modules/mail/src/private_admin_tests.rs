@@ -2,8 +2,8 @@
 //! (kênh dò qua API công khai), thư đi máy chủ SMTP chung, khoá chống trùng theo khoá của từng khách. Chạy trên database
 //! gate đang chọn (SQLite và Postgres).
 
+use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, all_tenants, tool};
 use serde_json::json;

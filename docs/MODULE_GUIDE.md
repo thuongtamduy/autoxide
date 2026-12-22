@@ -72,7 +72,7 @@ impl Module for NotesModule {
 
 | Function | Holds |
 | --- | --- |
-| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `body_limits`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
+| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
 | `configure` | Reads the module's settings (`ConfigReader`) |
 | `start` | Builds the services and registers on `StartContext` what needs them: `subscribe`, `routes`, `tools`, `job`, `task`, `check`, `prompt`, `mcp_resource`, `client_config`, `usage_counter`, `resource_type`, `badge_source`, `shareable`, `import_handler`; `provide` / `require` traits between modules |
 | `dormant` | Personal-data duties of a module that is compiled in but turned off ([below](#personal-data)) |
@@ -110,9 +110,10 @@ parts of the contract have no example in it; read them here.
 - Ids are UUIDv7 made in the application (`Uuid::now_v7()`). Times are UTC. Money: [below](#money).
 - An index for every list and lookup; a unique index for every uniqueness rule — the database, not a prior `SELECT`,
   settles concurrent writes.
-- Event and job tables come from the kernel, in their current shape:
+- Event, job, rate-limit and form-token tables come from the kernel, in their current shape:
   `helper_tables(plan, "<module>", &[HelperTable::Events, HelperTable::Jobs])` in `up`, `drop_helper_tables` with the
-  same list in `down`. Ask only for what the module uses; one needed after a release is a new migration.
+  same list in `down` (also `HelperTable::Throttle`, `HelperTable::AntispamNonces`: [Public forms](#public-forms)). Ask
+  only for what the module uses; one needed after a release is a new migration.
 - Records: `#[derive(Record)]` (`modules/notes/src/entity.rs`), listed in `Manifest::records`, queried through
   `autoxide_kernel::db`: `tenant.db().read()` for reads, `read_latest()` for data that leads to a write,
   `tenant.db().begin_write()` for writes that go together. Keep write transactions short: no network calls, no
@@ -373,6 +374,74 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
 - **Breaking change**: a new endpoint, the old one in `Manifest::deprecations`. `cargo xtask api-diff` reports
   breaks (refuses them from `1.x`).
 
+### Public forms
+
+An endpoint strangers write to (contact, sign-up, comment) uses three parts of the stable contract: a body limit of its
+own, `antispam::SpamGuard` (signed form token, ALTCHA challenge, honeypot, one record per token) and `throttle::Throttle`
+(limits counted in the database, per tenant). Compiled and tested in `crates/kernel/tests/integration/public_form.rs`.
+
+```rust
+// migration: the tables behind both; the kernel deletes their old rows by itself
+helper_tables(plan, "forms", &[HelperTable::Throttle, HelperTable::AntispamNonces]);
+
+// Module::start
+let hour = Duration::from_secs(3600);
+let contacts = Arc::new(Contacts {
+    guard: context.require::<SpamGuard>()?,
+    limits: Limits::default()
+        .ip(Some(Throttle::new("forms", 20, hour)?))      // per address block
+        .email(Some(Throttle::new("forms", 5, hour)?))
+        .user(Some(Throttle::new("forms", 60, hour)?)),   // a signed-in caller, who skips the rest: required
+});
+let form: Routes<Arc<Contacts>> = routes![contact];
+context.routes(form.body_limit(64 * 1024).no_store().merge(routes![/* the others */]).with_state(contacts))?;
+
+// service; the handler is `public` and takes `Option<Principal>`, `ClientInfo`, `ValidJson<ContactRequest>`
+let submission = Submission::new("forms:contact", client) // <module>:<form>
+    .principal(principal)
+    .honeypot(input.website.as_deref())                   // a field the page hides from people
+    .form_token(input.form_token.as_deref())
+    .challenge(input.challenge.as_deref())
+    .email(Some(&input.email))
+    .content(Some(&input.message));
+let checked = self.guard.check(tenant, &submission, &self.limits).await?; // BEFORE the write transaction
+let held = match &checked.verdict {
+    Verdict::Accept => false,
+    Verdict::Quarantine { .. } => true,            // store it, held for review
+    Verdict::Discard { .. } => return Ok(()),      // store nothing
+};
+let transaction = tenant.db().begin_write().await?;
+transaction.insert(Message { id, held, /* … */ }).exec().await?;
+match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: a token makes one record
+    Claim::New => transaction.commit().await,
+    Claim::Replay { .. } => transaction.rollback().await,         // a resend: already stored
+}
+```
+
+- Answer the same (`Queued`: 202, no body) whatever the verdict, so a bot learns nothing. Only errors a person can act on
+  leave `check`: `400 antispam.*` (reload the form), 429 for a signed-in caller. Name them in the endpoint's `responses`.
+- The page fetches `GET /api/v1/antispam/token?scope=forms:contact` when it SHOWS the form (never into cached HTML),
+  solves `challenge` with the ALTCHA widget when it is not `null`, and sends both. The installation turns the challenge
+  on (`AUTOXIDE_ANTISPAM_CHALLENGE=altcha`); the module changes nothing.
+- A used token gets through `check` and is caught by `claim`: between them do nothing costly and nothing that leaves the
+  transaction (a mail, a partner call) — record an event or enqueue a job in the transaction.
+- A limit of your own on any endpoint, before a write transaction, never inside one: over the limit is
+  `Ok(Outcome::Limited)`, not an `Err`, so match on it:
+
+  ```rust
+  if let Outcome::Limited { retry_after } = throttle.hit(tenant, &address_key("lookup", ip)).await? {
+      return Err(Error::too_many_requests("forms.rate_limited", "Wait {seconds} seconds, then try again.")
+          .with_param("seconds", retry_after)
+          .with_retry_after(retry_after));
+  }
+  ```
+
+  The key of an address always comes from `address_key` (rule `address-key`).
+- A module that declares `Manifest::relocation` lists both tables there: `.ephemeral(&["forms_throttle",
+  "forms_antispam_nonces"])`.
+- Tests: `.setting("AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS", "0")` (a form sent within 3 seconds is held for review), then
+  fetch the token through `TestApp`.
+
 ## MCP tools
 
 `src/tools.rs` (`modules/notes/src/tools.rs`): `Tool::new(name, description, handler)`, registered with
@@ -399,8 +468,8 @@ Everything a module declares is listed at `GET /api/v1/kernel/modules`; GraphQL 
 
 A request must not cost far more than its size. The kernel caps what it can; per-item work is the module's budget.
 
-- [ ] **Bytes**: bodies stop at `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB); a route that needs more declares it in
-      `Manifest::body_limits` (`BodyLimit`), e.g. uploads.
+- [ ] **Bytes**: bodies stop at `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB); a route that needs more (an upload) or less
+      ([a public form](#public-forms)) says so with `Routes::body_limit(bytes)`: 413 `payload_too_large` beyond it.
 - [ ] **Items**: every JSON array (items) and object (keys) of a `ValidJson<T>` body or tool input holds at most
       `Validate::MAX_ITEMS` (1000), checked before parsing; tools show it in `inputSchema`. Raise it only for a bulk
       endpoint, with `#[validate(max_items = N)]` on `T` (the outermost input type; on a nested struct it has no
@@ -488,6 +557,32 @@ other number. To react when an account stops being verified (hide its posts), su
 **ask `phone(…)` again** for the account in the event's subject (`auth.user:<id>`). The payloads of the two phone events
 carry the number: do not read, log or store it. In tests: `FakeAccountVerification`.
 
+## Mail and links in mail
+
+Take `context.require::<dyn Mailer>()` and `context.require::<SiteLinks>()` in `start` (register after `mail`; no feature
+needed).
+
+- **Send with the write it belongs to:** `mailer.send_in(&transaction, &tenant, mail)` in the transaction that inserts
+  the row: rolled back, nothing is sent; committed, it is queued once. No job of your own. An
+  attachment that cannot be read shows only after the commit (dead-letter queue), not to the caller, and mail with a
+  private recipient is refused: use `send` for those. `mailer.send(&tenant, mail)`
+  is for mail that follows from no write; never call it while holding a transaction.
+- **Text:** a `MailTemplate` (English in code, translations in `locales/`). `Mail::dedupe_key("<module>.<kind>:<id>")`
+  drops a repeat and comes back in the event `mail::DELIVERY_FAILED`, which never carries the address: use the id of
+  your own row to find the recipient, and stop mailing it only when `hard` is `true`.
+- **Link to a page of the tenant's site:** `SiteLinks::link` with a `TenantSetting::link`, asked for each mail: it checks
+  the tenant's domain again and falls back to the server's page.
+- **Link to the API itself** (one-click unsubscribe, RFC 8058): `PublicUrl::link`; the mailbox POSTs to it with no
+  header, so the token must carry the tenant.
+- **Token:** `random_token(32)`, store `sha256(raw)` with an expiry in the tenant's table, put `link_token(&tenant,
+  &raw)` in the link. The endpoint is a `public` `POST` (mail scanners open every
+  link with `GET`: the page of the link sends the `POST`), takes `OptionalTenant`, and in this order: `resolve_link_token` (a
+  reason declared in `Manifest::cross_tenant`), look the hash up in the tenant returned through `read_latest()` (not
+  expired, not used), `TenantDirectory::ensure_writable`, then an `UPDATE … WHERE used_at IS NULL` that must change one
+  row. Every failure before `ensure_writable` gets one and the same error. Withdrawing consent must work in a read-only
+  tenant too: skip `ensure_writable` there and mark the route with `Routes::allowed_while_read_only`.
+  Example: `crates/kernel/tests/integration/tenant_link_tokens.rs`.
+
 ## Personal data
 
 - Implement `PersonalData` (the user's data as JSON, no secrets) and contribute it: it appears in
@@ -564,7 +659,6 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
   (`ACME_…`) elsewhere.
 - **Jobs**: handlers with `context.job`, recurring ones in `Manifest::schedules`, enqueue with `JobQueue`. Handlers
   are retried, so they must be safe to run twice.
-- **Body limits** above the default: `Manifest::body_limits` (unstable tier).
 - **Client configuration** (`context.client_config`, `ClientSection`): shown without sign-in at
   `GET /api/v1/kernel/client-config` — never a secret.
 - **Doctor checks** (`context.check`): read-only probes for what an installer can get wrong (`modules/files/src/doctor.rs`).
@@ -650,7 +744,7 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 - Work that runs later as a person: `.publish_users()` on the builder, then `app.users()` demotes (`set`), removes
   (`remove`), revokes an API key (`revoke`) or signs out (`sign_in` before the request, `end_session` after), and
   `PrincipalSnapshot::recheck` must refuse the work (`crates/testkit/tests/integration/sessions.rs`).
-- Fakes: `FakeTenantSettings`, `FakeAccountVerification`; of experimental contracts, behind the test kit's `unstable` feature: `FakeMailer`,
+- Fakes: `FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`; of experimental contracts, behind the test kit's `unstable` feature:
   `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
   and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature
   (dev-dependency only).

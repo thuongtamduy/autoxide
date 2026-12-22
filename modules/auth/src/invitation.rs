@@ -17,12 +17,12 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
+use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantDirectory;
+use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Duration;
-use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
-use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -152,7 +152,7 @@ pub(crate) struct Invitations {
     pub outbox: Outbox,
     pub tenants: TenantDirectory,
     /// Link theo tên miền của khách (`kernel.public_url`).
-    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
+    pub links: autoxide_kernel::tenancy::SiteLinks,
     /// Trang của giao diện, có `{token}`; `None`: mail chứa token.
     pub url: Option<String>,
     /// `AUTOXIDE_AUTH_INVITATION_DAYS`.
@@ -477,8 +477,7 @@ impl Invitations {
         let invitation = self.find(&tenant, id).await.map_err(|_| invalid())?;
         // Khách lấy từ token (request không nêu khách) không qua chốt "khách chỉ đọc" của kernel: kiểm ở đây — sau khi
         // token đã đúng, để token bịa không dò được khách nào đang chỉ đọc.
-        autoxide_kernel::unstable::tenancy::ensure_writable_from_token(&tenant, &self.entitlements)
-            .await?;
+        self.tenants.ensure_writable(&tenant).await?;
         if !invitation.open(Timestamp::now()) {
             return Err(invalid().with_reason("closed"));
         }

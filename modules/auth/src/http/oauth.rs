@@ -32,25 +32,15 @@ use crate::permissions::{OAUTH_GRANTS_MANAGE, OAUTH_GRANTS_READ};
 /// (`{error, error_description}`).
 const MAX_BODY: usize = 16 * 1024;
 
-/// Trần đọc của lớp HTTP cho ba route đó (khai qua `Manifest::body_limits`): kernel ngừng đọc thân lớn hơn mức này và
+/// Trần đọc của lớp HTTP cho ba route đó (khai qua `Routes::body_limit`): kernel ngừng đọc thân lớn hơn mức này và
 /// trả 413 (`payload_too_large`) trước khi tới handler. Đặt trên [`MAX_BODY`] để thân hơi quá cỡ vẫn nhận lỗi theo
 /// RFC từ handler; chỉ thân quá xa mới gặp 413 của kernel.
 const READ_LIMIT: usize = 64 * 1024;
 
-/// Giới hạn thân request của các endpoint OAuth (đường dẫn trong module `auth`).
-pub(crate) fn body_limits() -> Vec<autoxide_kernel::unstable::http::BodyLimit> {
-    ["/oauth/token", "/oauth/revoke", "/oauth/register"]
-        .into_iter()
-        .map(|path| autoxide_kernel::unstable::http::BodyLimit::post(path, READ_LIMIT))
-        .collect()
-}
-
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
-    routes![
+    let raw: Routes<Arc<HttpState>> = routes![token, revoke, register];
+    let others = routes![
         authorize,
-        token,
-        revoke,
-        register,
         describe_request,
         approve_request,
         deny_request,
@@ -58,7 +48,8 @@ pub(super) fn routes() -> Routes<Arc<HttpState>> {
         revoke_my_grant,
         list_grants,
         revoke_grant
-    ]
+    ];
+    raw.body_limit(READ_LIMIT).merge(others)
 }
 
 fn service(state: &HttpState) -> Result<&Arc<OAuthService>, Error> {

@@ -15,9 +15,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use uuid::Uuid;
 

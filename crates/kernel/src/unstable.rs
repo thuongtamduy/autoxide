@@ -18,13 +18,11 @@
 // Hợp đồng của bộ nối nhà cung cấp.
 pub use crate::contracts::{provider, push, sms};
 // Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng.
-pub use crate::contracts::{accounts, mail, resource, storage};
+pub use crate::contracts::{accounts, resource, storage};
 pub use crate::data::search;
 pub use crate::ops::{doctor, task};
-pub use crate::security::{
-    antispam, entitlement, idempotency, ip_hash, net, throttle, tls, tokens,
-};
-pub use crate::values::{email, phone, public_url, template};
+pub use crate::security::{entitlement, idempotency, ip_hash, net, tls, tokens};
+pub use crate::values::{email, phone, template};
 // Tính năng chưa chín.
 pub use crate::data::sync;
 pub use crate::ops::{connections, find, work};
@@ -35,6 +33,23 @@ pub use crate::ops::{connections, find, work};
 /// `crate::privacy` (`PersonalData`, `RetentionPolicy`).
 pub mod privacy {
     pub use crate::contracts::privacy::registries::{PersonalDataExport, RetentionCatalog};
+}
+
+/// The experimental part of the spam protection: building a [`SpamGuard`](crate::antispam::SpamGuard) by hand (its
+/// configuration, `SpamGuard::issue`), replacing its challenge or adding a content classifier, and a hash to detect
+/// duplicate content. Protecting a public form stays in [`crate::antispam`].
+pub mod antispam {
+    pub use crate::security::antispam::config::{AntispamConfig, ChallengeKind, FailMode};
+    pub use crate::security::antispam::verifier::{
+        ChallengeOutcome, ChallengeVerifier, Classification, ContentClassifier, IssuedToken,
+        content_hash,
+    };
+}
+
+/// The experimental part of [`crate::throttle`]: the result of `Throttle::take` (several hits at once). With the
+/// feature on, `Throttle` also has `check`, `record` and `purge`.
+pub mod throttle {
+    pub use crate::security::throttle::take::Taken;
 }
 
 /// Trace context on outgoing calls: [`telemetry::propagate`] adds the current span's `traceparent` to a `reqwest`
@@ -195,7 +210,6 @@ pub mod module {
 /// The stable part (declaring routes, input and output types, cache headers) stays in [`crate::http`].
 pub mod http {
     pub use crate::http::app::{API_PREFIX, Api, AppRouter, build};
-    pub use crate::http::body_limit::BodyLimit;
     pub use crate::http::detached::DetachedTasks;
     pub use crate::http::disposition::content_disposition;
     pub use crate::http::extras::Extras;
@@ -239,7 +253,7 @@ pub mod mcp {
 }
 
 /// The experimental part of multi-tenancy: tenant administration, statuses and placements, the database registry,
-/// moving / splitting / merging tenants, sandboxes, custom domains, link tokens and organization-tree
+/// moving / splitting / merging tenants, sandboxes, custom domains and organization-tree
 /// settings. The stable part stays in [`crate::tenancy`].
 pub mod tenancy {
     pub use crate::data::tenancy::admin::view::{
@@ -248,17 +262,13 @@ pub mod tenancy {
     pub use crate::data::tenancy::admin::{TenantAdmin, require_platform};
     pub use crate::data::tenancy::config::TenancyConfig;
     pub use crate::data::tenancy::country::parse_country;
-    pub use crate::data::tenancy::directory::{DatabaseSweep, TenantDirectory};
+    pub use crate::data::tenancy::directory::DatabaseSweep;
     pub use crate::data::tenancy::domains::{
         CHALLENGE_PREFIX, CHALLENGE_VALUE_PREFIX, DOMAINS_MANAGE, DnsTxtLookup, DomainRecord,
         TenantDomain, TenantDomains, normalize_domain,
     };
     pub use crate::data::tenancy::erasure::BeforeTenantErased;
     pub use crate::data::tenancy::exports::TenantExports;
-    pub use crate::data::tenancy::link_token::{
-        OptionalTenant, ensure_writable_from_token, link_token, resolve_link_token,
-        split_link_token,
-    };
     pub use crate::data::tenancy::moves::{
         TENANTS_MOVE, TenantMove, TenantMoveBlocker, TenantMovePlan, TenantMoves,
     };
@@ -280,7 +290,6 @@ pub mod tenancy {
         NewSandbox, SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantKind,
         TenantSandboxes,
     };
-    pub use crate::data::tenancy::settings::links::SiteLinks;
     pub use crate::data::tenancy::settings::system::{
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,
     };

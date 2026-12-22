@@ -25,9 +25,9 @@
 use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::i18n::Language;
+use autoxide_kernel::mail::Mail;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::mail::Mail;
 use uuid::Uuid;
 
 use crate::api::{Channel, Notification, NotificationKind, Outcome, Recipient};

@@ -2,8 +2,8 @@
 //! bản cài mới chưa có ai thì không ai đăng nhập quản lý được, lỗi hay gặp nhất của người tự cài;
 //! và đã đặt khoá ký access token (`AUTOXIDE_AUTH_TOKEN_SECRET`) chưa.
 
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use crate::role::count_active_admins_unlocked;
 

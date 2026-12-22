@@ -443,8 +443,14 @@ async fn ma_sai_pkce_khong_dung_lai_duoc_va_refresh_dung_lai_thu_hoi_truoc_moi_k
 
         // Thân quá trần đọc của lớp HTTP: kernel trả 413 trước khi tới handler.
         let huge = "p".repeat(65 * 1024);
-        let (status, _) = form(&app, "/oauth/token", &[("pad", &huge)]).await;
-        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        for path in ["/oauth/token", "/oauth/revoke", "/oauth/register"] {
+            let (status, body) = form(&app, path, &[("pad", &huge)]).await;
+            assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{path}");
+            assert_eq!(
+                body["code"], "payload_too_large",
+                "{path}: lỗi của kernel, không phải của handler"
+            );
+        }
     })
     .await
     .unwrap();
