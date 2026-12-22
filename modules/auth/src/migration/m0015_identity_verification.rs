@@ -24,6 +24,8 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .column(schema::text("provider"))
                 .column(schema::timestamp_with_time_zone("verified_at"))
                 .column(schema::text_null("reference_hash"))
+                .column(schema::text_null("document"))
+                .column(schema::uuid_null("recorded_by"))
                 .primary_key(["tenant_id", "user_id", "method"])
                 .foreign_key(
                     ForeignKey::new("auth_identity_verification_user_fk")
@@ -32,9 +34,17 @@ impl autoxide_kernel::migration::Migration for Migration {
                         .on_delete(ForeignKeyAction::Cascade),
                 ),
         );
+        // Xoá tài khoản nhân viên thì bỏ ID của họ ở mọi dòng họ đã ghi: index chỉ chứa dòng có người ghi. Không khoá ngoại
+        // (như `created_by` ở bảng khác): tách khách mà nhân viên ghi ở lại khách nguồn thì khoá ngoại chặn cả lượt tách.
+        plan.create_index(
+            Index::new("auth_identity_verification_recorder_idx")
+                .on("auth_identity_verification", ["tenant_id", "recorded_by"])
+                .filter(r#""recorded_by" IS NOT NULL"#),
+        );
     }
 
     fn down(&self, plan: &mut Plan) {
+        plan.drop_index("auth_identity_verification_recorder_idx", "auth_identity_verification");
         plan.drop_table("auth_identity_verification");
     }
 }

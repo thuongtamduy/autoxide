@@ -113,6 +113,8 @@ impl UserService {
             .await?;
         // Liên kết đăng nhập ngoài: không có foreign key, xoá cùng transaction.
         crate::oidc::identity::delete_for_user(&transaction, id).await?;
+        // Lần xác thực danh tính người này đã ghi cho người khác: ở lại, bỏ ID của họ.
+        crate::identity_verification::forget_recorder_in(&transaction, id).await?;
         // Liên kết SCIM: không có foreign key, xoá cùng transaction.
         crate::scim::forget_user(&transaction, id).await?;
         // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập: không để lại thứ mồ côi.

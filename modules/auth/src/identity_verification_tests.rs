@@ -1,54 +1,48 @@
 //! Xác thực danh tính: hợp đồng `IdentityRecorder` (module nối nhà cung cấp ghi) và `AccountVerification::identities`
 //! (module khác hỏi) do `auth` cài; event không mang mã tham chiếu; khoá / xoá tài khoản, cách ly khách, đọc bản vừa
-//! commit, ghi đồng thời, đổi khoá gốc, gộp khách; REST và MCP cho chủ tài khoản và quản trị viên. Chạy trên SQLite và
-//! Postgres.
+//! commit, ghi đồng thời, đổi khoá gốc, gộp khách. REST và MCP: `identity_verification_http_tests`. Chạy trên SQLite và Postgres.
 
 use std::sync::Arc;
 
 use autoxide_kernel::access::{
-    AccountVerification, IdentityMethod, IdentityRecorder, IdentityVerification, Principal,
+    AccountVerification, IdentityMethod, IdentityRecorder, IdentityVerification,
 };
 use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::{NoContent, State, endpoint};
-use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData as _;
-use autoxide_kernel::response::Problem;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
-use autoxide_testkit::{TestDatabase, tool};
+use autoxide_testkit::TestDatabase;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::http::test_support::{PASSWORD, app_built, bearer, call};
+use crate::http::test_support::PASSWORD;
 use crate::identity_verification::{IdentityVerificationRow, IdentityVerificationService};
 use crate::testing::{Services, identity_service, recorded_events};
-use crate::tools::admin_tests::{boss, refused, run};
 use crate::user::NewUser;
 
-const REFERENCE: &str = "tx-7f3a-991";
+pub(crate) const REFERENCE: &str = "tx-7f3a-991";
 
-fn new_user(email: &str) -> NewUser {
+pub(crate) fn new_user(email: &str) -> NewUser {
     NewUser { email: email.to_owned(), name: "Ada".to_owned(), password: Some(PASSWORD.to_owned()) }
 }
 
-async fn person(services: &Services, tenant: &TenantContext, email: &str) -> Uuid {
+pub(crate) async fn person(services: &Services, tenant: &TenantContext, email: &str) -> Uuid {
     services.users.create(tenant, Actor::system(), new_user(email)).await.unwrap().id
 }
 
 /// Giờ cố định trong quá khứ: so được từng giá trị, và không bị kéo về "bây giờ".
-fn at(second: i64) -> Timestamp {
+pub(crate) fn at(second: i64) -> Timestamp {
     Timestamp::parse_rfc3339("2026-10-01T08:00:00Z").unwrap() + Duration::from_secs(second)
 }
 
-fn owner(method: IdentityMethod, second: i64) -> IdentityVerification {
+pub(crate) fn owner(method: IdentityMethod, second: i64) -> IdentityVerification {
     IdentityVerification::by_owner(method, "acme", at(second)).unwrap()
 }
 
-async fn record(
+pub(crate) async fn record(
     service: &IdentityVerificationService,
     tenant: &TenantContext,
     user: Uuid,
@@ -58,14 +52,18 @@ async fn record(
 }
 
 /// Câu trả lời như module khác nhận: qua trait của kernel.
-async fn ask(services: &Services, tenant: &TenantContext, user: Uuid) -> Vec<IdentityVerification> {
+pub(crate) async fn ask(
+    services: &Services,
+    tenant: &TenantContext,
+    user: Uuid,
+) -> Vec<IdentityVerification> {
     let accounts: Arc<dyn AccountVerification> =
         Arc::new(crate::testing::phone_service(services, None, None));
     accounts.identities(tenant, user).await.unwrap()
 }
 
 /// Payload của các event tên `name`.
-async fn payloads(services: &Services, name: &str) -> Vec<Value> {
+pub(crate) async fn payloads(services: &Services, name: &str) -> Vec<Value> {
     let events = recorded_events(&services.database).await;
     events
         .iter()
@@ -423,6 +421,8 @@ async fn ban_xuat_du_lieu_ca_nhan_co_xac_thuc_danh_tinh() {
                 "by_owner": true,
                 "provider": "acme",
                 "verified_at": serde_json::to_value(at(0)).unwrap(),
+                "document": null,
+                "recorded_by": null,
                 "provider_reference_hash_kept": true,
             }])
         );
@@ -487,210 +487,6 @@ async fn gop_khach_thi_xac_thuc_di_theo_tai_khoan() {
         assert_eq!(accounts.identities(&target, ada).await.unwrap(), [identity]);
         assert_eq!(accounts.identities(&target, copied.id).await.unwrap(), [later]);
         assert!(!identities.matches_reference(&target, ada, "acme", REFERENCE).await.unwrap());
-    })
-    .await
-    .unwrap();
-}
-
-// Hai module như ở repo riêng, chỉ dùng hợp đồng ổn định của kernel: một bên nối nhà cung cấp (giả), một bên chỉ cho
-// tài khoản đã xác thực đăng bài.
-
-/// Finish verifying your identity with the provider (fake: every answer is genuine).
-#[endpoint(
-    put,
-    path = "/confirmation",
-    signed_in,
-    responses(
-        (status = 204, description = "Verified."),
-        (status = 403, description = "Refused.", body = Problem),
-    )
-)]
-async fn confirm(
-    State(identities): State<Arc<dyn IdentityRecorder>>,
-    tenant: TenantContext,
-    principal: Principal,
-) -> Result<NoContent, Error> {
-    let identity = owner(IdentityMethod::ElectronicId2, 0);
-    let actor = Actor::from(&principal);
-    identities.record(&tenant, actor, principal.user_id(), identity, Some(REFERENCE)).await?;
-    Ok(NoContent)
-}
-
-struct AcmeId;
-
-impl Module for AcmeId {
-    fn manifest(&self) -> Manifest {
-        Manifest::new("acmeid", "")
-    }
-
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let identities = context.require::<dyn IdentityRecorder>()?;
-        context.routes(autoxide_kernel::routes![confirm].with_state(identities))
-    }
-}
-
-/// Post something: only accounts linked to an electronic identification account.
-#[endpoint(
-    put,
-    path = "/post",
-    signed_in,
-    responses(
-        (status = 204, description = "Posted."),
-        (status = 403, description = "Not verified.", body = Problem),
-    )
-)]
-async fn post(
-    State(accounts): State<Arc<dyn AccountVerification>>,
-    tenant: TenantContext,
-    principal: Principal,
-) -> Result<NoContent, Error> {
-    let identities = accounts.identities(&tenant, principal.user_id()).await?;
-    if identities.iter().any(IdentityVerification::owner_linked_electronic_id) {
-        return Ok(NoContent);
-    }
-    Err(Error::forbidden("forum.identity_not_verified", "Verify your identity first."))
-}
-
-struct Forum;
-
-impl Module for Forum {
-    fn manifest(&self) -> Manifest {
-        Manifest::new("forum", "")
-    }
-
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let accounts = context.require::<dyn AccountVerification>()?;
-        context.routes(autoxide_kernel::routes![post].with_state(accounts))
-    }
-}
-
-/// Đi trọn: người dùng cuối xác thực qua module nhà cung cấp, đăng bài được, xem trạng thái của mình; quản trị viên xem
-/// và gỡ thì hết đăng được. REST và MCP như nhau; thiếu permission thì từ chối.
-#[tokio::test]
-async fn module_ngoai_ghi_module_khac_hoi_chu_xem_quan_tri_go() {
-    TestDatabase::run(async |test| {
-        let (app, services) =
-            app_built(test, false, |builder| builder.module(AcmeId).module(Forum)).await;
-        let tenant = services.tenant.clone();
-        let input = new_user("buyer@example.com");
-        let buyer =
-            services.users.create_end_user(&tenant, Actor::system(), input).await.unwrap().id;
-        let login =
-            json!({"email": "buyer@example.com", "password": PASSWORD, "realm": "end_user"});
-        let (_, _, login) = call(&app, "POST", "/login", None, Some(login)).await;
-        let session = format!("Bearer {}", login["data"]["access_token"].as_str().unwrap());
-        let token = session.trim_start_matches("Bearer ");
-        let put = async |path: &str| {
-            app.put(path).token(token).send().await.unwrap().status_code().as_u16()
-        };
-        let mine = "/me/identity-verification";
-        let theirs = format!("/users/{buyer}/identity-verification");
-
-        assert_eq!(put("/api/v1/forum/post").await, 403);
-        let (status, _, before) = call(&app, "GET", mine, Some(&session), None).await;
-        assert_eq!(status, 200);
-        assert_eq!(before["data"], json!({"verifications": []}));
-        assert_eq!(put("/api/v1/acmeid/confirmation").await, 204);
-        assert_eq!(put("/api/v1/forum/post").await, 204);
-        let verified = json!({"verifications": [{
-            "method": "electronic_id_2", "by_owner": true, "provider": "acme",
-            "verified_at": serde_json::to_value(at(0)).unwrap(),
-        }]});
-        let (_, _, seen) = call(&app, "GET", mine, Some(&session), None).await;
-        assert_eq!(seen["data"], verified);
-        let own = app.mcp(token).await.unwrap();
-        let seen = run(&own, "auth.get_identity_verification", json!({})).await;
-        assert_eq!(seen["data"], verified);
-
-        // Người không có permission (nhân sự `ada`, và chính người dùng cuối): không xem, không gỡ qua đường quản trị.
-        let ada = bearer(&app, "ada@example.com", PASSWORD).await;
-        for (who, method) in
-            [(&ada, "GET"), (&ada, "DELETE"), (&session, "GET"), (&session, "DELETE")]
-        {
-            let (status, _, body) = call(&app, method, &theirs, Some(who), None).await;
-            assert_eq!(status, 403, "{method} {body}");
-        }
-
-        let (admin_session, admin) = boss(&app, &services).await;
-        let id = json!({"id": buyer});
-        let (status, _, seen) = call(&app, "GET", &theirs, Some(&admin_session), None).await;
-        assert_eq!((status.as_u16(), &seen["data"]), (200, &verified), "{seen}");
-        let seen = run(&admin, "auth.get_user_identity_verification", id.clone()).await;
-        assert_eq!(seen["data"], verified);
-        // Gỡ đúng một phương thức thì các phương thức khác còn; gõ sai tên tham số thì không gỡ gì.
-        let desk = IdentityVerification::by_operator(IdentityMethod::InPerson, "desk", at(5));
-        record(&identity_service(&services), &tenant, buyer, &desk.unwrap()).await;
-        for (query, expected) in [("?methd=in_person", 400), ("?method=in_person", 204)] {
-            let path = format!("{theirs}{query}");
-            let (status, _, body) = call(&app, "DELETE", &path, Some(&admin_session), None).await;
-            assert_eq!(status, expected, "{query} {body}");
-        }
-        let (_, _, seen) = call(&app, "GET", &theirs, Some(&admin_session), None).await;
-        assert_eq!(seen["data"], verified);
-        assert_eq!(put("/api/v1/forum/post").await, 204);
-        let (status, _, body) = call(&app, "DELETE", &theirs, Some(&admin_session), None).await;
-        assert_eq!(status, 204, "{body}");
-        assert_eq!(put("/api/v1/forum/post").await, 403, "gỡ là hết đăng được ngay");
-        let removed = payloads(&services, "auth.identity_verification_removed").await;
-        assert_eq!(removed.len(), 2);
-        assert!(removed.iter().all(|event| event["after"]["reason"] == "administrator"));
-
-        assert_eq!(put("/api/v1/acmeid/confirmation").await, 204);
-        let gone = run(&admin, "auth.remove_user_identity_verification", id).await;
-        assert_eq!(gone["data"]["removed"], true, "{gone}");
-        assert_eq!(put("/api/v1/forum/post").await, 403);
-        // Không có người đó: 404 ở cả hai đường.
-        let nobody = Uuid::now_v7();
-        let path = format!("/users/{nobody}/identity-verification");
-        for method in ["GET", "DELETE"] {
-            let (status, _, body) = call(&app, method, &path, Some(&admin_session), None).await;
-            assert_eq!((status.as_u16(), &body["code"]), (404, &json!("auth.user_not_found")));
-        }
-        let unknown = tool("auth.get_user_identity_verification", json!({"id": nobody}));
-        assert_eq!(refused(&admin.call_tool(unknown).await.unwrap()), "auth.user_not_found");
-    })
-    .await
-    .unwrap();
-}
-
-/// Người có `auth.identity_verifications.manage` mà thiếu quyền của người kia thì không gỡ được của họ.
-#[tokio::test]
-async fn khong_go_duoc_cua_nguoi_nhieu_quyen_hon() {
-    TestDatabase::run(async |test| {
-        let (app, services) = app_built(test, false, |builder| builder).await;
-        let tenant = services.tenant.clone();
-        let input = new_user("root@example.com");
-        let root = services
-            .users
-            .create_with_roles(&tenant, Actor::system(), input, true)
-            .await
-            .unwrap()
-            .id;
-        let identity = owner(IdentityMethod::ElectronicId2, 0);
-        record(&identity_service(&services), &tenant, root, &identity).await;
-        let ada =
-            services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap().id;
-        let role = crate::role::RoleInput {
-            denies: Vec::new(),
-            requires_mfa: false,
-            name: "identity-desk".to_owned(),
-            description: String::new(),
-            permissions: vec![
-                "auth.identity_verifications.read".to_owned(),
-                "auth.identity_verifications.manage".to_owned(),
-            ],
-            grants: Vec::new(),
-        };
-        let role = services.roles.create(&tenant, Actor::system(), role).await.unwrap().id;
-        services.roles.set_user_roles(&tenant, Actor::system(), ada, vec![role]).await.unwrap();
-        let session = bearer(&app, "ada@example.com", PASSWORD).await;
-        let path = format!("/users/{root}/identity-verification");
-        let (status, _, body) = call(&app, "GET", &path, Some(&session), None).await;
-        assert_eq!(status, 200, "{body}");
-        let (status, _, body) = call(&app, "DELETE", &path, Some(&session), None).await;
-        assert_eq!(status, 403, "{body}");
-        assert_eq!(body["code"], "auth.target_has_more_permissions");
-        assert_eq!(ask(&services, &tenant, root).await, [identity]);
     })
     .await
     .unwrap();

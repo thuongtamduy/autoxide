@@ -1,15 +1,16 @@
 //! Tài khoản đã xác thực danh tính (bảng `auth_identity_verification`, một dòng cho mỗi phương thức): phương thức, nhà
 //! cung cấp, lúc xác thực, chủ tự làm hay người khác ghi hộ. KHÔNG có số định danh, họ tên, ngày sinh.
 //!
-//! - Ghi: module nối nhà cung cấp (repo riêng) gọi hợp đồng ổn định [`IdentityRecorder`] của kernel. `auth` không gọi
-//!   mạng, không biết nhà cung cấp nào.
+//! - Ghi, hai đường: module nối nhà cung cấp (repo riêng) gọi hợp đồng ổn định [`IdentityRecorder`] của kernel; nhân
+//!   viên có permission riêng ghi "đã đối chiếu giấy tờ" ([`verify_in_person`](IdentityVerificationService::verify_in_person)),
+//!   phương thức có sẵn duy nhất. `auth` không gọi mạng, không biết nhà cung cấp nào.
 //! - Đọc: module khác qua `AccountVerification::identities`; chủ tài khoản và quản trị viên qua REST / MCP.
 //! - Không bao giờ dùng để đăng nhập, khôi phục tài khoản hay làm yếu tố thứ hai (NĐ 69/2024/NĐ-CP Điều 19 khoản 4: kết
 //!   quả xác thực không có giá trị làm yếu tố xác thực trong giao dịch khác).
 //! - Mã tham chiếu của nhà cung cấp chỉ lưu HMAC gắn với khách, tài khoản và nhà cung cấp: bảng bị lộ thì không dò
 //!   ngược, không nối được hai tài khoản của cùng một người.
 
-use autoxide_kernel::access::{IdentityMethod, IdentityRecorder, IdentityVerification};
+use autoxide_kernel::access::{IdentityMethod, IdentityRecorder, IdentityVerification, Principal};
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
@@ -30,6 +31,40 @@ pub(crate) const BY_PROVIDER: &str = "provider";
 pub(crate) const BY_ADMINISTRATOR: &str = "administrator";
 pub(crate) const LOCKED_OUT: &str = "locked_out";
 
+/// Tên nhà cung cấp của lần nhân viên đối chiếu giấy tờ bằng chức năng có sẵn.
+pub(crate) const BUILT_IN_PROVIDER: &str = "autoxide";
+
+/// The kind of identity document staff compared with the person.
+//
+// Chỉ LOẠI giấy tờ, không bao giờ số giấy tờ. `Schema`: `///` ở đây vào OpenAPI nên viết tiếng Anh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, autoxide_kernel::http::Schema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IdentityDocument {
+    /// National identity card.
+    IdentityCard,
+    /// Passport.
+    Passport,
+    /// Another official document.
+    Other,
+}
+
+impl IdentityDocument {
+    const fn code(self) -> &'static str {
+        match self {
+            IdentityDocument::IdentityCard => "identity_card",
+            IdentityDocument::Passport => "passport",
+            IdentityDocument::Other => "other",
+        }
+    }
+}
+
+/// Phần chỉ lần ghi hộ mới có.
+#[derive(Debug, Default)]
+struct RecordedBy {
+    document: Option<IdentityDocument>,
+    staff: Option<Uuid>,
+}
+
 /// Một dòng của `auth_identity_verification`; khoá chính ghép (khách, tài khoản, phương thức).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "auth_identity_verification", scope = tenant)]
@@ -44,6 +79,10 @@ pub(crate) struct IdentityVerificationRow {
     pub verified_at: Timestamp,
     /// HMAC-SHA256 (hex) của mã tham chiếu; không bao giờ mã thô.
     pub reference_hash: Option<String>,
+    /// Loại giấy tờ nhân viên đã đối chiếu (`IdentityDocument::code`).
+    pub document: Option<String>,
+    /// Nhân viên ghi, chỉ khi ghi bằng chức năng có sẵn; `None` sau khi tài khoản của họ bị xoá.
+    pub recorded_by: Option<Uuid>,
 }
 
 impl IdentityVerificationRow {
@@ -64,6 +103,7 @@ impl IdentityVerificationRow {
             by_owner: self.by_owner,
             provider: self.provider.clone(),
             verified_at: self.verified_at,
+            document: self.document.clone(),
         }
     }
 }
@@ -82,7 +122,8 @@ pub(crate) async fn current(
     latest_rows(tenant, user_id).await?.iter().map(IdentityVerificationRow::verification).collect()
 }
 
-async fn latest_rows(
+/// Như [`current`], cả phần chỉ REST / MCP cho thấy (loại giấy tờ, nhân viên ghi).
+pub(crate) async fn latest_rows(
     tenant: &TenantContext,
     user_id: Uuid,
 ) -> Result<Vec<IdentityVerificationRow>, Error> {
@@ -115,17 +156,64 @@ impl IdentityVerificationService {
             .await?;
         transaction.commit().await
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl IdentityRecorder for IdentityVerificationService {
-    async fn record(
+    /// Nhân viên `principal` ghi đã đối chiếu giấy tờ `document` của `user_id` với chính người đó (người gọi đã kiểm
+    /// permission và quyền trên tài khoản kia). Phải là người thật của khách này, đang đăng nhập (key hay agent không
+    /// nhìn được giấy tờ), và không phải cho chính mình.
+    pub(crate) async fn verify_in_person(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        user_id: Uuid,
+        document: IdentityDocument,
+    ) -> Result<(), Error> {
+        crate::access::require_session(principal)?;
+        crate::access::require_home_account(principal)?;
+        let staff = principal.user_id();
+        if self.same_person(tenant, staff, user_id).await? {
+            return Err(Error::forbidden(
+                "auth.identity_self_verification",
+                "You cannot verify your own identity. Ask another member of staff to check your documents.",
+            ));
+        }
+        let identity = IdentityVerification::by_operator(
+            IdentityMethod::InPerson,
+            BUILT_IN_PROVIDER,
+            Timestamp::now(),
+        )?;
+        let by = RecordedBy { document: Some(document), staff: Some(staff) };
+        self.store(tenant, Actor::from(principal), user_id, identity, None, by).await
+    }
+
+    /// Hai tài khoản là một, hay cùng email: email chỉ duy nhất trong từng loại tài khoản, nên một người có thể có cả tài
+    /// khoản nhân sự lẫn tài khoản người dùng cuối với cùng email. Đọc bản vừa commit: quyết định một lần ghi.
+    async fn same_person(
+        &self,
+        tenant: &TenantContext,
+        staff: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, Error> {
+        if staff == user_id {
+            return Ok(true);
+        }
+        let users = tenant
+            .db()
+            .read_latest()
+            .find::<UserRow>()
+            .filter(UserRow::ID.is_in([staff, user_id]))
+            .all()
+            .await?;
+        Ok(matches!(users.as_slice(), [a, b] if !a.email.is_empty() && a.email == b.email))
+    }
+
+    async fn store(
         &self,
         tenant: &TenantContext,
         actor: Actor,
         user_id: Uuid,
         identity: IdentityVerification,
         reference: Option<&str>,
+        by: RecordedBy,
     ) -> Result<(), Error> {
         // Khoá băm lấy TRƯỚC transaction ghi: lần đầu trong tiến trình có thể phải đọc khoá gốc từ database.
         let reference_hash = match reference.map(str::trim).filter(|given| !given.is_empty()) {
@@ -149,6 +237,8 @@ impl IdentityRecorder for IdentityVerificationService {
             provider: identity.provider().to_owned(),
             verified_at,
             reference_hash,
+            document: by.document.map(|document| document.code().to_owned()),
+            recorded_by: by.staff,
         };
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng tài khoản: hai lần ghi đồng thời (chưa có dòng xác thực nào để khoá) và lần khoá / nhận / xoá tài
@@ -188,12 +278,14 @@ impl IdentityRecorder for IdentityVerificationService {
                     IdentityVerificationRow::PROVIDER.updated(),
                     IdentityVerificationRow::VERIFIED_AT.updated(),
                     IdentityVerificationRow::REFERENCE_HASH.updated(),
+                    IdentityVerificationRow::DOCUMENT.updated(),
+                    IdentityVerificationRow::RECORDED_BY.updated(),
                 ],
             )
             .exec()
             .await?;
         let before = before.map(|row| row.snapshot());
-        // Chỉ mã tham chiếu đổi: module khác không cần biết.
+        // Chỉ mã tham chiếu hay người ghi đổi: module khác không cần biết.
         if before.as_ref() != Some(&after) {
             let event = events::IdentityVerified { before, after };
             self.outbox
@@ -201,6 +293,20 @@ impl IdentityRecorder for IdentityVerificationService {
                 .await?;
         }
         transaction.commit().await
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl IdentityRecorder for IdentityVerificationService {
+    async fn record(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        user_id: Uuid,
+        identity: IdentityVerification,
+        reference: Option<&str>,
+    ) -> Result<(), Error> {
+        self.store(tenant, actor, user_id, identity, reference, RecordedBy::default()).await
     }
 
     async fn remove(
@@ -290,6 +396,18 @@ pub(crate) async fn remove_in(
         outbox.record(transaction, tenant, actor, events::user_subject(user_id), &event).await?;
     }
     Ok(!chosen.is_empty())
+}
+
+/// Bỏ ID của nhân viên `staff` (tài khoản đang bị xoá) ở mọi lần xác thực họ đã ghi: dữ liệu về người khác thì ở lại, ID
+/// người đã xoá thì không.
+pub(crate) async fn forget_recorder_in(transaction: &TenantTx, staff: Uuid) -> Result<(), Error> {
+    transaction
+        .update::<IdentityVerificationRow>()
+        .set(IdentityVerificationRow::RECORDED_BY, None)
+        .filter(IdentityVerificationRow::RECORDED_BY.eq(Some(staff)))
+        .exec()
+        .await?;
+    Ok(())
 }
 
 /// Tên nhà cung cấp không chứa `:` (`IdentityVerification` kiểm), nên ghép bằng `:` không nhập nhằng.

@@ -64,6 +64,13 @@ pub(crate) const IDENTITY_VERIFICATIONS_MANAGE: Permission = Permission::new(
 )
 .with_risk(Risk::Destructive);
 
+pub(crate) const IDENTITY_VERIFICATIONS_VERIFY: Permission = Permission::new(
+    "auth.identity_verifications.verify",
+    "Record that you compared the identity documents of another user (staff or end user) with the person. Give it only to \
+     staff trained to check documents.",
+)
+.with_risk(Risk::SensitiveData);
+
 pub(crate) const API_KEYS_MANAGE: Permission = Permission::new(
     "auth.api_keys.manage",
     "See the API keys of every user (never their secrets) and revoke any of them, e.g. when a \
@@ -226,6 +233,7 @@ pub(crate) fn all() -> Vec<Permission> {
         PASSKEYS_MANAGE,
         IDENTITY_VERIFICATIONS_READ,
         IDENTITY_VERIFICATIONS_MANAGE,
+        IDENTITY_VERIFICATIONS_VERIFY,
         API_KEYS_MANAGE,
         API_KEYS_APPROVE,
         GUARDRAILS_READ,

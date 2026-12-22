@@ -1033,13 +1033,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Phương thức (`IdentityMethod`): tài khoản định danh điện tử mức 1 / mức 2 / không mức, chip căn cước + khuôn mặt, chữ
   ký số, nhân viên đối chiếu giấy tờ, `Other(tên)` do module đặt (không bao giờ đọc thành phương thức có sẵn). Core
   không quyết phương thức nào đủ: module hỏi `used_any_of(&[…])`; luật mỗi lĩnh vực nhận một kiểu.
+  Có sẵn một phương thức, không cần bên thứ ba (chủ dự án, 22/12/2026, qua điều phối): nhân viên có
+  `auth.identity_verifications.verify` ghi "đã đối chiếu giấy tờ" (`in_person`), lưu loại giấy tờ, thời điểm, người ghi;
+  không số giấy tờ, không ảnh. Chỉ trong phiên đăng nhập và tài khoản của chính khách (key, agent, người vào bằng uỷ quyền
+  hay hỗ trợ thì không), không cho chính mình hay tài khoản cùng email; ghi `by_owner: false`. Xoá tài khoản nhân viên thì
+  bỏ ID của họ. VNeID, chip căn cước, chữ ký số chỉ là phương thức trong chỗ cắm.
   Vì: hợp đồng ghi tách khỏi hợp đồng đọc để module chỉ hỏi không cầm được quyền ghi. Mỗi phương thức một lần xác thực
   hiện tại (nhân viên ghi giấy tờ không xoá mất liên kết VNeID); lịch sử ở audit. Khoá chính ghép (khách, tài khoản,
   phương thức), không `id` riêng: trùng khoá chính thì gộp khách bỏ qua dòng, trùng unique khác thì chặn cả lượt gộp. Mã
   tham chiếu băm gắn với tài khoản: đối soát được với nhà cung cấp mà bảng bị lộ thì không nối được hai tài khoản của một
   người. Khoá tài khoản vì nghi bị chiếm thì gỡ luôn (danh tính có thể là của kẻ chiếm); tách / gộp khách thì đi theo tài
   khoản. Không bao giờ dùng để đăng nhập, khôi phục hay làm yếu tố thứ hai. Permission riêng
-  `auth.identity_verifications.read` / `.manage`, cho cả nhân sự và người dùng cuối.
+  `auth.identity_verifications.read` / `.manage` / `.verify`, cho cả nhân sự và người dùng cuối.
   Luật nào nhận phương thức nào (do AI rà 22/12/2026):
   - NĐ 69/2024 Điều 40 khoản 9: chỉ tài khoản định danh điện tử, không nêu mức, không nêu cách thay thế.
   - NĐ 147/2024 Điều 23 khoản 3 điểm e, Điều 27 khoản 3 điểm b: số di động Việt Nam; chỉ khi người dùng xác nhận không có

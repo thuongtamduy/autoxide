@@ -1,13 +1,16 @@
 //! Endpoint xem / gỡ xác thực danh tính của tài khoản: chủ tài khoản xem của mình, quản trị viên xem và gỡ của người
-//! khác (nhân sự lẫn người dùng cuối). Không có endpoint ghi: chỉ module nối nhà cung cấp ghi, qua `IdentityRecorder`.
+//! khác (nhân sự lẫn người dùng cuối), nhân viên ghi đã đối chiếu giấy tờ. Phương thức khác không có endpoint ghi: chỉ
+//! module nối nhà cung cấp ghi, qua `IdentityRecorder`.
 //! Logic ở `crate::identity_verification`.
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{IdentityVerification, Principal, Realm};
+use autoxide_kernel::access::{Principal, Realm};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::{NoContent, Params, Path, Query, Routes, Schema, State, endpoint};
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
@@ -16,12 +19,16 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::HttpState;
-use crate::permissions::{IDENTITY_VERIFICATIONS_MANAGE, IDENTITY_VERIFICATIONS_READ};
+use crate::identity_verification::{IdentityDocument, IdentityVerificationRow, latest_rows};
+use crate::permissions::{
+    IDENTITY_VERIFICATIONS_MANAGE, IDENTITY_VERIFICATIONS_READ, IDENTITY_VERIFICATIONS_VERIFY,
+};
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
     routes![
         get_identity_verification,
         get_user_identity_verification,
+        verify_user_identity_in_person,
         remove_user_identity_verification
     ]
 }
@@ -49,17 +56,35 @@ pub(crate) struct VerifiedIdentity {
     provider: String,
     /// When the provider verified it.
     verified_at: Timestamp,
+    /// Kind of document staff compared with the person: `identity_card`, `passport` or `other`; `null` for other
+    /// methods. Never its number.
+    #[schema(example = "identity_card")]
+    document: Option<String>,
+    /// Id of the member of staff who compared the documents, for `auth.identity_verifications.read` only; `null` in
+    /// your own view, for other methods, and once that account is deleted.
+    recorded_by: Option<Uuid>,
 }
 
-impl From<Vec<IdentityVerification>> for IdentityVerificationResponse {
-    fn from(identities: Vec<IdentityVerification>) -> Self {
-        let verifications = identities
+/// The identity documents you compared.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VerifyInPersonRequest {
+    /// Kind of document. Never send its number, or anything written on it.
+    document: IdentityDocument,
+}
+
+impl IdentityVerificationResponse {
+    /// `for_staff`: người xem có `auth.identity_verifications.read`; chủ tài khoản không thấy ID nhân viên đã ghi.
+    pub(crate) fn of(rows: Vec<IdentityVerificationRow>, for_staff: bool) -> Self {
+        let verifications = rows
             .into_iter()
-            .map(|identity| VerifiedIdentity {
-                method: identity.method().code().into_owned(),
-                by_owner: identity.is_by_owner(),
-                provider: identity.provider().to_owned(),
-                verified_at: identity.verified_at(),
+            .map(|row| VerifiedIdentity {
+                method: row.method,
+                by_owner: row.by_owner,
+                provider: row.provider,
+                verified_at: row.verified_at,
+                document: row.document,
+                recorded_by: row.recorded_by.filter(|_| for_staff),
             })
             .collect();
         IdentityVerificationResponse { verifications }
@@ -79,8 +104,8 @@ pub(crate) struct RemoveIdentityQuery {
 /// Your identity verification.
 ///
 /// Any signed-in user, for their own account: whether and how an identity provider verified who they are. The server
-/// keeps no identification number, name or birth date from the provider. Verifying is done with the module that
-/// connects the provider, when the server has one.
+/// keeps no identification number, name or birth date. You verify with the module that connects a provider, when the
+/// server has one, or by showing your documents to staff.
 #[endpoint(
     get,
     path = "/me/identity-verification",
@@ -95,8 +120,7 @@ async fn get_identity_verification(
     tenant: TenantContext,
     principal: Principal,
 ) -> Result<Data<IdentityVerificationResponse>, Error> {
-    let identities = crate::identity_verification::current(&tenant, principal.user_id()).await?;
-    Ok(Data { data: identities.into() })
+    Ok(Data { data: of_me(&tenant, &principal).await? })
 }
 
 /// A user's identity verification.
@@ -121,7 +145,7 @@ async fn get_user_identity_verification(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<IdentityVerificationResponse>, Error> {
-    Ok(Data { data: of_user(&state, &tenant, &principal, id).await?.into() })
+    Ok(Data { data: of_user(&state, &tenant, &principal, id).await? })
 }
 
 /// Remove a user's identity verification.
@@ -156,17 +180,86 @@ async fn remove_user_identity_verification(
     Ok(NoContent)
 }
 
+/// Record that you compared a user's identity documents.
+///
+/// Requires `auth.identity_verifications.verify`, a session (not an API key or an app's token), and every permission the
+/// user has. For staff who had the person and their documents in front of them: the account gets the method `in_person`
+/// with `by_owner: false`, the kind of document, the time and your account; doing it again replaces that. Nothing written
+/// on the document is taken. You cannot do it for yourself, nor in a tenant where you have no account. The event
+/// `auth.identity_verified` records it. Whether this method is enough is for each module, and the law it applies.
+#[endpoint(
+    put,
+    path = "/users/{id}/identity-verification/in-person",
+    permission = "auth.identity_verifications.verify",
+    operation_id = "verify_user_identity_in_person",
+    params(("id" = Uuid, Path, description = "Id of the user (staff or end user).")),
+    request_body = VerifyInPersonRequest,
+    responses(
+        (status = 200, description = "The user's identity verifications now.", body = Data<IdentityVerificationResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `auth.identity_verifications.verify` (code `permission_denied`), called with an API key (code `auth.session_required`), you have no account in this tenant (code `auth.home_account_required`), it is your own account or has your email (code `auth.identity_self_verification`), the user has permissions you lack (code `auth.target_has_more_permissions`), or the user signed up by themselves and did not confirm their email yet (code `auth.email_verification_required`).", body = Problem),
+        (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
+        (status = 409, description = "The user is a service account; code `auth.not_a_person`.", body = Problem),
+        (status = 422, description = "`document` is missing or not one of the values; see `errors`.", body = Problem),
+    )
+)]
+async fn verify_user_identity_in_person(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<VerifyInPersonRequest>,
+) -> Result<Data<IdentityVerificationResponse>, Error> {
+    Ok(Data { data: verify_in_person(&state, &tenant, &principal, id, input.document).await? })
+}
+
 // Thân dùng chung của REST và tool MCP: kiểm quyền rồi gọi service.
+
+pub(crate) async fn of_me(
+    tenant: &TenantContext,
+    principal: &Principal,
+) -> Result<IdentityVerificationResponse, Error> {
+    let rows = latest_rows(tenant, principal.user_id()).await?;
+    Ok(IdentityVerificationResponse::of(rows, false))
+}
+
+/// Người dùng `id` có thật, và người gọi có mọi permission của họ.
+async fn check_target(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<(), Error> {
+    let user = state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
+    // Người dùng cuối không bao giờ có role hay permission, nên không có gì để so; `require_covers` chỉ nhận nhân sự.
+    if user.realm != Realm::EndUser {
+        state.roles.require_covers(tenant, principal, id).await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn verify_in_person(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+    document: IdentityDocument,
+) -> Result<IdentityVerificationResponse, Error> {
+    principal.require(&IDENTITY_VERIFICATIONS_VERIFY)?;
+    check_target(state, tenant, principal, id).await?;
+    state.identities.verify_in_person(tenant, principal, id, document).await?;
+    Ok(IdentityVerificationResponse::of(latest_rows(tenant, id).await?, true))
+}
 
 pub(crate) async fn of_user(
     state: &HttpState,
     tenant: &TenantContext,
     principal: &Principal,
     id: Uuid,
-) -> Result<Vec<IdentityVerification>, Error> {
+) -> Result<IdentityVerificationResponse, Error> {
     principal.require(&IDENTITY_VERIFICATIONS_READ)?;
     state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
-    crate::identity_verification::current(tenant, id).await
+    Ok(IdentityVerificationResponse::of(latest_rows(tenant, id).await?, true))
 }
 
 pub(crate) async fn remove_of_user(
@@ -177,10 +270,6 @@ pub(crate) async fn remove_of_user(
     method: Option<&str>,
 ) -> Result<(), Error> {
     principal.require(&IDENTITY_VERIFICATIONS_MANAGE)?;
-    let user = state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
-    // Người dùng cuối không bao giờ có role hay permission, nên không có gì để so; `require_covers` chỉ nhận nhân sự.
-    if user.realm != Realm::EndUser {
-        state.roles.require_covers(tenant, principal, id).await?;
-    }
+    check_target(state, tenant, principal, id).await?;
     state.identities.remove_by_administrator(tenant, Actor::from(principal), id, method).await
 }

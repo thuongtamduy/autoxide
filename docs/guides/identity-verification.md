@@ -1,8 +1,8 @@
 # Verified identity (VNeID and other methods)
 
 The core can remember **that** the identity of an account was verified, and let any module ask. It ships no connection to
-an identity provider and never stores **who** the person is. It takes any method: electronic identification account,
-identity card chip, digital signature, staff check, or one you name. This guide is for the operator who must verify
+an identity provider and never stores **who** the person is. One method is built in (staff compare the documents with the
+person); any other plugs in: electronic identification account, identity card chip, digital signature, or one you name. This guide is for the operator who must verify
 accounts, and for whoever writes the module that does it.
 
 ## Who must do it (Vietnam)
@@ -24,7 +24,7 @@ The duty is on **whoever operates the service**, not on the software. Installing
 | Decree 147/2024 (posting) | A **Vietnamese mobile number**. Only when the user confirms having none: the personal identification number, under the law on electronic identification | [`AccountVerification::phone`](../MODULE_GUIDE.md#other-modules), else `owner_linked_electronic_id()` |
 | Decree 147/2024 (livestream with a commercial purpose) | The **personal identification number**, under the law on electronic identification; a phone number is not enough | `owner_linked_electronic_id()` |
 | E-commerce Law (sellers, livestream sellers, affiliates in Vietnam) | **Electronic authentication** under the law on electronic identification, with name, birth date and identification number (Decree 248/2026, Article 18.1.a) | `owner_linked_electronic_id()`; `IdCardChip` when your provider's service checks those data against the national database |
-| E-commerce Law (foreign sellers, livestream sellers, affiliates) | **Legal documents**: a passport or equivalent valid for 6 more months, a business registration (Decree 248/2026, Article 18.1.b) | `InPerson`, or a method you name (`Other("passport")`) |
+| E-commerce Law (foreign sellers, livestream sellers, affiliates) | **Legal documents**: a passport or equivalent valid for 6 more months, a business registration (Decree 248/2026, Article 18.1.b) | `InPerson` (built in), or a method you name (`Other("passport")`) |
 
 None of these texts names a **digital signature**, or staff comparing papers for a person in Vietnam, as enough on its own:
 use those methods for rules of your own (a contract, an internal policy). Mapping an identification number check to
@@ -34,13 +34,25 @@ Reviewed by AI on 22/12/2026 from the signed originals of the decrees on `datafi
 recognition) and the laws in the Official Gazette; not legal advice. Check for later amendments: a change to Decree 147 was
 in draft.
 
+## Methods: built in, or to plug in
+
+| Method (`code`) | In the core? | What you need |
+| --- | --- | --- |
+| Vietnamese mobile number (`AccountVerification::phone`) | Built in: `PUT /api/v1/auth/me/phone` | An SMS provider module ([adapters](provider-adapters.md)) |
+| Staff compare the documents with the person (`in_person`) | Built in: [below](#staff-check) | Staff holding `auth.identity_verifications.verify`; no provider |
+| Electronic identification account, VNeID (`electronic_id_1`, `electronic_id_2`, `electronic_id`) | To plug in | A module, and a contract with an organization certified for **electronic authentication services** (Decree 69/2024, Articles 22 and 23) |
+| Identity card chip and face, eKYC (`id_card_chip`) | To plug in | A module, and an eKYC service; checking the data against the national database goes through the same kind of certified organization |
+| Digital signature (`digital_signature`) | To plug in | A module, and a licensed **public digital certificate** provider that lets you check the certificate |
+| Your own (`other:<name>`) | To plug in | A module that records it |
+
 ## What the operator does
 
 1. **Sign with a licensed provider.** A private company cannot connect to the national system directly: it goes through an
    organization that holds the Ministry of Public Security's certificate for electronic authentication services (Decree
    69/2024, Articles 19.3, 22 and 23; Article 18.5 as amended). The provider lists its services on the electronic
    identification portal.
-2. **Install or write the module that calls it** ([below](#write-the-provider-module)). Autoxide ships none.
+2. **Install or write the module that calls it** ([below](#write-the-provider-module)). Autoxide ships none. (Steps 1 and
+   2 are not needed for the staff check.)
 3. **Have the person's agreement.** The person confirms each authentication in the national app or by SMS (Decree 69/2024,
    Article 19.3). Your notice still has to say what you keep and why ([personal data](../PRIVACY.md)).
 4. **Do not pass results on.** An authentication result may not be given to another organization or person, except where the
@@ -62,6 +74,7 @@ in draft.
 | `by_owner`: the owner verified themselves, or someone recorded it for them | Name, birth date, sex, address, photo, face data |
 | `provider` (a name the module chooses), `verified_at` | The provider's answer, tokens or certificate |
 | A keyed hash of the provider's reference, bound to the account | The reference itself |
+| Staff check: the kind of document (`identity_card`, `passport`, `other`) and the account of the staff member | Document number, scan |
 
 An account has at most one verification per method; a new one by the same method replaces the old.
 
@@ -80,6 +93,17 @@ your own module.
   longer matches.
 - Events `auth.identity_verified` and `auth.identity_verification_removed` (one per method) carry the kept fields, never
   the reference. A webhook receives them only when its creator holds `auth.read_personal`.
+
+## Staff check
+
+`PUT /api/v1/auth/users/{id}/identity-verification/in-person` with `{"document": "identity_card"}` (or `passport`, `other`);
+MCP `auth.verify_user_identity_in_person`. For staff who had the person and their documents in front of them.
+
+- Needs `auth.identity_verifications.verify`, every permission the user has, a session (an API key or an agent cannot look at a
+  card), and an account in this tenant. Nobody can do it for themselves, nor for an account with their own email.
+- Recorded as `in_person`, `by_owner: false`, provider `autoxide` (do not use that name in a module), with the staff member's
+  account. The person sees the kind of document, not who checked. Deleting the staff account clears it.
+- The server trusts the staff member. Give the permission to few people, and read `auth.identity_verified` in the audit log.
 
 ## Write the provider module
 

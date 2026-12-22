@@ -461,6 +461,10 @@ pub(crate) struct IdentitySnapshot {
     pub provider: String,
     /// When the provider verified it.
     pub verified_at: Timestamp,
+    /// Kind of document staff compared with the person (`identity_card`, `passport`, `other`); absent for other methods.
+    /// Never its number.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<String>,
 }
 
 /// Payload of `auth.identity_verified`.

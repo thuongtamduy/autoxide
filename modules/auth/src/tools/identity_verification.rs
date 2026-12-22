@@ -12,8 +12,11 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::http::HttpState;
-use crate::http::identity_verification::{IdentityVerificationResponse, of_user, remove_of_user};
-use crate::permissions::{IDENTITY_VERIFICATIONS_MANAGE, IDENTITY_VERIFICATIONS_READ};
+use crate::http::identity_verification::{of_me, of_user, remove_of_user, verify_in_person};
+use crate::identity_verification::IdentityDocument;
+use crate::permissions::{
+    IDENTITY_VERIFICATIONS_MANAGE, IDENTITY_VERIFICATIONS_READ, IDENTITY_VERIFICATIONS_VERIFY,
+};
 
 /// A user.
 #[derive(Debug, Deserialize, Validate, Schema)]
@@ -34,6 +37,16 @@ pub(crate) struct RemoveIdentityVerificationInput {
     method: Option<String>,
 }
 
+/// A user whose identity documents you compared.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VerifyInPersonInput {
+    /// Id of the user (staff or end user).
+    id: Uuid,
+    /// Kind of document. Never its number.
+    document: IdentityDocument,
+}
+
 /// The identity verification was removed.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct IdentityVerificationRemoved {
@@ -42,16 +55,14 @@ pub(crate) struct IdentityVerificationRemoved {
 }
 
 pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
-    let (user_get, user_remove) = (state.clone(), state.clone());
+    let (user_get, user_verify, user_remove) = (state.clone(), state.clone(), state.clone());
     vec![
         Tool::new(
             "get_identity_verification",
             "Whether and how an identity provider verified who you are (methods, provider, when); an empty list \
              when it was not. Never an identification number or a name.",
             |tenant: TenantContext, principal: Principal, _: NoInput| async move {
-                let identities =
-                    crate::identity_verification::current(&tenant, principal.user_id()).await?;
-                Ok::<_, Error>(IdentityVerificationResponse::from(identities))
+                of_me(&tenant, &principal).await
             },
         )
         .read_only()
@@ -64,13 +75,27 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                   input: UserIdentityVerificationInput| {
                 let state = user_get.clone();
                 async move {
-                    let identities = of_user(&state, &tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(IdentityVerificationResponse::from(identities))
+                    of_user(&state, &tenant, &principal, input.id).await
                 }
             },
         )
         .read_only()
         .requires(IDENTITY_VERIFICATIONS_READ),
+        Tool::new(
+            "verify_user_identity_in_person",
+            "Record that you, a person on staff, compared a user's identity documents with the person in front of you. \
+             Takes only the kind of document. Not for yourself. Needs a password session and every permission the user \
+             has.",
+            move |tenant: TenantContext, principal: Principal, input: VerifyInPersonInput| {
+                let state = user_verify.clone();
+                async move {
+                    verify_in_person(&state, &tenant, &principal, input.id, input.document).await
+                }
+            },
+        )
+        .idempotent()
+        .requires(IDENTITY_VERIFICATIONS_VERIFY)
+        .not_for_api_keys(),
         Tool::new(
             "remove_user_identity_verification",
             "Remove a user's identity verifications, or only the one by `method`: they stop counting at once; the \
