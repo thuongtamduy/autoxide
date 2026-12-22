@@ -62,6 +62,7 @@
 # TIÊN (fail nhanh), rồi ví dụ module khi cần, rồi clippy, kiểm file sinh (`cargo xtask regen --check`), api-diff, 5, 6, 7, 8.
 #   1. định dạng            cargo fmt --check
 #   2. lint                 cargo clippy, cảnh báo tính là lỗi (`--pr`/`--quick` bỏ khi thay đổi không chạm Rust);
+#                           thêm kernel dựng không feature (chỉ chặn `unused_imports`);
 #                           thêm clippy riêng binary `-p autoxide` (không bật feature `testing` của kernel; gate nhanh:
 #                           bỏ khi bản dựng binary không thấy token nào đổi — `cargo xtask release-clippy
 #                           --needed-since`), và (gate đầy đủ) `cargo check --lib` mọi module một mình
@@ -455,6 +456,11 @@ if runs lint; then
 if [ "$RUST_CHANGED" = true ]; then
   step "lint (cargo clippy)"
   cargo clippy --workspace --all-targets --locked -- -D warnings
+  # Kernel dựng không feature: clippy cả workspace luôn gộp `unstable` / `host` (testkit, module, binary) nên không
+  # thấy `pub use` chỉ dành cho một hạng. Chỉ chặn `unused_imports`: bản dựng này có hàng trăm cảnh báo dead code đúng
+  # bản chất (phần chỉ hạng thử nghiệm / nội bộ gọi tới), nên không dùng được `-D warnings`.
+  step "lint (kernel without features: no unused imports)"
+  cargo rustc -p autoxide-kernel --lib --locked --profile check --no-default-features -- -A warnings -D unused_imports
   # Clippy `--workspace` luôn bật feature `testing` của kernel (testkit là thành viên workspace và khai nó), nên
   # code của binary hay module gọi API chỉ có khi `testing` vẫn qua bước trên. Dựng riêng binary như khi phát hành
   # (không dev-dependency, không `--all-targets`) để `testing` tắt thật.

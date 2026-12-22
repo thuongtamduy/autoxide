@@ -61,6 +61,7 @@ pub use remap::MergeRemap;
 pub(crate) use run::Wiring;
 pub use run::{RelocationInput, TenantRelocations};
 pub(crate) use store::UNFINISHED as RELOCATION_UNFINISHED;
+#[cfg(feature = "unstable")]
 pub use stray::StrayUnit;
 
 /// Splits / merges tenants (platform staff only).

@@ -43,7 +43,9 @@ mod tests;
 pub(crate) use handler::{Erased, erase};
 pub use handler::{ImportBatch, ImportContext, ImportHandler, ImportRow};
 pub(crate) use service::{IMPORT_CANCELLED, IMPORT_CREATED, IMPORT_FINISHED, IMPORTS_MANAGE};
-pub use uploaded::{UploadedFile, UploadedFiles};
+#[cfg(feature = "unstable")]
+pub use uploaded::UploadedFile;
+pub use uploaded::UploadedFiles;
 pub(crate) use wiring::{ImportSettings, Wiring};
 
 /// The type of the values of a column; the kernel checks it before the importer sees the row.
