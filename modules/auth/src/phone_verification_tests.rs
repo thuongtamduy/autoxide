@@ -222,9 +222,9 @@ async fn doc_ban_vua_commit() {
 async fn module_auth_cong_bo_hop_dong() {
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
-        let mailer: Arc<dyn autoxide_kernel::unstable::mail::Mailer> = services.mails.clone();
+        let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
         let app = TestApp::builder(test)
-            .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
+            .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
             .module(crate::module())
             .build()
             .await
