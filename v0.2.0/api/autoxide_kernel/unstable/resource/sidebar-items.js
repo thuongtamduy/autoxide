@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ResourceChange"],"struct":["HistoryLine","Resource","ResourceDirectory","ResourceEvent","ResourceRef"],"trait":["BadgeResolver","RecordHistory","RecordLabels","ResourceResolver"]};

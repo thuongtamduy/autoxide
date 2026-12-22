@@ -1,2 +1,2 @@
-window.ALL_CRATES = ["autoxide","autoxide_kernel","autoxide_testkit"];
-//{"start":21,"fragment_lengths":[10,18,19]}
+window.ALL_CRATES = ["autoxide","autoxide_files","autoxide_kernel","autoxide_testkit"];
+//{"start":21,"fragment_lengths":[10,17,18,19]}

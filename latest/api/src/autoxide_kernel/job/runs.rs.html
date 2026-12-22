@@ -95,7 +95,7 @@
 <a href=#95 id=95 data-nosnippet>95</a>            <span class="string">"job {id} of `{module}` is hidden from the tenant's staff, so it cannot be tracked"
 <a href=#96 id=96 data-nosnippet>96</a>        </span>)));
 <a href=#97 id=97 data-nosnippet>97</a>    }
-<a href=#98 id=98 data-nosnippet>98</a>    <span class="kw">let </span>now = <span class="kw">crate</span>::job::queue::now();
+<a href=#98 id=98 data-nosnippet>98</a>    <span class="kw">let </span>now = Timestamp::now();
 <a href=#99 id=99 data-nosnippet>99</a>    <span class="kw">let </span>insert = SqlQuery::insert()
 <a href=#100 id=100 data-nosnippet>100</a>        .into_table(Alias::new(TABLE))
 <a href=#101 id=101 data-nosnippet>101</a>        .columns([
@@ -194,7 +194,7 @@
 <a href=#194 id=194 data-nosnippet>194</a>    id: Uuid,
 <a href=#195 id=195 data-nosnippet>195</a>    error: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
 <a href=#196 id=196 data-nosnippet>196</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#197 id=197 data-nosnippet>197</a>    <span class="kw">let </span>now = <span class="kw">crate</span>::job::queue::now();
+<a href=#197 id=197 data-nosnippet>197</a>    <span class="kw">let </span>now = Timestamp::now();
 <a href=#198 id=198 data-nosnippet>198</a>    <span class="kw">let </span>update = SqlQuery::update()
 <a href=#199 id=199 data-nosnippet>199</a>        .table(Alias::new(TABLE))
 <a href=#200 id=200 data-nosnippet>200</a>        .value(Alias::new(<span class="string">"status"</span>), <span class="kw">if </span>error.is_some() { <span class="string">"failed" </span>} <span class="kw">else </span>{ <span class="string">"succeeded" </span>})
@@ -290,7 +290,7 @@
 <a href=#290 id=290 data-nosnippet>290</a><span class="doccomment">/// Deletes on `database` the tracked jobs finished more than [`KEEP_FINISHED`] ago, in batches; returns how many.
 <a href=#291 id=291 data-nosnippet>291</a>/// Run by the worker's hourly cleanup.
 <a href=#292 id=292 data-nosnippet>292</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>purge(database: <span class="kw-2">&amp;</span><span class="kw">crate</span>::database::Database) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
-<a href=#293 id=293 data-nosnippet>293</a>    <span class="kw">let </span>before = <span class="kw">crate</span>::job::queue::now() - KEEP_FINISHED;
+<a href=#293 id=293 data-nosnippet>293</a>    <span class="kw">let </span>before = Timestamp::now() - KEEP_FINISHED;
 <a href=#294 id=294 data-nosnippet>294</a>    <span class="comment">// tenant-scope: dọn theo hạn mọi khách của database, không đọc dữ liệu nào ra.
 <a href=#295 id=295 data-nosnippet>295</a>    </span><span class="kw">let </span>expired =
 <a href=#296 id=296 data-nosnippet>296</a>        sea_orm::sea_query::Condition::all().add(Expr::col(Alias::new(<span class="string">"finished_at"</span>)).lt(before));
@@ -417,7 +417,7 @@
 <a href=#417 id=417 data-nosnippet>417</a>            <span class="kw">let </span>database = connect(<span class="kw-2">&amp;</span>[(<span class="string">"DATABASE_URL"</span>, test.url())]).<span class="kw">await</span>;
 <a href=#418 id=418 data-nosnippet>418</a>            <span class="kw">let </span>tenant = TenantContext::default_on(database.clone());
 <a href=#419 id=419 data-nosnippet>419</a>            <span class="kw">let </span>day = jiff::SignedDuration::from_hours(<span class="number">24</span>);
-<a href=#420 id=420 data-nosnippet>420</a>            <span class="kw">let </span>now = <span class="kw">crate</span>::job::queue::now();
+<a href=#420 id=420 data-nosnippet>420</a>            <span class="kw">let </span>now = Timestamp::now();
 <a href=#421 id=421 data-nosnippet>421</a>            <span class="kw">let </span><span class="kw-2">mut </span>ids = Vec::new();
 <a href=#422 id=422 data-nosnippet>422</a>            <span class="kw">for </span>finished <span class="kw">in </span>[<span class="prelude-val">Some</span>(now - day * <span class="number">91</span>), <span class="prelude-val">Some</span>(now - day * <span class="number">89</span>), <span class="prelude-val">None</span>] {
 <a href=#423 id=423 data-nosnippet>423</a>                <span class="kw">let </span>id = Uuid::now_v7();

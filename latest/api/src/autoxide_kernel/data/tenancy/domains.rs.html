@@ -336,107 +336,103 @@
 <a href=#336 id=336 data-nosnippet>336</a>    <span class="kw">const </span>NAME: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str = <span class="string">"kernel.domain_updated"</span>;
 <a href=#337 id=337 data-nosnippet>337</a>}
 <a href=#338 id=338 data-nosnippet>338</a>
-<a href=#339 id=339 data-nosnippet>339</a><span class="kw">fn </span>now() -&gt; Timestamp {
-<a href=#340 id=340 data-nosnippet>340</a>    Timestamp::now()
-<a href=#341 id=341 data-nosnippet>341</a>}
-<a href=#342 id=342 data-nosnippet>342</a>
-<a href=#343 id=343 data-nosnippet>343</a><span class="kw">fn </span>describe(row: DomainRow) -&gt; TenantDomain {
-<a href=#344 id=344 data-nosnippet>344</a>    TenantDomain {
-<a href=#345 id=345 data-nosnippet>345</a>        record: DomainRecord {
-<a href=#346 id=346 data-nosnippet>346</a>            record_type: <span class="string">"TXT"</span>.to_owned(),
-<a href=#347 id=347 data-nosnippet>347</a>            name: <span class="macro">format!</span>(<span class="string">"{CHALLENGE_PREFIX}.{}"</span>, row.domain),
-<a href=#348 id=348 data-nosnippet>348</a>            value: <span class="macro">format!</span>(<span class="string">"{CHALLENGE_VALUE_PREFIX}{}"</span>, row.verification_token),
-<a href=#349 id=349 data-nosnippet>349</a>        },
-<a href=#350 id=350 data-nosnippet>350</a>        id: row.id,
-<a href=#351 id=351 data-nosnippet>351</a>        org_id: row.org_id,
-<a href=#352 id=352 data-nosnippet>352</a>        domain: row.domain,
-<a href=#353 id=353 data-nosnippet>353</a>        status: row.status,
-<a href=#354 id=354 data-nosnippet>354</a>        verified_at: row.verified_at,
-<a href=#355 id=355 data-nosnippet>355</a>        last_checked_at: row.last_checked_at,
-<a href=#356 id=356 data-nosnippet>356</a>        check_error: row.check_error,
-<a href=#357 id=357 data-nosnippet>357</a>        failed_checks: u32::try_from(row.check_failures).unwrap_or(<span class="number">0</span>),
-<a href=#358 id=358 data-nosnippet>358</a>        created_at: row.created_at,
-<a href=#359 id=359 data-nosnippet>359</a>        updated_at: row.updated_at,
-<a href=#360 id=360 data-nosnippet>360</a>    }
-<a href=#361 id=361 data-nosnippet>361</a>}
-<a href=#362 id=362 data-nosnippet>362</a>
-<a href=#363 id=363 data-nosnippet>363</a><span class="doccomment">/// Result of one TXT lookup.
-<a href=#364 id=364 data-nosnippet>364</a></span><span class="kw">enum </span>Probe {
-<a href=#365 id=365 data-nosnippet>365</a>    Found,
-<a href=#366 id=366 data-nosnippet>366</a>    <span class="doccomment">/// DNS answered but without the right record: the reason (English, for the administrator).
-<a href=#367 id=367 data-nosnippet>367</a>    </span>Missing(String),
-<a href=#368 id=368 data-nosnippet>368</a>    <span class="doccomment">/// DNS could not be queried (error, timeout): unknown whether the record still exists.
-<a href=#369 id=369 data-nosnippet>369</a>    </span>Unreachable(String),
-<a href=#370 id=370 data-nosnippet>370</a>}
-<a href=#371 id=371 data-nosnippet>371</a>
-<a href=#372 id=372 data-nosnippet>372</a><span class="doccomment">/// The service for tenants' own domains. Published by the `kernel` module
-<a href=#373 id=373 data-nosnippet>373</a>/// (`context.require::&lt;TenantDomains&gt;()`).
-<a href=#374 id=374 data-nosnippet>374</a></span><span class="kw">pub struct </span>TenantDomains {
-<a href=#375 id=375 data-nosnippet>375</a>    registry: DatabaseRegistry,
-<a href=#376 id=376 data-nosnippet>376</a>    outbox: Outbox,
-<a href=#377 id=377 data-nosnippet>377</a>    dns: DnsSlot,
-<a href=#378 id=378 data-nosnippet>378</a>    orgs: OrgSlot,
-<a href=#379 id=379 data-nosnippet>379</a>    <span class="doccomment">/// Host name of `AUTOXIDE_HTTP_PUBLIC_URL`: a tenant may not claim it.
-<a href=#380 id=380 data-nosnippet>380</a>    </span>platform_host: <span class="prelude-ty">Option</span>&lt;String&gt;,
-<a href=#381 id=381 data-nosnippet>381</a>}
-<a href=#382 id=382 data-nosnippet>382</a>
-<a href=#383 id=383 data-nosnippet>383</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>TenantDomains {
-<a href=#384 id=384 data-nosnippet>384</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
-<a href=#385 id=385 data-nosnippet>385</a>        f.debug_struct(<span class="string">"TenantDomains"</span>).finish_non_exhaustive()
-<a href=#386 id=386 data-nosnippet>386</a>    }
+<a href=#339 id=339 data-nosnippet>339</a><span class="kw">fn </span>describe(row: DomainRow) -&gt; TenantDomain {
+<a href=#340 id=340 data-nosnippet>340</a>    TenantDomain {
+<a href=#341 id=341 data-nosnippet>341</a>        record: DomainRecord {
+<a href=#342 id=342 data-nosnippet>342</a>            record_type: <span class="string">"TXT"</span>.to_owned(),
+<a href=#343 id=343 data-nosnippet>343</a>            name: <span class="macro">format!</span>(<span class="string">"{CHALLENGE_PREFIX}.{}"</span>, row.domain),
+<a href=#344 id=344 data-nosnippet>344</a>            value: <span class="macro">format!</span>(<span class="string">"{CHALLENGE_VALUE_PREFIX}{}"</span>, row.verification_token),
+<a href=#345 id=345 data-nosnippet>345</a>        },
+<a href=#346 id=346 data-nosnippet>346</a>        id: row.id,
+<a href=#347 id=347 data-nosnippet>347</a>        org_id: row.org_id,
+<a href=#348 id=348 data-nosnippet>348</a>        domain: row.domain,
+<a href=#349 id=349 data-nosnippet>349</a>        status: row.status,
+<a href=#350 id=350 data-nosnippet>350</a>        verified_at: row.verified_at,
+<a href=#351 id=351 data-nosnippet>351</a>        last_checked_at: row.last_checked_at,
+<a href=#352 id=352 data-nosnippet>352</a>        check_error: row.check_error,
+<a href=#353 id=353 data-nosnippet>353</a>        failed_checks: u32::try_from(row.check_failures).unwrap_or(<span class="number">0</span>),
+<a href=#354 id=354 data-nosnippet>354</a>        created_at: row.created_at,
+<a href=#355 id=355 data-nosnippet>355</a>        updated_at: row.updated_at,
+<a href=#356 id=356 data-nosnippet>356</a>    }
+<a href=#357 id=357 data-nosnippet>357</a>}
+<a href=#358 id=358 data-nosnippet>358</a>
+<a href=#359 id=359 data-nosnippet>359</a><span class="doccomment">/// Result of one TXT lookup.
+<a href=#360 id=360 data-nosnippet>360</a></span><span class="kw">enum </span>Probe {
+<a href=#361 id=361 data-nosnippet>361</a>    Found,
+<a href=#362 id=362 data-nosnippet>362</a>    <span class="doccomment">/// DNS answered but without the right record: the reason (English, for the administrator).
+<a href=#363 id=363 data-nosnippet>363</a>    </span>Missing(String),
+<a href=#364 id=364 data-nosnippet>364</a>    <span class="doccomment">/// DNS could not be queried (error, timeout): unknown whether the record still exists.
+<a href=#365 id=365 data-nosnippet>365</a>    </span>Unreachable(String),
+<a href=#366 id=366 data-nosnippet>366</a>}
+<a href=#367 id=367 data-nosnippet>367</a>
+<a href=#368 id=368 data-nosnippet>368</a><span class="doccomment">/// The service for tenants' own domains. Published by the `kernel` module
+<a href=#369 id=369 data-nosnippet>369</a>/// (`context.require::&lt;TenantDomains&gt;()`).
+<a href=#370 id=370 data-nosnippet>370</a></span><span class="kw">pub struct </span>TenantDomains {
+<a href=#371 id=371 data-nosnippet>371</a>    registry: DatabaseRegistry,
+<a href=#372 id=372 data-nosnippet>372</a>    outbox: Outbox,
+<a href=#373 id=373 data-nosnippet>373</a>    dns: DnsSlot,
+<a href=#374 id=374 data-nosnippet>374</a>    orgs: OrgSlot,
+<a href=#375 id=375 data-nosnippet>375</a>    <span class="doccomment">/// Host name of `AUTOXIDE_HTTP_PUBLIC_URL`: a tenant may not claim it.
+<a href=#376 id=376 data-nosnippet>376</a>    </span>platform_host: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#377 id=377 data-nosnippet>377</a>}
+<a href=#378 id=378 data-nosnippet>378</a>
+<a href=#379 id=379 data-nosnippet>379</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>TenantDomains {
+<a href=#380 id=380 data-nosnippet>380</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
+<a href=#381 id=381 data-nosnippet>381</a>        f.debug_struct(<span class="string">"TenantDomains"</span>).finish_non_exhaustive()
+<a href=#382 id=382 data-nosnippet>382</a>    }
+<a href=#383 id=383 data-nosnippet>383</a>}
+<a href=#384 id=384 data-nosnippet>384</a>
+<a href=#385 id=385 data-nosnippet>385</a><span class="kw">fn </span>changed(row: <span class="kw-2">&amp;</span>DomainRow) -&gt; DomainChanged {
+<a href=#386 id=386 data-nosnippet>386</a>    DomainChanged { id: row.id, domain: row.domain.clone(), status: row.status.clone() }
 <a href=#387 id=387 data-nosnippet>387</a>}
 <a href=#388 id=388 data-nosnippet>388</a>
-<a href=#389 id=389 data-nosnippet>389</a><span class="kw">fn </span>changed(row: <span class="kw-2">&amp;</span>DomainRow) -&gt; DomainChanged {
-<a href=#390 id=390 data-nosnippet>390</a>    DomainChanged { id: row.id, domain: row.domain.clone(), status: row.status.clone() }
-<a href=#391 id=391 data-nosnippet>391</a>}
+<a href=#389 id=389 data-nosnippet>389</a><span class="attr">#[cfg(test)]
+<a href=#390 id=390 data-nosnippet>390</a></span><span class="kw">mod </span>tests {
+<a href=#391 id=391 data-nosnippet>391</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
 <a href=#392 id=392 data-nosnippet>392</a>
-<a href=#393 id=393 data-nosnippet>393</a><span class="attr">#[cfg(test)]
-<a href=#394 id=394 data-nosnippet>394</a></span><span class="kw">mod </span>tests {
-<a href=#395 id=395 data-nosnippet>395</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#396 id=396 data-nosnippet>396</a>
-<a href=#397 id=397 data-nosnippet>397</a>    <span class="attr">#[test]
-<a href=#398 id=398 data-nosnippet>398</a>    </span><span class="kw">fn </span>chuan_hoa_ten_mien() {
-<a href=#399 id=399 data-nosnippet>399</a>        <span class="macro">assert_eq!</span>(normalize_domain(<span class="string">" Shop.Example. "</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">"shop.example"</span>));
-<a href=#400 id=400 data-nosnippet>400</a>        <span class="macro">assert_eq!</span>(normalize_domain(<span class="string">"shop.example:8443"</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">"shop.example"</span>));
-<a href=#401 id=401 data-nosnippet>401</a>        <span class="macro">assert_eq!</span>(
-<a href=#402 id=402 data-nosnippet>402</a>            normalize_domain(<span class="string">"xn--d1acufc.xn--p1ai"</span>).as_deref(),
-<a href=#403 id=403 data-nosnippet>403</a>            <span class="prelude-val">Some</span>(<span class="string">"xn--d1acufc.xn--p1ai"</span>)
-<a href=#404 id=404 data-nosnippet>404</a>        );
-<a href=#405 id=405 data-nosnippet>405</a>        <span class="macro">assert_eq!</span>(normalize_domain(<span class="string">"a-1.b.example"</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">"a-1.b.example"</span>));
-<a href=#406 id=406 data-nosnippet>406</a>        <span class="kw">for </span>bad <span class="kw">in </span>[
-<a href=#407 id=407 data-nosnippet>407</a>            <span class="string">""</span>,
-<a href=#408 id=408 data-nosnippet>408</a>            <span class="string">"example"</span>,
-<a href=#409 id=409 data-nosnippet>409</a>            <span class="string">"localhost"</span>,
-<a href=#410 id=410 data-nosnippet>410</a>            <span class="string">"app.localhost"</span>,
-<a href=#411 id=411 data-nosnippet>411</a>            <span class="string">"10.0.0.1"</span>,
-<a href=#412 id=412 data-nosnippet>412</a>            <span class="string">"[::1]"</span>,
-<a href=#413 id=413 data-nosnippet>413</a>            <span class="string">"::1"</span>,
-<a href=#414 id=414 data-nosnippet>414</a>            <span class="string">"shop..example"</span>,
-<a href=#415 id=415 data-nosnippet>415</a>            <span class="string">"-shop.example"</span>,
-<a href=#416 id=416 data-nosnippet>416</a>            <span class="string">"shop-.example"</span>,
-<a href=#417 id=417 data-nosnippet>417</a>            <span class="string">"shop_x.example"</span>,
-<a href=#418 id=418 data-nosnippet>418</a>            <span class="string">"https://shop.example"</span>,
-<a href=#419 id=419 data-nosnippet>419</a>            <span class="string">"shop.example/path"</span>,
-<a href=#420 id=420 data-nosnippet>420</a>            <span class="string">"*.example.com"</span>,
-<a href=#421 id=421 data-nosnippet>421</a>            <span class="string">"cửahàng.vn"</span>,
-<a href=#422 id=422 data-nosnippet>422</a>        ] {
-<a href=#423 id=423 data-nosnippet>423</a>            <span class="macro">assert_eq!</span>(normalize_domain(bad), <span class="prelude-val">None</span>, <span class="string">"{bad}"</span>);
-<a href=#424 id=424 data-nosnippet>424</a>        }
-<a href=#425 id=425 data-nosnippet>425</a>        <span class="kw">let </span>long = <span class="macro">format!</span>(<span class="string">"{}.example"</span>, <span class="string">"a"</span>.repeat(<span class="number">64</span>));
-<a href=#426 id=426 data-nosnippet>426</a>        <span class="macro">assert_eq!</span>(normalize_domain(<span class="kw-2">&amp;</span>long), <span class="prelude-val">None</span>);
-<a href=#427 id=427 data-nosnippet>427</a>        <span class="kw">let </span>many = <span class="macro">format!</span>(<span class="string">"{}example"</span>, <span class="string">"abcdefghi."</span>.repeat(<span class="number">25</span>));
-<a href=#428 id=428 data-nosnippet>428</a>        <span class="macro">assert!</span>(many.len() &gt; <span class="number">253</span>);
-<a href=#429 id=429 data-nosnippet>429</a>        <span class="macro">assert_eq!</span>(normalize_domain(<span class="kw-2">&amp;</span>many), <span class="prelude-val">None</span>);
-<a href=#430 id=430 data-nosnippet>430</a>    }
-<a href=#431 id=431 data-nosnippet>431</a>
-<a href=#432 id=432 data-nosnippet>432</a>    <span class="attr">#[test]
-<a href=#433 id=433 data-nosnippet>433</a>    </span><span class="kw">fn </span>ten_may_cua_url_cong_khai() {
-<a href=#434 id=434 data-nosnippet>434</a>        <span class="macro">assert_eq!</span>(host_of_url(<span class="string">"https://API.example.com"</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">"api.example.com"</span>));
-<a href=#435 id=435 data-nosnippet>435</a>        <span class="macro">assert_eq!</span>(
-<a href=#436 id=436 data-nosnippet>436</a>            host_of_url(<span class="string">"http://api.example.com:8443/x"</span>).as_deref(),
-<a href=#437 id=437 data-nosnippet>437</a>            <span class="prelude-val">Some</span>(<span class="string">"api.example.com"</span>)
-<a href=#438 id=438 data-nosnippet>438</a>        );
-<a href=#439 id=439 data-nosnippet>439</a>        <span class="macro">assert_eq!</span>(host_of_url(<span class="string">"http://127.0.0.1:8080"</span>), <span class="prelude-val">None</span>);
-<a href=#440 id=440 data-nosnippet>440</a>    }
-<a href=#441 id=441 data-nosnippet>441</a>}
+<a href=#393 id=393 data-nosnippet>393</a>    <span class="attr">#[test]
+<a href=#394 id=394 data-nosnippet>394</a>    </span><span class="kw">fn </span>chuan_hoa_ten_mien() {
+<a href=#395 id=395 data-nosnippet>395</a>        <span class="macro">assert_eq!</span>(normalize_domain(<span class="string">" Shop.Example. "</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">"shop.example"</span>));
+<a href=#396 id=396 data-nosnippet>396</a>        <span class="macro">assert_eq!</span>(normalize_domain(<span class="string">"shop.example:8443"</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">"shop.example"</span>));
+<a href=#397 id=397 data-nosnippet>397</a>        <span class="macro">assert_eq!</span>(
+<a href=#398 id=398 data-nosnippet>398</a>            normalize_domain(<span class="string">"xn--d1acufc.xn--p1ai"</span>).as_deref(),
+<a href=#399 id=399 data-nosnippet>399</a>            <span class="prelude-val">Some</span>(<span class="string">"xn--d1acufc.xn--p1ai"</span>)
+<a href=#400 id=400 data-nosnippet>400</a>        );
+<a href=#401 id=401 data-nosnippet>401</a>        <span class="macro">assert_eq!</span>(normalize_domain(<span class="string">"a-1.b.example"</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">"a-1.b.example"</span>));
+<a href=#402 id=402 data-nosnippet>402</a>        <span class="kw">for </span>bad <span class="kw">in </span>[
+<a href=#403 id=403 data-nosnippet>403</a>            <span class="string">""</span>,
+<a href=#404 id=404 data-nosnippet>404</a>            <span class="string">"example"</span>,
+<a href=#405 id=405 data-nosnippet>405</a>            <span class="string">"localhost"</span>,
+<a href=#406 id=406 data-nosnippet>406</a>            <span class="string">"app.localhost"</span>,
+<a href=#407 id=407 data-nosnippet>407</a>            <span class="string">"10.0.0.1"</span>,
+<a href=#408 id=408 data-nosnippet>408</a>            <span class="string">"[::1]"</span>,
+<a href=#409 id=409 data-nosnippet>409</a>            <span class="string">"::1"</span>,
+<a href=#410 id=410 data-nosnippet>410</a>            <span class="string">"shop..example"</span>,
+<a href=#411 id=411 data-nosnippet>411</a>            <span class="string">"-shop.example"</span>,
+<a href=#412 id=412 data-nosnippet>412</a>            <span class="string">"shop-.example"</span>,
+<a href=#413 id=413 data-nosnippet>413</a>            <span class="string">"shop_x.example"</span>,
+<a href=#414 id=414 data-nosnippet>414</a>            <span class="string">"https://shop.example"</span>,
+<a href=#415 id=415 data-nosnippet>415</a>            <span class="string">"shop.example/path"</span>,
+<a href=#416 id=416 data-nosnippet>416</a>            <span class="string">"*.example.com"</span>,
+<a href=#417 id=417 data-nosnippet>417</a>            <span class="string">"cửahàng.vn"</span>,
+<a href=#418 id=418 data-nosnippet>418</a>        ] {
+<a href=#419 id=419 data-nosnippet>419</a>            <span class="macro">assert_eq!</span>(normalize_domain(bad), <span class="prelude-val">None</span>, <span class="string">"{bad}"</span>);
+<a href=#420 id=420 data-nosnippet>420</a>        }
+<a href=#421 id=421 data-nosnippet>421</a>        <span class="kw">let </span>long = <span class="macro">format!</span>(<span class="string">"{}.example"</span>, <span class="string">"a"</span>.repeat(<span class="number">64</span>));
+<a href=#422 id=422 data-nosnippet>422</a>        <span class="macro">assert_eq!</span>(normalize_domain(<span class="kw-2">&amp;</span>long), <span class="prelude-val">None</span>);
+<a href=#423 id=423 data-nosnippet>423</a>        <span class="kw">let </span>many = <span class="macro">format!</span>(<span class="string">"{}example"</span>, <span class="string">"abcdefghi."</span>.repeat(<span class="number">25</span>));
+<a href=#424 id=424 data-nosnippet>424</a>        <span class="macro">assert!</span>(many.len() &gt; <span class="number">253</span>);
+<a href=#425 id=425 data-nosnippet>425</a>        <span class="macro">assert_eq!</span>(normalize_domain(<span class="kw-2">&amp;</span>many), <span class="prelude-val">None</span>);
+<a href=#426 id=426 data-nosnippet>426</a>    }
+<a href=#427 id=427 data-nosnippet>427</a>
+<a href=#428 id=428 data-nosnippet>428</a>    <span class="attr">#[test]
+<a href=#429 id=429 data-nosnippet>429</a>    </span><span class="kw">fn </span>ten_may_cua_url_cong_khai() {
+<a href=#430 id=430 data-nosnippet>430</a>        <span class="macro">assert_eq!</span>(host_of_url(<span class="string">"https://API.example.com"</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">"api.example.com"</span>));
+<a href=#431 id=431 data-nosnippet>431</a>        <span class="macro">assert_eq!</span>(
+<a href=#432 id=432 data-nosnippet>432</a>            host_of_url(<span class="string">"http://api.example.com:8443/x"</span>).as_deref(),
+<a href=#433 id=433 data-nosnippet>433</a>            <span class="prelude-val">Some</span>(<span class="string">"api.example.com"</span>)
+<a href=#434 id=434 data-nosnippet>434</a>        );
+<a href=#435 id=435 data-nosnippet>435</a>        <span class="macro">assert_eq!</span>(host_of_url(<span class="string">"http://127.0.0.1:8080"</span>), <span class="prelude-val">None</span>);
+<a href=#436 id=436 data-nosnippet>436</a>    }
+<a href=#437 id=437 data-nosnippet>437</a>}
 </code></pre></div></section></main></body></html>

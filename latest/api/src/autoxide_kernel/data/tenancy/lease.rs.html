@@ -32,7 +32,7 @@
 <a href=#32 id=32 data-nosnippet>32</a><span class="kw">impl </span>DatabaseClock <span class="kw">for </span>DbBackend {
 <a href=#33 id=33 data-nosnippet>33</a>    <span class="kw">fn </span>now_millis(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Expr, Error&gt; {
 <a href=#34 id=34 data-nosnippet>34</a>        <span class="prelude-val">Ok</span>(Expr::cust(<span class="kw">match </span><span class="self">self </span>{
-<a href=#35 id=35 data-nosnippet>35</a>            <span class="comment">// `clock_timestamp()`: giờ lúc chạy câu lệnh (`now()` là giờ bắt đầu transaction — transaction chờ lock lâu
+<a href=#35 id=35 data-nosnippet>35</a>            <span class="comment">// `clock_timestamp()`: giờ lúc chạy câu lệnh (`now()` của SQL là giờ bắt đầu transaction — transaction chờ lock lâu
 <a href=#36 id=36 data-nosnippet>36</a>            // thì lệch).
 <a href=#37 id=37 data-nosnippet>37</a>            </span>DbBackend::Postgres =&gt; <span class="string">"CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT)"</span>,
 <a href=#38 id=38 data-nosnippet>38</a>            <span class="comment">// `julianday('now')`: số ngày (có phần lẻ, tới mili giây) kể từ mốc Julian; 2440587.5 là ngày 1970-01-01.

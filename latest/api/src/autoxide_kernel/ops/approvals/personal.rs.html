@@ -39,7 +39,7 @@
 <a href=#39 id=39 data-nosnippet>39</a><span class="doccomment">/// Queues the tenant's cleanup (after an agent's request was recorded), unless it is already waiting.
 <a href=#40 id=40 data-nosnippet>40</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>queue_cleanup(tenant: <span class="kw-2">&amp;</span>TenantContext) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
 <a href=#41 id=41 data-nosnippet>41</a>    <span class="kw">let </span>options = EnqueueOptions::default()
-<a href=#42 id=42 data-nosnippet>42</a>        .run_at(now() + <span class="kw">crate</span>::time::Duration::from_std(EVERY))
+<a href=#42 id=42 data-nosnippet>42</a>        .run_at(Timestamp::now() + <span class="kw">crate</span>::time::Duration::from_std(EVERY))
 <a href=#43 id=43 data-nosnippet>43</a>        .unique_while_pending(CLEAN_APPROVALS);
 <a href=#44 id=44 data-nosnippet>44</a>    <span class="kw">let </span>write = tenant.database().write();
 <a href=#45 id=45 data-nosnippet>45</a>    JobQueue::new(<span class="kw">crate</span>::builtin::NAME)
@@ -71,93 +71,94 @@
 <a href=#71 id=71 data-nosnippet>71</a>            .tenant
 <a href=#72 id=72 data-nosnippet>72</a>            .as_ref()
 <a href=#73 id=73 data-nosnippet>73</a>            .ok_or_else(|| Error::internal(<span class="string">"an approval cleanup without a tenant"</span>))<span class="question-mark">?</span>;
-<a href=#74 id=74 data-nosnippet>74</a>        <span class="kw">let </span>before = now() - SignedDuration::from_hours(<span class="number">24 </span>* i64::from(DETAILS_RETENTION_DAYS));
-<a href=#75 id=75 data-nosnippet>75</a>        <span class="kw">let </span><span class="kw-2">mut </span>cleared = <span class="number">0</span>;
-<a href=#76 id=76 data-nosnippet>76</a>        <span class="kw">for _ in </span><span class="number">0</span>..PASSES {
-<a href=#77 id=77 data-nosnippet>77</a>            <span class="kw">let </span>old = SqlQuery::select()
-<a href=#78 id=78 data-nosnippet>78</a>                .column(Alias::new(<span class="string">"id"</span>))
-<a href=#79 id=79 data-nosnippet>79</a>                .from(Alias::new(TABLE))
-<a href=#80 id=80 data-nosnippet>80</a>                .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
-<a href=#81 id=81 data-nosnippet>81</a>                .and_where(Expr::col(Alias::new(<span class="string">"details"</span>)).is_not_null())
-<a href=#82 id=82 data-nosnippet>82</a>                .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).lt(before))
-<a href=#83 id=83 data-nosnippet>83</a>                .limit(BATCH)
-<a href=#84 id=84 data-nosnippet>84</a>                .to_owned();
-<a href=#85 id=85 data-nosnippet>85</a>            <span class="kw">let </span>update = SqlQuery::update()
-<a href=#86 id=86 data-nosnippet>86</a>                .table(Alias::new(TABLE))
-<a href=#87 id=87 data-nosnippet>87</a>                .value(Alias::new(<span class="string">"details"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
-<a href=#88 id=88 data-nosnippet>88</a>                .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
-<a href=#89 id=89 data-nosnippet>89</a>                .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).in_subquery(old))
-<a href=#90 id=90 data-nosnippet>90</a>                .to_owned();
-<a href=#91 id=91 data-nosnippet>91</a>            <span class="kw">let </span>done = tenant.database().write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected();
-<a href=#92 id=92 data-nosnippet>92</a>            cleared += done;
-<a href=#93 id=93 data-nosnippet>93</a>            <span class="kw">if </span>done &lt; BATCH {
-<a href=#94 id=94 data-nosnippet>94</a>                <span class="kw">break</span>;
-<a href=#95 id=95 data-nosnippet>95</a>            }
-<a href=#96 id=96 data-nosnippet>96</a>        }
-<a href=#97 id=97 data-nosnippet>97</a>        <span class="kw">if </span>cleared &gt; <span class="number">0 </span>{
-<a href=#98 id=98 data-nosnippet>98</a>            <span class="macro">tracing::info!</span>(tenant_id = %tenant.id(), cleared, <span class="string">"details of old approval requests cleared"</span>);
-<a href=#99 id=99 data-nosnippet>99</a>        }
-<a href=#100 id=100 data-nosnippet>100</a>        <span class="comment">// Không bao giờ xong: hoãn tới ngày mai (không tính lượt thử, không vào dead-letter).
-<a href=#101 id=101 data-nosnippet>101</a>        </span><span class="prelude-val">Err</span>(<span class="kw">crate</span>::job::defer::Deferred::by(EVERY).into())
-<a href=#102 id=102 data-nosnippet>102</a>    }
-<a href=#103 id=103 data-nosnippet>103</a>}
-<a href=#104 id=104 data-nosnippet>104</a>
-<a href=#105 id=105 data-nosnippet>105</a><span class="doccomment">/// The kernel's part for one user, `inner` (the interface flags) with the approval requests that person's agents
-<a href=#106 id=106 data-nosnippet>106</a>/// raised: exported under `approval_requests`; on account deletion their details are cleared and their agents'
-<a href=#107 id=107 data-nosnippet>107</a>/// waiting commands expire (on redelivery there is nothing left to change).
-<a href=#108 id=108 data-nosnippet>108</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>WithApprovals&lt;T&gt;(<span class="kw">pub</span>(<span class="kw">crate</span>) Arc&lt;T&gt;);
-<a href=#109 id=109 data-nosnippet>109</a>
-<a href=#110 id=110 data-nosnippet>110</a><span class="attr">#[async_trait::async_trait]
-<a href=#111 id=111 data-nosnippet>111</a></span><span class="kw">impl</span>&lt;T: EventHandler + <span class="lifetime">'static</span>&gt; EventHandler <span class="kw">for </span>WithApprovals&lt;T&gt; {
-<a href=#112 id=112 data-nosnippet>112</a>    <span class="kw">async fn </span>handle(<span class="kw-2">&amp;</span><span class="self">self</span>, event: <span class="kw-2">&amp;</span>Delivered) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#113 id=113 data-nosnippet>113</a>        <span class="self">self</span>.<span class="number">0</span>.handle(event).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#114 id=114 data-nosnippet>114</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(user_id) = <span class="kw">crate</span>::privacy::deleted_user(event) <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(()) };
-<a href=#115 id=115 data-nosnippet>115</a>        <span class="kw">let </span>update = SqlQuery::update()
-<a href=#116 id=116 data-nosnippet>116</a>            .table(Alias::new(TABLE))
-<a href=#117 id=117 data-nosnippet>117</a>            .value(Alias::new(<span class="string">"details"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
-<a href=#118 id=118 data-nosnippet>118</a>            .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(event.tenant.id().as_uuid()))
-<a href=#119 id=119 data-nosnippet>119</a>            .and_where(Expr::col(Alias::new(<span class="string">"requested_by"</span>)).eq(user_id))
-<a href=#120 id=120 data-nosnippet>120</a>            .and_where(Expr::col(Alias::new(<span class="string">"details"</span>)).is_not_null())
-<a href=#121 id=121 data-nosnippet>121</a>            .to_owned();
-<a href=#122 id=122 data-nosnippet>122</a>        <span class="kw">let </span>cleared = event.tenant.database().write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected();
-<a href=#123 id=123 data-nosnippet>123</a>        <span class="comment">// Lệnh agent của người đó còn chờ: không còn ai đứng sau, và người duyệt không còn thấy nội dung — hết hạn luôn.
-<a href=#124 id=124 data-nosnippet>124</a>        </span><span class="kw">let </span>expire = SqlQuery::update()
-<a href=#125 id=125 data-nosnippet>125</a>            .table(Alias::new(TABLE))
-<a href=#126 id=126 data-nosnippet>126</a>            .value(Alias::new(<span class="string">"status"</span>), <span class="string">"expired"</span>)
-<a href=#127 id=127 data-nosnippet>127</a>            .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(event.tenant.id().as_uuid()))
-<a href=#128 id=128 data-nosnippet>128</a>            .and_where(Expr::col(Alias::new(<span class="string">"requested_by"</span>)).eq(user_id))
-<a href=#129 id=129 data-nosnippet>129</a>            .and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>))
-<a href=#130 id=130 data-nosnippet>130</a>            .and_where(Expr::col(Alias::new(<span class="string">"kind"</span>)).is_null())
-<a href=#131 id=131 data-nosnippet>131</a>            .to_owned();
-<a href=#132 id=132 data-nosnippet>132</a>        <span class="kw">let </span>expired = event.tenant.database().write().execute(<span class="kw-2">&amp;</span>expire).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected();
-<a href=#133 id=133 data-nosnippet>133</a>        <span class="macro">tracing::info!</span>(user_id = %user_id, cleared, expired, <span class="string">"approval requests of a deleted user cleared"</span>);
-<a href=#134 id=134 data-nosnippet>134</a>        <span class="prelude-val">Ok</span>(())
-<a href=#135 id=135 data-nosnippet>135</a>    }
-<a href=#136 id=136 data-nosnippet>136</a>}
-<a href=#137 id=137 data-nosnippet>137</a>
-<a href=#138 id=138 data-nosnippet>138</a><span class="attr">#[async_trait::async_trait]
-<a href=#139 id=139 data-nosnippet>139</a></span><span class="kw">impl</span>&lt;T: PersonalData + <span class="lifetime">'static</span>&gt; PersonalData <span class="kw">for </span>WithApprovals&lt;T&gt; {
-<a href=#140 id=140 data-nosnippet>140</a>    <span class="kw">async fn </span>export(
-<a href=#141 id=141 data-nosnippet>141</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#142 id=142 data-nosnippet>142</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#143 id=143 data-nosnippet>143</a>        user_id: Uuid,
-<a href=#144 id=144 data-nosnippet>144</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;serde_json::Value, Error&gt; {
-<a href=#145 id=145 data-nosnippet>145</a>        <span class="kw">let </span><span class="kw-2">mut </span>part = <span class="self">self</span>.<span class="number">0</span>.export(tenant, user_id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#146 id=146 data-nosnippet>146</a>        <span class="kw">let </span>select = SqlQuery::select()
-<a href=#147 id=147 data-nosnippet>147</a>            .columns(DETAILED)
-<a href=#148 id=148 data-nosnippet>148</a>            .from(Alias::new(TABLE))
-<a href=#149 id=149 data-nosnippet>149</a>            .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
-<a href=#150 id=150 data-nosnippet>150</a>            .and_where(Expr::col(Alias::new(<span class="string">"requested_by"</span>)).eq(user_id))
-<a href=#151 id=151 data-nosnippet>151</a>            .order_by(Alias::new(<span class="string">"id"</span>), Order::Asc)
-<a href=#152 id=152 data-nosnippet>152</a>            .to_owned();
-<a href=#153 id=153 data-nosnippet>153</a>        <span class="kw">let </span>rows = tenant.database().read().query_all(<span class="kw-2">&amp;</span>select).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#154 id=154 data-nosnippet>154</a>        <span class="kw">let </span>requests = rows.iter().map(view).collect::&lt;<span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw">_</span>&gt;, <span class="kw">_</span>&gt;&gt;()<span class="question-mark">?</span>;
-<a href=#155 id=155 data-nosnippet>155</a>        <span class="kw">let </span>requests = serde_json::to_value(requests).map_err(Error::internal)<span class="question-mark">?</span>;
-<a href=#156 id=156 data-nosnippet>156</a>        <span class="kw">let </span>serde_json::Value::Object(object) = <span class="kw-2">&amp;mut </span>part <span class="kw">else </span>{
-<a href=#157 id=157 data-nosnippet>157</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::internal(<span class="string">"the kernel's personal data part is not a JSON object"</span>));
-<a href=#158 id=158 data-nosnippet>158</a>        };
-<a href=#159 id=159 data-nosnippet>159</a>        object.insert(<span class="string">"approval_requests"</span>.to_owned(), requests);
-<a href=#160 id=160 data-nosnippet>160</a>        <span class="prelude-val">Ok</span>(part)
-<a href=#161 id=161 data-nosnippet>161</a>    }
-<a href=#162 id=162 data-nosnippet>162</a>}
+<a href=#74 id=74 data-nosnippet>74</a>        <span class="kw">let </span>before =
+<a href=#75 id=75 data-nosnippet>75</a>            Timestamp::now() - SignedDuration::from_hours(<span class="number">24 </span>* i64::from(DETAILS_RETENTION_DAYS));
+<a href=#76 id=76 data-nosnippet>76</a>        <span class="kw">let </span><span class="kw-2">mut </span>cleared = <span class="number">0</span>;
+<a href=#77 id=77 data-nosnippet>77</a>        <span class="kw">for _ in </span><span class="number">0</span>..PASSES {
+<a href=#78 id=78 data-nosnippet>78</a>            <span class="kw">let </span>old = SqlQuery::select()
+<a href=#79 id=79 data-nosnippet>79</a>                .column(Alias::new(<span class="string">"id"</span>))
+<a href=#80 id=80 data-nosnippet>80</a>                .from(Alias::new(TABLE))
+<a href=#81 id=81 data-nosnippet>81</a>                .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
+<a href=#82 id=82 data-nosnippet>82</a>                .and_where(Expr::col(Alias::new(<span class="string">"details"</span>)).is_not_null())
+<a href=#83 id=83 data-nosnippet>83</a>                .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).lt(before))
+<a href=#84 id=84 data-nosnippet>84</a>                .limit(BATCH)
+<a href=#85 id=85 data-nosnippet>85</a>                .to_owned();
+<a href=#86 id=86 data-nosnippet>86</a>            <span class="kw">let </span>update = SqlQuery::update()
+<a href=#87 id=87 data-nosnippet>87</a>                .table(Alias::new(TABLE))
+<a href=#88 id=88 data-nosnippet>88</a>                .value(Alias::new(<span class="string">"details"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
+<a href=#89 id=89 data-nosnippet>89</a>                .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
+<a href=#90 id=90 data-nosnippet>90</a>                .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).in_subquery(old))
+<a href=#91 id=91 data-nosnippet>91</a>                .to_owned();
+<a href=#92 id=92 data-nosnippet>92</a>            <span class="kw">let </span>done = tenant.database().write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected();
+<a href=#93 id=93 data-nosnippet>93</a>            cleared += done;
+<a href=#94 id=94 data-nosnippet>94</a>            <span class="kw">if </span>done &lt; BATCH {
+<a href=#95 id=95 data-nosnippet>95</a>                <span class="kw">break</span>;
+<a href=#96 id=96 data-nosnippet>96</a>            }
+<a href=#97 id=97 data-nosnippet>97</a>        }
+<a href=#98 id=98 data-nosnippet>98</a>        <span class="kw">if </span>cleared &gt; <span class="number">0 </span>{
+<a href=#99 id=99 data-nosnippet>99</a>            <span class="macro">tracing::info!</span>(tenant_id = %tenant.id(), cleared, <span class="string">"details of old approval requests cleared"</span>);
+<a href=#100 id=100 data-nosnippet>100</a>        }
+<a href=#101 id=101 data-nosnippet>101</a>        <span class="comment">// Không bao giờ xong: hoãn tới ngày mai (không tính lượt thử, không vào dead-letter).
+<a href=#102 id=102 data-nosnippet>102</a>        </span><span class="prelude-val">Err</span>(<span class="kw">crate</span>::job::defer::Deferred::by(EVERY).into())
+<a href=#103 id=103 data-nosnippet>103</a>    }
+<a href=#104 id=104 data-nosnippet>104</a>}
+<a href=#105 id=105 data-nosnippet>105</a>
+<a href=#106 id=106 data-nosnippet>106</a><span class="doccomment">/// The kernel's part for one user, `inner` (the interface flags) with the approval requests that person's agents
+<a href=#107 id=107 data-nosnippet>107</a>/// raised: exported under `approval_requests`; on account deletion their details are cleared and their agents'
+<a href=#108 id=108 data-nosnippet>108</a>/// waiting commands expire (on redelivery there is nothing left to change).
+<a href=#109 id=109 data-nosnippet>109</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>WithApprovals&lt;T&gt;(<span class="kw">pub</span>(<span class="kw">crate</span>) Arc&lt;T&gt;);
+<a href=#110 id=110 data-nosnippet>110</a>
+<a href=#111 id=111 data-nosnippet>111</a><span class="attr">#[async_trait::async_trait]
+<a href=#112 id=112 data-nosnippet>112</a></span><span class="kw">impl</span>&lt;T: EventHandler + <span class="lifetime">'static</span>&gt; EventHandler <span class="kw">for </span>WithApprovals&lt;T&gt; {
+<a href=#113 id=113 data-nosnippet>113</a>    <span class="kw">async fn </span>handle(<span class="kw-2">&amp;</span><span class="self">self</span>, event: <span class="kw-2">&amp;</span>Delivered) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#114 id=114 data-nosnippet>114</a>        <span class="self">self</span>.<span class="number">0</span>.handle(event).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#115 id=115 data-nosnippet>115</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(user_id) = <span class="kw">crate</span>::privacy::deleted_user(event) <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(()) };
+<a href=#116 id=116 data-nosnippet>116</a>        <span class="kw">let </span>update = SqlQuery::update()
+<a href=#117 id=117 data-nosnippet>117</a>            .table(Alias::new(TABLE))
+<a href=#118 id=118 data-nosnippet>118</a>            .value(Alias::new(<span class="string">"details"</span>), <span class="prelude-ty">Option</span>::&lt;String&gt;::None)
+<a href=#119 id=119 data-nosnippet>119</a>            .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(event.tenant.id().as_uuid()))
+<a href=#120 id=120 data-nosnippet>120</a>            .and_where(Expr::col(Alias::new(<span class="string">"requested_by"</span>)).eq(user_id))
+<a href=#121 id=121 data-nosnippet>121</a>            .and_where(Expr::col(Alias::new(<span class="string">"details"</span>)).is_not_null())
+<a href=#122 id=122 data-nosnippet>122</a>            .to_owned();
+<a href=#123 id=123 data-nosnippet>123</a>        <span class="kw">let </span>cleared = event.tenant.database().write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected();
+<a href=#124 id=124 data-nosnippet>124</a>        <span class="comment">// Lệnh agent của người đó còn chờ: không còn ai đứng sau, và người duyệt không còn thấy nội dung — hết hạn luôn.
+<a href=#125 id=125 data-nosnippet>125</a>        </span><span class="kw">let </span>expire = SqlQuery::update()
+<a href=#126 id=126 data-nosnippet>126</a>            .table(Alias::new(TABLE))
+<a href=#127 id=127 data-nosnippet>127</a>            .value(Alias::new(<span class="string">"status"</span>), <span class="string">"expired"</span>)
+<a href=#128 id=128 data-nosnippet>128</a>            .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(event.tenant.id().as_uuid()))
+<a href=#129 id=129 data-nosnippet>129</a>            .and_where(Expr::col(Alias::new(<span class="string">"requested_by"</span>)).eq(user_id))
+<a href=#130 id=130 data-nosnippet>130</a>            .and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>))
+<a href=#131 id=131 data-nosnippet>131</a>            .and_where(Expr::col(Alias::new(<span class="string">"kind"</span>)).is_null())
+<a href=#132 id=132 data-nosnippet>132</a>            .to_owned();
+<a href=#133 id=133 data-nosnippet>133</a>        <span class="kw">let </span>expired = event.tenant.database().write().execute(<span class="kw-2">&amp;</span>expire).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected();
+<a href=#134 id=134 data-nosnippet>134</a>        <span class="macro">tracing::info!</span>(user_id = %user_id, cleared, expired, <span class="string">"approval requests of a deleted user cleared"</span>);
+<a href=#135 id=135 data-nosnippet>135</a>        <span class="prelude-val">Ok</span>(())
+<a href=#136 id=136 data-nosnippet>136</a>    }
+<a href=#137 id=137 data-nosnippet>137</a>}
+<a href=#138 id=138 data-nosnippet>138</a>
+<a href=#139 id=139 data-nosnippet>139</a><span class="attr">#[async_trait::async_trait]
+<a href=#140 id=140 data-nosnippet>140</a></span><span class="kw">impl</span>&lt;T: PersonalData + <span class="lifetime">'static</span>&gt; PersonalData <span class="kw">for </span>WithApprovals&lt;T&gt; {
+<a href=#141 id=141 data-nosnippet>141</a>    <span class="kw">async fn </span>export(
+<a href=#142 id=142 data-nosnippet>142</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#143 id=143 data-nosnippet>143</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#144 id=144 data-nosnippet>144</a>        user_id: Uuid,
+<a href=#145 id=145 data-nosnippet>145</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;serde_json::Value, Error&gt; {
+<a href=#146 id=146 data-nosnippet>146</a>        <span class="kw">let </span><span class="kw-2">mut </span>part = <span class="self">self</span>.<span class="number">0</span>.export(tenant, user_id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#147 id=147 data-nosnippet>147</a>        <span class="kw">let </span>select = SqlQuery::select()
+<a href=#148 id=148 data-nosnippet>148</a>            .columns(DETAILED)
+<a href=#149 id=149 data-nosnippet>149</a>            .from(Alias::new(TABLE))
+<a href=#150 id=150 data-nosnippet>150</a>            .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
+<a href=#151 id=151 data-nosnippet>151</a>            .and_where(Expr::col(Alias::new(<span class="string">"requested_by"</span>)).eq(user_id))
+<a href=#152 id=152 data-nosnippet>152</a>            .order_by(Alias::new(<span class="string">"id"</span>), Order::Asc)
+<a href=#153 id=153 data-nosnippet>153</a>            .to_owned();
+<a href=#154 id=154 data-nosnippet>154</a>        <span class="kw">let </span>rows = tenant.database().read().query_all(<span class="kw-2">&amp;</span>select).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#155 id=155 data-nosnippet>155</a>        <span class="kw">let </span>requests = rows.iter().map(view).collect::&lt;<span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw">_</span>&gt;, <span class="kw">_</span>&gt;&gt;()<span class="question-mark">?</span>;
+<a href=#156 id=156 data-nosnippet>156</a>        <span class="kw">let </span>requests = serde_json::to_value(requests).map_err(Error::internal)<span class="question-mark">?</span>;
+<a href=#157 id=157 data-nosnippet>157</a>        <span class="kw">let </span>serde_json::Value::Object(object) = <span class="kw-2">&amp;mut </span>part <span class="kw">else </span>{
+<a href=#158 id=158 data-nosnippet>158</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::internal(<span class="string">"the kernel's personal data part is not a JSON object"</span>));
+<a href=#159 id=159 data-nosnippet>159</a>        };
+<a href=#160 id=160 data-nosnippet>160</a>        object.insert(<span class="string">"approval_requests"</span>.to_owned(), requests);
+<a href=#161 id=161 data-nosnippet>161</a>        <span class="prelude-val">Ok</span>(part)
+<a href=#162 id=162 data-nosnippet>162</a>    }
+<a href=#163 id=163 data-nosnippet>163</a>}
 </code></pre></div></section></main></body></html>

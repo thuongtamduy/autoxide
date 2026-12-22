@@ -40,7 +40,7 @@
 <a href=#40 id=40 data-nosnippet>40</a>
 <a href=#41 id=41 data-nosnippet>41</a>    <span class="doccomment">/// `pending` past its deadline → `failed`.
 <a href=#42 id=42 data-nosnippet>42</a>    </span><span class="kw">async fn </span>expire(<span class="kw-2">&amp;</span><span class="self">self</span>, database: <span class="kw-2">&amp;</span>Database, row: DomainRow) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#43 id=43 data-nosnippet>43</a>        <span class="kw">let </span>now = now();
+<a href=#43 id=43 data-nosnippet>43</a>        <span class="kw">let </span>now = Timestamp::now();
 <a href=#44 id=44 data-nosnippet>44</a>        <span class="kw">let </span>reason = <span class="macro">format!</span>(
 <a href=#45 id=45 data-nosnippet>45</a>            <span class="string">"Not verified within {PENDING_DAYS} days. Set the TXT record, then verify again."
 <a href=#46 id=46 data-nosnippet>46</a>        </span>);
@@ -107,7 +107,7 @@
 <a href=#107 id=107 data-nosnippet>107</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;DomainRow, Error&gt; {
 <a href=#108 id=108 data-nosnippet>108</a>        <span class="comment">// Tra DNS NGOÀI mọi transaction: gọi mạng có thể chậm.
 <a href=#109 id=109 data-nosnippet>109</a>        </span><span class="kw">let </span>probe = <span class="self">self</span>.probe(<span class="kw-2">&amp;</span>row.domain, <span class="kw-2">&amp;</span>row.verification_token).<span class="kw">await</span>;
-<a href=#110 id=110 data-nosnippet>110</a>        <span class="kw">let </span>now = now();
+<a href=#110 id=110 data-nosnippet>110</a>        <span class="kw">let </span>now = Timestamp::now();
 <a href=#111 id=111 data-nosnippet>111</a>        <span class="kw">let </span>plane = plane(database);
 <a href=#112 id=112 data-nosnippet>112</a>        <span class="kw">let </span>tx = owner(<span class="kw-2">&amp;</span>plane, <span class="kw-2">&amp;</span>row).begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#113 id=113 data-nosnippet>113</a>        <span class="comment">// Chỉ ghi khi số lần trượt chưa bị bên khác đổi.
@@ -198,11 +198,11 @@
 <a href=#198 id=198 data-nosnippet>198</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;DomainRow, Error&gt; {
 <a href=#199 id=199 data-nosnippet>199</a>        <span class="comment">// Khách khác đã xác minh tên miền này: lượt chờ của khách này thua ngay, khỏi chờ bản ghi DNS vô ích.
 <a href=#200 id=200 data-nosnippet>200</a>        </span><span class="kw">if </span><span class="self">self</span>.verified_elsewhere(database, <span class="kw-2">&amp;</span>row).<span class="kw">await</span><span class="question-mark">? </span>{
-<a href=#201 id=201 data-nosnippet>201</a>            <span class="kw">return </span><span class="self">self</span>.lost_race(database, row, now()).<span class="kw">await</span>;
+<a href=#201 id=201 data-nosnippet>201</a>            <span class="kw">return </span><span class="self">self</span>.lost_race(database, row, Timestamp::now()).<span class="kw">await</span>;
 <a href=#202 id=202 data-nosnippet>202</a>        }
 <a href=#203 id=203 data-nosnippet>203</a>        <span class="comment">// Tra DNS NGOÀI mọi transaction: gọi mạng có thể chậm.
 <a href=#204 id=204 data-nosnippet>204</a>        </span><span class="kw">let </span>probe = <span class="self">self</span>.probe(<span class="kw-2">&amp;</span>row.domain, <span class="kw-2">&amp;</span>row.verification_token).<span class="kw">await</span>;
-<a href=#205 id=205 data-nosnippet>205</a>        <span class="kw">let </span>now = now();
+<a href=#205 id=205 data-nosnippet>205</a>        <span class="kw">let </span>now = Timestamp::now();
 <a href=#206 id=206 data-nosnippet>206</a>        <span class="kw">match </span>probe {
 <a href=#207 id=207 data-nosnippet>207</a>            Probe::Found =&gt; {
 <a href=#208 id=208 data-nosnippet>208</a>                <span class="kw">let </span>plane = plane(database);

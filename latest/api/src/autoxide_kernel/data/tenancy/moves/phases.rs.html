@@ -17,7 +17,7 @@
 <a href=#17 id=17 data-nosnippet>17</a>        // trong thời gian tối đa của một request.
 <a href=#18 id=18 data-nosnippet>18</a>        </span><span class="kw">let </span>ready_at =
 <a href=#19 id=19 data-nosnippet>19</a>            moving.moving_since + SignedDuration::try_from(<span class="self">self</span>.settle).map_err(Error::internal)<span class="question-mark">?</span>;
-<a href=#20 id=20 data-nosnippet>20</a>        <span class="kw">if let </span><span class="prelude-val">Ok</span>(wait) = std::time::Duration::try_from(ready_at - now()) {
+<a href=#20 id=20 data-nosnippet>20</a>        <span class="kw">if let </span><span class="prelude-val">Ok</span>(wait) = std::time::Duration::try_from(ready_at - Timestamp::now()) {
 <a href=#21 id=21 data-nosnippet>21</a>            <span class="macro">tracing::info!</span>(move_id = %moving.id, seconds = wait.as_secs(), <span class="string">"waiting for other servers to see the move"</span>);
 <a href=#22 id=22 data-nosnippet>22</a>            tokio::time::sleep(wait).<span class="kw">await</span>;
 <a href=#23 id=23 data-nosnippet>23</a>        }
@@ -87,7 +87,7 @@
 <a href=#87 id=87 data-nosnippet>87</a>                .<span class="kw">await</span>;
 <a href=#88 id=88 data-nosnippet>88</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(error);
 <a href=#89 id=89 data-nosnippet>89</a>        }
-<a href=#90 id=90 data-nosnippet>90</a>        <span class="kw">let </span>at = now();
+<a href=#90 id=90 data-nosnippet>90</a>        <span class="kw">let </span>at = Timestamp::now();
 <a href=#91 id=91 data-nosnippet>91</a>        <span class="kw">let </span>control = <span class="self">self</span>.begin_control().<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#92 id=92 data-nosnippet>92</a>        <span class="kw">let </span>transaction = <span class="kw-2">&amp;</span>control.transaction;
 <a href=#93 id=93 data-nosnippet>93</a>        <span class="kw">let </span>switched = control

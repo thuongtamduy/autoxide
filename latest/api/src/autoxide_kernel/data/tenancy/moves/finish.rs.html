@@ -53,7 +53,7 @@
 <a href=#53 id=53 data-nosnippet>53</a>                <span class="macro">tracing::warn!</span>(move_id = %moving.id, error = %error, <span class="string">"cannot delete the copied rows at the target; purge them later"</span>)
 <a href=#54 id=54 data-nosnippet>54</a>            }
 <a href=#55 id=55 data-nosnippet>55</a>        }
-<a href=#56 id=56 data-nosnippet>56</a>        <span class="kw">let </span>at = now();
+<a href=#56 id=56 data-nosnippet>56</a>        <span class="kw">let </span>at = Timestamp::now();
 <a href=#57 id=57 data-nosnippet>57</a>        <span class="kw">let </span>control = <span class="self">self</span>.begin_control().<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#58 id=58 data-nosnippet>58</a>        <span class="kw">let </span>transaction = <span class="kw-2">&amp;</span>control.transaction;
 <a href=#59 id=59 data-nosnippet>59</a>        control

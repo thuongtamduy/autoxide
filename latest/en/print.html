@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Autoxide documentation v0.1.0</title>
+        <title>Autoxide documentation v0.2.0</title>
         <meta name="robots" content="noindex">
 
 
@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-2dd568d8.js";
+            window.path_to_searchindex_js = "searchindex-765fc1ad.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-40164c62.js"></script>
@@ -138,7 +138,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.1.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.2.0</h1>
 
                     <div class="right-buttons">
                         <a href="print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                     <main>
                         <h1 id="autoxide"><a class="header" href="#autoxide">Autoxide</a></h1>
 <p><a href="https://www.bestpractices.dev/projects/18018"><img src="https://www.bestpractices.dev/projects/18018/badge" alt="OpenSSF Best Practices"></a></p>
-<p><strong>English</strong> · <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/README.vi.md">Tiếng Việt</a></p>
+<p><strong>English</strong> · <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/README.vi.md">Tiếng Việt</a></p>
 <p>Open-source backend core in Rust: a multi-tenant kernel plus foundation modules (accounts and permissions,
 organizations, files, mail, notifications, webhooks, audit, personal data compliance, Vietnamese administrative units).
 One code base on <strong>SQLite and PostgreSQL</strong>; REST with OpenAPI, MCP and GraphQL, usable by AI agents as well as people.
@@ -281,24 +281,24 @@ cargo autoxide new bookmarks &amp;&amp; cd bookmarks &amp;&amp; ./check.sh
 <tr><td>Install, deploy, settings, backups</td><td><a href="#installing-autoxide"><code>docs/DEPLOY.md</code></a>, <a href="#operating-autoxide"><code>docs/OPERATIONS.md</code></a>, <a href="#runbook"><code>docs/RUNBOOK.md</code></a></td></tr>
 <tr><td>Features and modules, <code>AUTOXIDE_MODULES</code></td><td><a href="#features-and-modules"><code>docs/MODULES.md</code></a></td></tr>
 <tr><td>Using the API (curl, TypeScript, MCP, GraphQL)</td><td><a href="docs/guides/README.html"><code>docs/guides/</code></a></td></tr>
-<tr><td>Contracts</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json"><code>docs/openapi.json</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/schema.graphql"><code>docs/schema.graphql</code></a></td></tr>
-<tr><td>Clients</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/sdk/typescript/README.md"><code>sdk/typescript/</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/sdk/python/README.md"><code>sdk/python/</code></a></td></tr>
+<tr><td>Contracts</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/openapi.json"><code>docs/openapi.json</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/schema.graphql"><code>docs/schema.graphql</code></a></td></tr>
+<tr><td>Clients</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/sdk/typescript/README.md"><code>sdk/typescript/</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/sdk/python/README.md"><code>sdk/python/</code></a></td></tr>
 <tr><td>Access, audit, privacy, notifications, addresses</td><td><a href="#access-control"><code>ACCESS</code></a>, <a href="#audit-log"><code>AUDIT</code></a>, <a href="#personal-data-compliance-privacy"><code>PRIVACY</code></a>, <a href="#notifications"><code>NOTIFICATIONS</code></a>, <a href="#administrative-units-and-addresses"><code>ADDRESS</code></a></td></tr>
-<tr><td>Writing modules</td><td><a href="#writing-a-module"><code>docs/MODULE_GUIDE.md</code></a>, <a href="#the-module-ecosystem"><code>docs/MODULE_ECOSYSTEM.md</code></a>, sample <a href="https://github.com/thuongtamduy/autoxide/tree/v0.1.0/modules/notes"><code>modules/notes</code></a></td></tr>
+<tr><td>Writing modules</td><td><a href="#writing-a-module"><code>docs/MODULE_GUIDE.md</code></a>, <a href="#the-module-ecosystem"><code>docs/MODULE_ECOSYSTEM.md</code></a>, sample <a href="https://github.com/thuongtamduy/autoxide/tree/v0.2.0/modules/notes"><code>modules/notes</code></a></td></tr>
 <tr><td>Stability promises</td><td><a href="#compatibility-policy"><code>docs/COMPATIBILITY.md</code></a></td></tr>
-<tr><td>Security</td><td><a href="#threat-model-of-the-core"><code>docs/THREAT_MODEL.md</code></a>; report vulnerabilities privately: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/SECURITY.md"><code>.github/SECURITY.md</code></a></td></tr>
+<tr><td>Security</td><td><a href="#threat-model-of-the-core"><code>docs/THREAT_MODEL.md</code></a>; report vulnerabilities privately: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md"><code>.github/SECURITY.md</code></a></td></tr>
 <tr><td>Help</td><td><a href="https://github.com/thuongtamduy/autoxide/discussions">Discussions</a> (community project: no paid support, no guaranteed response time); bugs and features: <a href="https://github.com/thuongtamduy/autoxide/issues/new/choose">issues</a>; include <code>autoxide doctor</code> output, version, database, how you run it; never paste secrets</td></tr>
-<tr><td>Changes</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/CHANGELOG.md"><code>CHANGELOG.md</code></a>; images at <code>ghcr.io/thuongtamduy/autoxide</code></td></tr>
-<tr><td>Contributing</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/AGENTS.md"><code>AGENTS.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/CONTRIBUTING.md"><code>.github/CONTRIBUTING.md</code></a> (gate, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/DCO">DCO</a> <code>git commit -s</code>), <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/GOVERNANCE.md"><code>GOVERNANCE</code></a>, <a href="#using-the-autoxide-name"><code>TRADEMARK</code></a></td></tr>
-<tr><td>Internal (Vietnamese)</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/CLAUDE.md"><code>CLAUDE.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/STACK.md"><code>docs/STACK.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a></td></tr>
+<tr><td>Changes</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/CHANGELOG.md"><code>CHANGELOG.md</code></a>; images at <code>ghcr.io/thuongtamduy/autoxide</code></td></tr>
+<tr><td>Contributing</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/AGENTS.md"><code>AGENTS.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/CONTRIBUTING.md"><code>.github/CONTRIBUTING.md</code></a> (gate, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/DCO">DCO</a> <code>git commit -s</code>), <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/GOVERNANCE.md"><code>GOVERNANCE</code></a>, <a href="#using-the-autoxide-name"><code>TRADEMARK</code></a></td></tr>
+<tr><td>Internal (Vietnamese)</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/CLAUDE.md"><code>CLAUDE.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/STACK.md"><code>docs/STACK.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a></td></tr>
 </tbody>
 </table>
 </div>
 <h2 id="license"><a class="header" href="#license">License</a></h2>
 <p>Licensed under either of</p>
 <ul>
-<li>Apache License, Version 2.0 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/LICENSE-APACHE">LICENSE-APACHE</a>)</li>
-<li>MIT license (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/LICENSE-MIT">LICENSE-MIT</a>)</li>
+<li>Apache License, Version 2.0 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/LICENSE-APACHE">LICENSE-APACHE</a>)</li>
+<li>MIT license (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/LICENSE-MIT">LICENSE-MIT</a>)</li>
 </ul>
 <p>at your option.</p>
 <p>Unless you explicitly state otherwise, any contribution intentionally submitted
@@ -1189,7 +1189,7 @@ use PgBouncer in session mode. Several servers: <a href="#running-several-server
 <h2 id="tested-with-several-servers"><a class="header" href="#tested-with-several-servers">Tested with several servers</a></h2>
 <p>Every pull request, on SQLite and PostgreSQL: three servers (own pool, modules, job worker, event dispatcher) start
 together on an empty database and work in parallel
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/crates/kernel/tests/integration/multi_server.rs"><code>multi_server.rs</code></a>; the real binary: two <code>serve</code> at once in
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/crates/kernel/tests/integration/multi_server.rs"><code>multi_server.rs</code></a>; the real binary: two <code>serve</code> at once in
 <code>crates/app/src/e2e/startup.rs</code>).</p>
 <div class="table-wrapper">
 <table>
@@ -1207,7 +1207,7 @@ together on an empty database and work in parallel
 <p>SQLite passes too, but production SQLite is still one process (no shared SQLite file over a network file system).</p>
 <h2 id="fault-tests"><a class="header" href="#fault-tests">Fault tests</a></h2>
 <p>Every pull request, both databases: the system recovers by itself, no lost or doubled finished work, no half-written
-data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/crates/kernel/tests/integration/faults.rs"><code>kernel faults.rs</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/crates/app/src/e2e/faults.rs"><code>app faults.rs</code></a>).</p>
+data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/crates/kernel/tests/integration/faults.rs"><code>kernel faults.rs</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/crates/app/src/e2e/faults.rs"><code>app faults.rs</code></a>).</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -1233,7 +1233,7 @@ data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/crates/kerne
 <h1 id="compatibility-policy"><a class="header" href="#compatibility-policy">Compatibility policy</a></h1>
 <h2 id="versions-0x"><a class="header" href="#versions-0x">Versions 0.x</a></h2>
 <p>While the version is <code>0.x</code>, any release may change the HTTP API, the Rust contract, unreleased migrations and
-settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
+settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
 <strong>Changed</strong> or <strong>Removed</strong> with what to do instead.</p>
 <p>The rest of this page is the promise from the first stable major version (<code>1.x</code>) on. Its checks
 (<code>cargo xtask api-diff</code>, <code>cargo xtask semver</code>, the <code>migration-safety</code> check) already run on every change: with major version
@@ -1263,7 +1263,7 @@ unchanged.</p>
 <tbody>
 <tr><td><strong>Stable</strong></td><td>Of the core and official modules (<a href="#features-and-modules"><code>docs/MODULES.md</code></a>): REST <code>/api/v1</code> and <code>docs/openapi.json</code> (extensions, generated SDKs), error codes, MCP tools, events and webhooks, the CLI (<code>docs/cli.json</code>), backup and export files, migrations that never break a running installation, <a href="#configuration">stable settings</a>, the <a href="#rust-api-for-modules">stable Rust API for modules</a></td><td>Breaks only in a major release</td></tr>
 <tr><td><strong>Experimental</strong></td><td>Experimental modules (none ships with the core today), operations, tools and events marked experimental, GraphQL</td><td>May change in a minor release; every change in the changelog</td></tr>
-<tr><td><strong>Unstable</strong></td><td>The rest of the kernel and test kit (<code>autoxide_kernel::unstable::…</code>), the Rust <code>api</code> of every module, advanced settings</td><td>May change in a minor release; user-visible changes in the changelog</td></tr>
+<tr><td><strong>Unstable</strong></td><td>The rest of the kernel and test kit (<code>autoxide_kernel::unstable::…</code>), the Rust <code>api</code> of every module but <code>files</code>, advanced settings</td><td>May change in a minor release; user-visible changes in the changelog</td></tr>
 <tr><td><strong>Internal</strong></td><td><code>autoxide-host</code>, database tables, log lines, text for people</td><td>None</td></tr>
 </tbody>
 </table>
@@ -1427,8 +1427,8 @@ old backup.</li>
 </ul>
 <h3 id="rust-api-for-modules"><a class="header" href="#rust-api-for-modules">Rust API for modules</a></h3>
 <p>For modules in their own repository (<a href="#a-module-in-its-own-repository">guide</a>) the contract is a <strong>small</strong> part of the
-public Rust API — what a module needs to declare itself, serve endpoints, store data and react to events; exactly
-what <code>examples/external-module</code> uses:</p>
+public Rust API — what a module needs to declare itself, serve endpoints, store data and react to events (what
+<code>examples/external-module</code> uses), plus the <code>files</code> module’s Rust <code>api</code> for modules that work with uploaded files:</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -1437,6 +1437,7 @@ what <code>examples/external-module</code> uses:</p>
 <tbody>
 <tr><td><code>autoxide_kernel::module</code></td><td><code>Module</code>, <code>Manifest</code>, <code>StartContext</code>, <code>DormantContext</code>, <code>Later</code>, <code>Stability</code></td></tr>
 <tr><td><code>autoxide_kernel::error</code></td><td><code>Error</code> and its constructors</td></tr>
+<tr><td><code>autoxide_kernel::stream</code></td><td><code>ByteStream</code> (file content read chunk by chunk)</td></tr>
 <tr><td><code>autoxide_kernel::access</code></td><td><code>Principal</code> (and <code>PrincipalSnapshot</code>), <code>Permission</code>, <code>Risk</code> and the scope types used to check a permission (<code>Realm</code>, <code>Scope</code>, <code>Grant</code>, <code>OrgTarget</code>, <code>ActorKind</code>, <code>AccessPath</code>)</td></tr>
 <tr><td><code>autoxide_kernel::db</code></td><td><code>Record</code> (derive), <code>Queries</code>, <code>Find</code>, <code>Col</code>, <code>Expr</code>, <code>Cond</code>, <code>Insert</code>, <code>Update</code>, <code>Delete</code>, aggregates (<code>count</code>, <code>sum</code>…), the handles <code>TenantDb</code>, <code>TenantTx</code>, <code>ControlPlane</code>, <code>AllTenants</code> and what they return, <code>Executor</code></td></tr>
 <tr><td><code>autoxide_kernel::migration</code></td><td><code>Migration</code>, <code>Plan</code>, <code>Table</code>, <code>Alter</code>, <code>Index</code>, <code>ForeignKey</code>, <code>DataStep</code>, <code>schema</code>, <code>ModuleMigrations</code>, <code>HelperTable</code>, <code>helper_tables</code>, <code>drop_helper_tables</code>, data upgrades (<code>DataUpgrade</code>, <code>UpgradeContext</code>)</td></tr>
@@ -1454,13 +1455,16 @@ what <code>examples/external-module</code> uses:</p>
 <tr><td><code>autoxide_kernel::{database, graphql}</code></td><td><code>Database</code> (the handle a test gets from <code>TestDatabase::connect</code>; opening one is internal); <code>Relation</code> (<code>Manifest::graphql</code>)</td></tr>
 <tr><td><code>autoxide_testkit</code></td><td><code>TestDatabase</code>, <code>TestApp</code>, the request builders, the MCP client (<code>mcp::McpClient</code> and its request / result types), the fakes of stable contracts (<code>FakeTenantSettings</code>), the test-only handles <code>all_tenants</code> and <code>control_plane</code>, the module checks (<code>leak_check</code>, <code>branch_leak_check</code>, <code>cursor_leak_check</code>, <code>schema_snapshot</code>, <code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>, <code>module_openapi</code>, <code>check_openapi_snapshot</code>), <code>TEST_DATABASE_URL</code></td></tr>
 <tr><td><code>autoxide</code></td><td><code>Autoxide</code></td></tr>
+<tr><td><code>autoxide_files</code></td><td><code>module</code>; in <code>api</code>: <code>Files</code> (<code>find</code>, <code>open</code>, <code>public_urls</code>), <code>FileInfo</code>, <code>OpenedFile</code>, <code>Attachments</code> (<code>attach</code>, <code>detach</code>, <code>detach_record</code>, <code>list</code>, <code>open</code>), <code>RecordKey</code>, <code>Scanner</code>, <code>ScanVerdict</code>, <code>ScanError</code></td></tr>
 </tbody>
 </table>
 </div>
 <p>The table is the promise, whatever path an item has today. Everything else public in <code>autoxide-kernel</code> and
-<code>autoxide-testkit</code> is <strong>unstable</strong> (see <a href="#contract-tiers-of-the-rust-api">Contract tiers</a>); the Rust <code>api</code> of every
-module crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events.
-The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
+<code>autoxide-testkit</code> is <strong>unstable</strong> (see <a href="#contract-tiers-of-the-rust-api">Contract tiers</a>). The Rust <code>api</code> of a module
+crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events — with
+one exception: <code>autoxide_files::api</code> (above), which business modules in other repositories call to read uploaded files,
+attach files to their records and get the public addresses of files.
+The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
 new <code>pub</code> item outside it fails the gate; signatures are checked for listed items.</p>
 <p>Rules (<a href="https://doc.rust-lang.org/cargo/reference/semver.html">Cargo’s SemVer guide</a>):</p>
 <ul>
@@ -1516,14 +1520,14 @@ kernel’s <code>Config</code>, <code>ConfigSource</code>, configuration errors 
 (<code>WithStatus</code>, <code>problem_type</code>), <code>unstable::db::is_transient</code>, <code>unstable::pagination::text_key_cursor</code> (with
 <code>PageRequest::text_key_after</code>: lists ordered by an aggregate);</li>
 <li>the non-stable parts of <code>http</code>, <code>access</code>, <code>mcp</code>: <code>unstable::http</code> (assembling the app: <code>build</code>, <code>Extras</code>,
-<code>AppRouter</code>, <code>lint</code>; cache and download headers, uploads, raw bodies, webhooks), <code>unstable::access</code> (permission
+<code>AppRouter</code>, <code>lint</code>; download headers, uploads, raw bodies, webhooks), <code>unstable::access</code> (permission
 catalog, the <code>Authenticator</code> a sign-in module publishes, OAuth access, step-up, sharing), <code>unstable::mcp</code>
 (background tools, tool deprecations). Serving the app (<code>serve</code>, health routes) is internal (<code>autoxide_host::http</code>);</li>
 <li>the non-stable parts of the data paths: hand-written SQL (<code>unstable::db::SqlQueries</code> gives every handle <code>sql(…)</code>;
 <code>Sql</code>, <code>FromRow</code>, <code>QUERY_TIMEOUT</code>), running migrations (<code>unstable::migration::Migrator</code> and its errors), event
 catalog, dispatcher and stream hub (<code>unstable::event</code>), job worker, <code>JobRecord</code>, <code>runs</code>, <code>backlog</code> (<code>unstable::job</code>).</li>
 </ul>
-<p>Every public item of the default build is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>; anything else
+<p>Every public item of the default build is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>; anything else
 is behind the feature <code>unstable</code> or <code>host</code> and carries no promise. Promoting an item to stable is a recorded decision. A
 <a href="#declaring-a-module"><code>Manifest</code></a> declares experimental concepts through <code>Manifest::unstable</code>.</p>
 <p>Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
@@ -1598,7 +1602,7 @@ Deprecated endpoints stay until their sunset date. Python names of types generat
 releases; every change in the changelog, manual data steps in the upgrade notes.</li>
 <li>Anything else marked experimental: operations with <code>"x-stability": "experimental"</code>, MCP tools with
 <code>"stability": "experimental"</code>, features documented as experimental.</li>
-<li>The unstable and internal Rust tiers, and the Rust <code>api</code> of every module crate.</li>
+<li>The unstable and internal Rust tiers, and the Rust <code>api</code> of every module crate but <code>autoxide_files::api</code>.</li>
 <li><strong>Advanced settings</strong> (not in the <a href="#configuration">stable list</a>).</li>
 <li><strong>GraphQL</strong> (<code>/api/v1/graphql</code>): projects REST, but field names and limits may change in a minor release; use REST
 for the promise.</li>
@@ -1706,7 +1710,7 @@ Release and attested; the image carries an SPDX SBOM (<code>sbom.spdx.json</code
 <h2 id="support"><a class="header" href="#support">Support</a></h2>
 <ul>
 <li>Supported lines and fix periods (from <code>1.x</code>: latest minor every fix; previous minor security fixes for 3 months; last
-minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
+minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
 <li><strong>Backporting.</strong> Fixed on <code>main</code> first. For a supported older line, a maintainer cherry-picks onto <code>release/X.Y</code> cut
 from the latest <code>vX.Y.Z</code> tag, runs the full gate on both databases, and ships <code>X.Y.Z+1</code> with only that fix. A patch
 release never has new features, new required settings or contract changes, so it is safe on its own.</li>
@@ -1749,7 +1753,7 @@ release never has new features, new required settings or contract changes, so it
 <p><strong>From a file</strong> (Docker or Kubernetes secrets, systemd credentials): every secret setting also reads <code>&lt;NAME&gt;_FILE</code>, the
 path of a file holding the value (surrounding whitespace is removed): <code>DATABASE_URL_FILE</code>, <code>DATABASE_READ_URL_FILE</code>,
 <code>AUTOXIDE_SECRET_KEY_FILE</code>, <code>AUTOXIDE_AUTH_TOKEN_SECRET_FILE</code>, <code>AUTOXIDE_MAIL_SMTP_URL_FILE</code>,
-<code>AWS_SECRET_ACCESS_KEY_FILE</code>, and so on (a setting marked secret in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.env.example"><code>.env.example</code></a>). Set the name or
+<code>AWS_SECRET_ACCESS_KEY_FILE</code>, and so on (a setting marked secret in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.env.example"><code>.env.example</code></a>). Set the name or
 its <code>_FILE</code>, not both: the server refuses to start. <code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE</code> reads the first line.</p>
 <h2 id="a-docker-compose-with-postgresql"><a class="header" href="#a-docker-compose-with-postgresql">A. Docker Compose with PostgreSQL</a></h2>
 <h3 id="1-get-the-code-and-set-the-secrets"><a class="header" href="#1-get-the-code-and-set-the-secrets">1. Get the code and set the secrets</a></h3>
@@ -1817,7 +1821,7 @@ connection: <code>keepalive 20s</code> in Caddy’s <code>transport http</code> 
 header. Behind the proxy every connection comes from the proxy: list its address in <code>AUTOXIDE_HTTP_TRUSTED_PROXIES</code>
 (not counted then), or set the per-address limit above the connections the proxy opens, or <code>0</code>.</p>
 <p>Several proxies, a CDN, forged forwarding headers: <a href="#reverse-proxy-and-client-addresses">OPERATIONS.md</a>.
-Other settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.env.example"><code>.env.example</code></a>; settings <code>compose.yml</code> does not pass on go under <code>environment:</code>
+Other settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.env.example"><code>.env.example</code></a>; settings <code>compose.yml</code> does not pass on go under <code>environment:</code>
 of its <code>x-autoxide</code> block.</p>
 <h3 id="5-update"><a class="header" href="#5-update">5. Update</a></h3>
 <pre><code class="language-bash">git pull
@@ -2006,7 +2010,7 @@ $RUN -v "$PWD/backups:/backups" $IMAGE restore /backups/2026-11-11
 <ul>
 <li><a href="https://rustup.rs">Rust</a> (<code>rustup</code> installs the toolchain pinned in <code>rust-toolchain.toml</code>) and a C compiler (SQLite,
 libwebp and AWS-LC, the TLS crypto library, are bundled; Debian/Ubuntu: <code>sudo apt install build-essential</code>). Working
-on the code, tests and the gate: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</li>
+on the code, tests and the gate: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</li>
 <li>The first build (<code>cargo build --release</code> or <code>docker build</code>) takes 20 minutes to over an hour and needs at least 4 GB
 of memory (8 GB comfortable; raise Docker Desktop’s limit if the build is killed).</li>
 <li>Behind a company proxy: <code>cargo</code> and <code>rustup</code> read <code>HTTPS_PROXY</code>, <code>HTTP_PROXY</code>, <code>NO_PROXY</code>; <code>docker build</code> does not
@@ -2152,11 +2156,11 @@ PostgreSQL, port 8080), or on your own machine:</p>
 <pre><code class="language-bash">cargo xtask doctor      # read-only: the tools you need, one install command each
 ./gate.sh --quick       # what "done" means before a commit
 </code></pre>
-<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
+<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="features-and-modules"><a class="header" href="#features-and-modules">Features and modules</a></h1>
 <p>The one list of what Autoxide contains. Endpoints, fields and permissions: the OpenAPI document
-(<code>/api/v1/openapi.json</code>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json"><code>openapi.json</code></a>); settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/config.json"><code>config.json</code></a> and
+(<code>/api/v1/openapi.json</code>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/openapi.json"><code>openapi.json</code></a>); settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/config.json"><code>config.json</code></a> and
 <a href="#settings-worth-knowing"><code>OPERATIONS.md</code></a>.</p>
 <h2 id="core"><a class="header" href="#core">Core</a></h2>
 <p>The kernel, always present. No business concepts: catalog, orders, posts, payments, e-invoices… belong to modules of
@@ -2448,7 +2452,7 @@ The list is not an endorsement.</p>
 <tr><th>Module</th><th>Summary</th><th>Autoxide versions</th><th>Repository</th></tr>
 </thead>
 <tbody>
-<tr><td><em>none</em></td><td>The reference example is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/examples/external-module/README.md"><code>examples/external-module</code></a></td><td>the release of this repository</td><td>in this repository</td></tr>
+<tr><td><em>none</em></td><td>The reference example is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/examples/external-module/README.md"><code>examples/external-module</code></a></td><td>the release of this repository</td><td>in this repository</td></tr>
 </tbody>
 </table>
 </div>
@@ -2456,7 +2460,7 @@ The list is not an endorsement.</p>
 <p>Official modules are the foundation modules in <code>modules/</code> of this repository, maintained by the Autoxide maintainers,
 held to the full gate and labelled by contract tier (stable or experimental). Business modules are community modules:
 maintained by their authors in their own repositories, with no promise from the Autoxide project. A foundation that
-many business modules need can be proposed for the core with an <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/GOVERNANCE.md#proposing-a-change-the-rfc-process">RFC</a>.</p>
+many business modules need can be proposed for the core with an <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/GOVERNANCE.md#proposing-a-change-the-rfc-process">RFC</a>.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="writing-a-module"><a class="header" href="#writing-a-module">Writing a module</a></h1>
 <p>Business features live in modules, not in the core. A module is one crate that owns its tables, declares itself to
@@ -2472,9 +2476,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.1.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.1.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.2.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.2.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
 </tbody>
 </table>
 </div>
@@ -2574,7 +2578,8 @@ a relation follows an id to another operation’s records, so it needs a second 
 <ul>
 <li>Each migration is a file in <code>src/migration/</code> and a line at the end of <code>all()</code>. It implements
 <code>autoxide_kernel::migration::Migration</code>: <code>up</code> and <code>down</code> record steps in a <code>Plan</code> (schema builder, no SQL; a data
-step is a <code>DataStep</code>). Every migration has a <code>down</code>. A released migration is never edited: add a new one.</li>
+step is a <code>DataStep</code>, <a href="#data-steps">below</a>). Every migration has a <code>down</code>. A released migration is never edited: add
+a new one.</li>
 <li>Ids are UUIDv7 made in the application (<code>Uuid::now_v7()</code>). Times are UTC. Money: <a href="#money">below</a>.</li>
 <li>An index for every list and lookup; a unique index for every uniqueness rule — the database, not a prior <code>SELECT</code>,
 settles concurrent writes.</li>
@@ -2747,6 +2752,43 @@ own service (<code>context.principal</code>), skip what <code>copied(context.san
 <code>link_copy</code>, skip and log a row that cannot be written. Never copy users, orders, ledgers, documents, private files,
 secrets or partner accounts.</li>
 </ul>
+<h3 id="data-steps"><a class="header" href="#data-steps">Data steps</a></h3>
+<p>A column computed in Rust (a folded search column, a normalized code) added to a table that has rows needs a data step
+that fills the existing rows: <code>plan.data(Fill)</code> after the <code>add_column</code>, where <code>Fill</code> implements <code>DataStep</code>. Its
+<code>MigrationDb</code> runs in the migration’s transaction, across every tenant.</p>
+<ol>
+<li>
+<p>Declare a private record (no <code>pub</code>) <strong>in the migration file</strong>, with only the columns the step reads or writes as
+they are at that migration, a <code>#[record(primary_key)]</code>, and no <code>soft_delete</code> (trashed rows are filled too). Never
+use the module’s own records: they follow the current schema, and a migration runs on the schema of its own time
+forever. Do not list it in <code>Manifest::records</code> (<code>cargo autoxide check</code> does not ask for private records in
+<code>src/migration/</code>).</p>
+</li>
+<li>
+<p>Read in batches by key and write each batch back with <code>update_by_key</code>, which sends one <code>UPDATE</code> per batch (not one
+per row), writes only the listed columns, and matches a tenant record on <code>tenant_id</code> and the key together:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut after = Uuid::nil();
+loop {
+    let rows = db.find::&lt;Row&gt;().filter(Row::ID.gt(after)).order_asc(Row::ID).limit(500).all().await?;
+    let Some(last) = rows.last() else { return Ok(()) };
+    after = last.id;
+    let filled = rows.into_iter().map(|row| Row { name_folded: fold(&amp;row.name), ..row });
+    db.update_by_key(filled, [Row::NAME_FOLDED.updated()]).await?;
+}
+<span class="boring">}</span></code></pre>
+</li>
+<li>
+<p>Compute the values from the row only, so a step that runs again gives the same result.</p>
+</li>
+<li>
+<p>Test it with <code>TestDatabase::run_upgrade</code> (rows written in the released shape, the upgrade, a rollback and the
+upgrade again), on both databases.</p>
+</li>
+</ol>
+<p>Hand-written SQL (<code>db.sql(…)</code> with <code>autoxide_kernel::unstable::db::SqlQueries</code>) is left for what records cannot
+express (copying a table, a set-based <code>UPDATE … SET a = b</code>).</p>
 <h2 id="service"><a class="header" href="#service">Service</a></h2>
 <p><code>src/service.rs</code> holds every rule. It takes the <code>TenantContext</code> and an <code>Actor</code> (<code>Actor::from(&amp;principal)</code>). Each
 write records its event in the same transaction: <code>Outbox::record(&amp;transaction, &amp;tenant, actor, subject, &amp;event)</code>.</p>
@@ -2770,6 +2812,15 @@ English, for callers.</li>
 every problem into one <code>Error::validation(…)</code>.</li>
 <li><strong>Output</strong>: <code>Data&lt;T&gt;</code>, <code>Created::new("/&lt;name&gt;/&lt;id&gt;", …)</code> (201 + <code>Location</code>), <code>Page&lt;T&gt;</code> for every list, or an
 <code>Error</code> (RFC 9457).</li>
+<li><strong>Public reads and secrets</strong>: a <code>public</code> endpoint whose answer any caller may cache returns
+<code>PublicCache::revalidate(body).with_etag(Some(format!("\"{version}\"")))</code> (<code>autoxide_kernel::http</code>): the kernel turns
+it into the operator’s CDN policy with <code>Vary</code>, answers <code>304</code> when <code>If-None-Match</code> matches, and never serves <code>public</code>
+to a signed-in request. <code>PublicCache::new(body, seconds)</code> picks the age itself (only for bodies independent of the
+language). <code>PublicCache::revalidate_for(body, seconds)</code> is <code>revalidate</code> for content known to change in <code>seconds</code>
+(a banner or promotion with a start / end time): the CDN never keeps it past that. Do not use it for data that depends on who asks. An answer holding a secret shown once is
+<code>NoStore(Created::new(…))</code>: <code>Cache-Control: no-store</code>, and the idempotency layer does not keep it. <code>Routes::no_index()</code> (like <code>Routes::no_store()</code> for
+<code>Cache-Control: no-store</code>) puts <code>X-Robots-Tag: noindex</code> on every response of the routes added so far, errors raised
+before the handler included: for public pages not meant to be found (draft previews, signed links).</li>
 <li><strong>Lists</strong>: keyset pagination — <code>Find::page</code> + <code>PageQuery</code>, <code>Find::page_by</code> (other sort column, index on
 <code>(column, id)</code>), <code>SortChoicePageQuery</code> for <code>sort</code> (<code>modules/notes/src/listing.rs</code>: sort choice + title search, each
 sort with its index in <code>migration/m0001_create_note.rs</code>). No <code>OFFSET</code>. The <code>q</code> box filters titles with <code>LIKE</code>: <a href="#search">Search</a>.</li>
@@ -2800,7 +2851,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
 <p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
@@ -2959,6 +3010,13 @@ are retried, so they must be safe to run twice.</li>
 <li><strong>Tasks</strong> (<code>context.task</code>): operator jobs run with <code>autoxide task &lt;module&gt;.&lt;task&gt; name=value</code>
 (<code>modules/address/src/import.rs</code>).</li>
 <li><strong>Bulk import</strong>: <code>Manifest::importers</code> + <code>context.import_handler</code> (<a href="#bulk-import-csv-and-excel-files">guide</a>).</li>
+<li><strong>Work that runs later as a person</strong> (a post scheduled for 8:00 tomorrow): store <code>principal.snapshot()</code>
+(<code>PrincipalSnapshot</code>, JSON) with the job; call <code>context.recheck()</code> in <code>start</code> and keep the <code>Recheck</code> in the job
+handler. When the job runs, <code>snapshot.recheck(&amp;tenant, &amp;recheck, Rights::Acting, &amp;[&amp;POSTS_PUBLISH])</code> returns the
+person as they may act now, or a 403 with code <code>permission_revoked</code>, <code>credential_revoked</code> (API key / OAuth grant
+revoked) or <code>actor_revoked</code> (account deleted or locked, sign-in session ended). Treat those three as final (do not
+retry). <code>Rights::Standing</code> is for a standing reach (a webhook) that must not stop out of a membership’s hours.</li>
+<li><strong>Current time</strong>: always <code>Timestamp::now()</code> — it is what tests move (see <a href="#tests">Tests</a>).</li>
 </ul>
 <h2 id="what-interfaces-show"><a class="header" href="#what-interfaces-show">What interfaces show</a></h2>
 <p>All optional: <code>Manifest::navigation</code> (menu, English labels translated through <code>text:</code> keys); <code>WorkSource</code> (work
@@ -2970,8 +3028,8 @@ sentence, shown in <code>/llms.txt</code> and the catalog).</p>
 lowercase, no diacritics) with every title and filters its <code>q</code> box with
 <code>Note::TITLE_FOLDED.contains_verbatim(&amp;fold(q))</code>: a <code>LIKE '%…%'</code> where <code>%</code>, <code>_</code> and <code>\</code> in <code>q</code> match literally, case and
 diacritics are ignored, and both databases give the same rows (the kernel never lowercases in SQL: SQLite folds only
-ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration data step that fills
-it (<code>plan.data(…)</code>, a <code>DataStep</code>; example: <code>modules/auth/src/migration/m0012_user_name_search.rs</code>). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (<code>autoxide_kernel::unstable::search</code>):
+ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration
+<a href="#data-steps">data step</a> that fills it (example: <code>modules/auth/src/migration/m0012_user_name_search.rs</code>). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (<code>autoxide_kernel::unstable::search</code>):
 word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
 <a href="#list-full-text-search-searchtextsearch">BENCHMARKS.md</a>.</p>
 <p>Full-text steps:</p>
@@ -3007,6 +3065,19 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 <ul>
 <li>Also: <code>app.database()</code>, <code>app.api::&lt;dyn Trait&gt;()</code>, <code>app.run_jobs()</code>, <code>app.module_names()</code>,
 <code>app.control_plane_tables()</code>.</li>
+<li>Time: each test has its own clock, <code>test.clock()</code> / <code>app.clock()</code> (<code>TestClock</code>). <code>set(at)</code> stops it, <code>advance(d)</code>
+moves it; <code>Timestamp::now()</code> in services, handlers and jobs reads it, and <code>app.run_jobs()</code> runs a job once its
+<code>run_at</code> has passed by it. Set a fixed instant first, so the test never compares against the real time. Other tests
+in the process are not affected. Example: <code>crates/kernel/tests/integration/scheduled_work.rs</code>.</li>
+<li><strong>Statement count</strong> (catch N+1): <code>let (answer, statements) = test.statements(work).await;</code> returns every SQL
+statement <code>work</code> itself ran through a <code>Database</code> opened from <code>test</code> (<code>test.connect()</code> or a <code>TestApp</code> built on it),
+reads and writes; <code>app.statements(work)</code> is the same log. Pin that a list page costs the same with few and with
+many rows (<code>modules/organizations/src/tests/statements.rs</code>).</li>
+<li><strong>Upgrade with data</strong>: <code>TestDatabase::run_upgrade(module, released, seed, check)</code> migrates the module only up to
+<code>released</code> (the migration names a database of your last release records in <code>&lt;module&gt;_migrations</code>, kernel <code>h…</code>
+steps included), runs <code>seed</code> to write rows in that shape, applies the newer migrations and runs <code>check</code>, reverts
+them like <code>autoxide rollback --to</code> (the schema must be exactly the released one again), applies them again and
+runs <code>check</code> once more. Example: <code>modules/organizations/src/tests/upgrade.rs</code>.</li>
 <li>Fakes: <code>FakeTenantSettings</code>; of experimental contracts, behind the test kit’s <code>unstable</code> feature: <code>FakeMailer</code>,
 <code>FakeProviderServer</code>, <code>MemoryStorage</code>, <code>MemoryIdempotencyStore</code>; <code>autoxide_notifications::api::testing::FakeNotifier</code>
 and <code>autoxide_address::api::testing::FakeAdministrativeUnits</code> behind each crate’s <code>testing</code> feature
@@ -3025,10 +3096,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.1.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.2.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
 <a href="#3-your-own-module-cargo-autoxide-new">Getting started</a>).</p>
@@ -3047,7 +3118,7 @@ When the download fails the command warns and cargo resolves the versions fresh:
 <li>
 <p><strong>Copy</strong> the example’s lints, profile, <code>clippy.toml</code> and <code>.cargo/config.toml</code> (bundled SQLite with
 <code>SQLITE_ENABLE_QPSG</code>, without which <code>autoxide doctor</code> warns of about twice the CPU per request; AWS-LC, the TLS crypto
-library, built from its bundled source).</p>
+library, built from its bundled source; <code>RUST_MIN_STACK</code>, without which a longer test overflows its stack).</p>
 </li>
 <li>
 <p><code>[package.metadata.autoxide] module = "&lt;name&gt;"</code> in the module’s <code>Cargo.toml</code> lets <code>#[derive(Record)]</code> check table
@@ -3177,8 +3248,9 @@ where those pages say <code>autoxide</code>, and <code>/var/lib/acme</code> for 
 </ol>
 <h2 id="stability-of-the-module-contract"><a class="header" href="#stability-of-the-module-contract">Stability of the module contract</a></h2>
 <p>A module builds on the <strong>module contract</strong>: the part of <code>autoxide-kernel</code> and <code>autoxide-testkit</code> listed in
-<a href="#rust-api-for-modules">COMPATIBILITY.md</a> and <code>autoxide::Autoxide</code>. Other public kernel items and the
-Rust <code>api</code> of other modules are not part of it. The policy (breaks while <code>0.x</code>, SemVer from <code>1.x</code>, <code>#[non_exhaustive]</code>
+<a href="#rust-api-for-modules">COMPATIBILITY.md</a>, <code>autoxide::Autoxide</code>, and <code>autoxide_files::api</code> for a
+module that reads uploaded files, attaches files to its records or shows public files (depend on <code>autoxide-files</code> from
+git at the same tag). Other public kernel items and the Rust <code>api</code> of other modules are not part of it. The policy (breaks while <code>0.x</code>, SemVer from <code>1.x</code>, <code>#[non_exhaustive]</code>
 types, deprecation) is in <a href="#compatibility-policy">COMPATIBILITY.md</a>.</p>
 <div class="table-wrapper">
 <table>
@@ -3411,7 +3483,7 @@ quiet hours and consent, never twice. A <code>dedupe_key</code> may not start wi
 messages). Sending the same kind and <code>dedupe_key</code> to the same group again queues nothing new (<code>queued: false</code>); the same key
 with another group (another permission, unit, option or <code>members</code>) is a send of its own.</p>
 <p>Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
 so a person publishes what customers receive. <code>delete_notification_template_draft</code> and <code>send_notification_email</code>
 refuse an AI agent’s call; ask for a person’s approval over REST. A tool declares at most two permissions, so
 <code>get_notification_branding</code> needs <code>notifications.templates.read</code> or <code>notifications.branding.manage</code> (REST also
@@ -3518,7 +3590,7 @@ are removed (send-log rows stay without address or values).</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="operating-autoxide"><a class="header" href="#operating-autoxide">Operating Autoxide</a></h1>
 <p>Configuration and operations after <a href="#installing-autoxide">installing</a>. Incidents: <a href="#runbook"><code>RUNBOOK.md</code></a>. Every setting, with
-its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
+its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
 problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 <ul>
 <li><a href="#settings-worth-knowing">Settings worth knowing</a></li>
@@ -3536,7 +3608,7 @@ problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 </ul>
 <h2 id="settings-worth-knowing"><a class="header" href="#settings-worth-knowing">Settings worth knowing</a></h2>
 <p>The stable settings (names, meaning and defaults covered by the <a href="#configuration">compatibility policy</a>).
-Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/config.json"><code>docs/config.json</code></a> with
+Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/config.json"><code>docs/config.json</code></a> with
 their tier.</p>
 <div class="table-wrapper">
 <table>
@@ -3707,7 +3779,7 @@ GRANT TEMPORARY ON DATABASE autoxide TO autoxide;
 <p>Keep <code>DATABASE_URL</code> on the owner role. <code>permission denied for table …</code> on a read: a table made by another role; rerun
 the <code>GRANT SELECT ON ALL TABLES</code> line.</p>
 <h3 id="kubernetes"><a class="header" href="#kubernetes">Kubernetes</a></h3>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
 <code>Service</code> and an HTTPS <code>Ingress</code>; commands to create the secret, apply and update are at its top.</p>
 <ul>
 <li>PostgreSQL outside the file; files on S3, mail on SMTP: pods keep nothing on disk.</li>
@@ -4232,11 +4304,11 @@ does not take every server out of rotation, and a hanging one cannot slow the pr
 5 seconds and sets the gauge <code>database_read_replica_up</code> (1 or 0) with one warning in the log when it changes; reads that go to the replica fail until it is back, and the alert <code>AutoxideReadReplicaDown</code> watches that gauge.</p>
 <p>Shipped files:</p>
 <ul>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
 annotation; what to do: <a href="#alerts">RUNBOOK.md</a>. Add to <code>rule_files</code>, route with Alertmanager.
 <code>AutoxideDown</code> (<code>up{job="autoxide"} == 0</code>) needs the scrape job to be named <code>autoxide</code>; <code>AutoxideNoWorker</code>
 (<code>absent(jobs_pending)</code>) needs at least one scraped process with <code>AUTOXIDE_PROCESS_ROLE</code> <code>all</code> or <code>worker</code>.</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
 </ul>
 <p>Besides <code>http_requests_total</code> and <code>http_request_duration_seconds</code>, worker processes update backlog gauges every
 <code>AUTOXIDE_METRICS_BACKLOG_SECONDS</code> (30), labelled <code>database</code> and <code>module</code> (past <code>AUTOXIDE_METRICS_MAX_DATABASE_LABELS</code>,
@@ -4272,7 +4344,7 @@ collector the lines have no such fields.</p>
 <code>process_start_time_seconds</code>, and on Linux <code>process_resident_memory_bytes</code>, <code>process_virtual_memory_bytes</code>,
 <code>process_cpu_seconds_total</code> (use <code>rate()</code>), <code>process_open_fds</code> and <code>process_max_fds</code> (the soft <code>LimitNOFILE</code>), refreshed
 every 5 seconds. A steadily rising resident memory, or <code>process_open_fds / process_max_fds</code> near 1, is the sign to look at.</p>
-<p><strong>Scraping.</strong> <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/deploy/prometheus/scrape-config.example.yml"><code>deploy/prometheus/scrape-config.example.yml</code></a> has a scrape
+<p><strong>Scraping.</strong> <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/deploy/prometheus/scrape-config.example.yml"><code>deploy/prometheus/scrape-config.example.yml</code></a> has a scrape
 job for Docker Compose (<code>app:9090</code>) and one for Kubernetes pods; <code>compose.yml</code> and <code>deploy/kubernetes/autoxide.yaml</code>
 already turn the metrics port on (not published outside the Compose network; the Kubernetes NetworkPolicy lets the
 <code>monitoring</code> namespace reach it).</p>
@@ -4796,7 +4868,7 @@ backups copied off their storage and a restore practised (<a href="#restoring-st
 can sign in as platform staff and one can run <code>autoxide</code> on the server; <code>AUTOXIDE_SECRET_KEY</code> and
 <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> stored outside the repository and the backups.</p>
 <h2 id="alerts"><a class="header" href="#alerts">Alerts</a></h2>
-<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
+<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
 annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <div class="table-wrapper">
 <table>
@@ -5057,12 +5129,12 @@ process. Find what was reached with the audit log
 <h2 id="after-the-incident"><a class="header" href="#after-the-incident">After the incident</a></h2>
 <p>Within a week: what happened and when, how it was found, what was done, the cost, what changes (an alert, a check, a
 step here). Fix this page where reality differed. A vulnerability in Autoxide goes through
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="threat-model-of-the-core"><a class="header" href="#threat-model-of-the-core">Threat model of the core</a></h1>
 <p>Maintainers’ model of what an attacker could target in an Autoxide server, today’s controls and what is open. Written
 with AI assistance from the code as input for outside penetration testing. <strong>Not an audit</strong>; no claim that Autoxide is
-free of vulnerabilities. Report problems via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+free of vulnerabilities. Report problems via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <ul>
 <li><strong>Date:</strong> 2026-12-09. The core holds no business modules or provider connectors and calls no AI provider (B8).</li>
 <li><strong>Builds on:</strong> the maintainers’ code review and black-box tests of the core on both databases.</li>
@@ -5072,7 +5144,7 @@ boundary (Spoofing, Tampering, Repudiation, Information disclosure, Denial of se
 <h2 id="how-to-read-this-document"><a class="header" href="#how-to-read-this-document">How to read this document</a></h2>
 <p>Per boundary: <strong>assets</strong>, <strong>entry points</strong>, <strong>trust assumptions</strong> (a test that breaks one is a finding) and a STRIDE
 table: threat → control → residual risk → level. Controls name a code path (<code>kernel/…</code> = <code>crates/kernel/src/…</code>), a
-topic of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> or a <code>cargo xtask check</code> rule. <strong>(to verify)</strong>: described by design or
+topic of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> or a <code>cargo xtask check</code> rule. <strong>(to verify)</strong>: described by design or
 docs, not traced end to end in code (<a href="#controls-to-verify">list</a>).</p>
 <p><strong>Level</strong> = residual risk with today’s controls:</p>
 <div class="table-wrapper">
@@ -5143,7 +5215,7 @@ serves many tenants from one process: most boundaries, the mode to test.</p>
 <tr><td>Anonymous visitor</td><td>none</td><td>one tenant’s public routes (sign-up, sign-in, public reads, your modules’ public routes)</td></tr>
 <tr><td>End user</td><td>end-user access token</td><td>own records; never staff data</td></tr>
 <tr><td>Tenant staff</td><td>access token, optional TOTP / passkey; role permissions, possibly scoped to an organization unit and conditions (IP range, time window)</td><td>what the permissions allow, inside their tenant and branch</td></tr>
-<tr><td>Tenant administrator</td><td>as staff, with admin-equivalent permissions</td><td>all of their tenant; <strong>not</strong> other tenants (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a>)</td></tr>
+<tr><td>Tenant administrator</td><td>as staff, with admin-equivalent permissions</td><td>all of their tenant; <strong>not</strong> other tenants (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a>)</td></tr>
 <tr><td>Machine / AI agent</td><td>API key <code>axk1_…</code> (scope ∩ owner’s current rights, optional IP fence and record list)</td><td>the key’s scope; never more than the owner</td></tr>
 <tr><td>MCP client (OAuth)</td><td>access token <code>axo1_…</code> from the built-in authorization server</td><td>grant ∩ the user’s current rights, for one resource (<code>/mcp</code>, <code>/mcp/&lt;module&gt;</code>, <code>/api/v1</code>)</td></tr>
 <tr><td>SCIM client</td><td>SCIM token bound to its creator’s current rights; refused once the creator cannot manage SCIM</td><td>provisioning within its creator’s reach</td></tr>
@@ -5387,7 +5459,7 @@ feature runs on SQLite and PostgreSQL.</p>
 </thead>
 <tbody>
 <tr><td>T</td><td>A request writes through the read connection</td><td>Read handles read-only on both databases (SQLite <code>read_only</code>, PostgreSQL <code>BEGIN READ ONLY</code>); the <code>db.sql</code> guard refuses statements changing the session, transaction or temporary tables (<code>kernel/data/db/sql/session.rs</code>)</td><td>The guard reads text; the real boundary would be a read-only PostgreSQL role (an operator step today); SQLite <code>mode=ro</code> can still write the temp schema</td><td>Low</td></tr>
-<tr><td>T</td><td>SQL injection in hand-written statements</td><td><code>db.sql</code> with named bound parameters (<code>kernel/data/db/sql.rs</code>); raw SQL only where measured, reason in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>; <code>cargo xtask check</code> counts uses</td><td>The renderer also replaces <code>:name</code> inside string literals (wrong query, not injection)</td><td>Low</td></tr>
+<tr><td>T</td><td>SQL injection in hand-written statements</td><td><code>db.sql</code> with named bound parameters (<code>kernel/data/db/sql.rs</code>); raw SQL only where measured, reason in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>; <code>cargo xtask check</code> counts uses</td><td>The renderer also replaces <code>:name</code> inside string literals (wrong query, not injection)</td><td>Low</td></tr>
 <tr><td>T</td><td>Two processes migrate at once</td><td>Migration lock: PostgreSQL advisory lock, OS file lock for SQLite (<code>kernel/data/migration/lock.rs</code>); released migrations never edited</td><td>None known</td><td>Low</td></tr>
 <tr><td>T</td><td>Undetected edits to audit rows</td><td>Hash chain; each new row and chain head is an HMAC under a per-tenant chain key in <code>kernel_data_keys</code>, wrapped with the installation key from <code>AUTOXIDE_SECRET_KEY</code> (<code>modules/audit/src/chain.rs</code>, <code>kernel/security/keys/</code>); signed Ed25519 checkpoints every 15 minutes outside the database when <code>AUTOXIDE_AUDIT_ANCHOR_DIR</code> is set (<code>modules/audit/src/anchor.rs</code>); compared by <code>autoxide doctor</code> and <code>autoxide task audit.verify_anchors</code></td><td>Without checkpoints (off by default) a database writer can restore an older signed head and drop later entries, or restore an older consistent copy. With them: <strong>the <code>audit.anchor</code> schedule is in the same database, so a writer can block the job, cut the chain back to the last checkpoint and unblock it without a trace</strong> if the block lasts under the 45 minutes after which <code>doctor</code> reports entries without a checkpoint (24 hours while a tenant moves; no signed heartbeat yet); the public key is inside the checkpoint, so outsiders cannot pin it; with <code>AUTOXIDE_SECRET_KEY</code> unset (development only; required in production) whoever reads the database can compute the chain key (<code>doctor</code> warns)</td><td>Medium</td></tr>
 <tr><td>T</td><td>A sealed secret swapped in the database</td><td>AES-256-GCM bound to purpose, tenant and row (<code>kernel/security/seal.rs</code>)</td><td>Values without the <code>sealed:</code> prefix are refused, but placement URLs (<code>kernel/data/tenancy/registry.rs</code>) still accept a plaintext URL written by hand into the control-plane table</td><td>Low</td></tr>
@@ -5471,7 +5543,7 @@ drafts.</p>
 <h2 id="out-of-scope"><a class="header" href="#out-of-scope">Out of scope</a></h2>
 <ul>
 <li>The operator (shell, environment, database, file store, backups); misconfigurations listed in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a> (CORS <code>*</code>, public <code>/metrics</code>, rate limits at
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a> (CORS <code>*</code>, public <code>/metrics</code>, rate limits at
 <code>0</code>, client-address header without a proxy, unset secrets).</li>
 <li>Volumetric DoS (cheap single-request amplification <strong>is</strong> in scope).</li>
 <li>Administrators doing what administrators may do in their own tenant.</li>
@@ -5510,7 +5582,7 @@ runtime, DNS of tenants’ domains.</li>
 </div>
 <h2 id="residual-risks-without-a-full-control"><a class="header" href="#residual-risks-without-a-full-control">Residual risks without a full control</a></h2>
 <p>The <strong>Medium</strong> rows; none High at the time of writing. Maintainers track every item; only classes are named here,
-details of open issues are shared privately via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+details of open issues are shared privately via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -5548,7 +5620,7 @@ tokens, jobs).</li>
 <li><strong>Each control in <a href="#controls-to-verify">Controls to verify</a>.</strong></li>
 </ol>
 <p><strong>Reporting.</strong> Severity by <a href="https://www.first.org/cvss/v4-0/">CVSS v4.0</a> (Critical, High, Medium, Low), private
-channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/SECURITY.md"><code>SECURITY.md</code></a>; name the boundary (B1–B9) and STRIDE category.</p>
+channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md"><code>SECURITY.md</code></a>; name the boundary (B1–B9) and STRIDE category.</p>
 <h2 id="controls-to-verify"><a class="header" href="#controls-to-verify">Controls to verify</a></h2>
 <p>Described by design or documentation, not traced end to end in code:</p>
 <ol>
@@ -5562,8 +5634,8 @@ channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github
 callback, outbound protocol) or a control listed here.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="using-the-autoxide-name"><a class="header" href="#using-the-autoxide-name">Using the Autoxide name</a></h1>
-<p>The <strong>code</strong> is free under MIT or Apache-2.0, at your option (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/LICENSE-MIT"><code>LICENSE-MIT</code></a>,
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/LICENSE-APACHE"><code>LICENSE-APACHE</code></a>). Those licenses grant no rights to the <strong>name and logo</strong> “Autoxide”. This
+<p>The <strong>code</strong> is free under MIT or Apache-2.0, at your option (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/LICENSE-MIT"><code>LICENSE-MIT</code></a>,
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/LICENSE-APACHE"><code>LICENSE-APACHE</code></a>). Those licenses grant no rights to the <strong>name and logo</strong> “Autoxide”. This
 plain-language project policy keeps people from being misled about what is official. It is not legal advice; the
 project claims no registered trademark.</p>
 <h2 id="you-may-without-asking"><a class="header" href="#you-may-without-asking">You may, without asking</a></h2>
@@ -5656,7 +5728,7 @@ It lets you verify offline, without asking GitHub for the attestation:</p>
 <pre><code class="language-sh">gh attestation verify autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --repo thuongtamduy/autoxide \
   --bundle autoxide-X.Y.Z.intoto.jsonl &amp;&amp; echo "VERIFIED" || echo "FAILED: do not run this file"
 </code></pre>
-<p>Same exit-code rule as above. How the file is made: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/RELEASING.md"><code>RELEASING.md</code></a>.</p>
+<p>Same exit-code rule as above. How the file is made: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/RELEASING.md"><code>RELEASING.md</code></a>.</p>
 <h2 id="the-linux-binaries"><a class="header" href="#the-linux-binaries">The Linux binaries</a></h2>
 <p><code>…-x86_64-unknown-linux-gnu.tar.gz</code> and <code>…-aarch64-unknown-linux-gnu.tar.gz</code> hold the image’s <code>autoxide</code> binary plus
 licence files. Built on Debian 13: needs glibc at least as new. <code>GLIBC_2.… not found</code> → use the image.</p>
@@ -5681,7 +5753,7 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <p><code>X.Y.Z-rc.N</code>: signed and checked the same; GitHub pre-release; image tagged only <code>X.Y.Z-rc.N</code> (never <code>latest</code> or
 <code>X.Y</code>). Not for production.</p>
 <h2 id="if-a-check-fails"><a class="header" href="#if-a-check-fails">If a check fails</a></h2>
-<p>Do not run it. Download again; still failing → report privately per <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+<p>Do not run it. Download again; still failing → report privately per <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <div style="break-before: page; page-break-before: always;"></div><!-- Generated by `cargo xtask regen` from the source code (xtask/src/error_catalog.rs). Do not edit. -->
 <h1 id="error-codes-1"><a class="header" href="#error-codes-1">Error codes</a></h1>
 <p>Every error code, with its HTTP status and English message (<code>{name}</code> is filled from the request, <code>{program}</code> with the name of the server program, <code>autoxide</code> by default; <code>Accept-Language: vi</code> gets the Vietnamese text from the crate’s <code>locales/vi.json</code>). An error’s <code>type</code> links to its row. <em>Varies with the cause</em>: the text depends on where the error happened. A code not listed comes from a module outside this repository (its <code>type</code> links to that module’s page when it declares <code>Manifest::error_docs</code>). Reading errors: <a href="#reading-errors"><code>guides/errors.md</code></a>.</p>
@@ -6187,6 +6259,7 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <tr><td><a id="files.infected"></a><code>files.infected</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> contains a virus and is quarantined: it cannot be downloaded.</td></tr>
 <tr><td><a id="files.part_mismatch"></a><code>files.part_mismatch</code></td><td><a href="#status-422">422</a></td><td>Part {number} does not match: {detail}. Send it again to the same address.</td></tr>
 <tr><td><a id="files.part_too_large"></a><code>files.part_too_large</code></td><td><a href="#status-413">413</a></td><td>The part is larger than {max} bytes, the largest part this server accepts.</td></tr>
+<tr><td><a id="files.public_file_not_found"></a><code>files.public_file_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no public file at this address.</td></tr>
 <tr><td><a id="files.quarantined"></a><code>files.quarantined</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> contains a virus and is quarantined: only someone with <code>files.manage</code> can delete it.</td></tr>
 <tr><td><a id="files.range_not_satisfiable"></a><code>files.range_not_satisfiable</code></td><td><a href="#status-416">416</a></td><td>The requested range is outside the content, which is {size} bytes long.</td></tr>
 <tr><td><a id="files.scan_failed"></a><code>files.scan_failed</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> could not be scanned for viruses, so it cannot be downloaded. Someone with <code>files.manage</code> can scan it again.</td></tr>
@@ -6401,7 +6474,7 @@ an empty <code>Idempotency-Key</code> answers <code>idempotency_key_required</co
 Examples sign in as <code>admin@example.com</code> (password <code>correct horse battery staple</code>), which has two-step sign-in on: the
 built-in <code>admin</code> role requires it (<a href="#your-first-requests">Getting started</a>). <code>$TOTP_SECRET</code> is
 the secret shown when it was turned on, and <code>oathtool --totp -b "$TOTP_SECRET"</code> prints the current code; without
-<code>oathtool</code>, type the 6 digits from your authenticator app. TypeScript examples use <a href="https://github.com/thuongtamduy/autoxide/tree/v0.1.0/sdk/typescript"><code>sdk/typescript</code></a>.</p>
+<code>oathtool</code>, type the 6 digits from your authenticator app. TypeScript examples use <a href="https://github.com/thuongtamduy/autoxide/tree/v0.2.0/sdk/typescript"><code>sdk/typescript</code></a>.</p>
 <h2 id="calling-the-api"><a class="header" href="#calling-the-api">Calling the API</a></h2>
 <div class="table-wrapper">
 <table>
@@ -6754,7 +6827,7 @@ each batch).</li>
 <h1 id="reading-errors"><a class="header" href="#reading-errors">Reading errors</a></h1>
 <p>Read when: handling any non-2xx answer. Every code, its status and message: <a href="#error-codes-1">error catalog</a>.</p>
 <p>Shape (<code>code</code>, <code>errors[]</code>, <code>Accept-Language</code>, <code>X-Request-Id</code>, <code>Retry-After</code>): the Conventions of
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json"><code>docs/openapi.json</code></a> (<code>info.description</code>). Beyond them:</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/openapi.json"><code>docs/openapi.json</code></a> (<code>info.description</code>). Beyond them:</p>
 <ul>
 <li>An unknown or misspelt body field is refused (<code>422 invalid_body</code>, its <code>errors[]</code> entry names the expected fields), never ignored.</li>
 <li>An unknown query parameter is refused (<code>400 unknown_query_parameter</code>, one <code>errors[]</code> entry per name), so a misspelt
@@ -7126,7 +7199,7 @@ example <code>address_list_provinces</code> (<code>GET /api/v1/address/provinces
 (<code>POST /api/v1/organizations/units</code>). Each field runs the REST handler with your credentials: same permissions,
 tenant, rate limits, idempotency and agent approval.</li>
 <li><strong>Find the field name:</strong> the REST path is in the field’s description (<code>REST: GET /api/v1/…</code>) in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/schema.graphql"><code>schema.graphql</code></a>; <code>operationId</code> is also in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json"><code>openapi.json</code></a>. A running server
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/schema.graphql"><code>schema.graphql</code></a>; <code>operationId</code> is also in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/openapi.json"><code>openapi.json</code></a>. A running server
 answers introspection (<code>{ __schema { queryType { fields { name } } } }</code>).</li>
 <li><strong>Arguments:</strong> path and query parameters keep their REST names (<code>code</code>, <code>as_of</code>, <code>order</code>, <code>count</code>); the JSON body is
 <code>input</code>. A write takes <code>idempotency_key</code> (the REST <code>Idempotency-Key</code>) and, where REST needs it, <code>if_match</code>; the
@@ -7226,7 +7299,7 @@ plain <code>smtp://user:password@…</code> and <code>?tls=opportunistic</code> 
 <code>List-Id</code> and <code>Auto-Submitted</code> are allowed. The core sends only security and transaction mail; <code>notifications</code> adds
 these headers to email of kinds people may turn off (<a href="#turning-email-off-from-the-mail">NOTIFICATIONS.md</a>).</li>
 <li>Permissions: <code>mail.bounces.read</code> (list, stats), <code>mail.bounces.manage</code> (suppress, release, delete). MCP tools:
-<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
+<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
 </ul>
 <h2 id="example-4"><a class="header" href="#example-4">Example</a></h2>
 <!-- example: sign-in -->
@@ -7385,7 +7458,7 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 </div>
 <h2 id="what-the-agent-can-do"><a class="header" href="#what-the-agent-can-do">What the agent can do</a></h2>
 <ul>
-<li>Tools: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> (input schemas, permission, kind) or <code>/llms-full.txt</code> on the server. <code>tools/list</code> shows only what the credential allows; a hidden tool answers <code>Unknown tool</code>, like one that does not exist. Tools that need a password session are hidden from API keys and OAuth tokens: <code>auth.create_api_key</code>, <code>auth.rotate_api_key</code>, <code>auth.activate_role</code>, <code>auth.end_my_role_activation</code>, <code>auth.mark_emergency_account</code>, <code>auth.unmark_emergency_account</code>, <code>auth.revoke_oauth_grant</code>, <code>auth.resend_email_verification</code>. Tools that send mail (<code>auth.create_invitation</code>, <code>auth.resend_invitation</code>, <code>auth.resend_user_email_verification</code>, <code>auth.resend_email_verification</code>) take <code>language</code> (<code>en</code>, <code>vi</code> or an <code>Accept-Language</code> value); without it the mail uses the caller’s account language, else English. REST reads <code>Accept-Language</code> instead and, without it, sends English.</li>
+<li>Tools: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> (input schemas, permission, kind) or <code>/llms-full.txt</code> on the server. <code>tools/list</code> shows only what the credential allows; a hidden tool answers <code>Unknown tool</code>, like one that does not exist. Tools that need a password session are hidden from API keys and OAuth tokens: <code>auth.create_api_key</code>, <code>auth.rotate_api_key</code>, <code>auth.activate_role</code>, <code>auth.end_my_role_activation</code>, <code>auth.mark_emergency_account</code>, <code>auth.unmark_emergency_account</code>, <code>auth.revoke_oauth_grant</code>, <code>auth.resend_email_verification</code>. Tools that send mail (<code>auth.create_invitation</code>, <code>auth.resend_invitation</code>, <code>auth.resend_user_email_verification</code>, <code>auth.resend_email_verification</code>) take <code>language</code> (<code>en</code>, <code>vi</code> or an <code>Accept-Language</code> value); without it the mail uses the caller’s account language, else English. REST reads <code>Accept-Language</code> instead and, without it, sends English.</li>
 <li>Results have the REST shape (<code>{"data": …}</code> or a page with <code>pagination</code>); errors carry the REST <code>code</code>. Deprecated tools say so in their description and in <code>_meta.autoxide/deprecation</code>.</li>
 <li>A record with <code>version</code>: send it as returned (quoted or not); a stale one answers <code>precondition_failed</code> with <code>current</code> (the record as it is now, as in the REST <code>412</code>) and its <code>version</code>: merge your change and retry with that <code>version</code>.</li>
 <li>An unknown filter value (e.g. <code>audit.list_entries</code> <code>module</code>) is an error listing accepted values, not an empty list.</li>
@@ -7404,7 +7477,7 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 <li><code>/llms.txt</code> (<a href="https://llmstxt.org">llmstxt.org</a>): where OpenAPI and <code>/mcp</code> are, authentication, conventions, modules with their own OpenAPI and MCP endpoint. Generated at start; absolute links when <code>AUTOXIDE_HTTP_PUBLIC_URL</code> is set. <code>/llms-full.txt</code> adds every endpoint (permission, <code>[approval]</code>) and every tool.</li>
 <li><code>/api/v1/openapi/&lt;module&gt;.json</code>: one module’s endpoints and schemas.</li>
 <li><code>/.well-known/api-catalog</code> (RFC 9727): linkset of the OpenAPI document, overview, reference, health probe and MCP endpoint.</li>
-<li>Multi-step flows (agent key, approval, token exchange) in Arazzo: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/arazzo.json"><code>docs/arazzo.json</code></a>.</li>
+<li>Multi-step flows (agent key, approval, token exchange) in Arazzo: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/arazzo.json"><code>docs/arazzo.json</code></a>.</li>
 </ul>
 <!-- example: llms-txt -->
 <pre><code class="language-bash">curl -sS "$API/llms.txt"
@@ -7417,8 +7490,8 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 <p>Read when: you build a phone, desktop or point-of-sale app on the API. Shared client rules (tokens, refresh, errors, retries): <a href="#building-a-web-app">web app</a>; this page has only what differs.</p>
 <h2 id="client"><a class="header" href="#client">Client</a></h2>
 <ul>
-<li>TypeScript SDK (<a href="https://github.com/thuongtamduy/autoxide/tree/v0.1.0/sdk/typescript"><code>sdk/typescript</code></a>) for React Native and Node. No official Swift, Kotlin or Dart SDK: generate one from <code>/api/v1/openapi.json</code> or call REST directly.</li>
-<li>Every write you may retry: <code>Idempotency-Key</code>, kept across retries (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json">conventions</a>) — phone networks drop answers.</li>
+<li>TypeScript SDK (<a href="https://github.com/thuongtamduy/autoxide/tree/v0.2.0/sdk/typescript"><code>sdk/typescript</code></a>) for React Native and Node. No official Swift, Kotlin or Dart SDK: generate one from <code>/api/v1/openapi.json</code> or call REST directly.</li>
+<li>Every write you may retry: <code>Idempotency-Key</code>, kept across retries (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/openapi.json">conventions</a>) — phone networks drop answers.</li>
 </ul>
 <h2 id="tokens"><a class="header" href="#tokens">Tokens</a></h2>
 <ul>
@@ -7483,7 +7556,7 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 </code></pre>
 <p>Each kind has a list endpoint (<code>path</code>) and a change feed (<code>changes</code>):</p>
 <ol>
-<li><strong>First time:</strong> read the list (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json">conventions</a>), then <code>GET &lt;changes&gt;</code> without cursor; keep the <code>cursor</code> of the last change applied.</li>
+<li><strong>First time:</strong> read the list (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/openapi.json">conventions</a>), then <code>GET &lt;changes&gt;</code> without cursor; keep the <code>cursor</code> of the last change applied.</li>
 <li><strong>Catch up:</strong> <code>GET &lt;changes&gt;?cursor=…</code> until <code>pagination.next_cursor</code> is <code>null</code>. Each item is the record <strong>as it is now</strong> (safe to reapply) or <code>deleted: true</code> (also when access was lost).</li>
 <li><strong><code>410 sync_cursor_expired</code>:</strong> the cursor is older than retention (<code>AUTOXIDE_SYNC_RETENTION_DAYS</code>) or than a split / merge of the tenant — drop the local copy, start at 1.</li>
 <li><strong>Offline writes:</strong> queue each with its own <code>idempotency_key</code> and the record’s <code>version</code> (<code>ETag</code>); send the queue with <code>POST /api/v1/kernel/sync/batch</code>:</li>
@@ -7511,9 +7584,9 @@ real code that CI builds and tests: copy the shape from there. The rules behind 
 <h2 id="add-a-table-or-a-field"><a class="header" href="#add-a-table-or-a-field">Add a table or a field</a></h2>
 <ol>
 <li>A <code>#[derive(Record)]</code> struct with <code>id</code> (UUIDv7) and <code>tenant_id</code>, listed in <code>Manifest::records</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/modules/notes/src/entity.rs"><code>modules/notes/src/entity.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/modules/notes/src/entity.rs"><code>modules/notes/src/entity.rs</code></a>.</li>
 <li>A migration with <code>up</code> and <code>down</code>, table <code>&lt;module&gt;_…</code>, listed in <code>Manifest::migrations</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/modules/notes/src/migration/m0001_create_note.rs"><code>modules/notes/src/migration/m0001_create_note.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/modules/notes/src/migration/m0001_create_note.rs"><code>modules/notes/src/migration/m0001_create_note.rs</code></a>.</li>
 <li>A field after a release is a NEW migration <code>m0002_…</code>, nullable or with a default:
 <code>plan.alter_table(Alter::table("&lt;table&gt;").add_column(schema::uuid_null("&lt;column&gt;")))</code>.
 One operation per <code>Alter</code>; <code>Alter::modify_column</code> (type or nullability) is Postgres only: on SQLite the migration
@@ -7523,14 +7596,14 @@ fails with <code>kernel.migration_alter_unsupported</code> before any step runs,
 <h2 id="add-a-list"><a class="header" href="#add-a-list">Add a list</a></h2>
 <ol>
 <li>Service: <code>tenant.db().read().find::&lt;T&gt;().filter(…).page(T::ID, &amp;page)</code> — <code>NoteService::list</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>. The sort column needs a matching index.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>. The sort column needs a matching index.</li>
 <li>Handler: take <code>Query&lt;PageQuery&gt;</code>, return <code>Page&lt;T&gt;</code> — <code>list_notes</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/modules/notes/src/http.rs"><code>modules/notes/src/http.rs</code></a>. Callers: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json">OpenAPI conventions</a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/modules/notes/src/http.rs"><code>modules/notes/src/http.rs</code></a>. Callers: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/openapi.json">OpenAPI conventions</a>.</li>
 </ol>
 <h2 id="add-a-permission"><a class="header" href="#add-a-permission">Add a permission</a></h2>
 <ol>
 <li><code>Permission::new("&lt;module&gt;.&lt;action&gt;", "…")</code> in <code>Manifest::permissions</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/modules/notes/src/permissions.rs"><code>modules/notes/src/permissions.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/modules/notes/src/permissions.rs"><code>modules/notes/src/permissions.rs</code></a>.</li>
 <li>Handler: <code>permission = "&lt;module&gt;.&lt;action&gt;"</code> in <code>#[endpoint(…)]</code> instead of <code>public</code>, take <code>principal: Principal</code>,
 call <code>principal.require(&amp;PERMISSION)?</code>.</li>
 </ol>
@@ -7538,13 +7611,13 @@ call <code>principal.require(&amp;PERMISSION)?</code>.</li>
 <ol>
 <li>A <code>JobHandler</code> (safe to run twice) registered with <code>context.job(JobRegistration::new(NAME, handler))</code>; a
 repeating one also in <code>Manifest::schedules</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/examples/external-module/bookmarks/src/retention.rs"><code>examples/external-module/bookmarks/src/retention.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/examples/external-module/bookmarks/src/retention.rs"><code>examples/external-module/bookmarks/src/retention.rs</code></a>.</li>
 <li>Queue it from the service when work can wait, so the request answers fast.</li>
 </ol>
 <h2 id="add-an-mcp-tool"><a class="header" href="#add-an-mcp-tool">Add an MCP tool</a></h2>
 <ol>
 <li><code>Tool::new(…)</code> with the REST endpoint’s permission, calling the same service method, registered with
-<code>context.tools(…)</code> — <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/modules/notes/src/tools.rs"><code>modules/notes/src/tools.rs</code></a>.</li>
+<code>context.tools(…)</code> — <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/modules/notes/src/tools.rs"><code>modules/notes/src/tools.rs</code></a>.</li>
 <li>A list tool takes <code>PageInput</code> and returns <code>Page&lt;T&gt;</code>.</li>
 </ol>
 <h2 id="add-a-trash-soft-delete"><a class="header" href="#add-a-trash-soft-delete">Add a trash (soft delete)</a></h2>
@@ -8253,7 +8326,7 @@ against quotas until purged, so restoring needs no new reservation and cannot ov
 <h2 id="personal-data-1"><a class="header" href="#personal-data-1">Personal data</a></h2>
 <p>Trashed rows are still personal data: include them in the export (with <code>deleted_at</code>); deleting an account deletes
 them (<code>delete</code> matches trashed rows). See <code>export_notes</code> and <code>forget_user</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="untrusted-content-agents-that-data-cannot-steer"><a class="header" href="#untrusted-content-agents-that-data-cannot-steer">Untrusted content: agents that data cannot steer</a></h1>
 <p>Read when: building an AI agent that reads Autoxide records (prompt injection through data).</p>
@@ -8361,9 +8434,9 @@ grow. While <code>0.x</code>, a break may ship with a <code>changelog.d</code> e
 </ul>
 <h2 id="client-1"><a class="header" href="#client-1">Client</a></h2>
 <ul>
-<li>Copy <code>sdk/typescript/src</code> or install the package of your server’s release (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/sdk/typescript/README.md">SDK README</a>); paths, bodies and answers are typed from the OpenAPI contract.</li>
-<li><code>language</code> (<code>en</code> default, <code>vi</code>) sets <code>Accept-Language</code>, the language of <code>detail</code>. A <code>{"data": …}</code> answer yields <code>data</code>; a list keeps <code>data</code> + <code>pagination</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json">conventions</a>).</li>
-<li>Endpoints by task: <code>/api/docs</code> (one tag per module) or <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json"><code>docs/openapi.json</code></a>.</li>
+<li>Copy <code>sdk/typescript/src</code> or install the package of your server’s release (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/sdk/typescript/README.md">SDK README</a>); paths, bodies and answers are typed from the OpenAPI contract.</li>
+<li><code>language</code> (<code>en</code> default, <code>vi</code>) sets <code>Accept-Language</code>, the language of <code>detail</code>. A <code>{"data": …}</code> answer yields <code>data</code>; a list keeps <code>data</code> + <code>pagination</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/openapi.json">conventions</a>).</li>
+<li>Endpoints by task: <code>/api/docs</code> (one tag per module) or <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/openapi.json"><code>docs/openapi.json</code></a>.</li>
 </ul>
 <h2 id="tokens-1"><a class="header" href="#tokens-1">Tokens</a></h2>
 <p>Sign-in flow, codes, refresh-once rule: <a href="#refresh-before-the-access-token-expires">authentication</a>. Web-specific rules:</p>
@@ -8392,7 +8465,7 @@ the previous account’s notifications.</li>
 <ul>
 <li>Change with the version read: <code>requestWithHeaders</code> gives the <code>ETag</code>, <code>ifMatch</code> sends it; <code>412</code> → read again, reapply (<a href="#changing-a-record-if-match-428-and-412">details</a>).</li>
 <li>Errors throw <code>AutoxideError</code> (<code>status</code>, <code>code</code>, <code>detail</code>, <code>errors</code>, <code>retryAfter</code>, <code>requestId</code>); what to do per code: <a href="#what-your-app-should-do">errors</a>.</li>
-<li>Writes: a signed-in <code>POST</code> <strong>must</strong> carry <code>Idempotency-Key</code> (<code>400 idempotency_key_required</code> without it); <code>PUT</code>, <code>PATCH</code> and <code>DELETE</code> may. Pass one <code>idempotencyKey</code> (<code>crypto.randomUUID()</code>) per user action, the same on every retry (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json">conventions</a>). The SDK invents a new key for a <code>POST</code> that has none, so a retry with the same key needs your own. Never retry a sign-in automatically.</li>
+<li>Writes: a signed-in <code>POST</code> <strong>must</strong> carry <code>Idempotency-Key</code> (<code>400 idempotency_key_required</code> without it); <code>PUT</code>, <code>PATCH</code> and <code>DELETE</code> may. Pass one <code>idempotencyKey</code> (<code>crypto.randomUUID()</code>) per user action, the same on every retry (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/openapi.json">conventions</a>). The SDK invents a new key for a <code>POST</code> that has none, so a retry with the same key needs your own. Never retry a sign-in automatically.</li>
 </ul>
 <h2 id="files-and-live-updates"><a class="header" href="#files-and-live-updates">Files and live updates</a></h2>
 <ul>
@@ -8692,7 +8765,7 @@ const event = wh.verify(rawBody, {
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="rest-api-reference"><a class="header" href="#rest-api-reference">REST API reference</a></h1>
-<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.1.0). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
+<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.2.0). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
 <h2 id="address"><a class="header" href="#address">address</a></h2>
 <ul>
 <li><strong><code>GET /api/v1/address/provinces</code></strong>: List the provinces.</li>
@@ -8893,6 +8966,7 @@ const event = wh.verify(rawBody, {
 <h2 id="files-1"><a class="header" href="#files-1">files</a></h2>
 <ul>
 <li><strong><code>GET /api/v1/files</code></strong>: List files.</li>
+<li><strong><code>GET /api/v1/files/public/{token}</code></strong>: Download a public file.</li>
 <li><strong><code>GET /api/v1/files/quarantine</code></strong>: List the quarantined files.</li>
 <li><strong><code>POST /api/v1/files/scan</code></strong>: Scan every file in some virus scan states again.</li>
 <li><strong><code>GET /api/v1/files/shared/{token}</code></strong>: Download a shared file.</li>
@@ -8910,6 +8984,8 @@ const event = wh.verify(rawBody, {
 <li><strong><code>GET /api/v1/files/{id}/content</code></strong>: Download the content of a file.</li>
 <li><strong><code>GET /api/v1/files/{id}/download</code></strong>: Download a file through a download address.</li>
 <li><strong><code>GET /api/v1/files/{id}/download-url</code></strong>: Get an address to download a file from without signing in.</li>
+<li><strong><code>DELETE /api/v1/files/{id}/public</code></strong>: Stop a file being public.</li>
+<li><strong><code>PUT /api/v1/files/{id}/public</code></strong>: Make a file public.</li>
 <li><strong><code>POST /api/v1/files/{id}/restore</code></strong>: Restore a file from the trash.</li>
 <li><strong><code>POST /api/v1/files/{id}/scan</code></strong>: Scan a file for viruses again.</li>
 <li><strong><code>GET /api/v1/files/{id}/share-links</code></strong>: List the share links of a file.</li>
@@ -9309,6 +9385,7 @@ const event = wh.verify(rawBody, {
 <li><strong><code>files.list_share_links</code></strong> (read-only): List the share links of a file (dead ones too), newest first, with their status and download count; follow <code>pagination.next_cursor</code> for more. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.list_trashed_files</code></strong> (read-only): List the files in the trash you may see, with when each is deleted for good; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>files.list_upload_parts</code></strong> (read-only): List the parts of an upload in part order, each with a fresh address to send it to (method, URL, headers) and whether it has arrived. Follow <code>pagination.next_cursor</code> for more. Same access as <code>files.get_upload</code>.</li>
+<li><strong><code>files.publish_file</code></strong> (changes data): Make a file public: anyone may download it at the returned <code>url</code> without signing in (for images on a website). The address stays the same when made public again. Needs <code>files.share</code>, <code>files.share_permanent</code> and seeing the file (<code>files.upload</code> for your own, <code>files.manage</code> for anyone’s); the file must be cleared by the virus scan.</li>
 <li><strong><code>files.purge_file</code></strong> (destructive): Delete a file in the trash for good, with its content; it cannot be restored. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.read_file</code></strong> (read-only): Get a file with its content as base64, for files up to 1 MiB; download larger ones with <code>GET /api/v1/files/{id}/content</code>. Same access as <code>get_file</code>. A file not cleared by the virus scan answers <code>files.scan_pending</code>, <code>files.infected</code> or <code>files.scan_failed</code>.</li>
 <li><strong><code>files.rename_file</code></strong> (changes data): Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in <code>Content-Disposition</code> on download. Always overwrites the current name (there is no <code>If-Match</code>; use <code>PATCH /api/v1/files/{id}</code> to guard against a rename made meanwhile). Same access as <code>get_file</code>.</li>
@@ -9317,6 +9394,7 @@ const event = wh.verify(rawBody, {
 <li><strong><code>files.revoke_share_link</code></strong> (changes data): Revoke a share link of a file: it stops working at once. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.scan_file</code></strong> (changes data): Scan a file for viruses again, in the background: it is <code>pending_scan</code> (not downloadable) until the scan ends; check it with <code>get_file</code>.</li>
 <li><strong><code>files.start_upload</code></strong> (changes data): Start uploading a file (the only way to add one): give its name, media type, exact size and, if you have it, its SHA-256 (hex). A file of up to <code>part_size</code> bytes comes back with <code>target</code>: send its bytes yourself with that method, URL and headers exactly. A larger one has <code>part_count</code> parts: get each part’s address with <code>files.list_upload_parts</code>. Then call <code>files.complete_upload</code>. Works the same whether files are kept on disk or on S3.</li>
+<li><strong><code>files.unpublish_file</code></strong> (changes data): Stop a file being public: its public address answers 404 at once. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.upload_file</code></strong> (changes data): Add a small file (up to 512 KiB) in one call: give its name, media type and content as base64. Checked, scanned and counted against the quota exactly like an upload started with <code>files.start_upload</code>; larger files need <code>files.start_upload</code>. Answers like <code>files.complete_upload</code>: <code>status</code> <code>completed</code> with the <code>file</code> (a server set to cut uploads into small parts answers <code>completing</code>: poll <code>files.get_upload</code>). Needs <code>files.upload</code>.</li>
 <li><strong><code>kernel.add_domain</code></strong> (changes data): Add a domain (e.g. <code>shop.example</code>) to the current tenant. Returns it <code>pending</code> with the DNS TXT record to set; then call <code>kernel.verify_domain</code>. Adding a domain the tenant already has returns it unchanged.</li>
 <li><strong><code>kernel.cancel_import</code></strong> (changes data): Cancel a bulk import that has not ended: it stops before its next batch (rows already written stay).</li>
@@ -9539,7 +9617,7 @@ const event = wh.verify(rawBody, {
 </ul>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="rust-api-reference"><a class="header" href="#rust-api-reference">Rust API reference</a></h1>
-<p>Generated by rustdoc for the crates a module in its own repository uses: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/api/autoxide_kernel/index.html"><code>autoxide_kernel</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/api/autoxide_testkit/index.html"><code>autoxide_testkit</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/api/autoxide/index.html"><code>autoxide</code></a>. What is stable: <a href="#rust-api-for-modules">Rust API for modules</a>.</p>
+<p>Generated by rustdoc for the crates a module in its own repository uses: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/api/autoxide_kernel/index.html"><code>autoxide_kernel</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/api/autoxide_testkit/index.html"><code>autoxide_testkit</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/api/autoxide/index.html"><code>autoxide</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/api/autoxide_files/index.html"><code>autoxide_files</code></a>. What is stable: <a href="#rust-api-for-modules">Rust API for modules</a>.</p>
 
                     </main>
 

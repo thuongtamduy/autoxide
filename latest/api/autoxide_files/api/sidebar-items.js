@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ScanError","ScanVerdict"],"struct":["FileInfo","OpenedFile","RecordKey"],"trait":["Attachments","Files","Scanner"]};

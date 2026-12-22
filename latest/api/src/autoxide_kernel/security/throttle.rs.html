@@ -122,7 +122,7 @@
 <a href=#122 id=122 data-nosnippet>122</a>
 <a href=#123 id=123 data-nosnippet>123</a>    <span class="doccomment">/// Whether key `key` of tenant `tenant` is currently blocked, WITHOUT counting.
 <a href=#124 id=124 data-nosnippet>124</a>    </span><span class="kw">pub async fn </span>check(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext, key: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;Outcome, Error&gt; {
-<a href=#125 id=125 data-nosnippet>125</a>        <span class="kw">let </span>now = now();
+<a href=#125 id=125 data-nosnippet>125</a>        <span class="kw">let </span>now = Timestamp::now();
 <a href=#126 id=126 data-nosnippet>126</a>        <span class="kw">let </span>select = Query::select()
 <a href=#127 id=127 data-nosnippet>127</a>            .column(Alias::new(<span class="string">"locked_until"</span>))
 <a href=#128 id=128 data-nosnippet>128</a>            .from(Alias::new(<span class="kw-2">&amp;</span><span class="self">self</span>.table))
@@ -152,7 +152,7 @@
 <a href=#152 id=152 data-nosnippet>152</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(before);
 <a href=#153 id=153 data-nosnippet>153</a>        }
 <a href=#154 id=154 data-nosnippet>154</a>        <span class="kw">let </span>hashed = stored_key(tenant, key).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#155 id=155 data-nosnippet>155</a>        <span class="kw">let </span>now = now();
+<a href=#155 id=155 data-nosnippet>155</a>        <span class="kw">let </span>now = Timestamp::now();
 <a href=#156 id=156 data-nosnippet>156</a>        <span class="kw">let </span>counted = <span class="self">self</span>.count(tenant, <span class="kw-2">&amp;</span>hashed, now).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#157 id=157 data-nosnippet>157</a>        <span class="comment">// Một lượt đồng thời khác vừa khoá (và đặt lại số đếm về 0) sau khi lượt này qua bước
 <a href=#158 id=158 data-nosnippet>158</a>        // `check`: số đếm trả về lại nhỏ, nhưng khoá đang có hiệu lực — vẫn phải chặn.
@@ -169,7 +169,7 @@
 <a href=#169 id=169 data-nosnippet>169</a>    <span class="doccomment">/// Counts once for `key` without evaluating (e.g. recording one failed login).
 <a href=#170 id=170 data-nosnippet>170</a>    </span><span class="kw">pub async fn </span>record(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext, key: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
 <a href=#171 id=171 data-nosnippet>171</a>        <span class="kw">let </span>hashed = stored_key(tenant, key).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#172 id=172 data-nosnippet>172</a>        <span class="kw">let </span>now = now();
+<a href=#172 id=172 data-nosnippet>172</a>        <span class="kw">let </span>now = Timestamp::now();
 <a href=#173 id=173 data-nosnippet>173</a>        <span class="kw">if </span><span class="self">self</span>.count(tenant, <span class="kw-2">&amp;</span>hashed, now).<span class="kw">await</span><span class="question-mark">?</span>.count &gt; i64::from(<span class="self">self</span>.limit) {
 <a href=#174 id=174 data-nosnippet>174</a>            <span class="self">self</span>.lock_if_exceeded(tenant, <span class="kw-2">&amp;</span>hashed, now).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#175 id=175 data-nosnippet>175</a>        }
@@ -226,7 +226,7 @@
 <a href=#226 id=226 data-nosnippet>226</a>    /// exceed `limit`. It does not touch `locked_until` (that belongs to [`hit`](Self::hit)).
 <a href=#227 id=227 data-nosnippet>227</a>    </span><span class="kw">pub async fn </span>take(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext, key: <span class="kw-2">&amp;</span>str, n: u32) -&gt; <span class="prelude-ty">Result</span>&lt;Taken, Error&gt; {
 <a href=#228 id=228 data-nosnippet>228</a>        <span class="kw">let </span>wanted = &lt;i32 <span class="kw">as </span>TryFrom&lt;u32&gt;&gt;::try_from(n).map_err(Error::internal)<span class="question-mark">?</span>;
-<a href=#229 id=229 data-nosnippet>229</a>        <span class="kw">let </span>now = now();
+<a href=#229 id=229 data-nosnippet>229</a>        <span class="kw">let </span>now = Timestamp::now();
 <a href=#230 id=230 data-nosnippet>230</a>        <span class="kw">let </span>table = Alias::new(<span class="kw-2">&amp;</span><span class="self">self</span>.table);
 <a href=#231 id=231 data-nosnippet>231</a>        <span class="kw">let </span>column = |name: <span class="kw-2">&amp;</span>str| Expr::col((table.clone(), Alias::new(name)));
 <a href=#232 id=232 data-nosnippet>232</a>        <span class="kw">let </span>fresh = column(<span class="string">"window_started_at"</span>).gt(now - <span class="self">self</span>.window);
@@ -308,7 +308,7 @@
 <a href=#308 id=308 data-nosnippet>308</a>            connection,
 <a href=#309 id=309 data-nosnippet>309</a>            <span class="kw-2">&amp;</span><span class="self">self</span>.table,
 <a href=#310 id=310 data-nosnippet>310</a>            <span class="kw-2">&amp;</span>[<span class="string">"tenant_id"</span>, <span class="string">"key"</span>],
-<a href=#311 id=311 data-nosnippet>311</a>            expired(before, now()),
+<a href=#311 id=311 data-nosnippet>311</a>            expired(before, Timestamp::now()),
 <a href=#312 id=312 data-nosnippet>312</a>        )
 <a href=#313 id=313 data-nosnippet>313</a>        .<span class="kw">await
 <a href=#314 id=314 data-nosnippet>314</a>    </span>}
@@ -391,138 +391,135 @@
 <a href=#391 id=391 data-nosnippet>391</a>    Ord::max(&lt;u64 <span class="kw">as </span>TryFrom&lt;i64&gt;&gt;::try_from((millis + <span class="number">999</span>) / <span class="number">1000</span>).unwrap_or(<span class="number">1</span>), <span class="number">1</span>)
 <a href=#392 id=392 data-nosnippet>392</a>}
 <a href=#393 id=393 data-nosnippet>393</a>
-<a href=#394 id=394 data-nosnippet>394</a><span class="kw">fn </span>now() -&gt; Timestamp {
-<a href=#395 id=395 data-nosnippet>395</a>    Timestamp::now()
+<a href=#394 id=394 data-nosnippet>394</a><span class="kw">fn </span>table_name(module: <span class="kw-2">&amp;</span>str) -&gt; String {
+<a href=#395 id=395 data-nosnippet>395</a>    <span class="macro">format!</span>(<span class="string">"{module}_throttle"</span>)
 <a href=#396 id=396 data-nosnippet>396</a>}
 <a href=#397 id=397 data-nosnippet>397</a>
-<a href=#398 id=398 data-nosnippet>398</a><span class="kw">fn </span>table_name(module: <span class="kw-2">&amp;</span>str) -&gt; String {
-<a href=#399 id=399 data-nosnippet>399</a>    <span class="macro">format!</span>(<span class="string">"{module}_throttle"</span>)
-<a href=#400 id=400 data-nosnippet>400</a>}
-<a href=#401 id=401 data-nosnippet>401</a>
-<a href=#402 id=402 data-nosnippet>402</a><span class="doccomment">/// The stored form of the counted key `key`: HMAC-SHA256 under the key derived from the server's root key for
-<a href=#403 id=403 data-nosnippet>403</a>/// `tenant` (base64url, 43 characters); plain SHA-256 for a context built by hand (see the top of the file). Rows
-<a href=#404 id=404 data-nosnippet>404</a>/// stored before keys were keyed simply stop matching: those counters start again from zero.
-<a href=#405 id=405 data-nosnippet>405</a></span><span class="kw">async fn </span>stored_key(tenant: <span class="kw-2">&amp;</span>TenantContext, key: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;String, Error&gt; {
-<a href=#406 id=406 data-nosnippet>406</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(secret) = tenant.secret() <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(sha256(key)) };
-<a href=#407 id=407 data-nosnippet>407</a>    <span class="kw">let </span>derived = secret.derive_for(tenant.id(), KEY_PURPOSE).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#408 id=408 data-nosnippet>408</a>    <span class="kw">let </span><span class="kw-2">mut </span>mac = &lt;Hmac&lt;Sha256&gt; <span class="kw">as </span>KeyInit&gt;::new_from_slice(<span class="kw-2">&amp;</span>derived)
-<a href=#409 id=409 data-nosnippet>409</a>        .map_err(|error| Error::internal(<span class="macro">format!</span>(<span class="string">"hmac key: {error}"</span>)))<span class="question-mark">?</span>;
-<a href=#410 id=410 data-nosnippet>410</a>    mac.update(key.as_bytes());
-<a href=#411 id=411 data-nosnippet>411</a>    <span class="prelude-val">Ok</span>(URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
-<a href=#412 id=412 data-nosnippet>412</a>}
-<a href=#413 id=413 data-nosnippet>413</a>
-<a href=#414 id=414 data-nosnippet>414</a><span class="doccomment">/// Purges every limiter table (`&lt;module&gt;_throttle`, found in the database's catalog — every module that uses
-<a href=#415 id=415 data-nosnippet>415</a>/// [`Throttle`], enabled or turned off) of `database`: rows whose window started more than 25 hours ago and that are
-<a href=#416 id=416 data-nosnippet>416</a>/// not blocked. The job worker calls it in its hourly clean-up of every database. Returns the number of rows deleted.
-<a href=#417 id=417 data-nosnippet>417</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>purge_all(database: <span class="kw-2">&amp;</span>Database) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
-<a href=#418 id=418 data-nosnippet>418</a>    <span class="kw">let </span>before = now() - SignedDuration::try_from(KEEP_AFTER_WINDOW).map_err(Error::internal)<span class="question-mark">?</span>;
-<a href=#419 id=419 data-nosnippet>419</a>    <span class="kw">let </span><span class="kw-2">mut </span>deleted = <span class="number">0</span>;
-<a href=#420 id=420 data-nosnippet>420</a>    <span class="kw">for </span>table <span class="kw">in </span>throttle_tables(database).<span class="kw">await</span><span class="question-mark">? </span>{
-<a href=#421 id=421 data-nosnippet>421</a>        <span class="kw">let </span>throttle =
-<a href=#422 id=422 data-nosnippet>422</a>            Throttle { table, limit: <span class="number">1</span>, window: SignedDuration::ZERO, lock: SignedDuration::ZERO };
-<a href=#423 id=423 data-nosnippet>423</a>        <span class="comment">// Một bảng lạ (module ngoài repo, khác cột) không chặn việc dọn các bảng khác. Kết nối ghi thô của kernel
-<a href=#424 id=424 data-nosnippet>424</a>        // (không transaction): mỗi lô tự commit, không giữ khoá ghi suốt cả lượt dọn.
-<a href=#425 id=425 data-nosnippet>425</a>        // tenant-scope: dọn theo hạn mọi khách của database, không đọc dữ liệu nào ra.
-<a href=#426 id=426 data-nosnippet>426</a>        </span><span class="kw">match </span>throttle.purge(<span class="kw-2">&amp;</span><span class="kw">crate</span>::db::Raw::of(database.write()), before).<span class="kw">await </span>{
-<a href=#427 id=427 data-nosnippet>427</a>            <span class="prelude-val">Ok</span>(count) =&gt; deleted += count,
-<a href=#428 id=428 data-nosnippet>428</a>            <span class="prelude-val">Err</span>(error) =&gt; {
-<a href=#429 id=429 data-nosnippet>429</a>                <span class="macro">tracing::warn!</span>(table = %throttle.table, error = %error, <span class="string">"purging a limiter table failed"</span>)
-<a href=#430 id=430 data-nosnippet>430</a>            }
-<a href=#431 id=431 data-nosnippet>431</a>        }
-<a href=#432 id=432 data-nosnippet>432</a>    }
-<a href=#433 id=433 data-nosnippet>433</a>    <span class="prelude-val">Ok</span>(deleted)
-<a href=#434 id=434 data-nosnippet>434</a>}
-<a href=#435 id=435 data-nosnippet>435</a>
-<a href=#436 id=436 data-nosnippet>436</a><span class="doccomment">/// The limiter tables of `database`: names ending in `_throttle`, made only of lowercase letters, digits and `_`
-<a href=#437 id=437 data-nosnippet>437</a>/// (module names). Reads only the catalog (`information_schema` / `sqlite_master`).
-<a href=#438 id=438 data-nosnippet>438</a></span><span class="kw">async fn </span>throttle_tables(database: <span class="kw-2">&amp;</span>Database) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;String&gt;, Error&gt; {
-<a href=#439 id=439 data-nosnippet>439</a>    <span class="kw">use </span>sea_orm::DbBackend;
-<a href=#440 id=440 data-nosnippet>440</a>    <span class="kw">let </span>read = database.read();
-<a href=#441 id=441 data-nosnippet>441</a>    <span class="kw">let </span><span class="kw-2">mut </span>query = Query::select();
-<a href=#442 id=442 data-nosnippet>442</a>    <span class="kw">match </span>read.get_database_backend() {
-<a href=#443 id=443 data-nosnippet>443</a>        DbBackend::Postgres =&gt; {
-<a href=#444 id=444 data-nosnippet>444</a>            query
-<a href=#445 id=445 data-nosnippet>445</a>                <span class="comment">// `::text`: `table_name` is an `information_schema` identifier type, not read as a string.
-<a href=#446 id=446 data-nosnippet>446</a>                </span>.expr_as(Expr::cust(<span class="string">"table_name::text"</span>), Alias::new(<span class="string">"name"</span>))
-<a href=#447 id=447 data-nosnippet>447</a>                .from((Alias::new(<span class="string">"information_schema"</span>), Alias::new(<span class="string">"tables"</span>)))
-<a href=#448 id=448 data-nosnippet>448</a>                .and_where(Expr::col(Alias::new(<span class="string">"table_schema"</span>)).eq(Expr::cust(<span class="string">"CURRENT_SCHEMA()"</span>)))
-<a href=#449 id=449 data-nosnippet>449</a>                .and_where(Expr::col(Alias::new(<span class="string">"table_type"</span>)).eq(<span class="string">"BASE TABLE"</span>));
-<a href=#450 id=450 data-nosnippet>450</a>        }
-<a href=#451 id=451 data-nosnippet>451</a>        DbBackend::Sqlite =&gt; {
-<a href=#452 id=452 data-nosnippet>452</a>            query
-<a href=#453 id=453 data-nosnippet>453</a>                .column(Alias::new(<span class="string">"name"</span>))
-<a href=#454 id=454 data-nosnippet>454</a>                .from(Alias::new(<span class="string">"sqlite_master"</span>))
-<a href=#455 id=455 data-nosnippet>455</a>                .and_where(Expr::col(Alias::new(<span class="string">"type"</span>)).eq(<span class="string">"table"</span>));
-<a href=#456 id=456 data-nosnippet>456</a>        }
-<a href=#457 id=457 data-nosnippet>457</a>        other =&gt; {
-<a href=#458 id=458 data-nosnippet>458</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::internal(<span class="macro">format!</span>(
-<a href=#459 id=459 data-nosnippet>459</a>                <span class="string">"listing limiter tables is not supported on {}"</span>,
-<a href=#460 id=460 data-nosnippet>460</a>                other.as_str()
-<a href=#461 id=461 data-nosnippet>461</a>            )));
-<a href=#462 id=462 data-nosnippet>462</a>        }
-<a href=#463 id=463 data-nosnippet>463</a>    }
-<a href=#464 id=464 data-nosnippet>464</a>    <span class="kw">let </span><span class="kw-2">mut </span>tables = Vec::new();
-<a href=#465 id=465 data-nosnippet>465</a>    <span class="kw">for </span>row <span class="kw">in </span>read.query_all(<span class="kw-2">&amp;</span>query).<span class="kw">await</span><span class="question-mark">? </span>{
-<a href=#466 id=466 data-nosnippet>466</a>        <span class="kw">let </span>name: String = row.try_get(<span class="string">""</span>, <span class="string">"name"</span>)<span class="question-mark">?</span>;
-<a href=#467 id=467 data-nosnippet>467</a>        <span class="kw">let </span>module = name.strip_suffix(<span class="string">"_throttle"</span>).unwrap_or_default();
-<a href=#468 id=468 data-nosnippet>468</a>        <span class="kw">let </span>plain = module
-<a href=#469 id=469 data-nosnippet>469</a>            .bytes()
-<a href=#470 id=470 data-nosnippet>470</a>            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == <span class="string">b'_'</span>);
-<a href=#471 id=471 data-nosnippet>471</a>        <span class="kw">if </span>!module.is_empty() &amp;&amp; plain {
-<a href=#472 id=472 data-nosnippet>472</a>            tables.push(name);
-<a href=#473 id=473 data-nosnippet>473</a>        }
-<a href=#474 id=474 data-nosnippet>474</a>    }
-<a href=#475 id=475 data-nosnippet>475</a>    tables.sort();
-<a href=#476 id=476 data-nosnippet>476</a>    <span class="prelude-val">Ok</span>(tables)
-<a href=#477 id=477 data-nosnippet>477</a>}
-<a href=#478 id=478 data-nosnippet>478</a>
-<a href=#479 id=479 data-nosnippet>479</a><span class="doccomment">/// Adds the steps that create the table `&lt;module&gt;_throttle` to `plan`. A module that uses [`Throttle`] calls it in
-<a href=#480 id=480 data-nosnippet>480</a>/// the `up` of its migration, and [`drop_table`] in its `down`.
-<a href=#481 id=481 data-nosnippet>481</a></span><span class="kw">pub fn </span>create_table(plan: <span class="kw-2">&amp;mut </span>Plan, module: <span class="kw-2">&amp;</span>str) {
-<a href=#482 id=482 data-nosnippet>482</a>    <span class="kw">let </span>table = table_name(module);
-<a href=#483 id=483 data-nosnippet>483</a>    plan.create_table(
-<a href=#484 id=484 data-nosnippet>484</a>        Table::new(<span class="kw-2">&amp;</span>table)
-<a href=#485 id=485 data-nosnippet>485</a>            .column(schema::uuid(<span class="string">"tenant_id"</span>))
-<a href=#486 id=486 data-nosnippet>486</a>            <span class="comment">// HMAC-SHA256 (base64url) của khoá đếm.
-<a href=#487 id=487 data-nosnippet>487</a>            </span>.column(schema::string_len(<span class="string">"key"</span>, <span class="number">64</span>))
-<a href=#488 id=488 data-nosnippet>488</a>            .column(schema::integer(<span class="string">"count"</span>))
-<a href=#489 id=489 data-nosnippet>489</a>            .column(schema::timestamp_with_time_zone(<span class="string">"window_started_at"</span>))
-<a href=#490 id=490 data-nosnippet>490</a>            .column(schema::timestamp_with_time_zone_null(<span class="string">"locked_until"</span>))
-<a href=#491 id=491 data-nosnippet>491</a>            .primary_key([<span class="string">"tenant_id"</span>, <span class="string">"key"</span>]),
-<a href=#492 id=492 data-nosnippet>492</a>    );
-<a href=#493 id=493 data-nosnippet>493</a>    <span class="comment">// Job dọn quét mọi khách theo cửa sổ đếm.
-<a href=#494 id=494 data-nosnippet>494</a>    </span>plan.create_index(
-<a href=#495 id=495 data-nosnippet>495</a>        Index::new(<span class="macro">format!</span>(<span class="string">"{table}_window_sweep_idx"</span>)).on(<span class="kw-2">&amp;</span>table, [<span class="string">"window_started_at"</span>]),
-<a href=#496 id=496 data-nosnippet>496</a>    );
-<a href=#497 id=497 data-nosnippet>497</a>}
-<a href=#498 id=498 data-nosnippet>498</a>
-<a href=#499 id=499 data-nosnippet>499</a><span class="doccomment">/// Adds the step that drops the table `&lt;module&gt;_throttle` to `plan`.
-<a href=#500 id=500 data-nosnippet>500</a></span><span class="kw">pub fn </span>drop_table(plan: <span class="kw-2">&amp;mut </span>Plan, module: <span class="kw-2">&amp;</span>str) {
-<a href=#501 id=501 data-nosnippet>501</a>    plan.drop_table(table_name(module));
-<a href=#502 id=502 data-nosnippet>502</a>}
-<a href=#503 id=503 data-nosnippet>503</a>
-<a href=#504 id=504 data-nosnippet>504</a><span class="attr">#[cfg(test)]
-<a href=#505 id=505 data-nosnippet>505</a></span><span class="kw">mod </span>tests {
-<a href=#506 id=506 data-nosnippet>506</a>    <span class="kw">use </span><span class="kw">super</span>::address_key;
-<a href=#507 id=507 data-nosnippet>507</a>
-<a href=#508 id=508 data-nosnippet>508</a>    <span class="attr">#[test]
-<a href=#509 id=509 data-nosnippet>509</a>    </span><span class="kw">fn </span>khoa_theo_khoi_dia_chi() {
-<a href=#510 id=510 data-nosnippet>510</a>        <span class="kw">let </span>ip = |text: <span class="kw-2">&amp;</span>str| text.parse().unwrap();
-<a href=#511 id=511 data-nosnippet>511</a>        <span class="comment">// Xoay địa chỉ trong một /64 (IPv6): vẫn một khoá.
-<a href=#512 id=512 data-nosnippet>512</a>        </span><span class="macro">assert_eq!</span>(
-<a href=#513 id=513 data-nosnippet>513</a>            address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"2001:db8:1:2::1"</span>)),
-<a href=#514 id=514 data-nosnippet>514</a>            address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"2001:db8:1:2::30"</span>))
-<a href=#515 id=515 data-nosnippet>515</a>        );
-<a href=#516 id=516 data-nosnippet>516</a>        <span class="macro">assert_ne!</span>(
-<a href=#517 id=517 data-nosnippet>517</a>            address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"2001:db8:1:2::1"</span>)),
-<a href=#518 id=518 data-nosnippet>518</a>            address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"2001:db8:1:3::1"</span>))
-<a href=#519 id=519 data-nosnippet>519</a>        );
-<a href=#520 id=520 data-nosnippet>520</a>        <span class="comment">// IPv4: từng địa chỉ — khách sau NAT của nhà mạng chung một /24 không chặn nhau.
-<a href=#521 id=521 data-nosnippet>521</a>        </span><span class="macro">assert_ne!</span>(
-<a href=#522 id=522 data-nosnippet>522</a>            address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"203.0.113.7"</span>)),
-<a href=#523 id=523 data-nosnippet>523</a>            address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"203.0.113.200"</span>))
-<a href=#524 id=524 data-nosnippet>524</a>        );
-<a href=#525 id=525 data-nosnippet>525</a>        <span class="macro">assert_eq!</span>(address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"::ffff:203.0.113.7"</span>)), <span class="string">"otp-ip:203.0.113.7"</span>);
-<a href=#526 id=526 data-nosnippet>526</a>    }
-<a href=#527 id=527 data-nosnippet>527</a>}
+<a href=#398 id=398 data-nosnippet>398</a><span class="doccomment">/// The stored form of the counted key `key`: HMAC-SHA256 under the key derived from the server's root key for
+<a href=#399 id=399 data-nosnippet>399</a>/// `tenant` (base64url, 43 characters); plain SHA-256 for a context built by hand (see the top of the file). Rows
+<a href=#400 id=400 data-nosnippet>400</a>/// stored before keys were keyed simply stop matching: those counters start again from zero.
+<a href=#401 id=401 data-nosnippet>401</a></span><span class="kw">async fn </span>stored_key(tenant: <span class="kw-2">&amp;</span>TenantContext, key: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;String, Error&gt; {
+<a href=#402 id=402 data-nosnippet>402</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(secret) = tenant.secret() <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(sha256(key)) };
+<a href=#403 id=403 data-nosnippet>403</a>    <span class="kw">let </span>derived = secret.derive_for(tenant.id(), KEY_PURPOSE).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#404 id=404 data-nosnippet>404</a>    <span class="kw">let </span><span class="kw-2">mut </span>mac = &lt;Hmac&lt;Sha256&gt; <span class="kw">as </span>KeyInit&gt;::new_from_slice(<span class="kw-2">&amp;</span>derived)
+<a href=#405 id=405 data-nosnippet>405</a>        .map_err(|error| Error::internal(<span class="macro">format!</span>(<span class="string">"hmac key: {error}"</span>)))<span class="question-mark">?</span>;
+<a href=#406 id=406 data-nosnippet>406</a>    mac.update(key.as_bytes());
+<a href=#407 id=407 data-nosnippet>407</a>    <span class="prelude-val">Ok</span>(URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
+<a href=#408 id=408 data-nosnippet>408</a>}
+<a href=#409 id=409 data-nosnippet>409</a>
+<a href=#410 id=410 data-nosnippet>410</a><span class="doccomment">/// Purges every limiter table (`&lt;module&gt;_throttle`, found in the database's catalog — every module that uses
+<a href=#411 id=411 data-nosnippet>411</a>/// [`Throttle`], enabled or turned off) of `database`: rows whose window started more than 25 hours ago and that are
+<a href=#412 id=412 data-nosnippet>412</a>/// not blocked. The job worker calls it in its hourly clean-up of every database. Returns the number of rows deleted.
+<a href=#413 id=413 data-nosnippet>413</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>purge_all(database: <span class="kw-2">&amp;</span>Database) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
+<a href=#414 id=414 data-nosnippet>414</a>    <span class="kw">let </span>before =
+<a href=#415 id=415 data-nosnippet>415</a>        Timestamp::now() - SignedDuration::try_from(KEEP_AFTER_WINDOW).map_err(Error::internal)<span class="question-mark">?</span>;
+<a href=#416 id=416 data-nosnippet>416</a>    <span class="kw">let </span><span class="kw-2">mut </span>deleted = <span class="number">0</span>;
+<a href=#417 id=417 data-nosnippet>417</a>    <span class="kw">for </span>table <span class="kw">in </span>throttle_tables(database).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#418 id=418 data-nosnippet>418</a>        <span class="kw">let </span>throttle =
+<a href=#419 id=419 data-nosnippet>419</a>            Throttle { table, limit: <span class="number">1</span>, window: SignedDuration::ZERO, lock: SignedDuration::ZERO };
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="comment">// Một bảng lạ (module ngoài repo, khác cột) không chặn việc dọn các bảng khác. Kết nối ghi thô của kernel
+<a href=#421 id=421 data-nosnippet>421</a>        // (không transaction): mỗi lô tự commit, không giữ khoá ghi suốt cả lượt dọn.
+<a href=#422 id=422 data-nosnippet>422</a>        // tenant-scope: dọn theo hạn mọi khách của database, không đọc dữ liệu nào ra.
+<a href=#423 id=423 data-nosnippet>423</a>        </span><span class="kw">match </span>throttle.purge(<span class="kw-2">&amp;</span><span class="kw">crate</span>::db::Raw::of(database.write()), before).<span class="kw">await </span>{
+<a href=#424 id=424 data-nosnippet>424</a>            <span class="prelude-val">Ok</span>(count) =&gt; deleted += count,
+<a href=#425 id=425 data-nosnippet>425</a>            <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#426 id=426 data-nosnippet>426</a>                <span class="macro">tracing::warn!</span>(table = %throttle.table, error = %error, <span class="string">"purging a limiter table failed"</span>)
+<a href=#427 id=427 data-nosnippet>427</a>            }
+<a href=#428 id=428 data-nosnippet>428</a>        }
+<a href=#429 id=429 data-nosnippet>429</a>    }
+<a href=#430 id=430 data-nosnippet>430</a>    <span class="prelude-val">Ok</span>(deleted)
+<a href=#431 id=431 data-nosnippet>431</a>}
+<a href=#432 id=432 data-nosnippet>432</a>
+<a href=#433 id=433 data-nosnippet>433</a><span class="doccomment">/// The limiter tables of `database`: names ending in `_throttle`, made only of lowercase letters, digits and `_`
+<a href=#434 id=434 data-nosnippet>434</a>/// (module names). Reads only the catalog (`information_schema` / `sqlite_master`).
+<a href=#435 id=435 data-nosnippet>435</a></span><span class="kw">async fn </span>throttle_tables(database: <span class="kw-2">&amp;</span>Database) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;String&gt;, Error&gt; {
+<a href=#436 id=436 data-nosnippet>436</a>    <span class="kw">use </span>sea_orm::DbBackend;
+<a href=#437 id=437 data-nosnippet>437</a>    <span class="kw">let </span>read = database.read();
+<a href=#438 id=438 data-nosnippet>438</a>    <span class="kw">let </span><span class="kw-2">mut </span>query = Query::select();
+<a href=#439 id=439 data-nosnippet>439</a>    <span class="kw">match </span>read.get_database_backend() {
+<a href=#440 id=440 data-nosnippet>440</a>        DbBackend::Postgres =&gt; {
+<a href=#441 id=441 data-nosnippet>441</a>            query
+<a href=#442 id=442 data-nosnippet>442</a>                <span class="comment">// `::text`: `table_name` is an `information_schema` identifier type, not read as a string.
+<a href=#443 id=443 data-nosnippet>443</a>                </span>.expr_as(Expr::cust(<span class="string">"table_name::text"</span>), Alias::new(<span class="string">"name"</span>))
+<a href=#444 id=444 data-nosnippet>444</a>                .from((Alias::new(<span class="string">"information_schema"</span>), Alias::new(<span class="string">"tables"</span>)))
+<a href=#445 id=445 data-nosnippet>445</a>                .and_where(Expr::col(Alias::new(<span class="string">"table_schema"</span>)).eq(Expr::cust(<span class="string">"CURRENT_SCHEMA()"</span>)))
+<a href=#446 id=446 data-nosnippet>446</a>                .and_where(Expr::col(Alias::new(<span class="string">"table_type"</span>)).eq(<span class="string">"BASE TABLE"</span>));
+<a href=#447 id=447 data-nosnippet>447</a>        }
+<a href=#448 id=448 data-nosnippet>448</a>        DbBackend::Sqlite =&gt; {
+<a href=#449 id=449 data-nosnippet>449</a>            query
+<a href=#450 id=450 data-nosnippet>450</a>                .column(Alias::new(<span class="string">"name"</span>))
+<a href=#451 id=451 data-nosnippet>451</a>                .from(Alias::new(<span class="string">"sqlite_master"</span>))
+<a href=#452 id=452 data-nosnippet>452</a>                .and_where(Expr::col(Alias::new(<span class="string">"type"</span>)).eq(<span class="string">"table"</span>));
+<a href=#453 id=453 data-nosnippet>453</a>        }
+<a href=#454 id=454 data-nosnippet>454</a>        other =&gt; {
+<a href=#455 id=455 data-nosnippet>455</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::internal(<span class="macro">format!</span>(
+<a href=#456 id=456 data-nosnippet>456</a>                <span class="string">"listing limiter tables is not supported on {}"</span>,
+<a href=#457 id=457 data-nosnippet>457</a>                other.as_str()
+<a href=#458 id=458 data-nosnippet>458</a>            )));
+<a href=#459 id=459 data-nosnippet>459</a>        }
+<a href=#460 id=460 data-nosnippet>460</a>    }
+<a href=#461 id=461 data-nosnippet>461</a>    <span class="kw">let </span><span class="kw-2">mut </span>tables = Vec::new();
+<a href=#462 id=462 data-nosnippet>462</a>    <span class="kw">for </span>row <span class="kw">in </span>read.query_all(<span class="kw-2">&amp;</span>query).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#463 id=463 data-nosnippet>463</a>        <span class="kw">let </span>name: String = row.try_get(<span class="string">""</span>, <span class="string">"name"</span>)<span class="question-mark">?</span>;
+<a href=#464 id=464 data-nosnippet>464</a>        <span class="kw">let </span>module = name.strip_suffix(<span class="string">"_throttle"</span>).unwrap_or_default();
+<a href=#465 id=465 data-nosnippet>465</a>        <span class="kw">let </span>plain = module
+<a href=#466 id=466 data-nosnippet>466</a>            .bytes()
+<a href=#467 id=467 data-nosnippet>467</a>            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == <span class="string">b'_'</span>);
+<a href=#468 id=468 data-nosnippet>468</a>        <span class="kw">if </span>!module.is_empty() &amp;&amp; plain {
+<a href=#469 id=469 data-nosnippet>469</a>            tables.push(name);
+<a href=#470 id=470 data-nosnippet>470</a>        }
+<a href=#471 id=471 data-nosnippet>471</a>    }
+<a href=#472 id=472 data-nosnippet>472</a>    tables.sort();
+<a href=#473 id=473 data-nosnippet>473</a>    <span class="prelude-val">Ok</span>(tables)
+<a href=#474 id=474 data-nosnippet>474</a>}
+<a href=#475 id=475 data-nosnippet>475</a>
+<a href=#476 id=476 data-nosnippet>476</a><span class="doccomment">/// Adds the steps that create the table `&lt;module&gt;_throttle` to `plan`. A module that uses [`Throttle`] calls it in
+<a href=#477 id=477 data-nosnippet>477</a>/// the `up` of its migration, and [`drop_table`] in its `down`.
+<a href=#478 id=478 data-nosnippet>478</a></span><span class="kw">pub fn </span>create_table(plan: <span class="kw-2">&amp;mut </span>Plan, module: <span class="kw-2">&amp;</span>str) {
+<a href=#479 id=479 data-nosnippet>479</a>    <span class="kw">let </span>table = table_name(module);
+<a href=#480 id=480 data-nosnippet>480</a>    plan.create_table(
+<a href=#481 id=481 data-nosnippet>481</a>        Table::new(<span class="kw-2">&amp;</span>table)
+<a href=#482 id=482 data-nosnippet>482</a>            .column(schema::uuid(<span class="string">"tenant_id"</span>))
+<a href=#483 id=483 data-nosnippet>483</a>            <span class="comment">// HMAC-SHA256 (base64url) của khoá đếm.
+<a href=#484 id=484 data-nosnippet>484</a>            </span>.column(schema::string_len(<span class="string">"key"</span>, <span class="number">64</span>))
+<a href=#485 id=485 data-nosnippet>485</a>            .column(schema::integer(<span class="string">"count"</span>))
+<a href=#486 id=486 data-nosnippet>486</a>            .column(schema::timestamp_with_time_zone(<span class="string">"window_started_at"</span>))
+<a href=#487 id=487 data-nosnippet>487</a>            .column(schema::timestamp_with_time_zone_null(<span class="string">"locked_until"</span>))
+<a href=#488 id=488 data-nosnippet>488</a>            .primary_key([<span class="string">"tenant_id"</span>, <span class="string">"key"</span>]),
+<a href=#489 id=489 data-nosnippet>489</a>    );
+<a href=#490 id=490 data-nosnippet>490</a>    <span class="comment">// Job dọn quét mọi khách theo cửa sổ đếm.
+<a href=#491 id=491 data-nosnippet>491</a>    </span>plan.create_index(
+<a href=#492 id=492 data-nosnippet>492</a>        Index::new(<span class="macro">format!</span>(<span class="string">"{table}_window_sweep_idx"</span>)).on(<span class="kw-2">&amp;</span>table, [<span class="string">"window_started_at"</span>]),
+<a href=#493 id=493 data-nosnippet>493</a>    );
+<a href=#494 id=494 data-nosnippet>494</a>}
+<a href=#495 id=495 data-nosnippet>495</a>
+<a href=#496 id=496 data-nosnippet>496</a><span class="doccomment">/// Adds the step that drops the table `&lt;module&gt;_throttle` to `plan`.
+<a href=#497 id=497 data-nosnippet>497</a></span><span class="kw">pub fn </span>drop_table(plan: <span class="kw-2">&amp;mut </span>Plan, module: <span class="kw-2">&amp;</span>str) {
+<a href=#498 id=498 data-nosnippet>498</a>    plan.drop_table(table_name(module));
+<a href=#499 id=499 data-nosnippet>499</a>}
+<a href=#500 id=500 data-nosnippet>500</a>
+<a href=#501 id=501 data-nosnippet>501</a><span class="attr">#[cfg(test)]
+<a href=#502 id=502 data-nosnippet>502</a></span><span class="kw">mod </span>tests {
+<a href=#503 id=503 data-nosnippet>503</a>    <span class="kw">use </span><span class="kw">super</span>::address_key;
+<a href=#504 id=504 data-nosnippet>504</a>
+<a href=#505 id=505 data-nosnippet>505</a>    <span class="attr">#[test]
+<a href=#506 id=506 data-nosnippet>506</a>    </span><span class="kw">fn </span>khoa_theo_khoi_dia_chi() {
+<a href=#507 id=507 data-nosnippet>507</a>        <span class="kw">let </span>ip = |text: <span class="kw-2">&amp;</span>str| text.parse().unwrap();
+<a href=#508 id=508 data-nosnippet>508</a>        <span class="comment">// Xoay địa chỉ trong một /64 (IPv6): vẫn một khoá.
+<a href=#509 id=509 data-nosnippet>509</a>        </span><span class="macro">assert_eq!</span>(
+<a href=#510 id=510 data-nosnippet>510</a>            address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"2001:db8:1:2::1"</span>)),
+<a href=#511 id=511 data-nosnippet>511</a>            address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"2001:db8:1:2::30"</span>))
+<a href=#512 id=512 data-nosnippet>512</a>        );
+<a href=#513 id=513 data-nosnippet>513</a>        <span class="macro">assert_ne!</span>(
+<a href=#514 id=514 data-nosnippet>514</a>            address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"2001:db8:1:2::1"</span>)),
+<a href=#515 id=515 data-nosnippet>515</a>            address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"2001:db8:1:3::1"</span>))
+<a href=#516 id=516 data-nosnippet>516</a>        );
+<a href=#517 id=517 data-nosnippet>517</a>        <span class="comment">// IPv4: từng địa chỉ — khách sau NAT của nhà mạng chung một /24 không chặn nhau.
+<a href=#518 id=518 data-nosnippet>518</a>        </span><span class="macro">assert_ne!</span>(
+<a href=#519 id=519 data-nosnippet>519</a>            address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"203.0.113.7"</span>)),
+<a href=#520 id=520 data-nosnippet>520</a>            address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"203.0.113.200"</span>))
+<a href=#521 id=521 data-nosnippet>521</a>        );
+<a href=#522 id=522 data-nosnippet>522</a>        <span class="macro">assert_eq!</span>(address_key(<span class="string">"otp-ip"</span>, ip(<span class="string">"::ffff:203.0.113.7"</span>)), <span class="string">"otp-ip:203.0.113.7"</span>);
+<a href=#523 id=523 data-nosnippet>523</a>    }
+<a href=#524 id=524 data-nosnippet>524</a>}
 </code></pre></div></section></main></body></html>

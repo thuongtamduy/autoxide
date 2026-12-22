@@ -31,7 +31,7 @@
 <a href=#31 id=31 data-nosnippet>31</a>        <span class="prelude-val">Some</span>(id) =&gt; id,
 <a href=#32 id=32 data-nosnippet>32</a>        <span class="prelude-val">None </span>=&gt; {
 <a href=#33 id=33 data-nosnippet>33</a>            <span class="kw">let </span>id = Uuid::now_v7();
-<a href=#34 id=34 data-nosnippet>34</a>            <span class="kw">let </span>now = now();
+<a href=#34 id=34 data-nosnippet>34</a>            <span class="kw">let </span>now = Timestamp::now();
 <a href=#35 id=35 data-nosnippet>35</a>            <span class="kw">let </span>(path, query) =
 <a href=#36 id=36 data-nosnippet>36</a>                target.split_once(<span class="string">'?'</span>).map_or((target, <span class="prelude-val">None</span>), |(path, query)| (path, <span class="prelude-val">Some</span>(query)));
 <a href=#37 id=37 data-nosnippet>37</a>            <span class="comment">// Cột `summary` dài 600 ký tự: đường dẫn dài hơn bị cắt (theo ký tự, không cắt giữa ký tự nhiều byte), đánh
@@ -148,7 +148,7 @@
 <a href=#148 id=148 data-nosnippet>148</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
 <a href=#149 id=149 data-nosnippet>149</a>        .cond_where(same_command(user_id, credential, hash))
 <a href=#150 id=150 data-nosnippet>150</a>        .and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>))
-<a href=#151 id=151 data-nosnippet>151</a>        .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).lte(now()))
+<a href=#151 id=151 data-nosnippet>151</a>        .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).lte(Timestamp::now()))
 <a href=#152 id=152 data-nosnippet>152</a>        .to_owned();
 <a href=#153 id=153 data-nosnippet>153</a>    tenant.database().write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#154 id=154 data-nosnippet>154</a>    <span class="prelude-val">Ok</span>(())
@@ -168,7 +168,7 @@
 <a href=#168 id=168 data-nosnippet>168</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
 <a href=#169 id=169 data-nosnippet>169</a>        .cond_where(same_command(user_id, credential, hash))
 <a href=#170 id=170 data-nosnippet>170</a>        .and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>))
-<a href=#171 id=171 data-nosnippet>171</a>        .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(now()))
+<a href=#171 id=171 data-nosnippet>171</a>        .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(Timestamp::now()))
 <a href=#172 id=172 data-nosnippet>172</a>        .to_owned();
 <a href=#173 id=173 data-nosnippet>173</a>    <span class="kw">let </span>row = tenant.database().write().query_one(<span class="kw-2">&amp;</span>select).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#174 id=174 data-nosnippet>174</a>    <span class="prelude-val">Ok</span>(<span class="kw">match </span>row {
@@ -201,7 +201,7 @@
 <a href=#201 id=201 data-nosnippet>201</a>        .and_where(same_credential)
 <a href=#202 id=202 data-nosnippet>202</a>        .and_where(Expr::col(Alias::new(<span class="string">"body_hash"</span>)).eq(hash))
 <a href=#203 id=203 data-nosnippet>203</a>        .and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"approved"</span>))
-<a href=#204 id=204 data-nosnippet>204</a>        .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(now()))
+<a href=#204 id=204 data-nosnippet>204</a>        .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(Timestamp::now()))
 <a href=#205 id=205 data-nosnippet>205</a>        .to_owned();
 <a href=#206 id=206 data-nosnippet>206</a>    <span class="kw">if </span>tenant.database().write().execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected() != <span class="number">1 </span>{
 <a href=#207 id=207 data-nosnippet>207</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);

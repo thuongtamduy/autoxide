@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.1.0</title>
+        <title>Writing a module - Autoxide documentation v0.2.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-2dd568d8.js";
+            window.path_to_searchindex_js = "../searchindex-765fc1ad.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-40164c62.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.1.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.2.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.1.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.1.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.2.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.2.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
 </tbody>
 </table>
 </div>
@@ -293,7 +293,8 @@ a relation follows an id to another operation’s records, so it needs a second 
 <ul>
 <li>Each migration is a file in <code>src/migration/</code> and a line at the end of <code>all()</code>. It implements
 <code>autoxide_kernel::migration::Migration</code>: <code>up</code> and <code>down</code> record steps in a <code>Plan</code> (schema builder, no SQL; a data
-step is a <code>DataStep</code>). Every migration has a <code>down</code>. A released migration is never edited: add a new one.</li>
+step is a <code>DataStep</code>, <a href="#data-steps">below</a>). Every migration has a <code>down</code>. A released migration is never edited: add
+a new one.</li>
 <li>Ids are UUIDv7 made in the application (<code>Uuid::now_v7()</code>). Times are UTC. Money: <a href="#money">below</a>.</li>
 <li>An index for every list and lookup; a unique index for every uniqueness rule — the database, not a prior <code>SELECT</code>,
 settles concurrent writes.</li>
@@ -466,6 +467,43 @@ own service (<code>context.principal</code>), skip what <code>copied(context.san
 <code>link_copy</code>, skip and log a row that cannot be written. Never copy users, orders, ledgers, documents, private files,
 secrets or partner accounts.</li>
 </ul>
+<h3 id="data-steps"><a class="header" href="#data-steps">Data steps</a></h3>
+<p>A column computed in Rust (a folded search column, a normalized code) added to a table that has rows needs a data step
+that fills the existing rows: <code>plan.data(Fill)</code> after the <code>add_column</code>, where <code>Fill</code> implements <code>DataStep</code>. Its
+<code>MigrationDb</code> runs in the migration’s transaction, across every tenant.</p>
+<ol>
+<li>
+<p>Declare a private record (no <code>pub</code>) <strong>in the migration file</strong>, with only the columns the step reads or writes as
+they are at that migration, a <code>#[record(primary_key)]</code>, and no <code>soft_delete</code> (trashed rows are filled too). Never
+use the module’s own records: they follow the current schema, and a migration runs on the schema of its own time
+forever. Do not list it in <code>Manifest::records</code> (<code>cargo autoxide check</code> does not ask for private records in
+<code>src/migration/</code>).</p>
+</li>
+<li>
+<p>Read in batches by key and write each batch back with <code>update_by_key</code>, which sends one <code>UPDATE</code> per batch (not one
+per row), writes only the listed columns, and matches a tenant record on <code>tenant_id</code> and the key together:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut after = Uuid::nil();
+loop {
+    let rows = db.find::&lt;Row&gt;().filter(Row::ID.gt(after)).order_asc(Row::ID).limit(500).all().await?;
+    let Some(last) = rows.last() else { return Ok(()) };
+    after = last.id;
+    let filled = rows.into_iter().map(|row| Row { name_folded: fold(&amp;row.name), ..row });
+    db.update_by_key(filled, [Row::NAME_FOLDED.updated()]).await?;
+}
+<span class="boring">}</span></code></pre>
+</li>
+<li>
+<p>Compute the values from the row only, so a step that runs again gives the same result.</p>
+</li>
+<li>
+<p>Test it with <code>TestDatabase::run_upgrade</code> (rows written in the released shape, the upgrade, a rollback and the
+upgrade again), on both databases.</p>
+</li>
+</ol>
+<p>Hand-written SQL (<code>db.sql(…)</code> with <code>autoxide_kernel::unstable::db::SqlQueries</code>) is left for what records cannot
+express (copying a table, a set-based <code>UPDATE … SET a = b</code>).</p>
 <h2 id="service"><a class="header" href="#service">Service</a></h2>
 <p><code>src/service.rs</code> holds every rule. It takes the <code>TenantContext</code> and an <code>Actor</code> (<code>Actor::from(&amp;principal)</code>). Each
 write records its event in the same transaction: <code>Outbox::record(&amp;transaction, &amp;tenant, actor, subject, &amp;event)</code>.</p>
@@ -489,6 +527,15 @@ English, for callers.</li>
 every problem into one <code>Error::validation(…)</code>.</li>
 <li><strong>Output</strong>: <code>Data&lt;T&gt;</code>, <code>Created::new("/&lt;name&gt;/&lt;id&gt;", …)</code> (201 + <code>Location</code>), <code>Page&lt;T&gt;</code> for every list, or an
 <code>Error</code> (RFC 9457).</li>
+<li><strong>Public reads and secrets</strong>: a <code>public</code> endpoint whose answer any caller may cache returns
+<code>PublicCache::revalidate(body).with_etag(Some(format!("\"{version}\"")))</code> (<code>autoxide_kernel::http</code>): the kernel turns
+it into the operator’s CDN policy with <code>Vary</code>, answers <code>304</code> when <code>If-None-Match</code> matches, and never serves <code>public</code>
+to a signed-in request. <code>PublicCache::new(body, seconds)</code> picks the age itself (only for bodies independent of the
+language). <code>PublicCache::revalidate_for(body, seconds)</code> is <code>revalidate</code> for content known to change in <code>seconds</code>
+(a banner or promotion with a start / end time): the CDN never keeps it past that. Do not use it for data that depends on who asks. An answer holding a secret shown once is
+<code>NoStore(Created::new(…))</code>: <code>Cache-Control: no-store</code>, and the idempotency layer does not keep it. <code>Routes::no_index()</code> (like <code>Routes::no_store()</code> for
+<code>Cache-Control: no-store</code>) puts <code>X-Robots-Tag: noindex</code> on every response of the routes added so far, errors raised
+before the handler included: for public pages not meant to be found (draft previews, signed links).</li>
 <li><strong>Lists</strong>: keyset pagination — <code>Find::page</code> + <code>PageQuery</code>, <code>Find::page_by</code> (other sort column, index on
 <code>(column, id)</code>), <code>SortChoicePageQuery</code> for <code>sort</code> (<code>modules/notes/src/listing.rs</code>: sort choice + title search, each
 sort with its index in <code>migration/m0001_create_note.rs</code>). No <code>OFFSET</code>. The <code>q</code> box filters titles with <code>LIKE</code>: <a href="#search">Search</a>.</li>
@@ -519,7 +566,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
 <p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
@@ -678,6 +725,13 @@ are retried, so they must be safe to run twice.</li>
 <li><strong>Tasks</strong> (<code>context.task</code>): operator jobs run with <code>autoxide task &lt;module&gt;.&lt;task&gt; name=value</code>
 (<code>modules/address/src/import.rs</code>).</li>
 <li><strong>Bulk import</strong>: <code>Manifest::importers</code> + <code>context.import_handler</code> (<a href="guides/bulk-import.html">guide</a>).</li>
+<li><strong>Work that runs later as a person</strong> (a post scheduled for 8:00 tomorrow): store <code>principal.snapshot()</code>
+(<code>PrincipalSnapshot</code>, JSON) with the job; call <code>context.recheck()</code> in <code>start</code> and keep the <code>Recheck</code> in the job
+handler. When the job runs, <code>snapshot.recheck(&amp;tenant, &amp;recheck, Rights::Acting, &amp;[&amp;POSTS_PUBLISH])</code> returns the
+person as they may act now, or a 403 with code <code>permission_revoked</code>, <code>credential_revoked</code> (API key / OAuth grant
+revoked) or <code>actor_revoked</code> (account deleted or locked, sign-in session ended). Treat those three as final (do not
+retry). <code>Rights::Standing</code> is for a standing reach (a webhook) that must not stop out of a membership’s hours.</li>
+<li><strong>Current time</strong>: always <code>Timestamp::now()</code> — it is what tests move (see <a href="#tests">Tests</a>).</li>
 </ul>
 <h2 id="what-interfaces-show"><a class="header" href="#what-interfaces-show">What interfaces show</a></h2>
 <p>All optional: <code>Manifest::navigation</code> (menu, English labels translated through <code>text:</code> keys); <code>WorkSource</code> (work
@@ -689,8 +743,8 @@ sentence, shown in <code>/llms.txt</code> and the catalog).</p>
 lowercase, no diacritics) with every title and filters its <code>q</code> box with
 <code>Note::TITLE_FOLDED.contains_verbatim(&amp;fold(q))</code>: a <code>LIKE '%…%'</code> where <code>%</code>, <code>_</code> and <code>\</code> in <code>q</code> match literally, case and
 diacritics are ignored, and both databases give the same rows (the kernel never lowercases in SQL: SQLite folds only
-ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration data step that fills
-it (<code>plan.data(…)</code>, a <code>DataStep</code>; example: <code>modules/auth/src/migration/m0012_user_name_search.rs</code>). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (<code>autoxide_kernel::unstable::search</code>):
+ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration
+<a href="#data-steps">data step</a> that fills it (example: <code>modules/auth/src/migration/m0012_user_name_search.rs</code>). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (<code>autoxide_kernel::unstable::search</code>):
 word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
 <a href="BENCHMARKS.html#list-full-text-search-searchtextsearch">BENCHMARKS.md</a>.</p>
 <p>Full-text steps:</p>
@@ -726,6 +780,19 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 <ul>
 <li>Also: <code>app.database()</code>, <code>app.api::&lt;dyn Trait&gt;()</code>, <code>app.run_jobs()</code>, <code>app.module_names()</code>,
 <code>app.control_plane_tables()</code>.</li>
+<li>Time: each test has its own clock, <code>test.clock()</code> / <code>app.clock()</code> (<code>TestClock</code>). <code>set(at)</code> stops it, <code>advance(d)</code>
+moves it; <code>Timestamp::now()</code> in services, handlers and jobs reads it, and <code>app.run_jobs()</code> runs a job once its
+<code>run_at</code> has passed by it. Set a fixed instant first, so the test never compares against the real time. Other tests
+in the process are not affected. Example: <code>crates/kernel/tests/integration/scheduled_work.rs</code>.</li>
+<li><strong>Statement count</strong> (catch N+1): <code>let (answer, statements) = test.statements(work).await;</code> returns every SQL
+statement <code>work</code> itself ran through a <code>Database</code> opened from <code>test</code> (<code>test.connect()</code> or a <code>TestApp</code> built on it),
+reads and writes; <code>app.statements(work)</code> is the same log. Pin that a list page costs the same with few and with
+many rows (<code>modules/organizations/src/tests/statements.rs</code>).</li>
+<li><strong>Upgrade with data</strong>: <code>TestDatabase::run_upgrade(module, released, seed, check)</code> migrates the module only up to
+<code>released</code> (the migration names a database of your last release records in <code>&lt;module&gt;_migrations</code>, kernel <code>h…</code>
+steps included), runs <code>seed</code> to write rows in that shape, applies the newer migrations and runs <code>check</code>, reverts
+them like <code>autoxide rollback --to</code> (the schema must be exactly the released one again), applies them again and
+runs <code>check</code> once more. Example: <code>modules/organizations/src/tests/upgrade.rs</code>.</li>
 <li>Fakes: <code>FakeTenantSettings</code>; of experimental contracts, behind the test kit’s <code>unstable</code> feature: <code>FakeMailer</code>,
 <code>FakeProviderServer</code>, <code>MemoryStorage</code>, <code>MemoryIdempotencyStore</code>; <code>autoxide_notifications::api::testing::FakeNotifier</code>
 and <code>autoxide_address::api::testing::FakeAdministrativeUnits</code> behind each crate’s <code>testing</code> feature
@@ -744,10 +811,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.1.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.1.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.2.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
 <a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a>).</p>
@@ -766,7 +833,7 @@ When the download fails the command warns and cargo resolves the versions fresh:
 <li>
 <p><strong>Copy</strong> the example’s lints, profile, <code>clippy.toml</code> and <code>.cargo/config.toml</code> (bundled SQLite with
 <code>SQLITE_ENABLE_QPSG</code>, without which <code>autoxide doctor</code> warns of about twice the CPU per request; AWS-LC, the TLS crypto
-library, built from its bundled source).</p>
+library, built from its bundled source; <code>RUST_MIN_STACK</code>, without which a longer test overflows its stack).</p>
 </li>
 <li>
 <p><code>[package.metadata.autoxide] module = "&lt;name&gt;"</code> in the module’s <code>Cargo.toml</code> lets <code>#[derive(Record)]</code> check table
@@ -896,8 +963,9 @@ where those pages say <code>autoxide</code>, and <code>/var/lib/acme</code> for 
 </ol>
 <h2 id="stability-of-the-module-contract"><a class="header" href="#stability-of-the-module-contract">Stability of the module contract</a></h2>
 <p>A module builds on the <strong>module contract</strong>: the part of <code>autoxide-kernel</code> and <code>autoxide-testkit</code> listed in
-<a href="COMPATIBILITY.html#rust-api-for-modules">COMPATIBILITY.md</a> and <code>autoxide::Autoxide</code>. Other public kernel items and the
-Rust <code>api</code> of other modules are not part of it. The policy (breaks while <code>0.x</code>, SemVer from <code>1.x</code>, <code>#[non_exhaustive]</code>
+<a href="COMPATIBILITY.html#rust-api-for-modules">COMPATIBILITY.md</a>, <code>autoxide::Autoxide</code>, and <code>autoxide_files::api</code> for a
+module that reads uploaded files, attaches files to its records or shows public files (depend on <code>autoxide-files</code> from
+git at the same tag). Other public kernel items and the Rust <code>api</code> of other modules are not part of it. The policy (breaks while <code>0.x</code>, SemVer from <code>1.x</code>, <code>#[non_exhaustive]</code>
 types, deprecation) is in <a href="COMPATIBILITY.html">COMPATIBILITY.md</a>.</p>
 <div class="table-wrapper">
 <table>

@@ -394,9 +394,9 @@
 <a href=#394 id=394 data-nosnippet>394</a>            <span class="prelude-val">Err</span>(error)
 <a href=#395 id=395 data-nosnippet>395</a>                <span class="kw">if </span><span class="macro">matches!</span>(
 <a href=#396 id=396 data-nosnippet>396</a>                    error.code(),
-<a href=#397 id=397 data-nosnippet>397</a>                    <span class="kw">crate</span>::access::recheck::ACTOR_REVOKED
-<a href=#398 id=398 data-nosnippet>398</a>                        | <span class="kw">crate</span>::access::recheck::CREDENTIAL_REVOKED
-<a href=#399 id=399 data-nosnippet>399</a>                        | <span class="kw">crate</span>::access::recheck::PERMISSION_REVOKED
+<a href=#397 id=397 data-nosnippet>397</a>                    <span class="kw">crate</span>::access::ACTOR_REVOKED
+<a href=#398 id=398 data-nosnippet>398</a>                        | <span class="kw">crate</span>::access::CREDENTIAL_REVOKED
+<a href=#399 id=399 data-nosnippet>399</a>                        | <span class="kw">crate</span>::access::PERMISSION_REVOKED
 <a href=#400 id=400 data-nosnippet>400</a>                ) =&gt;
 <a href=#401 id=401 data-nosnippet>401</a>            {
 <a href=#402 id=402 data-nosnippet>402</a>                <span class="macro">tracing::info!</span>(import_id = %<span class="self">self</span>.row.id, code = error.code(), <span class="string">"import stopped: its person may no longer import"</span>);

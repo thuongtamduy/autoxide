@@ -90,7 +90,7 @@
 <a href=#90 id=90 data-nosnippet>90</a>        }
 <a href=#91 id=91 data-nosnippet>91</a>        <span class="kw">let </span>row = <span class="kw">match </span>claims.into_iter().find(|row| row.tenant_id == me) {
 <a href=#92 id=92 data-nosnippet>92</a>            <span class="prelude-val">None </span>=&gt; {
-<a href=#93 id=93 data-nosnippet>93</a>                <span class="kw">let </span>now = now();
+<a href=#93 id=93 data-nosnippet>93</a>                <span class="kw">let </span>now = Timestamp::now();
 <a href=#94 id=94 data-nosnippet>94</a>                <span class="kw">let </span>row = DomainRow {
 <a href=#95 id=95 data-nosnippet>95</a>                    id: Uuid::now_v7(),
 <a href=#96 id=96 data-nosnippet>96</a>                    tenant_id: me,
@@ -119,7 +119,7 @@
 <a href=#119 id=119 data-nosnippet>119</a>            }
 <a href=#120 id=120 data-nosnippet>120</a>            <span class="prelude-val">Some</span>(row) =&gt; {
 <a href=#121 id=121 data-nosnippet>121</a>                <span class="comment">// Dòng `failed` / `revoked` của chính khách này: nhận lại từ đầu, mã xác minh mới.
-<a href=#122 id=122 data-nosnippet>122</a>                </span><span class="kw">let </span>now = now();
+<a href=#122 id=122 data-nosnippet>122</a>                </span><span class="kw">let </span>now = Timestamp::now();
 <a href=#123 id=123 data-nosnippet>123</a>                <span class="kw">let </span>tx = mine.begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#124 id=124 data-nosnippet>124</a>                <span class="kw">let </span>updated = tx
 <a href=#125 id=125 data-nosnippet>125</a>                    .update::&lt;DomainRow&gt;()
@@ -186,7 +186,7 @@
 <a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">if </span>row.status == REVOKED {
 <a href=#187 id=187 data-nosnippet>187</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
 <a href=#188 id=188 data-nosnippet>188</a>        }
-<a href=#189 id=189 data-nosnippet>189</a>        <span class="kw">let </span>now = now();
+<a href=#189 id=189 data-nosnippet>189</a>        <span class="kw">let </span>now = Timestamp::now();
 <a href=#190 id=190 data-nosnippet>190</a>        <span class="kw">let </span>plane = plane(<span class="self">self</span>.control());
 <a href=#191 id=191 data-nosnippet>191</a>        <span class="kw">let </span>tx = plane.tenant(tenant.id()).begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#192 id=192 data-nosnippet>192</a>        <span class="kw">let </span>updated = tx

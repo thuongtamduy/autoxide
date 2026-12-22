@@ -112,7 +112,7 @@
 <a href=#112 id=112 data-nosnippet>112</a>    <span class="kw">if </span>code(<span class="kw-2">&amp;</span>error).as_deref() == <span class="prelude-val">Some</span>(POSTGRES_CANCELED) { query_timeout() } <span class="kw">else </span>{ error.into() }
 <a href=#113 id=113 data-nosnippet>113</a>}
 <a href=#114 id=114 data-nosnippet>114</a>
-<a href=#115 id=115 data-nosnippet>115</a><span class="comment">// Giờ bắt đầu transaction hiện tại, micro giây từ epoch (`now()` là giờ bắt đầu transaction, cũng là
+<a href=#115 id=115 data-nosnippet>115</a><span class="comment">// Giờ bắt đầu transaction hiện tại, micro giây từ epoch (`now()` của SQL là giờ bắt đầu transaction, cũng là
 <a href=#116 id=116 data-nosnippet>116</a>// `pg_stat_activity.xact_start`).
 <a href=#117 id=117 data-nosnippet>117</a></span><span class="kw">const </span>XACT_START_MICROS: <span class="kw-2">&amp;</span>str = <span class="string">"(extract(epoch FROM now()) * 1000000)::bigint"</span>;
 <a href=#118 id=118 data-nosnippet>118</a>

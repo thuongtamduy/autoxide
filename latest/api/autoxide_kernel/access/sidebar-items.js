@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["AccessPath","ActorKind","Decision","Realm","Risk","Scope"],"struct":["Grant","OrgTarget","Permission","Principal","PrincipalSnapshot","ScopedPermission"]};
+window.SIDEBAR_ITEMS = {"constant":["ACTOR_REVOKED","CREDENTIAL_REVOKED","PERMISSION_REVOKED"],"enum":["AccessPath","ActorKind","Decision","Realm","Rights","Risk","Scope"],"struct":["Grant","OrgTarget","Permission","Principal","PrincipalSnapshot","Recheck","ScopedPermission"]};

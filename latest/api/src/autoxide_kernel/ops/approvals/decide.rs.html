@@ -113,7 +113,7 @@
 <a href=#113 id=113 data-nosnippet>113</a>        .table(Alias::new(TABLE))
 <a href=#114 id=114 data-nosnippet>114</a>        .value(Alias::new(<span class="string">"status"</span>), status)
 <a href=#115 id=115 data-nosnippet>115</a>        .value(Alias::new(<span class="string">"decided_by"</span>), principal.user_id())
-<a href=#116 id=116 data-nosnippet>116</a>        .value(Alias::new(<span class="string">"decided_at"</span>), now())
+<a href=#116 id=116 data-nosnippet>116</a>        .value(Alias::new(<span class="string">"decided_at"</span>), Timestamp::now())
 <a href=#117 id=117 data-nosnippet>117</a>        .value(Alias::new(<span class="string">"reason"</span>), reason)
 <a href=#118 id=118 data-nosnippet>118</a>        <span class="comment">// Yêu cầu do module tạo: giữ quyền của người quyết LÚC NÀY (đã qua rào của khách, điều kiện membership của
 <a href=#119 id=119 data-nosnippet>119</a>        // request này) — module kiểm lại theo đúng quyền đó (`decider`), không dựng lại ngoài request.
@@ -121,7 +121,7 @@
 <a href=#121 id=121 data-nosnippet>121</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
 <a href=#122 id=122 data-nosnippet>122</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(id))
 <a href=#123 id=123 data-nosnippet>123</a>        .and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>))
-<a href=#124 id=124 data-nosnippet>124</a>        .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(now()))
+<a href=#124 id=124 data-nosnippet>124</a>        .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(Timestamp::now()))
 <a href=#125 id=125 data-nosnippet>125</a>        .to_owned();
 <a href=#126 id=126 data-nosnippet>126</a>    <span class="kw">if </span>transaction.execute(<span class="kw-2">&amp;</span>update).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected() == <span class="number">0 </span>{
 <a href=#127 id=127 data-nosnippet>127</a>        transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;

@@ -208,8 +208,8 @@
 <a href=#208 id=208 data-nosnippet>208</a>}
 <a href=#209 id=209 data-nosnippet>209</a>
 <a href=#210 id=210 data-nosnippet>210</a><span class="kw">impl</span>&lt;R: Record, T: <span class="kw">super</span>::value::Settable&gt; Col&lt;R, T&gt; {
-<a href=#211 id=211 data-nosnippet>211</a>    <span class="doccomment">/// This column in the list of columns an `on_conflict_update` rewrites. Only settable columns: never
-<a href=#212 id=212 data-nosnippet>212</a>    /// `tenant_id`.
+<a href=#211 id=211 data-nosnippet>211</a>    <span class="doccomment">/// This column in the list of columns an `on_conflict_update` (or a migration's `MigrationDb::update_by_key`)
+<a href=#212 id=212 data-nosnippet>212</a>    /// rewrites. Only settable columns: never `tenant_id`.
 <a href=#213 id=213 data-nosnippet>213</a>    </span><span class="kw">pub const fn </span>updated(<span class="self">self</span>) -&gt; Updated&lt;R&gt; {
 <a href=#214 id=214 data-nosnippet>214</a>        Updated { name: <span class="self">self</span>.name, _marker: PhantomData }
 <a href=#215 id=215 data-nosnippet>215</a>    }
@@ -234,7 +234,7 @@
 <a href=#234 id=234 data-nosnippet>234</a>    _marker: PhantomData&lt;<span class="kw">fn</span>() -&gt; R&gt;,
 <a href=#235 id=235 data-nosnippet>235</a>}
 <a href=#236 id=236 data-nosnippet>236</a>
-<a href=#237 id=237 data-nosnippet>237</a><span class="doccomment">/// A settable column in the update list of `on_conflict_update` (`R::X.updated()`).
+<a href=#237 id=237 data-nosnippet>237</a><span class="doccomment">/// A settable column in the update list of `on_conflict_update` or `MigrationDb::update_by_key` (`R::X.updated()`).
 <a href=#238 id=238 data-nosnippet>238</a></span><span class="attr">#[non_exhaustive]
 <a href=#239 id=239 data-nosnippet>239</a></span><span class="kw">pub struct </span>Updated&lt;R&gt; {
 <a href=#240 id=240 data-nosnippet>240</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) name: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,

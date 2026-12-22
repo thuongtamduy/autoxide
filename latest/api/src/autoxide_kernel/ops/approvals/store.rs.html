@@ -88,7 +88,7 @@
 <a href=#88 id=88 data-nosnippet>88</a>    <span class="kw">let </span>permissions: String = row.try_get(<span class="string">""</span>, <span class="string">"permissions"</span>)<span class="question-mark">?</span>;
 <a href=#89 id=89 data-nosnippet>89</a>    <span class="kw">let </span>expires_at: Timestamp = row.try_get(<span class="string">""</span>, <span class="string">"expires_at"</span>)<span class="question-mark">?</span>;
 <a href=#90 id=90 data-nosnippet>90</a>    <span class="kw">let </span><span class="kw-2">mut </span>status: String = row.try_get(<span class="string">""</span>, <span class="string">"status"</span>)<span class="question-mark">?</span>;
-<a href=#91 id=91 data-nosnippet>91</a>    <span class="kw">if </span>status == <span class="string">"pending" </span>&amp;&amp; expires_at &lt;= now() {
+<a href=#91 id=91 data-nosnippet>91</a>    <span class="kw">if </span>status == <span class="string">"pending" </span>&amp;&amp; expires_at &lt;= Timestamp::now() {
 <a href=#92 id=92 data-nosnippet>92</a>        status = <span class="string">"expired"</span>.to_owned();
 <a href=#93 id=93 data-nosnippet>93</a>    }
 <a href=#94 id=94 data-nosnippet>94</a>    <span class="prelude-val">Ok</span>(ApprovalView {
@@ -221,7 +221,7 @@
 <a href=#221 id=221 data-nosnippet>221</a>        <span class="prelude-val">Some</span>(<span class="string">"pending"</span>) =&gt; {
 <a href=#222 id=222 data-nosnippet>222</a>            select
 <a href=#223 id=223 data-nosnippet>223</a>                .and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>))
-<a href=#224 id=224 data-nosnippet>224</a>                .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(now()));
+<a href=#224 id=224 data-nosnippet>224</a>                .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(Timestamp::now()));
 <a href=#225 id=225 data-nosnippet>225</a>        }
 <a href=#226 id=226 data-nosnippet>226</a>        <span class="prelude-val">Some</span>(<span class="string">"expired"</span>) =&gt; {
 <a href=#227 id=227 data-nosnippet>227</a>            select.cond_where(
@@ -230,7 +230,7 @@
 <a href=#230 id=230 data-nosnippet>230</a>                    .add(
 <a href=#231 id=231 data-nosnippet>231</a>                        sea_orm::sea_query::Condition::all()
 <a href=#232 id=232 data-nosnippet>232</a>                            .add(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>))
-<a href=#233 id=233 data-nosnippet>233</a>                            .add(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).lte(now())),
+<a href=#233 id=233 data-nosnippet>233</a>                            .add(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).lte(Timestamp::now())),
 <a href=#234 id=234 data-nosnippet>234</a>                    ),
 <a href=#235 id=235 data-nosnippet>235</a>            );
 <a href=#236 id=236 data-nosnippet>236</a>        }
@@ -280,7 +280,7 @@
 <a href=#280 id=280 data-nosnippet>280</a>        <span class="comment">// Hộp việc đếm thường xuyên: chỉ đọc dòng còn chờ và còn hạn.
 <a href=#281 id=281 data-nosnippet>281</a>        </span>select
 <a href=#282 id=282 data-nosnippet>282</a>            .and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>))
-<a href=#283 id=283 data-nosnippet>283</a>            .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(now()));
+<a href=#283 id=283 data-nosnippet>283</a>            .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(Timestamp::now()));
 <a href=#284 id=284 data-nosnippet>284</a>    }
 <a href=#285 id=285 data-nosnippet>285</a>    <span class="kw">let </span>rows = tenant.database().read().query_all(<span class="kw-2">&amp;</span>select).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#286 id=286 data-nosnippet>286</a>    <span class="kw">let </span><span class="kw-2">mut </span>found = Vec::new();

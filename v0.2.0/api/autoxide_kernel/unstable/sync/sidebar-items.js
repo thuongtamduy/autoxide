@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["RETENTION_DAYS"],"fn":["create_record_index","create_table","drop_record_index","drop_table"],"struct":["ChangesQuery","SyncChange","SyncLog","SyncResource"],"type":["Loaded"]};

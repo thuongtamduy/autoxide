@@ -25,9 +25,9 @@
 <a href=#25 id=25 data-nosnippet>25</a><span class="kw">use </span>uuid::Uuid;
 <a href=#26 id=26 data-nosnippet>26</a>
 <a href=#27 id=27 data-nosnippet>27</a><span class="kw">mod </span>any_of;
-<a href=#28 id=28 data-nosnippet>28</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code))]
-<a href=#29 id=29 data-nosnippet>29</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>recheck;
-<a href=#30 id=30 data-nosnippet>30</a><span class="kw">mod </span>snapshot;
+<a href=#28 id=28 data-nosnippet>28</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>recheck;
+<a href=#29 id=29 data-nosnippet>29</a><span class="kw">mod </span>snapshot;
+<a href=#30 id=30 data-nosnippet>30</a><span class="kw">pub use </span>recheck::{ACTOR_REVOKED, CREDENTIAL_REVOKED, PERMISSION_REVOKED, Recheck, Rights};
 <a href=#31 id=31 data-nosnippet>31</a><span class="kw">pub use </span>snapshot::PrincipalSnapshot;
 <a href=#32 id=32 data-nosnippet>32</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code))]
 <a href=#33 id=33 data-nosnippet>33</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>authenticator;

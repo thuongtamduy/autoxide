@@ -165,7 +165,7 @@
 <a href=#165 id=165 data-nosnippet>165</a><span class="attr">#[async_trait::async_trait]
 <a href=#166 id=166 data-nosnippet>166</a></span><span class="kw">impl </span>JobHandler <span class="kw">for </span>CleanRunner {
 <a href=#167 id=167 data-nosnippet>167</a>    <span class="kw">async fn </span>run(<span class="kw-2">&amp;</span><span class="self">self</span>, _job: <span class="kw-2">&amp;</span>JobContext) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#168 id=168 data-nosnippet>168</a>        <span class="self">self</span>.<span class="number">0</span>.clean(now()).<span class="kw">await</span>.map(|<span class="kw">_</span>| ())
+<a href=#168 id=168 data-nosnippet>168</a>        <span class="self">self</span>.<span class="number">0</span>.clean(Timestamp::now()).<span class="kw">await</span>.map(|<span class="kw">_</span>| ())
 <a href=#169 id=169 data-nosnippet>169</a>    }
 <a href=#170 id=170 data-nosnippet>170</a>}
 <a href=#171 id=171 data-nosnippet>171</a>
