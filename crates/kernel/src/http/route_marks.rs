@@ -56,7 +56,8 @@ pub(super) struct Marked {
 }
 
 impl Marked {
-    /// Adds every documented endpoint of one module, served under `prefix`, with its marks (none for most).
+    /// Adds every documented endpoint of one set of routes (a module's, or the root ones), served under `prefix`, with
+    /// its marks (none for most).
     pub(super) fn add(&mut self, prefix: &str, paths: &Paths, marks: &RouteMarkTable) {
         for (child, item) in &paths.paths {
             let path = nested_path(prefix, child);

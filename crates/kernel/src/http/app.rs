@@ -106,8 +106,13 @@ pub fn build(
     modules: Vec<(&'static str, Routes)>,
     mut extras: Extras,
 ) -> Api {
+    // Mark của route gốc và của module chung một bảng cho lớp ngoài cùng. Route gốc phục vụ đúng path nó khai: tiền tố
+    // `/`, không phải rỗng (path `/` ghép với rỗng thành rỗng).
+    let mut marked = route_marks::Marked::default();
+    let root_marks = root.marks().clone();
     // Bên trong dùng thẳng router của thư viện sinh OpenAPI; chữ ký chỉ nhắc `Routes` của kernel.
     let root = root.into_router();
+    marked.add("/", &root.get_openapi().paths, &root_marks);
     let mut marks = std::collections::HashMap::new();
     let modules: Vec<(&'static str, OpenApiRouter)> = modules
         .into_iter()
@@ -219,7 +224,6 @@ pub fn build(
     // Phần `webhooks` (thân module gửi ra ngoài) của tài liệu module: `merge` / `nest` của utoipa không mang nó theo,
     // nên gom riêng rồi đặt vào tài liệu chung.
     let mut webhooks = utoipa::openapi::Paths::new();
-    let mut marked = route_marks::Marked::default();
     for (name, mut routes) in modules {
         if let Some(own) = routes.get_openapi_mut().webhooks.take() {
             webhooks.paths.extend(own.paths);

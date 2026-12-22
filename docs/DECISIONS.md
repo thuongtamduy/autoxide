@@ -763,6 +763,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`no-store` cho lệnh ghi:** chỉ route trả secret / token mang `Cache-Control: no-store`, để lớp idempotency không lưu
   thứ đó mà vẫn phát lại được response của mọi route ghi khác. (Mọi `GET` có `Authorization` / cookie mà handler không
   đặt header đã nhận `private, no-store`, xem mục Cache ở Vận hành.)
+- **Response của lô `/kernel/sync/batch` không lưu** (luôn `no-store`, như GraphQL): gửi lại thì từng lệnh trả lời theo
+  `idempotency_key` riêng. Vì: lô gộp thân của nhiều route, mỗi route có luật lưu riêng; lưu cả lô còn giữ luôn lỗi tạm
+  (429, chưa chạy, chờ duyệt) nên gửi lại không chạy. Giới hạn: lô bị cắt vì hết giờ vẫn giữ "không rõ kết quả" theo
+  header của lô, nên tài liệu bảo client dùng header mới mỗi lần gửi.
 - **Câu trả lời WebAuthn (credential) miễn `writeOnly`**: nó ký trên thử thách dùng một lần, không phải secret lưu lâu.
 
 ### Máy chủ HTTP

@@ -40,8 +40,9 @@ const KEPT_HEADERS: [HeaderName; 6] = [
 pub(super) struct OutcomeUnknown;
 
 /// Marker on a response whose HTTP status reads as success but which carries a failure that will pass (an MCP
-/// tool refused by the rate limit, or failing on the server, answers HTTP 200 with the error inside JSON-RPC): the
-/// idempotency layer drops the run as for a 429 or 5xx, so sending again with the same key does the work.
+/// tool refused by the rate limit, or failing on the server, answers HTTP 200 with the error inside JSON-RPC), or whose
+/// parts each keep their own result (a sync batch): the idempotency layer drops the run as for a 429 or 5xx, so sending
+/// again with the same key does the work.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RetryLater;
 
@@ -428,7 +429,8 @@ async fn settle(
         // được với cùng key khi hết giới hạn.
         return (response, abandon(settings, tenant, id, save_by).await);
     }
-    if status.is_success() && no_store(response.headers()) {
+    // Chuyển hướng cũng vậy: `Location` có thể mang giá trị dùng một lần. Lỗi thì không có gì để giấu, lưu như thường.
+    if (status.is_success() || status.is_redirection()) && no_store(response.headers()) {
         // Response chứa secret chỉ trả một lần (API key mới, token, mã khôi phục): không lưu
         // nó vào database. Lần gửi lại nhận lời giải thích thay vì chạy lại việc.
         let refusal = not_kept(Error::conflict(
