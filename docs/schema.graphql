@@ -5292,6 +5292,32 @@ type Mutation {
 		idempotency_key: String!,		input: CreateUserRequestInput!
 	): UserResponse
 	"""
+	Delete an end-user account and everything it owns.
+	
+	For a person who asks to have their data deleted; signed in, they do it themselves with `DELETE /api/v1/auth/me`.
+	Requires `auth.end_users.manage` for the whole tenant and a recent sign-in (step-up). Data kept by other modules is deleted shortly after.
+	This cannot be undone; to only stop someone from signing in, disable the account with
+	`PATCH /api/v1/auth/end-users/{id}` instead. Also works while the tenant is read-only.
+	
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `DELETE /api/v1/auth/end-users/{id}`. Permission: `auth.end_users.manage`.
+	"""
+	auth_delete_end_user(
+		"""
+		Id of the end-user account.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
+	"""
 	Remove an outside sign-in from your account.
 	
 	Needs a session (not an API key). Your last way to sign in cannot be removed: set a password
@@ -8863,7 +8889,8 @@ type Mutation {
 	
 	Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
 	`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request
-	of a user is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
+	of a user is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}` for staff,
+	`DELETE /api/v1/auth/end-users/{id}` for an end user), which
 	closes the person's open requests by itself. A closed request cannot be reopened. Requires
 	`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
 	

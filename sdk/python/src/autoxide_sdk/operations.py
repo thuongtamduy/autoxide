@@ -806,6 +806,26 @@ class Operations:
             self._call('post', '/api/v1/auth/users', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_delete_end_user(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/end-users/{id}`: Delete an end-user account and everything it owns.
+
+        For a person who asks to have their data deleted; signed in, they do it themselves with `DELETE /api/v1/auth/me`.
+        Requires `auth.end_users.manage` for the whole tenant and a recent sign-in (step-up). Data kept by other modules is deleted shortly after.
+        This cannot be undone; to only stop someone from signing in, disable the account with
+        `PATCH /api/v1/auth/end-users/{id}` instead. Also works while the tenant is read-only.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/end-users/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def auth_delete_my_identity(
         self,
         id: str,
@@ -7057,7 +7077,8 @@ class Operations:
 
         Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
         `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request
-        of a user is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
+        of a user is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}` for staff,
+        `DELETE /api/v1/auth/end-users/{id}` for an end user), which
         closes the person's open requests by itself. A closed request cannot be reopened. Requires
         `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
         """

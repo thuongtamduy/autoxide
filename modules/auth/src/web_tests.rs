@@ -135,6 +135,7 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
                 "auth.support.grant",
                 "auth.guardrails.manage",
                 "auth.users.manage",
+                "auth.end_users.manage",
                 "auth.service_accounts.manage",
             ]
             .map(str::to_owned),

@@ -231,8 +231,7 @@ async fn xoa_nguoi_dung_cuoi() {
             services.database.clone(),
         );
         let theirs = end_user(&elsewhere, "ann@example.com").await;
-        let login =
-            json!({"email": "ann@example.com", "password": PASSWORD, "realm": "end_user"});
+        let login = json!({"email": "ann@example.com", "password": PASSWORD, "realm": "end_user"});
         let (status, _, session) = call(&app, "POST", "/login", None, Some(login)).await;
         assert_eq!(status, StatusCode::OK, "{session}");
         let session = format!("Bearer {}", session["data"]["access_token"].as_str().unwrap());
@@ -272,14 +271,18 @@ async fn xoa_nguoi_dung_cuoi() {
         client.cancel().await.unwrap();
 
         // Một event `auth.user_deleted` cho mỗi người, ghi ai xoá, chỉ mang id.
-        let sql = "SELECT payload, actor_user_id FROM auth_events WHERE name = 'auth.user_deleted' ORDER BY id";
+        let sql = "SELECT payload, actor_user_id FROM auth_events \
+             WHERE tenant_id = :tenant AND name = 'auth.user_deleted' ORDER BY id";
         let events: Vec<(String, Option<Uuid>)> =
             tenant.db().read_latest().sql(sql).all().await.unwrap();
         let root = services.users.find_by_email(&tenant, "root@example.com").await.unwrap();
         let root = root.unwrap().id;
         assert_eq!(events.len(), 2, "{events:?}");
         for ((payload, actor), id) in events.iter().zip([ann, eve]) {
-            assert_eq!(serde_json::from_str::<Value>(payload).unwrap(), json!({"before": {"id": id}}));
+            assert_eq!(
+                serde_json::from_str::<Value>(payload).unwrap(),
+                json!({"before": {"id": id}})
+            );
             assert_eq!(*actor, Some(root));
         }
     })

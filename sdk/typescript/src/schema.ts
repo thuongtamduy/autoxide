@@ -13139,6 +13139,22 @@ export interface paths {
         default: Problem;
       };
     };
+    /** Delete an end-user account and everything it owns. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
   };
   "/api/v1/auth/guardrails": {
     /** List the guardrails this tenant set for tenants below it. */

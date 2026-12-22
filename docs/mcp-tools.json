@@ -3993,6 +3993,63 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Delete an end-user account and everything it owns, when the person asks to have their data deleted; data other modules keep is deleted shortly after. This cannot be undone: to only stop them signing in, use `update_end_user` with `disabled: true`. Needs the permission for the whole tenant and a recent sign-in, which an API key cannot confirm.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.delete_end_user",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.end_users.manage"
+      ],
+      "stability": "official",
+      "title": "Delete end user"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Remove a sign-in provider from this tenant, with every account link to it.",
       "input_schema": {
         "additionalProperties": false,
