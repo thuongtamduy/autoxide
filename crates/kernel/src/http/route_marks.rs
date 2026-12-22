@@ -1,0 +1,81 @@
+//! `Cache-Control: no-store` / `X-Robots-Tag: noindex` của `Routes::no_store` / `Routes::no_index` cho MỌI response
+//! của route đã đánh dấu, kể cả response không tới được route: gate của kernel từ chối, giới hạn request, thân quá lớn,
+//! idempotency phát lại. Lớp ngoài cùng gắn bằng `Router::layer`, chạy sau khi axum đã chọn route, nên tra bảng theo
+//! `MatchedPath` như `body_limit`.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use axum::extract::{MatchedPath, Request};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, header};
+use axum::middleware::Next;
+use axum::response::Response;
+use utoipa::openapi::path::Paths;
+
+use super::endpoint::{documented_methods, nested_path};
+
+/// The headers one endpoint asks for on all its responses.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct RouteMarks {
+    pub(crate) no_store: bool,
+    pub(crate) no_index: bool,
+}
+
+impl RouteMarks {
+    pub(crate) fn add(&mut self, other: RouteMarks) {
+        self.no_store |= other.no_store;
+        self.no_index |= other.no_index;
+    }
+
+    pub(crate) fn apply(self, headers: &mut HeaderMap) {
+        if self.no_store {
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        }
+        if self.no_index {
+            let name = HeaderName::from_static("x-robots-tag");
+            headers.insert(name, HeaderValue::from_static("noindex"));
+        }
+    }
+}
+
+/// The marks of a set of routes, by (documented path, method).
+pub(crate) type RouteMarkTable = HashMap<(String, Method), RouteMarks>;
+
+/// Which routes carry marks: by (path pattern axum matches, documented method).
+#[derive(Default)]
+pub(super) struct Marked {
+    // Cả method KHÔNG đánh dấu cũng vào bảng: module khai riêng `HEAD` không được mượn mark của `GET`.
+    routes: HashMap<(String, Method), RouteMarks>,
+}
+
+impl Marked {
+    /// Adds every documented endpoint of one module, served under `prefix`, with its marks (none for most).
+    pub(super) fn add(&mut self, prefix: &str, paths: &Paths, marks: &RouteMarkTable) {
+        for (child, item) in &paths.paths {
+            let path = nested_path(prefix, child);
+            for method in documented_methods(item) {
+                let mark = marks.get(&(child.clone(), method.clone())).copied().unwrap_or_default();
+                // `""` và `"/"` của một module là cùng một đường đầy đủ: gộp, không đè.
+                self.routes.entry((path.clone(), method)).or_default().add(mark);
+            }
+        }
+    }
+
+    fn find(&self, method: &Method, path: &str) -> Option<RouteMarks> {
+        let of = |method: &Method| self.routes.get(&(path.to_owned(), method.clone())).copied();
+        // axum trả `HEAD` bằng route `GET`.
+        of(method).or_else(|| (method == Method::HEAD).then(|| of(&Method::GET))?)
+    }
+}
+
+pub(super) async fn apply(marked: Arc<Marked>, request: Request, next: Next) -> Response {
+    let mark = request
+        .extensions()
+        .get::<MatchedPath>()
+        .and_then(|matched| marked.find(request.method(), matched.as_str()));
+    let mut response = next.run(request).await;
+    if let Some(mark) = mark {
+        mark.apply(response.headers_mut());
+    }
+    response
+}

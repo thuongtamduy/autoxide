@@ -88,6 +88,7 @@ mod rate_limit_store;
 pub(crate) mod raw_body;
 pub(crate) mod reply;
 mod request_id;
+mod route_marks;
 mod schema;
 pub(crate) mod security_headers;
 #[cfg_attr(not(feature = "host"), allow(dead_code))]

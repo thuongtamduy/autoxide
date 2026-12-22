@@ -108,8 +108,14 @@ pub fn build(
 ) -> Api {
     // Bên trong dùng thẳng router của thư viện sinh OpenAPI; chữ ký chỉ nhắc `Routes` của kernel.
     let root = root.into_router();
-    let modules: Vec<(&'static str, OpenApiRouter)> =
-        modules.into_iter().map(|(name, routes)| (name, routes.into_router())).collect();
+    let mut marks = std::collections::HashMap::new();
+    let modules: Vec<(&'static str, OpenApiRouter)> = modules
+        .into_iter()
+        .map(|(name, routes)| {
+            marks.insert(name, routes.marks().clone());
+            (name, routes.into_router())
+        })
+        .collect();
     // `/llms.txt` và hai resource của kernel: dựng một lần từ khai báo của module.
     let mut resources = std::mem::take(&mut extras.resources);
     let openapi_slot: Arc<std::sync::OnceLock<String>> = Arc::default();
@@ -213,6 +219,7 @@ pub fn build(
     // Phần `webhooks` (thân module gửi ra ngoài) của tài liệu module: `merge` / `nest` của utoipa không mang nó theo,
     // nên gom riêng rồi đặt vào tài liệu chung.
     let mut webhooks = utoipa::openapi::Paths::new();
+    let mut marked = route_marks::Marked::default();
     for (name, mut routes) in modules {
         if let Some(own) = routes.get_openapi_mut().webhooks.take() {
             webhooks.paths.extend(own.paths);
@@ -273,6 +280,10 @@ pub fn build(
         }
         if sync_state.resources.iter().any(|(module, _)| *module == name) {
             sync_routes.push((name, routes.clone()));
+        }
+        if let Some(marks) = marks.get(name) {
+            let prefix = format!("{API_PREFIX}/{name}");
+            marked.add(&prefix, &routes.get_openapi().paths, marks);
         }
         graphql_routes.push((name, routes.clone()));
         api = api.nest(&format!("/{name}"), routes);
@@ -528,6 +539,11 @@ pub fn build(
         .layer(PropagateRequestIdLayer::new(request_id::REQUEST_ID))
         .layer(SetRequestIdLayer::new(request_id::REQUEST_ID, request_id::MakeUuidV7))
         .layer(middleware::from_fn(request_id::drop_untrusted));
+    // Ngoài cùng: response của lớp nào phía trong trả (gate, giới hạn, idempotency) cũng mang header của route.
+    let marked = Arc::new(marked);
+    let router = router.layer(middleware::from_fn(move |request: Request, next: Next| {
+        route_marks::apply(marked.clone(), request, next)
+    }));
 
     Api {
         router: AppRouter(router),
