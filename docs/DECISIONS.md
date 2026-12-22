@@ -2339,7 +2339,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   xoá / gỡ theo yêu cầu, link xác nhận trong thư), và sổ sách luật đặt hạn (sự cố dữ liệu). Chỉ gỡ "chỉ đọc": đăng nhập,
   permission, khách tạm khoá, module ngoài gói vẫn chặn. Đang đánh dấu: `auth` tự xoá tài khoản (và xác minh lại để
   xoá), nhân sự xoá tài khoản nhân sự khác hay người dùng cuối; `notifications` huỷ nhận, tắt loại tin; `mail` chặn địa
-  chỉ, ghi khiếu nại / dội; `privacy` rút đồng ý, yêu cầu của chủ thể, nhân sự xử lý yêu cầu và xoá chủ thể, sổ sự cố.
+  chỉ, ghi khiếu nại / dội; `privacy` rút đồng ý, yêu cầu của chủ thể, nhân sự xử lý yêu cầu, xuất và xoá chủ thể, sổ sự cố.
   Tool MCP chỉ đánh dấu khi route cùng service, cùng permission đã đánh dấu: `auth.delete_user`, `auth.delete_end_user`,
   ba tool ghi sổ sự cố.
   Route nhận cả hai chiều (cho / rút, bật / tắt) tự gọi `TenantDirectory::ensure_writable` cho chiều cho / bật.
@@ -3160,7 +3160,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   ngoài không nghe `privacy.subject_erased` để xoá. Nhân sự nêu lại giá trị (`value`), service so với mã băm rồi mới chuyển cho module; không nêu thì dùng địa chỉ
   của chính người đó còn giữ trong yêu cầu của họ; không ai còn biết thì `skip_modules: true` (chỉ phần của `privacy`; dữ liệu
   ở module khác ở lại, không có tin nào báo chúng xoá sau). Bản ghi người (`contact`) thì ID đã biết nên luôn hỏi module, kể cả khi
-  gửi `skip_modules`.
+  gửi `skip_modules`; vì thế module nào hỏng hẳn thì chủ thể loại này chỉ xoá được sau khi sửa module đó.
   Module xoá trước, dòng chủ thể sau cùng: module nào lỗi thì chủ thể còn nguyên, gọi lại đúng lệnh đó.
   Lỗi của module trả thành một lỗi tạm `503 kernel.subject_data_failed` chỉ nêu tên module (câu lỗi của module có thể lỡ
   mang địa chỉ; lỗi 4xx thì lớp idempotency lưu và phát lại cho lần gọi tiếp). Người có hai dòng chủ thể (xoay khoá mà

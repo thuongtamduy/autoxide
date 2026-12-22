@@ -119,9 +119,9 @@ entered by staff.
   current consents; the history stays under the bare id as proof (Decree 356/2025, Article 6). An AI agent's call to
   either waits for a person's approval.
   - Send `{"value": "<the email address or phone number>"}` for kinds `email` and `phone`: only a hash of it is kept, so
-    it is checked against the hash and passed to the modules, never kept. Kind `contact` needs no value: its id is known, so the
-    modules are always asked, also with `skip_modules`. It may also be omitted while a request of the
+    it is checked against the hash and passed to the modules, never kept. `value` may also be omitted while a request of the
     person keeps that same address (`contact_email`): someone who asked for the link themselves is only an id to staff.
+  - Kind `contact` takes no `value`: its id is known, so the modules are always asked, also with `skip_modules`.
   - If a module fails, the answer is `503 kernel.subject_data_failed` naming it, and the subject and their requests stay
     as they were: send the same call again to finish (an AI agent needs a new approval, the first one is used).
   - When nobody knows the value any more, or it can no longer be checked (a subject of a merged tenant, a root key

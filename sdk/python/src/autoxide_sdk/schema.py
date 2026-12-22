@@ -8132,7 +8132,8 @@ class SubjectDataRequest(TypedDict):
     """How to find what the other modules hold about a data subject."""
 
     #: `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
-    #: subject of a merged tenant). What they hold stays there.
+    #: subject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the
+    #: modules are always asked.
     skip_modules: NotRequired[bool | None]
 
     #: The person's email address or phone number, required for a subject of kind `email` or `phone`: only a hash of

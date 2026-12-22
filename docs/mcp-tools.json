@@ -43040,7 +43040,7 @@
             "type": "string"
           },
           "skip_modules": {
-            "description": "`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a\nsubject of a merged tenant).",
+            "description": "`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a\nsubject of a merged tenant). No effect for kind `contact`, whose id is known.",
             "type": [
               "boolean",
               "null"
@@ -43346,7 +43346,7 @@
             "type": "string"
           },
           "skip_modules": {
-            "description": "`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a\nsubject of a merged tenant).",
+            "description": "`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a\nsubject of a merged tenant). No effect for kind `contact`, whose id is known.",
             "type": [
               "boolean",
               "null"

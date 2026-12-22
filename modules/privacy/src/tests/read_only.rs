@@ -7,9 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{
-    Actor, Event, EventInfo, Outbox,
-};
+use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
 use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{Subject, SubjectConsents};

@@ -806,6 +806,26 @@ class Operations:
             self._call('post', '/api/v1/auth/users', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_delete_end_user(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/end-users/{id}`: Delete an end-user account and everything it owns.
+
+        For a person who asks to have their data deleted; signed in, they do it themselves with `DELETE /api/v1/auth/me`.
+        Requires `auth.end_users.manage` for the whole tenant and a recent sign-in (step-up). Data kept by other modules is deleted shortly after.
+        This cannot be undone; to only stop someone from signing in, disable the account with
+        `PATCH /api/v1/auth/end-users/{id}` instead. Also works while the tenant is read-only.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/end-users/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def auth_delete_my_identity(
         self,
         id: str,
@@ -6629,7 +6649,8 @@ class Operations:
         `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
         mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
         recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+        tenant is read-only: a person may refuse mail at any time. Only POST: a link
         scanner that GETs the address unsubscribes nobody.
         """
         return cast(
@@ -7123,10 +7144,11 @@ class Operations:
         """`POST /api/v1/privacy/requests/{id}/close`: Close a request as completed or rejected.
 
         Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
-        `purpose_id`, or, without one, for every purpose the person still consents to. A
-        `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`) or, for a person without
-        one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); both close the person's open requests by
-        themselves. Closing it here as `completed` is for a deletion done in part. A closed request cannot be reopened. Requires
+        `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by
+        deleting the account (`DELETE /api/v1/auth/users/{id}` for staff, `DELETE /api/v1/auth/end-users/{id}` for an end
+        user) or, for a person without one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); each closes the
+        person's open requests by itself. Closing it here as `completed` is for a deletion done in part. A closed request
+        cannot be reopened. Requires
         `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
         """
         return cast(
@@ -7866,7 +7888,8 @@ class Operations:
         """`PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`: Record a consent or withdrawal of a data subject, or of a child's parent or guardian.
 
         For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a
-        child. A withdrawal by anyone ends both the person's and the guardian's consent. Requires `privacy.consents.record`
+        child. A withdrawal by anyone ends both the person's and the guardian's consent, and can be recorded while the tenant
+        is read-only. Requires `privacy.consents.record`
         for the whole tenant.
         """
         return cast(
@@ -7885,6 +7908,7 @@ class Operations:
         """`PUT /api/v1/privacy/users/{user_id}/consents/{purpose_id}`: Record a consent or withdrawal a person gave on another channel.
 
         For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.
+        Recording a withdrawal also works while the tenant is read-only.
         Requires `privacy.consents.record` for the whole tenant.
         """
         return cast(
@@ -7974,7 +7998,7 @@ class Operations:
 
         `granted: true` consents to the notice version you read, which must be the one in use; `granted: false`
         refuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done
-        before. Any signed-in user, for themselves.
+        before. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves.
         """
         return cast(
             'ConsentStateResponse',

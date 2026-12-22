@@ -2199,7 +2199,8 @@ type CurrentTenant {
 	"""
 	platform: Boolean
 	"""
-	Read-only: data can be read but every change is refused with `403 tenant_read_only`.
+	Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at
+	any time (withdraw consent, refuse mail, have their data deleted).
 	Always present.
 	"""
 	read_only: Boolean
@@ -5300,6 +5301,32 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: CreateUserRequestInput!
 	): UserResponse
+	"""
+	Delete an end-user account and everything it owns.
+	
+	For a person who asks to have their data deleted; signed in, they do it themselves with `DELETE /api/v1/auth/me`.
+	Requires `auth.end_users.manage` for the whole tenant and a recent sign-in (step-up). Data kept by other modules is deleted shortly after.
+	This cannot be undone; to only stop someone from signing in, disable the account with
+	`PATCH /api/v1/auth/end-users/{id}` instead. Also works while the tenant is read-only.
+	
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `DELETE /api/v1/auth/end-users/{id}`. Permission: `auth.end_users.manage`.
+	"""
+	auth_delete_end_user(
+		"""
+		Id of the end-user account.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
 	"""
 	Remove an outside sign-in from your account.
 	
@@ -8600,7 +8627,8 @@ type Mutation {
 	`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
 	mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
 	recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+	tenant is read-only: a person may refuse mail at any time. Only POST: a link
 	scanner that GETs the address unsubscribes nobody.
 	
 	REST: `POST /api/v1/notifications/public/unsubscribe/{token}`.
@@ -8921,10 +8949,11 @@ type Mutation {
 	Close a request as completed or rejected.
 	
 	Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
-	`purpose_id`, or, without one, for every purpose the person still consents to. A
-	`delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`) or, for a person without
-	one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); both close the person's open requests by
-	themselves. Closing it here as `completed` is for a deletion done in part. A closed request cannot be reopened. Requires
+	`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by
+	deleting the account (`DELETE /api/v1/auth/users/{id}` for staff, `DELETE /api/v1/auth/end-users/{id}` for an end
+	user) or, for a person without one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); each closes the
+	person's open requests by itself. Closing it here as `completed` is for a deletion done in part. A closed request
+	cannot be reopened. Requires
 	`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
 	
 	REST: `POST /api/v1/privacy/requests/{id}/close`. Permission: `privacy.requests.manage`.
@@ -9311,7 +9340,8 @@ type Mutation {
 	Record a consent or withdrawal of a data subject, or of a child's parent or guardian.
 	
 	For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a
-	child. A withdrawal by anyone ends both the person's and the guardian's consent. Requires `privacy.consents.record`
+	child. A withdrawal by anyone ends both the person's and the guardian's consent, and can be recorded while the tenant
+	is read-only. Requires `privacy.consents.record`
 	for the whole tenant.
 	
 	REST: `PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`. Permission: `privacy.consents.record`.
@@ -9334,6 +9364,7 @@ type Mutation {
 	Record a consent or withdrawal a person gave on another channel.
 	
 	For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.
+	Recording a withdrawal also works while the tenant is read-only.
 	Requires `privacy.consents.record` for the whole tenant.
 	
 	REST: `PUT /api/v1/privacy/users/{user_id}/consents/{purpose_id}`. Permission: `privacy.consents.record`.
@@ -9428,7 +9459,7 @@ type Mutation {
 	
 	`granted: true` consents to the notice version you read, which must be the one in use; `granted: false`
 	refuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done
-	before. Any signed-in user, for themselves.
+	before. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves.
 	
 	REST: `PUT /api/v1/privacy/me/consents/{purpose_id}`.
 	"""
@@ -18431,7 +18462,8 @@ How to find what the other modules hold about a data subject.
 input SubjectDataRequestInput {
 	"""
 	`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
-	subject of a merged tenant). What they hold stays there.
+	subject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the
+	modules are always asked.
 	"""
 	skip_modules: Boolean
 	"""
@@ -19023,8 +19055,8 @@ type Tenant {
 	"""
 	placement: String
 	"""
-	Read-only: its data can be read (and its users can sign in and export), but every change
-	is refused with `403 tenant_read_only`. Independent of `status`. Always present.
+	Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
+	deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
 	"""
 	read_only: Boolean
 	"""
@@ -19047,8 +19079,8 @@ Changes to a tenant; omitted fields stay as they are.
 input TenantChangesInput {
 	name: String
 	"""
-	`true`: the tenant can only read (its users still sign in and export their data), every
-	change is refused with `403 tenant_read_only`; `false`: writable again. Independent of
+	`true`: the tenant can only read (its users still sign in, export their data, withdraw consent and have their
+	data deleted), other changes are refused with `403 tenant_read_only`; `false`: writable again. Independent of
 	`status`. The platform tenant cannot be made read-only.
 	"""
 	read_only: Boolean

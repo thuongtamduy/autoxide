@@ -339,6 +339,8 @@ async fn so_dien_thoai_ban_ghi_nguoi_va_bo_qua_module() {
         let skip = json!({"skip_modules": true});
         // Bản ghi người: ID đã biết, nên module vẫn được hỏi dù gửi `skip_modules`.
         let card = resolve(&app, "dpo", "contact", &contact.to_string()).await;
+        let (_, exported) = call(&app, "dpo", &card, "export", skip.clone()).await;
+        assert_eq!(exported["data"]["modules"]["forms"], json!(["customer card"]), "{exported}");
         assert_eq!(call(&app, "dpo", &card, "erase", skip.clone()).await.0, StatusCode::NO_CONTENT);
         assert_eq!(forms.texts(), BTreeSet::from(["call me", "quote request"]));
 
@@ -349,10 +351,8 @@ async fn so_dien_thoai_ban_ghi_nguoi_va_bo_qua_module() {
         assert_eq!(forms.texts(), BTreeSet::from(["call me", "quote request"]));
         // Event nói rõ module nào đã được hỏi, và lần nào bỏ qua chúng.
         let reached: Vec<Value> = subject_events(&app).await;
-        assert_eq!(
-            reached,
-            [json!(["forms", "orders"]), json!(["forms", "orders"]), Value::Null, Value::Null]
-        );
+        let asked = json!(["forms", "orders"]);
+        assert_eq!(reached, [asked.clone(), asked.clone(), asked, Value::Null, Value::Null]);
     })
     .await
     .unwrap();
