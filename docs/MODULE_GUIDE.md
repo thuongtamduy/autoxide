@@ -459,7 +459,9 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
     normalized value ([PRIVACY](PRIVACY.md#people-without-an-account));
   - records and asks consent through `privacy::SubjectConsents` (`context.require::<dyn SubjectConsents>()`), and puts
     its `withdrawal_token` in every mail;
-  - never writes the address or number to a log, an event or an error message.
+  - never writes the address or number to a log, an event or an error message. When `export` or `erase` fails, the
+    caller gets `503 kernel.subject_data_failed` with the module's name, and the server log only the error code and the
+    database's code: log any other cause yourself, without the value.
 
   ```rust
   #[autoxide_kernel::async_trait]

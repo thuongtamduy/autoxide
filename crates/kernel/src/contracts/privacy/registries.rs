@@ -197,15 +197,19 @@ impl SubjectDataRegistry {
     }
 }
 
-/// The modules that failed, as one temporary error naming them. Each module's own error stays in the server log, by code.
+/// The modules that failed, as one temporary error naming them. The server log has the code of each
+/// module's error, and the database's code when it has one.
 // Không trả (hay ghi log) câu lỗi của module: module khác viết nó, có thể lỡ mang địa chỉ hay số điện thoại. Luôn là lỗi
 // tạm (503): lỗi 4xx của module sẽ bị lớp idempotency lưu lại và phát lại cho lần gọi tiếp, và 404 của module trông như
 // "không có chủ thể".
 fn failed(errors: &[(&'static str, Error)]) -> Error {
     for (module, error) in errors {
+        // Mã lỗi database (SQLSTATE…) không mang dữ liệu, đủ để người vận hành biết hỏng vì sao.
+        let database_code = crate::database::code_in_chain(error).unwrap_or_default();
         tracing::warn!(
             module,
             code = error.code(),
+            database_code,
             "a module failed to export or erase a data subject"
         );
     }

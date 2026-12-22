@@ -150,7 +150,9 @@ pub(crate) struct RequestSnapshot {
     pub closed_at: Option<Timestamp>,
     /// Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the
     /// account deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and
-    /// `remaining`: the modules whose part of the person's data export still held entries then, with their count).
+    /// `remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:
+    /// not checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held
+    /// about a subject without an account, `null` when left out).
     #[schema(value_type = Option<Object>)]
     pub evidence: Option<serde_json::Value>,
     /// When a completed restriction or objection was lifted (status `lifted`).

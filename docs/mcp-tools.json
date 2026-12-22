@@ -43094,7 +43094,8 @@
                 "type": "array"
               },
               "subject": {
-                "$ref": "#/$defs/SubjectResponse"
+                "$ref": "#/$defs/SubjectResponse",
+                "description": "The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a\nroot key rotation."
               }
             },
             "required": [

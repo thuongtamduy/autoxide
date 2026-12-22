@@ -8146,6 +8146,8 @@ class SubjectExport(TypedDict):
     #: The requests they made about their data, oldest first.
     requests: list[dict[str, Any]]
 
+    #: The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
+    #: root key rotation.
     subject: SubjectResponse
 
 

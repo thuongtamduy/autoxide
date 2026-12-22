@@ -346,3 +346,37 @@ async fn chu_the_khong_con_kiem_duoc_van_xoa_het_duoc() {
     .await
     .unwrap();
 }
+
+/// Cùng một bản ghi người có hai dòng (một dòng chuyển sang từ khách đã gộp, băm theo khoá khác): xoá từ dòng nào cũng hết
+/// cả hai, kể cả khi bỏ qua module.
+#[tokio::test]
+async fn ban_ghi_nguoi_hai_dong_xoa_ca_hai() {
+    TestDatabase::run(async |test| {
+        let app = super::app(test).await;
+        let tenant = app.default_tenant();
+        for (record, body) in [(1u128, json!({})), (2, json!({"skip_modules": true}))] {
+            let contact = Uuid::from_u128(record);
+            let moved = insert(&tenant, format!("moved-{record}"), Timestamp::now()).await;
+            let tx = tenant.db().begin_write().await.unwrap();
+            tx.update::<Subject>()
+                .set(Subject::KIND, crate::subjects::CONTACT.to_owned())
+                .set(Subject::CONTACT_ID, Some(contact))
+                .filter(Subject::SUBJECT_ID.eq(moved))
+                .exec()
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            let found = json!({"kind": "contact", "value": contact.to_string()});
+            let (_, found) = rest(&app, "POST", "/subjects/resolve", "dpo", Some(found)).await;
+            let current: Uuid = found["data"]["id"].as_str().unwrap().parse().unwrap();
+            assert_ne!(current, moved);
+            let uri = format!("/subjects/{current}/erase");
+            assert_eq!(rest(&app, "POST", &uri, "dpo", Some(body)).await.0, StatusCode::NO_CONTENT);
+            for id in [current, moved] {
+                assert!(row(&tenant, id).await.erased_at.is_some(), "{record}");
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

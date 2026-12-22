@@ -3808,6 +3808,10 @@ export type Data_SubjectExport = {
     modules?: Record<string, unknown> | null;
     /** The requests they made about their data, oldest first. */
     requests: Record<string, unknown>[];
+    /**
+     * The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
+     * root key rotation.
+     */
     subject: SubjectResponse;
   };
 };
@@ -11324,6 +11328,10 @@ export type SubjectExport = {
   modules?: Record<string, unknown> | null;
   /** The requests they made about their data, oldest first. */
   requests: Record<string, unknown>[];
+  /**
+   * The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
+   * root key rotation.
+   */
   subject: SubjectResponse;
 };
 

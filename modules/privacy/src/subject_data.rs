@@ -187,7 +187,11 @@ impl PrivacyService {
         let refused = |problem: FieldError| Err(Error::validation(vec![problem]));
         if reach.skip_modules {
             return match reach.value {
-                None => Ok(Found { person: None, rows: vec![subject.clone()] }),
+                // Bản ghi người: ID đã lưu nên vẫn gom đủ dòng. Email / số điện thoại: không có giá trị để tìm dòng khác.
+                None => Ok(Found {
+                    person: None,
+                    rows: self.rows_of(tenant, subject, Vec::new()).await?,
+                }),
                 Some(_) => refused(FieldError::new(
                     "skip_modules",
                     "forbidden",
@@ -228,20 +232,35 @@ impl PrivacyService {
             ));
         };
         let hashes = self.hashes(tenant, &identifier).await?;
+        let rows = self.rows_of(tenant, subject, hashes).await?;
+        Ok(Found { person: Some(identifier.person()?), rows })
+    }
+
+    /// Mọi dòng còn sống của người ở dòng `subject`, theo ID: mang một trong `hashes`, hay (bản ghi người) cùng ID bản ghi
+    /// — dòng chuyển sang từ khách đã gộp băm theo khoá khác nên chỉ ID đó khớp. Luôn có `subject`.
+    async fn rows_of(
+        &self,
+        tenant: &TenantContext,
+        subject: &Subject,
+        hashes: Vec<String>,
+    ) -> Result<Vec<Subject>, Error> {
+        let same = match subject.contact_id {
+            Some(id) => Subject::CONTACT_ID.eq(Some(id)),
+            None => Subject::LOOKUP_HASH.is_in(hashes),
+        };
         let mut rows = tenant
             .db()
             .read_latest()
             .find::<Subject>()
-            .filter(Subject::LOOKUP_HASH.is_in(hashes))
+            .filter(same)
             .filter(Subject::ERASED_AT.is_null())
             .all()
             .await?;
-        // Dòng được gọi luôn có mặt (mã băm của bản ghi người từ khách đã gộp theo khoá khác, không khớp ở đây).
         if !rows.iter().any(|row| row.id == subject.id) {
             rows.push(subject.clone());
         }
         rows.sort_by_key(|row| row.id);
-        Ok(Found { person: Some(identifier.person()?), rows })
+        Ok(rows)
     }
 
     /// Mã băm của `identifier`, theo một khoá còn giữ, là của `subject`.

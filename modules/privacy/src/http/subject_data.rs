@@ -44,6 +44,8 @@ impl From<SubjectDataRequest> for Reach {
 /// Everything held about a data subject without an account.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct SubjectExport {
+    /// The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
+    /// root key rotation.
     pub subject: SubjectResponse,
     /// Every consent and withdrawal, oldest first.
     pub consents: Vec<ConsentRecordResponse>,

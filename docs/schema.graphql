@@ -18384,6 +18384,10 @@ type SubjectExport {
 	The requests they made about their data, oldest first.
 	"""
 	requests: [JSON]
+	"""
+	The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
+	root key rotation.
+	"""
 	subject: SubjectResponse
 }
 

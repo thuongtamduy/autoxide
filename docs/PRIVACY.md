@@ -122,6 +122,9 @@ entered by staff.
   - When nobody knows the value any more, or it can no longer be checked (a subject of a merged tenant, a root key
     removed), `{"skip_modules": true}` acts on this module only. For a merged tenant, resolve the value again in this
     tenant and erase that subject too: this reaches the modules.
+  - A person can be registered twice, when a root key was rotated without keeping the old one and it was put back later.
+    With `value` (and always for kind `contact`) both registrations are covered; with `skip_modules` an `email` or
+    `phone` one is covered alone, so erase the other id too.
   - The events `privacy.subject_data_exported` and `privacy.subject_erased` carry `modules`, `null` when they were left
     out.
   - An erased id takes no answer any more (`404 privacy.subject_not_found`); the same email registers a new subject.
