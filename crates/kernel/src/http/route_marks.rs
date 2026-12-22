@@ -1,7 +1,7 @@
-//! `Cache-Control: no-store` / `X-Robots-Tag: noindex` của `Routes::no_store` / `Routes::no_index` cho MỌI response
-//! của route đã đánh dấu, kể cả response không tới được route: gate của kernel từ chối, giới hạn request, thân quá lớn,
-//! idempotency phát lại. Lớp ngoài cùng gắn bằng `Router::layer`, chạy sau khi axum đã chọn route, nên tra bảng theo
-//! `MatchedPath` như `body_limit`.
+// `Cache-Control: no-store` / `X-Robots-Tag: noindex` của `Routes::no_store` / `Routes::no_index` cho MỌI response
+// của route đã đánh dấu, kể cả response không tới được route: gate của kernel từ chối, giới hạn request, thân quá lớn,
+// idempotency phát lại. Lớp ngoài cùng gắn bằng `Router::layer`, chạy sau khi axum đã chọn route, nên tra bảng theo
+// `MatchedPath` như `body_limit`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
