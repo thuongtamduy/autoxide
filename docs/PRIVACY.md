@@ -78,7 +78,8 @@ entered by staff.
   registered by that address.
 - **No email or phone number is stored or returned**: only an HMAC-SHA256 hash keyed per tenant from the server's key
   (`AUTOXIDE_SECRET_KEY`), enough to find the subject again. The same address in two tenants gives two unrelated
-  subjects. Lookups also try keys kept in `AUTOXIDE_SECRET_KEY_PREVIOUS`, and a subject resolved again with an old key gets
+  subjects. The hash protects a copied database only when `AUTOXIDE_SECRET_KEY` is set (the server warns at start when it is not): without
+  it the server's key is kept in that same database. Lookups also try keys kept in `AUTOXIDE_SECRET_KEY_PREVIOUS`, and a subject resolved again with an old key gets
   its hash written again with the current key (the raw value is not stored, so only a lookup can do that). A subject not
   looked up before its old key is removed can no longer be found by email or phone: keep old keys for as long as that
   matters ([OPERATIONS](OPERATIONS.md#rotating-the-root-key)).
@@ -124,7 +125,8 @@ entered by staff.
     tenant and erase that subject too: this reaches the modules.
   - A person can be registered twice, when a root key was rotated without keeping the old one and it was put back later.
     With `value` (and always for kind `contact`) both registrations are covered; with `skip_modules` an `email` or
-    `phone` one is covered alone, so erase the other id too.
+    `phone` one is covered alone, so erase the other id too. The export's `subject` (birth date, representative) and
+    the export event are those of the id you name: export the other id for its own.
   - The events `privacy.subject_data_exported` and `privacy.subject_erased` carry `modules`, `null` when they were left
     out.
   - An erased id takes no answer any more (`404 privacy.subject_not_found`); the same email registers a new subject.

@@ -461,7 +461,7 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
     its `withdrawal_token` in every mail;
   - never writes the address or number to a log, an event or an error message. When `export` or `erase` fails, the
     caller gets `503 kernel.subject_data_failed` with the module's name, and the server log only the error code and the
-    database's code: log any other cause yourself, without the value.
+    database's code: log the cause yourself, without the value (`forget` below).
 
   ```rust
   #[autoxide_kernel::async_trait]
@@ -474,10 +474,17 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 
       async fn erase(&self, tenant: &TenantContext, subject: &Subject) -> Result<(), Error> {
           let Subject::Email(email) = subject else { return Ok(()) };
-          let transaction = tenant.db().begin_write().await?;
-          transaction.delete::<Submission>().filter(Submission::EMAIL.eq(email.clone())).exec().await?;
-          transaction.commit().await
+          // The caller sees only this module's name: say in the log which step failed, never for whom.
+          forget(tenant, email).await.inspect_err(|error| {
+              tracing::error!(code = error.code(), step = "submissions", "submissions of a data subject not erased");
+          })
       }
+  }
+
+  async fn forget(tenant: &TenantContext, email: &str) -> Result<(), Error> {
+      let transaction = tenant.db().begin_write().await?;
+      transaction.delete::<Submission>().filter(Submission::EMAIL.eq(email.to_owned())).exec().await?;
+      transaction.commit().await
   }
   ```
 - `Module::dormant`: a turned-off module still exports and deletes — register `context.personal_data`,
