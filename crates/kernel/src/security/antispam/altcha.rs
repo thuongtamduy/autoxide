@@ -23,7 +23,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{ChallengeOutcome, ChallengeVerifier};
+use super::verifier::{ChallengeOutcome, ChallengeVerifier};
 use crate::error::Error;
 use crate::secret::SecretKey;
 

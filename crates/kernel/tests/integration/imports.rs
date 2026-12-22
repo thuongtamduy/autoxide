@@ -774,3 +774,43 @@ async fn huy_xen_giua_lo_thi_lo_do_khong_ghi() {
     .await
     .unwrap();
 }
+
+/// File nhập nằm thẳng trong thân request: route đó nhận tới `AUTOXIDE_IMPORT_MAX_BYTES` dù mức chung nhỏ hơn, và dừng ở
+/// đúng con số đó.
+#[tokio::test]
+async fn than_file_nhap_co_tran_rieng() {
+    TestDatabase::run(async |test| {
+        let trace = Arc::new(Mutex::new(Trace::default()));
+        let app = TestApp::builder(test)
+            .module(Lab { trace, importers: vec![LAB_ITEMS] })
+            .setting("AUTOXIDE_HTTP_BODY_LIMIT_BYTES", "1024")
+            .setting("AUTOXIDE_IMPORT_MAX_BYTES", "4096")
+            .user("ada", 2, &["lab.write"])
+            .publish_users()
+            .build()
+            .await
+            .unwrap();
+        let send = async |bytes: usize| {
+            let mut body = b"name,qty\n".to_vec();
+            while body.len() + 4 <= bytes {
+                body.extend(b"a,1\n");
+            }
+            body.resize(bytes, b'\n');
+            app.request(Method::POST, &format!("{BASE}?importer=lab.items"))
+                .token("ada")
+                .header("content-type", "text/csv")
+                .header("content-length", &bytes.to_string())
+                .bytes(body)
+                .send()
+                .await
+                .unwrap()
+        };
+        let answer = send(4096).await;
+        assert!(answer.status_code().as_u16() < 300, "{}", answer.text());
+        let answer = send(4097).await;
+        assert_eq!(answer.status_code(), StatusCode::PAYLOAD_TOO_LARGE, "{}", answer.text());
+        assert_eq!(answer.json()["code"], "payload_too_large");
+    })
+    .await
+    .unwrap();
+}

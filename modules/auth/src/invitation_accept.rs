@@ -72,7 +72,7 @@ impl Invitations {
         let rail = self.guardrails.allowed(tenant.id()).await?;
         let transaction = tenant.db().begin_write().await?;
         // Token form chống spam dùng một lần, giữ trong CÙNG transaction: lệnh hỏng thì token còn dùng lại được.
-        if !pass.claim_in(&transaction, &tenant).await? {
+        if !pass.claim_in(&transaction).await? {
             transaction.rollback().await?;
             return Err(crate::antispam::token_used(Form::Invitation));
         }

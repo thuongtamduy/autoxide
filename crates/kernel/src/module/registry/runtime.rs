@@ -211,17 +211,6 @@ impl Modules {
         self.modules.iter().flat_map(|module| module.manifest().control_plane_tables).collect()
     }
 
-    /// Request body limits specific to every module: `(module name, declaration)`.
-    pub fn body_limits(&self) -> Vec<(&'static str, crate::http::BodyLimit)> {
-        self.modules
-            .iter()
-            .flat_map(|module| {
-                let name = module.name();
-                module.manifest().body_limits.into_iter().map(move |limit| (name, limit))
-            })
-            .collect()
-    }
-
     /// Error message translations of the kernel and every module.
     pub fn translations(&self) -> &Translations {
         &self.translations

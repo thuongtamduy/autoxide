@@ -241,7 +241,7 @@ async fn khong_giu_dau_vet_khi_thu_hoi_vi_dung_lai_va_job_don_xoa_dau_vet_het_ha
             1,
         )
         .declared_by(&crate::testing::manifest());
-        crate::cleanup::Cleanup { spam: None, signups: None }.run(&context).await.unwrap();
+        crate::cleanup::Cleanup { signups: None }.run(&context).await.unwrap();
         let left = traces(&services.tenant).await;
         assert_eq!(left.len(), 2, "{left:?}");
         assert!(left.iter().all(|trace| trace.grant_id != stale));

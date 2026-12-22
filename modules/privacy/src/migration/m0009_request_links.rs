@@ -3,6 +3,7 @@
 //! địa chỉ mạng và theo email (khoá đếm lưu dạng HMAC, kernel tự dọn).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 
 const MODULE: &str = "privacy";
 
@@ -28,11 +29,11 @@ impl autoxide_kernel::migration::Migration for Migration {
             Index::new("privacy_request_link_created_sweep_idx")
                 .on("privacy_request_link", ["created_at"]),
         );
-        autoxide_kernel::unstable::throttle::create_table(plan, MODULE);
+        helper_tables(plan, MODULE, &[HelperTable::Throttle]);
     }
 
     fn down(&self, plan: &mut Plan) {
-        autoxide_kernel::unstable::throttle::drop_table(plan, MODULE);
+        drop_helper_tables(plan, MODULE, &[HelperTable::Throttle]);
         plan.drop_table("privacy_request_link");
     }
 }

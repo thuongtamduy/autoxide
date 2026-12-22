@@ -121,7 +121,7 @@ impl PasswordResets {
             ResetJob { email: email.trim().to_owned(), realm, language: language.tag().to_owned() };
         let transaction = tenant.db().begin_write().await?;
         // Token form đã dùng: trả lời như lần đầu, không xếp mail thứ hai.
-        if !pass.claim_in(&transaction, tenant).await? {
+        if !pass.claim_in(&transaction).await? {
             return transaction.rollback().await;
         }
         self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;

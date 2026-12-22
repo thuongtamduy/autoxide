@@ -78,8 +78,8 @@ entered by staff.
   registered by that address.
 - **No email or phone number is stored or returned**: only an HMAC-SHA256 hash keyed per tenant from the server's key
   (`AUTOXIDE_SECRET_KEY`), enough to find the subject again. The same address in two tenants gives two unrelated
-  subjects. The hash protects a copied database only when `AUTOXIDE_SECRET_KEY` is set (the server warns at start when it is not): without
-  it the server's key is kept in that same database. Lookups also try keys kept in `AUTOXIDE_SECRET_KEY_PREVIOUS`, and a subject resolved again with an old key gets
+  subjects. The hash protects a copied database only when `AUTOXIDE_SECRET_KEY` is set
+  (the server warns at start when it is not): without it the server's key is kept in that same database. Lookups also try keys kept in `AUTOXIDE_SECRET_KEY_PREVIOUS`, and a subject resolved again with an old key gets
   its hash written again with the current key (the raw value is not stored, so only a lookup can do that). A subject not
   looked up before its old key is removed can no longer be found by email or phone: keep old keys for as long as that
   matters ([OPERATIONS](OPERATIONS.md#rotating-the-root-key)).
