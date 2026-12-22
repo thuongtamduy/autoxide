@@ -251,6 +251,8 @@ pub(crate) async fn verify_in_person(
     document: &str,
 ) -> Result<IdentityVerificationResponse, Error> {
     principal.require(&IDENTITY_VERIFICATIONS_VERIFY)?;
+    // Trước khi tìm người dùng (service kiểm lại): câu trả lời cho API key không được cho biết ID nào có thật.
+    crate::access::require_session(principal)?;
     let document = IdentityDocument::parse(document)?;
     check_target(state, tenant, principal, id).await?;
     state.identities.verify_in_person(tenant, principal, id, document).await?;
