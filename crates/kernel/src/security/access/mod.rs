@@ -37,6 +37,7 @@ pub(crate) mod catalog;
 pub(crate) mod decision;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod holders;
+mod identity;
 mod limits;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod oauth;
@@ -61,6 +62,7 @@ pub(crate) use bound::{covered, within_fence};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use catalog::{PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
+pub use identity::{IdentityConfirmation, IdentityMethod, IdentityRecorder, IdentityVerification};
 pub(crate) use limits::read_only_access;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use oauth::{AuthorizationServer, OAuthAccess, canonical_resource};

@@ -3342,6 +3342,16 @@ type IdentityResponseEdge {
 }
 
 """
+Whether and how the identity of an account was verified; never who the person is.
+"""
+type IdentityVerificationResponse {
+	"""
+	The current verifications, newest first, at most one per method; empty when the identity is not verified.
+	"""
+	verifications: [VerifiedIdentity]
+}
+
+"""
 A bulk import: one importer over one file.
 """
 type Import {
@@ -5937,6 +5947,36 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
+	Remove a user's identity verification.
+	
+	Requires `auth.identity_verifications.manage`, and every permission the user has (you cannot act on someone with
+	more power than you). For a verification that is wrong (`method` names it), or when the person withdraws their
+	consent (all of them, without `method`). It stops counting at once; the event `auth.identity_verification_removed`
+	says so for each. The provider is not told. Without `method`, succeeds also when there is nothing to
+	remove. An AI agent's call waits
+	for a person's approval (202, see `x-approval`).
+	
+	REST: `DELETE /api/v1/auth/users/{id}/identity-verification`. Permission: `auth.identity_verifications.manage`.
+	"""
+	auth_remove_user_identity_verification(
+		"""
+		Id of the user (staff or end user).
+		"""
+		id: ID!,
+		"""
+		Only the verification by this method, as `method` of the user's verifications says; omit to remove all.
+		"""
+		method: String,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
+	"""
 	Remove one passkey of a user who lost the device.
 	
 	Requires `auth.passkeys.manage`, and that the user has no permission you lack. The passkey
@@ -6842,6 +6882,27 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: UpdateUserRequestInput!
 	): UserResponse
+	"""
+	Record that you compared a user's identity documents.
+	
+	Requires `auth.identity_verifications.verify`, a session (not an API key or an app's token) signed in or confirmed
+	recently (`POST /api/v1/auth/me/reauth`), and every permission the user has. For staff who had the person and their documents in front of them: the account gets the method `in_person`
+	with `by_owner: false`, the kind of document, the time and your account; doing it again replaces that. Nothing written
+	on the document is taken. You cannot do it for yourself, nor in a tenant where you have no account. The event
+	`auth.identity_verified` records it. Whether this method is enough is for each module, and the law it applies.
+	
+	REST: `PUT /api/v1/auth/users/{id}/identity-verification/in-person`. Permission: `auth.identity_verifications.verify`.
+	"""
+	auth_verify_user_identity_in_person(
+		"""
+		Id of the user (staff or end user).
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: VerifyInPersonRequestInput!
+	): IdentityVerificationResponse
 	"""
 	Cancel an upload.
 	
@@ -12442,6 +12503,16 @@ type Query {
 		id: ID!
 	): EndUserResponse
 	"""
+	Your identity verification.
+	
+	Any signed-in user, for their own account: whether and how an identity provider verified who they are. The server
+	keeps no identification number, name or birth date. You verify with the module that connects a provider, when the
+	server has one, or by showing your documents to staff.
+	
+	REST: `GET /api/v1/auth/me/identity-verification`.
+	"""
+	auth_get_identity_verification: IdentityVerificationResponse
+	"""
 	Get your two-step sign-in settings.
 	
 	Whether sign-in asks for a code from an authenticator app, and how many unused recovery codes
@@ -12597,6 +12668,19 @@ type Query {
 		"""
 		id: ID!
 	): UserResponse
+	"""
+	A user's identity verification.
+	
+	Requires `auth.identity_verifications.read`. For staff and end-user accounts.
+	
+	REST: `GET /api/v1/auth/users/{id}/identity-verification`. Permission: `auth.identity_verifications.read`.
+	"""
+	auth_get_user_identity_verification(
+		"""
+		Id of the user (staff or end user).
+		"""
+		id: ID!
+	): IdentityVerificationResponse
 	"""
 	List the organization units a user works in, with the roles there.
 	
@@ -20532,6 +20616,51 @@ type VerificationResponse {
 	`unchecked` (no check ran yet).
 	"""
 	status: String
+}
+
+"""
+One verification.
+"""
+type VerifiedIdentity {
+	"""
+	`true`: the owner of the account verified themselves with the provider; `false`: someone recorded it for them.
+	"""
+	by_owner: Boolean
+	"""
+	Kind of document staff compared with the person: `identity_card`, `passport` or `other`; `null` for other
+	methods. Never its number.
+	"""
+	document: String
+	"""
+	How: `electronic_id_1`, `electronic_id_2` (electronic identification account of that level), `electronic_id`
+	(one without a level, or whose level is not known), `id_card_chip` (chip of the identity card read and the face
+	compared), `digital_signature`, `in_person` (staff compared the documents with the person), or `other:<name>`.
+	More values may come.
+	"""
+	method: String
+	"""
+	Name of the identity provider, as the module that connects it calls it.
+	"""
+	provider: String
+	"""
+	Id of the member of staff who compared the documents, for `auth.identity_verifications.read` only; `null` in
+	your own view, for other methods, and once that account is deleted.
+	"""
+	recorded_by: ID
+	"""
+	When the provider verified it.
+	"""
+	verified_at: String
+}
+
+"""
+The identity documents you compared.
+"""
+input VerifyInPersonRequestInput {
+	"""
+	Kind of document: `identity_card`, `passport` or `other`. Never send its number, or anything written on it.
+	"""
+	document: String!
 }
 
 """

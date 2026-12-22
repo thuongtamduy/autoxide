@@ -1,9 +1,10 @@
 //! How an account was verified ([`AccountVerification`]): a contract the module that owns accounts (`auth`)
 //! publishes, so another module can let only verified accounts do something (publish content) without depending on
-//! that module and without ever seeing the phone number.
+//! that module and without ever seeing the phone number or who the person is.
 
 use uuid::Uuid;
 
+use super::IdentityVerification;
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 
@@ -32,8 +33,8 @@ use crate::tenancy::TenantContext;
 /// }
 /// ```
 //
-// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`. Hợp đồng ổn định: hàm thêm sau (định danh điện tử…) phải có thân
-// mặc định, không thì vỡ module / đồ giả đang cài trait.
+// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`. Hợp đồng ổn định: hàm thêm sau phải có thân mặc định, không thì vỡ
+// module / đồ giả đang cài trait.
 #[async_trait::async_trait]
 pub trait AccountVerification: Send + Sync {
     /// How the current verified phone number of account `user_id` of tenant `tenant` was verified. `None`: the
@@ -48,6 +49,25 @@ pub trait AccountVerification: Send + Sync {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Option<PhoneVerification>, Error>;
+
+    /// The current identity verifications of account `user_id` of tenant `tenant`, newest first, at most one per
+    /// [method](super::IdentityMethod). Empty: its identity is not verified; also in the cases where
+    /// [`phone`](Self::phone) answers `None` (service account, unknown account, account of another tenant), and always
+    /// when the server has no module that records them ([`IdentityRecorder`](super::IdentityRecorder)).
+    ///
+    /// The module that asks decides which methods are enough:
+    /// `identities.iter().any(|identity| identity.is_by_owner() && identity.used_any_of(&[…]))`.
+    ///
+    /// Answers from the latest committed state, like [`phone`](Self::phone). It proves something about the account, not
+    /// about the current request: never use it to sign someone in, to recover an account or as a second factor.
+    async fn identities(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Vec<IdentityVerification>, Error> {
+        let _ = (tenant, user_id);
+        Ok(Vec::new())
+    }
 }
 
 /// How the verified phone number of an account was verified. Never carries the number.
@@ -87,7 +107,7 @@ impl PhoneVerification {
     /// may post, comment or share (Decree 147/2024/ND-CP, Article 23.3.e and Article 27.3.b). The law also has cases
     /// this does not cover, for the module to handle: a person without a Vietnamese mobile number is verified by
     /// their personal identification number instead, selling by livestream needs that number, and accounts are to be
-    /// linked to electronic identification. One number may verify several accounts.
+    /// linked to electronic identification ([`AccountVerification::identities`]). One number may verify several accounts.
     pub const fn owner_proved_vietnam_mobile(self) -> bool {
         self.by_owner && self.vietnam_mobile
     }

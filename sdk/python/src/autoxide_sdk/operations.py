@@ -1156,6 +1156,20 @@ class Operations:
             self._call('get', '/api/v1/auth/end-users/{id}', path_params={'id': id}),
         )
 
+    def auth_get_identity_verification(
+        self,
+    ) -> IdentityVerificationResponse:
+        """`GET /api/v1/auth/me/identity-verification`: Your identity verification.
+
+        Any signed-in user, for their own account: whether and how an identity provider verified who they are. The server
+        keeps no identification number, name or birth date. You verify with the module that connects a provider, when the
+        server has one, or by showing your documents to staff.
+        """
+        return cast(
+            'IdentityVerificationResponse',
+            self._call('get', '/api/v1/auth/me/identity-verification'),
+        )
+
     def auth_get_mfa(
         self,
     ) -> MfaStatusResponse:
@@ -1315,6 +1329,19 @@ class Operations:
         return cast(
             'UserResponse',
             self._call('get', '/api/v1/auth/users/{id}', path_params={'id': id}),
+        )
+
+    def auth_get_user_identity_verification(
+        self,
+        id: str,
+    ) -> IdentityVerificationResponse:
+        """`GET /api/v1/auth/users/{id}/identity-verification`: A user's identity verification.
+
+        Requires `auth.identity_verifications.read`. For staff and end-user accounts.
+        """
+        return cast(
+            'IdentityVerificationResponse',
+            self._call('get', '/api/v1/auth/users/{id}/identity-verification', path_params={'id': id}),
         )
 
     def auth_get_user_memberships(
@@ -2304,6 +2331,27 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def auth_remove_user_identity_verification(
+        self,
+        id: str,
+        *,
+        method: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/users/{id}/identity-verification`: Remove a user's identity verification.
+
+        Requires `auth.identity_verifications.manage`, and every permission the user has (you cannot act on someone with
+        more power than you). For a verification that is wrong (`method` names it), or when the person withdraws their
+        consent (all of them, without `method`). It stops counting at once; the event `auth.identity_verification_removed`
+        says so for each. The provider is not told. Without `method`, succeeds also when there is nothing to
+        remove. An AI agent's call waits
+        for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/users/{id}/identity-verification', path_params={'id': id}, query={'method': method}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_remove_user_passkey(
@@ -3320,6 +3368,26 @@ class Operations:
         return cast(
             'UserResponse',
             self._call('patch', '/api/v1/auth/users/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def auth_verify_user_identity_in_person(
+        self,
+        id: str,
+        *,
+        body: VerifyInPersonRequest,
+        idempotency_key: str | None = None,
+    ) -> IdentityVerificationResponse:
+        """`PUT /api/v1/auth/users/{id}/identity-verification/in-person`: Record that you compared a user's identity documents.
+
+        Requires `auth.identity_verifications.verify`, a session (not an API key or an app's token) signed in or confirmed
+        recently (`POST /api/v1/auth/me/reauth`), and every permission the user has. For staff who had the person and their documents in front of them: the account gets the method `in_person`
+        with `by_owner: false`, the kind of document, the time and your account; doing it again replaces that. Nothing written
+        on the document is taken. You cannot do it for yourself, nor in a tenant where you have no account. The event
+        `auth.identity_verified` records it. Whether this method is enough is for each module, and the law it applies.
+        """
+        return cast(
+            'IdentityVerificationResponse',
+            self._call('put', '/api/v1/auth/users/{id}/identity-verification/in-person', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def files_cancel_upload(

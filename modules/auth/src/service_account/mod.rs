@@ -24,7 +24,7 @@ use crate::user::{UserChanges, UserService};
 
 pub(crate) mod merge_cap;
 #[cfg(test)]
-mod merge_cap_tests;
+pub(crate) mod merge_cap_tests;
 #[cfg(test)]
 mod tests;
 

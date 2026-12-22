@@ -8,6 +8,8 @@ pub(crate) fn all() -> Vec<autoxide_kernel::db::RecordInfo> {
         autoxide_kernel::db::RecordInfo::of::<crate::pending_registration::PendingRegistrationRow>(
         ),
         autoxide_kernel::db::RecordInfo::of::<crate::phone::PhoneRow>(),
+        autoxide_kernel::db::RecordInfo::of::<crate::identity_verification::IdentityVerificationRow>(
+        ),
         autoxide_kernel::db::RecordInfo::of::<crate::mfa::entity::TotpRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::mfa::entity::RecoveryCodeRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::passkey::entity::PasskeyRow>(),

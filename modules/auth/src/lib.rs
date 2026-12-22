@@ -62,6 +62,11 @@ mod holders;
 #[cfg(test)]
 mod holders_tests;
 mod http;
+mod identity_verification;
+#[cfg(test)]
+mod identity_verification_http_tests;
+#[cfg(test)]
+mod identity_verification_tests;
 mod invitation;
 mod links;
 #[cfg(test)]
@@ -119,6 +124,7 @@ pub(crate) mod registration_tests;
 mod relocation;
 mod reset;
 mod resource;
+mod retention;
 #[cfg(test)]
 mod revocation_reads_tests;
 mod role;
@@ -306,6 +312,12 @@ impl Module for AuthModule {
         // Số điện thoại đã xác minh, cho module gửi SMS tới người dùng (`notifications`).
         context.provide::<dyn api::VerifiedPhones>(phones.clone())?;
         context.provide::<dyn autoxide_kernel::access::AccountVerification>(phones.clone())?;
+        // Chỗ cắm cho module nối nhà cung cấp định danh (repo riêng) ghi kết quả.
+        let identities = Arc::new(identity_verification::IdentityVerificationService {
+            secrets: secrets.as_ref().clone(),
+            outbox: outbox.clone(),
+        });
+        context.provide::<dyn autoxide_kernel::access::IdentityRecorder>(identities.clone())?;
 
         let mfa = Arc::new(
             MfaService::new(secrets.as_ref().clone(), config.totp_issuer.clone(), outbox.clone())
@@ -597,6 +609,7 @@ impl Module for AuthModule {
             verifications: verifications.clone(),
             passkeys,
             phones,
+            identities,
             self_registration: config.self_registration,
             forms,
             country_header: config.country_header.clone(),
@@ -746,33 +759,7 @@ impl AuthModule {
 
     // Thời hạn lưu dữ liệu cá nhân, đọc từ cấu hình đang có.
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
-        use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-        let Some(config) = &self.config else {
-            return Vec::new();
-        };
-        let days = u32::try_from(config.refresh_token_ttl.as_secs() / 86_400).unwrap_or(u32::MAX);
-        vec![
-            RetentionPolicy::new(
-                "auth.accounts",
-                "Accounts (email, name, password hash); kept until the account is deleted.",
-                DataCategory::Basic,
-                Keep::UntilDeleted,
-            ),
-            RetentionPolicy::new(
-                "auth.sessions",
-                "Sign-in sessions and refresh tokens (hashed).",
-                DataCategory::Security,
-                Keep::Days(days.max(1)),
-            )
-            .setting(config::SESSION_IDLE_MINUTES.name),
-            RetentionPolicy::new(
-                "auth.phones",
-                "Verified phone number of an account and the number waiting for its code (the code only hashed); \
-                 kept until the owner removes it or the account is deleted.",
-                DataCategory::Basic,
-                Keep::UntilDeleted,
-            ),
-        ]
+        self.config.as_ref().map(retention::policies).unwrap_or_default()
     }
 }
 

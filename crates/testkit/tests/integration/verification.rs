@@ -3,12 +3,17 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{AccountVerification, PhoneVerification, Principal};
+use autoxide_kernel::access::{
+    AccountVerification, IdentityConfirmation, IdentityMethod, IdentityRecorder,
+    IdentityVerification, PhoneVerification, Principal,
+};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{NoContent, State, endpoint};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Problem;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::{FakeAccountVerification, TestApp, TestDatabase};
 use uuid::Uuid;
 
@@ -77,6 +82,59 @@ async fn module_chi_cho_tai_khoan_da_xac_thuc_dang_bai() {
         assert_eq!(status().await, 204);
         fake.remove_phone(a, ada);
         assert_eq!(status().await, 403);
+    })
+    .await
+    .unwrap();
+}
+
+/// Đồ giả nhận ghi như `auth`: bên đọc thấy ngay, gỡ đúng nhà cung cấp, chỉ ở đúng khách; test cũng đặt thẳng được. Bên
+/// cài hợp đồng cũ (chỉ có `phone`) trả "chưa xác thực".
+#[tokio::test]
+async fn do_gia_ghi_va_doc_xac_thuc_danh_tinh() {
+    struct PhoneOnly;
+    #[autoxide_kernel::async_trait]
+    impl AccountVerification for PhoneOnly {
+        async fn phone(
+            &self,
+            _: &TenantContext,
+            _: Uuid,
+        ) -> Result<Option<PhoneVerification>, Error> {
+            Ok(None)
+        }
+    }
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).tenant("a").tenant("b").build().await.unwrap();
+        let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
+        let (fake, ada) = (FakeAccountVerification::default(), Uuid::from_u128(1));
+        let now = Timestamp::now();
+        let identity =
+            IdentityVerification::by_owner(IdentityMethod::ElectronicId2, "acme", now).unwrap();
+        assert_eq!(PhoneOnly.identities(&a, ada).await.unwrap(), []);
+        assert_eq!(fake.identities(&a, ada).await.unwrap(), []);
+
+        let system = Actor::system();
+        let confirmation = IdentityConfirmation::unattended().reference("tx-1");
+        fake.record(&a, system, ada, identity.clone(), confirmation).await.unwrap();
+        assert_eq!(fake.identities(&a, ada).await.unwrap(), std::slice::from_ref(&identity));
+        assert_eq!(fake.identities(&b, ada).await.unwrap(), []);
+        assert!(fake.matches_reference(&a, ada, "acme", "tx-1").await.unwrap());
+        assert!(!fake.matches_reference(&a, ada, "acme", "tx-2").await.unwrap());
+        assert!(!fake.matches_reference(&a, ada, "other", "tx-1").await.unwrap());
+        assert!(!fake.remove(&a, system, ada, "other").await.unwrap());
+        assert!(fake.remove(&a, system, ada, "acme").await.unwrap());
+        assert_eq!(fake.identities(&a, ada).await.unwrap(), []);
+
+        // Mỗi phương thức một lần xác thực; ghi lại cùng phương thức thì thay.
+        let papers = IdentityVerification::by_operator(IdentityMethod::InPerson, "desk", now);
+        fake.set_identity(a.id(), ada, papers.unwrap());
+        fake.set_identity(a.id(), ada, identity.clone());
+        fake.set_identity(a.id(), ada, identity.clone());
+        assert_eq!(fake.identities(&a, ada).await.unwrap().len(), 2);
+
+        fake.set_identity(b.id(), ada, identity.clone());
+        assert_eq!(fake.identities(&b, ada).await.unwrap(), [identity]);
+        fake.remove_identities(b.id(), ada);
+        assert_eq!(fake.identities(&b, ada).await.unwrap(), []);
     })
     .await
     .unwrap();

@@ -120,7 +120,7 @@ never asked); settings `auth.step_up`, `auth.step_up_permissions`, `auth.api_key
 connections, `kernel.public_url`, `auth.link.*`, `auth.passkey_rp_id`; another user's first password
 (`PUT /users/{id}/password`), turning off their MFA (`DELETE /users/{id}/mfa`), deleting their account
 (`DELETE /users/{id}`, `DELETE /end-users/{id}`), enabling a disabled account (`PATCH /users/{id}`, `PATCH /end-users/{id}`); creating a webhook endpoint or changing its `url` / `events` (`webhooks.manage` is
-`sensitive_data`). An automation rule never does these (403 `step_up_not_automatable`). Protect exports or reads by
+`sensitive_data`); recording that you compared someone's identity documents. An automation rule never does these (403 `step_up_not_automatable`). Protect exports or reads by
 adding their permissions to `auth.step_up_permissions`.
 
 **Giving high-risk access** asks too (error names `auth.roles.grant`). High-risk role: `admin`, or holding a

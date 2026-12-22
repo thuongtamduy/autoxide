@@ -2473,6 +2473,15 @@ export type Data_IdentityResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_IdentityVerificationResponse = {
+  /** Whether and how the identity of an account was verified; never who the person is. */
+  data: {
+    /** The current verifications, newest first, at most one per method; empty when the identity is not verified. */
+    verifications: VerifiedIdentity[];
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_Import = {
   /** A bulk import: one importer over one file. */
   data: {
@@ -5413,6 +5422,12 @@ export type IdentityResponse = {
   provider: string;
   provider_id: string;
   provider_name: string;
+};
+
+/** Whether and how the identity of an account was verified; never who the person is. */
+export type IdentityVerificationResponse = {
+  /** The current verifications, newest first, at most one per method; empty when the identity is not verified. */
+  verifications: VerifiedIdentity[];
 };
 
 /** A bulk import: one importer over one file. */
@@ -12543,6 +12558,39 @@ export type VerificationResponse = {
   status: string;
 };
 
+/** One verification. */
+export type VerifiedIdentity = {
+  /** `true`: the owner of the account verified themselves with the provider; `false`: someone recorded it for them. */
+  by_owner: boolean;
+  /**
+   * Kind of document staff compared with the person: `identity_card`, `passport` or `other`; `null` for other
+   * methods. Never its number.
+   */
+  document?: string | null;
+  /**
+   * How: `electronic_id_1`, `electronic_id_2` (electronic identification account of that level), `electronic_id`
+   * (one without a level, or whose level is not known), `id_card_chip` (chip of the identity card read and the face
+   * compared), `digital_signature`, `in_person` (staff compared the documents with the person), or `other:<name>`.
+   * More values may come.
+   */
+  method: string;
+  /** Name of the identity provider, as the module that connects it calls it. */
+  provider: string;
+  /**
+   * Id of the member of staff who compared the documents, for `auth.identity_verifications.read` only; `null` in
+   * your own view, for other methods, and once that account is deleted.
+   */
+  recorded_by?: string | null;
+  /** When the provider verified it. */
+  verified_at: string;
+};
+
+/** The identity documents you compared. */
+export type VerifyInPersonRequest = {
+  /** Kind of document: `identity_card`, `passport` or `other`. Never send its number, or anything written on it. */
+  document: string;
+};
+
 /** An end user's consent code. */
 export type ViewAsConsentResponse = {
   /** Give it to support; it works once, for 30 minutes. */
@@ -13595,6 +13643,18 @@ export interface paths {
         422: Problem;
         429: Problem;
         503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/me/identity-verification": {
+    /** Your identity verification. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Data_IdentityVerificationResponse;
+        401: Problem;
+        429: Problem;
         default: Problem;
       };
     };
@@ -15229,6 +15289,53 @@ export interface paths {
         422: Problem;
         429: Problem;
         503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/users/{id}/identity-verification": {
+    /** A user's identity verification. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_IdentityVerificationResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Remove a user's identity verification. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; query: { method?: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/users/{id}/identity-verification/in-person": {
+    /** Record that you compared a user's identity documents. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: VerifyInPersonRequest;
+      responses: {
+        200: Data_IdentityVerificationResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
         default: Problem;
       };
     };

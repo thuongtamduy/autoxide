@@ -69,8 +69,10 @@ events! {
     PASSWORD_RESET_REQUESTED, PasswordResetRequested, about_tenant, "auth.password_reset_requested", "A password-reset mail was sent to a user.";
     EMAIL_VERIFICATION_REQUESTED, EmailVerificationRequested, about_tenant + personal, "auth.email_verification_requested", "A mail to confirm an email address was sent; `after.email` is that address.";
     EMAIL_VERIFIED, EmailVerified, about_tenant + personal, "auth.email_verified", "A user confirmed an email address; when it was a new one, it replaced the old (`before.email`).";
-    PHONE_VERIFIED, PhoneVerified, about_tenant + personal hashed accounts::PHONE_VERIFIED_HASHED, "auth.phone_verified", "An account got a verified phone number (`after.phone`, E.164): its owner typed the code sent to it by SMS, or an administrator set it (`after.by_administrator`). `before.phone` is the number it replaced. Modules send SMS to the account at this number.";
-    PHONE_REMOVED, PhoneRemoved, about_tenant + personal hashed accounts::PHONE_REMOVED_HASHED, "auth.phone_removed", "The verified phone number of an account was removed (`before.phone`; `after.reason`: `user`, `administrator`, or `locked_out` when the account was locked out). No SMS goes to the account any more.";
+    PHONE_VERIFIED, PhoneVerified, about_tenant + personal hashed verifications::PHONE_VERIFIED_HASHED, "auth.phone_verified", "An account got a verified phone number (`after.phone`, E.164): its owner typed the code sent to it by SMS, or an administrator set it (`after.by_administrator`). `before.phone` is the number it replaced. Modules send SMS to the account at this number.";
+    PHONE_REMOVED, PhoneRemoved, about_tenant + personal hashed verifications::PHONE_REMOVED_HASHED, "auth.phone_removed", "The verified phone number of an account was removed (`before.phone`; `after.reason`: `user`, `administrator`, or `locked_out` when the account was locked out). No SMS goes to the account any more.";
+    IDENTITY_VERIFIED, IdentityVerified, about_tenant + personal, "auth.identity_verified", "The identity of an account was verified by a method (`after`: method, by_owner, provider, verified_at; `before`: the verification by the same method it replaced). Never who the person is. Ask `AccountVerification::identities` for the current state.";
+    IDENTITY_VERIFICATION_REMOVED, IdentityVerificationRemoved, about_tenant + personal, "auth.identity_verification_removed", "An identity verification of an account was removed (`before`, one event per method; `after.reason`: `provider` when the module of the provider removed it, `administrator`, or `locked_out` when the account was locked out). The account may still be verified by another method.";
     PASSKEY_ADDED, PasskeyAdded, about_tenant, "auth.passkey_added", "A user added a passkey; `after.name` is its name.";
     EMAIL_CHANGE_REPORTED, EmailChangeReported, about_tenant + personal, "auth.email_change_reported", "The owner of an account reported an email change they did not make (from the mail sent to the old address): the account was signed out everywhere, its password, passkeys, API keys and two-step sign-in removed, and the old address restored when free (`before.email`, `after.email`).";
     EMAIL_CHANGE_CANCELLED, EmailChangeCancelled, about_tenant + personal, "auth.email_change_cancelled", "A user cancelled a pending email change; the link sent to the new address (`before.email`) stopped working.";
@@ -117,9 +119,11 @@ mod access;
 mod accounts;
 #[cfg(test)]
 mod tests;
+mod verifications;
 
 pub(crate) use access::*;
 pub(crate) use accounts::*;
+pub(crate) use verifications::*;
 
 /// Chủ thể (subject) của event về người dùng `id`.
 pub(crate) fn user_subject(id: uuid::Uuid) -> Option<String> {

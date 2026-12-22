@@ -15,7 +15,7 @@ use crate::testing::Services;
 use crate::user::NewUser;
 
 /// Quản trị viên `boss@example.com` (role `admin`): header `Authorization` của phiên và client MCP của nó.
-pub(super) async fn boss(app: &TestApp, services: &Services) -> (String, McpClient) {
+pub(crate) async fn boss(app: &TestApp, services: &Services) -> (String, McpClient) {
     let input = NewUser {
         email: "boss@example.com".to_owned(),
         name: "Boss".to_owned(),
@@ -28,14 +28,14 @@ pub(super) async fn boss(app: &TestApp, services: &Services) -> (String, McpClie
 }
 
 /// Kết quả thành công của tool `name`: nội dung có cấu trúc.
-pub(super) async fn run(client: &McpClient, name: &str, input: Value) -> Value {
+pub(crate) async fn run(client: &McpClient, name: &str, input: Value) -> Value {
     let answer = client.call_tool(tool(name, input)).await.unwrap();
     assert_ne!(answer.is_error, Some(true), "{name}: {answer:?}");
     answer.structured_content.unwrap()
 }
 
 /// Mã lỗi `code` của một lần gọi bị từ chối.
-pub(super) fn refused(answer: &CallToolResult) -> String {
+pub(crate) fn refused(answer: &CallToolResult) -> String {
     assert_eq!(answer.is_error, Some(true), "{answer:?}");
     answer.structured_content.as_ref().unwrap()["code"].as_str().unwrap().to_owned()
 }

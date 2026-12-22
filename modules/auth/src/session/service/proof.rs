@@ -129,10 +129,20 @@ pub(crate) async fn session_live_in(
     let Some(session) = principal.session_id() else {
         return Ok(false);
     };
+    session_of_live_in(transaction, principal.user_id(), session).await
+}
+
+/// Như [`session_live_in`], cho phiên `session` của `user_id` nhớ từ trước (việc bắt đầu ở request này, xong ở request
+/// khác). Cũng gọi khi dòng người dùng đã khoá.
+pub(crate) async fn session_of_live_in(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    session: Uuid,
+) -> Result<bool, Error> {
     transaction
         .find::<RefreshTokenRow>()
         .filter(RefreshTokenRow::FAMILY_ID.eq(session))
-        .filter(RefreshTokenRow::USER_ID.eq(principal.user_id()))
+        .filter(RefreshTokenRow::USER_ID.eq(user_id))
         .filter(RefreshTokenRow::USED_AT.is_null())
         .filter(RefreshTokenRow::REVOKED_AT.is_null())
         .filter(RefreshTokenRow::EXPIRES_AT.gt(autoxide_kernel::time::Timestamp::now()))
