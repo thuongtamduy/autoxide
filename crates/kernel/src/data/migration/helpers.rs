@@ -1,5 +1,5 @@
-//! The helper tables that the kernel defines and a module owns (`<module>_events`, `<module>_jobs`), created in
-//! the module's own migration.
+//! The helper tables that the kernel defines and a module owns (`<module>_events`, `<module>_jobs`,
+//! `<module>_throttle`, `<module>_antispam_nonces`), created in the module's own migration.
 //!
 //! **Kernel upgrades of helper tables.** A module creates a helper table once, in a migration that is released and
 //! then never edited, so [`helper_tables`] always creates the table's first shape. When the kernel needs more (an
@@ -21,6 +21,10 @@ pub enum HelperTable {
     /// `<module>_jobs`: the job queue behind `StartContext::kernel::<JobQueue>()`, `StartContext::job` and
     /// `Manifest::schedules`.
     Jobs,
+    /// `<module>_throttle`: the counters behind [`Throttle`](crate::throttle::Throttle).
+    Throttle,
+    /// `<module>_antispam_nonces`: the used form tokens behind [`SpamGuard`](crate::antispam::SpamGuard).
+    AntispamNonces,
 }
 
 /// Adds the steps that create the kernel's helper tables `tables` for `module`, in their current shape, to
@@ -66,11 +70,25 @@ pub fn helper_tables(plan: &mut Plan, module: &str, tables: &[HelperTable]) {
         crate::job::migration::create_table(plan, module);
         plan.created_helper(HelperTable::Jobs);
     }
+    if tables.contains(&HelperTable::Throttle) {
+        crate::throttle::create_table(plan, module);
+        plan.created_helper(HelperTable::Throttle);
+    }
+    if tables.contains(&HelperTable::AntispamNonces) {
+        crate::antispam::create_table(plan, module);
+        plan.created_helper(HelperTable::AntispamNonces);
+    }
 }
 
 /// Adds the steps that drop the helper tables `tables` of `module` to `plan`: the `down` of
 /// [`helper_tables`].
 pub fn drop_helper_tables(plan: &mut Plan, module: &str, tables: &[HelperTable]) {
+    if tables.contains(&HelperTable::AntispamNonces) {
+        crate::antispam::drop_table(plan, module);
+    }
+    if tables.contains(&HelperTable::Throttle) {
+        crate::throttle::drop_table(plan, module);
+    }
     if tables.contains(&HelperTable::Jobs) {
         crate::job::migration::drop_table(plan, module);
     }

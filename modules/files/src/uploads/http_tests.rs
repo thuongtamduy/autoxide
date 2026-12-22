@@ -216,6 +216,31 @@ async fn cach_ly_khach() {
     .unwrap();
 }
 
+/// Phần gửi về máy chủ có trần thân riêng (cỡ phần lớn nhất), không theo mức chung của request JSON.
+#[tokio::test]
+async fn phan_lon_hon_muc_chung_van_nhan() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
+            .setting("AUTOXIDE_FILES_UPLOAD_PART_BYTES", "4096")
+            .setting("AUTOXIDE_HTTP_BODY_LIMIT_BYTES", "1024")
+            .user("ada", 0xada, &["files.upload"])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let (status, body) =
+            upload_http(&app, "ada", "a.txt", "text/plain", "x".repeat(4096).as_bytes()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let path = format!("/api/v1/files/uploads/{}/parts/1?token=x", Uuid::now_v7());
+        let long = app.put(&path).header("content-length", "99999999").send().await.unwrap();
+        assert_eq!(long.status_code(), StatusCode::PAYLOAD_TOO_LARGE, "{}", long.text());
+    })
+    .await
+    .unwrap();
+}
+
 /// Khách chỉ đọc: người cầm link đúng nhận `tenant_read_only` và không phần nào được giữ; token bịa vẫn như mọi token
 /// sai. Khách ghi được lại thì cùng link dùng được.
 #[tokio::test]

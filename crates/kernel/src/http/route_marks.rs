@@ -1,3 +1,6 @@
+// Bảng những gì `Routes` đánh dấu theo từng endpoint: header `no_store` / `no_index`, và trần thân request
+// (`Routes::body_limit`, lớp `body_limit` đọc).
+//
 // `Cache-Control: no-store` / `X-Robots-Tag: noindex` của `Routes::no_store` / `Routes::no_index` cho MỌI response
 // của route đã đánh dấu, kể cả response không tới được route: gate của kernel từ chối, giới hạn request, thân quá lớn,
 // idempotency phát lại. Lớp ngoài cùng gắn bằng `Router::layer`, chạy sau khi axum đã chọn route, nên tra bảng theo
@@ -14,17 +17,21 @@ use utoipa::openapi::path::Paths;
 
 use super::endpoint::{documented_methods, nested_path};
 
-/// The headers one endpoint asks for on all its responses.
+/// What one endpoint asks the outer layers for: headers on all its responses, its own request body limit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct RouteMarks {
     pub(crate) no_store: bool,
     pub(crate) no_index: bool,
+    /// Largest request body in bytes; `None`: the shared limit.
+    pub(crate) body_limit: Option<usize>,
 }
 
 impl RouteMarks {
     pub(crate) fn add(&mut self, other: RouteMarks) {
         self.no_store |= other.no_store;
         self.no_index |= other.no_index;
+        // Lần gọi sau thắng: `body_limit` đặt lại trần của mọi route đã thêm tới lúc đó.
+        self.body_limit = other.body_limit.or(self.body_limit);
     }
 
     pub(crate) fn apply(self, headers: &mut HeaderMap) {
@@ -42,7 +49,7 @@ impl RouteMarks {
 pub(crate) type RouteMarkTable = HashMap<(String, Method), RouteMarks>;
 
 /// Which routes carry marks: by (path pattern axum matches, documented method).
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(super) struct Marked {
     // Cả method KHÔNG đánh dấu cũng vào bảng: module khai riêng `HEAD` không được mượn mark của `GET`.
     routes: HashMap<(String, Method), RouteMarks>,
@@ -62,6 +69,12 @@ impl Marked {
         }
     }
 
+    /// The marks of the route axum matched for `request`.
+    pub(super) fn of(&self, request: &Request) -> Option<RouteMarks> {
+        let matched = request.extensions().get::<MatchedPath>()?;
+        self.find(request.method(), matched.as_str())
+    }
+
     fn find(&self, method: &Method, path: &str) -> Option<RouteMarks> {
         let of = |method: &Method| self.routes.get(&(path.to_owned(), method.clone())).copied();
         // axum trả `HEAD` bằng route `GET`.
@@ -70,10 +83,7 @@ impl Marked {
 }
 
 pub(super) async fn apply(marked: Arc<Marked>, request: Request, next: Next) -> Response {
-    let mark = request
-        .extensions()
-        .get::<MatchedPath>()
-        .and_then(|matched| marked.find(request.method(), matched.as_str()));
+    let mark = marked.of(&request);
     let mut response = next.run(request).await;
     if let Some(mark) = mark {
         mark.apply(response.headers_mut());

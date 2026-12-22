@@ -80,10 +80,6 @@ impl<'a> Via<'a> {
     pub(crate) fn of<E: Executor + ?Sized>(executor: &'a E) -> Self {
         Via(executor.executor())
     }
-
-    pub(crate) fn from_connection(connection: Connection<'a>) -> Self {
-        Via(connection)
-    }
 }
 
 impl Via<'_> {

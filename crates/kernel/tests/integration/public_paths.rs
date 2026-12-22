@@ -36,6 +36,7 @@ use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{
     OptionalTenant, SiteLinks, TenantContext, TenantDirectory, link_token, split_link_token,
 };
+use autoxide_kernel::throttle::Outcome;
 use autoxide_kernel::time::{Date, ParseError as TimeParseError, Timestamp};
 use autoxide_kernel::unstable::antispam::AntispamConfig;
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
@@ -64,7 +65,6 @@ use autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy;
 use autoxide_kernel::unstable::tenancy::{
     DEFAULT_TENANT, DatabaseRegistry, Relocation, TenantDomains,
 };
-use autoxide_kernel::unstable::throttle::Outcome;
 use autoxide_kernel::unstable::tls::install_crypto_provider;
 use autoxide_kernel::unstable::tokens::Issued;
 use autoxide_kernel::unstable::work::WorkSource;

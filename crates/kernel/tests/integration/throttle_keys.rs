@@ -5,9 +5,10 @@
 
 use std::time::Duration;
 
+use autoxide_kernel::migration::HelperTable;
 use autoxide_kernel::module::{Manifest, Module};
+use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::throttle::Throttle;
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Query};
@@ -20,10 +21,18 @@ impl Module for Demo {
             vec![autoxide_testkit::migration(
                 "m0001_create_throttle",
                 |plan| {
-                    autoxide_kernel::unstable::throttle::create_table(plan, "demo");
+                    autoxide_kernel::migration::helper_tables(
+                        plan,
+                        "demo",
+                        &[HelperTable::Throttle],
+                    );
                 },
                 |plan| {
-                    autoxide_kernel::unstable::throttle::drop_table(plan, "demo");
+                    autoxide_kernel::migration::drop_helper_tables(
+                        plan,
+                        "demo",
+                        &[HelperTable::Throttle],
+                    );
                 },
             )]
         })
@@ -138,16 +147,14 @@ impl Module for Sweeper {
                     autoxide_kernel::migration::helper_tables(
                         plan,
                         "sweeper",
-                        &[autoxide_kernel::migration::HelperTable::Jobs],
+                        &[HelperTable::Jobs, HelperTable::Throttle, HelperTable::AntispamNonces],
                     );
-                    autoxide_kernel::unstable::throttle::create_table(plan, "sweeper");
                 },
                 |plan| {
-                    autoxide_kernel::unstable::throttle::drop_table(plan, "sweeper");
                     autoxide_kernel::migration::drop_helper_tables(
                         plan,
                         "sweeper",
-                        &[autoxide_kernel::migration::HelperTable::Jobs],
+                        &[HelperTable::Jobs, HelperTable::Throttle, HelperTable::AntispamNonces],
                     );
                 },
             )]
@@ -174,12 +181,22 @@ async fn buoc_don_job_loi_khong_chan_don_bo_dem() {
         let app = TestApp::builder(test).module(Sweeper).build().await.unwrap();
         let tenant = app.default_tenant();
         let old = Timestamp::now() - autoxide_kernel::time::Duration::from_hours(26);
+        let hour = autoxide_kernel::time::Duration::from_hours(1);
         let insert = Query::insert()
             .into_table(Alias::new("sweeper_throttle"))
             .columns(["tenant_id", "key", "count", "window_started_at"].map(Alias::new))
             .values_panic([tenant.id().as_uuid().into(), "old".into(), 1.into(), old.into()])
             .to_owned();
         app.database().write().execute(&insert).await.unwrap();
+        // Token form đã dùng: quá hạn thì dọn, còn hạn thì giữ (xoá sớm là token dùng lại được).
+        for (hash, expires_at) in [("expired", old), ("valid", Timestamp::now() + hour)] {
+            let insert = Query::insert()
+                .into_table(Alias::new("sweeper_antispam_nonces"))
+                .columns(["tenant_id", "nonce_hash", "expires_at"].map(Alias::new))
+                .values_panic([tenant.id().as_uuid().into(), hash.into(), expires_at.into()])
+                .to_owned();
+            app.database().write().execute(&insert).await.unwrap();
+        }
         app.database().write().execute_unprepared("DROP TABLE sweeper_jobs").await.unwrap();
 
         // Lượt chạy vẫn lỗi (không nhận được job của bảng đã mất), nhưng sau bước dọn.
@@ -192,6 +209,14 @@ async fn buoc_don_job_loi_khong_chan_don_bo_dem() {
             .to_owned();
         let rows = app.database().read().query_all(&query).await.unwrap();
         assert!(rows.is_empty(), "bộ đếm cũ phải được dọn dù bước dọn job lỗi");
+        let query = Query::select()
+            .column(Alias::new("nonce_hash"))
+            .from(Alias::new("sweeper_antispam_nonces"))
+            .to_owned();
+        let rows = app.database().read().query_all(&query).await.unwrap();
+        let kept: Vec<String> =
+            rows.iter().map(|row| row.try_get("", "nonce_hash").unwrap()).collect();
+        assert_eq!(kept, ["valid"]);
     })
     .await
     .unwrap();
@@ -202,4 +227,8 @@ async fn buoc_don_job_loi_khong_chan_don_bo_dem() {
 fn cua_so_toi_da_mot_ngay() {
     assert!(Throttle::new("demo", 1, Duration::from_secs(24 * 3600)).is_ok());
     assert!(Throttle::new("demo", 1, Duration::from_secs(24 * 3600 + 1)).is_err());
+    // Cửa sổ hay thời gian chặn bằng 0: giới hạn không bao giờ chặn ai, nên là lỗi thay vì im lặng.
+    assert!(Throttle::new("demo", 1, Duration::ZERO).is_err());
+    let throttle = Throttle::new("demo", 1, Duration::from_secs(60)).unwrap();
+    assert!(throttle.with_lock(Duration::ZERO).is_err());
 }

@@ -108,8 +108,6 @@ pub(crate) use timeout::{CallDeadline, not_started};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use app::{API_PREFIX, Api, AppRouter};
 pub use autoxide_macros::{Params, Schema, Validate, endpoint};
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use body_limit::BodyLimit;
 pub(crate) use body_limit::is_too_large;
 pub use client::ClientInfo;
 pub(crate) use client::ClientIp;

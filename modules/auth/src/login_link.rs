@@ -22,7 +22,7 @@ use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::link_token;
-use autoxide_kernel::unstable::throttle::Throttle;
+use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -147,7 +147,7 @@ impl LoginLinks {
         };
         let transaction = tenant.db().begin_write().await?;
         // Token form đã dùng: trả lời như lần đầu (secret mới, vô dụng), không xếp mail thứ hai.
-        if !pass.claim_in(&transaction, tenant).await? {
+        if !pass.claim_in(&transaction).await? {
             transaction.rollback().await?;
             return Ok(secret);
         }

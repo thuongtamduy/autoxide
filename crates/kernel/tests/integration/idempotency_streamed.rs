@@ -13,7 +13,6 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Body;
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::response::Data;
-use autoxide_kernel::unstable::http::BodyLimit;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -38,16 +37,15 @@ struct Bulk;
 
 impl Module for Bulk {
     fn manifest(&self) -> Manifest {
-        Manifest::new("bulk", "")
-            .permissions([UPLOAD])
-            .body_limits([BodyLimit::post("/", 64 * 1024)])
+        Manifest::new("bulk", "").permissions([UPLOAD])
     }
 
     fn start(
         &mut self,
         context: &mut autoxide_kernel::module::StartContext<'_>,
     ) -> Result<(), Error> {
-        context.routes(autoxide_kernel::routes![upload])?;
+        let routes: autoxide_kernel::http::Routes = autoxide_kernel::routes![upload];
+        context.routes(routes.body_limit(64 * 1024))?;
         Ok(())
     }
 }

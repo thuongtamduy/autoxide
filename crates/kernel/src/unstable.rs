@@ -21,9 +21,7 @@ pub use crate::contracts::{provider, push, sms};
 pub use crate::contracts::{accounts, resource, storage};
 pub use crate::data::search;
 pub use crate::ops::{doctor, task};
-pub use crate::security::{
-    antispam, entitlement, idempotency, ip_hash, net, throttle, tls, tokens,
-};
+pub use crate::security::{entitlement, idempotency, ip_hash, net, tls, tokens};
 pub use crate::values::{email, phone, template};
 // Tính năng chưa chín.
 pub use crate::data::sync;
@@ -35,6 +33,23 @@ pub use crate::ops::{connections, find, work};
 /// `crate::privacy` (`PersonalData`, `RetentionPolicy`).
 pub mod privacy {
     pub use crate::contracts::privacy::registries::{PersonalDataExport, RetentionCatalog};
+}
+
+/// The experimental part of the spam protection: building a [`SpamGuard`](crate::antispam::SpamGuard) by hand (its
+/// configuration, `SpamGuard::issue`), replacing its challenge or adding a content classifier, and a hash to detect
+/// duplicate content. Protecting a public form stays in [`crate::antispam`].
+pub mod antispam {
+    pub use crate::security::antispam::config::{AntispamConfig, ChallengeKind, FailMode};
+    pub use crate::security::antispam::verifier::{
+        ChallengeOutcome, ChallengeVerifier, Classification, ContentClassifier, IssuedToken,
+        content_hash,
+    };
+}
+
+/// The experimental part of [`crate::throttle`]: the result of `Throttle::take` (several hits at once). With the
+/// feature on, `Throttle` also has `check`, `record` and `purge`.
+pub mod throttle {
+    pub use crate::security::throttle::take::Taken;
 }
 
 /// Trace context on outgoing calls: [`telemetry::propagate`] adds the current span's `traceparent` to a `reqwest`
@@ -195,7 +210,6 @@ pub mod module {
 /// The stable part (declaring routes, input and output types, cache headers) stays in [`crate::http`].
 pub mod http {
     pub use crate::http::app::{API_PREFIX, Api, AppRouter, build};
-    pub use crate::http::body_limit::BodyLimit;
     pub use crate::http::detached::DetachedTasks;
     pub use crate::http::disposition::content_disposition;
     pub use crate::http::extras::Extras;

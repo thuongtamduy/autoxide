@@ -7,6 +7,7 @@ pub mod backup;
 pub(crate) mod busy;
 pub mod database;
 pub mod db;
+pub(crate) mod helper_rows;
 pub mod migration;
 pub mod pagination;
 pub(crate) mod rows;

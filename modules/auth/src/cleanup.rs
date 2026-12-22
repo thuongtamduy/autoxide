@@ -1,6 +1,6 @@
 //! Job định kỳ dọn dữ liệu đã hết hạn của module `auth`: refresh token hết hạn hay đã thu hồi, lượt MFA, token một
-//! lần, lời mời, nghi thức passkey, token / client OAuth, phiên "xem như", nonce của token form chống spam, số điện thoại chờ mã đã hết hạn. Không có job này các bảng đó lớn mãi. Số
-//! đếm đăng nhập sai (`auth_throttle`) do kernel dọn mỗi giờ.
+//! lần, lời mời, nghi thức passkey, token / client OAuth, phiên "xem như", số điện thoại chờ mã đã hết hạn. Không có job này các bảng đó lớn mãi. Số
+//! đếm đăng nhập sai (`auth_throttle`) và token form đã dùng (`auth_antispam_nonces`) do kernel dọn mỗi giờ.
 
 use autoxide_kernel::time::{Duration, Timestamp};
 
@@ -27,8 +27,6 @@ pub(crate) fn schedule() -> Schedule {
 /// Lịch chạy một lần mỗi database: quét dòng hết hạn của MỌI khách trên database đó
 /// bằng các index `…_sweep_idx`; không ghi event nên không cần biết khách của từng dòng.
 pub(crate) struct Cleanup {
-    /// Bộ chống spam của kernel, để dọn `auth_antispam_nonces`; `None`: chương trình không có module `antispam`.
-    pub spam: Option<std::sync::Arc<autoxide_kernel::unstable::antispam::SpamGuard>>,
     /// Xoá tài khoản tự đăng ký bỏ dở (`AUTOXIDE_AUTH_UNVERIFIED_SIGNUP_DAYS`); `None`: giữ.
     pub signups: Option<Signups>,
 }
@@ -159,7 +157,8 @@ impl JobHandler for Cleanup {
         let day_ago = now - Duration::from_hours(24);
         let sweep = job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?;
         let mut removed = 0;
-        // Số đếm hạn mức đăng nhập (`auth_throttle`) không dọn ở đây: kernel dọn mọi bảng `<module>_throttle` mỗi giờ
+        // Số đếm hạn mức đăng nhập (`auth_throttle`) và token form đã dùng (`auth_antispam_nonces`) không dọn ở đây:
+        // kernel dọn mọi bảng `<module>_throttle`, `<module>_antispam_nonces` mỗi giờ
         // (quá 25 giờ, mỗi lô tự commit, không giữ khoá ghi suốt lượt dọn).
         // Refresh token hết hạn quá [`KEEP_EXPIRED_SESSION_DAYS`] ngày, hay đã thu hồi hơn một ngày (gửi lại token đã
         // xoá vẫn bị từ chối như token lạ). Token chỉ hết hạn giữ thêm vài ngày: việc nền bắt đầu từ phiên đó vẫn chạy
@@ -177,10 +176,6 @@ impl JobHandler for Cleanup {
         removed += autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
             .purge(&transaction, now)
             .await?;
-        // Nonce token form chống spam đã hết hạn (dọn cả khi `AUTOXIDE_AUTH_ANTISPAM` vừa tắt).
-        if let Some(spam) = &self.spam {
-            removed += spam.purge_nonces(&transaction, "auth").await?;
-        }
         transaction.commit().await?;
         // Lời mời hết hạn quá lâu; event audit của nó giữ.
         let stale = now - Duration::from_days(crate::invitation::KEEP_DAYS);
@@ -342,7 +337,7 @@ mod tests {
             let context =
                 JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1)
                     .declared_by(&crate::testing::manifest());
-            Cleanup { spam: None, signups: Some(signups) }.run(&context).await.unwrap();
+            Cleanup { signups: Some(signups) }.run(&context).await.unwrap();
 
             let left = async |id: Uuid| services.users.get(&tenant, id).await.unwrap().is_some();
             assert!(!left(abandoned).await);
@@ -392,7 +387,7 @@ mod tests {
             let context =
                 JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1)
                     .declared_by(&crate::testing::manifest());
-            Cleanup { spam: None, signups: None }.run(&context).await.unwrap();
+            Cleanup { signups: None }.run(&context).await.unwrap();
 
             let mut left: Vec<String> = tenant
                 .db()
@@ -460,7 +455,7 @@ mod tests {
             let context =
                 JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1)
                     .declared_by(&crate::testing::manifest());
-            Cleanup { spam: None, signups: None }.run(&context).await.unwrap();
+            Cleanup { signups: None }.run(&context).await.unwrap();
 
             // Còn token mới nhất (chưa hết hạn).
             assert_eq!(count(&database, "auth_refresh_token").await, 1);

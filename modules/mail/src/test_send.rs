@@ -12,7 +12,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
+use autoxide_kernel::throttle::{Outcome, Throttle};
 use uuid::Uuid;
 
 /// Gửi thư thử: người nhận do người gọi chọn, nên là quyền riêng (không gộp vào quyền xem sổ dội).

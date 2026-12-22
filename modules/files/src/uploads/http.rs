@@ -25,9 +25,6 @@ use crate::entity::{PartRow, UPLOAD_COMPLETED};
 use crate::http::FileResponse;
 use crate::service::FileService;
 
-/// Đường của phần trong module, cho `BodyLimit` (khớp `path` của `put_upload_part`).
-pub(crate) const PART_PATH: &str = "/uploads/{id}/parts/{number}";
-
 /// Thứ handler của lượt tải lên cần: service, và sổ khách để mở khách ghi trong token của link tải về máy chủ.
 pub(crate) struct UploadHttp {
     pub service: Arc<FileService>,
@@ -430,14 +427,18 @@ async fn cancel_upload(
 
 /// Route của lượt tải lên, ghép vào `routes![…]` của module (`crate::http::routes`).
 pub(crate) fn routes(http: Arc<UploadHttp>) -> autoxide_kernel::http::Routes {
+    // Một phần gửi về máy chủ nhận tới cỡ phần lớn nhất có thể, thay cho giới hạn chung của request JSON.
+    let part = usize::try_from(http.service.max_part_bytes()).unwrap_or(usize::MAX);
+    let parts: autoxide_kernel::http::Routes<Arc<UploadHttp>> =
+        autoxide_kernel::routes![put_upload_part];
     autoxide_kernel::routes![
         start_upload,
         get_upload,
         list_upload_parts,
-        put_upload_part,
         complete_upload,
         cancel_upload
     ]
+    .merge(parts.body_limit(part))
     .with_state(http)
 }
 

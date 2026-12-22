@@ -560,7 +560,7 @@ async fn job_don_bo_so_cho_het_han() {
             1,
         )
         .declared_by(&crate::testing::manifest());
-        crate::cleanup::Cleanup { spam: None, signups: None }.run(&context).await.unwrap();
+        crate::cleanup::Cleanup { signups: None }.run(&context).await.unwrap();
 
         let rows: Vec<(Option<String>, Option<String>, Option<String>)> =
             autoxide_testkit::all_tenants(&services.database)

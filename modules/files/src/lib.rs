@@ -48,7 +48,6 @@ use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::tenancy::TenantDirectory;
-use autoxide_kernel::unstable::http::BodyLimit;
 use autoxide_kernel::unstable::storage::Storage;
 use autoxide_kernel::unstable::tenancy::Relocation;
 
@@ -110,12 +109,6 @@ struct FilesModule {
 // Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for FilesModule {
     fn manifest(&self) -> Manifest {
-        // Một phần gửi về máy chủ nhận tới cỡ phần lớn nhất có thể (manifest được đọc lại sau `configure`, nên lấy
-        // được từ cấu hình), thay cho giới hạn chung của request JSON.
-        let part = self.config.as_ref().map_or(0, |config| {
-            uploads::part_size_for(config.limits.max_bytes, config.uploads.part_bytes)
-        });
-        let part = usize::try_from(part).unwrap_or(usize::MAX);
         let day = std::time::Duration::from_secs(24 * 3600);
         let hour = std::time::Duration::from_secs(3600);
         Manifest::new(
@@ -147,7 +140,6 @@ impl Module for FilesModule {
         .tenant_settings([tenant_limits::ALLOWED_TYPES, tenant_limits::MAX_BYTES])
         .retention(retention::policies(self.config.as_ref()))
         .events(events::all())
-        .body_limits([BodyLimit::put(uploads::http::PART_PATH, part)])
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([
             // Một lần mỗi ngày cho cả bản cài (database điều khiển): job quét mọi nơi lưu file và đối

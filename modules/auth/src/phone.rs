@@ -25,10 +25,10 @@ use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::module::Later;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsSender};
-use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use uuid::Uuid;
 
 use crate::events;

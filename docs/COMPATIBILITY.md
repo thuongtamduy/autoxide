@@ -219,6 +219,8 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::mail` | `Mailer` (`send`, `send_in`), `Mail`, `MailPriority`, `MailTemplate`, `Rendered`, `DELIVERY_FAILED` |
 | `autoxide_kernel::public_url` | `PublicUrl` (`base`, `link`) |
 | `autoxide_kernel::{privacy, version, time, currency, secret}` | `PersonalData`, `DataProcessors` (`Processor`), retention (`RetentionPolicy`, `DataCategory`, `Keep`), masking personal fields (`MASK`, `mask_email`, `mask_phone`, `mask_text`, `mask_url`, `SensitiveReads`); ETags (`IfMatch`, `Masked`); `Timestamp`, `Date`, `Duration`, `TimeZone`, `DateTime`, `TimeOfDay`, `Weekday`, `TimeUnit`, `Precision`, `ParseError`; `Currency`, `CURRENCIES`; `SecretKey`, `Sealer`, `is_sealed` |
+| `autoxide_kernel::antispam` | `SpamGuard` (`check`), `Submission`, `Limits`, `Checked` (`claim`, `retry_after`), `Verdict`, `Claim`: spam protection of a public form |
+| `autoxide_kernel::throttle` | `Throttle` (`new`, `with_lock`, `hit`, `refund`, `clear`), `Outcome`, `address_key`: limits counted per key |
 | `autoxide_kernel::{database, graphql}` | `Database` (the handle a test gets from `TestDatabase::connect`; opening one is internal); `Relation` (`Manifest::graphql`) |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fake users (`FakeUsers`), the fakes of stable contracts (`FakeTenantSettings`, `FakeMailer`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
 | `autoxide` | `Autoxide` |
@@ -274,12 +276,15 @@ The unstable tier holds:
 - `unstable::module` (registry `Modules`, client-configuration sections, `navigation`); `unstable::config` (the
   kernel's `Config`, `ConfigSource`, configuration errors and value types such as `IpRange`);
 - shared services not yet settled, each whole path moved (e.g. `autoxide_kernel::unstable::search`): `accounts`,
-  `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`,
+  `storage`, `provider`, `resource`, `entitlement`, `search`, `tokens`, `net`,
   `ip_hash`, `idempotency`, `upload`, `task`, `doctor`, `tls`, and value helpers `template`, `email`, `phone`;
 - registries and helpers only the binary or a few foundation modules use: `unstable::privacy` (`PersonalDataExport`,
   `RetentionCatalog`), `unstable::telemetry::propagate`, `unstable::graphql::GraphqlSetup`, `unstable::response`
   (`WithStatus`, `problem_type`), `unstable::db::is_transient`, `unstable::pagination::text_key_cursor` (with
   `PageRequest::text_key_after`: lists ordered by an aggregate);
+- the non-stable parts of `antispam` and `throttle`: `unstable::antispam` (building a `SpamGuard` by hand, issuing a
+  token, replacing the challenge, a content classifier), `Throttle::{check, record, take, purge}` with
+  `unstable::throttle::Taken`;
 - the non-stable parts of `http`, `access`, `mcp`: `unstable::http` (assembling the app: `build`, `Extras`,
   `AppRouter`, `lint`; download headers, uploads, raw bodies, webhooks), `unstable::access` (permission
   catalog, the `Authenticator` a sign-in module publishes, OAuth access, step-up, sharing), `unstable::mcp`

@@ -13,7 +13,8 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::{AntispamConfig, SpamGuard};
+use super::SpamGuard;
+use super::config::AntispamConfig;
 use crate::access::Principal;
 use crate::config::{ConfigReader, Invalid};
 use crate::error::Error;

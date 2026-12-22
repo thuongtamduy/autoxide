@@ -26,7 +26,7 @@ use autoxide_kernel::event::{Delivered, Event, EventHandler, Subscription};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::throttle::Throttle;
+use autoxide_kernel::throttle::Throttle;
 use serde_json::Value;
 use uuid::Uuid;
 
