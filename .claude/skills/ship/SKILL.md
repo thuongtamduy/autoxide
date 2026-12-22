@@ -34,14 +34,29 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   `TEST_DATABASE_URL=postgres://postgres:autoxide@127.0.0.1:5432/postgres` (máy cloud có sẵn, xem `.claude/CLOUD-SESSIONS.md`).
 - Đổi cấu hình hay API: `cargo xtask regen` sinh lại `docs/openapi.json`, `docs/mcp-tools.json`, `docs/events.json`, `.env.example`, SDK.
 - Lệnh cargo gõ tay: `export CARGO_INCREMENTAL=0` (như gate; cache incremental tốn thêm ~11 GB).
+- **Vòng sửa dùng `cargo check`, dựng test một lần** (chủ dự án, 22/12/2026): trong lúc viết và sửa (cả sau kiểm độc
+  lập) chỉ `cargo check -p <crate> --all-targets --all-features` (không sinh mã máy, nhanh hơn dựng test 2–3 lần) tới khi
+  sạch lỗi; rồi mới dựng và chạy test vừa viết hay sửa (cả hai database), rồi gate / `xtask check` một lần trước khi
+  push. Test đỏ thì sửa, `cargo check`, rồi chỉ chạy lại bài đỏ. Không chạy gate hay dựng test sau mỗi chỗ sửa nhỏ.
 - Lời nhắc "chưa commit / chưa push" lúc dừng lượt đến từ nền tảng, không vượt luật gate: chưa xanh thì chưa push (commit
   cục bộ thì được).
 
 ## Nhánh và gộp
 
 - Việc gom vào nhánh `develop` (push vào đó không chạy CI).
-- **Phiên con tự gộp vào `develop`** (chủ dự án): làm trên nhánh riêng tách từ `origin/develop`, test cả hai database,
-  rồi:
+- **Đợt song song chạm kernel gộp một lần** (chủ dự án, 22/12/2026): kernel là một crate lớn, đổi một dòng là dựng lại
+  kernel và mọi crate trên nó; phiên nào gộp `develop` trước thì phiên song song khác phải gộp lại và dựng lại — đợt
+  0.3.0 mất 20–40 phút mỗi phiên chỉ vì vậy. Khi điều phối chạy từ 2 phiên song song mà có phiên sửa `crates/kernel` hay
+  `crates/testkit`, brief ghi **"đợt `<tên>`, gốc `<sha>`"** và mỗi phiên của đợt:
+  - làm trên nhánh `claude/<việc>` tách từ đúng `<sha>`, làm đủ bước 1 dưới đây (kiểm độc lập), `cargo xtask check`,
+    `regen --check` nếu cần, test vừa viết trên cả hai database; **không** gộp `develop`, **không** push `develop`;
+  - push nhánh của mình (`git push -u origin claude/<việc>`, lặp lại được) rồi báo điều phối nhánh + SHA (bước 4).
+  Hết đợt, điều phối giao **một phiên gom**: gộp lần lượt mọi nhánh của đợt vào `origin/develop` mới nhất, gỡ xung đột
+  một lần (giữ ý của cả hai bên, xung đột hợp đồng thì hỏi phiên điều phối), `cargo xtask check`, `regen --check`, chạy
+  lại test của cả đợt trên cả hai database, rồi push `develop` một lần và theo CI. Việc đơn lẻ, hay các phiên không ai
+  chạm kernel / testkit, thì tự gộp như dưới.
+- **Phiên con tự gộp vào `develop`** (chủ dự án; trừ phiên trong đợt ở trên): làm trên nhánh riêng tách từ
+  `origin/develop`, test cả hai database, rồi:
   1. Việc chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly khách, migration: **kiểm độc lập** trước — gọi một
      agent khác (Agent tool) chỉ đọc diff và hợp đồng, không đưa kết luận của mình. **Một vòng** (chủ dự án,
      21/12/2026): sửa mục chặn / cao / nên sửa, rồi **một** vòng xem lại phần đã sửa chỉ khi có mục chặn hay cao; mục
@@ -72,7 +87,9 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     phân quyền / cách ly khách / migration / dữ liệu cá nhân thì phiên con **tự gọi subagent kiểm độc lập trước khi báo
     xong** (brief chỉ gồm nhánh, phạm vi diff, hợp đồng — không kèm kết luận), một vòng như bước 1; điều phối
     vẫn kiểm lần cuối. Việc nhỏ: mỗi phiên 1–3 mục; chạy song song nhiều phiên (3–5) khi vùng file tách được. Brief nêu cách gộp **đúng như mục
-    "Phiên con tự gộp vào `develop`"** ở trên (chủ dự án giữ cách này, 14/12/2026) — không viết "chỉ push nhánh, báo SHA";
+    "Phiên con tự gộp vào `develop`"** ở trên (chủ dự án giữ cách này, 14/12/2026) — không viết "chỉ push nhánh, báo SHA" —
+    trừ phiên trong đợt song song chạm kernel (mục "Đợt song song…", brief ghi tên đợt và SHA gốc);
+    brief chép luật "vòng sửa dùng `cargo check`" ở mục Gate;
     điều phối đọc lại diff sau khi phiên con gộp, có lỗi thì giao sửa tiếp.
 - Gộp vào `main` **theo lô lớn, bằng nhánh lô cố định** (chủ dự án): nhiều phiên con gộp vào `develop` liên tục, nên PR
   `develop` → `main` bị CI chạy lại từ đầu sau mỗi lần gộp và gần như không lượt nào chạy xong. Vì vậy:

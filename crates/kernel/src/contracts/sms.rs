@@ -50,6 +50,16 @@ impl PhoneNumber {
         &self.0
     }
 
+    /// A mobile number of Vietnam: `+84` then 9 digits starting with 3, 5, 7, 8 or 9 (landlines start with 2 and have
+    /// 10; short service numbers have fewer).
+    //
+    // Chỗ duy nhất biết đầu số di động Việt Nam. Quy hoạch kho số đổi thì sửa ở đây; đầu số lạ trả `false` (đóng).
+    pub fn is_vietnam_mobile(&self) -> bool {
+        self.0.strip_prefix("+84").is_some_and(|national| {
+            national.len() == 9 && national.starts_with(['3', '5', '7', '8', '9'])
+        })
+    }
+
     /// Masked form for logs / showing to users: `+8491****678`.
     pub fn masked(&self) -> String {
         let text = &self.0;
@@ -153,5 +163,27 @@ mod tests {
         let number = PhoneNumber::parse("0912345678", "84").unwrap();
         assert_eq!(number.masked(), "+8491****678");
         assert!(!format!("{number:?}").contains("345"));
+    }
+
+    #[test]
+    fn so_di_dong_viet_nam() {
+        for mobile in ["+84312345678", "+84512345678", "+84712345678", "0812345678", "0912345678"] {
+            assert!(PhoneNumber::parse(mobile, "84").unwrap().is_vietnam_mobile(), "{mobile}");
+        }
+        for other in [
+            "+842438251234", // cố định Hà Nội
+            "+8424382512",   // đúng 8 chữ số
+            "+84243825123",  // đúng 9 chữ số nhưng đầu 2
+            "+84612345678",  // đầu 6 không phải di động
+            "+84112345678",
+            "+8408041234",   // số cơ quan nhà nước 080…
+            "+840912345678", // thừa số 0 sau mã nước
+            "+849123456789", // thừa một chữ số
+            "+85512345678",  // Campuchia
+            "+14155550123",
+            "+8613812345678",
+        ] {
+            assert!(!PhoneNumber::parse(other, "84").unwrap().is_vietnam_mobile(), "{other}");
+        }
     }
 }

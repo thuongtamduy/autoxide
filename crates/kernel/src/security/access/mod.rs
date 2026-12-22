@@ -49,6 +49,7 @@ mod share_sync;
 pub(crate) mod step_up;
 mod types;
 mod unit;
+mod verification;
 
 // Phần ngoài tập ổn định: trong kernel vẫn gọi `crate::access::…`; bên ngoài đi qua
 // `autoxide_kernel::unstable::access::…` (feature `unstable`). Tắt feature thì phần chỉ module dùng thành "không ai
@@ -71,6 +72,7 @@ pub(crate) use step_up::StepUp;
 pub use types::{
     AccessPath, ActorKind, Grant, OrgTarget, Permission, Realm, Risk, Scope, ScopedPermission,
 };
+pub use verification::{AccountVerification, PhoneVerification};
 
 use crate::error::Error;
 

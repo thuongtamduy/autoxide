@@ -12,3 +12,4 @@ mod sessions;
 mod statements;
 mod template;
 mod upgrade;
+mod verification;

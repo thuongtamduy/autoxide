@@ -6,7 +6,8 @@
 //! - `confirm(code)`: mã đúng, chưa hết hạn thì số chờ thành số đã xác minh. Mã sai đếm vào hạn mức thử mã.
 //! - Quản trị viên (`auth.users.manage`, có mọi permission của người kia) đặt thẳng số đã xác minh (vd đã kiểm trực
 //!   tiếp) hay xoá số.
-//! - Module khác đọc số qua [`crate::api::VerifiedPhones`] (`notifications` gửi SMS tới người dùng).
+//! - Module khác đọc số qua [`crate::api::VerifiedPhones`] (`notifications` gửi SMS tới người dùng); hỏi "đã xác thực
+//!   chưa, ai xác thực" mà không thấy số qua `AccountVerification` của kernel (hợp đồng ổn định).
 //!
 //! Hạn mức (đếm trong database, đúng khi chạy nhiều máy chủ — `Throttle` của kernel, khoá lưu dạng HMAC): mỗi tài
 //! khoản [`SENDS_PER_HOUR`] mã mỗi giờ, mỗi số [`SENDS_PER_NUMBER_PER_HOUR`] mã mỗi giờ trong khách và
@@ -17,6 +18,7 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::access::{AccountVerification, PhoneVerification};
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
@@ -133,14 +135,7 @@ impl PhoneService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<PhoneStatus, Error> {
-        let row = tenant
-            .db()
-            .read_latest()
-            .find::<PhoneRow>()
-            .filter(PhoneRow::USER_ID.eq(user_id))
-            .one()
-            .await?;
-        Ok(PhoneStatus::of(row, Timestamp::now()))
+        Ok(PhoneStatus::of(latest_row(tenant, user_id).await?, Timestamp::now()))
     }
 
     /// Chủ tài khoản `user_id` xin dùng số `raw`: gửi mã qua SMS, lưu số chờ. Mã cũ (nếu có) hết hiệu lực.
@@ -155,7 +150,11 @@ impl PhoneService {
         let user = self.person(tenant, user_id).await?;
         crate::pending_registration::refuse_pending(tenant, user_id).await?;
         let current = self.status(tenant, user_id).await?;
-        if current.number.as_deref() == Some(number.as_str()) {
+        // Số do quản trị viên đặt hộ thì chủ tài khoản vẫn được tự chứng minh bằng mã: không thì họ không bao giờ đạt
+        // `AccountVerification` "chủ tự xác thực" mà không phải gỡ số trước.
+        if current.number.as_deref() == Some(number.as_str())
+            && current.verified_by.as_deref() == Some(BY_SMS)
+        {
             return Err(already_verified());
         }
         let sender = self.sms.get()?.ok_or_else(sms_unavailable)?;
@@ -353,14 +352,23 @@ impl PhoneService {
             .filter(PhoneRow::USER_ID.eq(user_id))
             .for_update()
             .one()
-            .await?
-            .and_then(|row| row.number);
+            .await?;
+        // Đặt lại đúng số chủ tài khoản đã tự chứng minh: giữ bằng chứng đó, không hạ thành "quản trị viên đặt".
+        let proved = before.as_ref().filter(|row| {
+            row.number.as_deref() == Some(number.as_str())
+                && row.verified_by.as_deref() == Some(BY_SMS)
+        });
+        let (verified_at, verified_by) = match proved {
+            Some(row) => (row.verified_at, BY_SMS),
+            None => (Some(now), BY_ADMINISTRATOR),
+        };
+        let before = before.and_then(|row| row.number);
         let row = PhoneRow {
             user_id,
             tenant_id: TenantKey::new(tenant.id()),
             number: Some(number.as_str().to_owned()),
-            verified_at: Some(now),
-            verified_by: Some(BY_ADMINISTRATOR.to_owned()),
+            verified_at,
+            verified_by: Some(verified_by.to_owned()),
             pending_number: None,
             code_hash: None,
             code_expires_at: None,
@@ -397,8 +405,8 @@ impl PhoneService {
         transaction.commit().await?;
         Ok(PhoneStatus {
             number: Some(number.as_str().to_owned()),
-            verified_at: Some(now),
-            verified_by: Some(BY_ADMINISTRATOR.to_owned()),
+            verified_at,
+            verified_by: Some(verified_by.to_owned()),
             pending_number: None,
             code_expires_at: None,
         })
@@ -575,16 +583,43 @@ impl crate::api::VerifiedPhones for PhoneService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Option<PhoneNumber>, Error> {
-        let row = tenant
-            .db()
-            .read_latest()
-            .find::<PhoneRow>()
-            .filter(PhoneRow::USER_ID.eq(user_id))
-            .one()
-            .await?;
-        // Số lưu ở dạng E.164 (`+…`): mã nước mặc định không dùng tới.
-        Ok(row.and_then(|row| row.number).and_then(|number| PhoneNumber::parse(&number, "0")))
+        let row = latest_row(tenant, user_id).await?;
+        Ok(row.and_then(|row| row.number).as_deref().and_then(stored_number))
     }
+}
+
+// Module khác hỏi ngay trước khi cho làm (đăng bài): cũng bản vừa commit. Không bao giờ trả số.
+#[autoxide_kernel::async_trait]
+impl AccountVerification for PhoneService {
+    async fn phone(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<PhoneVerification>, Error> {
+        let Some(row) = latest_row(tenant, user_id).await? else {
+            return Ok(None);
+        };
+        let Some(number) = row.number.as_deref().and_then(stored_number) else {
+            return Ok(None);
+        };
+        let mobile = number.is_vietnam_mobile();
+        // Chỉ `sms` là chủ tự chứng minh; giá trị khác (kể cả giá trị lạ) coi là không phải chủ.
+        Ok(Some(match row.verified_by.as_deref() {
+            Some(BY_SMS) => PhoneVerification::by_owner(mobile),
+            _ => PhoneVerification::by_administrator(mobile),
+        }))
+    }
+}
+
+/// Dòng số điện thoại của `user_id`, bản vừa commit.
+async fn latest_row(tenant: &TenantContext, user_id: Uuid) -> Result<Option<PhoneRow>, Error> {
+    let latest = tenant.db().read_latest();
+    latest.find::<PhoneRow>().filter(PhoneRow::USER_ID.eq(user_id)).one().await
+}
+
+/// Số đã lưu (E.164, `+…`): mã nước mặc định không dùng tới.
+fn stored_number(number: &str) -> Option<PhoneNumber> {
+    PhoneNumber::parse(number, "0")
 }
 
 /// Xoá số (đã xác minh và đang chờ) của `user_id` trong `transaction`; có số đã xác minh thì ghi `auth.phone_removed`
@@ -663,7 +698,7 @@ fn no_pending() -> Error {
 fn already_verified() -> Error {
     Error::conflict(
         "auth.phone_already_verified",
-        "This number is already the verified phone number of your account.",
+        "You already verified this phone number for your account.",
     )
 }
 

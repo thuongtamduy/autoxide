@@ -264,6 +264,8 @@ impl TenantDomains {
             // Vừa bị thu hồi (hay nhận lại bởi khách khác) giữa lúc đọc và lúc ghi.
             return Err(tenant_domain_revoked());
         }
+        // `RequestDomain` đọc nút từ ảnh chụp tên miền: bỏ bản cũ để request kế tiếp ở máy chủ này thấy nút mới.
+        self.registry.invalidate_domain(&row.domain);
         let after = self.find(&row).await?;
         let event = DomainUpdated {
             id: after.id,
@@ -382,12 +384,13 @@ impl TenantDomains {
             .ok_or_else(tenant_domain_not_found)
     }
 
-    /// Row `id` of tenant `tenant` (including revoked ones); a row of another tenant counts as "not found".
+    /// Row `id` of tenant `tenant` (including revoked ones); a row of another tenant counts as "not found". The latest
+    /// committed state: `verify`, `revoke` and `assign_org` decide from it whether to write.
     async fn find_owned(&self, tenant: &TenantContext, id: Uuid) -> Result<DomainRow, Error> {
         let plane = plane(self.control());
         plane
             .tenant(tenant.id())
-            .read()
+            .read_latest()
             .find::<DomainRow>()
             .filter(DomainRow::ID.eq(id))
             .one()

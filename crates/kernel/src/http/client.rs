@@ -239,12 +239,33 @@ pub(super) fn parse_address(text: &str) -> Option<IpAddr> {
         .or_else(|| text.parse::<SocketAddr>().ok().map(|address| address.ip()))
 }
 
+/// HTTP/2 names the host in `:authority` (the request's URI) and usually sends no `Host`: writes the header from it
+/// (RFC 9113 §8.3.1), so that everything choosing by `Host` — the tenant of a domain — works the same as over HTTP/1.1.
+/// A `Host` the client sent is kept.
+fn name_host(request: &mut Request) {
+    if request.headers().contains_key(header::HOST) {
+        return;
+    }
+    let Some(authority) = request.uri().authority() else {
+        return;
+    };
+    // Không chép cả authority: nó có thể mang `user:password@`.
+    let host = match authority.port_u16() {
+        Some(port) => format!("{}:{port}", authority.host()),
+        None => authority.host().to_owned(),
+    };
+    if let Ok(value) = HeaderValue::from_str(&host) {
+        request.headers_mut().insert(header::HOST, value);
+    }
+}
+
 /// HTTP layer: resolves the client address once per request and attaches it to the extensions.
 pub(super) async fn attach(
     resolver: Arc<ClientAddress>,
     mut request: Request,
     next: Next,
 ) -> Response {
+    name_host(&mut request);
     let socket = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
     let connection = socket.map(|socket| socket.ip());
     let address = resolver.resolve(request.headers(), connection);
@@ -506,6 +527,24 @@ mod tests {
             let got = response.headers().get(header::VARY).map(|value| value.to_str().unwrap());
             assert_eq!(got, vary, "{peer}");
         }
+    }
+
+    #[test]
+    fn http2_lay_host_tu_authority() {
+        let host = |uri: &str, sent: Option<&str>| {
+            let mut builder = Request::builder().uri(uri);
+            if let Some(sent) = sent {
+                builder = builder.header(header::HOST, sent);
+            }
+            let mut request = builder.body(axum::body::Body::empty()).unwrap();
+            name_host(&mut request);
+            request.headers().get(header::HOST).map(|value| value.to_str().unwrap().to_owned())
+        };
+        assert_eq!(host("https://shop.test/x", None).as_deref(), Some("shop.test"));
+        assert_eq!(host("https://shop.test:8443/x", None).as_deref(), Some("shop.test:8443"));
+        assert_eq!(host("https://a:b@shop.test/x", None).as_deref(), Some("shop.test"));
+        assert_eq!(host("https://shop.test/x", Some("other.test")).as_deref(), Some("other.test"));
+        assert_eq!(host("/x", None), None);
     }
 
     #[test]

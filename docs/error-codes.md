@@ -413,7 +413,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.passkeys_disabled"></a>`auth.passkeys_disabled` | [403](#status-403) | Passkey sign-in is not enabled here. The server's operator turns it on with AUTOXIDE_AUTH_PASSKEY_RP_ID, or the tenant with the setting `auth.passkey_rp_id`. |
 | <a id="auth.password_already_set"></a>`auth.password_already_set` | [409](#status-409) | This account already has a password. Only its owner can change it, or reset it by email. |
 | <a id="auth.permission_beyond_you"></a>`auth.permission_beyond_you` | [403](#status-403) | You cannot give a role permission `{permission}` (or give it more widely, lift a ban on it, take it away, narrow it or ban it): you do not have it that widely yourself. Ask someone who has it. |
-| <a id="auth.phone_already_verified"></a>`auth.phone_already_verified` | [409](#status-409) | This number is already the verified phone number of your account. |
+| <a id="auth.phone_already_verified"></a>`auth.phone_already_verified` | [409](#status-409) | You already verified this phone number for your account. |
 | <a id="auth.phone_code_throttled"></a>`auth.phone_code_throttled` | [429](#status-429) | Too many verification codes were sent for this account, to this number, or by this tenant. Wait {seconds} seconds, then try again. |
 | <a id="auth.phone_confirm_throttled"></a>`auth.phone_confirm_throttled` | [429](#status-429) | Too many wrong phone verification codes for this account. Wait {seconds} seconds, then try again. |
 | <a id="auth.phone_not_pending"></a>`auth.phone_not_pending` | [409](#status-409) | No phone number is waiting for a code. Add one with `PUT /api/v1/auth/me/phone`; a code is sent to it. |

@@ -76,6 +76,7 @@ mod subscriber;
 mod template;
 mod tenancy;
 mod upgrade;
+mod verification;
 
 pub use app::FakeUsers;
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
@@ -124,6 +125,7 @@ pub use template::{
     TEST_DATABASE_TEMPLATE, enabled as template_enabled, prepare as prepare_from_template,
 };
 pub use tenancy::{FakeTenantSettings, schema_tenancy_violations};
+pub use verification::FakeAccountVerification;
 
 /// Handles across every tenant of `database`, for a test that reads or writes tables directly (look at rows
 /// a service wrote, put an old-format row back before a migration): `all_tenants(&db).read().find::<Note>()…`

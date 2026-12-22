@@ -3103,7 +3103,8 @@ class Operations:
         Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than
         you). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,
         with no code sent; a number waiting for a code is dropped. The user gets a security mail, and the
-        `auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).
+        `auth.phone_verified` event says `after.by_administrator: true`. Setting the number the user already verified
+        themselves keeps it so (`verified_by: sms`) and records no event. An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(
             'PhoneResponse | dict[str, Any]',
@@ -3187,8 +3188,8 @@ class Operations:
         `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server; a tenant sends at most
         `AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` (default 200) codes per hour in all. When the SMS
         provider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still
-        counts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
-        you.
+        counts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. When your verified number changes, a security
+        mail tells you. A number an administrator set for you can be verified the same way (`verified_by` then becomes `sms`).
         """
         return cast(
             'PhoneResponse',
