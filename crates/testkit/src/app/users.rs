@@ -66,7 +66,8 @@ impl FakeUsers {
     /// `None`: no fake user has this token, or the caller is an API key or OAuth client (those carry no session).
     pub fn sign_in(&self, token: &str) -> Option<Uuid> {
         let people = self.0.people.read().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let principal = people.get(token).filter(|principal| principal.credential_id().is_none())?;
+        let principal =
+            people.get(token).filter(|principal| principal.credential_id().is_none())?;
         let session = Uuid::now_v7();
         let mut sessions = self.0.sessions.write().unwrap_or_else(|poisoned| poisoned.into_inner());
         sessions.insert(token.to_owned(), (principal.user_id(), session));
