@@ -112,10 +112,9 @@ impl<'a> TestAppBuilder<'a> {
 
     /// Also publishes the fake users (declared with [`user`](Self::user), [`principal`](Self::principal),
     /// [`user_in`](Self::user_in)…) to the modules as `dyn Authenticator`, so work that runs later as a user (a scheduled job,
-    /// an automation rule) finds them — and finds them gone, demoted or with a revoked key once the test changes them
+    /// an automation rule) finds them — and finds them gone, demoted, signed out or with a revoked key once the test changes them
     /// through [`TestApp::users`](crate::TestApp::users). Not with a module that publishes its own (`auth`), nor with
     /// `provide::<dyn Authenticator>`: a trait has one provider.
-    #[cfg(feature = "unstable")]
     pub fn publish_users(mut self) -> Self {
         self.publish_users = true;
         self
@@ -243,7 +242,7 @@ impl<'a> TestAppBuilder<'a> {
         // (`user_in`) được thêm sau khi khách có ID, vẫn tới cùng chỗ.
         let fake_users = super::FakeUsers::default();
         if self.publish_users {
-            let published = fake_users.authenticator();
+            let published = fake_users.authenticator_over(None);
             self.provided
                 .push(Box::new(move |context| context.provide::<dyn Authenticator>(published)));
         }
@@ -365,7 +364,7 @@ impl<'a> TestAppBuilder<'a> {
             if fake_users.is_empty() && !self.publish_users {
                 modules.api::<dyn Authenticator>()
             } else if self.publish_users {
-                Some(fake_users.authenticator())
+                Some(fake_users.authenticator_over(None))
             } else {
                 // Token lạ (đăng nhập thật của `auth` trong test đầu-cuối) đi tiếp tới bộ xác thực của module.
                 Some(fake_users.authenticator_over(modules.api::<dyn Authenticator>()))

@@ -275,6 +275,7 @@ autoxide_testkit::TestClock
 autoxide_testkit::TestRequest
 autoxide_testkit::TestResponse
 autoxide_testkit::TestStream
+autoxide_testkit::FakeUsers
 autoxide_testkit::tool
 autoxide_testkit::all_tenants
 autoxide_testkit::control_plane

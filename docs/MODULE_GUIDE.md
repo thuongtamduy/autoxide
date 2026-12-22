@@ -601,6 +601,9 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
   steps included), runs `seed` to write rows in that shape, applies the newer migrations and runs `check`, reverts
   them like `autoxide rollback --to` (the schema must be exactly the released one again), applies them again and
   runs `check` once more. Example: `modules/organizations/src/tests/upgrade.rs`.
+- Work that runs later as a person: `.publish_users()` on the builder, then `app.users()` demotes (`set`), removes
+  (`remove`), revokes an API key (`revoke`) or signs out (`sign_in` before the request, `end_session` after), and
+  `PrincipalSnapshot::recheck` must refuse the work (`crates/testkit/tests/integration/sessions.rs`).
 - Fakes: `FakeTenantSettings`; of experimental contracts, behind the test kit's `unstable` feature: `FakeMailer`,
   `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
   and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature

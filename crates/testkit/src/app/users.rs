@@ -1,5 +1,6 @@
 // Người dùng giả của `TestApp` (khai bằng `user` / `principal` / `user_in`…): bộ xác thực giả đọc chúng, và test
-// đổi được giữa chừng (khoá người, hạ quyền, thu hồi key) để thử việc chạy sau thay người dùng.
+// đổi được giữa chừng (khoá người, hạ quyền, thu hồi key, kết thúc phiên đăng nhập) để thử việc chạy sau thay người
+// dùng.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
@@ -11,9 +12,9 @@ use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::tenancy::TenantHint;
 use uuid::Uuid;
 
-/// The fake users of a [`TestApp`](crate::TestApp): token → caller, plus the credentials revoked since. Cloning
-/// shares the same users. Changes take effect on the next request, and on the next lookup of work that runs later
-/// as a user (`Authenticator::acting_principal_of`, `credential_active`) when the users were published to the
+/// The fake users of a [`TestApp`](crate::TestApp): token → caller, plus the credentials revoked and the sign-in
+/// sessions ended since. Cloning shares the same users. Changes take effect on the next request, and on the next
+/// check of work that runs later as a user (`PrincipalSnapshot::recheck`) when the users were published to the
 /// modules ([`TestAppBuilder::publish_users`](crate::TestAppBuilder::publish_users)).
 #[derive(Clone, Default)]
 pub struct FakeUsers(Arc<Inner>);
@@ -23,13 +24,17 @@ struct Inner {
     // `RwLock` của thư viện chuẩn: chỉ giữ trong lúc chép một `Principal`, không qua `await`.
     people: RwLock<HashMap<String, Principal>>,
     revoked: RwLock<HashSet<Uuid>>,
+    ended: RwLock<HashSet<Uuid>>,
+    // token → (người đã đăng nhập, phiên). Cất ngoài `people` vì chỉ người gọi của request mang phiên: `principal_of`
+    // không mang, như module tài khoản thật.
+    sessions: RwLock<HashMap<String, (Uuid, Uuid)>>,
 }
 
-// Bản dựng không có `unstable`: test không với tới `TestApp::users`, nên các hàm đổi người dùng không ai gọi.
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 impl FakeUsers {
     /// Sets the caller of `token` (a new user, or changed permissions — e.g. a demoted user). It stays in the tenant
-    /// of the caller it replaces; a new token is in `principal`'s own tenant.
+    /// of the caller it replaces; a new token is in `principal`'s own tenant. Changing the
+    /// permissions of a signed-in user ([`sign_in`](Self::sign_in)) does not sign them out; a token handed to another
+    /// user, or turned into an API key or OAuth client, carries no session.
     pub fn set(&self, token: &str, principal: Principal) {
         let mut people = self.0.people.write().unwrap_or_else(|poisoned| poisoned.into_inner());
         let principal = match people.get(token) {
@@ -44,6 +49,8 @@ impl FakeUsers {
     pub fn remove(&self, token: &str) {
         let mut people = self.0.people.write().unwrap_or_else(|poisoned| poisoned.into_inner());
         people.remove(token);
+        let mut sessions = self.0.sessions.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        sessions.remove(token);
     }
 
     /// Revokes credential `credential` (an API key or OAuth grant: `Principal::credential_id`): a token whose caller
@@ -53,12 +60,40 @@ impl FakeUsers {
         revoked.insert(credential);
     }
 
+    /// Signs the caller of `token` in: attaches a new sign-in session and returns its ID. Requests made with `token`
+    /// from now on carry it, so work they start stops once [`end_session`](Self::end_session) ends it. Without this,
+    /// a fake user has no session and only removal, lost permissions or a revoked credential stop their work.
+    /// `None`: no fake user has this token, or the caller is an API key or OAuth client (those carry no session).
+    pub fn sign_in(&self, token: &str) -> Option<Uuid> {
+        let people = self.0.people.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let principal = people.get(token).filter(|principal| principal.credential_id().is_none())?;
+        let session = Uuid::now_v7();
+        let mut sessions = self.0.sessions.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        sessions.insert(token.to_owned(), (principal.user_id(), session));
+        Some(session)
+    }
+
+    /// Ends sign-in session `session` (sign-out, revoke-all, password change): a token whose caller carries it no
+    /// longer authenticates, and work started in it is refused when checked again
+    /// (`PrincipalSnapshot::recheck` with `Rights::Acting`: `actor_revoked`). [`sign_in`](Self::sign_in) again gives
+    /// the token a new session.
+    pub fn end_session(&self, session: Uuid) {
+        let mut ended = self.0.ended.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        ended.insert(session);
+    }
+
+    fn ended(&self, session: Option<Uuid>) -> bool {
+        let ended = self.0.ended.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        session.is_some_and(|session| ended.contains(&session))
+    }
+
     /// The authenticator answering from these users.
+    #[cfg(feature = "unstable")]
     pub fn authenticator(&self) -> Arc<dyn Authenticator> {
         Arc::new(FakeAuthenticator { users: self.clone(), fallback: None })
     }
 
-    /// Like [`authenticator`](Self::authenticator); a token, user or credential these users do not know goes to
+    /// The authenticator answering from these users; a token, user or credential these users do not know goes to
     /// `fallback` (the authenticator a module publishes, e.g. `auth` in an end-to-end test: its real sign-ins work
     /// next to the fake users).
     pub(super) fn authenticator_over(
@@ -97,7 +132,16 @@ impl FakeUsers {
 
     fn by_token(&self, token: &str) -> Option<Principal> {
         let people = self.0.people.read().unwrap_or_else(|poisoned| poisoned.into_inner());
-        people.get(token).cloned()
+        let principal = people.get(token).cloned()?;
+        let sessions = self.0.sessions.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        Some(match sessions.get(token) {
+            Some(&(user, session))
+                if user == principal.user_id() && principal.credential_id().is_none() =>
+            {
+                principal.with_session(session)
+            }
+            _ => principal,
+        })
     }
 
     /// User `user_id` of `tenant`: the caller signed in without a credential if there is one (the user themself),
@@ -141,8 +185,13 @@ impl Authenticator for FakeAuthenticator {
     ) -> Result<Principal, Error> {
         let token = authorization.and_then(|value| value.strip_prefix("Bearer "));
         match token.and_then(|token| self.users.by_token(token)) {
-            // Người giả có key đã thu hồi: hết hiệu lực, không chuyển sang bộ khác.
-            Some(principal) if !self.users.revoked(principal.credential_id()) => Ok(principal),
+            // Người giả có key đã thu hồi hay phiên đã kết thúc: hết hiệu lực, không chuyển sang bộ khác.
+            Some(principal)
+                if !self.users.revoked(principal.credential_id())
+                    && !self.users.ended(principal.session_id()) =>
+            {
+                Ok(principal)
+            }
             Some(_) => Err(invalid_token()),
             None => match &self.fallback {
                 Some(fallback) => fallback.authenticate(authorization, hint).await,
@@ -215,13 +264,16 @@ impl Authenticator for FakeAuthenticator {
         }
     }
 
-    // Người giả không có phiên nào kết thúc: phiên gắn vào người giả (nếu có) luôn còn.
+    // Phiên của người giả còn tới khi test kết thúc nó (`end_session`).
     async fn session_active(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
         session: Uuid,
     ) -> Result<bool, Error> {
+        if self.users.ended(Some(session)) {
+            return Ok(false);
+        }
         match (self.known_user(tenant, user_id), &self.fallback) {
             (None, Some(fallback)) => fallback.session_active(tenant, user_id, session).await,
             _ => Ok(true),
@@ -246,7 +298,7 @@ mod tests {
         let key = Uuid::from_u128(9);
         users.set("ann", Principal::new(ann, ["notes.write".to_owned()]));
         users.set("ann-key", Principal::new(ann, ["notes.write".to_owned()]).via_api_key(key));
-        let authenticator = users.authenticator();
+        let authenticator = users.authenticator_over(None);
         let hint = TenantHint::default();
         let me = authenticator.authenticate(Some("Bearer ann"), &hint).await.unwrap();
         assert!(me.credential_id().is_none());
@@ -255,6 +307,12 @@ mod tests {
         assert!(!me.has(&autoxide_kernel::access::Permission::new("notes.write", "")));
         users.revoke(key);
         assert!(authenticator.authenticate(Some("Bearer ann-key"), &hint).await.is_err());
+        // Phiên: kết thúc thì token hết hiệu lực; `set` đổi sang người khác không mang phiên theo.
+        users.set("bob", Principal::new(Uuid::from_u128(2), Vec::<String>::new()));
+        let session = users.sign_in("bob").unwrap();
+        users.set("bob", Principal::new(Uuid::from_u128(3), Vec::<String>::new()));
+        users.end_session(session);
+        assert!(authenticator.authenticate(Some("Bearer bob"), &hint).await.is_ok());
         users.remove("ann");
         assert!(authenticator.authenticate(Some("Bearer ann"), &hint).await.is_err());
     }

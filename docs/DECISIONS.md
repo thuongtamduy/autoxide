@@ -175,6 +175,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: bề mặt ổn định nhỏ; không đưa lên ổn định chỉ để `notes` sạch (`text_key_cursor` / `text_key_after` ở thử nghiệm).
   `Sealer::open` trả `secret::Plaintext` của kernel (bọc `zeroize::Zeroizing`, xoá bản rõ khỏi bộ nhớ khi bỏ, đọc qua
   `Deref<Target = [u8]>`): `zeroize` không nằm trong hợp đồng công khai.
+- **Người dùng giả đổi được giữa chừng của testkit là ổn định** (22/12/2026, chủ dự án giao): `FakeUsers` (`set`,
+  `remove`, `revoke`, `sign_in`, `end_session`), `TestApp::users`, `TestAppBuilder::publish_users` — module ở repo riêng
+  thử `PrincipalSnapshot::recheck` mà không bật `unstable`. Người giả chỉ có phiên đăng nhập khi test gọi `sign_in`.
+  `FakeUsers::authenticator` ở lại `unstable` vì trả trait thử nghiệm của kernel.
 - **`http::PublicCache` và `http::NoStore` lên ổn định** (21/12/2026, do AI chọn): module nào có endpoint công khai
   cần `Cache-Control: public, no-cache` + ETag cho lớp cache / CDN của kernel, hay trả secret chỉ hiện một lần, đều cần
   hai kiểu bọc này; bắt module bật `unstable` cho chúng là trái hợp đồng "module chỉ dùng API ổn định". Chữ ký không lộ

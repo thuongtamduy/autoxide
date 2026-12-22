@@ -78,11 +78,9 @@ mod template;
 mod tenancy;
 mod upgrade;
 
+pub use app::FakeUsers;
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
 pub use clock::TestClock;
-// Người dùng giả đổi được giữa chừng: hạng thử nghiệm như `TestApp::modules`.
-#[cfg(feature = "unstable")]
-pub use app::FakeUsers;
 // Hạng thử nghiệm của testkit (feature `unstable`): đồ giả của hợp đồng thử nghiệm của kernel (DNS, idempotency, mail,
 // lưu file, nhà cung cấp, S3) và công cụ của chính repo này (đo độ phủ API, database mẫu, ghi log theo thread, chụp văn
 // bản). Hợp đồng ổn định của testkit chỉ là các mục trong `xtask/stable-surface.txt`.
@@ -98,7 +96,7 @@ pub use idempotency::MemoryIdempotencyStore;
 pub use leak::{branch_leak_check, cursor_leak_check, leak_check};
 #[cfg(feature = "unstable")]
 pub use mail::FakeMailer;
-// Migration dựng từ hai hàm (bảng phụ của kernel trong test): hạng thử nghiệm, như `FakeUsers`.
+// Migration dựng từ hai hàm (bảng phụ của kernel trong test): hạng thử nghiệm.
 #[cfg(feature = "unstable")]
 pub use migration::migration;
 #[cfg(feature = "unstable")]
