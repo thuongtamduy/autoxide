@@ -115,16 +115,16 @@ impl PublicForms {
         proof: FormProof<'_>,
         principal: Option<&Principal>,
     ) -> Result<Pass, Error> {
+        // Người đã đăng nhập (nhận lời mời bằng tài khoản sẵn có) không qua form công khai.
+        if principal.is_some() {
+            return Ok(Pass(None));
+        }
         let Some(guard) = &self.guard else {
-            // Người đã đăng nhập (nhận lời mời bằng tài khoản sẵn có) không qua form công khai.
-            if principal.is_none() {
-                self.limit(tenant, form, proof).await?;
-            }
+            self.limit(tenant, form, proof).await?;
             return Ok(Pass(None));
         };
         let unknown = ClientInfo::default();
         let submission = Submission::new(form.scope(), proof.client.unwrap_or(&unknown))
-            .principal(principal)
             .form_token(proof.token)
             .challenge(proof.challenge)
             .email(proof.email);

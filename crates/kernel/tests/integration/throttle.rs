@@ -176,7 +176,7 @@ async fn ban_dong_thoi_khong_vuot_gioi_han() {
                 allowed += 1;
             }
         }
-        assert!(allowed <= 5, "{allowed} got through");
+        assert_eq!(allowed, 5, "đúng `limit` lần, không hơn không kém");
         assert!(!throttle.check(&tenant, "k").await.unwrap().is_allowed());
     })
     .await

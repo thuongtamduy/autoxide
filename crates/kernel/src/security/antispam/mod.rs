@@ -5,9 +5,9 @@
 //! (`AUTOXIDE_ANTISPAM_CHALLENGE=altcha`: a proof-of-work the ALTCHA widget solves). The module takes the
 //! [`SpamGuard`] in `Module::start` (`context.require::<SpamGuard>()`) and calls it in **two phases**:
 //!
-//! 1. **Before** the write transaction, [`SpamGuard::check`]: honeypot field, signed form token (right form, right
-//!    tenant, not expired, not sent too fast), challenge, limits per address block, per email and per signed-in user
-//!    ([`Limits`]). Anything slow happens here.
+//! 1. **Before** the write transaction, [`SpamGuard::check`]: signed form token (right form, right tenant, not expired,
+//!    not sent too fast), challenge, honeypot field, limits per address block, per email and per signed-in user
+//!    ([`Limits`]). Do nothing costly between this and phase two: a used token gets through phase one.
 //! 2. **Inside** the write transaction, [`Checked::claim`] stores the token's nonce with the record.
 //!    [`Claim::Replay`] means this token was already used (a double click, a resend): roll back and answer with the
 //!    result of the first time. Of two requests with one token at the same moment, exactly one gets [`Claim::New`].
@@ -107,6 +107,7 @@ use errors::{
     token_missing, verifier_unavailable,
 };
 pub use nonce::Claim;
+use nonce::RESULT_MAX;
 pub(crate) use nonce::{create_table, drop_table, purge_all};
 pub use submission::{Limits, Submission};
 use verifier::{
@@ -114,8 +115,14 @@ use verifier::{
     NoChallenge, NoClassifier,
 };
 
+/// How long a used nonce is kept after its token was issued: the longest age the configuration allows a token
+/// (`AUTOXIDE_ANTISPAM_TOKEN_MAX_AGE_MINUTES`, one day) plus an hour — not the age configured now, or raising the setting
+/// later would make a used token valid again.
+const NONCE_KEPT: SignedDuration = SignedDuration::from_hours(25);
+
 /// The conclusion on a submission. Never tell the sender which one it was.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use = "a submission is stored, held or dropped by its verdict"]
 pub enum Verdict {
     /// Accept.
     Accept,
@@ -133,6 +140,7 @@ pub enum Verdict {
 
 /// Result of phase one ([`SpamGuard::check`]): the verdict, and what phase two ([`claim`](Self::claim)) stores.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use = "read the `verdict`, then `claim` inside the write transaction"]
 #[non_exhaustive]
 pub struct Checked {
     /// What to do with the submission.
@@ -167,13 +175,19 @@ impl Checked {
         if matches!(self.verdict, Verdict::Discard { .. }) {
             return Err(Error::internal("a discarded submission is not stored"));
         }
-        let Some(nonce) = &self.nonce else { return Ok(Claim::New) };
+        // SQLite không ép độ dài cột, Postgres thì có: kiểm ở đây để hai bên như nhau.
+        if result.is_some_and(|result| result.chars().count() > RESULT_MAX) {
+            return Err(Error::internal(format!(
+                "the `result` stored with a form token has at most {RESULT_MAX} characters"
+            )));
+        }
         // Token đã kiểm bằng khoá của khách này: giữ nonce ở khách khác thì cùng token dùng lại được ở khách đúng.
         if transaction.access().tenant() != Some(self.tenant.as_uuid()) {
             return Err(Error::internal(
                 "a form token is claimed in a transaction of the tenant it was checked for",
             ));
         }
+        let Some(nonce) = &self.nonce else { return Ok(Claim::New) };
         let connection = &crate::db::Via::of(transaction);
         nonce::claim(connection, self.tenant, &self.module, nonce, result, self.expires_at).await
     }
@@ -243,7 +257,12 @@ impl SpamGuard {
     /// Phase one: evaluates `submission`, sent to `tenant`, BEFORE the write transaction (it counts the limits on a
     /// connection of its own, and may compute or call out). An error is for the sender: a bad token or challenge
     /// (400), a signed-in caller over [`Limits::user`] (429), or 503 when a check cannot run and
-    /// `AUTOXIDE_ANTISPAM_FAIL_MODE=reject`. Everything else is in [`Checked::verdict`].
+    /// `AUTOXIDE_ANTISPAM_FAIL_MODE=reject`. Everything else is in [`Checked::verdict`]. A `principal` without
+    /// [`Limits::user`] is an error of the module.
+    ///
+    /// A token that was already used passes as [`Verdict::Accept`] without being counted (only [`Checked::claim`] tells
+    /// it is a replay): between the two calls do nothing costly and nothing that leaves the transaction (a mail, a call
+    /// to another system) — record an event or enqueue a job in the transaction instead.
     pub async fn check(
         &self,
         tenant: &TenantContext,
@@ -266,20 +285,21 @@ impl SpamGuard {
         let mut expires_at = undecided.expires_at;
         match submission.principal {
             Some(principal) => {
-                if let Some(throttle) = &limits.user
-                    && let Outcome::Limited { retry_after } =
-                        throttle.hit(tenant, &format!("user:{}", principal.user_id())).await?
-                {
+                // Người đã đăng nhập bỏ qua bẫy, token và đề: thiếu giới hạn này thì không còn gì chặn họ.
+                let throttle = limits.user.as_ref().ok_or_else(|| {
+                    Error::internal(
+                        "a submission with a `principal` needs a limit per user: set `Limits::user`",
+                    )
+                })?;
+                let key = format!("user:{}:{}", submission.scope, principal.user_id());
+                if let Outcome::Limited { retry_after } = throttle.hit(tenant, &key).await? {
                     return Err(rate_limited(retry_after));
                 }
             }
             None => {
-                if submission.honeypot.is_some_and(|value| !value.trim().is_empty()) {
-                    return Ok(Checked {
-                        verdict: Verdict::Discard { reason: "honeypot" },
-                        ..undecided
-                    });
-                }
+                // Thứ tự: mọi thứ trả LỖI cho người gửi (token, đề) xét trước, mọi kết luận giấu sau. Đảo lại thì câu trả
+                // lời lộ kết luận: bẫy xét trước token thì bot dò được trường nào là bẫy; token đã dùng nhận ra trước
+                // đề thì gửi lại không kèm lời giải cho biết lần đầu được lưu hay bị bỏ.
                 let raw = submission
                     .form_token
                     .filter(|token| !token.trim().is_empty())
@@ -294,8 +314,25 @@ impl SpamGuard {
                 if form.issued_at + self.max_age() < now {
                     return Err(token_expired());
                 }
+                if form.issued_at + self.min_fill() > now {
+                    reasons.push("too_fast");
+                }
+                expires_at = form.issued_at + NONCE_KEPT.max(self.max_age());
+                let outcome = self
+                    .challenge
+                    .verify(submission.scope, &form.nonce, submission.challenge)
+                    .await?;
+                match outcome {
+                    ChallengeOutcome::Passed => {}
+                    ChallengeOutcome::Missing => return Err(challenge_required()),
+                    ChallengeOutcome::Failed => return Err(challenge_failed()),
+                    ChallengeOutcome::Unavailable => match self.config.fail_mode {
+                        FailMode::Quarantine => reasons.push("challenge_unavailable"),
+                        FailMode::Reject => return Err(verifier_unavailable()),
+                    },
+                }
                 // Token đã dùng cho một bài đã nhận (gửi lại): pha hai sẽ trả lại kết quả cũ. Dừng
-                // ở đây, không đếm giới hạn theo IP / email, không gọi bộ phân loại — nếu không,
+                // ở đây, không xét bẫy, không đếm giới hạn theo IP / email, không gọi bộ phân loại — nếu không,
                 // một token gửi lại nhiều lần khoá được email của người khác.
                 // Database chính, không bản sao đọc trễ: bản sao chưa thấy nonce vừa giữ thì lần gửi lại bị đếm.
                 if nonce::exists(
@@ -306,29 +343,14 @@ impl SpamGuard {
                 )
                 .await?
                 {
+                    return Ok(Checked { nonce: Some(form.nonce), expires_at, ..undecided });
+                }
+                nonce = Some(form.nonce);
+                if submission.honeypot.is_some_and(|value| !value.trim().is_empty()) {
                     return Ok(Checked {
-                        nonce: Some(form.nonce),
-                        expires_at: form.issued_at + self.max_age() + SignedDuration::from_hours(1),
+                        verdict: Verdict::Discard { reason: "honeypot" },
                         ..undecided
                     });
-                }
-                if form.issued_at + self.min_fill() > now {
-                    reasons.push("too_fast");
-                }
-                expires_at = form.issued_at + self.max_age() + SignedDuration::from_hours(1);
-                let outcome = self
-                    .challenge
-                    .verify(submission.scope, &form.nonce, submission.challenge)
-                    .await?;
-                nonce = Some(form.nonce);
-                match outcome {
-                    ChallengeOutcome::Passed => {}
-                    ChallengeOutcome::Missing => return Err(challenge_required()),
-                    ChallengeOutcome::Failed => return Err(challenge_failed()),
-                    ChallengeOutcome::Unavailable => match self.config.fail_mode {
-                        FailMode::Quarantine => reasons.push("challenge_unavailable"),
-                        FailMode::Reject => return Err(verifier_unavailable()),
-                    },
                 }
                 if let (Some(throttle), Some(ip)) = (&limits.ip, submission.client.ip) {
                     let bucket =

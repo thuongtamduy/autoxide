@@ -102,8 +102,9 @@ pub struct Limits {
     pub ip: Option<Throttle>,
     /// Per email the sender gave themselves.
     pub email: Option<Throttle>,
-    /// Per signed-in user. Set it whenever the submission may carry a `principal`: a signed-in caller skips the other
-    /// checks, so without this limit nothing stops one account from flooding the form.
+    /// Per signed-in user of this form. Required when the submission carries a `principal` (`SpamGuard::check` is an
+    /// error without it): a signed-in caller skips the other checks, so nothing else stops one account from flooding
+    /// the form.
     pub user: Option<Throttle>,
 }
 

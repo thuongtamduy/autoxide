@@ -8,16 +8,20 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use autoxide_kernel::access::Permission;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Body, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
+use autoxide_kernel::unstable::sync::SyncResource;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase, TestResponse};
 use serde::Deserialize;
 use serde_json::json;
+
+const LIMITED_WRITE: Permission = Permission::new("limited.write", "Write texts.");
 
 const SHARED: usize = 2048;
 const SMALL: usize = 512;
@@ -71,7 +75,9 @@ struct Limited(Runs);
 
 impl Module for Limited {
     fn manifest(&self) -> Manifest {
-        Manifest::new("limited", "")
+        Manifest::new("limited", "").permissions([LIMITED_WRITE]).unstable(|unstable| {
+            unstable.sync_resources([SyncResource::new("small", "/small", LIMITED_WRITE, "Texts.")])
+        })
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -89,7 +95,7 @@ async fn app(test: &TestDatabase, runs: &Runs) -> TestApp {
     TestApp::builder(test)
         .module(Limited(runs.clone()))
         .setting("AUTOXIDE_HTTP_BODY_LIMIT_BYTES", &SHARED.to_string())
-        .user("ada", 1, &[])
+        .user("ada", 1, &["limited.write"])
         .provide::<dyn IdempotencyStore>(Arc::new(MemoryIdempotencyStore::default()))
         .build()
         .await
@@ -201,6 +207,31 @@ async fn field_graphql_cung_tran() {
         let refused = call(SMALL).await;
         assert_eq!(refused["errors"][0]["extensions"]["code"], "payload_too_large", "{refused}");
         assert_eq!(runs.load(Ordering::SeqCst), 1, "handler không chạy");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lệnh trong lô ghi đồng bộ cũng vậy.
+#[tokio::test]
+async fn lenh_trong_lo_dong_bo_cung_tran() {
+    TestDatabase::run(async |test| {
+        let runs = Runs::default();
+        let app = app(test, &runs).await;
+        let write = |id: &str, length: usize| {
+            json!({"id": id, "method": "POST", "path": "/api/v1/limited/small",
+                   "idempotency_key": uuid::Uuid::now_v7().to_string(),
+                   "body": {"text": "x".repeat(length)}})
+        };
+        let batch = json!({"operations": [write("ok", 10), write("long", SMALL)]});
+        let answer =
+            app.post("/api/v1/kernel/sync/batch").token("ada").json(batch).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        let results = answer.json()["data"].clone();
+        assert_eq!(results[0]["status"], 200, "{results}");
+        assert_eq!(results[1]["status"], 413, "{results}");
+        assert_eq!(results[1]["body"]["code"], "payload_too_large", "{results}");
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
     })
     .await
     .unwrap();

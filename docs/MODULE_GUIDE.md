@@ -362,7 +362,7 @@ let contacts = Arc::new(Contacts {
     limits: Limits::default()
         .ip(Some(Throttle::new("forms", 20, hour)?))      // per address block
         .email(Some(Throttle::new("forms", 5, hour)?))
-        .user(Some(Throttle::new("forms", 60, hour)?)),   // a signed-in caller, who skips token and challenge
+        .user(Some(Throttle::new("forms", 60, hour)?)),   // a signed-in caller, who skips the rest: required
 });
 let form: Routes<Arc<Contacts>> = routes![contact];
 context.routes(form.body_limit(64 * 1024).no_store().merge(routes![/* the others */]).with_state(contacts))?;
@@ -394,8 +394,22 @@ match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: 
 - The page fetches `GET /api/v1/antispam/token?scope=forms:contact` when it SHOWS the form (never into cached HTML),
   solves `challenge` with the ALTCHA widget when it is not `null`, and sends both. The installation turns the challenge
   on (`AUTOXIDE_ANTISPAM_CHALLENGE=altcha`); the module changes nothing.
-- A limit of your own on any endpoint: `throttle.hit(tenant, &address_key("lookup", ip)).await?`, before a write
-  transaction, never inside one. The key of an address always comes from `address_key` (rule `address-key`).
+- A used token gets through `check` and is caught by `claim`: between them do nothing costly and nothing that leaves the
+  transaction (a mail, a partner call) — record an event or enqueue a job in the transaction.
+- A limit of your own on any endpoint, before a write transaction, never inside one: over the limit is
+  `Ok(Outcome::Limited)`, not an `Err`, so match on it:
+
+  ```rust
+  if let Outcome::Limited { retry_after } = throttle.hit(tenant, &address_key("lookup", ip)).await? {
+      return Err(Error::too_many_requests("forms.rate_limited", "Wait {seconds} seconds, then try again.")
+          .with_param("seconds", retry_after)
+          .with_retry_after(retry_after));
+  }
+  ```
+
+  The key of an address always comes from `address_key` (rule `address-key`).
+- A module that declares `Manifest::relocation` lists both tables there: `.ephemeral(&["forms_throttle",
+  "forms_antispam_nonces"])`.
 - Tests: `.setting("AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS", "0")` (a form sent within 3 seconds is held for review), then
   fetch the token through `TestApp`.
 

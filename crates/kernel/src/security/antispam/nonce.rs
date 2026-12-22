@@ -15,8 +15,12 @@ use crate::error::Error;
 use crate::secret::sha256;
 use crate::tenancy::TenantId;
 
+/// Longest `result` stored with a nonce, in characters.
+pub(super) const RESULT_MAX: usize = 255;
+
 /// Result of [`Checked::claim`](super::Checked::claim).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use = "on `Claim::Replay` the transaction must be rolled back, or the token makes a second record"]
 pub enum Claim {
     /// First time: a new submission.
     New,
@@ -124,7 +128,7 @@ pub(crate) fn create_table(plan: &mut Plan, module: &str) {
         Table::new(&table)
             .column(schema::uuid("tenant_id"))
             .column(schema::string_len("nonce_hash", 64))
-            .column(schema::string_len_null("result", 255))
+            .column(schema::string_len_null("result", 255 /* `RESULT_MAX` */))
             .column(schema::timestamp_with_time_zone("expires_at"))
             .primary_key(["tenant_id", "nonce_hash"]),
     );

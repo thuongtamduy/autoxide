@@ -347,3 +347,43 @@ async fn cau_do_chong_may() {
     .await
     .unwrap();
 }
+
+/// Câu trả lời không lộ kết luận: điền bẫy hay không, lần đầu được lưu hay bị bỏ, thì cùng một yêu cầu nhận cùng một câu.
+#[tokio::test]
+async fn cau_tra_loi_khong_lo_ket_luan() {
+    TestDatabase::run(async |test| {
+        let settings =
+            [("AUTOXIDE_ANTISPAM_CHALLENGE", "altcha"), ("AUTOXIDE_ANTISPAM_ALTCHA_COST", "10")];
+        let app = app(test, &settings).await;
+        let ip = "203.0.113.9";
+        let answer = async |body: Value| {
+            let answer = send(&app, ip, body).await;
+            (answer.status_code(), answer.text())
+        };
+        // Không token: bẫy có hay không cũng là lỗi thiếu token.
+        let plain = json!({"email": "ada@example.com", "message": "Hello"});
+        let mut trapped = plain.clone();
+        trapped["website"] = json!("x");
+        let expected = answer(plain.clone()).await;
+        assert_eq!(expected.0, StatusCode::BAD_REQUEST);
+        assert_eq!(answer(trapped.clone()).await, expected);
+
+        // Bài đầu được lưu (không bẫy) và bài đầu bị bỏ (bẫy): gửi lại y nguyên, hay không kèm lời giải, đều như nhau.
+        let mut seen = Vec::new();
+        for form in [plain, trapped] {
+            let (token, challenge) = token(&app, "acme").await;
+            let mut whole = form.clone();
+            whole["form_token"] = json!(token);
+            let mut bare = whole.clone();
+            whole["challenge"] = json!(crate::antispam::solve(&challenge));
+            bare.as_object_mut().unwrap().remove("website");
+            seen.push([answer(whole.clone()).await, answer(whole).await, answer(bare).await]);
+        }
+        assert_eq!(seen[0], seen[1]);
+        assert_eq!(seen[0][0].0, StatusCode::ACCEPTED);
+        assert_eq!(seen[0][2].0, StatusCode::BAD_REQUEST);
+        assert_eq!(stored(&app.tenant("acme").await.unwrap()).await.len(), 1);
+    })
+    .await
+    .unwrap();
+}

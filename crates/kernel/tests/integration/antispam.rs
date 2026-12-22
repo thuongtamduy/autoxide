@@ -198,6 +198,13 @@ async fn gioi_han_theo_ip_va_nguoi_dung() {
         assert_eq!(guard.check(&tenant, &signed, &limits).await.unwrap().verdict, Verdict::Accept);
         let error = guard.check(&tenant, &signed, &limits).await.unwrap_err();
         assert_eq!((error.code(), error.retry_after().is_some()), ("antispam.rate_limited", true));
+        // Hết hạn mức ở form này không khoá form khác của cùng module.
+        let elsewhere = Submission::new("demo:feedback", &visitor).principal(Some(&website));
+        let verdict = guard.check(&tenant, &elsewhere, &limits).await.unwrap().verdict;
+        assert_eq!(verdict, Verdict::Accept);
+        // Quên giới hạn theo người dùng: lỗi của module, không phải "không giới hạn".
+        let forgot = guard.check(&tenant, &signed, &Limits::default()).await.unwrap_err();
+        assert_eq!(forgot.kind(), autoxide_kernel::error::ErrorKind::Internal);
     })
     .await
     .unwrap();
@@ -480,7 +487,10 @@ async fn giu_nonce_sai_cach_bi_tu_choi() {
         assert_eq!(refused.kind(), ErrorKind::Internal);
         foreign.rollback().await.unwrap();
         let own = tenant.db().begin_write().await.unwrap();
-        assert_eq!(checked.claim(&own, None).await.unwrap(), Claim::New);
+        // Quá 255 ký tự: lỗi như nhau trên hai database, trước khi ghi gì; đúng 255 (kể cả chữ nhiều byte) thì được.
+        let refused = checked.claim(&own, Some(&"đ".repeat(256))).await.unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::Internal);
+        assert_eq!(checked.claim(&own, Some(&"đ".repeat(255))).await.unwrap(), Claim::New);
 
         let trapped = guard.check(&tenant, &sent.honeypot(Some("x")), &limits).await;
         // Kết nối ghi của SQLite đang do `own` giữ: `check` của bẫy không chạm database.
@@ -522,6 +532,36 @@ async fn gui_lai_duoc_nhan_ra_khi_ban_sao_doc_tre() {
             assert_eq!(replay, Claim::Replay { result: Some("r1".to_owned()) });
             transaction.rollback().await.unwrap();
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Nonce đã giữ sống lâu hơn mọi hạn mà cấu hình cho phép đặt cho token (một ngày), không theo hạn lúc giữ: tăng cấu hình
+/// sau đó không làm token đã dùng dùng lại được sau lượt dọn.
+#[tokio::test]
+async fn nonce_giu_qua_moi_han_cua_token() {
+    use sea_orm::ConnectionTrait as _;
+    use sea_orm::sea_query::{Alias, Query};
+    TestDatabase::run(async |test| {
+        let (database, _) = setup(test).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let guard = make_guard(&database, quick().token_max_age(Duration::from_secs(60)));
+        let visitor = client("203.0.113.9");
+        let issued = guard.issue(&tenant, "demo:contact").await.unwrap();
+        let sent = submission(&visitor, Some(&issued.token));
+        let checked = guard.check(&tenant, &sent, &Limits::default()).await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        assert_eq!(checked.claim(&transaction, None).await.unwrap(), Claim::New);
+        transaction.commit().await.unwrap();
+        let query = Query::select()
+            .column(Alias::new("expires_at"))
+            .from(Alias::new("demo_antispam_nonces"))
+            .to_owned();
+        let row = database.write().query_one(&query).await.unwrap().unwrap();
+        let kept_until: Timestamp = row.try_get("", "expires_at").unwrap();
+        let issued_at = issued.expires_at - autoxide_kernel::time::Duration::from_secs(60);
+        assert!(kept_until > issued_at + autoxide_kernel::time::Duration::from_hours(24));
     })
     .await
     .unwrap();

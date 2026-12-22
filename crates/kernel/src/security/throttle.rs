@@ -61,6 +61,7 @@ pub fn address_key(kind: &str, ip: std::net::IpAddr) -> String {
 
 /// What a [`Throttle`] says about one hit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use = "a hit over the limit is `Ok(Outcome::Limited)`, not an error: refuse the request"]
 pub enum Outcome {
     /// Within the limit.
     Allowed,

@@ -1672,7 +1672,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Chống spam
 
-- **`SpamGuard` hai pha** (module nội bộ `antispam`): người lạ không bao giờ biết kết luận (`Discard` / `Quarantine`);
+- **`SpamGuard` hai pha** (module nội bộ `antispam`): người lạ không bao giờ biết kết luận (`Discard` / `Quarantine`),
+  nên mọi thứ trả lỗi (token, đề) xét trước bẫy, token đã dùng và giới hạn; nonce giữ 25 giờ bất kể cấu hình;
   ALTCHA PoW v2 tự viết (crate `altcha` kéo bản cũ `hmac` / `sha2`), bật bằng `AUTOXIDE_ANTISPAM_CHALLENGE=altcha`,
   widget ghim `altcha@3.5.0`. Chi tiết: doc `security/antispam/`.
 - **Form công khai của `auth`** (đăng ký, quên mật khẩu, link đăng nhập, nhận lời mời): `AUTOXIDE_AUTH_ANTISPAM`, mặc
