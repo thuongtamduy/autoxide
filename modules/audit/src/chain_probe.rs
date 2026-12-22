@@ -26,7 +26,7 @@ pub(crate) struct Checked {
 
 pub(crate) struct ChainProbe {
     /// Cửa sang mọi database và mọi khách (lý do `audit.verify_chains`; đếm theo module).
-    pub tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
+    pub tenants: autoxide_kernel::tenancy::TenantDirectory,
     /// Khoá chuỗi của mọi khách.
     pub keys: DataKeys,
     /// Nơi lưu checkpoint neo ra ngoài (không có: bỏ phần so checkpoint).

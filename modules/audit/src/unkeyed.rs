@@ -3,10 +3,10 @@
 //! vì chuỗi hay khoá chuỗi không kiểm được, sau khi người vận hành sửa xong.
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
 use autoxide_kernel::unstable::security::DataKeys;
 use autoxide_kernel::unstable::task::{TaskArgs, TaskArgument, TaskRun, refused};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use crate::cross_tenant::{SIGN_CHAIN_HEADS, VERIFY_CHAINS};
 use crate::migration::u0003_unkeyed_hashes::{BATCH, clear, remaining};

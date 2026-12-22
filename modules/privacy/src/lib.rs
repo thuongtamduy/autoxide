@@ -198,7 +198,7 @@ impl Module for PrivacyModule {
             jobs: context.kernel()?,
             // Link trong thư theo khách (`privacy.link.subject_request`; kernel kiểm host).
             links: context
-                .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
+                .require::<autoxide_kernel::tenancy::SiteLinks>()
                 .map(|links| (*links).clone())
                 .unwrap_or_default(),
         };
@@ -226,7 +226,7 @@ impl Module for PrivacyModule {
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
-            context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
+            context.kernel::<autoxide_kernel::tenancy::TenantDirectory>()?,
         ))?;
         context.tools(tools::all(&service))?;
         context.provide::<dyn SubjectConsents>(service.clone())?;

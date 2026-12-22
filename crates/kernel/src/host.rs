@@ -139,13 +139,14 @@ pub mod testing {
     }
 
     /// The door to other tenants module `manifest` gets at start (`context.kernel::<TenantDirectory>()`), over
-    /// `registry`, for a test that builds a service by hand: it accepts only the cross-tenant reasons the manifest
-    /// declares, as in production.
+    /// `registry` and the plans of `entitlements`, for a test that builds a service by hand: it accepts only the
+    /// cross-tenant reasons the manifest declares, as in production.
     pub fn tenant_directory(
         registry: crate::tenancy::DatabaseRegistry,
         manifest: &crate::module::Manifest,
+        entitlements: crate::entitlement::EntitlementsHandle,
     ) -> crate::tenancy::TenantDirectory {
-        crate::tenancy::TenantDirectory::declared_by(registry, manifest)
+        crate::tenancy::TenantDirectory::declared_by(registry, manifest, entitlements)
     }
 
     /// The control-plane handle module `module` gets at start, for a test that builds a service by hand.

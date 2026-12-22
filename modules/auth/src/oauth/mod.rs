@@ -27,11 +27,11 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::http::Schema;
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::http::Reply;
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use serde_json::{Map, Value, json};
 
 pub(crate) use self::clients::{

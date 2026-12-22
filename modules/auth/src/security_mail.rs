@@ -24,9 +24,9 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, Event, EventHandler, Subscription};
 use autoxide_kernel::i18n::{Language, Translations};
+use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::Throttle;
-use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
 use serde_json::Value;
 use uuid::Uuid;
 

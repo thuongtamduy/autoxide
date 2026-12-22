@@ -35,7 +35,7 @@ pub(crate) struct Cleanup {
 /// chỉ của người khác không để lại tài khoản mãi, và chủ thật của địa chỉ đăng ký lại được.
 pub(crate) struct Signups {
     pub users: std::sync::Arc<crate::user::UserService>,
-    pub tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
+    pub tenants: autoxide_kernel::tenancy::TenantDirectory,
     pub days: u64,
 }
 

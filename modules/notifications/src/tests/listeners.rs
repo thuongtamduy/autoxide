@@ -278,7 +278,7 @@ pub(super) async fn inbox(app: &TestApp, who: &str) -> Vec<Value> {
     inbox["data"].as_array().unwrap().clone()
 }
 
-pub(super) fn mails_to(mails: &FakeMailer, to: &str) -> Vec<autoxide_kernel::unstable::mail::Mail> {
+pub(super) fn mails_to(mails: &FakeMailer, to: &str) -> Vec<autoxide_kernel::mail::Mail> {
     mails.sent().into_iter().filter(|mail| mail.to == to).collect()
 }
 

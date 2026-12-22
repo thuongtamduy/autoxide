@@ -7,16 +7,16 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::State;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::response::{Data, Problem};
-use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
-use autoxide_kernel::unstable::tenancy::{OptionalTenant, link_token, resolve_link_token};
+use autoxide_kernel::tenancy::{
+    CrossTenant, OptionalTenant, TenantContext, TenantDirectory, link_token,
+};
 use autoxide_testkit::http::StatusCode as TestStatus;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
-use axum::Extension;
 use axum::http::header;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
@@ -29,6 +29,9 @@ const MANAGE: &str = "kernel.domains.manage";
 /// `Host` của API như ở bản thật (`api.<nền tảng>`, không thuộc khách nào): mọi request HTTP/1.1 và qua reverse proxy
 /// đều có `Host`, nên test cũng gửi để không xanh nhờ thiếu nó.
 const API: &str = "api.platform.test";
+
+/// Lý do module thử mở khách nêu trong token.
+const REDEEM: CrossTenant = CrossTenant::new("probe.redeem", "Open the tenant a link token names.");
 
 /// Module thử: route công khai trả khách của request.
 struct Probe;
@@ -66,11 +69,11 @@ struct RedeemQuery {
     )
 )]
 async fn redeem(
-    Extension(registry): Extension<DatabaseRegistry>,
+    State(tenants): State<TenantDirectory>,
     OptionalTenant(tenant): OptionalTenant,
     axum::extract::Query(query): axum::extract::Query<RedeemQuery>,
 ) -> Result<Data<Value>, Error> {
-    match resolve_link_token(&registry, tenant.as_ref(), &query.token).await? {
+    match tenants.resolve_link_token(&REDEEM, tenant.as_ref(), &query.token).await? {
         Some((tenant, _)) => Ok(Data { data: json!({"tenant": tenant.slug()}) }),
         None => Err(Error::not_found("probe.token_invalid", "The token is wrong.")),
     }
@@ -78,14 +81,15 @@ async fn redeem(
 
 impl Module for Probe {
     fn manifest(&self) -> Manifest {
-        Manifest::new("probe", "")
+        Manifest::new("probe", "").cross_tenant([REDEEM])
     }
 
     fn start(
         &mut self,
         context: &mut autoxide_kernel::module::StartContext<'_>,
     ) -> Result<(), Error> {
-        context.routes(autoxide_kernel::routes![whoami, redeem])
+        let tenants = context.kernel::<TenantDirectory>()?;
+        context.routes(autoxide_kernel::routes![whoami, redeem].with_state(tenants))
     }
 }
 
@@ -514,7 +518,8 @@ async fn token_cua_khach_khac_tu_origin_cua_khach() {
         // Trực tiếp: request có khách `a` nhưng không đến từ trang của `a` (header, `Host`, credential) → token
         // vẫn thắng; chỉ khách giải từ origin của trang mới chặn (unit test ở `link_token`).
         let token = link_token(&b, "raw");
-        let found = resolve_link_token(app.registry(), Some(&a), &token).await.unwrap();
+        let tenants = app.tenant_directory(&Probe.manifest());
+        let found = tenants.resolve_link_token(&REDEEM, Some(&a), &token).await.unwrap();
         assert_eq!(found.map(|(tenant, _)| tenant.id()), Some(b.id()));
     })
     .await

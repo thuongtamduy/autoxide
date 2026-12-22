@@ -124,7 +124,7 @@ async fn login(app: &TestApp, email: &str) -> String {
 
 async fn setup(test: &TestDatabase) -> Setup {
     let services = crate::testing::services(test).await;
-    let mailer: Arc<dyn autoxide_kernel::unstable::mail::Mailer> = services.mails.clone();
+    let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
     let plan = Arc::new(Members {
         max: Mutex::new(100),
         used: Mutex::new(BTreeSet::new()),
@@ -135,7 +135,7 @@ async fn setup(test: &TestDatabase) -> Setup {
     let provider: Arc<dyn Entitlements> = plan.clone();
     let app = TestApp::builder(test)
         .tenant(TENANT)
-        .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
+        .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
         .provide::<dyn Entitlements>(provider)
         .module(crate::module())
         .build()

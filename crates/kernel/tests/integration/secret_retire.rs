@@ -267,8 +267,8 @@ async fn khoa_dan_xuat_giu_khoa_cu_khi_xoay() {
 /// (khoá cũ trong `AUTOXIDE_SECRET_KEY_PREVIOUS`); bỏ khoá cũ thì không còn.
 #[tokio::test]
 async fn url_webhook_cu_dung_duoc_khi_xoay_khoa() {
+    use autoxide_kernel::tenancy::link_token;
     use autoxide_kernel::unstable::provider::{ProviderAccounts, WebhookEndpoint, hmac_sha256};
-    use autoxide_kernel::unstable::tenancy::link_token;
     use base64::Engine as _;
 
     TestDatabase::run(async |test| {

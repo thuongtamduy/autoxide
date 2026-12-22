@@ -17,12 +17,12 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
+use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::TenantDirectory;
+use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::throttle::Throttle;
-use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
-use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -101,15 +101,13 @@ pub(crate) struct LoginLinks {
     pub translations: Translations,
     pub outbox: Outbox,
     /// Link theo tên miền của khách (`kernel.public_url`).
-    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
+    pub links: autoxide_kernel::tenancy::SiteLinks,
     /// Trang của giao diện, có `{token}`; `None`: mail chứa token.
     pub url: Option<String>,
     pub minutes: i64,
     pub tenants: TenantDirectory,
     /// Chống spam của form công khai (`AUTOXIDE_AUTH_ANTISPAM`).
     pub forms: crate::antispam::PublicForms,
-    /// Gói của khách: khách đang chỉ đọc theo gói thì link không nhận tài khoản chưa xác minh.
-    pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
 }
 
 impl LoginLinks {
@@ -247,12 +245,7 @@ impl LoginLinks {
         // để biết là ai.
         // Khách ghi được không (gói / trạng thái khách) đọc TRƯỚC transaction ghi (không đọc gói khi đang giữ khoá); chỉ
         // dùng khi link nhận tài khoản chưa xác minh.
-        let read_only = autoxide_kernel::unstable::tenancy::ensure_writable_from_token(
-            &tenant,
-            &self.entitlements,
-        )
-        .await
-        .err();
+        let read_only = self.tenants.ensure_writable(&tenant).await.err();
         let transaction = tenant.db().begin_write().await?;
         let peeked = tokens().peek(&transaction, &tenant, PURPOSE, raw).await?;
         if let Some(user_id) = peeked.and_then(|token| token.subject.parse::<Uuid>().ok()) {

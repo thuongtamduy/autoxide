@@ -201,6 +201,7 @@ impl StartContext<'_> {
             self.tenancy.clone(),
             self.module,
             self.cross_tenant.iter().copied(),
+            self.entitlements.clone(),
         )
     }
 

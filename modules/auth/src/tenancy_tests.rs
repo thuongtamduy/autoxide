@@ -8,9 +8,9 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
+use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSeed};
-use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -419,7 +419,7 @@ fn tenant_token_in_mail(services: &crate::testing::Services) -> String {
     let text = &sent.last().unwrap().text;
     text.split_whitespace()
         .find(|word| {
-            matches!(autoxide_kernel::unstable::tenancy::split_link_token(word),
+            matches!(autoxide_kernel::tenancy::split_link_token(word),
                 Some((Some(_), raw)) if raw.len() == 43)
         })
         .unwrap()

@@ -16,9 +16,9 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Later;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs, id_at, moment_before};
 use uuid::Uuid;
 

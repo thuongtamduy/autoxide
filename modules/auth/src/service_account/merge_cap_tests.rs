@@ -6,9 +6,9 @@
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
+use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::{OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, TenantRelocations};
 use autoxide_testkit::{FakeMailer, TestApp, TestDatabase, all_tenants};
 use serde_json::json;

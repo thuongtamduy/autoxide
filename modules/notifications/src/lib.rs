@@ -171,7 +171,7 @@ impl Module for NotificationsModule {
                 .optional::<dyn autoxide_kernel::unstable::access::PermissionHolders>()?,
             permissions: context.permissions().clone(),
             tenants: context.require::<autoxide_kernel::unstable::tenancy::TenantAdmin>().ok(),
-            mailer: context.require::<dyn autoxide_kernel::unstable::mail::Mailer>().ok(),
+            mailer: context.require::<dyn autoxide_kernel::mail::Mailer>().ok(),
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
             web_push: context.require::<dyn autoxide_kernel::unstable::push::WebPushSender>().ok(),
             mobile_push: context
@@ -186,16 +186,15 @@ impl Module for NotificationsModule {
                 .unwrap_or_default(),
             links: link::Links::new(
                 context
-                    .require::<autoxide_kernel::unstable::public_url::PublicUrl>()
+                    .require::<autoxide_kernel::public_url::PublicUrl>()
                     .ok()
                     .and_then(|url| url.base().ok().map(str::to_owned)),
                 context
-                    .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
+                    .require::<autoxide_kernel::tenancy::SiteLinks>()
                     .map(|links| (*links).clone())
                     .unwrap_or_default(),
                 &self.config.link_hosts,
             ),
-            entitlements: context.kernel()?,
             test_throttle: Throttle::new(
                 "notifications",
                 TEST_SENDS_PER_HOUR,

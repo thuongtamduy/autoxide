@@ -211,11 +211,7 @@ pub(super) async fn writer(
     client: &autoxide_kernel::http::ClientInfo,
 ) -> Result<ScimCaller, ScimError> {
     let caller = caller(state, headers, client).await?;
-    autoxide_kernel::unstable::tenancy::ensure_writable_from_token(
-        &caller.tenant,
-        &state.scim.entitlements,
-    )
-    .await?;
+    state.scim.tenants.ensure_writable(&caller.tenant).await?;
     Ok(caller)
 }
 

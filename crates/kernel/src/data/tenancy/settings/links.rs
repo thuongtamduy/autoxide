@@ -391,9 +391,33 @@ pub(crate) async fn check_link(
     Ok(Ok(()))
 }
 
-/// Per-tenant links in mail. Cheap to clone. Modules get the kernel's instance with
-/// `context.require::<SiteLinks>()`; [`SiteLinks::new`] (no domain check) and the default (no per-tenant
-/// configuration, for hand-built tests) remain.
+/// Links in mail to pages of the tenant's own site. Cheap to clone. A module takes the kernel's instance in `start`:
+/// `context.require::<SiteLinks>()`. The default value knows no per-tenant setting (every link is the server's, what
+/// tenants set is ignored), only for tests that build a service by hand.
+///
+/// Ask for the link when the mail is written, never store it: the tenant's domain is checked again on each call.
+///
+/// ```
+/// use autoxide_kernel::error::Error;
+/// use autoxide_kernel::tenancy::{SiteLinks, TenantContext, TenantSetting, link_token};
+///
+/// const CONFIRM_PAGE: TenantSetting = TenantSetting::link(
+///     "news.link.confirm",
+///     "Page where a subscriber confirms the address, with `{token}`. Unset: the server's AUTOXIDE_NEWS_CONFIRM_URL.",
+///     &["{token}"],
+/// );
+///
+/// /// The confirmation link of one mail; `None` when neither the tenant nor the server has such a page.
+/// async fn confirm_link(
+///     links: &SiteLinks,
+///     tenant: &TenantContext,
+///     server: Option<&str>,
+///     raw: &str,
+/// ) -> Result<Option<String>, Error> {
+///     let page = links.link(tenant, &CONFIRM_PAGE, server).await?;
+///     Ok(page.map(|page| page.replace("{token}", &link_token(tenant, raw))))
+/// }
+/// ```
 #[derive(Clone, Default)]
 pub struct SiteLinks {
     settings: Option<Arc<dyn TenantSettings>>,
@@ -403,6 +427,7 @@ pub struct SiteLinks {
 impl SiteLinks {
     /// Links that follow `kernel.public_url` and the link settings, without the domain registry: a link setting
     /// is trusted only on the address of `kernel.public_url`.
+    #[autoxide_macros::unstable_pub]
     pub fn new(settings: Arc<dyn TenantSettings>) -> Self {
         SiteLinks { settings: Some(settings), trust: LinkTrust::default() }
     }
@@ -414,6 +439,7 @@ impl SiteLinks {
 
     /// `template` (the server's configured address, may contain `{token}`) for tenant `tenant`: its head
     /// replaced by the tenant's `kernel.public_url`, when set.
+    #[autoxide_macros::unstable_pub]
     pub async fn rewrite(&self, tenant: &TenantContext, template: &str) -> Result<String, Error> {
         let Some(settings) = &self.settings else { return Ok(template.to_owned()) };
         // Giá trị sai dạng, hay host là tên miền đã xác minh của khách KHÁC: dùng địa chỉ của máy chủ.
@@ -423,8 +449,12 @@ impl SiteLinks {
 
     /// The link template for `setting` (a [`TenantSetting::link`]) at tenant `tenant`, placeholders not yet
     /// filled: the tenant's own template when set and still valid, otherwise `server` (the server's
-    /// configured address) through [`rewrite`](Self::rewrite); `None` when neither exists (the feature that
-    /// needs the link is off for this tenant).
+    /// configured address) with its scheme and host replaced by the tenant's `kernel.public_url`, when that is set and
+    /// still valid; `None` when neither exists (the feature that needs the link is off for this tenant).
+    ///
+    /// Valid means the host is the tenant's right now: with many tenants, a domain this tenant has verified, or
+    /// the platform's own host. A domain the tenant lost, or that another tenant verified since, is not used (a warning
+    /// is logged), so a token never reaches a site of someone else.
     pub async fn link(
         &self,
         tenant: &TenantContext,
@@ -455,6 +485,7 @@ impl SiteLinks {
     /// mode, still a domain this tenant has verified right now; `None` otherwise (unset, or the domain was lost
     /// or moved to another tenant — then a warning is logged and the caller falls back to the server's
     /// configuration).
+    #[autoxide_macros::unstable_pub]
     pub async fn own_domain(
         &self,
         tenant: &TenantContext,

@@ -511,6 +511,32 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 `Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`;
 `context.badge_source(kind, &["seller"], resolver)` gives author badges (stable codes).
 
+## Mail and links in mail
+
+Take `context.require::<dyn Mailer>()` and `context.require::<SiteLinks>()` in `start` (register after `mail`; no feature
+needed).
+
+- **Send with the write it belongs to:** `mailer.send_in(&transaction, &tenant, mail)` in the transaction that inserts
+  the row: rolled back, nothing is sent; committed, it is queued once. No job of your own. An
+  attachment that cannot be read shows only after the commit (dead-letter queue), not to the caller, and mail with a
+  private recipient is refused: use `send` for those. `mailer.send(&tenant, mail)`
+  is for mail that follows from no write; never call it while holding a transaction.
+- **Text:** a `MailTemplate` (English in code, translations in `locales/`). `Mail::dedupe_key("<module>.<kind>:<id>")`
+  drops a repeat and comes back in the event `mail::DELIVERY_FAILED`, which never carries the address: use the id of
+  your own row to find the recipient, and stop mailing it only when `hard` is `true`.
+- **Link to a page of the tenant's site:** `SiteLinks::link` with a `TenantSetting::link`, asked for each mail: it checks
+  the tenant's domain again and falls back to the server's page.
+- **Link to the API itself** (one-click unsubscribe, RFC 8058): `PublicUrl::link`; the mailbox POSTs to it with no
+  header, so the token must carry the tenant.
+- **Token:** `random_token(32)`, store `sha256(raw)` with an expiry in the tenant's table, put `link_token(&tenant,
+  &raw)` in the link. The endpoint is a `public` `POST` (mail scanners open every
+  link with `GET`: the page of the link sends the `POST`), takes `OptionalTenant`, and in this order: `resolve_link_token` (a
+  reason declared in `Manifest::cross_tenant`), look the hash up in the tenant returned through `read_latest()` (not
+  expired, not used), `TenantDirectory::ensure_writable`, then an `UPDATE … WHERE used_at IS NULL` that must change one
+  row. Every failure before `ensure_writable` gets one and the same error. Withdrawing consent must work in a read-only
+  tenant too: skip `ensure_writable` there and mark the route with `Routes::allowed_while_read_only`.
+  Example: `crates/kernel/tests/integration/tenant_link_tokens.rs`.
+
 ## Personal data
 
 - Implement `PersonalData` (the user's data as JSON, no secrets) and contribute it: it appears in
@@ -708,7 +734,7 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 - Work that runs later as a person: `.publish_users()` on the builder, then `app.users()` demotes (`set`), removes
   (`remove`), revokes an API key (`revoke`) or signs out (`sign_in` before the request, `end_session` after), and
   `PrincipalSnapshot::recheck` must refuse the work (`crates/testkit/tests/integration/sessions.rs`).
-- Fakes: `FakeTenantSettings`; of experimental contracts, behind the test kit's `unstable` feature: `FakeMailer`,
+- Fakes: `FakeTenantSettings`, `FakeMailer`; of experimental contracts, behind the test kit's `unstable` feature:
   `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
   and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature
   (dev-dependency only).

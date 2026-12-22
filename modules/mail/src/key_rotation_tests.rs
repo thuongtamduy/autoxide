@@ -85,7 +85,7 @@ async fn tra_duoc_dong_ghi_bang_khoa_goc_cu() {
 #[tokio::test]
 async fn khoa_chong_trung_on_dinh_qua_xoay_khoa() {
     use autoxide_kernel::job::{EnqueueOptions, JobQueue};
-    use autoxide_kernel::unstable::mail::{Mail, Mailer};
+    use autoxide_kernel::mail::{Mail, Mailer};
     const OLD: &str = "old-root-key-for-the-mail-dedupe-test-0123456789";
     const NEW: &str = "new-root-key-for-the-mail-dedupe-test-0123456789";
     TestDatabase::run(async |test| {

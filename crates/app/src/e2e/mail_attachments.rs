@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::unstable::mail::{Mail, Mailer};
+use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

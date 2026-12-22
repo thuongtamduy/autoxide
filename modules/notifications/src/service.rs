@@ -12,13 +12,14 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
+use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::throttle::Throttle;
-use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
 use autoxide_kernel::unstable::sms::SmsSender;
-use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantDirectory};
+use autoxide_kernel::unstable::tenancy::TenantAdmin;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -115,8 +116,6 @@ pub(crate) struct NotificationsService {
     pub private_sent: Throttle,
     /// Kiểm link người gọi đưa vào; đổi link tương đối thành link đầy đủ cho kênh ngoài.
     pub links: crate::link::Links,
-    /// Gói của khách: link huỷ nhận (khách lấy từ token) không ghi vào khách chỉ đọc.
-    pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
 }
 
 /// Kết quả từ các dòng tin của một thông báo.

@@ -190,7 +190,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
     };
     let (tools, resources, prompts) = mcp;
     let public_url = modules
-        .api::<autoxide_kernel::unstable::public_url::PublicUrl>()
+        .api::<autoxide_kernel::public_url::PublicUrl>()
         .and_then(|url| url.base().ok().map(str::to_owned));
     let mut extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(authenticator)

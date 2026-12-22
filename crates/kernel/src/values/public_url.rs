@@ -14,16 +14,38 @@ pub(crate) const PUBLIC_URL: Setting = Setting::new(
 .stable()
 .with_example("https://api.example.com");
 
-/// The API's public URL, if configured.
+/// The API's public URL (`AUTOXIDE_HTTP_PUBLIC_URL`), if configured: `context.require::<PublicUrl>()` in `start`.
+///
+/// For links back to the API itself, the same for every tenant. A link to a page of the tenant's site goes through
+/// [`SiteLinks`](crate::tenancy::SiteLinks) instead.
+///
+/// ```
+/// use autoxide_kernel::error::Error;
+/// use autoxide_kernel::mail::Mail;
+/// use autoxide_kernel::public_url::PublicUrl;
+///
+/// /// Adds the one-click unsubscribe headers (RFC 8058: the link must be `https`).
+/// fn with_unsubscribe(mail: Mail, api: &PublicUrl, token: &str) -> Result<Mail, Error> {
+///     let link = api.link(&format!("/api/v1/news/unsubscribe/{token}"))?;
+///     if !link.starts_with("https://") {
+///         return Ok(mail);
+///     }
+///     Ok(mail
+///         .header("List-Unsubscribe", format!("<{link}>"))
+///         .header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click"))
+/// }
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PublicUrl(Option<String>);
 
 impl PublicUrl {
+    /// The address `url` (no trailing `/`); in a program take the kernel's instance instead.
+    #[autoxide_macros::unstable_pub]
     pub fn new(url: Option<String>) -> Self {
         PublicUrl(url)
     }
 
-    /// The base URL (no trailing `/`), or an error that says which variable to set.
+    /// The base URL (no trailing `/`), or `public_url_missing` (503), which says which variable to set.
     pub fn base(&self) -> Result<&str, Error> {
         self.0.as_deref().ok_or_else(|| {
             Error::unavailable(
@@ -34,7 +56,8 @@ impl PublicUrl {
         })
     }
 
-    /// Absolute link to `path` (starting with `/`, e.g. `/api/v1/auth/invitations/accept`).
+    /// Absolute link to `path` (starting with `/`, e.g. `/api/v1/auth/invitations/accept`); fails like
+    /// [`base`](Self::base).
     pub fn link(&self, path: &str) -> Result<String, Error> {
         Ok(format!("{}{path}", self.base()?))
     }

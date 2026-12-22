@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
-use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};

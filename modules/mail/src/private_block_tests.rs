@@ -4,10 +4,10 @@
 use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 

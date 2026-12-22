@@ -18,12 +18,12 @@ use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
 use autoxide_kernel::db::{Handle, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::security::{
     AuditAnchor, Checkpoint, DataKey, DataKeys, DataKeysOn, KeyKind,
 };
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use crate::chain::{self, HEAD};
 use crate::entity::{AuditEntry, ChainHead};

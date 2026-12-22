@@ -12,9 +12,9 @@ use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::http::{IsHead, StreamedDownload};
-use autoxide_kernel::unstable::tenancy::link_token;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

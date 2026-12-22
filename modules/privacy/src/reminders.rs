@@ -15,9 +15,10 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{CrossTenant, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::tenancy::{TenantDirectory, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use uuid::Uuid;
 
 use crate::entity::{Breach, Dossier, Request};

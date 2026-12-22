@@ -63,13 +63,13 @@ async fn setup(
     plan: Arc<Plan>,
 ) -> (TestApp, crate::testing::Services, String) {
     let services = crate::testing::services(test).await;
-    let mailer: Arc<dyn autoxide_kernel::unstable::mail::Mailer> = services.mails.clone();
+    let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
     let provider: Arc<dyn Entitlements> = plan;
     let app = TestApp::builder(test)
         .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
         .setting("AUTOXIDE_AUTH_LOGIN_LINK", "true")
         .tenant(TENANT)
-        .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
+        .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
         .provide::<dyn Entitlements>(provider)
         .module(crate::module())
         .build()
@@ -133,7 +133,7 @@ pub(crate) fn link_token(services: &crate::testing::Services) -> String {
     text.split(|c: char| c.is_whitespace() || c == '=' || c == '"')
         .find(|word| {
             matches!(
-                autoxide_kernel::unstable::tenancy::split_link_token(word),
+                autoxide_kernel::tenancy::split_link_token(word),
                 Some((Some(_), raw)) if raw.len() >= 32
             )
         })
