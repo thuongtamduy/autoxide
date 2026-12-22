@@ -20,6 +20,7 @@ use axum::extract::{Query, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, Method, header};
 use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use tower::ServiceExt;
 use utoipa::ToSchema;
@@ -28,7 +29,7 @@ use utoipa_axum::routes;
 
 use crate::access::Principal;
 use crate::error::{Error, FieldError};
-use crate::http::ValidJson;
+use crate::http::{NoStore, ValidJson};
 use crate::response::{Data, Problem};
 use crate::sync::SyncResource;
 
@@ -207,7 +208,10 @@ pub(crate) struct BatchResult {
 /// the current record. Each write needs the permission of its endpoint. Each write counts as one
 /// request against the rate limits (per address, per API key, per tenant), on top of the batch
 /// request: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its
-/// result and is not run; send it again later with the same key.
+/// result and is not run; send it again later with the same key. The answer of the batch
+/// itself is not kept. With the results in hand, send again only the writes that answered `429` or
+/// `503`; if the answer was lost, send the whole batch again. Either way use a new `Idempotency-Key`
+/// header and keep the `idempotency_key` of each write.
 #[utoipa::path(
     post,
     path = "/sync/batch",
@@ -226,7 +230,7 @@ async fn sync_batch(
     _principal: Principal,
     parts: Parts,
     ValidJson(input): ValidJson<BatchRequest>,
-) -> Result<Data<Vec<BatchResult>>, Error> {
+) -> Result<Response, Error> {
     check(&state.resources, &input)?;
     let router = state.router.get().ok_or_else(|| Error::internal("sync router not ready"))?;
     // Hạn chót của mọi lệnh, trước hạn của cả request lô một khoảng: lệnh đang chạy bị cắt BÊN TRONG lớp idempotency
@@ -241,7 +245,12 @@ async fn sync_batch(
         }
         results.push(run(router, &parts, operation, deadline).await?);
     }
-    Ok(Data { data: results })
+    // Response lô không bao giờ được lưu, cả ở lớp idempotency bao ngoài (như response GraphQL): nó gộp thân của từng
+    // lệnh, mà mỗi lệnh đã giữ kết quả theo key riêng và theo đúng luật của route đó (`no-store`, lỗi tạm, chờ duyệt).
+    // Gửi lại cùng header thì từng lệnh tự trả lời: đã xong thì phát lại, chưa chạy hay lỗi tạm thì chạy.
+    let mut response = NoStore(Data { data: results }).into_response();
+    response.extensions_mut().insert(super::idempotency::RetryLater);
+    Ok(response)
 }
 
 /// Validates the whole batch before running any command; reports every error at once.
