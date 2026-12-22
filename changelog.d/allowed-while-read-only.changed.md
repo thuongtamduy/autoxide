@@ -4,4 +4,5 @@
 - While a tenant is read-only, a person's rights keep working: deleting one's own account (`auth`), the one-click
   unsubscribe link and turning notifications off (`notifications`), suppressing an address and recording complaints or
   bounces (`mail`), withdrawing consent, requests about personal data, handling them and erasing a subject (`privacy`).
-  Giving consent or turning notifications on is still refused (`403 tenant_read_only`).
+  Giving consent, turning notifications on and staff deleting a user's account are still refused
+  (`403 tenant_read_only`).

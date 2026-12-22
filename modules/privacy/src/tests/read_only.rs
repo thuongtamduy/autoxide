@@ -5,11 +5,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
 use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::tenancy::{OrgId, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::accounts::ACCESS_REVOKED;
 use autoxide_kernel::unstable::entitlement::{
@@ -100,12 +101,18 @@ async fn check(by_plan: bool) {
     TestDatabase::run(async |test| {
         let plan = Arc::new(Plan::default());
         let outbox = Arc::new(Mutex::new(None));
+        // Đủ mọi quyền nhưng chỉ ở một nhánh, không ở gốc của khách.
+        let grants = ALL.map(|name| {
+            (name.to_owned(), Grant::new(OrgId::from_uuid(Uuid::now_v7()), Scope::Subtree))
+        });
+        let branch = Principal::with_grants(Uuid::from_u128(0xb4a), grants);
         let entitlements: Arc<dyn Entitlements> = plan.clone();
         let app = TestApp::builder(test)
             .tenant("acme")
             .user("platform", 1, &["kernel.tenants.manage", "kernel.tenants.read"])
             .user_in("acme", "ada", ADA, &[])
             .user_in("acme", "dpo", DPO, &ALL)
+            .principal_in("acme", "branch", branch)
             .provide::<dyn Entitlements>(entitlements)
             .module(Accounts(outbox.clone()))
             .module(crate::module())
@@ -143,7 +150,7 @@ async fn check(by_plan: bool) {
         });
         let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        let guarded = body["data"]["id"].as_str().unwrap().parse().unwrap();
+        let guarded: Uuid = body["data"]["id"].as_str().unwrap().parse().unwrap();
         let mails = app.api::<dyn ContactConfirmations>().unwrap();
         let contact = mails.contact_confirmation(&tenant, guarded).await.unwrap().unwrap().token;
 
@@ -214,13 +221,36 @@ async fn check(by_plan: bool) {
                 |granted: bool| json!({"granted": granted, "notice_version": 1, "channel": "call"});
             let (status, refused) = rest(&app, "PUT", &path, "dpo", Some(answer(true))).await;
             assert_eq!((status, refused["code"].as_str()), read_only, "{path}");
+            let (_, refused) = rest(&app, "PUT", &path, "branch", Some(answer(true))).await;
+            assert_eq!(refused["code"], "org_out_of_scope", "{path}");
             let (status, body) = rest(&app, "PUT", &path, "dpo", Some(answer(false))).await;
             assert_eq!(status, StatusCode::OK, "{path}: {body}");
         }
+        let body = json!({"user_id": ada, "kind": "access", "channel": "paper"});
+        let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let body = json!({"kind": "email", "value": EMAIL});
+        let (status, body) = rest(&app, "POST", "/subjects/resolve", "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let path = format!("/requests/{asked}");
+        let (status, body) =
+            rest(&app, "PATCH", &path, "dpo", Some(json!({"responded": true}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
         let extend = json!({"days": 1, "reason": "Another system holds a copy."});
-        let path = format!("/requests/{asked}/extend");
-        let (status, body) = rest(&app, "POST", &path, "dpo", Some(extend)).await;
-        assert_ne!(body["code"], "tenant_read_only", "{status} {body}");
+        let steps = [
+            ("extend", Some(extend)),
+            ("export", None),
+            ("close", Some(json!({"outcome": "completed", "resolution": "Deleted."}))),
+        ];
+        for (step, body) in steps {
+            let (status, body) = rest(&app, "POST", &format!("{path}/{step}"), "dpo", body).await;
+            assert_eq!(status, StatusCode::OK, "{step}: {body}");
+        }
+        // Địa chỉ đã xác nhận bằng link ở trên: nhân sự xác nhận lại vẫn tới được handler.
+        let path = format!("/requests/{guarded}/contact/confirm");
+        let reason = json!({"reason": "Came in person."});
+        let (_, body) = rest(&app, "POST", &path, "dpo", Some(reason)).await;
+        assert_ne!(body["code"], "tenant_read_only", "{body}");
         let (status, body) = rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
         // Dấu không thay cho permission.

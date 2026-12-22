@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_testkit::http::StatusCode;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
 
@@ -44,6 +44,7 @@ async fn app(test: &TestDatabase, outbox: &Outbox) -> TestApp {
         .user_in("a", "admin-a", 1, ALL)
         .user_in("b", "admin-b", 2, ALL)
         .user_in("a", "reader-a", 3, &["mail.bounces.read"])
+        .user("platform", 4, &["kernel.tenants.manage", "kernel.tenants.read"])
         .module(crate::module())
         .build()
         .await
@@ -490,6 +491,32 @@ async fn phan_hoi_qua_mcp() {
         let unknown = json!({"email": "x@example.com", "kind": "soft_bounce"});
         let unknown = mcp.call_tool(tool("mail.record_mail_feedback", unknown)).await;
         assert!(unknown.is_err() || unknown.is_ok_and(|result| result.is_error == Some(true)));
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách chỉ đọc: người nhận từ chối thư thì vẫn ghi được (chặn tay, khiếu nại); gỡ chặn là việc thường nên bị từ chối.
+#[tokio::test]
+async fn khach_chi_doc_van_chan_dia_chi_va_ghi_khieu_nai() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let path = format!("/api/v1/kernel/tenants/{}", app.tenant("a").await.unwrap().id());
+        let locked = app.patch(&path).token("platform").json(json!({"read_only": true}));
+        assert_eq!(locked.send().await.unwrap().status_code(), StatusCode::OK);
+        for (path, body) in [
+            ("bounces/suppress", json!({"email": "ada@example.com"})),
+            ("feedback", json!({"email": "bob@example.com", "kind": "complaint"})),
+        ] {
+            let request = app.post(&format!("/api/v1/mail/{path}")).token("admin-a").json(body);
+            let answer = request.send().await.unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{path}: {}", answer.text());
+        }
+        let ada = record(&app, "admin-a", "ada@example.com").await;
+        let path = format!("/api/v1/mail/bounces/{}", ada["id"].as_str().unwrap());
+        let answer = app.request(Method::DELETE, &path).token("admin-a").send().await.unwrap();
+        assert_eq!(answer.json()["code"], "tenant_read_only", "{}", answer.text());
     })
     .await
     .unwrap();

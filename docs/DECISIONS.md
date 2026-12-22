@@ -2267,7 +2267,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền);
   NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi). Do AI rà, nguồn ở mục "Căn cứ và phạm vi" (chương
   Dữ liệu cá nhân) và "Căn cứ chống thư rác" (`mail`).
-  Giới hạn: tool MCP ghi vẫn bị chặn (dùng REST); sổ sự cố và hồ sơ của `privacy`, admin xoá tài khoản người khác vẫn chặn.
+  Giới hạn: vẫn chặn, người vận hành phải mở ghi để làm: tool MCP ghi (dùng REST), duyệt lệnh của AI agent, admin xoá tài
+  khoản người khác, xoá bản ghi dội (cũng là gỡ chặn), ghi ngày sinh của chủ thể, sổ sự cố và hồ sơ của `privacy`.
 - **Tạm khoá tách khỏi chỉ đọc**: khách chỉ đọc vẫn cho đăng nhập, đặt lại mật khẩu, link trong thư, rút đồng ý.
 - **Thứ tự từ chối như nhau ở REST và MCP**, lỗi không tự hết trước `quota_exhausted`, vì 429 + `Retry-After` hứa "chờ
   là được".

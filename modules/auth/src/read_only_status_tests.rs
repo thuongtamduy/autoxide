@@ -130,6 +130,15 @@ async fn khach_chi_doc_moi_duong_dang_nhap_nhu_nhau() {
         let (status, body) = post(&app, "/api/v1/auth/login", login, true).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let token = body["data"]["access_token"].as_str().unwrap();
+        let answer = app
+            .post("/api/v1/auth/me/reauth")
+            .header("authorization", &format!("Bearer {token}"))
+            .json(json!({"method": "password", "password": PASSWORD}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        let token = answer.json()["data"]["access_token"].as_str().unwrap().to_owned();
         let request = app
             .request(Method::DELETE, "/api/v1/auth/me")
             .header("authorization", &format!("Bearer {token}"));

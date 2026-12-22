@@ -595,7 +595,8 @@ pub(super) async fn record_user_consent(
     Path((user_id, purpose_id)): Path<(Uuid, Uuid)>,
     ValidJson(input): ValidJson<ConsentRequest>,
 ) -> Result<Data<ConsentStateResponse>, Error> {
-    principal.require(&CONSENTS_RECORD)?;
+    // Đủ quyền ở nút gốc rồi mới xét khách chỉ đọc: người không đủ quyền không biết trạng thái của khách.
+    principal.require_at_root(&CONSENTS_RECORD)?;
     answers.allow(&tenant, input.granted).await?;
     let input = input.input(purpose_id, "");
     let state = answers.service.record_consent_for(&tenant, &principal, user_id, input).await?;
