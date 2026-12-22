@@ -8,19 +8,27 @@ use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::time::Timestamp;
 use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, OnConflict, Query};
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, OnConflict, Query};
 
+use crate::database::Database;
 use crate::error::Error;
 use crate::secret::sha256;
-use crate::tenancy::TenantContext;
+use crate::tenancy::TenantId;
 
-/// Result of inserting a nonce.
+/// Longest `result` stored with a nonce, in characters.
+pub(super) const RESULT_MAX: usize = 255;
+
+/// Result of [`Checked::claim`](super::Checked::claim).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use = "on `Claim::Replay` the transaction must be rolled back, or the token makes a second record"]
 pub enum Claim {
     /// First time: a new submission.
     New,
-    /// Already submitted; carries the `result` stored the first time (e.g. a record ID) to return.
-    Replay { result: Option<String> },
+    /// This token was already used: roll back and answer as the first time.
+    Replay {
+        /// What the first submission stored (e.g. the id of its record).
+        result: Option<String>,
+    },
 }
 
 pub(crate) fn table_name(module: &str) -> String {
@@ -30,14 +38,14 @@ pub(crate) fn table_name(module: &str) -> String {
 /// Whether `nonce` has already been accepted (the submission was sent before); a read, no write.
 pub(crate) async fn exists<C: ConnectionTrait>(
     connection: &C,
-    tenant: &TenantContext,
+    tenant: TenantId,
     module: &str,
     nonce: &str,
 ) -> Result<bool, Error> {
     let select = Query::select()
         .expr(Expr::val(1))
         .from(Alias::new(table_name(module)))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
         .and_where(Expr::col(Alias::new("nonce_hash")).eq(sha256(nonce)))
         .to_owned();
     Ok(connection.query_one(&select).await?.is_some())
@@ -46,7 +54,7 @@ pub(crate) async fn exists<C: ConnectionTrait>(
 /// Inserts `nonce` (hashed) with the `result` of this submission; kept until `expires_at`.
 pub(crate) async fn claim<C: ConnectionTrait>(
     connection: &C,
-    tenant: &TenantContext,
+    tenant: TenantId,
     module: &str,
     nonce: &str,
     result: Option<&str>,
@@ -54,7 +62,7 @@ pub(crate) async fn claim<C: ConnectionTrait>(
 ) -> Result<Claim, Error> {
     let table = Alias::new(table_name(module));
     let hash = sha256(nonce);
-    let id = tenant.id().as_uuid();
+    let id = tenant.as_uuid();
     let insert = Query::insert()
         .into_table(table.clone())
         .columns(["tenant_id", "nonce_hash", "result", "expires_at"].map(Alias::new))
@@ -86,28 +94,41 @@ pub(crate) async fn claim<C: ConnectionTrait>(
     Ok(Claim::Replay { result })
 }
 
-/// Deletes nonces (of every tenant) that expired before `before`.
-pub(crate) async fn purge<C: ConnectionTrait>(
-    connection: &C,
-    module: &str,
-    before: Timestamp,
-) -> Result<u64, Error> {
-    let delete = Query::delete()
-        .from_table(Alias::new(table_name(module)))
-        .and_where(Expr::col(Alias::new("expires_at")).lt(before))
-        .to_owned();
-    Ok(connection.execute(&delete).await?.rows_affected())
+/// Deletes the expired nonces of every `<module>_antispam_nonces` table of `database` (found in the catalog: modules
+/// turned off included). The job worker calls it in its hourly clean-up of every database. Returns the number of rows
+/// deleted.
+pub(crate) async fn purge_all(database: &Database) -> Result<u64, Error> {
+    let now = Timestamp::now();
+    let mut deleted = 0;
+    for table in crate::data::helper_rows::tables_ending_in(database, "_antispam_nonces").await? {
+        // Như `throttle::purge_all`: một bảng lạ không chặn các bảng khác; kết nối ghi thô nên mỗi lô tự commit.
+        // tenant-scope: dọn theo hạn mọi khách của database, không đọc dữ liệu nào ra.
+        let expired = Condition::all().add(Expr::col(Alias::new("expires_at")).lt(now));
+        match crate::db::delete_in_batches(
+            database.write(),
+            &table,
+            &["tenant_id", "nonce_hash"],
+            expired,
+        )
+        .await
+        {
+            Ok(count) => deleted += count,
+            Err(error) => {
+                tracing::warn!(table = %table, error = %error, "purging a form token table failed")
+            }
+        }
+    }
+    Ok(deleted)
 }
 
-/// Adds the steps that create the table `<module>_antispam_nonces` to `plan`. A module that receives public
-/// submissions through [`super::SpamGuard`] calls it in the `up` of its migration, and [`drop_table`] in its `down`.
-pub fn create_table(plan: &mut Plan, module: &str) {
+/// Adds the steps that create the table `<module>_antispam_nonces` to `plan` (`HelperTable::AntispamNonces`).
+pub(crate) fn create_table(plan: &mut Plan, module: &str) {
     let table = table_name(module);
     plan.create_table(
         Table::new(&table)
             .column(schema::uuid("tenant_id"))
             .column(schema::string_len("nonce_hash", 64))
-            .column(schema::string_len_null("result", 255))
+            .column(schema::string_len_null("result", 255 /* `RESULT_MAX` */))
             .column(schema::timestamp_with_time_zone("expires_at"))
             .primary_key(["tenant_id", "nonce_hash"]),
     );
@@ -116,6 +137,6 @@ pub fn create_table(plan: &mut Plan, module: &str) {
 }
 
 /// Adds the step that drops the table `<module>_antispam_nonces` to `plan`.
-pub fn drop_table(plan: &mut Plan, module: &str) {
+pub(crate) fn drop_table(plan: &mut Plan, module: &str) {
     plan.drop_table(table_name(module));
 }

@@ -18,8 +18,8 @@ pub struct Tenant {
     /// request answers `404 tenant_not_found`).
     #[schema(example = "active")]
     pub status: String,
-    /// Read-only: its data can be read (and its users can sign in and export), but every change
-    /// is refused with `403 tenant_read_only`. Independent of `status`. Always present.
+    /// Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
+    /// deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
     #[serde(default)]
     #[schema(required = true)]
     pub read_only: bool,
@@ -225,8 +225,8 @@ pub struct TenantChanges {
     /// `active` or `suspended`. A suspended tenant refuses every request, reads included.
     #[schema(example = "suspended")]
     pub status: Option<String>,
-    /// `true`: the tenant can only read (its users still sign in and export their data), every
-    /// change is refused with `403 tenant_read_only`; `false`: writable again. Independent of
+    /// `true`: the tenant can only read (its users still sign in, export their data, withdraw consent and have their
+    /// data deleted), other changes are refused with `403 tenant_read_only`; `false`: writable again. Independent of
     /// `status`. The platform tenant cannot be made read-only.
     pub read_only: Option<bool>,
     /// Why (1 to 500 characters), kept with the change in the audit log (event

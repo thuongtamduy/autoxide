@@ -1,6 +1,7 @@
 //! Test qua REST của lượt tải lên (cả hai database): client gửi nội dung tới đích được cấp mà không đăng nhập; nhiều
 //! phần với job; cách ly khách (lượt và link của khách này không dùng được ở khách khác); loại thật.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -210,6 +211,77 @@ async fn cach_ly_khach() {
         assert!(shared.get(&key).await.unwrap().is_some(), "content under tenant a's prefix");
         let theirs = app.get(&format!("/api/v1/files/{id}")).token("bob").send().await.unwrap();
         assert_eq!(theirs.status_code(), StatusCode::NOT_FOUND);
+    })
+    .await
+    .unwrap();
+}
+
+/// Phần gửi về máy chủ có trần thân riêng (cỡ phần lớn nhất), không theo mức chung của request JSON.
+#[tokio::test]
+async fn phan_lon_hon_muc_chung_van_nhan() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
+            .setting("AUTOXIDE_FILES_UPLOAD_PART_BYTES", "4096")
+            .setting("AUTOXIDE_HTTP_BODY_LIMIT_BYTES", "1024")
+            .user("ada", 0xada, &["files.upload"])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let (status, body) =
+            upload_http(&app, "ada", "a.txt", "text/plain", "x".repeat(4096).as_bytes()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let path = format!("/api/v1/files/uploads/{}/parts/1?token=x", Uuid::now_v7());
+        let long = app.put(&path).header("content-length", "99999999").send().await.unwrap();
+        assert_eq!(long.status_code(), StatusCode::PAYLOAD_TOO_LARGE, "{}", long.text());
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách chỉ đọc: người cầm link đúng nhận `tenant_read_only` và không phần nào được giữ; token bịa vẫn như mọi token
+/// sai. Khách ghi được lại thì cùng link dùng được.
+#[tokio::test]
+async fn khach_chi_doc_khong_nhan_noi_dung() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
+            .tenant("a")
+            .user_in("a", "ada", 0xada, &["files.upload"])
+            .user("platform", 9, &["kernel.tenants.operate", "kernel.tenants.manage"])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.tenant("a").await.unwrap();
+        let start = json!({"name": "a.txt", "content_type": "text/plain", "size": 3});
+        let answer =
+            app.post("/api/v1/files/uploads").token("ada").json(start).send().await.unwrap();
+        let url = answer.json()["data"]["target"]["url"].as_str().unwrap().to_owned();
+        let read_only = async |on: bool| {
+            let path = format!("/api/v1/kernel/tenants/{}", tenant.id());
+            let body = json!({"read_only": on});
+            let answer = app.patch(&path).token("platform").json(body).send().await.unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        };
+        let put = async |url: &str| {
+            let sent = app.put(url).bytes(b"abc".to_vec()).send().await.unwrap();
+            (sent.status_code(), sent.json()["code"].as_str().map(str::to_owned))
+        };
+
+        read_only(true).await;
+        assert_eq!(put(&url).await, (StatusCode::FORBIDDEN, Some("tenant_read_only".to_owned())));
+        let made_up = format!("{}.1-00", url.rsplit_once('.').unwrap().0);
+        let invalid = (StatusCode::FORBIDDEN, Some("files.upload_link_invalid".to_owned()));
+        assert_eq!(put(&made_up).await, invalid);
+        let parts = tenant.db().read_latest().find::<crate::entity::PartRow>().all().await;
+        assert!(parts.unwrap().is_empty());
+
+        read_only(false).await;
+        assert_eq!(put(&url).await, (StatusCode::OK, None));
     })
     .await
     .unwrap();

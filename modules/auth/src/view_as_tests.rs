@@ -101,6 +101,10 @@ async fn xem_nhu_nhan_vien_chi_doc_roi_ket_thuc() {
         let (status, _, refused) = call(&app, "POST", "/roles", Some(&view), Some(body)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
         assert_eq!(refused["code"], "read_only_access");
+        // Route chạy được khi khách chỉ đọc (`allowed_while_read_only`) vẫn chặn người đang xem.
+        let body = json!({"current_password": PASSWORD});
+        let (_, _, refused) = call(&app, "DELETE", "/me", Some(&view), Some(body)).await;
+        assert_eq!(refused["code"], "read_only_access", "{refused}");
         let (status, refused) = open(&app, &view, json!({"target_user_id": ada})).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
 

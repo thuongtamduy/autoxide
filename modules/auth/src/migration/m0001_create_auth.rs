@@ -17,7 +17,8 @@ use uuid::Uuid;
 const MODULE: &str = "auth";
 
 /// Helper tables the kernel defines and this module owns.
-const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs];
+const HELPERS: &[HelperTable] =
+    &[HelperTable::Events, HelperTable::Jobs, HelperTable::Throttle, HelperTable::AntispamNonces];
 
 pub(crate) struct Migration;
 
@@ -31,16 +32,12 @@ impl autoxide_kernel::migration::Migration for Migration {
         access::create(plan);
         federation::create(plan);
         helper_tables(plan, MODULE, HELPERS);
-        autoxide_kernel::unstable::throttle::create_table(plan, MODULE);
         autoxide_kernel::unstable::tokens::create_table(plan, MODULE);
-        autoxide_kernel::unstable::antispam::create_table(plan, MODULE);
         plan.data(SeedAdmin);
     }
 
     fn down(&self, plan: &mut Plan) {
-        autoxide_kernel::unstable::antispam::drop_table(plan, MODULE);
         autoxide_kernel::unstable::tokens::drop_table(plan, MODULE);
-        autoxide_kernel::unstable::throttle::drop_table(plan, MODULE);
         drop_helper_tables(plan, MODULE, HELPERS);
         autoxide_kernel::unstable::search::drop_text_index(plan, "auth_user", "search_text");
         for table in [

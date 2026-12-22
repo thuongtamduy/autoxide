@@ -4,7 +4,7 @@
 //! - **Đồng ý:** khách khai mục đích xử lý (`privacy_purpose`) với nội dung thông báo theo phiên bản
 //!   (`privacy_notice`, không sửa); sổ đồng ý / rút đồng ý chỉ thêm dòng (`privacy_consent`); chính chủ tự xem / rút;
 //!   module khác hỏi qua `dyn api::Consents`. Người không có tài khoản (`privacy_subject`: email / số điện thoại chỉ
-//!   lưu mã băm có khoá) qua `dyn api::SubjectConsents`, rút bằng link có token; trẻ em cần đồng ý của cha mẹ / người
+//!   lưu mã băm có khoá) qua `dyn SubjectConsents` của kernel, rút bằng link có token; trẻ em cần đồng ý của cha mẹ / người
 //!   giám hộ theo ngưỡng tuổi có ngày hiệu lực.
 //! - **Yêu cầu của chủ thể dữ liệu:** xem, cung cấp, sửa, xoá, hạn chế, phản đối, rút đồng ý, biện pháp bảo vệ — hạn
 //!   theo luật (dữ liệu có ngày hiệu lực, `rules/vn.json`), một lần gia hạn, người xử lý, nhắc khi sắp quá hạn.
@@ -44,6 +44,7 @@ mod requests;
 mod restrictions;
 mod rules;
 mod service;
+mod subject_data;
 mod subject_requests;
 mod subjects;
 mod takeover;
@@ -58,7 +59,9 @@ use std::sync::Arc;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
+use autoxide_kernel::privacy::{
+    DataCategory, Keep, PersonalData, RetentionPolicy, SubjectConsents,
+};
 
 use crate::service::PrivacyService;
 
@@ -86,6 +89,8 @@ impl Module for PrivacyModule {
              dossiers the law asks for.",
         )
         .migrations(migration::all)
+        // Module dùng khi có (`Manifest::optional`) start sau module này, dù đăng ký trước.
+        .provides::<dyn SubjectConsents>()
         .records([
             autoxide_kernel::db::RecordInfo::of::<entity::Purpose>(),
             autoxide_kernel::db::RecordInfo::of::<entity::Notice>(),
@@ -193,7 +198,7 @@ impl Module for PrivacyModule {
             jobs: context.kernel()?,
             // Link trong thư theo khách (`privacy.link.subject_request`; kernel kiểm host).
             links: context
-                .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
+                .require::<autoxide_kernel::tenancy::SiteLinks>()
                 .map(|links| (*links).clone())
                 .unwrap_or_default(),
         };
@@ -202,10 +207,13 @@ impl Module for PrivacyModule {
             reminders::REMIND,
             Arc::new(reminders::Reminders { service: service.clone(), tenants: context.kernel()? }),
         ))?;
-        context.job(autoxide_kernel::job::JobRegistration::new(
+        // Quyền của chủ thể (rút đồng ý, gửi yêu cầu) dùng được bất cứ lúc nào, kể cả khi khách chỉ đọc: route đánh dấu ở
+        // `http::routes`, job và event làm nốt việc đó đánh dấu ở đây.
+        let send_link = autoxide_kernel::job::JobRegistration::new(
             request_links::SEND_REQUEST_LINK,
             Arc::new(request_links::RequestLinkSender(service.clone())),
-        ))?;
+        );
+        context.job(send_link.allowed_while_read_only())?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.subscribe(Subscription::new(
             autoxide_kernel::privacy::USER_DELETED,
@@ -213,18 +221,20 @@ impl Module for PrivacyModule {
         ))?;
         // Tài khoản bị khoá vì người lạ có thể đã giữ nó: đồng ý ghi trước đó không phải ý chí của chủ thể
         // (`takeover.rs`).
-        context.subscribe(Subscription::new(
+        let access_revoked = Subscription::new(
             autoxide_kernel::unstable::accounts::ACCESS_REVOKED,
             Arc::new(takeover::AccessRevokedListener(service.clone())),
-        ))?;
-        context.routes(http::routes(service.clone()))?;
+        );
+        context.subscribe(access_revoked.allowed_while_read_only())?;
+        context.routes(http::routes(service.clone(), context.kernel()?))?;
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
-            context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
+            context.kernel::<autoxide_kernel::tenancy::TenantDirectory>()?,
         ))?;
         context.tools(tools::all(&service))?;
-        context.provide::<dyn api::SubjectConsents>(service.clone())?;
+        context.provide::<dyn SubjectConsents>(service.clone())?;
+        context.provide::<dyn api::Subjects>(service.clone())?;
         context.provide::<dyn api::RequestLinks>(service.clone())?;
         context.provide::<dyn api::OutcomeRecipients>(service.clone())?;
         context.provide::<dyn api::ContactConfirmations>(service.clone())?;

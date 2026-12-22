@@ -175,12 +175,41 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: bề mặt ổn định nhỏ; không đưa lên ổn định chỉ để `notes` sạch (`text_key_cursor` / `text_key_after` ở thử nghiệm).
   `Sealer::open` trả `secret::Plaintext` của kernel (bọc `zeroize::Zeroizing`, xoá bản rõ khỏi bộ nhớ khi bỏ, đọc qua
   `Deref<Target = [u8]>`): `zeroize` không nằm trong hợp đồng công khai.
+- **Người dùng giả đổi được giữa chừng của testkit là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của repo module): `FakeUsers` (`set`,
+  `remove`, `revoke`, `sign_in`, `end_session`), `TestApp::users`, `TestAppBuilder::publish_users` — module ở repo riêng
+  thử `PrincipalSnapshot::recheck` mà không bật `unstable`. Người giả chỉ có phiên đăng nhập khi test gọi `sign_in`.
+  `FakeUsers::authenticator` ở lại `unstable` vì trả trait thử nghiệm của kernel.
+- **Gửi thư và link trong thư là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
+  `mail::{Mailer, Mail, MailPriority, MailTemplate, Rendered, DELIVERY_FAILED}`, `public_url::PublicUrl`,
+  `tenancy::{link_token, split_link_token, OptionalTenant, TenantDirectory, SiteLinks}`, `FakeMailer` của testkit; đường
+  `unstable::` cũ đã gỡ. `TenantDirectory` ổn định chỉ có `resolve_link_token` và `ensure_writable`, `SiteLinks` chỉ có
+  `link`; hàm khác của hai kiểu sau feature `unstable`.
+  Vì: module nào gửi thư có link xác nhận / huỷ nhận cũng cần, mà link mở ở địa chỉ chung không nêu khách.
+  `ensure_writable` là hàm của `TenantDirectory` (sổ tự giữ gói của khách) để chữ ký không lộ `EntitlementsHandle`;
+  bản `resolve_link_token` nhận cả sổ khách chỉ kernel dùng.
+  Giới hạn: về quyền, `resolve_link_token` tương đương mở khách theo ID (ai viết token thì chọn khách); an toàn dựa vào
+  việc module kiểm phần thô ở khách đó, còn lý do khai trước và số đo để rà.
 - **`http::PublicCache` và `http::NoStore` lên ổn định** (21/12/2026, do AI chọn): module nào có endpoint công khai
   cần `Cache-Control: public, no-cache` + ETag cho lớp cache / CDN của kernel, hay trả secret chỉ hiện một lần, đều cần
   hai kiểu bọc này; bắt module bật `unstable` cho chúng là trái hợp đồng "module chỉ dùng API ổn định". Chữ ký không lộ
   kiểu thư viện bọc (`PublicCache::{new, revalidate, with_etag}`, `NoStore(T)` trường công khai, đóng theo bản chất).
   Đường `unstable::http::{PublicCache, NoStore}` đã gỡ. Phần còn lại của header trả lời (`Replayed`, tải file) vẫn ở
   `unstable::http`.
+- **Hợp đồng dữ liệu của người không có tài khoản là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo
+  riêng): `kernel::privacy::{Subject, SubjectData, SubjectConsents, SubjectConsent, CurrentNotice, ConsentChannel,
+  Guardian, GuardianRelation}` và `DormantContext::subject_data`. Đặt ở kernel, module `privacy` cài, vì `api` Rust của
+  module không thuộc SemVer; module ngoài không phụ thuộc crate `autoxide-privacy`. `SubjectConsents` chỉ có bốn hàm
+  module cần (thông báo hiện hành, ghi, hỏi, token rút); phần còn lại (`subject_id`, `request_token`,
+  `record_birth_date`) ở `autoxide_privacy::api::Subjects`, không ổn định.
+- **Chống spam form công khai và giới hạn số lần lên ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo
+  riêng): `antispam::{SpamGuard, Submission, Limits, Checked, Verdict, Claim}`, `throttle::{Throttle, Outcome,
+  address_key}`, bảng phụ bằng `HelperTable::{Throttle, AntispamNonces}`. Scope của form là `<module>:<form>` và chỉ ra
+  bảng nonce, nên `Checked::claim(&transaction, result)` không nhận lại khách hay tên module (truyền lệch là token dùng
+  lại được). Kernel tự dọn cả hai bảng mỗi giờ. Phần dựng / thay `SpamGuard`, `Throttle::{check, record, take, purge}` ở
+  lại `unstable`: `check` rồi `record` cho nhiều lượt đồng thời lọt, module dùng `hit` rồi `refund`.
+- **Trần thân request riêng khai ở `Routes::body_limit(byte)`** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo
+  riêng), như `no_store`: nhỏ hay lớn hơn mức chung, lấy được từ cấu hình. Không khai bằng đường dẫn trong `Manifest`:
+  gõ sai đường dẫn thì route âm thầm giữ mức chung.
 - **`#[autoxide_macros::unstable_pub]`** trên phương thức của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm, vì Rust không
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
@@ -330,7 +359,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gộp migration trước bản phát hành đầu**: mỗi module một `m0001_create_<module>` (không có database cũ cần nâng); từ
   bản phát hành đầu, migration đã phát hành không sửa — thêm migration mới (chủ dự án, 09/12/2026). `audit` thêm
   `u0001_sign_chain_heads` vì ký đầu chuỗi cần khoá chương trình. Bảng phụ của kernel tạo bằng hàm ghi vào `Plan` ở dạng
-  cuối (`helper_tables`, `unstable::{throttle, tokens, antispam, sync}::create_table`).
+  cuối (`helper_tables` với `HelperTable`; `unstable::{tokens, sync}::create_table`).
 - **"Đã phát hành"** = có trong `crates/app/migration-releases.json` (nhúng binary; phát hành chạy
   `cargo xtask migration-releases record X.Y.Z`). Bản đang cài suy từ migration đã áp, không có cột phiên bản.
 - **Khoá migration** `MigrationLock` cho mọi đường migrate; placement có khoá riêng + một lượt `active` trong
@@ -371,7 +400,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Tên và đăng ký.** Event `<module>.<việc>`, payload JSON; nghe event không ai khai là lỗi khởi động. Payload không
   bao giờ chứa mật khẩu, hash, secret, token, API key.
 - **Giao từng bên nhận độc lập**: bên lỗi không chặn bên sau, thử lại / dead-letter riêng bên đó; event `NEVER_GIVE_UP`
-  (xoá người dùng, thu hồi truy cập / API key / OAuth) không bao giờ vào dead-letter. Lỗi tra khách tạm thời thì hoãn,
+  (xoá người dùng, xoá chủ thể, thu hồi truy cập / API key / OAuth) không bao giờ vào dead-letter. Lỗi tra khách tạm thời thì hoãn,
   không đánh dấu hỏng (mất event vì lỗi tạm). Đã giao xoá sau 7 ngày; dead-letter giữ 90 ngày để người vận hành xem.
 - **Không giữ thứ tự.** Giao ít nhất một lần và không theo thứ tự, kể cả event của cùng một bản ghi: lượt giao lỗi
   thử lại riêng trong khi event sau đi tiếp, nhiều tiến trình cùng giao, id lấy lúc ghi chứ không lúc commit. Bên nhận
@@ -732,8 +761,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Idempotency và chống ghi đè
 - **`Idempotency-Key` cho `POST/PUT/PATCH/DELETE` mọi endpoint, ở lớp HTTP, chỉ request đã xác thực;** phạm vi = khách +
-  người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx, 429 / 408, lệnh agent đang chờ duyệt và response
-  `no-store` không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
+  người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx, 429 / 408, lệnh agent đang chờ duyệt, response
+  `no-store` và lời từ chối vì trạng thái khách sẽ qua (`tenant_read_only`, `module_not_enabled`) không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
 - **Key bắt buộc với `POST` của người đã đăng nhập** (`400 idempotency_key_required`) ở thao tác có `x-permissions`;
   endpoint công khai (SCIM, OAuth, webhook…) giữ key tuỳ chọn. SDK tự sinh key cho mỗi `POST`.
   Vì: `POST` là method duy nhất không idempotent (RFC 9110 §9.2.2); `PATCH` ở đây đặt giá trị và nhận `If-Match`.
@@ -750,6 +779,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`no-store` cho lệnh ghi:** chỉ route trả secret / token mang `Cache-Control: no-store`, để lớp idempotency không lưu
   thứ đó mà vẫn phát lại được response của mọi route ghi khác. (Mọi `GET` có `Authorization` / cookie mà handler không
   đặt header đã nhận `private, no-store`, xem mục Cache ở Vận hành.)
+- **Response của lô `/kernel/sync/batch` không lưu** (luôn `no-store`, như GraphQL): gửi lại thì từng lệnh trả lời theo
+  `idempotency_key` riêng. Vì: lô gộp thân của nhiều route, mỗi route có luật lưu riêng; lưu cả lô còn giữ luôn lỗi tạm
+  (429, chưa chạy, chờ duyệt) nên gửi lại không chạy. Giới hạn: lô bị cắt vì hết giờ vẫn giữ "không rõ kết quả" theo
+  header của lô, nên tài liệu bảo client dùng header mới mỗi lần gửi.
 - **Câu trả lời WebAuthn (credential) miễn `writeOnly`**: nó ký trên thử thách dùng một lần, không phải secret lưu lâu.
 
 ### Máy chủ HTTP
@@ -978,6 +1011,89 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`verified_by = sms`) cho sản phẩm như vậy dùng. NĐ 116/2026/NĐ-CP (hiệu lực 08/04/2026) sửa NĐ 147 nhưng không sửa
   hai điểm này. Do AI rà 17/12/2026: đọc bản gốc ký số của NĐ 147 trên datafiles.chinhphu.vn (trang 1, 31–33, 45,
   106); danh sách điều NĐ 116/2026 sửa đọc qua bản tóm tắt của luatvietnam.vn, chưa đọc được bản gốc.
+- **Module hỏi "tài khoản đã xác thực số điện thoại chưa" qua `access::AccountVerification` của kernel, hạng ổn định**
+  (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng). `auth` cài; trả `PhoneVerification` (chủ tự gõ mã
+  hay quản trị viên đặt hộ; có phải số di động Việt Nam), không bao giờ trả số. `VerifiedPhones` (trả số, để gửi SMS)
+  vẫn ở `api` của `auth`, không ổn định. `auth_user_phone` đã đủ dữ liệu, không thêm bảng.
+  Vì: trait riêng chứ không `Principal::phone_verified()`, để request không cần câu trả lời thì không tốn câu đọc, và
+  câu trả lời luôn là bản vừa commit (`read_latest`), không phải bản chụp lúc xác thực. Hỏi ở khách khác khách của tài
+  khoản thì ra "chưa" (làm việc nhờ uỷ quyền / hỗ trợ không mang xác thực theo).
+  Kèm theo: chủ tài khoản tự xác thực được chính số quản trị viên đã đặt hộ; quản trị viên lưu lại đúng số chủ đã tự
+  xác thực thì giữ nguyên bằng chứng (không hạ thành `administrator`).
+  Số di động Việt Nam = `+84` + 9 chữ số, đầu 3 / 5 / 7 / 8 / 9 (`PhoneNumber::is_vietnam_mobile`, chỗ duy nhất). Do AI
+  rà 22/12/2026: theo đầu số đang dùng, chưa đọc được bản gốc quy hoạch kho số (TT 22/2014/TT-BTTTT; TT
+  34/2026/TT-BKHCN đặt trình tự duyệt quy hoạch mới). Đầu số lạ bị coi là không phải di động; có quy hoạch mới thì sửa.
+  Căn cứ: NĐ 147/2024/NĐ-CP (hiệu lực 25/12/2024) Điều 23 khoản 3 điểm e, Điều 27 khoản 3 điểm b: xác thực bằng số di
+  động tại Việt Nam, chỉ tài khoản đã xác thực được viết bài, bình luận, livestream, chia sẻ. Do AI rà 22/12/2026: đọc
+  bản gốc ký số (trang 33, 45); chưa thấy nghị định thay thế, bản sửa đổi mới ở mức dự thảo (hồ sơ thẩm định
+  28/08/2026, theo báo chí).
+  Giới hạn: số điện thoại KHÔNG phải mọi điều luật đòi. Người không có số di động Việt Nam xác thực bằng số định danh
+  cá nhân, và livestream bán hàng bắt buộc số định danh (cùng hai điều trên); tài khoản còn phải liên kết định danh
+  điện tử (mục dưới).
+- **Chỗ cắm xác thực danh tính: core chỉ nhớ "đã xác thực, bằng cách nào", không nhớ người đó là ai** (22/12/2026, do AI
+  chọn, theo việc chủ dự án giao; trung lập phương thức theo điều phối). Kernel, hạng ổn định: đọc qua
+  `AccountVerification::identities`, ghi qua `IdentityRecorder` (module nối nhà cung cấp ở repo riêng gọi). `auth` cài,
+  bảng `auth_identity_verification`: phương thức, chủ tự làm hay ghi hộ, tên nhà cung cấp, lúc xác thực, HMAC của mã
+  tham chiếu. Không có chỗ cho số định danh, họ tên, ngày sinh; tên nhà cung cấp / phương thức sai dạng bị từ chối
+  (chặn lỗi hay gặp như truyền nhầm số định danh, không chặn được mọi thứ).
+  Phương thức (`IdentityMethod`): tài khoản định danh điện tử mức 1 / mức 2 / không mức, chip căn cước + khuôn mặt, chữ
+  ký số, nhân viên đối chiếu giấy tờ, `Other(tên)` do module đặt (không bao giờ đọc thành phương thức có sẵn). Core
+  không quyết phương thức nào đủ: module hỏi `used_any_of(&[…])`; luật mỗi lĩnh vực nhận một kiểu.
+  Có sẵn một phương thức, không cần bên thứ ba (chủ dự án, 22/12/2026, qua điều phối): nhân viên có
+  `auth.identity_verifications.verify` ghi "đã đối chiếu giấy tờ" (`in_person`), lưu loại giấy tờ, thời điểm, người ghi;
+  không số giấy tờ, không ảnh. Chỉ trong phiên đăng nhập và tài khoản của chính khách (key, agent, người vào bằng uỷ quyền
+  hay hỗ trợ thì không), không cho chính mình hay tài khoản cùng email; đòi xác nhận lại gần đây (step-up: máy
+  ở quầy bỏ mở phiên thì không ghi được); ghi `by_owner: false`. Xoá tài khoản nhân viên thì
+  bỏ ID của họ. VNeID, chip căn cước, chữ ký số chỉ là phương thức trong chỗ cắm.
+  Vì: hợp đồng ghi tách khỏi hợp đồng đọc để module chỉ hỏi không cầm được quyền ghi. Mỗi phương thức một lần xác thực
+  hiện tại (nhân viên ghi giấy tờ không xoá mất liên kết VNeID); lịch sử ở audit. Khoá chính ghép (khách, tài khoản,
+  phương thức), không `id` riêng: trùng khoá chính thì gộp khách bỏ qua dòng, trùng unique khác thì chặn cả lượt gộp. Mã
+  tham chiếu băm gắn với tài khoản: đối soát được với nhà cung cấp mà bảng bị lộ thì không nối được hai tài khoản của một
+  người. Khoá tài khoản vì nghi bị chiếm thì gỡ luôn (danh tính có thể là của kẻ chiếm); tách / gộp khách thì đi theo tài
+  khoản. Không bao giờ dùng để đăng nhập, khôi phục hay làm yếu tố thứ hai. Permission riêng
+  `auth.identity_verifications.read` / `.manage` / `.verify`, cho cả nhân sự và người dùng cuối.
+  Lượt xác thực gắn với phiên bắt đầu nó (`IdentityConfirmation`), kiểm lại dưới khoá dòng tài khoản lúc ghi. Vì: kẻ chiếm
+  phiên bắt đầu, chủ khoá tài khoản, rồi nhà cung cấp mới trả lời — không gắn thì danh tính kẻ chiếm dính vào tài khoản.
+  Luật nào nhận phương thức nào (do AI rà 22/12/2026):
+  - NĐ 69/2024 Điều 40 khoản 9: chỉ tài khoản định danh điện tử, không nêu mức, không nêu cách thay thế.
+  - NĐ 147/2024 Điều 23 khoản 3 điểm e, Điều 27 khoản 3 điểm b: số di động Việt Nam; chỉ khi người dùng xác nhận không có
+    thì số định danh cá nhân theo pháp luật về định danh và xác thực điện tử; livestream có mục đích thương mại luôn phải
+    số định danh cá nhân.
+  - Luật Thương mại điện tử 122/2025/QH15 (hiệu lực 01/07/2026) Điều 17 khoản 1 điểm c (người bán), Điều 22 khoản 4
+    (livestream bán hàng), Điều 25 khoản 1 điểm a (tiếp thị liên kết): xác thực điện tử theo pháp luật về định danh và xác
+    thực điện tử; người nước ngoài thì qua giấy tờ hợp pháp. NĐ 248/2026/NĐ-CP Điều 18 khoản 1 (chỉ nói về người bán):
+    trong nước đối chiếu họ tên, ngày sinh, số định danh; nước ngoài hộ chiếu còn hạn ít nhất 6 tháng. Nghĩa vụ với người bán và người livestream
+    từ 01/01/2027 (Điều 52 khoản 2).
+  - Không văn bản nào ở trên nhận chữ ký số, hay nhân viên đối chiếu giấy tờ của người trong nước, là đủ. Coi chip căn
+    cước qua dịch vụ xác thực là "xác thực điện tử" của Luật Thương mại điện tử là cách AI hiểu, chưa có hướng dẫn nào nói
+    rõ. NĐ 69/2024 Điều 40 khoản 9 với người bán đã áp dụng từ 28/09/2026, sớm hơn NĐ 248: theo mốc sớm hơn.
+  Căn cứ (do AI rà 22/12/2026; đọc bản gốc ký số trên datafiles.chinhphu.vn bằng OCR vì là bản scan —
+  `vbpq/2026/8/320_2026_nd-cp_13082026-signed.signed.pdf`, `vbpq/2024/6/69-cp.signed.pdf`,
+  `vbpq/2024/11/147-nd.signed.pdf`, `vbpq/2026/7/248-ndcp.signed.pdf`, `vbpq/2026/01/356-nd.signed.pdf`; Luật
+  91/2025/QH15 bản Công báo số 971+972; Luật 122/2025/QH15 bản Công báo số 41 ngày 22/01/2026):
+  - NĐ 320/2026/NĐ-CP (ký 13/08/2026, hiệu lực 28/09/2026) Điều 19 thêm khoản 9 Điều 40 NĐ 69/2024/NĐ-CP: tài khoản giao
+    dịch điện tử phải liên kết, xác thực với tài khoản định danh điện tử. KHÔNG chỉ mạng xã hội: cả giáo dục, chứng
+    khoán, viễn thông, ngân hàng, thương mại điện tử (người bán, livestream bán hàng, tiếp thị liên kết), hoá đơn điện
+    tử, vận tải, du lịch, dược, khám chữa bệnh. Không nêu mức. Tài khoản cũ: trước 31/12/2026, ngân hàng trước
+    30/06/2027 (Điều 20 khoản 3).
+  - NĐ 69/2024 Điều 7 (sửa bởi NĐ 320 Điều 3): công dân có mức 1, mức 2; người nước ngoài và tổ chức không phân mức
+    (vì vậy có `ElectronicId`). Khác với bốn mức độ xác thực ở Điều 20 (số yếu tố của một lần xác thực).
+  - NĐ 69/2024 Điều 19 khoản 3, Điều 22, 23, Điều 18 khoản 5 (sửa bởi NĐ 320 Điều 10): tư nhân phải qua tổ chức cung cấp
+    dịch vụ xác thực điện tử (đơn vị sự nghiệp công lập, doanh nghiệp trong Công an nhân dân, có giấy xác nhận), và chủ
+    thể đồng ý từng lần. Vì vậy core không nối thẳng.
+  - NĐ 69/2024 Điều 19 khoản 4, Điều 18 khoản 7 (sửa): không chia sẻ kết quả cho bên khác, trừ khi chủ thể yêu cầu hay
+    luật khác cho phép; kết quả không làm yếu tố xác thực trong giao dịch khác. Event vì vậy khai `personal`.
+  - Tách / gộp khách: Luật 91/2025/QH15 Điều 17 khoản 1 điểm c cho chuyển giao để tiếp tục xử lý khi chia, tách, sáp nhập.
+  - NĐ 356/2025/NĐ-CP Điều 3 khoản 7: số định danh cá nhân là dữ liệu cá nhân CƠ BẢN; nhạy cảm (Điều 4 khoản 1 điểm i) là
+    tên đăng nhập, mật khẩu tài khoản định danh điện tử và ảnh thẻ căn cước.
+  - NĐ 69/2024 và NĐ 320/2026 không buộc nền tảng giữ số định danh làm bằng chứng đã liên kết. Nghĩa vụ lưu ở luật khác
+    (NĐ 147/2024 Điều 23 khoản 3 điểm đ, Điều 27 khoản 3 điểm a: mạng xã hội lưu họ tên, ngày sinh, số di động hay số định
+    danh lúc đăng ký; thông tin người bán ở thương mại điện tử) là việc của module sản phẩm, core không làm.
+  Giới hạn: hai nhân viên ghi cho nhau, hay một nhân viên ghi cho tài khoản thứ hai của mình bằng email khác, kỹ thuật
+  không chặn được: ít người giữ permission, xem audit. Tách khách chép cả ID nhân viên đã ghi sang khách mới (chỉ UUID,
+  như `invited_by`), xoá nhân viên ở khách nguồn không dọn được bản đó. Core tin module ghi (chữ ký của nhà cung cấp, gắn câu trả lời với đúng tài khoản, không phát lại câu trả lời
+  cũ là việc của module đó). Sau tách / gộp, hay khi khoá gốc cũ bị bỏ, mã tham chiếu không đối soát được nữa. Lịch sử
+  khai thác phải cung cấp cho cơ quan quản lý (Điều 18 khoản 6, sửa) do người vận hành thoả thuận với nhà cung cấp.
 - **Email trong core** (chủ dự án): SMTP qua job queue, đặt lại mật khẩu, xác minh email. Xác minh email không chặn
   đăng nhập.
 - **Tài khoản do người vận hành tạo chưa xác minh email** (chủ dự án, 16/12/2026): `autoxide user create` và admin đầu
@@ -1057,7 +1173,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bền khác (OAuth, SCIM, lời mời) đã từ chối họ. Vì: phiên nằm ở khách nhà, transaction duyệt ở khách được vào; kiểm dưới
   khoá phải giữ hai transaction ghi cùng lúc — trên SQLite mặc định (hai khách chung một file) là hai writer trên cùng
   database: lệnh thứ hai chờ `busy_timeout` rồi lỗi. Khoảng hở chỉ là vài ms giữa lúc xác thực request và lúc commit.
-- **Credential tự mang khách** (token SCIM, link token, state OIDC) qua `ensure_writable_from_token` trước khi ghi. Token
+- **Credential tự mang khách** (token SCIM, link token, state OIDC) qua `TenantDirectory::ensure_writable` trước khi ghi. Token
   SCIM và lời mời dùng quyền của người tạo / người mời LÚC DÙNG (mất quyền hay bị khoá → từ chối).
 - **Khách chỉ đọc vẫn cho đăng nhập** theo mọi đường (kể cả ghi sổ của credential: phiên, `last_used_at`…), xác nhận
   email, đặt lại mật khẩu, báo "không phải tôi"; chặn việc đổi dữ liệu khách (tạo / nhận tài khoản, liên kết OIDC, nhận lời mời, SCIM).
@@ -1150,8 +1266,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth_throttle`, một câu "thêm hay cộng" nên event giao đồng thời chỉ một lượt nhận suất; gửi lỗi thì `clear` để lần
   giao lại gửi được. Giới hạn (giữ có chủ ý): tiến trình chết giữa lúc lấy suất và lúc gửi thì lần giao lại không có
   suất, thư đó mất (tối đa một giờ không có thư loại đó cho người đó; event vẫn trong audit). Vì: khoảng hở là một lượt
-  khứ hồi database (~1 ms) giữa hai commit; đóng hẳn cần `Mailer::send` trong transaction của bên gọi và `Throttle::take`
-  trên transaction — đổi hợp đồng kernel và module `mail` cho một ca hiếm. Thư không mang token,
+  khứ hồi database (~1 ms) giữa hai commit; đóng hẳn cần `Mailer::send_in` cùng `Throttle::take`
+  trên một transaction — `Throttle` chưa có, không thêm cho một ca hiếm. Thư không mang token,
   mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
   tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
   ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
@@ -1499,6 +1615,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu
   handler.
 - **Phân quyền quản trị người dùng chốt ở service `UserAdmin`**; REST và MCP gọi chung, không kiểm riêng ở handler.
+- **Nhân sự xoá được tài khoản người dùng cuối** (22/12/2026, do AI chọn): `DELETE /auth/end-users/{id}`, tool
+  `auth.delete_end_user`, cùng permission `auth.end_users.manage` với đổi / khoá nhưng phải giữ ở nút gốc, đòi step-up, agent cần người duyệt, đi
+  cùng đường với tự xoá (`UserService::delete`). Vì: người gửi yêu cầu xoá bằng giấy hay trực tiếp không tự đăng nhập xoá.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá; do AI rà, nguồn ở mục "Căn cứ và phạm vi", chương Dữ liệu cá nhân).
+- **Xoá tài khoản dọn cả lời mời gửi tới email ĐÃ xác minh của người đó** (và lời mời họ đã nhận), mã đồng ý và phiên "xem
+  như" (22/12/2026, do AI chọn). Vì: email chưa xác minh chỉ là lời khai; xoá theo nó thì ai cũng huỷ được lời mời của
+  người khác bằng cách đăng ký rồi tự xoá. Giới hạn: tài khoản chưa xác minh thì lời mời còn chờ ở lại tới hạn dọn.
 - **Xoá tài khoản người khác và mở lại tài khoản bị vô hiệu đòi step-up.**
 - **Ngôn ngữ mail của tool MCP** = tham số `language` → locale người gọi → `en`, như REST.
 
@@ -1549,7 +1672,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: tầng khách chỉ đếm người đã xác thực, nên người ngoài không rút cạn hạn mức của khách; nhân sự nền tảng / quyền
   hỗ trợ không tính, để còn hỗ trợ khách đang chạm trần. Lô ghi `/kernel/sync/batch` và GraphQL tính từng lệnh / field
   ở cả ba tầng (mô hình mối đe doạ 04/12).
-- **Bộ đếm `Throttle`** (`unstable::throttle`, bảng `<module>_throttle`): một câu `INSERT … ON CONFLICT DO UPDATE …
+- **Bộ đếm `Throttle`** (`autoxide_kernel::throttle`, bảng `<module>_throttle`): một câu `INSERT … ON CONFLICT DO UPDATE …
   RETURNING count` (chủ dự án); đếm trước rồi xét; lượt bị chặn chỉ một `SELECT` không khoá dòng. Khoá đếm lưu HMAC
   theo khách (bản sao bảng không dò ngược IPv4 / số điện thoại); job worker tự dọn mọi bảng `*_throttle`.
 - **Khoá theo địa chỉ** chỉ dựng bằng `throttle::address_key` (một IPv4, khối /64 IPv6); nơi cần gom rộng hơn gom trước khi gọi (đăng nhập IPv6 /56, form công khai IPv4 /24); gate `address-key`, ngoại lệ
@@ -1659,7 +1782,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Chống spam
 
-- **`SpamGuard` hai pha** (module nội bộ `antispam`): người lạ không bao giờ biết kết luận (`Discard` / `Quarantine`);
+- **`SpamGuard` hai pha** (module nội bộ `antispam`): người lạ không bao giờ biết kết luận (`Discard` / `Quarantine`),
+  nên mọi thứ trả lỗi (token, đề) xét trước bẫy, token đã dùng và giới hạn; nonce giữ 25 giờ bất kể cấu hình;
   ALTCHA PoW v2 tự viết (crate `altcha` kéo bản cũ `hmac` / `sha2`), bật bằng `AUTOXIDE_ANTISPAM_CHALLENGE=altcha`,
   widget ghim `altcha@3.5.0`. Chi tiết: doc `security/antispam/`.
 - **Form công khai của `auth`** (đăng ký, quên mật khẩu, link đăng nhập, nhận lời mời): `AUTOXIDE_AUTH_ANTISPAM`, mặc
@@ -2103,6 +2227,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Tên miền riêng
 - **Xác minh bằng TXT qua `DnsTxtLookup`** (`hickory-resolver`; test dùng `FakeDns`); từ chối IP, `localhost`, host nền
   tảng. Nhiều khách được cùng chờ một tên miền, khách xác minh trước thắng; `verified` kiểm lại định kỳ.
+- **Module biết website của chi nhánh nào qua extractor `tenancy::RequestDomain`, hạng ổn định** (22/12/2026, do AI
+  chọn, theo yêu cầu của module ở repo riêng): `name()` = tên miền riêng mà request tới, `org()` = nút gắn với nó.
+  Vì: extractor chứ không phải hàm trên `TenantContext`, vì ngữ cảnh khách còn đi vào job, event và cache — ở đó không có
+  "tên miền của request", câu trả lời rỗng dễ bị hiểu nhầm là "cả khách". Đọc từ ảnh chụp tên miền có sẵn (không thêm
+  câu truy vấn); chủ và nút lấy từ cùng một dòng rồi so với khách của request, nên khách chọn bằng header trên tên miền
+  của khách khác không nhận được nút đó. Gắn / gỡ nút bỏ ảnh chụp ngay ở máy chủ đó, và lượt đọc kế tiếp
+  đọc primary (bản sao trễ không đưa nút cũ trở lại).
+  Header `Autoxide-Tenant` nêu đúng khách của tên miền thì vẫn là website của tên miền (client hay gửi kèm header).
+  Gộp khách: tên miền không gắn nút của khách bị gộp theo nút gốc cũ của khách đó, để website của họ không thành
+  website của cả khách nhận.
+  `Origin` không tính: trang ở tên miền chi nhánh gọi API ở địa chỉ chung thì rỗng.
+  Giới hạn: `Host` ai cũng gửi được nên chỉ để chọn dữ liệu công khai, không phải phân quyền; máy chủ khác thấy thay đổi
+  sau tối đa `AUTOXIDE_TENANCY_CACHE_SECONDS`; chế độ `single` luôn rỗng (tên miền riêng chỉ có ở `multi`).
 
 ### Cây tổ chức, uỷ quyền, cài đặt
 - **Cây là của kernel** (`kernel_org_units`, `kernel_org_closure`), vì lọc theo nhánh cần subquery ở mọi module; `OrgTree`
@@ -2190,6 +2327,29 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chỉ nhân sự khách nền tảng quản lý khách và gói** (`require_platform`), vì admin khách nào cũng có mọi permission.
   `contribute::<dyn TenantSeed>` phải idempotent (tạo khách chạy lại được).
 - **Module bị gói tắt**: route 403, job hoãn không tính lượt thử, event bỏ qua. Module nền không nên để gói tắt.
+  Ngoại lệ: `auth.user_deleted` luôn tới module đăng ký đúng tên đó, kể cả gói không có module hay gói chỉ đọc, thử lại
+  tới khi xong. Vì: event bị bỏ qua không giao lại, nên dữ liệu của người đã xoá sẽ nằm lại mãi. Người không có tài khoản
+  không đi đường event: `privacy` gọi thẳng `SubjectData` của mọi module, không hỏi gói (mục "Xuất / xoá người không có
+  tài khoản ở mọi module"); `privacy.subject_erased` chỉ là dấu kiểm toán, giao như event thường.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá; do AI rà, nguồn ở mục "Căn cứ và phạm vi", chương Dữ liệu cá
+  nhân).
+- **Việc luật bắt buộc vẫn chạy khi khách chỉ đọc** (22/12/2026, do AI chọn): một dấu `allowed_while_read_only()` trên
+  `Routes`, `Tool`, `JobRegistration`, `Subscription` gỡ cả chỉ đọc do người vận hành lẫn chỉ đọc do gói; module nào
+  cũng khai cùng cách. Chỉ cho việc người ta có quyền làm bất cứ lúc nào và việc làm nốt quyền đó (rút đồng ý, huỷ nhận,
+  xoá / gỡ theo yêu cầu, link xác nhận trong thư), và sổ sách luật đặt hạn (sự cố dữ liệu). Chỉ gỡ "chỉ đọc": đăng nhập,
+  permission, khách tạm khoá, module ngoài gói vẫn chặn. Đang đánh dấu: `auth` tự xoá tài khoản (và xác minh lại để
+  xoá), nhân sự xoá tài khoản nhân sự khác hay người dùng cuối; `notifications` huỷ nhận, tắt loại tin; `mail` chặn địa
+  chỉ, ghi khiếu nại / dội; `privacy` rút đồng ý, yêu cầu của chủ thể, nhân sự xử lý yêu cầu, xuất và xoá chủ thể, sổ sự cố.
+  Tool MCP chỉ đánh dấu khi route cùng service, cùng permission đã đánh dấu: `auth.delete_user`, `auth.delete_end_user`,
+  ba tool ghi sổ sự cố.
+  Route nhận cả hai chiều (cho / rút, bật / tắt) tự gọi `TenantDirectory::ensure_writable` cho chiều cho / bật.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền),
+  Điều 23 khoản 1, 3 (báo vi phạm trong 72 giờ); NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi). Do
+  AI rà, nguồn ở mục "Căn cứ và phạm vi" (chương Dữ liệu cá nhân) và "Căn cứ chống thư rác" (`mail`).
+  Giới hạn: vẫn chặn, người vận hành phải mở ghi để làm: tool MCP ghi khác (dùng REST), duyệt lệnh của AI agent, lệnh
+  xoá qua SCIM, xoá bản ghi dội (cũng là gỡ chặn), ghi ngày sinh của chủ thể, hồ sơ của `privacy`. Lệnh của agent cần
+  duyệt vẫn được nhận (202) nhưng hết hạn nếu khách không được mở ghi kịp. Kernel không biết nhân sự xoá tài khoản vì lý do
+  gì, nên lệnh xoá nào cũng chạy (vẫn đòi permission và xác nhận lại).
 - **Tạm khoá tách khỏi chỉ đọc**: khách chỉ đọc vẫn cho đăng nhập, đặt lại mật khẩu, link trong thư, rút đồng ý.
 - **Thứ tự từ chối như nhau ở REST và MCP**, lỗi không tự hết trước `quota_exhausted`, vì 429 + `Retry-After` hứa "chờ
   là được".
@@ -2248,6 +2408,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gửi qua job.** `Mailer::send` chỉ kiểm rồi xếp job `mail.send` trên database của khách; `lettre` (rustls / `aws-lc-rs`)
   khi có `AUTOXIDE_MAIL_SMTP_URL`, không thì ghi `.eml`. Khách dùng SMTP riêng qua `mail.connection.smtp.*`. Không gửi
   mật khẩu qua mail.
+- **Thư cùng transaction với thay đổi: `Mailer::send_in`** (22/12/2026, do AI chọn). Ghi MỘT job `mail.accept` mang cả thư
+  vào transaction của module gửi; job đó làm phần còn lại của `send`, chạy lại không gửi hai lần (khoá theo ID job).
+  Vì: `send` hỏi sổ dội, đọc khoá của khách, đọc file và mở transaction riêng — làm trong transaction của bên gọi thì
+  SQLite (một bên ghi) tự chờ chính mình; để mỗi module tự viết job trung gian là lặp cùng một việc.
+  Tài khoản nhận (`to_user`) bị xoá trong lúc job chờ thì bỏ thư, để không tạo lại dữ liệu của người đã xoá.
+  Giới hạn: đính kèm hỏng chỉ biết sau commit (job vào dead-letter, không có dòng nhật ký); thư riêng tư bị từ chối vì
+  nội dung không được nằm trong bảng job.
+- **`mail.delivery_failed` không mang địa chỉ hay mã băm địa chỉ** (22/12/2026, do AI chọn): bên gửi nhận lại `dedupe_key`
+  của mình, đặt nó theo ID dòng của mình thì tra ra người nhận. Vì: khoá đó đã có sẵn; mã băm là thêm một định danh cá
+  nhân trong event và webhook, sống lâu hơn dữ liệu gốc.
 - **Lỗi người nhận** chỉ là SMTP 5xx mã `5.1.x` / `5.2.x` (không retry, phát `mail.delivery_failed`); 5xx khác retry.
 - **Thử lại vài ngày:** job `mail.send` chạy tối đa 120 lần (`SEND_ATTEMPTS`, qua `EnqueueOptions::max_attempts` của
   kernel; backoff của kernel 2, 4, 8… giây rồi trần một giờ, hệ số 0,5–1) — khoảng 2,3 tới 4,5 ngày trước dead-letter.
@@ -2375,8 +2545,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   áp vào khách nào (REST / `record`: `404 mail.message_not_found`; `record_for_message`: `None`). Riêng REST / `record`
   khi token đúng là khách gọi mà nhật ký không còn bản đã gửi tới địa chỉ đó (đã dọn theo hạn giữ, thư xếp hàng trước
   bản này): ghi theo địa chỉ như phản hồi không nêu thư, vì khiếu nại là lời từ chối phải chặn ngay (NĐ 91/2020 Điều 13 khoản 4) và chỉ chạm
-  sổ của chính khách gọi; `record_for_message` thì bỏ (không kiểm được địa chỉ thuộc thư). `record_for_message` không ghi vào
-  khách chỉ đọc (`ensure_writable_from_token`, như không gán được) và chỉ dành cho bộ nối của SMTP chung của server;
+  sổ của chính khách gọi; `record_for_message` thì bỏ (không kiểm được địa chỉ thuộc thư). Khách chỉ đọc vẫn nhận phản hồi (REST lẫn
+  `record_for_message`): lời từ chối phải chặn ngay, và thư của khách đó vẫn đang được gửi. `record_for_message` chỉ
+  dành cho bộ nối của SMTP chung của server;
   bộ nối của nhà cung cấp thuộc một khách gọi `record(khách)`. Bộ nối SMTP chung (không
   biết khách) gọi `MailFeedback::record_for_message` trong process, khách lấy qua `TenantDirectory::resolve_link_token`
   (lý do `mail.feedback_routing`). Vì: `Message-ID` là header nhà cung cấp và thư báo dội (RFC 3464) đều trả lại, không
@@ -2866,8 +3037,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `PUT /me/preferences`, actor hệ thống). Token = `link_token` của kernel (khách lấy từ token, lý do xuyên khách
   `notifications.unsubscribe`) + ID người dùng, 8 hex băm khoá loại tin, 32 hex HMAC-SHA256 (khoá `derive_for(khách,
   "notifications.unsubscribe")`, nhận cả khoá cũ sau đổi khoá gốc); không hạn dùng (thư cũ vẫn huỷ được, token chỉ tắt
-  đúng một loại email của một người); chỉ `POST` (trình quét link GET không huỷ); khách chỉ đọc → 403
-  (`ensure_writable_from_token`); tài khoản đã xoá → trả như thành công, không ghi (không tạo lại dữ liệu gắn ID người đã
+  đúng một loại email của một người); chỉ `POST` (trình quét link GET không huỷ); khách chỉ đọc vẫn
+  huỷ được (`allowed_while_read_only`; người nhận từ chối bất cứ lúc nào, NĐ 91/2020/NĐ-CP Điều 13 khoản 4); tài khoản đã xoá → trả như thành công, không ghi (không tạo lại dữ liệu gắn ID người đã
   xoá). Không có link: tin bảo mật, tin tới địa chỉ thô, mail tổng hợp, `AUTOXIDE_HTTP_PUBLIC_URL` chưa đặt hay không
   `https` (RFC 8058). Link dùng địa chỉ máy chủ, không `kernel.public_url` của khách (đó là giao diện).
   Giới hạn: ai có thư (người nhận chuyển tiếp thư) tắt được email loại đó của người nhận — chỉ một kênh, bật lại được.
@@ -2973,20 +3144,39 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   HMAC-SHA256 với khoá dẫn xuất theo khách (`SecretKey::derive_for`, tra bằng `verification_keys_for`: sau khi đổi
   khoá gốc, chủ thể được đăng ký / tra lại (`resolve`) hay xin link bằng email thì băm lại theo khoá mới; chủ thể không
   quay lại trước khi gỡ khoá cũ thì mất — chủ thể không có hạn lưu nên giữ khoá cũ chừng nào họ còn có thể quay
-  lại, `docs/OPERATIONS.md`); không lưu, không trả bản thô. Module khác dùng trait mới `api::SubjectConsents` (trait riêng: thêm
-  hàm bắt buộc vào `Consents` làm hỏng bản giả của module khác; chữ ký cũ giữ nguyên). Rút không cần tài khoản: token
+  lại, `docs/OPERATIONS.md`); không lưu, không trả bản thô. Module khác hỏi / ghi đồng ý qua hợp đồng ổn định của kernel
+  `autoxide_kernel::privacy::SubjectConsents` (`privacy` cài; chủ dự án, 22/12/2026: cập nhật mục này theo hợp đồng
+  kernel của 0.3.0, vì module ở repo riêng chỉ dựa vào phần ổn định, không dựa `privacy::api`). Rút không cần tài khoản: token
   ký HMAC theo khách trong link thư, `POST /privacy/withdrawals` công khai, không hết hạn, chỉ rút được; không còn gì
   để rút thì không ghi (bấm lại không làm phình sổ, không bắn event). Xuất / xoá theo
-  chủ thể trong module (xoá bỏ mã băm, ngày sinh, trạng thái; sổ đồng ý giữ dưới ID trần; event `privacy.subject_erased`).
-  Không chạm kernel.
-  Giới hạn: bản xuất / xoá xuyên module (`PersonalData`) chỉ
-  theo người dùng — module khác tự nghe `privacy.subject_erased`; `privacy` không phụ thuộc `auth` nên không kiểm một ID
+  chủ thể (xoá bỏ mã băm, ngày sinh, trạng thái; sổ đồng ý giữ dưới ID trần; event `privacy.subject_erased`) gọi cả phần
+  của mọi module qua `autoxide_kernel::privacy::SubjectData` — mục ngay dưới.
+  Giới hạn: `privacy` không phụ thuộc `auth` nên không kiểm một ID
   `user` có là người dùng của khách không (chỉ ảnh hưởng chính khách đó); số điện thoại không bỏ số 0 sau mã nước
   (`+840912…` khác `+84912…`).
+- **Xuất / xoá người không có tài khoản ở mọi module** (22/12/2026, do AI chọn): module giữ dữ liệu theo email, số điện
+  thoại hay bản ghi người góp `privacy::SubjectData` (`export`, `erase`), kể cả khi tắt (`DormantContext::subject_data`).
+  `privacy` gọi mọi module khi nhân sự xuất (`POST /subjects/{id}/export`) hay xoá (`POST /subjects/{id}/erase`); module
+  ngoài không nghe `privacy.subject_erased` để xoá. Nhân sự nêu lại giá trị (`value`), service so với mã băm rồi mới chuyển cho module; không nêu thì dùng địa chỉ
+  của chính người đó còn giữ trong yêu cầu của họ; không ai còn biết thì `skip_modules: true` (chỉ phần của `privacy`; dữ liệu
+  ở module khác ở lại, không có tin nào báo chúng xoá sau). Bản ghi người (`contact`) thì ID đã biết nên luôn hỏi module, kể cả khi
+  gửi `skip_modules`; vì thế module nào hỏng hẳn thì chủ thể loại này chỉ xoá được sau khi sửa module đó.
+  Module xoá trước, dòng chủ thể sau cùng: module nào lỗi thì chủ thể còn nguyên, gọi lại đúng lệnh đó.
+  Lỗi của module trả thành một lỗi tạm `503 kernel.subject_data_failed` chỉ nêu tên module (câu lỗi của module có thể lỡ
+  mang địa chỉ; lỗi 4xx thì lớp idempotency lưu và phát lại cho lần gọi tiếp). Người có hai dòng chủ thể (xoay khoá mà
+  quên đặt khoá cũ) được xuất / xoá cả hai. Bằng chứng `subject_erased` và hai event mang `modules` (`null`: bỏ qua).
+  Vì: `privacy` chỉ giữ mã băm; lưu thêm bản thô (hay cho nó vào event / payload job) để gọi module sau là giữ đúng thứ
+  luật bảo phải xoá. `POST /requests/{id}/export` từ chối người không có tài khoản
+  (`409 privacy.subject_without_account`), đóng tay yêu cầu xoá của họ (xoá một phần) ghi `remaining: null`: bản xuất
+  theo tài khoản không thấy gì về họ nên sẽ trả bản thiếu và ghi bằng chứng sai.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1, Điều 14 (như hai mục bên cạnh; do AI rà 15–16/12/2026).
+  Giới hạn: nhật ký gửi của `mail` / `notifications` và lời mời của `auth` chưa góp phần (hết hạn theo hạn lưu của
+  chúng; thư riêng tư cố ý không lộ người nhận); địa chỉ `mail` chặn vì khiếu nại hay chặn tay giữ tới khi nhân sự xoá; dữ liệu module ghi cho người đó trong lúc lệnh xoá đang chạy có thể sót;
+  email của người có tài khoản nằm trong dữ liệu gửi lúc chưa đăng nhập phải xoá riêng theo email.
 - **Yêu cầu của chủ thể không có tài khoản** (chủ dự án, 14/12/2026: mọi chủ thể, không chỉ người dùng). Ba đường,
   cùng hạn luật định và nhắc hạn: người dùng tự gửi (`/me/requests`); link trong thư — token ký HMAC theo khách
   (`r1.<chủ thể>.<hết hạn>.<HMAC>`, khoá dẫn xuất riêng, không mở được bằng token rút), phát cho nhân sự có
-  `privacy.requests.manage` (`GET /subjects/{id}/request-token`) hay module khác (`SubjectConsents::request_token`),
+  `privacy.requests.manage` (`GET /subjects/{id}/request-token`) hay module khác (`api::Subjects::request_token`),
   gửi tới `POST /privacy/subject-requests` công khai, kênh `link`; nhân sự ghi thay yêu cầu nhận trực tiếp / giấy tờ
   (`POST /requests` với ID chủ thể). Token CÓ hạn 30 ngày (khác token rút không hạn): nó mở yêu cầu xem / xoá, nên thư
   cũ bị chuyển tiếp không dùng mãi được; bên kiểm soát vẫn xác minh trước khi trả dữ liệu, kênh trả lời là địa chỉ đã
@@ -3000,7 +3190,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `object` (chỉ làm dừng xử lý: nhận cả khi trẻ tự gửi, hướng an toàn cho chủ thể, như link rút); người thành niên kèm
   `guardian` thì `409 privacy.not_a_child`. Áp cho cả ba đường. Tên người gửi thay không vào event (chỉ quan hệ); xoá
   cùng nội dung tự do. Xoá chủ thể không tài khoản đóng yêu cầu còn mở của họ như xoá tài khoản (xoá `completed`, bằng
-  chứng `{"subject_erased": {"by"}}`; còn lại `cancelled`; nội dung tự do xoá; `subject_deleted_at`).
+  chứng `{"subject_erased": {"by", "modules"}}`; còn lại `cancelled`; nội dung tự do xoá; `subject_deleted_at`).
   Căn cứ (do AI rà 15/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972
   (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf) Điều 2 (chủ thể là mọi
   người có dữ liệu được xử lý), Điều 4 khoản 1 (quyền), khoản 4 (không gây khó khăn, cản trở việc thực hiện quyền),
@@ -3065,7 +3255,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   bên bắt buộc đồng ý lại sau nó. Người 16–17 tuổi (chưa thành niên theo Bộ luật Dân sự nhưng không còn là trẻ em) tự
   đồng ý: Luật 91 Điều 24 dùng "trẻ em" (Luật Trẻ em Điều 1: dưới 16), không dùng "người chưa thành niên".
   Ngày sinh ghi được bằng ba đường: nhân sự (`PUT /subjects/{id}/birth-date`), module khác
-  (`SubjectConsents::record_birth_date`, được ghi đè — module đã tự kiểm tuổi), chính người dùng (`PUT /me/birth-date`)
+  (`api::Subjects::record_birth_date`, được ghi đè — module đã tự kiểm tuổi), chính người dùng (`PUT /me/birth-date`)
   chỉ MỘT lần: ngày khác đã ghi thì `409 privacy.birth_date_recorded`, vì trẻ em tự sửa thành người lớn sẽ bỏ qua đồng
   ý của cha mẹ.
   Giới hạn (thêm): tách khách thì `privacy_subject` ở lại khách nguồn — khách mới phải ghi lại ngày sinh của trẻ

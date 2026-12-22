@@ -15,9 +15,9 @@
 
 use autoxide_kernel::access::{Permission, Principal, Risk};
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::tenancy::link_token;
 use uuid::Uuid;
 
 use super::{Bounces, address_of};
@@ -88,7 +88,7 @@ impl Bounces {
             None => None,
             Some(raw) => {
                 let Some(local) = local_part(raw) else { return Err(bad_message_id()) };
-                let message = autoxide_kernel::unstable::tenancy::split_link_token(&local)
+                let message = autoxide_kernel::tenancy::split_link_token(&local)
                     .and_then(|(_, part)| {
                         let id = Uuid::try_parse(part).ok()?;
                         (link_token(tenant, part) == local).then_some(id)
@@ -128,20 +128,8 @@ impl Bounces {
         else {
             return Ok(None);
         };
-        // Khách chỉ đọc (trạng thái hay gói): mọi lần ghi bị chặn, kể cả sổ dội — như không gán được. Khách lấy từ token
-        // nên không qua bước kiểm của request.
-        if let Some(entitlements) = &self.entitlements
-            && let Err(error) = autoxide_kernel::unstable::tenancy::ensure_writable_from_token(
-                &tenant,
-                entitlements,
-            )
-            .await
-        {
-            if error.code() == "tenant_read_only" {
-                return Ok(None);
-            }
-            return Err(error);
-        }
+        // Khách chỉ đọc vẫn ghi: khiếu nại là lời từ chối phải chặn ngay (NĐ 91/2020/NĐ-CP Điều 13 khoản 4), và thư của
+        // khách đó vẫn đang được gửi.
         // Dòng nhật ký đã dọn (không kiểm được địa chỉ thuộc thư đó): bỏ qua, như không gán được.
         let Ok(message) = Uuid::try_parse(part) else { return Ok(None) };
         let Some(copy) = self.copy_of(&tenant, message, &address).await? else {

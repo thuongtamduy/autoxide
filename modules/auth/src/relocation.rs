@@ -38,6 +38,9 @@ pub(crate) fn relocation() -> Relocation {
         // Số điện thoại đi theo tài khoản. Mã đang chờ băm bằng khoá của khách nguồn nên hết dùng được ở khách mới: người
         // dùng xin mã mới; số đã xác minh giữ nguyên.
         .follow("auth_user_phone", "user_id", "auth_user")
+        // Xác thực danh tính đi theo tài khoản (Luật 91/2025/QH15 Điều 17 khoản 1 điểm c cho chuyển giao dữ liệu khi chia,
+        // tách, sáp nhập). Mã tham chiếu băm bằng khoá của khách nguồn nên không đối soát được ở khách mới.
+        .follow("auth_identity_verification", "user_id", "auth_user")
         // Uỷ quyền cấp cho khách con là của khách nguồn.
         .stay(&["auth_delegation"])
         // Tài khoản khẩn cấp do admin của khách nguồn chỉ định: khách mới tự chỉ định lại, không thừa hưởng.

@@ -40,8 +40,9 @@ const KEPT_HEADERS: [HeaderName; 6] = [
 pub(super) struct OutcomeUnknown;
 
 /// Marker on a response whose HTTP status reads as success but which carries a failure that will pass (an MCP
-/// tool refused by the rate limit, or failing on the server, answers HTTP 200 with the error inside JSON-RPC): the
-/// idempotency layer drops the run as for a 429 or 5xx, so sending again with the same key does the work.
+/// tool refused by the rate limit, or failing on the server, answers HTTP 200 with the error inside JSON-RPC), or whose
+/// parts each keep their own result (a sync batch): the idempotency layer drops the run as for a 429 or 5xx, so sending
+/// again with the same key does the work.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RetryLater;
 
@@ -65,16 +66,6 @@ pub(super) fn is_retryable(error: &Error) -> bool {
 fn answerable(challenge: &str) -> bool {
     challenge.contains("insufficient_user_authentication")
         || challenge.contains("insufficient_scope")
-}
-
-/// `error` as a response; marked [`RetryLater`] when it [`is_retryable`] but its status alone does not say so.
-pub(super) fn passing_refusal(error: Error) -> Response {
-    let retryable = is_retryable(&error);
-    let mut response = error.into_response();
-    if retryable {
-        response.extensions_mut().insert(RetryLater);
-    }
-    response
 }
 
 /// A response larger than this is not stored (replaced by an explanation): the idempotency store does not
@@ -182,14 +173,13 @@ async fn run(
     };
     // Khách người gọi đang làm việc (kể cả nhân sự nền tảng vào khách khác bằng header).
     let tenant = databases.tenant(principal.tenant_id()).await?;
-    // Khách tạm khoá / chỉ đọc: lệnh ghi bị từ chối vì một trạng thái sẽ qua —
-    // không lưu câu trả lời đó, để gửi lại cùng key sau khi khách mở lại thì lệnh được làm thật.
+    // Khách tạm khoá: mọi lệnh bị từ chối vì một trạng thái sẽ qua — không lưu câu trả lời đó, để gửi lại cùng key sau
+    // khi khách mở lại thì lệnh được làm thật.
     // Người gọi chỉ đọc ("xem như", lần cấp hỗ trợ `read`): lệnh ghi luôn bị từ chối ở extractor; không đọc,
     // không lưu gì vào phạm vi key của người bị xem.
-    if tenant.read_only()
-        || principal.is_read_only()
-        || crate::tenancy::ensure_serving(&tenant).is_err()
-    {
+    // Khách chỉ đọc vẫn đi tiếp: route và tool đánh dấu `allowed_while_read_only` chạy thật nên gửi lại cùng key không được
+    // làm hai lần; lời từ chối `tenant_read_only` thì `settle` không giữ (`is_retryable`).
+    if principal.is_read_only() || crate::tenancy::ensure_serving(&tenant).is_err() {
         return Ok(next.run(request).await);
     }
     // Người gọi trong khách: cùng tài khoản (cùng `user_id`) ở hai khách là hai phạm vi. Khách mặc
@@ -250,13 +240,11 @@ async fn run(
         .map(HeaderValue::as_bytes)
         .collect::<Vec<_>>()
         .join(&b","[..]);
-    let fingerprint = hash(&[
-        parts.method.as_str().as_bytes(),
-        target.as_bytes(),
-        content_type,
-        &if_match,
-        &content,
-    ]);
+    let fingerprint = keyed_hash(
+        &tenant,
+        &[parts.method.as_str().as_bytes(), target.as_bytes(), content_type, &if_match, &content],
+    )
+    .await?;
     let lock = SignedDuration::try_from(settings.request_timeout + LOCK_MARGIN)
         .map_err(Error::internal)?;
     // Hạn chót của mọi lần ghi lên dòng này (lưu, bỏ): trước khi khoá hết hạn một khoảng, để kết quả kịp lưu trước khi
@@ -417,7 +405,10 @@ async fn settle(
     }
     // Lệnh chờ người duyệt: không giữ 202, để agent gửi lại cùng key khi được duyệt.
     let pending = response.extensions().get::<crate::ops::approvals::Pending>().is_some();
+    // Mọi lỗi mang chính `Error` trong extensions: lời từ chối vì trạng thái sẽ qua (`tenant_read_only`…) không giữ, dù
+    // lớp gói trả hay handler tự kiểm (`TenantDirectory::ensure_writable`) trả.
     let retry_later = response.extensions().get::<RetryLater>().is_some()
+        || response.extensions().get::<Arc<Error>>().is_some_and(|error| is_retryable(error))
         || response
             .headers()
             .get_all(header::WWW_AUTHENTICATE)
@@ -428,7 +419,8 @@ async fn settle(
         // được với cùng key khi hết giới hạn.
         return (response, abandon(settings, tenant, id, save_by).await);
     }
-    if status.is_success() && no_store(response.headers()) {
+    // Chuyển hướng cũng vậy: `Location` có thể mang giá trị dùng một lần. Lỗi thì không có gì để giấu, lưu như thường.
+    if (status.is_success() || status.is_redirection()) && no_store(response.headers()) {
         // Response chứa secret chỉ trả một lần (API key mới, token, mã khôi phục): không lưu
         // nó vào database. Lần gửi lại nhận lời giải thích thay vì chạy lại việc.
         let refusal = not_kept(Error::conflict(
@@ -631,6 +623,27 @@ fn replay(stored: StoredResponse) -> Response {
     }
     response.headers_mut().insert(IDEMPOTENT_REPLAYED, HeaderValue::from_static("true"));
     response
+}
+
+/// The HMAC of the parts joined together as in [`hash`], under a key derived from the server's root key.
+// Như băm lệnh chờ duyệt (`ops::approvals`): dấu nằm lại trong database, còn thân request là dữ liệu của người gọi.
+// Khoá gốc đọc một lần rồi giữ trong tiến trình nên không thêm truy vấn. Đổi khoá gốc: lần gửi lại key cũ thành "khác
+// request" (từ chối), không bao giờ chạy lại lệnh. Khách do sổ database của một máy chủ đã khởi động trao luôn có khoá;
+// chỉ sổ dựng tay (test) thì không, khi đó dùng `hash`.
+async fn keyed_hash(
+    tenant: &crate::tenancy::TenantContext,
+    parts: &[&[u8]],
+) -> Result<String, Error> {
+    use hmac::{Hmac, KeyInit, Mac};
+    let Some(secret) = tenant.secret() else { return Ok(hash(parts)) };
+    let key = secret.derive("autoxide/idempotency/fingerprint/v1").await?;
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&key)
+        .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
+    for part in parts {
+        mac.update(&(part.len() as u64).to_be_bytes());
+        mac.update(part);
+    }
+    Ok(URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
 }
 
 /// The SHA-256 of the parts joined together (each part with its length, so that `ab|c` differs from

@@ -3557,7 +3557,7 @@
             "type": "boolean"
           },
           "read_only": {
-            "description": "Read-only: data can be read but every change is refused with `403 tenant_read_only`.\nAlways present.",
+            "description": "Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at\nany time (withdraw consent, refuse mail, have their data deleted).\nAlways present.",
             "type": "boolean"
           },
           "sandbox_expires_at": {
@@ -5233,7 +5233,7 @@
                 "type": "boolean"
               },
               "read_only": {
-                "description": "Read-only: data can be read but every change is refused with `403 tenant_read_only`.\nAlways present.",
+                "description": "Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at\nany time (withdraw consent, refuse mail, have their data deleted).\nAlways present.",
                 "type": "boolean"
               },
               "sandbox_expires_at": {
@@ -6558,6 +6558,31 @@
               "kind",
               "email_verified",
               "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_IdentityVerificationResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "Whether and how the identity of an account was verified; never who the person is.",
+            "properties": {
+              "verifications": {
+                "description": "The current verifications, newest first, at most one per method; empty when the identity is not verified.",
+                "items": {
+                  "$ref": "#/components/schemas/VerifiedIdentity"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "verifications"
             ],
             "type": "object"
           }
@@ -9558,7 +9583,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -10313,7 +10338,7 @@
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
-            "description": "What the module keeps about a data subject without an account (never an email or phone number).",
+            "description": "Everything held about a data subject without an account.",
             "properties": {
               "consents": {
                 "description": "Every consent and withdrawal, oldest first.",
@@ -10322,13 +10347,29 @@
                 },
                 "type": "array"
               },
+              "modules": {
+                "description": "What each other module holds, by module name (`null`: nothing); `null` when they were left out\n(`skip_modules`).",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "requests": {
+                "description": "The requests they made about their data, oldest first.",
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "subject": {
-                "$ref": "#/components/schemas/SubjectResponse"
+                "$ref": "#/components/schemas/SubjectResponse",
+                "description": "The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a\nroot key rotation."
               }
             },
             "required": [
               "subject",
-              "consents"
+              "consents",
+              "requests"
             ],
             "type": "object"
           }
@@ -10819,7 +10860,7 @@
                 "x-autoxide-untrusted": true
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {
@@ -14634,6 +14675,22 @@
           "kind",
           "email_verified",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "IdentityVerificationResponse": {
+        "description": "Whether and how the identity of an account was verified; never who the person is.",
+        "properties": {
+          "verifications": {
+            "description": "The current verifications, newest first, at most one per method; empty when the identity is not verified.",
+            "items": {
+              "$ref": "#/components/schemas/VerifiedIdentity"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "verifications"
         ],
         "type": "object"
       },
@@ -24666,7 +24723,7 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                  "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                   "type": [
                     "object",
                     "null"
@@ -26289,7 +26346,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "read_only": {
-                  "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                  "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                   "type": "boolean"
                 },
                 "slug": {
@@ -29506,7 +29563,7 @@
             "type": "string"
           },
           "evidence": {
-            "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+            "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
             "type": [
               "object",
               "null"
@@ -31445,6 +31502,31 @@
         ],
         "type": "object"
       },
+      "SubjectDataRequest": {
+        "additionalProperties": false,
+        "description": "How to find what the other modules hold about a data subject.",
+        "properties": {
+          "skip_modules": {
+            "description": "`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a\nsubject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the\nmodules are always asked.",
+            "example": false,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "value": {
+            "description": "The person's email address or phone number, required for a subject of kind `email` or `phone`: only a hash of\nit is kept, so it is checked against the hash and passed to every module. Never kept or returned. Omit it for\nkind `contact`; it may also be omitted while a request of the person keeps that address (`contact_email`).",
+            "example": "guest@example.com",
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true,
+            "x-autoxide-untrusted": true
+          }
+        },
+        "type": "object"
+      },
       "SubjectDataResponse": {
         "description": "The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…).",
         "properties": {
@@ -31459,7 +31541,7 @@
         "type": "object"
       },
       "SubjectExport": {
-        "description": "What the module keeps about a data subject without an account (never an email or phone number).",
+        "description": "Everything held about a data subject without an account.",
         "properties": {
           "consents": {
             "description": "Every consent and withdrawal, oldest first.",
@@ -31468,13 +31550,29 @@
             },
             "type": "array"
           },
+          "modules": {
+            "description": "What each other module holds, by module name (`null`: nothing); `null` when they were left out\n(`skip_modules`).",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "requests": {
+            "description": "The requests they made about their data, oldest first.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
           "subject": {
-            "$ref": "#/components/schemas/SubjectResponse"
+            "$ref": "#/components/schemas/SubjectResponse",
+            "description": "The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a\nroot key rotation."
           }
         },
         "required": [
           "subject",
-          "consents"
+          "consents",
+          "requests"
         ],
         "type": "object"
       },
@@ -32285,7 +32383,7 @@
             "x-autoxide-untrusted": true
           },
           "read_only": {
-            "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+            "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
             "type": "boolean"
           },
           "slug": {
@@ -32329,7 +32427,7 @@
             "x-autoxide-untrusted": true
           },
           "read_only": {
-            "description": "`true`: the tenant can only read (its users still sign in and export their data), every\nchange is refused with `403 tenant_read_only`; `false`: writable again. Independent of\n`status`. The platform tenant cannot be made read-only.",
+            "description": "`true`: the tenant can only read (its users still sign in, export their data, withdraw consent and have their\ndata deleted), other changes are refused with `403 tenant_read_only`; `false`: writable again. Independent of\n`status`. The platform tenant cannot be made read-only.",
             "type": [
               "boolean",
               "null"
@@ -34680,6 +34778,72 @@
         ],
         "type": "object"
       },
+      "VerifiedIdentity": {
+        "description": "One verification.",
+        "properties": {
+          "by_owner": {
+            "description": "`true`: the owner of the account verified themselves with the provider; `false`: someone recorded it for them.",
+            "type": "boolean"
+          },
+          "document": {
+            "description": "Kind of document staff compared with the person: `identity_card`, `passport` or `other`; `null` for other\nmethods. Never its number.",
+            "example": "identity_card",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "method": {
+            "description": "How: `electronic_id_1`, `electronic_id_2` (electronic identification account of that level), `electronic_id`\n(one without a level, or whose level is not known), `id_card_chip` (chip of the identity card read and the face\ncompared), `digital_signature`, `in_person` (staff compared the documents with the person), or `other:<name>`.\nMore values may come.",
+            "example": "electronic_id_2",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "provider": {
+            "description": "Name of the identity provider, as the module that connects it calls it.",
+            "example": "acme-id",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "recorded_by": {
+            "description": "Id of the member of staff who compared the documents, for `auth.identity_verifications.read` only; `null` in\nyour own view, for other methods, and once that account is deleted.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verified_at": {
+            "description": "When the provider verified it.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "by_owner",
+          "provider",
+          "verified_at"
+        ],
+        "type": "object"
+      },
+      "VerifyInPersonRequest": {
+        "additionalProperties": false,
+        "description": "The identity documents you compared.",
+        "properties": {
+          "document": {
+            "description": "Kind of document: `identity_card`, `passport` or `other`. Never send its number, or anything written on it.",
+            "example": "identity_card",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "type": "object"
+      },
       "ViewAsConsentResponse": {
         "description": "An end user's consent code.",
         "properties": {
@@ -35074,13 +35238,13 @@
     }
   },
   "info": {
-    "description": "REST API of Autoxide.\n\n## Conventions\n\nEvery endpoint follows the same rules, so learning one endpoint teaches all of them.\n\n- **Success**: a single result is `{\"data\": …}`; a list is `{\"data\": […], \"pagination\": {\"limit\", \"next_cursor\"}}`. Creating a record answers `201` with a `Location` header pointing to it.\n- **Errors**: always RFC 9457 Problem Details (`application/problem+json`). Branch on the stable `code` field, never on `detail`. Problems with the request's input list every wrong field in `errors`, all at once, in two rounds: first the body's shape (`422 invalid_body`: each missing field, field of the wrong type or format such as a malformed UUID, and the unknown fields of each object, `code` `required` or `invalid`; at most 50 entries, then one `more_errors` entry), then, once the shape is right, the values (`422 validation_failed`).\n- **Input size**: a JSON body is at most `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB by default; `413 payload_too_large`), and every array (items) and object (keys) in the body of an operation, nested ones too, each counted alone, holds at most 1000 items (or keys) unless the operation's `x-max-items` gives another number (`422 too_many_items`, the array or object named in `errors`). GraphQL `variables` are not counted; each field is checked by the endpoint it calls. MCP tool arguments get the same cap, shown in each tool's `inputSchema` (`maxItems`, `maxProperties`).\n- **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; `null` means last page. A cursor remembers the `order` (and `sort`) it was issued for: sending it with another `order` answers `422` (`validation_failed`, `errors[].code` `order_mismatch` on `cursor`) instead of skipping rows.\n- **Authentication**: endpoints that need it list the `bearer` security scheme (an access token from sign-in) and, when a machine may call them, the `apiKey` scheme (an API key, `axk1_…`). Both are sent as `Authorization: Bearer <token or key>`. A `401` response carries `WWW-Authenticate: Bearer`; its `code` says whether the token is missing, invalid or expired. Public endpoints list an empty requirement next to `bearer`: they work without a token, and a sent token must still be valid.\n- **Retries**: send `Idempotency-Key: <a random UUID>` with `POST`, `PUT`, `PATCH` and `DELETE` — a signed-in `POST` without it is refused with `400` (code `idempotency_key_required`). Use a new key for each new request. Repeating the same request with the same key within 24 hours returns the first result (marked `Idempotent-Replayed: true`) instead of doing it twice; a different request with a used key gets `422`, and a repeat while the first is still running gets `409`. A `4xx` answer is kept and replayed like a success for the same 24 hours: after fixing the cause, send the request again with a NEW key. Server errors (`5xx`), `429` and `408` are not kept, and neither is a command an AI agent sent that waits for a person to approve it: resend it with the same key.\n- **Concurrent edits**: reading a single record returns its version in `ETag`. Send it back in `If-Match` when changing the record: if someone changed it in between, the answer is `412` (code `precondition_failed`) instead of silently overwriting their change. Without `If-Match` the change is made anyway, except on endpoints that say `If-Match` is required: those answer `428` (code `precondition_required`). `If-Match` takes a list of `ETag`s; a compressed answer's `ETag` names its encoding (`\"…-gzip\"`) and means the same version.\n- **Caching**: send the `ETag` you have in `If-None-Match` when reading again; if nothing changed the answer is `304 Not Modified` with no body.\n- **Deprecation**: an endpoint being retired is marked `deprecated` here and answers with `Deprecation` (RFC 9745), `Sunset` (RFC 8594, the removal date) and `Link: <…>; rel=\"successor-version\"` headers. Move to the successor before the sunset date.\n- **Language**: send `Accept-Language` (e.g. `vi`) to get the `detail` of errors in that language; English (`en`) by default and for unsupported languages. Responses carry `Content-Language`. Codes never change with the language.\n- **Rate limits**: requests are limited per client address, per API key and per tenant. When limits are on, responses carry `RateLimit-Policy` and `RateLimit` (draft-ietf-httpapi-ratelimit-headers-12): how many requests are left now (`a`) and when the quota is back (`w` seconds), so a client can slow down before it is refused. Too many requests are answered with `429` (code `rate_limited` or `tenant_rate_limited`) and a `Retry-After` header giving the seconds to wait.\n- **Which tenant**: on a server with many tenants, a request is served for the tenant of its credential (the token or API key); without one, for the tenant named in the header `Autoxide-Tenant: <slug or id>`, else for the tenant whose verified domain is in `Host` (behind a trusted proxy, `X-Forwarded-Host` or `Forwarded`). A tenant endpoint that cannot tell answers `400` with code `tenant_required` (for example a domain not bound to any tenant). With a credential, a header or domain of another tenant than the credential's answers `403` with code `tenant_mismatch`, and so does a header naming no tenant: the answer does not tell whether that tenant exists (platform staff with `kernel.tenants.read` get `404` with code `tenant_not_found` instead). Without a credential, a header naming no tenant answers `404` with code `tenant_not_found`. A server with one tenant ignores both.\n- **Tenant state**: any endpoint of a tenant may answer `403` with code `tenant_suspended` (the tenant is suspended: nothing works, reads included), `403` with code `tenant_read_only` (the tenant can only read for now: `GET` works, as do sign-in, exports and links from mails; other changes are refused; MCP tools that are not read-only too) or `503` with code `tenant_maintenance` and a `Retry-After` header.\n- **Webhooks**: events sent to your webhook endpoints are described under `webhooks`: a signed `POST` (Standard Webhooks) that you acknowledge with any `2xx`.\n- **Request id**: every response carries `x-request-id`. Send your own to correlate calls; quote it when reporting a problem.\n- **IDs** are UUIDv7 strings; **timestamps** are UTC in RFC 3339; **money** is an integer amount in the smallest currency unit plus a currency code.",
+    "description": "REST API of Autoxide.\n\n## Conventions\n\nEvery endpoint follows the same rules, so learning one endpoint teaches all of them.\n\n- **Success**: a single result is `{\"data\": …}`; a list is `{\"data\": […], \"pagination\": {\"limit\", \"next_cursor\"}}`. Creating a record answers `201` with a `Location` header pointing to it.\n- **Errors**: always RFC 9457 Problem Details (`application/problem+json`). Branch on the stable `code` field, never on `detail`. Problems with the request's input list every wrong field in `errors`, all at once, in two rounds: first the body's shape (`422 invalid_body`: each missing field, field of the wrong type or format such as a malformed UUID, and the unknown fields of each object, `code` `required` or `invalid`; at most 50 entries, then one `more_errors` entry), then, once the shape is right, the values (`422 validation_failed`).\n- **Input size**: a JSON body is at most `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB by default; `413 payload_too_large`), and every array (items) and object (keys) in the body of an operation, nested ones too, each counted alone, holds at most 1000 items (or keys) unless the operation's `x-max-items` gives another number (`422 too_many_items`, the array or object named in `errors`). GraphQL `variables` are not counted; each field is checked by the endpoint it calls. MCP tool arguments get the same cap, shown in each tool's `inputSchema` (`maxItems`, `maxProperties`).\n- **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; `null` means last page. A cursor remembers the `order` (and `sort`) it was issued for: sending it with another `order` answers `422` (`validation_failed`, `errors[].code` `order_mismatch` on `cursor`) instead of skipping rows.\n- **Authentication**: endpoints that need it list the `bearer` security scheme (an access token from sign-in) and, when a machine may call them, the `apiKey` scheme (an API key, `axk1_…`). Both are sent as `Authorization: Bearer <token or key>`. A `401` response carries `WWW-Authenticate: Bearer`; its `code` says whether the token is missing, invalid or expired. Public endpoints list an empty requirement next to `bearer`: they work without a token, and a sent token must still be valid.\n- **Retries**: send `Idempotency-Key: <a random UUID>` with `POST`, `PUT`, `PATCH` and `DELETE` — a signed-in `POST` without it is refused with `400` (code `idempotency_key_required`). Use a new key for each new request. Repeating the same request with the same key within 24 hours returns the first result (marked `Idempotent-Replayed: true`) instead of doing it twice; a different request with a used key gets `422`, and a repeat while the first is still running gets `409`. A `4xx` answer is kept and replayed like a success for the same 24 hours: after fixing the cause, send the request again with a NEW key. Server errors (`5xx`), `429` and `408` are not kept, and neither is a command an AI agent sent that waits for a person to approve it: resend it with the same key.\n- **Concurrent edits**: reading a single record returns its version in `ETag`. Send it back in `If-Match` when changing the record: if someone changed it in between, the answer is `412` (code `precondition_failed`) instead of silently overwriting their change. Without `If-Match` the change is made anyway, except on endpoints that say `If-Match` is required: those answer `428` (code `precondition_required`). `If-Match` takes a list of `ETag`s; a compressed answer's `ETag` names its encoding (`\"…-gzip\"`) and means the same version.\n- **Caching**: send the `ETag` you have in `If-None-Match` when reading again; if nothing changed the answer is `304 Not Modified` with no body.\n- **Deprecation**: an endpoint being retired is marked `deprecated` here and answers with `Deprecation` (RFC 9745), `Sunset` (RFC 8594, the removal date) and `Link: <…>; rel=\"successor-version\"` headers. Move to the successor before the sunset date.\n- **Language**: send `Accept-Language` (e.g. `vi`) to get the `detail` of errors in that language; English (`en`) by default and for unsupported languages. Responses carry `Content-Language`. Codes never change with the language.\n- **Rate limits**: requests are limited per client address, per API key and per tenant. When limits are on, responses carry `RateLimit-Policy` and `RateLimit` (draft-ietf-httpapi-ratelimit-headers-12): how many requests are left now (`a`) and when the quota is back (`w` seconds), so a client can slow down before it is refused. Too many requests are answered with `429` (code `rate_limited` or `tenant_rate_limited`) and a `Retry-After` header giving the seconds to wait.\n- **Which tenant**: on a server with many tenants, a request is served for the tenant of its credential (the token or API key); without one, for the tenant named in the header `Autoxide-Tenant: <slug or id>`, else for the tenant whose verified domain is in `Host` (behind a trusted proxy, `X-Forwarded-Host` or `Forwarded`). A tenant endpoint that cannot tell answers `400` with code `tenant_required` (for example a domain not bound to any tenant). With a credential, a header or domain of another tenant than the credential's answers `403` with code `tenant_mismatch`, and so does a header naming no tenant: the answer does not tell whether that tenant exists (platform staff with `kernel.tenants.read` get `404` with code `tenant_not_found` instead). Without a credential, a header naming no tenant answers `404` with code `tenant_not_found`. A server with one tenant ignores both.\n- **Tenant state**: any endpoint of a tenant may answer `403` with code `tenant_suspended` (the tenant is suspended: nothing works, reads included), `403` with code `tenant_read_only` (the tenant can only read for now: `GET` works, as do sign-in, exports, links from mails, refusing mail, withdrawing consent, requests about personal data, erasing a person and recording a data breach; other changes are refused, and so is an MCP tool that writes unless `tools/list` still shows it) or `503` with code `tenant_maintenance` and a `Retry-After` header.\n- **Webhooks**: events sent to your webhook endpoints are described under `webhooks`: a signed `POST` (Standard Webhooks) that you acknowledge with any `2xx`.\n- **Request id**: every response carries `x-request-id`. Send your own to correlate calls; quote it when reporting a problem.\n- **IDs** are UUIDv7 strings; **timestamps** are UTC in RFC 3339; **money** is an integer amount in the smallest currency unit plus a currency code.",
     "license": {
       "identifier": "MIT OR Apache-2.0",
       "name": "MIT OR Apache-2.0"
     },
     "title": "Autoxide API",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "openapi": "3.2.0",
   "paths": {
@@ -38903,6 +39067,144 @@
       }
     },
     "/api/v1/auth/end-users/{id}": {
+      "delete": {
+        "description": "For a person who asks to have their data deleted; signed in, they do it themselves with `DELETE /api/v1/auth/me`.\nRequires `auth.end_users.manage` for the whole tenant and a recent sign-in (step-up). Data kept by other modules is deleted shortly after.\nThis cannot be undone; to only stop someone from signing in, disable the account with\n`PATCH /api/v1/auth/end-users/{id}` instead. Also works while the tenant is read-only.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "operationId": "auth_delete_end_user",
+        "parameters": [
+          {
+            "description": "Id of the end-user account.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "204": {
+            "description": "The account was deleted."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.end_users.manage` (`permission_denied`), held only below the root unit (`org_out_of_scope`), or the credential cannot confirm a recent sign-in, e.g. an API key (`step_up_not_delegable`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No end-user account has this id; code `auth.end_user_not_found`. A staff account is deleted with `DELETE /api/v1/auth/users/{id}`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Delete an end-user account and everything it owns.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.end_users.manage"
+        ]
+      },
       "get": {
         "description": "Requires `auth.end_users.read`.",
         "operationId": "auth_get_end_user",
@@ -42101,6 +42403,67 @@
         "x-permissions": []
       }
     },
+    "/api/v1/auth/me/identity-verification": {
+      "get": {
+        "description": "Any signed-in user, for their own account: whether and how an identity provider verified who they are. The server\nkeeps no identification number, name or birth date. You verify with the module that connects a provider, when the\nserver has one, or by showing your documents to staff.",
+        "operationId": "auth_get_identity_verification",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_IdentityVerificationResponse"
+                }
+              }
+            },
+            "description": "How your identity was verified; `verifications` is empty when it was not."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Your identity verification.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": []
+      }
+    },
     "/api/v1/auth/me/memberships": {
       "get": {
         "description": "Any signed-in user. One entry per unit, by unit id (`order=desc` reverses it); paged with\n`limit` / `cursor`.",
@@ -43705,7 +44068,7 @@
         "x-permissions": []
       },
       "put": {
-        "description": "Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of\nyour account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.\nYour current verified number stays until then. Asking again sends a new code and the old one stops working. At\nmost 5 codes per hour for an account, 5 per hour to one number in this tenant, and\n`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server; a tenant sends at most\n`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` (default 200) codes per hour in all. When the SMS\nprovider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still\ncounts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells\nyou.",
+        "description": "Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of\nyour account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.\nYour current verified number stays until then. Asking again sends a new code and the old one stops working. At\nmost 5 codes per hour for an account, 5 per hour to one number in this tenant, and\n`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server; a tenant sends at most\n`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` (default 200) codes per hour in all. When the SMS\nprovider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still\ncounts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. When your verified number changes, a security\nmail tells you. A number an administrator set for you can be verified the same way (`verified_by` then becomes `sms`).",
         "operationId": "auth_start_phone_verification",
         "parameters": [
           {
@@ -43793,7 +44156,7 @@
                 }
               }
             },
-            "description": "It is already your verified number (code `auth.phone_already_verified`), or the account is a service account (code `auth.not_a_person`)."
+            "description": "You already verified this number yourself (code `auth.phone_already_verified`), or the account is a service account (code `auth.not_a_person`)."
           },
           "422": {
             "content": {
@@ -55337,6 +55700,380 @@
         ]
       }
     },
+    "/api/v1/auth/users/{id}/identity-verification": {
+      "delete": {
+        "description": "Requires `auth.identity_verifications.manage`, and every permission the user has (you cannot act on someone with\nmore power than you). For a verification that is wrong (`method` names it), or when the person withdraws their\nconsent (all of them, without `method`). It stops counting at once; the event `auth.identity_verification_removed`\nsays so for each. The provider is not told. Without `method`, succeeds also when there is nothing to\nremove. An AI agent's call waits\nfor a person's approval (202, see `x-approval`).",
+        "operationId": "auth_remove_user_identity_verification",
+        "parameters": [
+          {
+            "description": "Id of the user (staff or end user).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the verification by this method, as `method` of the user's verifications says; omit to remove all.",
+            "example": "in_person",
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "204": {
+            "description": "The user has no such verification now."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes. Or you did not sign in or confirm it is you recently (code `step_up_required`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.identity_verifications.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No user has this id (code `auth.user_not_found`), or the user has no verification by `method` (code `auth.identity_verification_not_found`)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Remove a user's identity verification.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.identity_verifications.manage"
+        ]
+      },
+      "get": {
+        "description": "Requires `auth.identity_verifications.read`. For staff and end-user accounts.",
+        "operationId": "auth_get_user_identity_verification",
+        "parameters": [
+          {
+            "description": "Id of the user (staff or end user).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_IdentityVerificationResponse"
+                }
+              }
+            },
+            "description": "How the user's identity was verified; `verifications` is empty when it was not."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.identity_verifications.read`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No user has this id; code `auth.user_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "A user's identity verification.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.identity_verifications.read"
+        ]
+      }
+    },
+    "/api/v1/auth/users/{id}/identity-verification/in-person": {
+      "put": {
+        "description": "Requires `auth.identity_verifications.verify`, a session (not an API key or an app's token) signed in or confirmed\nrecently (`POST /api/v1/auth/me/reauth`), and every permission the user has. For staff who had the person and their documents in front of them: the account gets the method `in_person`\nwith `by_owner: false`, the kind of document, the time and your account; doing it again replaces that. Nothing written\non the document is taken. You cannot do it for yourself, nor in a tenant where you have no account. The event\n`auth.identity_verified` records it. Whether this method is enough is for each module, and the law it applies.",
+        "operationId": "auth_verify_user_identity_in_person",
+        "parameters": [
+          {
+            "description": "Id of the user (staff or end user).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyInPersonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_IdentityVerificationResponse"
+                }
+              }
+            },
+            "description": "The user's identity verifications now."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in, or your session ended (see `GET /api/v1/auth/me` for the codes); or you did not sign in or confirm it is you recently (code `step_up_required`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.identity_verifications.verify` (code `permission_denied`), called with an API key (code `auth.session_required`), you have no account in this tenant (code `auth.home_account_required`), it is your own account or has your email (code `auth.identity_self_verification`), the user has permissions you lack (code `auth.target_has_more_permissions`), or the user signed up by themselves and did not confirm their email yet (code `auth.email_verification_required`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No user has this id; code `auth.user_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The user is a service account; code `auth.not_a_person`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`document` is missing or not one of the values; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record that you compared a user's identity documents.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.identity_verifications.verify"
+        ]
+      }
+    },
     "/api/v1/auth/users/{id}/memberships": {
       "get": {
         "description": "Requires `auth.users.read`. One entry per unit, by unit id (`order=desc` reverses it); paged\nwith `limit` / `cursor`.",
@@ -56600,7 +57337,7 @@
         ]
       },
       "put": {
-        "description": "Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than\nyou). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,\nwith no code sent; a number waiting for a code is dropped. The user gets a security mail, and the\n`auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than\nyou). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,\nwith no code sent; a number waiting for a code is dropped. The user gets a security mail, and the\n`auth.phone_verified` event says `after.by_administrator: true`. Setting the number the user already verified\nthemselves keeps it so (`verified_by: sms`) and records no event. An AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_set_user_phone",
         "parameters": [
           {
@@ -68763,7 +69500,7 @@
     },
     "/api/v1/kernel/sync/batch": {
       "post": {
-        "description": "Runs each write, in order, exactly as its REST endpoint would (same permissions, checks and\nanswers), and answers one result per write; a failed write does not stop the others. Give each\nwrite an `idempotency_key` and keep it: sending the batch again does not repeat what was done.\nSend the record's `ETag` in `if_match`: a write over someone else's change answers `412` with\nthe current record. Each write needs the permission of its endpoint. Each write counts as one\nrequest against the rate limits (per address, per API key, per tenant), on top of the batch\nrequest: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its\nresult and is not run; send it again later with the same key.",
+        "description": "Runs each write, in order, exactly as its REST endpoint would (same permissions, checks and\nanswers), and answers one result per write; a failed write does not stop the others. Give each\nwrite an `idempotency_key` and keep it: sending the batch again does not repeat what was done.\nSend the record's `ETag` in `if_match`: a write over someone else's change answers `412` with\nthe current record. Each write needs the permission of its endpoint. Each write counts as one\nrequest against the rate limits (per address, per API key, per tenant), on top of the batch\nrequest: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its\nresult and is not run; send it again later with the same key. The answer of the batch\nitself is not kept. With the results in hand, send again only the writes that answered `429` or\n`503`; if the answer was lost, send the whole batch again. Either way use a new `Idempotency-Key`\nheader and keep the `idempotency_key` of each write.",
         "operationId": "kernel_sync_batch",
         "parameters": [
           {
@@ -75744,6 +76481,16 @@
             },
             "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A choice turns something on while the tenant is read-only (`tenant_read_only`); turning off always works."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -76815,7 +77562,7 @@
     },
     "/api/v1/notifications/public/unsubscribe/{token}": {
       "post": {
-        "description": "The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry\n`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the\nmailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that\nrecipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs\nno sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link\nscanner that GETs the address unsubscribes nobody.",
+        "description": "The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry\n`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the\nmailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that\nrecipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs\nno sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the\ntenant is read-only: a person may refuse mail at any time. Only POST: a link\nscanner that GETs the address unsubscribes nobody.",
         "operationId": "notifications_unsubscribe_from_email",
         "parameters": [
           {
@@ -76853,16 +77600,6 @@
               }
             },
             "description": "The token is wrong, or names a tenant or a kind that no longer exists; code `notifications.unsubscribe_invalid`."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The tenant is read-only; code `tenant_read_only`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -81665,7 +82402,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.breaches.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `privacy.breaches.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "422": {
             "content": {
@@ -81872,7 +82609,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.breaches.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `privacy.breaches.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -82008,7 +82745,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.breaches.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `privacy.breaches.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -83824,7 +84561,7 @@
     },
     "/api/v1/privacy/me/consents/{purpose_id}": {
       "put": {
-        "description": "`granted: true` consents to the notice version you read, which must be the one in use; `granted: false`\nrefuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done\nbefore. Any signed-in user, for themselves.",
+        "description": "`granted: true` consents to the notice version you read, which must be the one in use; `granted: false`\nrefuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done\nbefore. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves.",
         "operationId": "privacy_set_my_consent",
         "parameters": [
           {
@@ -83902,7 +84639,7 @@
                 }
               }
             },
-            "description": "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. Or consent was given while the tenant is read-only; code `tenant_read_only`. The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -84159,7 +84896,7 @@
                 }
               }
             },
-            "description": "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -85339,7 +86076,7 @@
                 }
               }
             },
-            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "422": {
             "content": {
@@ -85629,7 +86366,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -85856,7 +86593,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -85914,7 +86651,7 @@
     },
     "/api/v1/privacy/requests/{id}/close": {
       "post": {
-        "description": "Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its\n`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which\ncloses the person's open requests by itself. A closed request cannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
+        "description": "Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its\n`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by\ndeleting the account (`DELETE /api/v1/auth/users/{id}` for staff, `DELETE /api/v1/auth/end-users/{id}` for an end\nuser) or, for a person without one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); each closes the\nperson's open requests by itself. Closing it here as `completed` is for a deletion done in part. A closed request\ncannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_close_privacy_request",
         "parameters": [
           {
@@ -86002,7 +86739,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -86159,7 +86896,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -86306,7 +87043,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.requests.export` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `privacy.requests.export` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -86326,7 +87063,7 @@
                 }
               }
             },
-            "description": "Not an `access` or `provide` request (`privacy.request_kind_mismatch`), or closed (`privacy.request_closed`)."
+            "description": "Not an `access` or `provide` request (`privacy.request_kind_mismatch`), closed (`privacy.request_closed`), or the subject has no account (`privacy.subject_without_account`: use `POST /privacy/subjects/{id}/export`)."
           },
           "422": {
             "content": {
@@ -86453,7 +87190,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -86858,7 +87595,7 @@
                 }
               }
             },
-            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -86962,7 +87699,7 @@
                 }
               }
             },
-            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "422": {
             "content": {
@@ -87109,7 +87846,7 @@
                 }
               }
             },
-            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "422": {
             "content": {
@@ -87205,7 +87942,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "409": {
             "content": {
@@ -87252,144 +87989,6 @@
       }
     },
     "/api/v1/privacy/subjects/{id}": {
-      "delete": {
-        "description": "Their identifier (the email or phone number no longer finds them), birth date and current consents are removed;\nthe consent history stays under the bare id as proof. Event `privacy.subject_erased` tells other modules. For a\nuser, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call waits\nfor a person's approval (202).",
-        "operationId": "privacy_erase_subject",
-        "parameters": [
-          {
-            "description": "Id of the subject.",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "examples": [
-                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
-              ],
-              "maxLength": 255,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
-          },
-          "204": {
-            "description": "Erased."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No subject with this id; code `privacy.subject_not_found`."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The subject is a user account; code `privacy.subject_is_user`."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Erase a data subject without an account.",
-        "tags": [
-          "privacy"
-        ],
-        "x-approval": "agent",
-        "x-permissions": [
-          "privacy.requests.manage"
-        ]
-      },
       "get": {
         "description": "Requires `privacy.consents.read` for the whole tenant.",
         "operationId": "privacy_get_subject",
@@ -87888,7 +88487,7 @@
     },
     "/api/v1/privacy/subjects/{id}/consents/{purpose_id}": {
       "put": {
-        "description": "For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a\nchild. A withdrawal by anyone ends both the person's and the guardian's consent. Requires `privacy.consents.record`\nfor the whole tenant.",
+        "description": "For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a\nchild. A withdrawal by anyone ends both the person's and the guardian's consent, and can be recorded while the tenant\nis read-only. Requires `privacy.consents.record`\nfor the whole tenant.",
         "operationId": "privacy_record_subject_consent",
         "parameters": [
           {
@@ -87976,7 +88575,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). Or consent was given while the tenant is read-only; code `tenant_read_only`. The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -88032,9 +88631,159 @@
         ]
       }
     },
+    "/api/v1/privacy/subjects/{id}/erase": {
+      "post": {
+        "description": "Every other module erases what it holds about them, then their identifier (the email or phone number no longer finds\nthem), birth date and current consents are removed and their open requests closed; the consent history stays under\nthe bare id as proof. If a module fails, the subject stays and `503 kernel.subject_data_failed` names it: send the same call\nagain to finish (for an AI agent, with a new approval). For a user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI\nagent's call waits for a person's approval (202).",
+        "operationId": "privacy_erase_subject",
+        "parameters": [
+          {
+            "description": "Id of the subject.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubjectDataRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "204": {
+            "description": "Erased."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No subject with this id, or already erased; code `privacy.subject_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The subject is a user account; code `privacy.subject_is_user`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`value` is missing, invalid or not this subject's; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A module could not finish; send the call again. Code `kernel.subject_data_failed`."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Erase a data subject without an account.",
+        "tags": [
+          "privacy"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "privacy.requests.manage"
+        ]
+      }
+    },
     "/api/v1/privacy/subjects/{id}/export": {
-      "get": {
-        "description": "Their kind, birth date and consent history (never an email or phone number: the module keeps only a keyed hash).\nFor a user, export through the account instead. Requires `privacy.requests.export` for the whole tenant.",
+      "post": {
+        "description": "Their kind, birth date, consent history and requests, and what every other module holds about them, to send to them.\nRecorded in the audit log. For a user, export through the account instead. Requires `privacy.requests.export` for\nthe whole tenant. The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets\n`409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_export_subject",
         "parameters": [
           {
@@ -88058,8 +88807,31 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubjectDataRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -88070,6 +88842,16 @@
               }
             },
             "description": "The subject's data."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -88111,8 +88893,28 @@
             },
             "description": "The subject is a user account; code `privacy.subject_is_user`."
           },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`value` is missing, invalid or not this subject's; see `errors`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A module could not finish; send the call again. Code `kernel.subject_data_failed`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -88126,10 +88928,11 @@
             "apiKey": []
           }
         ],
-        "summary": "Export what the module keeps about a data subject without an account.",
+        "summary": "Export everything held about a data subject without an account.",
         "tags": [
           "privacy"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "privacy.requests.export"
         ]
@@ -88757,7 +89560,7 @@
     },
     "/api/v1/privacy/users/{user_id}/consents/{purpose_id}": {
       "put": {
-        "description": "For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.\nRequires `privacy.consents.record` for the whole tenant.",
+        "description": "For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.\nRecording a withdrawal also works while the tenant is read-only.\nRequires `privacy.consents.record` for the whole tenant.",
         "operationId": "privacy_record_user_consent",
         "parameters": [
           {
@@ -88845,7 +89648,7 @@
                 }
               }
             },
-            "description": "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). Or consent was given while the tenant is read-only; code `tenant_read_only`. The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -88958,7 +89761,7 @@
                 }
               }
             },
-            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {

@@ -3993,6 +3993,63 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Delete an end-user account and everything it owns, when the person asks to have their data deleted; data other modules keep is deleted shortly after. This cannot be undone: to only stop them signing in, use `update_end_user` with `disabled: true`. Needs the permission for the whole tenant and a recent sign-in, which an API key cannot confirm.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.delete_end_user",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.end_users.manage"
+      ],
+      "stability": "official",
+      "title": "Delete end user"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Remove a sign-in provider from this tenant, with every account link to it.",
       "input_schema": {
         "additionalProperties": false,
@@ -4547,6 +4604,102 @@
       ],
       "stability": "official",
       "title": "Get end user"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Whether and how an identity provider verified who you are (methods, provider, when); an empty list when it was not. Never an identification number or a name.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
+        "type": "object"
+      },
+      "name": "auth.get_identity_verification",
+      "output_schema": {
+        "$defs": {
+          "VerifiedIdentity": {
+            "description": "One verification.",
+            "properties": {
+              "by_owner": {
+                "description": "`true`: the owner of the account verified themselves with the provider; `false`: someone recorded it for them.",
+                "type": "boolean"
+              },
+              "document": {
+                "description": "Kind of document staff compared with the person: `identity_card`, `passport` or `other`; `null` for other\nmethods. Never its number.",
+                "example": "identity_card",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "method": {
+                "description": "How: `electronic_id_1`, `electronic_id_2` (electronic identification account of that level), `electronic_id`\n(one without a level, or whose level is not known), `id_card_chip` (chip of the identity card read and the face\ncompared), `digital_signature`, `in_person` (staff compared the documents with the person), or `other:<name>`.\nMore values may come.",
+                "example": "electronic_id_2",
+                "type": "string"
+              },
+              "provider": {
+                "description": "Name of the identity provider, as the module that connects it calls it.",
+                "example": "acme-id",
+                "type": "string"
+              },
+              "recorded_by": {
+                "description": "Id of the member of staff who compared the documents, for `auth.identity_verifications.read` only; `null` in\nyour own view, for other methods, and once that account is deleted.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified_at": {
+                "description": "When the provider verified it.",
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "by_owner",
+              "provider",
+              "verified_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "Whether and how the identity of an account was verified; never who the person is.",
+            "properties": {
+              "verifications": {
+                "description": "The current verifications, newest first, at most one per method; empty when the identity is not verified.",
+                "items": {
+                  "$ref": "#/$defs/VerifiedIdentity"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "verifications"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get identity verification"
     },
     {
       "annotations": {
@@ -5315,6 +5468,114 @@
       ],
       "stability": "official",
       "title": "Get user"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Whether and how the identity of a user (staff or end user) was verified; an empty list when it was not.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A user.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the user (staff or end user).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.get_user_identity_verification",
+      "output_schema": {
+        "$defs": {
+          "VerifiedIdentity": {
+            "description": "One verification.",
+            "properties": {
+              "by_owner": {
+                "description": "`true`: the owner of the account verified themselves with the provider; `false`: someone recorded it for them.",
+                "type": "boolean"
+              },
+              "document": {
+                "description": "Kind of document staff compared with the person: `identity_card`, `passport` or `other`; `null` for other\nmethods. Never its number.",
+                "example": "identity_card",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "method": {
+                "description": "How: `electronic_id_1`, `electronic_id_2` (electronic identification account of that level), `electronic_id`\n(one without a level, or whose level is not known), `id_card_chip` (chip of the identity card read and the face\ncompared), `digital_signature`, `in_person` (staff compared the documents with the person), or `other:<name>`.\nMore values may come.",
+                "example": "electronic_id_2",
+                "type": "string"
+              },
+              "provider": {
+                "description": "Name of the identity provider, as the module that connects it calls it.",
+                "example": "acme-id",
+                "type": "string"
+              },
+              "recorded_by": {
+                "description": "Id of the member of staff who compared the documents, for `auth.identity_verifications.read` only; `null` in\nyour own view, for other methods, and once that account is deleted.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified_at": {
+                "description": "When the provider verified it.",
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "by_owner",
+              "provider",
+              "verified_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "Whether and how the identity of an account was verified; never who the person is.",
+            "properties": {
+              "verifications": {
+                "description": "The current verifications, newest first, at most one per method; empty when the identity is not verified.",
+                "items": {
+                  "$ref": "#/$defs/VerifiedIdentity"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "verifications"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.identity_verifications.read"
+      ],
+      "stability": "official",
+      "title": "Get user identity verification"
     },
     {
       "annotations": {
@@ -10813,6 +11074,69 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Remove a user's identity verifications, or only the one by `method`: they stop counting at once; the provider is not told. You need every permission the user has.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A user, and which of their identity verifications to remove.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the user (staff or end user).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "method": {
+            "description": "Only the verification by this method, as `get_user_identity_verification` says; omit to remove all.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.remove_user_identity_verification",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The identity verification was removed.",
+            "properties": {
+              "removed": {
+                "description": "`false`: the user had none.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "removed"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.identity_verifications.manage"
+      ],
+      "stability": "official",
+      "title": "Remove user identity verification"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Remove one passkey of a user (ids from `list_user_passkeys`). You need every permission the user has.",
       "input_schema": {
         "additionalProperties": false,
@@ -13777,6 +14101,119 @@
       ],
       "stability": "official",
       "title": "Update user"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Record that you, a person on staff, compared a user's identity documents with the person in front of you. Takes only the kind of document. Not for yourself. Needs a password session and every permission the user has.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A user whose identity documents you compared.",
+        "maxProperties": 1000,
+        "properties": {
+          "document": {
+            "description": "Kind of document: `identity_card`, `passport` or `other`. Never its number.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Id of the user (staff or end user).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "document"
+        ],
+        "type": "object"
+      },
+      "name": "auth.verify_user_identity_in_person",
+      "output_schema": {
+        "$defs": {
+          "VerifiedIdentity": {
+            "description": "One verification.",
+            "properties": {
+              "by_owner": {
+                "description": "`true`: the owner of the account verified themselves with the provider; `false`: someone recorded it for them.",
+                "type": "boolean"
+              },
+              "document": {
+                "description": "Kind of document staff compared with the person: `identity_card`, `passport` or `other`; `null` for other\nmethods. Never its number.",
+                "example": "identity_card",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "method": {
+                "description": "How: `electronic_id_1`, `electronic_id_2` (electronic identification account of that level), `electronic_id`\n(one without a level, or whose level is not known), `id_card_chip` (chip of the identity card read and the face\ncompared), `digital_signature`, `in_person` (staff compared the documents with the person), or `other:<name>`.\nMore values may come.",
+                "example": "electronic_id_2",
+                "type": "string"
+              },
+              "provider": {
+                "description": "Name of the identity provider, as the module that connects it calls it.",
+                "example": "acme-id",
+                "type": "string"
+              },
+              "recorded_by": {
+                "description": "Id of the member of staff who compared the documents, for `auth.identity_verifications.read` only; `null` in\nyour own view, for other methods, and once that account is deleted.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified_at": {
+                "description": "When the provider verified it.",
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "by_owner",
+              "provider",
+              "verified_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "Whether and how the identity of an account was verified; never who the person is.",
+            "properties": {
+              "verifications": {
+                "description": "The current verifications, newest first, at most one per method; empty when the identity is not verified.",
+                "items": {
+                  "$ref": "#/$defs/VerifiedIdentity"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "verifications"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.identity_verifications.verify"
+      ],
+      "stability": "official",
+      "title": "Verify user identity in person"
     },
     {
       "annotations": {
@@ -19118,7 +19555,7 @@
                 "type": "string"
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {
@@ -19274,7 +19711,7 @@
                 "type": "boolean"
               },
               "read_only": {
-                "description": "Read-only: data can be read but every change is refused with `403 tenant_read_only`.\nAlways present.",
+                "description": "Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at\nany time (withdraw consent, refuse mail, have their data deleted).\nAlways present.",
                 "type": "boolean"
               },
               "sandbox_expires_at": {
@@ -22883,7 +23320,7 @@
                 "type": "string"
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {
@@ -28714,7 +29151,7 @@
                 "type": "string"
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {
@@ -33335,7 +33772,7 @@
                 "type": "string"
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {
@@ -41728,7 +42165,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -41991,7 +42428,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -42591,16 +43028,31 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Erase a data subject without an account: their identifier, birth date and current consents; the consent history stays under the bare id as proof.",
+      "description": "Erase a data subject without an account: what every other module holds about them, then their identifier, birth date and current consents; the consent history stays under the bare id as proof. If a module fails, call again to finish.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "One data subject.",
+        "description": "A data subject without an account, and how to find what the other modules hold about them.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the subject.",
             "format": "uuid",
             "type": "string"
+          },
+          "skip_modules": {
+            "description": "`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a\nsubject of a merged tenant). No effect for kind `contact`, whose id is known.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "value": {
+            "description": "The person's email address or phone number, required for kind `email` or `phone`: only a hash of it is kept, so it\nis checked and passed to every module. Never kept or returned. Omit it for kind `contact`;\nit may also be omitted while a request of the person keeps that address (`contact_email`).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true
           }
         },
         "required": [
@@ -42874,24 +43326,39 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": true,
+        "idempotent": false,
         "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": true
       },
       "background": null,
       "deprecation": null,
-      "description": "Export what the module keeps about a data subject without an account: kind, birth date, consent history.",
+      "description": "Export everything held about a data subject without an account: kind, birth date, consent history, their requests, and what every other module holds. Recorded in the audit log.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "One data subject.",
+        "description": "A data subject without an account, and how to find what the other modules hold about them.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the subject.",
             "format": "uuid",
             "type": "string"
+          },
+          "skip_modules": {
+            "description": "`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a\nsubject of a merged tenant). No effect for kind `contact`, whose id is known.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "value": {
+            "description": "The person's email address or phone number, required for kind `email` or `phone`: only a hash of it is kept, so it\nis checked and passed to every module. Never kept or returned. Omit it for kind `contact`;\nit may also be omitted while a request of the person keeps that address (`contact_email`).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true
           }
         },
         "required": [
@@ -43040,7 +43507,7 @@
         },
         "properties": {
           "data": {
-            "description": "What the module keeps about a data subject without an account (never an email or phone number).",
+            "description": "Everything held about a data subject without an account.",
             "properties": {
               "consents": {
                 "description": "Every consent and withdrawal, oldest first.",
@@ -43049,13 +43516,29 @@
                 },
                 "type": "array"
               },
+              "modules": {
+                "description": "What each other module holds, by module name (`null`: nothing); `null` when they were left out\n(`skip_modules`).",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "requests": {
+                "description": "The requests they made about their data, oldest first.",
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "subject": {
-                "$ref": "#/$defs/SubjectResponse"
+                "$ref": "#/$defs/SubjectResponse",
+                "description": "The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a\nroot key rotation."
               }
             },
             "required": [
               "subject",
-              "consents"
+              "consents",
+              "requests"
             ],
             "type": "object"
           }
@@ -43182,7 +43665,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -44052,7 +44535,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -44308,7 +44791,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -45075,7 +45558,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -46326,7 +46809,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -47588,7 +48071,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -49614,7 +50097,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -51020,7 +51503,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -51785,7 +52268,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"

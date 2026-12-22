@@ -27,10 +27,11 @@ use crate::me::{
 use crate::service::NotificationsService;
 
 pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
+    // Tắt thông báo làm được bất cứ lúc nào, kể cả khi khách chỉ đọc; bật lại là việc thường (`set_preferences` tự chặn).
+    let refusals = routes![set_my_preferences].allowed_while_read_only();
     routes![
         list_kinds,
         my_preferences,
-        set_my_preferences,
         add_push_subscription,
         remove_push_subscription,
         list_device_tokens,
@@ -38,6 +39,7 @@ pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
         remove_device_token,
         web_push_key,
     ]
+    .merge(refusals)
     .with_state(service)
 }
 
@@ -253,6 +255,7 @@ pub(crate) struct PreferencesSaved {
     responses(
         (status = 200, description = "How many choices were saved.", body = Data<PreferencesSaved>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "A choice turns something on while the tenant is read-only (`tenant_read_only`); turning off always works.", body = Problem),
         (status = 422, description = "A value is invalid (every problem in `errors`), or a security notification would be turned off (`notifications.preference_locked`).", body = Problem),
     )
 )]

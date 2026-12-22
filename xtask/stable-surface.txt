@@ -43,6 +43,14 @@ autoxide_kernel::access::ACTOR_REVOKED
 autoxide_kernel::access::CREDENTIAL_REVOKED
 autoxide_kernel::access::PERMISSION_REVOKED
 autoxide_kernel::access::Decision
+# Tài khoản đã xác thực số điện thoại / danh tính chưa, và chỗ ghi kết quả của nhà cung cấp (hợp đồng do module tài
+# khoản cài).
+autoxide_kernel::access::AccountVerification
+autoxide_kernel::access::PhoneVerification
+autoxide_kernel::access::IdentityVerification
+autoxide_kernel::access::IdentityMethod
+autoxide_kernel::access::IdentityRecorder
+autoxide_kernel::access::IdentityConfirmation
 
 # ---- truy vấn ----
 autoxide_kernel::db::Record
@@ -209,14 +217,39 @@ autoxide_kernel::tenancy::TenantId
 autoxide_kernel::tenancy::OrgId
 autoxide_kernel::tenancy::OrgTree
 autoxide_kernel::tenancy::root_of
+autoxide_kernel::tenancy::RequestDomain
 autoxide_kernel::tenancy::TenantSeed
 autoxide_kernel::tenancy::TenantSetting
 autoxide_kernel::tenancy::TenantSettings
 autoxide_kernel::tenancy::SettingValue
 autoxide_kernel::tenancy::parsed_setting
+# Link trong thư: token mang khách, tìm khách từ token (`TenantDirectory` ở bản dựng mặc định chỉ có
+# `resolve_link_token` và `ensure_writable`; các cửa rộng hơn sau feature `unstable`), link theo tên miền của khách.
+autoxide_kernel::tenancy::link_token
+autoxide_kernel::tenancy::split_link_token
+autoxide_kernel::tenancy::OptionalTenant
+autoxide_kernel::tenancy::TenantDirectory
+autoxide_kernel::tenancy::SiteLinks
+
+# ---- gửi thư, địa chỉ công khai của API ----
+autoxide_kernel::mail::Mailer
+autoxide_kernel::mail::Mail
+autoxide_kernel::mail::MailPriority
+autoxide_kernel::mail::MailTemplate
+autoxide_kernel::mail::Rendered
+autoxide_kernel::mail::DELIVERY_FAILED
+autoxide_kernel::public_url::PublicUrl
 
 # ---- dữ liệu cá nhân, phiên bản (ETag), thời gian, tiền, secret ----
 autoxide_kernel::privacy::PersonalData
+autoxide_kernel::privacy::Subject
+autoxide_kernel::privacy::SubjectData
+autoxide_kernel::privacy::SubjectConsents
+autoxide_kernel::privacy::SubjectConsent
+autoxide_kernel::privacy::CurrentNotice
+autoxide_kernel::privacy::ConsentChannel
+autoxide_kernel::privacy::Guardian
+autoxide_kernel::privacy::GuardianRelation
 autoxide_kernel::privacy::USER_DELETED
 autoxide_kernel::privacy::deleted_user
 autoxide_kernel::privacy::DataProcessors
@@ -259,6 +292,16 @@ autoxide_kernel::secret::sha256
 autoxide_kernel::secret::Sealer
 autoxide_kernel::secret::Plaintext
 autoxide_kernel::secret::is_sealed
+# Chống spam form công khai và giới hạn số lần (dựng `SpamGuard` bằng tay, thay đề, `Throttle::take`… ở `unstable`).
+autoxide_kernel::antispam::SpamGuard
+autoxide_kernel::antispam::Submission
+autoxide_kernel::antispam::Limits
+autoxide_kernel::antispam::Checked
+autoxide_kernel::antispam::Verdict
+autoxide_kernel::antispam::Claim
+autoxide_kernel::throttle::Throttle
+autoxide_kernel::throttle::Outcome
+autoxide_kernel::throttle::address_key
 # Kiểu của test: `TestDatabase::connect` trả nó, `all_tenants` / `control_plane` / `schema_snapshot` nhận nó. Ở bản dựng
 # mặc định chỉ còn `backend()`; mở database và các hàm của binary ở sau feature `host`.
 autoxide_kernel::database::Database
@@ -275,6 +318,7 @@ autoxide_testkit::TestClock
 autoxide_testkit::TestRequest
 autoxide_testkit::TestResponse
 autoxide_testkit::TestStream
+autoxide_testkit::FakeUsers
 autoxide_testkit::tool
 autoxide_testkit::all_tenants
 autoxide_testkit::control_plane
@@ -294,8 +338,11 @@ autoxide_testkit::schema_ownership_violations
 autoxide_testkit::schema_tenancy_violations
 autoxide_testkit::module_openapi
 autoxide_testkit::check_openapi_snapshot
-# Đồ giả của hợp đồng ổn định `tenancy::TenantSettings`.
+# Đồ giả của hợp đồng ổn định `tenancy::TenantSettings`, `mail::Mailer`.
 autoxide_testkit::FakeTenantSettings
+autoxide_testkit::FakeMailer
+# Đồ giả của hợp đồng ổn định `access::AccountVerification` và `access::IdentityRecorder`.
+autoxide_testkit::FakeAccountVerification
 # Client MCP của `TestApp::mcp` và kiểu vào / ra của nó.
 autoxide_testkit::mcp::McpClient
 autoxide_testkit::mcp::McpClientError

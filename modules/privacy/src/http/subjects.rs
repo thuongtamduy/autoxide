@@ -1,13 +1,11 @@
 //! Chủ thể dữ liệu không có tài khoản (tra / đăng ký theo email, số điện thoại, bản ghi người của module khác), ngày
-//! sinh (trẻ em), đồng ý của họ hay của cha mẹ / người giám hộ, xuất / xoá, và link rút đồng ý không cần đăng nhập.
+//! sinh (trẻ em), đồng ý của họ hay của cha mẹ / người giám hộ, và link rút đồng ý không cần đăng nhập.
 
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{
-    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
-};
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
@@ -18,7 +16,7 @@ use uuid::Uuid;
 use super::{ConsentRecordResponse, ConsentStateResponse};
 use crate::consent::{ConsentInput, Party};
 use crate::entity::Subject;
-use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, REQUESTS_EXPORT, REQUESTS_MANAGE};
+use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD};
 use crate::service::PrivacyService;
 
 /// A data subject to find, or register the first time.
@@ -105,9 +103,9 @@ pub(crate) struct GuardianInput {
     pub name: String,
 }
 
-impl From<GuardianInput> for crate::api::Guardian {
+impl From<GuardianInput> for crate::consent::Guardian {
     fn from(input: GuardianInput) -> Self {
-        crate::api::Guardian::new(input.relation, input.name)
+        crate::consent::Guardian::new(input.relation, input.name)
     }
 }
 
@@ -139,26 +137,6 @@ impl SubjectConsentRequest {
             party: self
                 .guardian
                 .map_or(Party::Subject, |guardian| Party::Guardian(guardian.into())),
-        }
-    }
-}
-
-/// What the module keeps about a data subject without an account (never an email or phone number).
-#[derive(Debug, Serialize, Deserialize, Schema)]
-pub(crate) struct SubjectExport {
-    pub subject: SubjectResponse,
-    /// Every consent and withdrawal, oldest first.
-    pub consents: Vec<ConsentRecordResponse>,
-}
-
-impl SubjectExport {
-    pub(crate) fn of(
-        service: &PrivacyService,
-        (subject, consents): (Subject, Vec<crate::entity::Consent>),
-    ) -> Self {
-        SubjectExport {
-            subject: SubjectResponse::of(service, subject),
-            consents: consents.into_iter().map(ConsentRecordResponse::from).collect(),
         }
     }
 }
@@ -414,7 +392,8 @@ pub(super) async fn list_subject_consent_history(
 /// Record a consent or withdrawal of a data subject, or of a child's parent or guardian.
 ///
 /// For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a
-/// child. A withdrawal by anyone ends both the person's and the guardian's consent. Requires `privacy.consents.record`
+/// child. A withdrawal by anyone ends both the person's and the guardian's consent, and can be recorded while the tenant
+/// is read-only. Requires `privacy.consents.record`
 /// for the whole tenant.
 #[endpoint(
     put,
@@ -424,21 +403,24 @@ pub(super) async fn list_subject_consent_history(
     request_body = SubjectConsentRequest,
     responses(
         (status = 200, description = "The subject's consent to the purpose now.", body = Data<ConsentStateResponse>),
-        (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). Or consent was given while the tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No purpose with this id (`privacy.purpose_not_found`), or no subject with this id — never registered or erased (`privacy.subject_not_found`).", body = Problem),
         (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
 pub(super) async fn record_subject_consent(
-    State(service): State<Arc<PrivacyService>>,
+    State(answers): State<super::consent::Answers>,
     tenant: TenantContext,
     principal: Principal,
     Path((id, purpose_id)): Path<(Uuid, Uuid)>,
     ValidJson(input): ValidJson<SubjectConsentRequest>,
 ) -> Result<Data<ConsentStateResponse>, Error> {
-    principal.require(&CONSENTS_RECORD)?;
-    let state = service
+    // Đủ quyền ở nút gốc rồi mới xét khách chỉ đọc: người không đủ quyền không biết trạng thái của khách.
+    principal.require_at_root(&CONSENTS_RECORD)?;
+    answers.allow(&tenant, input.granted).await?;
+    let state = answers
+        .service
         .record_subject_consent_for(&tenant, &principal, id, input.input(purpose_id))
         .await?;
     Ok(Data { data: state.into() })
@@ -470,63 +452,6 @@ pub(super) async fn get_subject_withdrawal_token(
     principal.require(&CONSENTS_RECORD)?;
     let token = service.withdrawal_token_for(&tenant, &principal, id, query.purpose_id).await?;
     Ok(Data { data: WithdrawalTokenResponse { token } })
-}
-
-/// Export what the module keeps about a data subject without an account.
-///
-/// Their kind, birth date and consent history (never an email or phone number: the module keeps only a keyed hash).
-/// For a user, export through the account instead. Requires `privacy.requests.export` for the whole tenant.
-#[endpoint(
-    get,
-    path = "/subjects/{id}/export",
-    permission = "privacy.requests.export",
-    params(("id" = Uuid, Path, description = "Id of the subject.")),
-    responses(
-        (status = 200, description = "The subject's data.", body = Data<SubjectExport>),
-        (status = 403, description = "Missing permission `privacy.requests.export` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
-        (status = 404, description = "No subject with this id; code `privacy.subject_not_found`.", body = Problem),
-        (status = 409, description = "The subject is a user account; code `privacy.subject_is_user`.", body = Problem),
-    )
-)]
-pub(super) async fn export_subject(
-    State(service): State<Arc<PrivacyService>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path(id): Path<Uuid>,
-) -> Result<Data<SubjectExport>, Error> {
-    principal.require(&REQUESTS_EXPORT)?;
-    let exported = service.export_subject(&tenant, &principal, id).await?;
-    Ok(Data { data: SubjectExport::of(&service, exported) })
-}
-
-/// Erase a data subject without an account.
-///
-/// Their identifier (the email or phone number no longer finds them), birth date and current consents are removed;
-/// the consent history stays under the bare id as proof. Event `privacy.subject_erased` tells other modules. For a
-/// user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call waits
-/// for a person's approval (202).
-#[endpoint(
-    delete,
-    path = "/subjects/{id}",
-    permission = "privacy.requests.manage",
-    approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the subject.")),
-    responses(
-        (status = 204, description = "Erased."),
-        (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
-        (status = 404, description = "No subject with this id; code `privacy.subject_not_found`.", body = Problem),
-        (status = 409, description = "The subject is a user account; code `privacy.subject_is_user`.", body = Problem),
-    )
-)]
-pub(super) async fn erase_subject(
-    State(service): State<Arc<PrivacyService>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path(id): Path<Uuid>,
-) -> Result<NoContent, Error> {
-    principal.require(&REQUESTS_MANAGE)?;
-    service.erase_subject(&tenant, &principal, id).await?;
-    Ok(NoContent)
 }
 
 /// Withdraw a consent through the link of a mail.

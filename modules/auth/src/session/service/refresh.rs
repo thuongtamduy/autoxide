@@ -231,7 +231,7 @@ impl SessionService {
             "refresh token of an ended session was sent again"
         );
         let recorded = async {
-            let limiter = autoxide_kernel::unstable::throttle::Throttle::new(
+            let limiter = autoxide_kernel::throttle::Throttle::new(
                 "auth",
                 1,
                 std::time::Duration::from_secs(3600),

@@ -19,11 +19,11 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Disposition;
 use autoxide_kernel::stream::ByteStream;
+use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::http::content_disposition;
 use autoxide_kernel::unstable::storage::{DownloadHeaders, Storage as _};
-use autoxide_kernel::unstable::tenancy::link_token;
 use hmac::Mac as _;
 use uuid::Uuid;
 

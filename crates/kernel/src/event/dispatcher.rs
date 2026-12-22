@@ -28,6 +28,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
+use super::admission::PlanAdmission;
 use super::deliveries::{self, Missed};
 use super::{Actor, Delivered, Subscription, table_name};
 use crate::database::Database;
@@ -133,24 +134,6 @@ impl Dispatcher {
     fn receives(&self, subscription: &Subscription, name: &str) -> bool {
         subscription.event == name
             || (subscription.event == Subscription::ALL && !self.recipient_events.contains(name))
-    }
-
-    /// Whether a subscriber in module `subscriber` may receive an event of tenant `tenant`: the module is
-    /// `always_enabled`, or the tenant's plan includes the module and the tenant is not read-only due to
-    /// subscription.
-    async fn admits(
-        &self,
-        subscriber: &str,
-        tenant: &crate::tenancy::TenantContext,
-    ) -> Result<bool, Error> {
-        if !self.entitlements.is_enforced()
-            || self.entitlements.catalog().is_always_enabled(subscriber)
-        {
-            return Ok(true);
-        }
-        let snapshot = self.entitlements.snapshot(tenant.id()).await?;
-        Ok(snapshot.has_module(subscriber)
-            && snapshot.access == crate::entitlement::TenantAccess::Full)
     }
 
     /// Delivers one pass of every pending event and every due per-subscriber retry; returns the number of
@@ -466,13 +449,14 @@ impl Dispatcher {
     /// Delivers `event` to the subscriptions of module `subscriber` that match it, in order; stops at the
     /// first failing one (the module is retried as a whole; it tolerates receiving the event again).
     async fn deliver_to(&self, subscriber: &'static str, event: &Delivered) -> Result<(), Error> {
-        // Gói của khách không có module nhận: bỏ qua (coi như đã giao), không thử lại.
-        if !self.admits(subscriber, &event.tenant).await? {
-            metrics::counter!("entitlement_denials_total", "kind" => "event").increment(1);
-            return Ok(());
-        }
+        let mut admission = PlanAdmission::new(&self.entitlements, subscriber, &event.tenant);
         for (module, subscription) in &self.subscriptions {
             if *module != subscriber || !self.receives(subscription, &event.name) {
+                continue;
+            }
+            // Gói của khách không cho nhận: bỏ qua (coi như đã giao), không thử lại.
+            if !admission.admits(subscription).await? {
+                metrics::counter!("entitlement_denials_total", "kind" => "event").increment(1);
                 continue;
             }
             let handled = AssertUnwindSafe(subscription.handler.handle(event)).catch_unwind();

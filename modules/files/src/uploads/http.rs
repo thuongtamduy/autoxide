@@ -13,10 +13,10 @@ use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OptionalTenant, TenantDirectory};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::http::{Upload, UploadFailure};
 use autoxide_kernel::unstable::response::WithStatus;
-use autoxide_kernel::unstable::tenancy::{OptionalTenant, TenantDirectory};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -24,9 +24,6 @@ use super::{LINK_REASON, PartTarget, StartUpload, Target, UploadState, as_u64};
 use crate::entity::{PartRow, UPLOAD_COMPLETED};
 use crate::http::FileResponse;
 use crate::service::FileService;
-
-/// Đường của phần trong module, cho `BodyLimit` (khớp `path` của `put_upload_part`).
-pub(crate) const PART_PATH: &str = "/uploads/{id}/parts/{number}";
 
 /// Thứ handler của lượt tải lên cần: service, và sổ khách để mở khách ghi trong token của link tải về máy chủ.
 pub(crate) struct UploadHttp {
@@ -357,7 +354,10 @@ async fn put_upload_part(
             "The upload was cut off before the whole part arrived. Send it again.",
         ),
     });
-    let part = http.service.receive_part(&tenant, id, number, raw, content).await?;
+    let linked = http.service.linked_upload(&tenant, id, number, raw).await?;
+    // Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, sau chữ ký, trước khi ghi.
+    http.tenants.ensure_writable(&tenant).await?;
+    let part = http.service.receive_part(&tenant, linked, number, content).await?;
     Ok(Data { data: part.into() })
 }
 
@@ -427,14 +427,18 @@ async fn cancel_upload(
 
 /// Route của lượt tải lên, ghép vào `routes![…]` của module (`crate::http::routes`).
 pub(crate) fn routes(http: Arc<UploadHttp>) -> autoxide_kernel::http::Routes {
+    // Một phần gửi về máy chủ nhận tới cỡ phần lớn nhất có thể, thay cho giới hạn chung của request JSON.
+    let part = usize::try_from(http.service.max_part_bytes()).unwrap_or(usize::MAX);
+    let parts: autoxide_kernel::http::Routes<Arc<UploadHttp>> =
+        autoxide_kernel::routes![put_upload_part];
     autoxide_kernel::routes![
         start_upload,
         get_upload,
         list_upload_parts,
-        put_upload_part,
         complete_upload,
         cancel_upload
     ]
+    .merge(parts.body_limit(part))
     .with_state(http)
 }
 

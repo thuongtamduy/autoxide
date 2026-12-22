@@ -3,6 +3,7 @@
 //! xoá; yêu cầu đã có kết quả thì xác nhận xong ghi lại event kết quả; tối đa 3 thư xác nhận mỗi địa chỉ mỗi ngày.
 
 use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::privacy::Subject;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -10,7 +11,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{app, events, rest};
-use crate::api::{ContactConfirmations, OutcomeRecipients, Subject, SubjectConsents};
+use crate::api::{ContactConfirmations, OutcomeRecipients, Subjects};
 use crate::entity::Request;
 use crate::service::PrivacyService;
 
@@ -42,7 +43,7 @@ pub(super) async fn confirm(app: &TestApp, request: Uuid) {
 
 /// Chủ thể trẻ em không tài khoản (ngày sinh 5 năm trước); trả ID.
 pub(super) async fn child(app: &TestApp, contact: u128) -> Uuid {
-    let consents = app.api::<dyn SubjectConsents>().unwrap();
+    let consents = app.api::<dyn Subjects>().unwrap();
     let tenant = app.default_tenant();
     let child =
         consents.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(contact))).await.unwrap();
@@ -508,7 +509,7 @@ async fn token_khach_khac_bi_tu_choi() {
             .unwrap();
         let one = app.tenant("one").await.unwrap();
         let two = app.tenant("two").await.unwrap();
-        let consents = app.api::<dyn SubjectConsents>().unwrap();
+        let consents = app.api::<dyn Subjects>().unwrap();
         let kid =
             consents.subject_id(&one, &Subject::Contact(Uuid::from_u128(0xc421))).await.unwrap();
         let born = (Timestamp::now() - Duration::from_hours(24 * 365 * 5)).format("%Y-%m-%d");

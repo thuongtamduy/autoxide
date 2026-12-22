@@ -38,7 +38,7 @@ async fn reuse_alert(
     session: &str,
     services: &crate::testing::Services,
     client_id: &str,
-) -> autoxide_kernel::unstable::mail::Mail {
+) -> autoxide_kernel::mail::Mail {
     let redirect = "http://127.0.0.1:40000/cb";
     let token = request_token(app, client_id, redirect).await;
     let decision = json!({"permissions": ["notes.write"]});

@@ -13,8 +13,8 @@ use std::time::Duration;
 use autoxide_auth::api::{TenantAdmins, User, Users};
 use autoxide_kernel::access::Realm;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
 use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
@@ -146,12 +146,21 @@ impl Mailer for FlakyMailer {
     async fn send(
         &self,
         tenant: &TenantContext,
-        mail: autoxide_kernel::unstable::mail::Mail,
+        mail: autoxide_kernel::mail::Mail,
     ) -> Result<(), Error> {
         if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(Error::internal("mail server down"));
         }
         self.inner.send(tenant, mail).await
+    }
+
+    async fn send_in(
+        &self,
+        _: &autoxide_kernel::db::TenantTx,
+        tenant: &TenantContext,
+        mail: autoxide_kernel::mail::Mail,
+    ) -> Result<(), Error> {
+        self.send(tenant, mail).await
     }
 }
 
@@ -277,7 +286,7 @@ async fn fixture_extra(
         builder = builder.provide::<dyn autoxide_privacy::api::Consents>(consents);
     }
     if other_tenant {
-        builder = builder.tenant("other");
+        builder = builder.tenant("other").user_in("other", "carol", 0xca401, &[]);
     }
     if let Some(site) = site {
         builder = builder.setting("AUTOXIDE_HTTP_PUBLIC_URL", site);
@@ -304,6 +313,7 @@ async fn fixture_extra(
         .user("bob", BOB, &[])
         .user("settings", 4, &["kernel.settings.manage"])
         .user("staff", 3, &["notifications.platform_notices.send"])
+        .user("platform", 9, &["kernel.tenants.manage", "kernel.tenants.read"])
         .user("sender", 5, &["notifications.send"])
         .provide::<dyn Users>(users)
         .provide::<dyn TenantAdmins>(admins)

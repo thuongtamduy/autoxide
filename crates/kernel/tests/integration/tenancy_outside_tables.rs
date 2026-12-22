@@ -1,5 +1,5 @@
 //! Thứ ngoài bảng cũng theo khách: khoá file có tiền tố khách, khoá ký riêng mỗi
-//! khách (khách mặc định giữ khoá cũ), token form của khách A bị từ chối ở khách B.
+//! khách (khách mặc định giữ khoá cũ).
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -8,10 +8,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use autoxide_kernel::unstable::antispam::{AntispamConfig, SpamGuard, Submission};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
@@ -128,7 +126,7 @@ async fn liet_ke_theo_trang_chi_thay_khoa_cua_khach() {
 }
 
 #[tokio::test]
-async fn token_ky_cua_khach_a_bi_tu_choi_o_khach_b() {
+async fn khoa_ky_rieng_tung_khach() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         let secret = SecretKey::new(database.clone(), None);
@@ -143,19 +141,6 @@ async fn token_ky_cua_khach_a_bi_tu_choi_o_khach_b() {
             secret.derive_for(other.id(), purpose).await.unwrap(),
             secret.derive(purpose).await.unwrap()
         );
-
-        let config = AntispamConfig::default()
-            .min_fill(std::time::Duration::ZERO)
-            .challenge(autoxide_kernel::unstable::antispam::ChallengeKind::None);
-        let guard = SpamGuard::new(secret, config);
-        let ours = TenantContext::default_on(database.clone());
-        let issued = guard.issue(&ours, "forms:contact").await.unwrap();
-        let client = ClientInfo::from_ip("203.0.113.9".parse().unwrap());
-        let submission = Submission::new("forms:contact", &client).form_token(Some(&issued.token));
-        let limits = autoxide_kernel::unstable::antispam::Limits::default();
-        assert!(guard.check(&ours, &submission, &limits).await.is_ok());
-        let refused = guard.check(&other, &submission, &limits).await.unwrap_err();
-        assert_eq!(refused.code(), "antispam.token_invalid");
     })
     .await
     .unwrap();

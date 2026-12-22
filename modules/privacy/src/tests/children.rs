@@ -1,6 +1,9 @@
 //! Trẻ em: thiếu đồng ý của cha mẹ / người giám hộ thì `has_consent` là `false`; đủ thì `true`; từ tuổi tự đồng ý cần
 //! cả đồng ý của trẻ; rút của bất kỳ ai chấm dứt cả hai — trên database gate đang chọn.
 
+use autoxide_kernel::privacy::{
+    ConsentChannel, Guardian, GuardianRelation, Subject, SubjectConsent, SubjectConsents,
+};
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
@@ -8,7 +11,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{ADA, app, purpose, rest};
-use crate::api::{Consents, Guardian, Subject, SubjectConsent, SubjectConsents};
+use crate::api::{Consents, Subjects};
 
 /// Ngày sinh để hôm nay (giờ Việt Nam) người đó vừa tròn `years` tuổi được nửa năm.
 fn born_years_ago(years: i32) -> String {
@@ -89,9 +92,10 @@ async fn tre_duoi_bay_tuoi_chi_can_cha_me() {
         let app = app(test).await;
         purpose(&app, "photos").await;
         let consents = app.api::<dyn SubjectConsents>().unwrap();
+        let subjects = app.api::<dyn Subjects>().unwrap();
         let tenant = app.default_tenant();
         let child = Subject::Contact(Uuid::from_u128(0xc41d));
-        let id = consents.subject_id(&tenant, &child).await.unwrap();
+        let id = subjects.subject_id(&tenant, &child).await.unwrap();
         let body = json!({"birth_date": born_years_ago(5)});
         let (_, subject) =
             rest(&app, "PUT", &format!("/subjects/{id}/birth-date"), "dpo", Some(body)).await;
@@ -99,12 +103,12 @@ async fn tre_duoi_bay_tuoi_chi_can_cha_me() {
 
         // Chưa có gì: false. Ghi thay mà không phải người giám hộ: vẫn false.
         assert!(!consents.has_subject_consent(&tenant, &child, "photos").await.unwrap());
-        let own = SubjectConsent::new("photos", true, 1, "web");
+        let own = SubjectConsent::grant("photos", 1, ConsentChannel::Web);
         assert!(!consents.record_subject_consent(&tenant, &child, own).await.unwrap());
         assert!(!consents.has_subject_consent(&tenant, &child, "photos").await.unwrap());
         // Người giám hộ đồng ý: true.
-        let guardian = SubjectConsent::new("photos", true, 1, "paper")
-            .by_guardian(Guardian::new("court_appointed", "Court-appointed guardian"));
+        let guardian = SubjectConsent::grant("photos", 1, ConsentChannel::Paper)
+            .guardian(Guardian::new(GuardianRelation::CourtAppointed, "Court-appointed guardian"));
         // Thiếu bằng chứng: 422.
         let missing =
             consents.record_subject_consent(&tenant, &child, guardian.clone()).await.unwrap_err();
@@ -113,8 +117,8 @@ async fn tre_duoi_bay_tuoi_chi_can_cha_me() {
         assert!(consents.record_subject_consent(&tenant, &child, guardian).await.unwrap());
         assert!(consents.has_subject_consent(&tenant, &child, "photos").await.unwrap());
         // Người giám hộ rút: false.
-        let withdraw = SubjectConsent::new("photos", false, 1, "paper")
-            .by_guardian(Guardian::new("guardian", "Court-appointed guardian"));
+        let withdraw = SubjectConsent::withdraw("photos", ConsentChannel::Paper)
+            .guardian(Guardian::new(GuardianRelation::Guardian, "Court-appointed guardian"));
         assert!(!consents.record_subject_consent(&tenant, &child, withdraw).await.unwrap());
         assert!(!consents.has_subject_consent(&tenant, &child, "photos").await.unwrap());
     })
@@ -177,7 +181,7 @@ async fn dong_y_thay_khong_go_phan_doi() {
 async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
-        let consents = app.api::<dyn SubjectConsents>().unwrap();
+        let subjects = app.api::<dyn Subjects>().unwrap();
         let tenant = app.default_tenant();
         let today = crate::rules::vietnam_date(Timestamp::now());
         // Sinh ngày để tròn 16 tuổi đúng `days` ngày trước (theo lịch Việt Nam).
@@ -199,7 +203,7 @@ async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
 
         // Tròn 16 mười ngày trước; hôm nay đã là người lớn.
         let teen =
-            consents.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0x16a))).await.unwrap();
+            subjects.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0x16a))).await.unwrap();
         let body = json!({"birth_date": sixteen_days_ago(10)});
         let (status, subject) =
             rest(&app, "PUT", &format!("/subjects/{teen}/birth-date"), "dpo", Some(body)).await;
@@ -217,7 +221,7 @@ async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
 
         // Tròn 16 hai mươi ngày trước, nhận mười ngày trước (đã 16): kèm người giám hộ bị từ chối, tự gửi thì nhận.
         let adult =
-            consents.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0x16b))).await.unwrap();
+            subjects.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0x16b))).await.unwrap();
         let body = json!({"birth_date": sixteen_days_ago(20)});
         let (status, _) =
             rest(&app, "PUT", &format!("/subjects/{adult}/birth-date"), "dpo", Some(body)).await;
@@ -244,7 +248,7 @@ async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
             (0x16c, birthday, true, "privacy.not_a_child"),
             (0x16d, birthday.checked_add_days(1).unwrap(), false, "privacy.guardian_required"),
         ] {
-            let id = consents
+            let id = subjects
                 .subject_id(&tenant, &Subject::Contact(Uuid::from_u128(contact)))
                 .await
                 .unwrap();

@@ -209,35 +209,65 @@ impl autoxide_kernel::unstable::entitlement::Entitlements for Plan {
     }
 }
 
-/// Khách chỉ đọc (khách lấy từ token, không qua chốt của request): 403 `tenant_read_only`, không ghi gì; khách ghi
-/// được lại thì cùng link dùng được.
+/// Người vận hành đặt khách `tenant` chỉ đọc.
+async fn make_read_only(app: &TestApp, tenant: &autoxide_kernel::tenancy::TenantContext) {
+    let path = format!("/api/v1/kernel/tenants/{}", tenant.id());
+    let body = json!({"read_only": true});
+    let answer = app.patch(&path).token("platform").json(body).send().await.unwrap();
+    assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+}
+
+/// Khách chỉ đọc vẫn huỷ nhận được — do gói, do người vận hành đặt, link mở ở địa chỉ chung hay ở chính khách đó (header):
+/// người nhận từ chối thư được bất cứ lúc nào. Token bịa vẫn bị từ chối.
 #[tokio::test]
-async fn khach_chi_doc_khong_ghi() {
-    TestDatabase::run(async |test| {
-        let plan = Arc::new(Plan::default());
-        let extra = Extra { entitlements: Some(plan.clone()), ..Extra::default() };
-        let fx =
-            fixture_extra(test, "20", None, true, Some("https://app.example.test"), extra).await;
-        let other = fx.app.tenant("other").await.unwrap();
-        fx.notifier.notify(other.id(), to_alice(&SHIPPED, "ro-1")).await.unwrap();
-        run_jobs(&fx.app).await;
-        let path = unsubscribe_path(&fx);
+async fn khach_chi_doc_van_huy_nhan_duoc() {
+    for (label, by_plan, header) in [
+        ("gói, địa chỉ chung", true, false),
+        ("gói, nêu khách", true, true),
+        ("trạng thái, địa chỉ chung", false, false),
+        ("trạng thái, nêu khách", false, true),
+    ] {
+        TestDatabase::run(async |test| {
+            let plan = Arc::new(Plan::default());
+            let extra = Extra { entitlements: Some(plan.clone()), ..Extra::default() };
+            let fx = fixture_extra(test, "20", None, true, Some("https://app.example.test"), extra)
+                .await;
+            let other = fx.app.tenant("other").await.unwrap();
+            fx.notifier.notify(other.id(), to_alice(&SHIPPED, "ro-1")).await.unwrap();
+            run_jobs(&fx.app).await;
+            let path = unsubscribe_path(&fx);
+            if by_plan {
+                plan.locked.store(true, std::sync::atomic::Ordering::SeqCst);
+            } else {
+                make_read_only(&fx.app, &other).await;
+            }
 
-        plan.locked.store(true, std::sync::atomic::Ordering::SeqCst);
-        let answer = fx.app.post(&path).unchecked().send().await.unwrap();
-        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{}", answer.text());
-        assert_eq!(answer.json()["code"], "tenant_read_only");
-
-        plan.locked.store(false, std::sync::atomic::Ordering::SeqCst);
-        let outcome = fx.notifier.notify(other.id(), to_alice(&SHIPPED, "ro-2")).await.unwrap();
-        assert!(
-            !outcome.skipped.iter().any(|skip| skip.channel == Channel::Email),
-            "nothing was saved while read-only: {outcome:?}"
-        );
-        assert_eq!(post(&fx.app, &path).await, StatusCode::NO_CONTENT);
-    })
-    .await
-    .unwrap();
+            let send = async |path: &str| {
+                let mut request = fx.app.post(path).unchecked();
+                if header {
+                    request = request.header("autoxide-tenant", "other");
+                }
+                request.send().await.unwrap().status_code()
+            };
+            // Cài đặt của chính mình: tắt được, bật lại thì không.
+            for (enabled, expected) in [(false, StatusCode::OK), (true, StatusCode::FORBIDDEN)] {
+                let item = json!({"target": "category:transactional", "channel": "web_push", "enabled": enabled});
+                let request = fx.app.put("/api/v1/notifications/me/preferences").token("carol");
+                let answer = request.json(json!({"items": [item]})).send().await.unwrap();
+                assert_eq!(answer.status_code(), expected, "{label}: {}", answer.text());
+            }
+            let forged = format!("{path}0");
+            assert_eq!(send(&forged).await, StatusCode::BAD_REQUEST, "{label}");
+            assert_eq!(send(&path).await, StatusCode::NO_CONTENT, "{label}");
+            let outcome = fx.notifier.notify(other.id(), to_alice(&SHIPPED, "ro-2")).await.unwrap();
+            assert!(
+                outcome.skipped.iter().any(|skip| skip.channel == Channel::Email),
+                "{label}: {outcome:?}"
+            );
+        })
+        .await
+        .unwrap();
+    }
 }
 
 /// Đổi khoá gốc (khoá cũ trong `AUTOXIDE_SECRET_KEY_PREVIOUS`): link trong thư gửi trước vẫn dùng được.

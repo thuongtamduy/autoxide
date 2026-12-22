@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::consent::{ConsentInput, Party};
 use crate::http::{
-    ConsentRecordResponse, ConsentStateResponse, RequestTokenResponse, SubjectExport,
-    SubjectResponse, WithdrawalTokenResponse,
+    ConsentRecordResponse, ConsentStateResponse, RequestTokenResponse, SubjectDataRequest,
+    SubjectExport, SubjectResponse, WithdrawalTokenResponse,
 };
 use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, REQUESTS_EXPORT, REQUESTS_MANAGE};
 use crate::service::PrivacyService;
@@ -38,6 +38,29 @@ pub(crate) struct ResolveSubjectInput {
 pub(crate) struct SubjectIdInput {
     /// Id of the subject.
     id: Uuid,
+}
+
+/// A data subject without an account, and how to find what the other modules hold about them.
+#[derive(Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SubjectDataInput {
+    /// Id of the subject.
+    id: Uuid,
+    /// The person's email address or phone number, required for kind `email` or `phone`: only a hash of it is kept, so it
+    /// is checked and passed to every module. Never kept or returned. Omit it for kind `contact`;
+    /// it may also be omitted while a request of the person keeps that address (`contact_email`).
+    #[schema(write_only)]
+    value: Option<String>,
+    /// `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
+    /// subject of a merged tenant). No effect for kind `contact`, whose id is known.
+    skip_modules: Option<bool>,
+}
+
+impl SubjectDataInput {
+    fn reach(self) -> (Uuid, crate::subject_data::Reach) {
+        let request = SubjectDataRequest { value: self.value, skip_modules: self.skip_modules };
+        (self.id, request.into())
+    }
 }
 
 /// The birth date of a data subject.
@@ -232,7 +255,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         evidence: input.evidence,
                         party: match (input.guardian_relation, input.guardian_name) {
                             (None, None) => Party::Subject,
-                            (relation, name) => Party::Guardian(crate::api::Guardian::new(
+                            (relation, name) => Party::Guardian(crate::consent::Guardian::new(
                                 relation.unwrap_or_default(),
                                 name.unwrap_or_default(),
                             )),
@@ -282,26 +305,32 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
         .returns_secret(),
         Tool::new(
             "export_subject",
-            "Export what the module keeps about a data subject without an account: kind, birth date, consent history.",
-            move |tenant: TenantContext, principal: Principal, input: SubjectIdInput| {
+            "Export everything held about a data subject without an account: kind, birth date, consent history, their requests, and what \
+             every other module holds. Recorded in the audit log.",
+            move |tenant: TenantContext, principal: Principal, input: SubjectDataInput| {
                 let service = export.clone();
                 async move {
-                    let exported = service.export_subject(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(SubjectExport::of(&service, exported))
+                    let (id, reach) = input.reach();
+                    let parts = service.export_subject(&tenant, &principal, id, reach).await?;
+                    Ok::<_, Error>(SubjectExport::of(&service, parts))
                 }
             },
         )
         .requires(REQUESTS_EXPORT)
-        .read_only(),
+        // Như REST (`NoStore`): dữ liệu cá nhân của mọi module, không lưu bản trả lời.
+        .returns_secret()
+        .requires_approval_for_agent(),
         Tool::new(
             "erase_subject",
-            "Erase a data subject without an account: their identifier, birth date and current consents; the consent \
-             history stays under the bare id as proof.",
-            move |tenant: TenantContext, principal: Principal, input: SubjectIdInput| {
+            "Erase a data subject without an account: what every other module holds about them, then their identifier, \
+             birth date and current consents; the consent history stays under the bare id as proof. If a module fails, \
+             call again to finish.",
+            move |tenant: TenantContext, principal: Principal, input: SubjectDataInput| {
                 let service = erase.clone();
                 async move {
-                    service.erase_subject(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
+                    let (id, reach) = input.reach();
+                    service.erase_subject(&tenant, &principal, id, reach).await?;
+                    Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(id))
                 }
             },
         )

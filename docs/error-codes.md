@@ -156,6 +156,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.stream_slow_client"></a>`kernel.stream_slow_client` | [503](#status-503) | The stream was closed because your client did not read events fast enough. Reconnect with `Last-Event-ID` set to the last event you received. |
 | <a id="kernel.stream_too_many"></a>`kernel.stream_too_many` | [429](#status-429) | Too many event streams are open ({limit}). Close some before opening another. |
 | <a id="kernel.stream_unknown_event"></a>`kernel.stream_unknown_event` | [422](#status-422) | Event `{name}` does not exist or cannot be streamed. The module catalog (`GET /api/v1/kernel/modules`) lists each event with its `stream_permission`. |
+| <a id="kernel.subject_data_failed"></a>`kernel.subject_data_failed` | [503](#status-503) | These modules could not finish with the data they hold about this person: {modules}. Send the request again; modules already done are not affected. |
 | <a id="kernel.tenant_key_not_initialized"></a>`kernel.tenant_key_not_initialized` | [500](#status-500) | Tenant {tenant} has no key yet. Run `{program} keys init`. |
 | <a id="kernel.version_changed"></a>`kernel.version_changed` | [412](#status-412) | The record changed since you read it. Read it again, reapply your change, and pass the new `version`. |
 | <a id="length_required"></a>`length_required` | [411](#status-411) | _Varies with the cause._ The request has a body but no `Content-Length`. |
@@ -350,7 +351,9 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.home_account_required"></a>`auth.home_account_required` | [403](#status-403) | Only a staff account of this tenant can do this; you entered it through a delegation or support access. Sign in with an account of this tenant. |
 | <a id="auth.identity_last_method"></a>`auth.identity_last_method` | [409](#status-409) | This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first. |
 | <a id="auth.identity_not_found"></a>`auth.identity_not_found` | [404](#status-404) | You have no sign-in link with id `{id}`. |
+| <a id="auth.identity_self_verification"></a>`auth.identity_self_verification` | [403](#status-403) | You cannot verify your own identity. Ask another member of staff to check your documents. |
 | <a id="auth.identity_taken"></a>`auth.identity_taken` | [409](#status-409) | This sign-in is already linked to another account. Remove it there first. |
+| <a id="auth.identity_verification_not_found"></a>`auth.identity_verification_not_found` | [404](#status-404) | The user has no identity verification by the method `{method}`. See `GET /api/v1/auth/users/{id}/identity-verification` for the methods. |
 | <a id="auth.invalid_api_key"></a>`auth.invalid_api_key` | [401](#status-401) | The API key is unknown or was revoked. Check that the whole key was sent, or create a new one. |
 | <a id="auth.invalid_credentials"></a>`auth.invalid_credentials` | [401](#status-401) | The email or password is incorrect. |
 | <a id="auth.invalid_email_change_report_token"></a>`auth.invalid_email_change_report_token` | [400](#status-400) | This link is unknown, expired or already used. |
@@ -412,7 +415,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.passkeys_disabled"></a>`auth.passkeys_disabled` | [403](#status-403) | Passkey sign-in is not enabled here. The server's operator turns it on with AUTOXIDE_AUTH_PASSKEY_RP_ID, or the tenant with the setting `auth.passkey_rp_id`. |
 | <a id="auth.password_already_set"></a>`auth.password_already_set` | [409](#status-409) | This account already has a password. Only its owner can change it, or reset it by email. |
 | <a id="auth.permission_beyond_you"></a>`auth.permission_beyond_you` | [403](#status-403) | You cannot give a role permission `{permission}` (or give it more widely, lift a ban on it, take it away, narrow it or ban it): you do not have it that widely yourself. Ask someone who has it. |
-| <a id="auth.phone_already_verified"></a>`auth.phone_already_verified` | [409](#status-409) | This number is already the verified phone number of your account. |
+| <a id="auth.phone_already_verified"></a>`auth.phone_already_verified` | [409](#status-409) | You already verified this phone number for your account. |
 | <a id="auth.phone_code_throttled"></a>`auth.phone_code_throttled` | [429](#status-429) | Too many verification codes were sent for this account, to this number, or by this tenant. Wait {seconds} seconds, then try again. |
 | <a id="auth.phone_confirm_throttled"></a>`auth.phone_confirm_throttled` | [429](#status-429) | Too many wrong phone verification codes for this account. Wait {seconds} seconds, then try again. |
 | <a id="auth.phone_not_pending"></a>`auth.phone_not_pending` | [409](#status-409) | No phone number is waiting for a code. Add one with `PUT /api/v1/auth/me/phone`; a code is sent to it. |
@@ -631,6 +634,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.subject_id_taken"></a>`privacy.subject_id_taken` | [409](#status-409) | Id `{id}` already names another data subject of this tenant, or an erased one. |
 | <a id="privacy.subject_is_user"></a>`privacy.subject_is_user` | [409](#status-409) | Data subject `{id}` is a user account: export or delete its data through the account (`GET /api/v1/auth/me/export`, account deletion). |
 | <a id="privacy.subject_not_found"></a>`privacy.subject_not_found` | [404](#status-404) | There is no data subject `{id}`. Find or register it with `POST /api/v1/privacy/subjects/resolve`. |
+| <a id="privacy.subject_without_account"></a>`privacy.subject_without_account` | [409](#status-409) | The subject `{id}` of this request has no account. Export their data with `POST /api/v1/privacy/subjects/{id}/export`. |
 | <a id="privacy.too_many_open_requests"></a>`privacy.too_many_open_requests` | [429](#status-429) | You already have {max} open requests. Wait for an answer to them before making another. |
 
 ## Module `webhooks`

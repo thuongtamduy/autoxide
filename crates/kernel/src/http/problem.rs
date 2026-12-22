@@ -54,7 +54,14 @@ pub(super) async fn normalize(response: Response) -> Response {
     if status == StatusCode::BAD_REQUEST
         && let Some(rest) = detail.strip_prefix(QUERY_REJECTION)
     {
-        return Error::validation(vec![query_problem(rest)]).into_response();
+        let mut answer = Error::validation(vec![query_problem(rest)]).into_response();
+        // Giữ header của response gốc (`Cache-Control: no-store`, `X-Robots-Tag` mà route đã gắn); trùng tên thì
+        // header của lỗi mới thắng (`content-type`). `content-length` là của thân chữ đã bỏ.
+        parts.headers.remove(header::CONTENT_LENGTH);
+        parts.headers.remove(header::CONTENT_TYPE);
+        parts.headers.extend(std::mem::take(answer.headers_mut()));
+        *answer.headers_mut() = parts.headers;
+        return answer;
     }
 
     // Tham số trong đường dẫn sai kiểu (vd `id` không phải UUID): giữ tên, giá trị và lý do thành tham số của lỗi

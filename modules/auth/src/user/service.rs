@@ -788,6 +788,8 @@ mod update_tests;
 
 #[cfg(test)]
 mod admin_tests;
+#[cfg(test)]
+mod delete_tests;
 
 #[cfg(test)]
 mod labels_tests;

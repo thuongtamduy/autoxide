@@ -91,7 +91,6 @@ fn fail(step: &str, error: impl fmt::Display) -> TestAppError {
 /// A prebuilt application for one test. Obtained through [`TestApp::builder`].
 pub struct TestApp {
     /// The fake users ([`TestApp::users`]).
-    #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
     users: FakeUsers,
     router: Router,
     /// The tasks requests left running (see [`TestApp::detached`]). Only kept where it can be read: `detached()` is
@@ -177,9 +176,8 @@ impl TestApp {
         }
     }
 
-    #[cfg(feature = "unstable")]
     /// The fake users declared on the builder: change them while the test runs (lock or delete one, change their
-    /// permissions, revoke an API key) — see [`FakeUsers`].
+    /// permissions, revoke an API key, end a sign-in session) — see [`FakeUsers`].
     pub fn users(&self) -> &FakeUsers {
         &self.users
     }
@@ -212,8 +210,12 @@ impl TestApp {
     pub fn tenant_directory(
         &self,
         manifest: &autoxide_kernel::module::Manifest,
-    ) -> autoxide_kernel::unstable::tenancy::TenantDirectory {
-        crate::host_bridge::tenant_directory(self.registry.clone(), manifest)
+    ) -> autoxide_kernel::tenancy::TenantDirectory {
+        crate::host_bridge::tenant_directory(
+            self.registry.clone(),
+            manifest,
+            self.modules.entitlements(),
+        )
     }
 
     /// The default tenant (the platform tenant) on the app's database.

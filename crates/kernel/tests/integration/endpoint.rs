@@ -3,7 +3,7 @@
 //! nhập cho `signed_in` kể cả khi handler không nhận `Principal`.
 
 use autoxide_kernel::access::Permission;
-use autoxide_kernel::http::{NoContent, Routes, ValidJson, Validate, endpoint};
+use autoxide_kernel::http::{NoContent, Params, Query, Routes, ValidJson, Validate, endpoint};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::routes;
@@ -291,6 +291,20 @@ async fn draft(ValidJson(_probe): ValidJson<DraftBody>) -> &'static str {
     "ok"
 }
 
+/// Query of the search probe: `limit` is required and a number.
+#[derive(serde::Deserialize, Params)]
+#[into_params(parameter_in = Query)]
+struct SearchQuery {
+    #[allow(dead_code)]
+    limit: u32,
+}
+
+/// Needs `limit`: a missing or wrong one fails in the extractor, before the handler.
+#[endpoint(get, path = "/search", public, params(SearchQuery), responses((status = 200, description = "Ok.", body = String)))]
+async fn search(Query(_query): Query<SearchQuery>) -> &'static str {
+    "ok"
+}
+
 struct Hidden;
 
 impl Module for Hidden {
@@ -304,7 +318,7 @@ impl Module for Hidden {
     ) -> Result<(), autoxide_kernel::error::Error> {
         context.routes({
             // `nested` khai sau `no_index`: không được đánh dấu.
-            let marked: Routes = routes![ping, secret_error, draft];
+            let marked: Routes = routes![ping, secret_error, draft, search];
             marked.no_index().no_store().merge(routes![nested])
         })?;
         Ok(())
@@ -327,6 +341,22 @@ async fn no_index_danh_dau_moi_response_ke_ca_loi_truoc_handler() {
         let rejected = app.post("/api/v1/hidden/draft").send().await.unwrap();
         assert!(rejected.status_code().is_client_error());
         assert_eq!(rejected.header("x-robots-tag"), "noindex");
+        // Query thiếu tham số hay sai kiểu: lỗi được viết lại thành `validation_failed` nhưng giữ header route đã gắn.
+        for (query, code) in [("", "required"), ("?limit=abc", "invalid")] {
+            let path = format!("/api/v1/hidden/search{query}");
+            let refused = app.get(&path).send().await.unwrap();
+            assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+            assert_eq!(refused.header("cache-control"), "no-store", "{query}");
+            assert_eq!(refused.header("x-robots-tag"), "noindex", "{query}");
+            assert_eq!(refused.header("content-type"), "application/problem+json", "{query}");
+            assert_eq!(
+                refused.header("content-length"),
+                refused.text().len().to_string(),
+                "{query}"
+            );
+            assert_eq!(refused.json()["code"], "validation_failed", "{query}");
+            assert_eq!(refused.json()["errors"][0]["code"], code, "{query}");
+        }
         let other = app.get("/api/v1/hidden").send().await.unwrap();
         assert_eq!(other.status_code(), StatusCode::OK);
         assert_ne!(other.header("x-robots-tag"), "noindex");

@@ -8,19 +8,19 @@
 //! thêm một dòng rút, trạng thái không đổi. Đổi khoá gốc: token cũ còn dùng được khi khoá cũ còn giữ
 //! (`AUTOXIDE_SECRET_KEY_PREVIOUS`).
 //!
-//! Cùng file: hợp đồng `api::SubjectConsents` cho module khác.
+//! Cùng file: hợp đồng `SubjectConsents` của kernel cho mọi module, và `api::Subjects` cho module trong repo.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::privacy::{CurrentNotice, Subject as Person, SubjectConsent, SubjectConsents};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
 use uuid::Uuid;
 
-use crate::api::{CurrentNotice, Subject as ApiSubject, SubjectConsent};
-use crate::consent::{ConsentInput, LINK_CHANNEL, Party, Recorder};
+use crate::consent::{ConsentInput, Guardian, LINK_CHANNEL, Party, Recorder};
 use crate::entity::{ConsentState, Purpose};
 use crate::permissions::CONSENTS_RECORD;
 use crate::purposes::{purpose_key_not_found, purpose_not_found};
@@ -144,9 +144,9 @@ impl PrivacyService {
     async fn known_subject(
         &self,
         tenant: &TenantContext,
-        subject: &ApiSubject,
+        subject: &Person,
     ) -> Result<Option<Uuid>, Error> {
-        if let ApiSubject::User(id) = subject {
+        if let Person::User(id) = subject {
             return Ok(Some(*id));
         }
         let identifier = Identifier::of(subject)?;
@@ -165,25 +165,25 @@ impl PrivacyService {
     }
 }
 
-/// Hợp đồng `api::SubjectConsents`: cùng quy tắc với REST (`consent::counts_for`, hạn chế / phản đối).
+/// Hợp đồng `SubjectConsents` của kernel: cùng quy tắc với REST (`consent::counts_for`, hạn chế / phản đối).
 #[autoxide_kernel::async_trait]
-impl crate::api::SubjectConsents for PrivacyService {
-    async fn subject_id(
+impl SubjectConsents for PrivacyService {
+    async fn current_notice(
         &self,
         tenant: &TenantContext,
-        subject: &ApiSubject,
-    ) -> Result<Uuid, Error> {
-        if let ApiSubject::User(id) = subject {
-            return Ok(*id);
-        }
-        let identifier = Identifier::of(subject)?;
-        Ok(self.resolve(tenant, Actor::system(), &identifier).await?.subject_id)
+        purpose: &str,
+    ) -> Result<CurrentNotice, Error> {
+        let notice = self.notice_in_use(tenant, purpose).await?;
+        let needs_consent = notice.legal_basis == crate::rules::CONSENT_BASIS;
+        Ok(CurrentNotice::new(notice.version, notice.text)
+            .sensitive(notice.sensitive)
+            .needs_consent(needs_consent))
     }
 
     async fn has_subject_consent(
         &self,
         tenant: &TenantContext,
-        subject: &ApiSubject,
+        subject: &Person,
         purpose: &str,
     ) -> Result<bool, Error> {
         let Some(subject_id) = self.known_subject(tenant, subject).await? else {
@@ -195,35 +195,24 @@ impl crate::api::SubjectConsents for PrivacyService {
         self.consent_counts(tenant, subject_id, purpose).await
     }
 
-    async fn current_notice(
-        &self,
-        tenant: &TenantContext,
-        purpose: &str,
-    ) -> Result<CurrentNotice, Error> {
-        let notice = self.notice_in_use(tenant, purpose).await?;
-        Ok(CurrentNotice {
-            version: notice.version,
-            text: notice.text,
-            sensitive: notice.sensitive,
-            legal_basis: notice.legal_basis,
-        })
-    }
-
     async fn record_subject_consent(
         &self,
         tenant: &TenantContext,
-        subject: &ApiSubject,
+        subject: &Person,
         consent: SubjectConsent,
     ) -> Result<bool, Error> {
         let purpose = self.purpose_by_key(tenant, &consent.purpose).await?;
-        let subject_id = self.subject_id(tenant, subject).await?;
+        let subject_id = crate::api::Subjects::subject_id(self, tenant, subject).await?;
         let input = ConsentInput {
             purpose_id: purpose.id,
-            granted: consent.granted,
-            notice_version: consent.notice_version,
-            channel: consent.channel,
+            granted: consent.granted_version.is_some(),
+            // Lần rút không nêu phiên bản: `append` ghi phiên bản đang dùng.
+            notice_version: consent.granted_version.unwrap_or_default(),
+            channel: consent.channel.as_str().to_owned(),
             evidence: consent.evidence,
-            party: consent.guardian.map_or(Party::Subject, Party::Guardian),
+            party: consent.guardian.map_or(Party::Subject, |guardian| {
+                Party::Guardian(Guardian::new(guardian.relation.as_str(), guardian.name))
+            }),
         };
         let state = self.record_consent_by_module(tenant, subject_id, input).await?;
         // Hạn chế / phản đối của chủ thể (nếu có) vẫn chặn: trả đúng điều `has_subject_consent` sẽ trả.
@@ -236,18 +225,29 @@ impl crate::api::SubjectConsents for PrivacyService {
     async fn withdrawal_token(
         &self,
         tenant: &TenantContext,
-        subject: &ApiSubject,
+        subject: &Person,
         purpose: &str,
     ) -> Result<String, Error> {
         let purpose = self.purpose_by_key(tenant, purpose).await?;
-        let subject_id = crate::api::SubjectConsents::subject_id(self, tenant, subject).await?;
+        let subject_id = crate::api::Subjects::subject_id(self, tenant, subject).await?;
         PrivacyService::withdrawal_token(self, tenant, subject_id, purpose.id).await
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl crate::api::Subjects for PrivacyService {
+    async fn subject_id(&self, tenant: &TenantContext, subject: &Person) -> Result<Uuid, Error> {
+        if let Person::User(id) = subject {
+            return Ok(*id);
+        }
+        let identifier = Identifier::of(subject)?;
+        Ok(self.resolve(tenant, Actor::system(), &identifier).await?.subject_id)
     }
 
     async fn request_token(
         &self,
         tenant: &TenantContext,
-        subject: &ApiSubject,
+        subject: &Person,
     ) -> Result<String, Error> {
         Ok(self.request_token_by_module(tenant, subject).await?.token)
     }
@@ -255,7 +255,7 @@ impl crate::api::SubjectConsents for PrivacyService {
     async fn record_birth_date(
         &self,
         tenant: &TenantContext,
-        subject: &ApiSubject,
+        subject: &Person,
         birth_date: autoxide_kernel::time::Date,
     ) -> Result<(), Error> {
         self.record_birth_date_by_module(tenant, subject, birth_date).await

@@ -17,7 +17,7 @@ use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Alter, Plan, Table};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{DormantContext, Module, StartContext};
-use autoxide_kernel::privacy::{PersonalData, USER_DELETED, deleted_user};
+use autoxide_kernel::privacy::{PersonalData, Subject, SubjectData, USER_DELETED, deleted_user};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::TenantMoves;
@@ -77,6 +77,28 @@ impl EventHandler for LegacyPrivacy {
     }
 }
 
+/// Ghi chú theo bản ghi người (`Subject::Contact`): cột `user_id` giữ ID của bản ghi đó.
+#[async_trait::async_trait]
+impl SubjectData for LegacyPrivacy {
+    async fn export(&self, tenant: &TenantContext, subject: &Subject) -> Result<Value, Error> {
+        match subject {
+            Subject::Contact(id) => Ok(json!({"notes": notes(tenant, *id).await})),
+            _ => Ok(Value::Null),
+        }
+    }
+
+    async fn erase(&self, tenant: &TenantContext, subject: &Subject) -> Result<(), Error> {
+        let Subject::Contact(id) = subject else { return Ok(()) };
+        let delete = Query::delete()
+            .from_table(Alias::new("legacy_notes"))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("user_id")).eq(*id))
+            .to_owned();
+        tenant.database().write().execute(&delete).await?;
+        Ok(())
+    }
+}
+
 /// Người dùng có ghi chú "chặn": hook trước khi xoá khách báo lỗi (như bản ghi còn ở nhà cung cấp mà bộ nối tắt).
 const BLOCKER: Uuid = Uuid::from_u128(0xB10C);
 
@@ -115,6 +137,7 @@ impl Module for Legacy {
 
     fn dormant(&self, context: &mut DormantContext<'_>) -> Result<(), Error> {
         context.personal_data(Arc::new(LegacyPrivacy))?;
+        context.subject_data(Arc::new(LegacyPrivacy))?;
         context.before_tenant_erased(Arc::new(LegacyPrivacy))?;
         context.on_user_deleted(Arc::new(LegacyPrivacy))
     }
@@ -342,6 +365,36 @@ async fn module_nghi_van_xuat_va_xoa_du_lieu_ca_nhan() {
             !REACHED.load(std::sync::atomic::Ordering::SeqCst),
             "a turned-off module got an event"
         );
+    })
+    .await
+    .unwrap();
+}
+
+/// Người không có tài khoản: module đang tắt vẫn xuất và xoá phần của mình, đúng khách; database chưa từng có bảng của
+/// nó thì không hỏi (không lỗi).
+#[tokio::test]
+async fn module_nghi_van_xuat_va_xoa_du_lieu_nguoi_khong_tai_khoan() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let registry = app.modules().personal_data();
+        let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
+        let person = Uuid::now_v7();
+        let subject = Subject::Contact(person);
+        assert!(!registry.subjects().export(&a, &subject).await.unwrap().contains_key("legacy"));
+        assert_eq!(registry.subjects().erase(&a, &subject).await.unwrap(), Vec::<&str>::new());
+
+        install_legacy(&app).await;
+        add_note(&a, person).await;
+        add_note(&a, Uuid::now_v7()).await;
+        add_note(&b, person).await;
+        let exported = registry.subjects().export(&a, &subject).await.unwrap();
+        assert_eq!(exported["legacy"], json!({"notes": 1}), "{exported:?}");
+        // Gọi lại: không còn gì, vẫn xong.
+        for _ in 0..2 {
+            assert_eq!(registry.subjects().erase(&a, &subject).await.unwrap(), ["legacy"]);
+        }
+        assert_eq!(count(a.database(), a.id(), None).await, 1);
+        assert_eq!(count(b.database(), b.id(), Some(person)).await, 1);
     })
     .await
     .unwrap();

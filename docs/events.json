@@ -1355,6 +1355,172 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "An identity verification of an account was removed (`before`, one event per method; `after.reason`: `provider` when the module of the provider removed it, `administrator`, or `locked_out` when the account was locked out). The account may still be verified by another method.",
+      "hashed": [],
+      "module": "auth",
+      "name": "auth.identity_verification_removed",
+      "payload": {
+        "$defs": {
+          "IdentitySnapshot": {
+            "description": "One identity verification of an account; never who the person is.",
+            "properties": {
+              "by_owner": {
+                "description": "`true`: the owner of the account verified themselves; `false`: someone recorded it for them.",
+                "type": "boolean"
+              },
+              "document": {
+                "description": "Kind of document staff compared with the person (`identity_card`, `passport`, `other`); absent for other methods.\nNever its number.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "method": {
+                "description": "`electronic_id_1`, `electronic_id_2`, `electronic_id`, `id_card_chip`, `digital_signature`, `in_person` or\n`other:<name>`; more values may come.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "provider": {
+                "description": "Name of the identity provider, as the module that connects it calls it.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "verified_at": {
+                "description": "When the provider verified it.",
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "by_owner",
+              "provider",
+              "verified_at"
+            ],
+            "type": "object"
+          },
+          "RemovedIdentity": {
+            "description": "Why an identity verification was removed.",
+            "properties": {
+              "reason": {
+                "description": "`provider`, `administrator` or `locked_out`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.identity_verification_removed`.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/RemovedIdentity",
+            "description": "Why."
+          },
+          "before": {
+            "$ref": "#/$defs/IdentitySnapshot",
+            "description": "The verification that was removed."
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "IdentityVerificationRemoved",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The identity of an account was verified by a method (`after`: method, by_owner, provider, verified_at; `before`: the verification by the same method it replaced). Never who the person is. Ask `AccountVerification::identities` for the current state.",
+      "hashed": [],
+      "module": "auth",
+      "name": "auth.identity_verified",
+      "payload": {
+        "$defs": {
+          "IdentitySnapshot": {
+            "description": "One identity verification of an account; never who the person is.",
+            "properties": {
+              "by_owner": {
+                "description": "`true`: the owner of the account verified themselves; `false`: someone recorded it for them.",
+                "type": "boolean"
+              },
+              "document": {
+                "description": "Kind of document staff compared with the person (`identity_card`, `passport`, `other`); absent for other methods.\nNever its number.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "method": {
+                "description": "`electronic_id_1`, `electronic_id_2`, `electronic_id`, `id_card_chip`, `digital_signature`, `in_person` or\n`other:<name>`; more values may come.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "provider": {
+                "description": "Name of the identity provider, as the module that connects it calls it.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "verified_at": {
+                "description": "When the provider verified it.",
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "by_owner",
+              "provider",
+              "verified_at"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.identity_verified`.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/IdentitySnapshot",
+            "description": "The verification now."
+          },
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/IdentitySnapshot",
+                "description": "The verification by the same method it replaced; absent when there was none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "IdentityVerified",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "An invitation was accepted: the person (`after.user_id`, created when new) got its roles at its unit.",
       "hashed": [],
       "module": "auth",
@@ -3179,7 +3345,7 @@
             "oneOf": [
               {
                 "$ref": "#/$defs/PhoneSnapshot",
-                "description": "The verified number it replaced; absent when the account had none."
+                "description": "The verified number it replaced; absent when the account had none. The same number as `after.phone` when the\nowner verified the number an administrator had set."
               },
               {
                 "type": "null"
@@ -6963,7 +7129,7 @@
             "description": "An ended view-as session.",
             "properties": {
               "ended_by": {
-                "description": "`actor`, `target` when the end user withdrew consent, or `revoked`.",
+                "description": "`actor`, `target` when the end user withdrew consent, or `revoked` (e.g. one of the two accounts was deleted).",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -9661,7 +9827,7 @@
                 "x-autoxide-untrusted": true
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {
@@ -10276,7 +10442,7 @@
                 "x-autoxide-untrusted": true
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {
@@ -13658,7 +13824,7 @@
                     "type": "string"
                   },
                   "evidence": {
-                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count).",
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
                     "type": [
                       "object",
                       "null"
@@ -13792,7 +13958,7 @@
                     "type": "string"
                   },
                   "evidence": {
-                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count).",
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
                     "type": [
                       "object",
                       "null"
@@ -14109,7 +14275,7 @@
                     "type": "string"
                   },
                   "evidence": {
-                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count).",
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
                     "type": [
                       "object",
                       "null"
@@ -14243,7 +14409,7 @@
                     "type": "string"
                   },
                   "evidence": {
-                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count).",
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
                     "type": [
                       "object",
                       "null"
@@ -14402,7 +14568,7 @@
                     "type": "string"
                   },
                   "evidence": {
-                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count).",
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
                     "type": [
                       "object",
                       "null"
@@ -14536,7 +14702,7 @@
                     "type": "string"
                   },
                   "evidence": {
-                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count).",
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
                     "type": [
                       "object",
                       "null"
@@ -14651,19 +14817,15 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A data subject without an account was erased: their identifier, birth date and current consents are gone; the consent history stays under the bare id. Delete what you keep about `contact_id`.",
+      "description": "The data held about a data subject without an account was exported for them by a staff member. `modules`: the other modules included; `null` when staff left them out.",
       "hashed": [],
       "module": "privacy",
-      "name": "privacy.subject_erased",
+      "name": "privacy.subject_data_exported",
       "payload": {
         "$defs": {
-          "SubjectSnapshot": {
-            "description": "A data subject known to the module (without its email or phone number, which the module never keeps).",
+          "SubjectReached": {
+            "description": "A data subject without an account whose data was exported or erased, and how far that went (without their email or\nphone number).",
             "properties": {
-              "birth_date_recorded": {
-                "description": "A birth date is recorded (whether the person is a child is then decided by age).",
-                "type": "boolean"
-              },
               "contact_id": {
                 "description": "The person record of another module, for kind `contact`.",
                 "format": "uuid",
@@ -14673,13 +14835,20 @@
                 ]
               },
               "kind": {
-                "description": "`user`, `email`, `phone` or `contact`.",
+                "description": "`email`, `phone` or `contact`.",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
-              "representative_recorded": {
-                "description": "A legal representative is recorded for this adult (consent and requests then go through them).",
-                "type": "boolean"
+              "modules": {
+                "description": "The other modules that exported or erased what they hold; `null`: staff left them out (`skip_modules`), so what\nthey hold is not covered.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
               },
               "subject_id": {
                 "format": "uuid",
@@ -14688,14 +14857,69 @@
             },
             "required": [
               "subject_id",
-              "kind",
-              "birth_date_recorded",
-              "representative_recorded"
+              "kind"
             ],
             "type": "object"
           }
         },
-        "$ref": "#/$defs/SubjectSnapshot",
+        "$ref": "#/$defs/SubjectReached",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "SubjectDataExported"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A data subject without an account was erased: their identifier, birth date and current consents are gone; the consent history stays under the bare id. `modules`: the other modules that erased what they held about them first; `null` when staff left them out.",
+      "hashed": [],
+      "module": "privacy",
+      "name": "privacy.subject_erased",
+      "payload": {
+        "$defs": {
+          "SubjectReached": {
+            "description": "A data subject without an account whose data was exported or erased, and how far that went (without their email or\nphone number).",
+            "properties": {
+              "contact_id": {
+                "description": "The person record of another module, for kind `contact`.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "description": "`email`, `phone` or `contact`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "modules": {
+                "description": "The other modules that exported or erased what they hold; `null`: staff left them out (`skip_modules`), so what\nthey hold is not covered.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "subject_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "subject_id",
+              "kind"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/SubjectReached",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "SubjectErased"
       },

@@ -353,9 +353,9 @@ async fn rest_so_cua_toi_va_quyen_cua_quan_tri() {
         let services = crate::testing::services(test).await;
         let sms = Arc::new(FakeSmsSender::new());
         let sender: Arc<dyn SmsSender> = sms.clone();
-        let mailer: Arc<dyn autoxide_kernel::unstable::mail::Mailer> = services.mails.clone();
+        let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
         let app = TestApp::builder(test)
-            .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
+            .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
             .provide::<dyn SmsSender>(sender)
             .module(crate::module())
             .build()
@@ -514,6 +514,9 @@ async fn doi_hay_xoa_so_co_thu_bao_mat_chi_dang_che() {
         // Khoá tài khoản bỏ số: chủ không tự làm, không gửi thư.
         let locked = json!({"before": {"phone": NUMBER}, "after": {"reason": "locked_out"}});
         handler.handle(&event("auth.phone_removed", locked)).await.unwrap();
+        // Chủ tự chứng minh đúng số quản trị viên đã đặt: số không đổi, không có thư.
+        let proved = json!({"before": {"phone": NUMBER}, "after": {"phone": NUMBER, "by_administrator": false}});
+        handler.handle(&event("auth.phone_verified", proved)).await.unwrap();
         let mails = services.mails.sent();
         assert_eq!(mails.len(), 2, "{mails:?}");
         assert_eq!(mails[0].subject, "The phone number of your account changed");
@@ -560,7 +563,7 @@ async fn job_don_bo_so_cho_het_han() {
             1,
         )
         .declared_by(&crate::testing::manifest());
-        crate::cleanup::Cleanup { spam: None, signups: None }.run(&context).await.unwrap();
+        crate::cleanup::Cleanup { signups: None }.run(&context).await.unwrap();
 
         let rows: Vec<(Option<String>, Option<String>, Option<String>)> =
             autoxide_testkit::all_tenants(&services.database)

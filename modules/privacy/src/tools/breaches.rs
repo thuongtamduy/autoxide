@@ -114,6 +114,8 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             },
         )
         .requires(BREACHES_MANAGE)
+        // Như REST: ghi được cả khi khách chỉ đọc (hạn báo 72 giờ).
+        .allowed_while_read_only()
         .idempotent(),
         Tool::new(
             "get_dossier",

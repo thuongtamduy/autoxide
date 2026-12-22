@@ -22,6 +22,7 @@
 //! payload carries) with what the receiver already stored, or read the record again.
 
 // Danh mục event: hạng thử nghiệm (`crate::unstable::event`).
+mod admission;
 pub(crate) mod catalog;
 pub(crate) mod deliveries;
 // Bộ phát event và luồng SSE: hạng thử nghiệm (`crate::unstable::event`), chỉ binary chạy.

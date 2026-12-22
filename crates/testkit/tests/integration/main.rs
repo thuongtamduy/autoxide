@@ -8,6 +8,8 @@ mod app;
 mod directory;
 mod isolation;
 mod ownership;
+mod sessions;
 mod statements;
 mod template;
 mod upgrade;
+mod verification;

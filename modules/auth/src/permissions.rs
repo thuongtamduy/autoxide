@@ -50,6 +50,27 @@ pub(crate) const PASSKEYS_MANAGE: Permission = Permission::new(
 )
 .with_risk(Risk::Destructive);
 
+pub(crate) const IDENTITY_VERIFICATIONS_READ: Permission = Permission::new(
+    "auth.identity_verifications.read",
+    "See whether and how the identity of other users (staff and end users) was verified: method, provider and time, \
+     never an identification number or a name.",
+)
+.with_risk(Risk::SensitiveData);
+
+pub(crate) const IDENTITY_VERIFICATIONS_MANAGE: Permission = Permission::new(
+    "auth.identity_verifications.manage",
+    "Remove identity verifications of other users (staff and end users): their account counts as not verified by \
+     that method until they verify again.",
+)
+.with_risk(Risk::Destructive);
+
+pub(crate) const IDENTITY_VERIFICATIONS_VERIFY: Permission = Permission::new(
+    "auth.identity_verifications.verify",
+    "Record that you compared the identity documents of another user (staff or end user) with the person. Give it only to \
+     staff trained to check documents.",
+)
+.with_risk(Risk::SensitiveData);
+
 pub(crate) const API_KEYS_MANAGE: Permission = Permission::new(
     "auth.api_keys.manage",
     "See the API keys of every user (never their secrets) and revoke any of them, e.g. when a \
@@ -85,7 +106,7 @@ pub(crate) const END_USERS_READ: Permission = Permission::new(
 
 pub(crate) const END_USERS_MANAGE: Permission = Permission::new(
     "auth.end_users.manage",
-    "Rename, disable and enable end-user accounts of the tenant.",
+    "Rename, disable, enable and delete end-user accounts of the tenant.",
 );
 
 pub(crate) const INVITATIONS_MANAGE: ScopedPermission = ScopedPermission::new(
@@ -210,6 +231,9 @@ pub(crate) fn all() -> Vec<Permission> {
         SERVICE_ACCOUNTS_MANAGE,
         PASSKEYS_READ,
         PASSKEYS_MANAGE,
+        IDENTITY_VERIFICATIONS_READ,
+        IDENTITY_VERIFICATIONS_MANAGE,
+        IDENTITY_VERIFICATIONS_VERIFY,
         API_KEYS_MANAGE,
         API_KEYS_APPROVE,
         GUARDRAILS_READ,

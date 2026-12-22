@@ -3,14 +3,14 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Principal;
+use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
-use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_organizations::api::{EffectiveSetting, OrgDirectory, Unit};
-use autoxide_testkit::http::StatusCode;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
 use uuid::Uuid;
@@ -135,16 +135,19 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
                 "auth.support.grant",
                 "auth.guardrails.manage",
                 "auth.users.manage",
+                "auth.end_users.manage",
                 "auth.service_accounts.manage",
             ]
             .map(str::to_owned),
         )
         .via_api_key(Uuid::from_u128(70))
         .with_actor_kind(autoxide_kernel::access::ActorKind::Agent);
+        let branch = OrgId::from_uuid(Uuid::from_u128(0xb4a));
         let app = TestApp::builder(test)
             .provide::<dyn Mailer>(mailer)
             .provide::<dyn OrgDirectory>(Arc::new(Stores::default()))
             .principal("robot", robot)
+            .member("branch", 71, branch, &[("auth.end_users.manage", Scope::Tenant)])
             .module(crate::module())
             .build()
             .await
@@ -163,11 +166,13 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
             ("POST", "/api/v1/auth/support-grants".to_owned()),
             ("PUT", format!("/api/v1/auth/guardrails/{id}")),
             ("PUT", format!("/api/v1/auth/users/{user}/password")),
+            ("DELETE", format!("/api/v1/auth/end-users/{user}")),
         ] {
             let body = json!({});
             let request = match method {
                 "PUT" => app.put(&path),
                 "PATCH" => app.patch(&path),
+                "DELETE" => app.request(Method::DELETE, &path),
                 _ => app.post(&path),
             };
             let answer = request
@@ -184,6 +189,10 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
                 answer.text()
             );
         }
+        // Quyền chỉ ở một nhánh: không xoá được người dùng cuối, vì họ là của cả khách.
+        let path = format!("/api/v1/auth/end-users/{user}");
+        let refused = app.request(Method::DELETE, &path).token("branch").send().await.unwrap();
+        assert_eq!(refused.json()["code"], "org_out_of_scope", "{}", refused.text());
         let agent = app.mcp("robot").await.unwrap();
         for (tool, arguments) in [
             ("auth.set_memberships", json!({"user_id": user, "memberships": []})),
@@ -193,6 +202,7 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
             ),
             ("auth.create_invitation", json!({"email": "x@example.com", "role_ids": []})),
             ("auth.delete_user", json!({"id": user})),
+            ("auth.delete_end_user", json!({"id": user})),
             ("auth.delete_service_account", json!({"id": id})),
             ("auth.set_guardrail", json!({"tenant_id": id, "max_permissions": []})),
         ] {

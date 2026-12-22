@@ -464,14 +464,20 @@ pub(crate) async fn unbounded<C: ConnectionTrait>(transaction: &C) -> Result<(),
 /// [`Database::write_with_retry`]). Walks the cause chain looking for the database's error.
 // Hạng thử nghiệm: bên ngoài kernel đi qua `autoxide_kernel::unstable::db::is_transient`.
 pub(crate) fn is_transient(error: &(dyn std::error::Error + 'static)) -> bool {
+    code_in_chain(error).is_some_and(|code| is_transient_code(&code))
+}
+
+/// The [`database_code`] of the first database error in the cause chain of `error`, if any: safe to log, unlike the
+/// message of the database (which can quote a value).
+pub(crate) fn code_in_chain(error: &(dyn std::error::Error + 'static)) -> Option<String> {
     let mut current = Some(error);
     while let Some(error) = current {
         if let Some(code) = error.downcast_ref::<DbErr>().and_then(database_code) {
-            return is_transient_code(&code);
+            return Some(code);
         }
         current = error.source();
     }
-    false
+    None
 }
 
 /// The database error code (Postgres SQLSTATE, SQLite result code) in `error`, if any.

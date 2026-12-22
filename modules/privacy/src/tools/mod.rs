@@ -58,12 +58,13 @@ pub(crate) struct SubmitRequestInput {
 pub(crate) fn guardian(
     relation: Option<String>,
     name: Option<String>,
-) -> Option<crate::api::Guardian> {
+) -> Option<crate::consent::Guardian> {
     match (relation, name) {
         (None, None) => None,
-        (relation, name) => {
-            Some(crate::api::Guardian::new(relation.unwrap_or_default(), name.unwrap_or_default()))
-        }
+        (relation, name) => Some(crate::consent::Guardian::new(
+            relation.unwrap_or_default(),
+            name.unwrap_or_default(),
+        )),
     }
 }
 
@@ -384,7 +385,9 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(BREACHES_MANAGE),
+        .requires(BREACHES_MANAGE)
+        // Như REST: ghi được cả khi khách chỉ đọc (hạn báo 72 giờ).
+        .allowed_while_read_only(),
         Tool::new(
             "record_breach_notification",
             "Record that the authority or the subjects were notified of a breach; a public notice to the subjects is followed by an individual one before closing.",
@@ -403,7 +406,9 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(BREACHES_MANAGE),
+        .requires(BREACHES_MANAGE)
+        // Như REST: ghi được cả khi khách chỉ đọc (hạn báo 72 giờ).
+        .allowed_while_read_only(),
     ]
     .into_iter()
     .chain(consent::tools(service))

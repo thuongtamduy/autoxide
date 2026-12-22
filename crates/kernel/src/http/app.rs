@@ -106,10 +106,22 @@ pub fn build(
     modules: Vec<(&'static str, Routes)>,
     mut extras: Extras,
 ) -> Api {
+    // Mark của route gốc và của module chung một bảng cho lớp ngoài cùng. Route gốc phục vụ đúng path nó khai: tiền tố
+    // `/`, không phải rỗng (path `/` ghép với rỗng thành rỗng).
+    let mut marked = route_marks::Marked::default();
+    let root_marks = root.marks().clone();
     // Bên trong dùng thẳng router của thư viện sinh OpenAPI; chữ ký chỉ nhắc `Routes` của kernel.
     let root = root.into_router();
-    let modules: Vec<(&'static str, OpenApiRouter)> =
-        modules.into_iter().map(|(name, routes)| (name, routes.into_router())).collect();
+    // Dấu "chạy khi khách chỉ đọc" không có nghĩa ở route gốc (health, OAuth, tài liệu): không route nào chạm khách.
+    marked.add("/", &root.get_openapi().paths, &root_marks);
+    let mut marks = std::collections::HashMap::new();
+    let modules: Vec<(&'static str, OpenApiRouter)> = modules
+        .into_iter()
+        .map(|(name, routes)| {
+            marks.insert(name, routes.marks().clone());
+            (name, routes.into_router())
+        })
+        .collect();
     // `/llms.txt` và hai resource của kernel: dựng một lần từ khai báo của module.
     let mut resources = std::mem::take(&mut extras.resources);
     let openapi_slot: Arc<std::sync::OnceLock<String>> = Arc::default();
@@ -225,7 +237,12 @@ pub fn build(
         if name != crate::user_flags::ME {
             let always = extras.entitlements.catalog().is_always_enabled(name);
             if !always {
-                openapi::document_plan_gate(routes.get_openapi_mut());
+                let marks = marks.get(name);
+                openapi::document_plan_gate(routes.get_openapi_mut(), |path, method| {
+                    marks
+                        .and_then(|marks| marks.get(&(path.to_owned(), method.clone())))
+                        .is_some_and(|mark| mark.while_read_only)
+                });
             }
             let handle = extras.entitlements.clone();
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
@@ -270,6 +287,20 @@ pub fn build(
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
                 tenant_rate_limit::limit(limiter.clone(), request, next)
             }));
+        }
+        if let Some(marks) = marks.get(name) {
+            let prefix = format!("{API_PREFIX}/{name}");
+            marked.add(&prefix, &routes.get_openapi().paths, marks);
+            // Route chạy cả khi khách chỉ đọc: gắn dấu lên request TRƯỚC mọi lớp hỏi khách (thêm sau cùng = chạy trước),
+            // vì lớp gói và chỗ giải khách của request đều đọc nó. Trước `clone` cho GraphQL và đồng bộ.
+            let mut own = route_marks::Marked::default();
+            own.add(&prefix, &routes.get_openapi().paths, marks);
+            if own.any_while_read_only() {
+                let own = Arc::new(own);
+                routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
+                    route_marks::allow_while_read_only(own.clone(), request, next)
+                }));
+            }
         }
         if sync_state.resources.iter().any(|(module, _)| *module == name) {
             sync_routes.push((name, routes.clone()));
@@ -383,7 +414,8 @@ pub fn build(
     }));
 
     // `None` khi rate limiting bị tắt; lớp vẫn có mặt và cho mọi request đi qua.
-    let body_limits = Arc::new(body_limit::BodyLimits::new(config.body_limit, &extras.body_limits));
+    let marked = Arc::new(marked);
+    let body_limits = Arc::new(body_limit::BodyLimits::new(config.body_limit, marked.clone()));
     let detached = DetachedTasks::limited(config.max_connections);
     let idempotency = extras.idempotency.map(|store| {
         Arc::new(idempotency::Settings {
@@ -528,6 +560,10 @@ pub fn build(
         .layer(PropagateRequestIdLayer::new(request_id::REQUEST_ID))
         .layer(SetRequestIdLayer::new(request_id::REQUEST_ID, request_id::MakeUuidV7))
         .layer(middleware::from_fn(request_id::drop_untrusted));
+    // Ngoài cùng: response của lớp nào phía trong trả (gate, giới hạn, idempotency) cũng mang header của route.
+    let router = router.layer(middleware::from_fn(move |request: Request, next: Next| {
+        route_marks::apply(marked.clone(), request, next)
+    }));
 
     Api {
         router: AppRouter(router),

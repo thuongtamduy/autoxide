@@ -15,10 +15,10 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
+use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
-use autoxide_kernel::unstable::tenancy::link_token;
+use autoxide_kernel::tenancy::TenantDirectory;
+use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -95,7 +95,7 @@ pub(crate) struct PasswordResets {
     pub translations: Translations,
     pub outbox: Outbox,
     /// Link theo tên miền của khách (`kernel.public_url`).
-    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
+    pub links: autoxide_kernel::tenancy::SiteLinks,
     /// Trang của giao diện, có `{token}`; `None`: mail chứa token.
     pub url: Option<String>,
     /// Sổ database: tìm khách ghi trong token của link.
@@ -121,7 +121,7 @@ impl PasswordResets {
             ResetJob { email: email.trim().to_owned(), realm, language: language.tag().to_owned() };
         let transaction = tenant.db().begin_write().await?;
         // Token form đã dùng: trả lời như lần đầu, không xếp mail thứ hai.
-        if !pass.claim_in(&transaction, tenant).await? {
+        if !pass.claim_in(&transaction).await? {
             return transaction.rollback().await;
         }
         self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
@@ -343,7 +343,7 @@ mod tests {
             // Tài khoản tự đăng ký chưa xác minh: thư xác minh và thư đặt lại đều đi bằng ngân sách thường.
             services.verifications.send_current(&tenant, eve.id, Language::En).await.unwrap();
             let priority = |services: &Services| services.mails.sent().last().unwrap().priority;
-            assert_eq!(priority(&services), autoxide_kernel::unstable::mail::MailPriority::Normal);
+            assert_eq!(priority(&services), autoxide_kernel::mail::MailPriority::Normal);
             crate::testing::set_token_times(
                 &services.database,
                 Timestamp::now() - Duration::from_mins(2),
@@ -351,7 +351,7 @@ mod tests {
             )
             .await;
             crate::testing::request_reset(&services, "eve@example.com", Language::En).await;
-            assert_eq!(priority(&services), autoxide_kernel::unstable::mail::MailPriority::Normal);
+            assert_eq!(priority(&services), autoxide_kernel::mail::MailPriority::Normal);
             let token = last_token(&services);
             services.resets.confirm(Some(&tenant), &token, NEW.to_owned()).await.unwrap();
 
@@ -370,7 +370,7 @@ mod tests {
             )
             .await;
             crate::testing::request_reset(&services, "eve@example.com", Language::En).await;
-            assert_eq!(priority(&services), autoxide_kernel::unstable::mail::MailPriority::Account);
+            assert_eq!(priority(&services), autoxide_kernel::mail::MailPriority::Account);
         })
         .await
         .unwrap();
@@ -557,7 +557,7 @@ mod tests {
                 mailer: services.resets.mailer.clone(),
                 translations: services.resets.translations.clone(),
                 outbox: services.resets.outbox.clone(),
-                links: autoxide_kernel::unstable::tenancy::SiteLinks::new(settings.clone()),
+                links: autoxide_kernel::tenancy::SiteLinks::new(settings.clone()),
                 url: Some("https://www.example.com/reset?token={token}".to_owned()),
                 tenants: services.resets.tenants.clone(),
                 forms: Default::default(),

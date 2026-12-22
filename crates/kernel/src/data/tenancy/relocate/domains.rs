@@ -74,6 +74,11 @@ impl TenantRelocations {
         // Lớp `db` không cho đổi cột khách bằng `update` (không dời dòng giữa các khách được): khoá và đọc bản hiện
         // tại của các dòng (job xác minh có thể vừa đổi trạng thái — giữ thay đổi đó), xoá, rồi chèn lại cùng id với
         // khách nhận, trong cùng transaction.
+        //
+        // Tên miền "của cả khách" (không gắn nút) khi gộp: gốc của khách bị gộp nay là một nút của khách nhận (ID nút =
+        // ID khách cũ), nên tên miền theo nút đó — để trống thì website của khách cũ thành website của CẢ khách nhận
+        // (`RequestDomain`). Khi tách thì mọi dòng được chọn đều đã gắn nút.
+        let whole_tenant = Some(from.as_uuid());
         let moved = Timestamp::now();
         for chunk in ids.chunks(500) {
             let current = control
@@ -90,6 +95,7 @@ impl TenantRelocations {
             control
                 .insert_many(current.into_iter().map(|row| DomainRow {
                     tenant_id: to,
+                    org_id: row.org_id.or(whole_tenant),
                     updated_at: moved,
                     ..row
                 }))

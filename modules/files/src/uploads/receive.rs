@@ -24,16 +24,16 @@ use crate::entity::{PartRow, TARGET_SERVER, UploadRow, part_key};
 use crate::service::FileService;
 
 impl FileService {
-    /// Nhận phần `number` của lượt `id` (khách `tenant`, lấy từ token) với phần `raw` của token: `content` phải đúng cỡ
-    /// của phần đó. Gửi lại một phần đã có thì thay nó.
-    pub(crate) async fn receive_part(
+    /// Lượt `id` của khách `tenant` (lấy từ token) khi phần `raw` của token đúng cho phần `number`. Chỉ đọc: bên gọi kiểm
+    /// "khách chỉ đọc" (`TenantDirectory::ensure_writable`) SAU bước này — người không có token đúng không dò được khách
+    /// nào đang chỉ đọc — rồi mới [`receive_part`](Self::receive_part).
+    pub(crate) async fn linked_upload(
         &self,
         tenant: &TenantContext,
         id: Uuid,
         number: u64,
         raw: &str,
-        content: ByteStream,
-    ) -> Result<PartRow, Error> {
+    ) -> Result<UploadRow, Error> {
         let found = tenant
             .db()
             .read_latest()
@@ -48,10 +48,19 @@ impl FileService {
             .filter(|upload| (1..=as_u64(upload.part_count)).contains(&number))
             .ok_or_else(|| link_invalid(id))?;
         self.check_link(tenant, &upload, number, raw).await?;
-        // Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, SAU chữ ký (người không có token
-        // đúng không dò được khách nào đang chỉ đọc), trước khi ghi.
-        autoxide_kernel::unstable::tenancy::ensure_writable_from_token(tenant, &self.entitlements)
-            .await?;
+        Ok(upload)
+    }
+
+    /// Nhận phần `number` của lượt `upload` ([`linked_upload`](Self::linked_upload)): `content` phải đúng cỡ của phần đó.
+    /// Gửi lại một phần đã có thì thay nó.
+    pub(crate) async fn receive_part(
+        &self,
+        tenant: &TenantContext,
+        upload: UploadRow,
+        number: u64,
+        content: ByteStream,
+    ) -> Result<PartRow, Error> {
+        let id = upload.id;
         let upload = still_open(Some(upload), id)?;
         let expected = part_length(&upload, number);
         self.store_part(tenant, id, number, expected, content).await

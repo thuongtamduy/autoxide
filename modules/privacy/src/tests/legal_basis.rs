@@ -175,11 +175,11 @@ async fn thong_bao_neu_can_cu_va_chu_the_chua_dang_ky() {
             .await
             .unwrap();
         assert_eq!(answer.json()["data"]["legal_basis"], "contract");
-        let subjects = app.api::<dyn crate::api::SubjectConsents>().unwrap();
+        let subjects = app.api::<dyn autoxide_kernel::privacy::SubjectConsents>().unwrap();
         let tenant = app.default_tenant();
         let notice = subjects.current_notice(&tenant, "orders.fulfilment").await.unwrap();
-        assert_eq!(notice.legal_basis, "contract");
-        let stranger = crate::api::Subject::Email("nobody@example.com".to_owned());
+        assert!(!notice.needs_consent);
+        let stranger = autoxide_kernel::privacy::Subject::Email("nobody@example.com".to_owned());
         assert!(
             subjects.has_subject_consent(&tenant, &stranger, "orders.fulfilment").await.unwrap()
         );

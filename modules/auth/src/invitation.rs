@@ -12,17 +12,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Decision;
 use autoxide_kernel::access::{OrgTarget, Principal, Realm};
-use autoxide_kernel::db::{Col, Queries as _, Record, TenantKey, TenantTx};
+use autoxide_kernel::db::{Col, Cond, Queries as _, Record, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
+use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantDirectory;
+use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Duration;
-use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
-use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -104,6 +104,27 @@ const INVITE_CODE: MailTemplate = MailTemplate::new(
      mail.",
 );
 
+/// Tài khoản `user_id` bị xoá: xoá lời mời họ đã nhận và lời mời gửi tới `verified_email`, kèm token. Email chưa xác minh
+/// chỉ là lời khai: bên gọi truyền `None`, nếu không ai cũng đăng ký bằng email của người khác rồi tự xoá để huỷ lời mời
+/// của họ. Lời mời họ GỬI thì ở lại: đó là dữ liệu của người được mời, và chấp nhận sẽ bị từ chối vì người mời không còn.
+pub(crate) async fn forget_user_in(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    user_id: Uuid,
+    verified_email: Option<&str>,
+) -> Result<(), Error> {
+    let mut received = Cond::any().with(InvitationRow::ACCEPTED_USER_ID.eq(Some(user_id)));
+    if let Some(email) = verified_email.filter(|email| !email.is_empty()) {
+        received = received.with(InvitationRow::EMAIL.eq(email.to_owned()));
+    }
+    // Dòng lời mời rồi mới tới token: cùng thứ tự khoá với `accept` / `revoke`.
+    for row in transaction.find::<InvitationRow>().filter(received).all().await? {
+        transaction.delete::<InvitationRow>().filter(InvitationRow::ID.eq(row.id)).exec().await?;
+        tokens().forget(transaction, tenant, &row.id.to_string()).await?;
+    }
+    Ok(())
+}
+
 /// Loại job gửi mail mời.
 pub(crate) const SEND_INVITATION: &str = "auth.send_invitation";
 
@@ -152,7 +173,7 @@ pub(crate) struct Invitations {
     pub outbox: Outbox,
     pub tenants: TenantDirectory,
     /// Link theo tên miền của khách (`kernel.public_url`).
-    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
+    pub links: autoxide_kernel::tenancy::SiteLinks,
     /// Trang của giao diện, có `{token}`; `None`: mail chứa token.
     pub url: Option<String>,
     /// `AUTOXIDE_AUTH_INVITATION_DAYS`.
@@ -477,8 +498,7 @@ impl Invitations {
         let invitation = self.find(&tenant, id).await.map_err(|_| invalid())?;
         // Khách lấy từ token (request không nêu khách) không qua chốt "khách chỉ đọc" của kernel: kiểm ở đây — sau khi
         // token đã đúng, để token bịa không dò được khách nào đang chỉ đọc.
-        autoxide_kernel::unstable::tenancy::ensure_writable_from_token(&tenant, &self.entitlements)
-            .await?;
+        self.tenants.ensure_writable(&tenant).await?;
         if !invitation.open(Timestamp::now()) {
             return Err(invalid().with_reason("closed"));
         }

@@ -154,8 +154,8 @@ async fn authenticate(
     next: Next,
 ) -> Response {
     let (mut parts, body) = request.into_parts();
-    // Mọi lệnh MCP là `POST`: khách chỉ đọc không bị chặn ở đây mà ở `call_tool`, theo cờ
-    // `read_only` của từng tool.
+    // Mọi lệnh MCP là `POST`: khách chỉ đọc không bị chặn ở đây mà ở `call_tool`, theo từng
+    // tool (`Tool::runs_while_read_only`).
     parts.extensions.insert(crate::tenancy::AllowedWhileReadOnly);
     let authenticated =
         Box::pin(crate::tenancy::request::authenticate(&authenticator, &mut parts)).await;
@@ -427,7 +427,8 @@ impl McpServer {
             // Khách chỉ đọc (trạng thái, gói): tool ghi bị từ chối khi gọi, nên cũng không liệt kê.
             if matches!(self.plan_allows(tool, caller.tenant.id()).await,
                 Ok((true, plan_read_only))
-                    if tool.is_read_only() || !(plan_read_only || caller.tenant.read_only()))
+                    if tool.runs_while_read_only()
+                        || !(plan_read_only || caller.tenant.read_only()))
             {
                 listed.push(describe(tool));
             }

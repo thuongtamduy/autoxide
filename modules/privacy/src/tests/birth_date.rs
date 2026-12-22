@@ -1,6 +1,7 @@
 //! Ghi ngày sinh ngoài đường của nhân sự: người dùng tự khai (một lần), module khác ghi qua trait — trên database
 //! gate đang chọn.
 
+use autoxide_kernel::privacy::Subject;
 use autoxide_kernel::time::Date;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
@@ -8,7 +9,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{ADA, app, rest};
-use crate::api::{Subject, SubjectConsents};
+use crate::api::Subjects;
 
 #[tokio::test]
 async fn nguoi_dung_tu_khai_ngay_sinh_mot_lan() {
@@ -59,7 +60,7 @@ async fn nguoi_dung_tu_khai_ngay_sinh_mot_lan() {
 async fn module_khac_ghi_ngay_sinh_qua_trait() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
-        let subjects = app.api::<dyn SubjectConsents>().unwrap();
+        let subjects = app.api::<dyn Subjects>().unwrap();
         let tenant = app.default_tenant();
         let bob = Uuid::from_u128(super::BOB);
         let child = Date::new(2022, 6, 1).unwrap();

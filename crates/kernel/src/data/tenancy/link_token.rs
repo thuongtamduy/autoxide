@@ -1,19 +1,16 @@
-//! A token in an email link (unsubscribe, confirm, verify email...) carries its tenant. One way for every module that sends links with tokens (`notifications`, `auth`…).
+//! A token in a link of a mail (unsubscribe, confirm an address…) that carries its tenant: one way for every module.
 //!
-//! The recipient clicks the link from a mailbox: the request may arrive at the main domain, with no
-//! `Autoxide-Tenant` header, so the tenant is unknown. So a token of a tenant other than the default writes
-//! the tenant ID into the string itself: `t<32-hex UUID>.<raw part>` ([`link_token`]). The endpoint finds
-//! the tenant from the token ([`resolve_link_token`]) BEFORE looking up the hash of the raw part in that
-//! tenant's database. The token of the default tenant keeps the old form (the raw part only): a
-//! single-tenant installation and emails already sent do not change.
+//! The recipient opens the link from a mailbox: the request may arrive at the main domain, without an
+//! `Autoxide-Tenant` header, so the request does not say which tenant it is for. A token of a tenant other than the
+//! default one therefore writes the tenant ID into itself: `t<32-hex UUID>.<raw part>` ([`link_token`]). The endpoint
+//! finds the tenant from the token ([`TenantDirectory::resolve_link_token`]) BEFORE it checks the raw part against
+//! that tenant's data. A token of the default tenant is the raw part only: a single-tenant installation has short links.
 //!
-//! The database stores only the hash of the **raw part**, looked up in the routed tenant. Combining another
-//! tenant's ID with this tenant's raw part looks it up in the other tenant and finds nothing, like a wrong
-//! token. The raw part must not contain a `.` (e.g. base64url), so a `.` means there is a tenant prefix.
-//!
-//! A handler that accepts a token from a link uses [`OptionalTenant`] instead of `TenantContext`: the request's
-//! tenant if it can be determined, `None` when not (main domain, no header), instead of
-//! `tenant_required`.
+//! The tenant ID in a token is a hint, not a proof: anyone can write one. What proves the token is the raw part, checked
+//! in the tenant found: look up its hash ([`crate::secret::sha256`]) in that tenant's own table, or verify a signature
+//! under a key of that tenant ([`SecretKey::derive_for`](crate::secret::SecretKey::derive_for)). The raw part of one
+//! tenant put behind the ID of another is looked up in the other tenant and finds nothing, like a wrong token. Expiry
+//! and single use are the module's to check, too.
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
@@ -26,8 +23,12 @@ use crate::error::{Error, ErrorKind};
 /// A token longer than this counts as wrong (nobody issues a token that long; nothing to look up).
 const MAX_TOKEN_LEN: usize = 200;
 
-/// The token to put in a link for tenant `tenant`, from the raw part `raw` (containing no `.`): the default
-/// tenant keeps `raw` as is, other tenants become `t<tenant ID, 32 hex>.<raw>`.
+/// The token to put in a link for tenant `tenant`, from the raw part `raw`: the default tenant keeps `raw` as is, other
+/// tenants become `t<tenant ID, 32 hex>.<raw>`.
+///
+/// `raw` is what the module can verify later: a random value of which it stores the hash
+/// ([`crate::secret::random_token`]), or a signed one. It must contain no `.` and be at most 160 characters (base64url or
+/// hex); otherwise [`TenantDirectory::resolve_link_token`] refuses the token.
 pub fn link_token(tenant: &TenantContext, raw: &str) -> String {
     if tenant.id() == DEFAULT_TENANT {
         raw.to_owned()
@@ -36,7 +37,10 @@ pub fn link_token(tenant: &TenantContext, raw: &str) -> String {
     }
 }
 
-/// Splits a link's token into: (the tenant written in the token, if any; the raw part). Wrong form: `None`.
+/// Splits a link's token into the tenant written in it, if any, and the raw part; `None` when its form is wrong.
+///
+/// Reads the text only: it opens no tenant and proves nothing. An endpoint takes the tenant from
+/// [`TenantDirectory::resolve_link_token`].
 pub fn split_link_token(token: &str) -> Option<(Option<TenantId>, &str)> {
     let Some((prefix, raw)) = token.split_once('.') else {
         return Some((None, token));
@@ -46,31 +50,9 @@ pub fn split_link_token(token: &str) -> Option<(Option<TenantId>, &str)> {
     (!raw.is_empty() && !raw.contains('.')).then_some((Some(TenantId::from_uuid(id)), raw))
 }
 
-/// Checks that a write may go to `tenant` when the tenant comes from a credential the request carries (a token in a
-/// link, a SCIM token…) rather than from the request itself. The kernel refuses writes to a read-only tenant where it
-/// takes the request's tenant (`TenantContext`, `OptionalTenant`, the plan check of each module's routes); a tenant
-/// read from a token passes none of those, so the endpoint calls this before it writes: read-only tenant (its status,
-/// or its plan) → `403 tenant_read_only`. Signing in to an existing account is not a write here: only call it for
-/// work that changes the tenant's data (create an account, accept an invitation, sync a directory).
-pub async fn ensure_writable_from_token(
-    tenant: &TenantContext,
-    entitlements: &crate::entitlement::EntitlementsHandle,
-) -> Result<(), Error> {
-    if tenant.read_only() {
-        return Err(super::errors::tenant_read_only());
-    }
-    if entitlements.is_enforced()
-        && entitlements.snapshot(tenant.id()).await?.access
-            == crate::entitlement::TenantAccess::ReadOnly
-    {
-        return Err(super::errors::tenant_read_only());
-    }
-    Ok(())
-}
-
-/// The tenant and raw part of a token in a link, through the module's [`TenantDirectory`] (see
-/// [`TenantDirectory::resolve_link_token`]). The old path, taking the whole registry.
-pub async fn resolve_link_token<'t>(
+/// The tenant and raw part of a token in a link, for the kernel's own endpoints (webhooks of provider connectors); a
+/// module goes through [`TenantDirectory::resolve_link_token`], under a declared reason.
+pub(crate) async fn resolve_link_token<'t>(
     registry: &DatabaseRegistry,
     request: Option<&TenantContext>,
     token: &'t str,
@@ -79,19 +61,48 @@ pub async fn resolve_link_token<'t>(
 }
 
 impl TenantDirectory {
-    /// The tenant and raw part of a token in a link. `request`: the request's tenant (`None`: cannot be determined,
-    /// e.g. main domain with no header). `reason` is the cross-tenant reason the module declares for its link
-    /// tokens (`Manifest::cross_tenant`): a token may name a tenant other than the request's.
+    /// The tenant and raw part of a token made with [`link_token`]. `request`: the request's tenant from
+    /// [`OptionalTenant`] (`None`: the request does not say, e.g. main domain with no header). `reason` is the
+    /// cross-tenant reason the module declares for its link tokens (`Manifest::cross_tenant`): a token may name a tenant
+    /// other than the request's.
     ///
-    /// - Token with a prefix: the tenant written in the token. A tenant that does not exist, cannot be served
-    ///   (suspended, maintenance), a tenant other than the request's when the request came from a page on the
-    ///   request tenant's own domain (CORS), or a malformed token → `Ok(None)`, like a wrong token: it does not
-    ///   reveal which tenant exists.
-    /// - Token without a prefix: the request's tenant, else the default tenant (tokens issued before tenancy existed
-    ///   belong to the default tenant).
+    /// - Token that names a tenant: that tenant. A tenant that does not exist or cannot be served (suspended,
+    ///   maintenance), a tenant other than the request's when the request came from a page on the request tenant's own
+    ///   domain (CORS), or a malformed token → `Ok(None)`. Answer it like a wrong raw part, so that nobody learns which
+    ///   tenant exists.
+    /// - Token that names none: the request's tenant, else the default tenant.
+    ///
+    /// The tenant returned is only where to look: the caller is not proven to belong to it until the module has checked
+    /// the raw part there (see [`link_token`]). Use nothing but the raw part to find the record. Before writing, call
+    /// [`ensure_writable`](Self::ensure_writable).
     ///
     /// A `reason` the module does not declare is refused (`internal_error`) before the token is looked at, whatever
     /// the token. Other errors of the registry (e.g. the control database not answering) are returned as they are.
+    ///
+    /// ```
+    /// use autoxide_kernel::error::Error;
+    /// use autoxide_kernel::secret::sha256;
+    /// use autoxide_kernel::tenancy::{CrossTenant, TenantContext, TenantDirectory};
+    ///
+    /// const CONFIRM_LINK: CrossTenant =
+    ///     CrossTenant::new("news.confirm_link", "Open the tenant named by the token of a confirmation link.");
+    ///
+    /// async fn confirm(
+    ///     tenants: &TenantDirectory,
+    ///     request: Option<&TenantContext>,
+    ///     token: &str,
+    /// ) -> Result<(), Error> {
+    ///     let invalid = || Error::bad_request("news.link_invalid", "This link is not valid; ask for a new one.");
+    ///     let (tenant, raw) =
+    ///         tenants.resolve_link_token(&CONFIRM_LINK, request, token).await?.ok_or_else(invalid)?;
+    ///     let hash = sha256(raw);
+    ///     // Find the row with `hash` through `tenant.db()`, not expired and not used, else `invalid()`; then:
+    ///     tenants.ensure_writable(&tenant).await?;
+    ///     // …write through `tenant.db()`.
+    ///     # let _ = hash;
+    ///     Ok(())
+    /// }
+    /// ```
     pub async fn resolve_link_token<'t>(
         &self,
         reason: &CrossTenant,
@@ -102,6 +113,29 @@ impl TenantDirectory {
         // khách không phải khách của request.
         self.check(reason)?;
         resolve(self.registry(), request, token, |kind| self.admit(reason, kind)).await
+    }
+
+    /// Checks that `tenant` accepts writes, when it comes from a credential the request carries (the token of a link)
+    /// rather than from the request: read-only by its status or by its plan → `403 tenant_read_only`.
+    ///
+    /// The kernel refuses writes to a read-only tenant where it takes the request's tenant (`TenantContext`,
+    /// [`OptionalTenant`], the plan check of each module's routes); a tenant read from a token passes none of those, so
+    /// the endpoint calls this before it writes, and after it has checked the raw part (a made-up token must not
+    /// learn which tenant is read-only). Reads the plan: call it before `begin_write()`. An endpoint that must keep
+    /// working while the tenant is read-only — withdrawing consent — does not call it, and its route is marked with
+    /// [`Routes::allowed_while_read_only`](crate::http::Routes::allowed_while_read_only).
+    pub async fn ensure_writable(&self, tenant: &TenantContext) -> Result<(), Error> {
+        if tenant.read_only() {
+            return Err(super::errors::tenant_read_only());
+        }
+        let entitlements = self.entitlements();
+        if entitlements.is_enforced()
+            && entitlements.snapshot(tenant.id()).await?.access
+                == crate::entitlement::TenantAccess::ReadOnly
+        {
+            return Err(super::errors::tenant_read_only());
+        }
+        Ok(())
     }
 }
 
@@ -153,11 +187,11 @@ async fn resolve<'t>(
     Ok(Some((tenant, raw)))
 }
 
-/// The request's tenant if it can be determined (the tenant's domain, header `Autoxide-Tenant`,
-/// credential); `None` when it cannot be determined (`tenant_required`, e.g. main domain with no header).
-/// Other errors (tenant suspended, header pointing to a tenant other than the credential's...) are still
-/// returned as for `TenantContext`. For endpoints that accept a token in a link: the tenant is taken from
-/// the token with [`resolve_link_token`].
+/// Extractor: the request's tenant if the request says one (the tenant's domain, header `Autoxide-Tenant`,
+/// credential); `None` when it does not (where `TenantContext` answers `tenant_required`, e.g. main domain with no
+/// header). Other errors (tenant suspended, header naming a tenant other than the credential's…) are
+/// returned as for `TenantContext`. For endpoints that accept the token of a link: pass it to
+/// [`TenantDirectory::resolve_link_token`], which gives the tenant to work on.
 #[derive(Clone, Debug, Default)]
 pub struct OptionalTenant(pub Option<TenantContext>);
 
@@ -252,7 +286,7 @@ mod tests {
     async fn tim_khach_qua_so_cua_module() {
         const LINKS: CrossTenant = CrossTenant::new("notes.links", "Open the tenant a link names.");
         let registry = DatabaseRegistry::single(Database::detached());
-        let directory = TenantDirectory::new(registry, "notes", [LINKS]);
+        let directory = TenantDirectory::new(registry, "notes", [LINKS], Default::default());
         let other = other();
         let (tenant, raw) =
             directory.resolve_link_token(&LINKS, None, " raw ").await.unwrap().unwrap();

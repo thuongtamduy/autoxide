@@ -209,6 +209,8 @@ impl McpServer {
         match self.invoke(status_tool, handle.arguments.clone(), caller).await {
             Ok(value) => state(Ok(value)),
             Err(error) => {
+                // Mọi nhánh, kể cả nhánh trả "đang chạy": lỗi tạm thì lớp idempotency không giữ câu trả lời.
+                self.note_failure(caller, &error);
                 // `created_at` nằm trong id không ký: giờ ở tương lai (quá độ lệch đồng hồ) hay không đọc được thì
                 // không được hưởng cửa sổ "chưa thấy" — id giả không báo `working` mãi.
                 let age = handle.created_at.parse::<jiff::Timestamp>().ok().map(|at| {
@@ -226,7 +228,6 @@ impl McpServer {
                         Err(RpcError::internal())
                     }
                     _ if error.challenge().is_some() => {
-                        self.note_failure(caller, &error);
                         Err(self.protocol_error(status_tool.name(), &error, caller))
                     }
                     ErrorKind::Forbidden if PASSING_REFUSALS.contains(&error.code()) => {
@@ -325,20 +326,24 @@ impl McpServer {
         };
         match self.invoke(cancel_tool, handle.arguments.clone(), caller).await {
             Ok(_) => Ok(Map::new()),
-            Err(error) => match error.kind() {
-                ErrorKind::Internal if error.is_unexplained() => {
-                    tracing::error!(tool = cancel_tool.name(), error = ?error, "MCP task cancel failed");
-                    Err(RpcError::internal())
+            Err(error) => {
+                // Lỗi tạm (khách chỉ đọc, giới hạn tốc độ…) vẫn ack ở dưới, nhưng lớp idempotency không được giữ ack đó:
+                // gửi lại cùng key khi hết lỗi thì tool huỷ phải chạy thật.
+                self.note_failure(caller, &error);
+                match error.kind() {
+                    ErrorKind::Internal if error.is_unexplained() => {
+                        tracing::error!(tool = cancel_tool.name(), error = ?error, "MCP task cancel failed");
+                        Err(RpcError::internal())
+                    }
+                    _ if error.challenge().is_some() => {
+                        Err(self.protocol_error(cancel_tool.name(), &error, caller))
+                    }
+                    ErrorKind::NotFound | ErrorKind::Unauthenticated => Err(unknown_task()),
+                    // Đã xong, không phải của người gọi, tạm thời không huỷ được…: huỷ là "hợp tác", vẫn ack;
+                    // `tasks/get` cho biết trạng thái thật.
+                    _ => Ok(Map::new()),
                 }
-                _ if error.challenge().is_some() => {
-                    self.note_failure(caller, &error);
-                    Err(self.protocol_error(cancel_tool.name(), &error, caller))
-                }
-                ErrorKind::NotFound | ErrorKind::Unauthenticated => Err(unknown_task()),
-                // Đã xong, không phải của người gọi, tạm thời không huỷ được…: huỷ là "hợp tác", vẫn ack;
-                // `tasks/get` cho biết trạng thái thật.
-                _ => Ok(Map::new()),
-            },
+            }
         }
     }
 }

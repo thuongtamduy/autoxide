@@ -1756,7 +1756,8 @@ class CurrentTenant(TypedDict):
     #: Whether this is the platform tenant (the operator's own).
     platform: bool
 
-    #: Read-only: data can be read but every change is refused with `403 tenant_read_only`.
+    #: Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at
+    #: any time (withdraw consent, refuse mail, have their data deleted).
     #: Always present.
     read_only: bool
 
@@ -2110,6 +2111,13 @@ class Data_IdentityResponse(TypedDict):
 
     #: A sign-in with an outside provider linked to your account.
     data: IdentityResponse
+
+
+class Data_IdentityVerificationResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: Whether and how the identity of an account was verified; never who the person is.
+    data: IdentityVerificationResponse
 
 
 class Data_Import(TypedDict):
@@ -2557,7 +2565,7 @@ class Data_SubjectDataResponse(TypedDict):
 class Data_SubjectExport(TypedDict):
     """Envelope of a single result."""
 
-    #: What the module keeps about a data subject without an account (never an email or phone number).
+    #: Everything held about a data subject without an account.
     data: SubjectExport
 
 
@@ -3711,6 +3719,13 @@ class IdentityResponse(TypedDict):
     provider_id: str
 
     provider_name: str
+
+
+class IdentityVerificationResponse(TypedDict):
+    """Whether and how the identity of an account was verified; never who the person is."""
+
+    #: The current verifications, newest first, at most one per method; empty when the identity is not verified.
+    verifications: list[VerifiedIdentity]
 
 
 class Import(TypedDict):
@@ -7234,7 +7249,8 @@ class RequestResponse(TypedDict):
     #: Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
     #: account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
     #: `completed` by staff — who, when, and how many entries each module still held in the person's export then
-    #: (`privacy` itself excluded).
+    #: (`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
+    #: who, and the modules that erased what they held (`null`: left out with `skip_modules`).
     evidence: NotRequired[dict[str, Any] | None]
 
     #: Days added by the one extension (0: none).
@@ -8112,6 +8128,20 @@ class SubjectConsentRequest(TypedDict):
     notice_version: int
 
 
+class SubjectDataRequest(TypedDict):
+    """How to find what the other modules hold about a data subject."""
+
+    #: `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
+    #: subject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the
+    #: modules are always asked.
+    skip_modules: NotRequired[bool | None]
+
+    #: The person's email address or phone number, required for a subject of kind `email` or `phone`: only a hash of
+    #: it is kept, so it is checked against the hash and passed to every module. Never kept or returned. Omit it for
+    #: kind `contact`; it may also be omitted while a request of the person keeps that address (`contact_email`).
+    value: NotRequired[str | None]
+
+
 class SubjectDataResponse(TypedDict):
     """The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…)."""
 
@@ -8120,11 +8150,20 @@ class SubjectDataResponse(TypedDict):
 
 
 class SubjectExport(TypedDict):
-    """What the module keeps about a data subject without an account (never an email or phone number)."""
+    """Everything held about a data subject without an account."""
 
     #: Every consent and withdrawal, oldest first.
     consents: list[ConsentRecordResponse]
 
+    #: What each other module holds, by module name (`null`: nothing); `null` when they were left out
+    #: (`skip_modules`).
+    modules: NotRequired[dict[str, Any] | None]
+
+    #: The requests they made about their data, oldest first.
+    requests: list[dict[str, Any]]
+
+    #: The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
+    #: root key rotation.
     subject: SubjectResponse
 
 
@@ -8496,8 +8535,8 @@ class Tenant(TypedDict):
     #: Name of the placement (database) that keeps its data.
     placement: str
 
-    #: Read-only: its data can be read (and its users can sign in and export), but every change
-    #: is refused with `403 tenant_read_only`. Independent of `status`. Always present.
+    #: Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
+    #: deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
     read_only: bool
 
     #: Short name: lower-case letters, digits and `-`; unique on the platform.
@@ -8517,8 +8556,8 @@ class TenantChanges(TypedDict):
 
     name: NotRequired[str | None]
 
-    #: `true`: the tenant can only read (its users still sign in and export their data), every
-    #: change is refused with `403 tenant_read_only`; `false`: writable again. Independent of
+    #: `true`: the tenant can only read (its users still sign in, export their data, withdraw consent and have their
+    #: data deleted), other changes are refused with `403 tenant_read_only`; `false`: writable again. Independent of
     #: `status`. The platform tenant cannot be made read-only.
     read_only: NotRequired[bool | None]
 
@@ -9517,6 +9556,40 @@ class VerificationResponse(TypedDict):
     #: Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
     #: `unchecked` (no check ran yet).
     status: str
+
+
+class VerifiedIdentity(TypedDict):
+    """One verification."""
+
+    #: `true`: the owner of the account verified themselves with the provider; `false`: someone recorded it for them.
+    by_owner: bool
+
+    #: Kind of document staff compared with the person: `identity_card`, `passport` or `other`; `null` for other
+    #: methods. Never its number.
+    document: NotRequired[str | None]
+
+    #: How: `electronic_id_1`, `electronic_id_2` (electronic identification account of that level), `electronic_id`
+    #: (one without a level, or whose level is not known), `id_card_chip` (chip of the identity card read and the face
+    #: compared), `digital_signature`, `in_person` (staff compared the documents with the person), or `other:<name>`.
+    #: More values may come.
+    method: str
+
+    #: Name of the identity provider, as the module that connects it calls it.
+    provider: str
+
+    #: Id of the member of staff who compared the documents, for `auth.identity_verifications.read` only; `null` in
+    #: your own view, for other methods, and once that account is deleted.
+    recorded_by: NotRequired[str | None]
+
+    #: When the provider verified it.
+    verified_at: str
+
+
+class VerifyInPersonRequest(TypedDict):
+    """The identity documents you compared."""
+
+    #: Kind of document: `identity_card`, `passport` or `other`. Never send its number, or anything written on it.
+    document: str
 
 
 class ViewAsConsentResponse(TypedDict):

@@ -443,7 +443,7 @@ pub(crate) struct ViewAsEnded {
 pub(crate) struct EndedViewAs {
     /// The session's id.
     pub session_id: Uuid,
-    /// `actor`, `target` when the end user withdrew consent, or `revoked`.
+    /// `actor`, `target` when the end user withdrew consent, or `revoked` (e.g. one of the two accounts was deleted).
     pub ended_by: String,
 }
 

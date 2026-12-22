@@ -3,7 +3,6 @@
 
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod accounts;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod mail;
 pub mod privacy;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]

@@ -35,6 +35,7 @@ mod keys;
 mod registry;
 
 pub(crate) use http::{routes, tools};
+#[cfg(feature = "unstable")]
 pub use keys::KeyShares;
 pub(crate) use registry::{Shareables, WeakShareables};
 

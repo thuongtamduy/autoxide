@@ -1368,7 +1368,8 @@ export type CurrentTenant = {
   /** Whether this is the platform tenant (the operator's own). */
   platform: boolean;
   /**
-   * Read-only: data can be read but every change is refused with `403 tenant_read_only`.
+   * Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at
+   * any time (withdraw consent, refuse mail, have their data deleted).
    * Always present.
    */
   read_only: boolean;
@@ -1991,7 +1992,8 @@ export type Data_CurrentTenant = {
     /** Whether this is the platform tenant (the operator's own). */
     platform: boolean;
     /**
-     * Read-only: data can be read but every change is refused with `403 tenant_read_only`.
+     * Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at
+     * any time (withdraw consent, refuse mail, have their data deleted).
      * Always present.
      */
     read_only: boolean;
@@ -2467,6 +2469,15 @@ export type Data_IdentityResponse = {
     provider: string;
     provider_id: string;
     provider_name: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_IdentityVerificationResponse = {
+  /** Whether and how the identity of an account was verified; never who the person is. */
+  data: {
+    /** The current verifications, newest first, at most one per method; empty when the identity is not verified. */
+    verifications: VerifiedIdentity[];
   };
 };
 
@@ -3527,7 +3538,8 @@ export type Data_RequestResponse = {
      * Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
      * account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
      * `completed` by staff — who, when, and how many entries each module still held in the person's export then
-     * (`privacy` itself excluded).
+     * (`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
+     * who, and the modules that erased what they held (`null`: left out with `skip_modules`).
      */
     evidence?: Record<string, unknown> | null;
     /** Days added by the one extension (0: none). */
@@ -3796,10 +3808,21 @@ export type Data_SubjectDataResponse = {
 
 /** Envelope of a single result. */
 export type Data_SubjectExport = {
-  /** What the module keeps about a data subject without an account (never an email or phone number). */
+  /** Everything held about a data subject without an account. */
   data: {
     /** Every consent and withdrawal, oldest first. */
     consents: ConsentRecordResponse[];
+    /**
+     * What each other module holds, by module name (`null`: nothing); `null` when they were left out
+     * (`skip_modules`).
+     */
+    modules?: Record<string, unknown> | null;
+    /** The requests they made about their data, oldest first. */
+    requests: Record<string, unknown>[];
+    /**
+     * The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
+     * root key rotation.
+     */
     subject: SubjectResponse;
   };
 };
@@ -3974,8 +3997,8 @@ export type Data_Tenant = {
     /** Name of the placement (database) that keeps its data. */
     placement: string;
     /**
-     * Read-only: its data can be read (and its users can sign in and export), but every change
-     * is refused with `403 tenant_read_only`. Independent of `status`. Always present.
+     * Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
+     * deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
      */
     read_only: boolean;
     /** Short name: lower-case letters, digits and `-`; unique on the platform. */
@@ -5399,6 +5422,12 @@ export type IdentityResponse = {
   provider: string;
   provider_id: string;
   provider_name: string;
+};
+
+/** Whether and how the identity of an account was verified; never who the person is. */
+export type IdentityVerificationResponse = {
+  /** The current verifications, newest first, at most one per method; empty when the identity is not verified. */
+  verifications: VerifiedIdentity[];
 };
 
 /** A bulk import: one importer over one file. */
@@ -8799,7 +8828,8 @@ export type Page_RequestResponse = {
      * Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
      * account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
      * `completed` by staff — who, when, and how many entries each module still held in the person's export then
-     * (`privacy` itself excluded).
+     * (`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
+     * who, and the modules that erased what they held (`null`: left out with `skip_modules`).
      */
     evidence?: Record<string, unknown> | null;
     /** Days added by the one extension (0: none). */
@@ -9331,8 +9361,8 @@ export type Page_Tenant = {
     /** Name of the placement (database) that keeps its data. */
     placement: string;
     /**
-     * Read-only: its data can be read (and its users can sign in and export), but every change
-     * is refused with `403 tenant_read_only`. Independent of `status`. Always present.
+     * Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
+     * deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
      */
     read_only: boolean;
     /** Short name: lower-case letters, digits and `-`; unique on the platform. */
@@ -10531,7 +10561,8 @@ export type RequestResponse = {
    * Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
    * account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
    * `completed` by staff — who, when, and how many entries each module still held in the person's export then
-   * (`privacy` itself excluded).
+   * (`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
+   * who, and the modules that erased what they held (`null`: left out with `skip_modules`).
    */
   evidence?: Record<string, unknown> | null;
   /** Days added by the one extension (0: none). */
@@ -11282,16 +11313,43 @@ export type SubjectConsentRequest = {
   notice_version: number;
 };
 
+/** How to find what the other modules hold about a data subject. */
+export type SubjectDataRequest = {
+  /**
+   * `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
+   * subject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the
+   * modules are always asked.
+   */
+  skip_modules?: boolean | null;
+  /**
+   * The person's email address or phone number, required for a subject of kind `email` or `phone`: only a hash of
+   * it is kept, so it is checked against the hash and passed to every module. Never kept or returned. Omit it for
+   * kind `contact`; it may also be omitted while a request of the person keeps that address (`contact_email`).
+   */
+  value?: string | null;
+};
+
 /** The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…). */
 export type SubjectDataResponse = {
   /** One entry per module that keeps personal data, named after the module. */
   modules: Record<string, unknown>;
 };
 
-/** What the module keeps about a data subject without an account (never an email or phone number). */
+/** Everything held about a data subject without an account. */
 export type SubjectExport = {
   /** Every consent and withdrawal, oldest first. */
   consents: ConsentRecordResponse[];
+  /**
+   * What each other module holds, by module name (`null`: nothing); `null` when they were left out
+   * (`skip_modules`).
+   */
+  modules?: Record<string, unknown> | null;
+  /** The requests they made about their data, oldest first. */
+  requests: Record<string, unknown>[];
+  /**
+   * The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
+   * root key rotation.
+   */
   subject: SubjectResponse;
 };
 
@@ -11590,8 +11648,8 @@ export type Tenant = {
   /** Name of the placement (database) that keeps its data. */
   placement: string;
   /**
-   * Read-only: its data can be read (and its users can sign in and export), but every change
-   * is refused with `403 tenant_read_only`. Independent of `status`. Always present.
+   * Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
+   * deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
    */
   read_only: boolean;
   /** Short name: lower-case letters, digits and `-`; unique on the platform. */
@@ -11610,8 +11668,8 @@ export type Tenant = {
 export type TenantChanges = {
   name?: string | null;
   /**
-   * `true`: the tenant can only read (its users still sign in and export their data), every
-   * change is refused with `403 tenant_read_only`; `false`: writable again. Independent of
+   * `true`: the tenant can only read (its users still sign in, export their data, withdraw consent and have their
+   * data deleted), other changes are refused with `403 tenant_read_only`; `false`: writable again. Independent of
    * `status`. The platform tenant cannot be made read-only.
    */
   read_only?: boolean | null;
@@ -12501,6 +12559,39 @@ export type VerificationResponse = {
   status: string;
 };
 
+/** One verification. */
+export type VerifiedIdentity = {
+  /** `true`: the owner of the account verified themselves with the provider; `false`: someone recorded it for them. */
+  by_owner: boolean;
+  /**
+   * Kind of document staff compared with the person: `identity_card`, `passport` or `other`; `null` for other
+   * methods. Never its number.
+   */
+  document?: string | null;
+  /**
+   * How: `electronic_id_1`, `electronic_id_2` (electronic identification account of that level), `electronic_id`
+   * (one without a level, or whose level is not known), `id_card_chip` (chip of the identity card read and the face
+   * compared), `digital_signature`, `in_person` (staff compared the documents with the person), or `other:<name>`.
+   * More values may come.
+   */
+  method: string;
+  /** Name of the identity provider, as the module that connects it calls it. */
+  provider: string;
+  /**
+   * Id of the member of staff who compared the documents, for `auth.identity_verifications.read` only; `null` in
+   * your own view, for other methods, and once that account is deleted.
+   */
+  recorded_by?: string | null;
+  /** When the provider verified it. */
+  verified_at: string;
+};
+
+/** The identity documents you compared. */
+export type VerifyInPersonRequest = {
+  /** Kind of document: `identity_card`, `passport` or `other`. Never send its number, or anything written on it. */
+  document: string;
+};
+
 /** An end user's consent code. */
 export type ViewAsConsentResponse = {
   /** Give it to support; it works once, for 30 minutes. */
@@ -13137,6 +13228,22 @@ export interface paths {
         default: Problem;
       };
     };
+    /** Delete an end-user account and everything it owns. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
   };
   "/api/v1/auth/guardrails": {
     /** List the guardrails this tenant set for tenants below it. */
@@ -13537,6 +13644,18 @@ export interface paths {
         422: Problem;
         429: Problem;
         503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/me/identity-verification": {
+    /** Your identity verification. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Data_IdentityVerificationResponse;
+        401: Problem;
+        429: Problem;
         default: Problem;
       };
     };
@@ -15171,6 +15290,53 @@ export interface paths {
         422: Problem;
         429: Problem;
         503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/users/{id}/identity-verification": {
+    /** A user's identity verification. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_IdentityVerificationResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Remove a user's identity verification. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; query: { method?: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/users/{id}/identity-verification/in-person": {
+    /** Record that you compared a user's identity documents. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: VerifyInPersonRequest;
+      responses: {
+        200: Data_IdentityVerificationResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
         default: Problem;
       };
     };
@@ -17622,6 +17788,7 @@ export interface paths {
       responses: {
         200: Data_NotificationPreferencesSaved;
         401: Problem;
+        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -17768,7 +17935,6 @@ export interface paths {
       responses: {
         204: void;
         400: Problem;
-        403: Problem;
         429: Problem;
         default: Problem;
       };
@@ -19002,22 +19168,6 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Erase a data subject without an account. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
   };
   "/api/v1/privacy/subjects/{id}/birth-date": {
     /** Record or clear the birth date of a data subject. */
@@ -19080,17 +19230,40 @@ export interface paths {
       };
     };
   };
-  "/api/v1/privacy/subjects/{id}/export": {
-    /** Export what the module keeps about a data subject without an account. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+  "/api/v1/privacy/subjects/{id}/erase": {
+    /** Erase a data subject without an account. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: SubjectDataRequest;
       responses: {
-        200: Data_SubjectExport;
+        202: Record<string, unknown>;
+        204: void;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subjects/{id}/export": {
+    /** Export everything held about a data subject without an account. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: SubjectDataRequest;
+      responses: {
+        200: Data_SubjectExport;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

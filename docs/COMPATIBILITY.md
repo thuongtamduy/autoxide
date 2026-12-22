@@ -203,7 +203,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::module` | `Module`, `Manifest`, `StartContext`, `DormantContext`, `Later`, `Stability` |
 | `autoxide_kernel::error` | `Error` and its constructors |
 | `autoxide_kernel::stream` | `ByteStream` (file content read chunk by chunk) |
-| `autoxide_kernel::access` | `Principal` (and `PrincipalSnapshot`), `Permission`, `Risk` and the scope types used to check a permission (`Realm`, `Scope`, `Grant`, `OrgTarget`, `ActorKind`, `AccessPath`) |
+| `autoxide_kernel::access` | `Principal` (and `PrincipalSnapshot`), `Permission`, `Risk` and the scope types used to check a permission (`Realm`, `Scope`, `Grant`, `OrgTarget`, `ActorKind`, `AccessPath`); `AccountVerification`, `PhoneVerification`, `IdentityVerification` and `IdentityMethod` (whether an account proved its phone number, or its identity), `IdentityRecorder` with `IdentityConfirmation` (records the latter) |
 | `autoxide_kernel::db` | `Record` (derive), `Queries`, `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, aggregates (`count`, `sum`…), the handles `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants` and what they return, `Executor` |
 | `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, `helper_tables`, `drop_helper_tables`, data upgrades (`DataUpgrade`, `UpgradeContext`) |
 | `autoxide_kernel::pagination` | `Page`, `Pagination`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery`, `PageRequest`, `Order`, `MAX_LIMIT`, `page_of` (a list not in the database) |
@@ -215,10 +215,14 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |
 | `autoxide_kernel::program` | `name`, `command` (the running program's name in messages that name a command) |
-| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting` |
-| `autoxide_kernel::{privacy, version, time, currency, secret}` | `PersonalData`, `DataProcessors` (`Processor`), retention (`RetentionPolicy`, `DataCategory`, `Keep`), masking personal fields (`MASK`, `mask_email`, `mask_phone`, `mask_text`, `mask_url`, `SensitiveReads`); ETags (`IfMatch`, `Masked`); `Timestamp`, `Date`, `Duration`, `TimeZone`, `DateTime`, `TimeOfDay`, `Weekday`, `TimeUnit`, `Precision`, `ParseError`; `Currency`, `CURRENCIES`; `SecretKey`, `Sealer`, `is_sealed` |
+| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `RequestDomain` (the tenant's own domain a request came through), `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`; links in mail: `link_token`, `split_link_token`, `OptionalTenant`, `TenantDirectory` (`resolve_link_token`, `ensure_writable`), `SiteLinks` (`link`) |
+| `autoxide_kernel::mail` | `Mailer` (`send`, `send_in`), `Mail`, `MailPriority`, `MailTemplate`, `Rendered`, `DELIVERY_FAILED` |
+| `autoxide_kernel::public_url` | `PublicUrl` (`base`, `link`) |
+| `autoxide_kernel::{privacy, version, time, currency, secret}` | `PersonalData`, people without an account (`Subject`, `SubjectData`, `SubjectConsents` and the types it takes), `DataProcessors` (`Processor`), retention (`RetentionPolicy`, `DataCategory`, `Keep`), masking personal fields (`MASK`, `mask_email`, `mask_phone`, `mask_text`, `mask_url`, `SensitiveReads`); ETags (`IfMatch`, `Masked`); `Timestamp`, `Date`, `Duration`, `TimeZone`, `DateTime`, `TimeOfDay`, `Weekday`, `TimeUnit`, `Precision`, `ParseError`; `Currency`, `CURRENCIES`; `SecretKey`, `Sealer`, `is_sealed` |
+| `autoxide_kernel::antispam` | `SpamGuard` (`check`), `Submission`, `Limits`, `Checked` (`claim`, `retry_after`), `Verdict`, `Claim`: spam protection of a public form |
+| `autoxide_kernel::throttle` | `Throttle` (`new`, `with_lock`, `hit`, `refund`, `clear`), `Outcome`, `address_key`: limits counted per key |
 | `autoxide_kernel::{database, graphql}` | `Database` (the handle a test gets from `TestDatabase::connect`; opening one is internal); `Relation` (`Manifest::graphql`) |
-| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fakes of stable contracts (`FakeTenantSettings`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
+| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fake users (`FakeUsers`), the fakes of stable contracts (`FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
 | `autoxide` | `Autoxide` |
 | `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_urls`), `FileInfo`, `OpenedFile`, `Attachments` (`attach`, `detach`, `detach_record`, `list`, `open`), `RecordKey`, `Scanner`, `ScanVerdict`, `ScanError` |
 
@@ -266,19 +270,21 @@ The unstable tier holds:
 - provider connector contracts (`sms`, `push`); features still settling (`sync`, operations helpers `find`, `work`,
   `connections`, `approvals`);
 - `unstable::tenancy`: multi-tenancy outside the stable list (tenant administration and statuses, `DEFAULT_TENANT`,
-  placements, `DatabaseRegistry`, splitting and merging (`Relocation`), organization-tree settings, `SiteLinks`,
-  sandboxes, moves, domains, sites, link tokens) and `TenantDirectory`
+  placements, `DatabaseRegistry`, splitting and merging (`Relocation`), organization-tree settings,
+  sandboxes, moves, domains, sites) and the doors of `TenantDirectory` to other tenants
   ([Tenant isolation](#tenant-isolation-in-the-rust-api));
 - `unstable::module` (registry `Modules`, client-configuration sections, `navigation`); `unstable::config` (the
   kernel's `Config`, `ConfigSource`, configuration errors and value types such as `IpRange`);
 - shared services not yet settled, each whole path moved (e.g. `autoxide_kernel::unstable::search`): `accounts`,
-  `mail`, `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`,
-  `ip_hash`, `idempotency`, `upload`, `task`, `doctor`, `tls`, and value helpers `template`, `email`, `phone`,
-  `public_url`;
+  `storage`, `provider`, `resource`, `entitlement`, `search`, `tokens`, `net`,
+  `ip_hash`, `idempotency`, `upload`, `task`, `doctor`, `tls`, and value helpers `template`, `email`, `phone`;
 - registries and helpers only the binary or a few foundation modules use: `unstable::privacy` (`PersonalDataExport`,
   `RetentionCatalog`), `unstable::telemetry::propagate`, `unstable::graphql::GraphqlSetup`, `unstable::response`
   (`WithStatus`, `problem_type`), `unstable::db::is_transient`, `unstable::pagination::text_key_cursor` (with
   `PageRequest::text_key_after`: lists ordered by an aggregate);
+- the non-stable parts of `antispam` and `throttle`: `unstable::antispam` (building a `SpamGuard` by hand, issuing a
+  token, replacing the challenge, a content classifier), `Throttle::{check, record, take, purge}` with
+  `unstable::throttle::Taken`;
 - the non-stable parts of `http`, `access`, `mcp`: `unstable::http` (assembling the app: `build`, `Extras`,
   `AppRouter`, `lint`; download headers, uploads, raw bodies, webhooks), `unstable::access` (permission
   catalog, the `Authenticator` a sign-in module publishes, OAuth access, step-up, sharing), `unstable::mcp`
@@ -292,7 +298,7 @@ is behind the feature `unstable` or `host` and carries no promise. Promoting an 
 [`Manifest`](MODULE_GUIDE.md#declaring-a-module) declares experimental concepts through `Manifest::unstable`.
 
 Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
-`FakeSmsSender`, `FakeWebPushSender`, `FakeMailer`, `MemoryStorage`, `MemoryIdempotencyStore`, `FakeProviderServer`, and
+`FakeSmsSender`, `FakeWebPushSender`, `MemoryStorage`, `MemoryIdempotencyStore`, `FakeProviderServer`, and
 for helpers that take or return `unstable::` types such as `McpClient::new`), then write the `unstable::` path:
 
 ```toml
@@ -330,8 +336,12 @@ A module reaches its handed tenant's data through `tenant.db()` and its own cont
 - a data upgrade rewrites every tenant's rows by design, like a migration: `UpgradeContext::sweep_all_tenants`, with a
   `CrossTenant` reason of the upgrade's module (tests load it with `UpgradeContext::declared_by`);
 - opening another tenant, the platform tenant, every tenant, every database or every file store:
-  `unstable::tenancy::TenantDirectory` (`open_other_tenant`, `platform_tenant`, `every_tenant`, `every_database`,
-  `shared_file_store`, `every_file_store`), from `context.kernel::<TenantDirectory>()` or `DormantContext::tenants()`.
+  `TenantDirectory` (`open_other_tenant`, `platform_tenant`, `every_tenant`, `every_database`,
+  `shared_file_store`, `every_file_store`: feature `unstable`), from `context.kernel::<TenantDirectory>()` or
+  `DormantContext::tenants()`;
+- the tenant named by the token of a link: `TenantDirectory::resolve_link_token` (stable). It opens whichever
+  tenant the token names, so in power it equals opening a tenant by ID: safe only because the module proves the raw part
+  of the token in that tenant before it reads or writes anything else. Check that when reviewing a module that uses it.
 
 A `CrossTenant` reason (`autoxide_kernel::tenancy::CrossTenant`: key `<module>.<reason>` and a sentence) must be
 declared in `Manifest::cross_tenant`; an undeclared reason is refused at call time, and every use is counted in
@@ -354,9 +364,7 @@ the `tenant-scope` rule instead). Every reason, the kernel's included, is listed
 and `cargo xtask check` (rule `cross-tenant`) refuses an undeclared one and the removed free-text form.
 
 **Known limits** (all in the unstable tier): `unstable::tenancy::DatabaseRegistry` and
-`DormantContext::tenancy()` hand out the whole tenant registry; `JobContext::database` reaches a raw database;
-`unstable::tenancy::resolve_link_token` takes the whole registry (`TenantDirectory::resolve_link_token` takes a
-declared reason). New code uses `TenantDirectory`.
+`DormantContext::tenancy()` hand out the whole tenant registry; `JobContext::database` reaches a raw database. New code uses `TenantDirectory`.
 
 **Not a sandbox.** These rules stop accidental cross-tenant access and make deliberate access visible (named call,
 declared reason, metric, list reviewed with every change). A module runs in the server process with its permissions,

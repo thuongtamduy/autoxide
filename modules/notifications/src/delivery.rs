@@ -7,8 +7,8 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
+use autoxide_kernel::mail::Mail;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::mail::Mail;
 use autoxide_kernel::unstable::push::{
     DeviceToken, PushContent, PushDelivery, WebPushSubscription,
 };

@@ -6,7 +6,7 @@ use axum::extract::{FromRequest, Request};
 
 use crate::error::{Error, ErrorKind};
 
-/// The whole request body as bytes, read up to the route's body limit (`BodyLimit`, `Manifest::body_limits`).
+/// The whole request body as bytes, read up to the route's body limit (`Routes::body_limit`).
 /// Take it as the **last** input of a handler (it consumes the body): `body: RawBody`, then `&body` or
 /// [`as_bytes`](Self::as_bytes) where `&[u8]` is wanted. Over the limit: 413 `payload_too_large`; a body the
 /// client stopped sending: 400 `bad_request` — both as the standard problem body.

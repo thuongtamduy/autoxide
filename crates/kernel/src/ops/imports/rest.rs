@@ -310,12 +310,17 @@ async fn download_import_errors(
     ))
 }
 
-/// Routes under `/api/v1/kernel`.
+/// The upload route: declared apart, for its own request body limit.
+pub(crate) fn upload_routes(service: Arc<ImportService>) -> OpenApiRouter {
+    OpenApiRouter::new().routes(routes!(create_import)).with_state(service)
+}
+
+/// The other routes under `/api/v1/kernel`.
 pub(crate) fn routes(service: Arc<ImportService>) -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(list_importers))
         .routes(routes!(download_import_template))
-        .routes(routes!(create_import, list_imports))
+        .routes(routes!(list_imports))
         .routes(routes!(get_import))
         .routes(routes!(cancel_import))
         .routes(routes!(list_import_errors))

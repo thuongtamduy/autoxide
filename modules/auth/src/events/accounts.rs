@@ -398,54 +398,6 @@ pub(crate) struct ReportedEmail {
     pub restored: bool,
 }
 
-// --- Số điện thoại ---
-
-/// A phone number of an account, E.164 (`+84912345678`).
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct PhoneSnapshot {
-    /// The number.
-    pub phone: String,
-}
-
-/// A phone number that became the account's verified number.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct VerifiedPhone {
-    /// The number.
-    pub phone: String,
-    /// `true`: an administrator set it; `false`: the owner typed the code sent to it.
-    pub by_administrator: bool,
-}
-
-/// Payload of `auth.phone_verified`.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct PhoneVerified {
-    /// The verified number it replaced; absent when the account had none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub before: Option<PhoneSnapshot>,
-    /// The new verified number.
-    pub after: VerifiedPhone,
-}
-
-/// Why a verified phone number was removed.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct RemovedPhone {
-    /// `user`, `administrator` or `locked_out`.
-    pub reason: String,
-}
-
-/// Payload of `auth.phone_removed`.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct PhoneRemoved {
-    /// The number that was removed.
-    pub before: PhoneSnapshot,
-    /// Why.
-    pub after: RemovedPhone,
-}
-
-// Số điện thoại chỉ lưu dạng băm ở bản sao bền (audit): `EventInfo::hashed`.
-pub(crate) const PHONE_VERIFIED_HASHED: &[&str] = &["before.phone", "after.phone"];
-pub(crate) const PHONE_REMOVED_HASHED: &[&str] = &["before.phone"];
-
 // --- Lời mời ---
 
 /// An invitation, as events tell it (never its link).

@@ -52,6 +52,7 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
         verifications: services.verifications.clone(),
         passkeys: services.passkeys.clone(),
         phones: Arc::new(crate::testing::phone_service(services, None, None)),
+        identities: Arc::new(crate::testing::identity_service(services)),
         reauth: services.reauth.clone(),
         orgs: None,
         support: Arc::new(crate::support::SupportService {
@@ -117,7 +118,6 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
                 &crate::testing::manifest(),
             ),
             forms: Default::default(),
-            entitlements: Default::default(),
         }),
         delegations: Arc::new(crate::delegation::DelegationService {
             tenants: autoxide_testkit::tenant_directory(

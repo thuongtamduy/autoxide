@@ -8,6 +8,163 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+### Upgrade notes
+
+- Permission `auth.end_users.manage` now also allows deleting an end user's account when it is held for the whole
+  tenant: review which roles hold it.
+- API and MCP clients of module `privacy`: exporting and erasing a subject are now `POST /subjects/{id}/export` and
+  `POST /subjects/{id}/erase` with a body (see **Changed**); the old methods are gone.
+- Modules in their own repository: change the tag of `autoxide`, `autoxide-kernel` and `autoxide-testkit` together, then
+  - replace `autoxide_kernel::unstable::{mail, public_url, antispam, throttle}` and the mail-link items of
+    `unstable::tenancy` with the same names in `autoxide_kernel::{mail, public_url, antispam, throttle, tenancy}`, and drop
+    the `unstable` feature if nothing else needs it;
+  - in migrations, replace `throttle::create_table` and `antispam::create_table` (and `drop_table`) with
+    `helper_tables` / `drop_helper_tables` and `HelperTable::Throttle` / `HelperTable::AntispamNonces`; the tables are the
+    same, databases already migrated need nothing;
+  - replace `Manifest::body_limits` with `Routes::body_limit`, and add `send_in` to every type that implements `Mailer`;
+  - replace a subscription to `privacy.subject_erased` made to erase data with a `privacy::SubjectData` contribution.
+
+  Steps and compiler errors: [Moving your module to a newer Autoxide](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/upgrading-modules.md).
+
+### Added
+
+- Kernel (stable): `access::AccountVerification` tells a module whether an account has a verified phone number, whether
+  its owner proved it (typed the SMS code) or an administrator set it, and whether it is a Vietnamese mobile number,
+  without giving the number. The `auth` module provides it; the test kit has `FakeAccountVerification`.
+- `JobRegistration::allowed_while_read_only`, `Subscription::allowed_while_read_only` and
+  `mcp::Tool::allowed_while_read_only`: work the law requires at any time runs while the tenant is read-only.
+- Staff delete an end user's account when the person asks: `DELETE /api/v1/auth/end-users/{id}` and MCP tool
+  `auth.delete_end_user`. Permission `auth.end_users.manage` now includes deletion, when held for the
+  whole tenant; a recent sign-in is required.
+- Kernel (stable): `access::AccountVerification::identities` tells a module whether and how the identity of an account
+  was verified (`IdentityVerification`: method, provider, time, by the owner or not), never who the person is. Methods
+  (`IdentityMethod`): electronic identification account (VNeID level 1 or 2), identity card chip, digital signature,
+  staff check, or one the module names. `access::IdentityRecorder` lets a module that connects an identity provider
+  record and remove verifications. Modules that implement `AccountVerification` need no change: `identities` has a
+  default body answering "not verified".
+- Module `auth` provides both. `GET /api/v1/auth/me/identity-verification`, `GET` and `DELETE
+  /api/v1/auth/users/{id}/identity-verification` (permissions `auth.identity_verifications.read` and
+  `auth.identity_verifications.manage`), the same as MCP tools, and the events `auth.identity_verified` and
+  `auth.identity_verification_removed`. The personal data export includes it.
+- Module `auth`: staff with `auth.identity_verifications.verify` record that they compared a user's identity documents
+  with the person (`PUT /api/v1/auth/users/{id}/identity-verification/in-person`, MCP `verify_user_identity_in_person`).
+  Only the kind of document, the time and the staff member are kept. Every other method needs a module that connects a
+  provider: see `docs/guides/identity-verification.md`.
+- Test kit: `FakeAccountVerification` also implements `IdentityRecorder`, with `set_identity` and `remove_identities`.
+- Sending mail is part of the stable Rust surface: `autoxide_kernel::mail` (`Mailer`, `Mail`, `MailPriority`,
+  `MailTemplate`, `Rendered`, `DELIVERY_FAILED`), `autoxide_kernel::public_url::PublicUrl` and
+  `autoxide_testkit::FakeMailer`; no `unstable` feature needed.
+- `Mailer::send_in` queues a mail in the module's own write transaction: queued once by the commit, never after a
+  rollback.
+- Links in mail are part of the stable Rust surface: `autoxide_kernel::tenancy::{link_token, split_link_token,
+  OptionalTenant, SiteLinks, TenantDirectory}`. `TenantDirectory::ensure_writable` tells whether the tenant found from
+  a token accepts writes.
+- People without an account (form senders, newsletter readers, guest buyers): a module that keeps their data by email
+  address, phone number or person record contributes the new stable contract `autoxide_kernel::privacy::SubjectData`
+  (`DormantContext::subject_data` while turned off). Exporting or erasing such a person now reaches every module.
+- Stable contract `autoxide_kernel::privacy::SubjectConsents`, provided by `privacy`: read the notice in use, record and
+  ask the consent of a person without an account, and get the withdrawal token for the mails sent to them.
+- Event `privacy.subject_data_exported`: everything held about a person without an account was exported.
+- Public forms of a module on the stable Rust contract, no `unstable` feature needed: `autoxide_kernel::antispam`
+  (`SpamGuard`, `Submission`, `Limits`, `Checked`, `Verdict`, `Claim`: signed form token, ALTCHA challenge, one record per
+  token) and `autoxide_kernel::throttle` (`Throttle`, `Outcome`, `address_key`). Example: "Public forms" in the module
+  guide.
+- `HelperTable::Throttle` and `HelperTable::AntispamNonces`: `helper_tables` creates `<module>_throttle` and
+  `<module>_antispam_nonces`.
+- `Routes::body_limit(bytes)`: a request body limit for the routes added so far, smaller (a public form) or larger (an
+  upload) than `AUTOXIDE_HTTP_BODY_LIMIT_BYTES`.
+- The job worker deletes expired form tokens of every module once an hour.
+- Kernel (stable): a handler that takes `tenancy::RequestDomain` learns which of the tenant's own domains the request came
+  through and the organization unit that domain is attached to, so a module can serve one site per branch.
+- `autoxide-testkit`: `TestAppBuilder::publish_users`, `TestApp::users` and `FakeUsers` (`set`, `remove`, `revoke`) are
+  part of the stable Rust surface; no `unstable` feature needed.
+- `FakeUsers::sign_in` and `FakeUsers::end_session` give a fake user a sign-in session and end it, to test that work
+  queued in that session is refused by `PrincipalSnapshot::recheck` with `Rights::Acting`.
+
+### Changed
+
+- `Routes::allowed_while_read_only` also lets a route write while the tenant's plan is read-only (a suspended
+  subscription), not only when an operator made the tenant read-only; a repeated `Idempotency-Key` on such a route is
+  replayed, not run again.
+- While a tenant is read-only, what the law requires keeps working: deleting one's own account or, for staff, an account of
+  someone else (`auth`), the one-click unsubscribe link and turning notifications off (`notifications`), suppressing an address and
+  recording complaints or bounces (`mail`), withdrawing consent, requests about personal data, handling them, exporting
+  and erasing a subject and the breach register (`privacy`). Giving consent or turning notifications on is still refused (`403 tenant_read_only`).
+- The fingerprint an `Idempotency-Key` is stored with is now keyed with the server's root key. A request first sent
+  before this upgrade, or before a root key rotation, and sent again after it with the same key gets
+  `422 idempotency_key_reused` instead of its stored answer; it is never run twice.
+- Rust modules: `unstable::mail`, `unstable::public_url` and `unstable::tenancy::{link_token, split_link_token,
+  OptionalTenant, SiteLinks, TenantDirectory}` moved to `autoxide_kernel::{mail, public_url, tenancy}`; the old paths are
+  gone. A type that implements `Mailer` must implement `send_in`. `Mail::{html, reply_to, dedupe_key}` take
+  `impl Into<String>`.
+- Module `auth`: a user can verify by SMS the number an administrator set for them (it was refused with
+  `auth.phone_already_verified`), and an administrator setting the number its owner already verified no longer turns
+  `verified_by` from `sms` into `administrator`.
+- `privacy`: `GET /subjects/{id}/export` is now `POST /subjects/{id}/export`, and `DELETE /subjects/{id}` is now
+  `POST /subjects/{id}/erase`. Both take the person's email address or phone number (`value`), checked against the hash
+  kept and passed to every module, or `skip_modules: true`; the export has `requests` and `modules`, is audited, and an
+  AI agent's call waits for approval. A module that fails is named in `503 kernel.subject_data_failed`. MCP tools `privacy.export_subject` and `privacy.erase_subject` take the same fields.
+- `privacy`: exporting the data of a request answers `409 privacy.subject_without_account` when its subject has no
+  account, instead of an export that missed the data held about them; closing their `delete` request as `completed`
+  records `remaining: null` (not checked).
+- Event `privacy.subject_erased` carries `modules` (the modules that erased their part; `null`: left out) and no longer
+  `birth_date_recorded` and `representative_recorded`.
+- `autoxide_privacy::api`: `SubjectConsents`, `Subject`, `SubjectConsent`, `Guardian` and `CurrentNotice` moved to
+  `autoxide_kernel::privacy`; `SubjectConsent::new` is now `grant` / `withdraw`, `by_guardian` is `guardian`, channels
+  and relations are enums, `legal_basis` is `needs_consent`. `subject_id`, `request_token` and `record_birth_date` are on
+  the trait `Subjects`. The constant `SUBJECT_ERASED` is gone: contribute `SubjectData`.
+- `Checked::claim` takes only the write transaction of the tenant (`&TenantTx`) and the result:
+  `checked.claim(&transaction, Some(&id))`. The form scope must be `<module>:<form>`; its first part names the
+  `<module>_antispam_nonces` table. Claiming a discarded submission, or in the transaction of another tenant, is an error.
+- `SpamGuard::check`: the token and the challenge are checked before the honeypot and before a used token is recognized,
+  so the answer no longer tells a bot which field is the trap or whether its first submission was kept. A resend must
+  carry the challenge solution again.
+- `SpamGuard::check` with a `principal` needs `Limits::user` (an error without it), counted per form.
+- `Throttle::new` and `Throttle::with_lock` refuse a duration of zero, which never limited anything.
+
+### Removed
+
+- Rust modules: `unstable::tenancy::ensure_writable_from_token` (use `TenantDirectory::ensure_writable`) and the free
+  function `unstable::tenancy::resolve_link_token` (use `TenantDirectory::resolve_link_token`).
+- `unstable::antispam::{SpamGuard, Submission, Limits, Checked, Verdict, Claim}` and `unstable::throttle::{Throttle,
+  Outcome, address_key}`: use `autoxide_kernel::antispam` and `autoxide_kernel::throttle`.
+- `unstable::throttle::{create_table, drop_table}` and `unstable::antispam::{create_table, drop_table}`: use
+  `helper_tables` / `drop_helper_tables`. The tables are the same, so a released migration may be rewritten this way.
+- `SpamGuard::purge_nonces`: the kernel does it.
+- `Manifest::body_limits` and `unstable::http::BodyLimit`: use `Routes::body_limit`.
+
+### Fixed
+
+- Module `auth`: deleting an account also deletes the invitations that person accepted or that were sent to their verified
+  email, and their view-as consent codes, and ends open view-as sessions on or by them. They used to stay until cleanup
+  (an invitation, with email and name, up to 90 days after it expired).
+- Module `files`: a share link that does not exist answers `404 files.share_link_not_found` in a read-only tenant too;
+  only a real link answers `403 tenant_read_only`.
+- The documentation of `DELIVERY_FAILED` (`mail.delivery_failed`) lists the fields the event really has: it carries the
+  mail log's `message_id` and the sender's `dedupe_key`, not the address.
+- A query string that cannot be read (missing or wrongly typed parameter, `422 validation_failed`) keeps the headers of
+  the route: `Routes::no_store` and `Routes::no_index` now mark these errors too, as documented.
+- Attaching a domain to another organization unit takes effect at once on the server that did it (the cached list of
+  verified domains is dropped).
+- Merging a tenant into another keeps its domains on its own part of the tree: a domain of the whole merged tenant is now
+  attached to the unit that tenant became, instead of to the receiving tenant as a whole.
+- A change to a tenant's domain is no longer undone for a while on the server that made it when `DATABASE_READ_URL` points
+  to a lagging replica; attaching, verifying and removing a domain decide from the primary.
+- Over HTTP/2 without a `Host` header the tenant's own domain is read from `:authority`.
+- `Routes::no_store` / `Routes::no_index` now also mark the responses that never reach the route: refused sign-in or
+  permission, unknown query parameter, rate and size limits, and idempotent replays.
+- `POST /api/v1/kernel/sync/batch`: the answer of the batch carries `Cache-Control: no-store` and is not kept for its
+  `Idempotency-Key` header. Send a batch again with a new header and the same `idempotency_key` on each write: done
+  work is not repeated.
+- A redirect with `Cache-Control: no-store` is not kept for its `Idempotency-Key`, like a success.
+- `Routes::no_store` / `Routes::no_index` on the root routes (outside `/api/v1`) also mark the responses that never
+  reach the route, as for the routes of a module.
+- A deleted account (`auth.user_deleted`) reaches every module that subscribes to it by name, also when the tenant's plan
+  does not include the module or is read-only: the event used to be skipped, so the person's data stayed in that module.
+  A person without an account is erased through `privacy::SubjectData`, which asks every module whatever the plan.
+
 ## [0.2.0] - 2026-12-22
 
 ### Upgrade notes
@@ -2099,7 +2256,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/thuongtamduy/autoxide/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/thuongtamduy/autoxide/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/thuongtamduy/autoxide/compare/v0.0.9...v0.1.0
 [0.0.9]: https://github.com/thuongtamduy/autoxide/compare/v0.0.8...v0.0.9

@@ -6,8 +6,8 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use serde_json::json;
 use uuid::Uuid;
 

@@ -22,10 +22,10 @@ use std::time::Duration;
 
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSetting, TenantSettings};
+use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::time::{Duration as Span, Timestamp};
 use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Limit};
 use autoxide_kernel::unstable::job::Deferred;
-use autoxide_kernel::unstable::throttle::Throttle;
 
 /// Mức tối đa một khách được gửi mỗi phút, theo gói.
 pub(crate) const PLAN_PER_MINUTE: Limit = Limit::amount(

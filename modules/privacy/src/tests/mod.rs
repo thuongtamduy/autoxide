@@ -18,6 +18,7 @@ mod lift;
 mod locations;
 mod mcp;
 mod public_notice;
+mod read_only;
 mod reconsent;
 mod representative;
 mod request_contact;
@@ -25,6 +26,7 @@ mod request_handling;
 mod request_links;
 mod requests;
 mod restrictions;
+mod subject_data;
 mod subject_requests;
 mod subjects;
 
@@ -105,6 +107,16 @@ pub(crate) async fn rest(
     let status = answer.status_code();
     let json = if answer.body().is_empty() { Value::Null } else { answer.json() };
     (status, json)
+}
+
+/// Xoá chủ thể không tài khoản `id`, không hỏi module khác (test của phần đó ở `subject_data.rs`).
+pub(crate) async fn erase_subject(
+    app: &TestApp,
+    who: &str,
+    id: impl std::fmt::Display,
+) -> (StatusCode, Value) {
+    let body = serde_json::json!({"skip_modules": true});
+    rest(app, "POST", &format!("/subjects/{id}/erase"), who, Some(body)).await
 }
 
 /// Tên các event module đã ghi, theo thứ tự.

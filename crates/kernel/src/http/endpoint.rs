@@ -32,11 +32,14 @@
 // Bên trong vẫn là `utoipa_axum::router::OpenApiRouter`; đổi bộ sinh OpenAPI chỉ đổi file này và `autoxide-macros`.
 // Kiểu của utoipa / axum chỉ xuất hiện trong mục ẩn (`__…`), ngoài hợp đồng.
 
+use axum::http::Method;
 use axum::routing::{MethodFilter, MethodRouter};
 use utoipa::openapi::RefOr;
-use utoipa::openapi::path::{HttpMethod, Operation, Paths};
+use utoipa::openapi::path::{HttpMethod, Operation, PathItem, Paths};
 use utoipa::openapi::schema::Schema as OpenApiSchema;
 use utoipa_axum::router::OpenApiRouter;
+
+use super::route_marks::{RouteMarkTable, RouteMarks};
 
 /// The OpenAPI description of one endpoint, built by `#[endpoint]`. Not written by hand.
 #[doc(hidden)]
@@ -79,7 +82,7 @@ impl EndpointDoc {
 }
 
 // Đường đầy đủ của route `path` lồng dưới `prefix`, đúng cách axum ghép (`path_for_nested_route` của axum).
-fn nested_path(prefix: &str, path: &str) -> String {
+pub(super) fn nested_path(prefix: &str, path: &str) -> String {
     let path = if path.is_empty() { "/" } else { path };
     if prefix.ends_with('/') {
         format!("{prefix}{}", path.trim_start_matches('/'))
@@ -88,6 +91,23 @@ fn nested_path(prefix: &str, path: &str) -> String {
     } else {
         format!("{prefix}{path}")
     }
+}
+
+// Method mà tài liệu khai trên một path.
+pub(super) fn documented_methods(item: &PathItem) -> Vec<Method> {
+    [
+        (&item.get, Method::GET),
+        (&item.put, Method::PUT),
+        (&item.post, Method::POST),
+        (&item.delete, Method::DELETE),
+        (&item.options, Method::OPTIONS),
+        (&item.head, Method::HEAD),
+        (&item.patch, Method::PATCH),
+        (&item.trace, Method::TRACE),
+    ]
+    .into_iter()
+    .filter_map(|(operation, method)| operation.is_some().then_some(method))
+    .collect()
 }
 
 fn filter(method: &HttpMethod) -> MethodFilter {
@@ -204,11 +224,19 @@ pub struct Routes<S = ()> {
     // khai một tên): tài liệu chỉ giữ được một bản, nên kernel báo lỗi lúc khởi động (`webhook_collisions`). Builder
     // không trả `Result`, nên ghi lại ở đây thay vì báo ngay.
     repeated_webhooks: Vec<String>,
+    // Endpoint đã `no_store` / `no_index` / `body_limit` / `allowed_while_read_only`, theo (path, method) của tài liệu. Lớp của `Routes` chỉ bọc route: response
+    // bị từ chối trước route (gate, giới hạn request) hay idempotency phát lại không đi qua, nên kernel đọc bảng này để
+    // gắn cùng header ở lớp ngoài cùng (`route_marks`).
+    marks: RouteMarkTable,
 }
 
 impl<S: Clone + Send + Sync + 'static> Default for Routes<S> {
     fn default() -> Self {
-        Routes { router: OpenApiRouter::new(), repeated_webhooks: Vec::new() }
+        Routes {
+            router: OpenApiRouter::new(),
+            repeated_webhooks: Vec::new(),
+            marks: RouteMarkTable::new(),
+        }
     }
 }
 
@@ -228,7 +256,7 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
 
     /// Routes the kernel built with `utoipa` directly (its own routes predate `#[endpoint]`).
     pub(crate) fn from_router(router: OpenApiRouter<S>) -> Self {
-        Routes { router, repeated_webhooks: Vec::new() }
+        Routes { router, repeated_webhooks: Vec::new(), marks: RouteMarkTable::new() }
     }
 
     /// Adds the routes of `other` (same state type), webhooks included.
@@ -239,7 +267,9 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         repeated.append(&mut other.repeated_webhooks);
         let mut router = self.router.merge(other.router);
         add_webhooks(&mut router, webhooks, &mut repeated);
-        Routes { router, repeated_webhooks: repeated }
+        let mut marks = self.marks;
+        marks.extend(other.marks);
+        Routes { router, repeated_webhooks: repeated, marks }
     }
 
     /// Adds the routes of `other` under `path` (for example `/{id}/comments`). An operation of `other` on a path `self`
@@ -247,6 +277,13 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
     pub fn nest(self, path: &str, other: Routes<S>) -> Self {
         let mut repeated = self.repeated_webhooks;
         repeated.extend(other.repeated_webhooks);
+        let mut marks = self.marks;
+        marks.extend(
+            other
+                .marks
+                .into_iter()
+                .map(|((child, method), mark)| ((nested_path(path, &child), method), mark)),
+        );
         // `OpenApiRouter::nest` của utoipa-axum THAY cả mục path đã có trong tài liệu, trong khi axum GỘP method của
         // cùng path: tài liệu (mà permission gate, lint và phép kiểm trùng route dựa vào) sẽ thiếu operation đang chạy.
         // Nên: phần axum để axum lồng, phần tài liệu tự ghép tiền tố rồi gộp từng operation.
@@ -263,7 +300,7 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         document.paths.merge(prefixed);
         // Schema (components) của nhánh con: `OpenApi::merge` thêm cái chưa có, không đụng path (đã gộp ở trên).
         document.merge(nested);
-        Routes { router: routes, repeated_webhooks: repeated }
+        Routes { router: routes, repeated_webhooks: repeated, marks }
     }
 
     /// Declares a request this module sends out (a webhook) with body type `T` (a type with `#[derive(Schema)]`): it
@@ -279,35 +316,94 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         self
     }
 
-    /// Marks every route added so far as callable while the tenant is read-only (`tenancy::ensure_writable`): links in
-    /// mails that confirm an address or withdraw consent must keep working. Routes added after this call are not
-    /// marked.
+    /// Lets every route added so far write while the tenant is read-only, whether an operator set it or its plan did
+    /// (a suspended subscription): the kernel then does not answer `403 tenant_read_only` for them. Everything else
+    /// still applies: sign-in, permissions, limits, a suspended tenant, a module the plan does not include. Routes
+    /// added after this call are not marked.
+    ///
+    /// Only for what the law or a person's access to their own account requires at any time: withdrawing consent,
+    /// unsubscribing, erasing or taking down on request, a link in a mail that confirms an address, a record or notice
+    /// the law sets a deadline for (a data breach). Never for the ordinary work of the module: read-only is how a tenant is kept from changing data. The route may do only that
+    /// work; for one that also does more (give or withdraw), check the rest with
+    /// [`TenantDirectory::ensure_writable`](crate::tenancy::TenantDirectory::ensure_writable). Jobs and event handlers
+    /// that finish the work, and the MCP tool that calls the same service, are marked too:
+    /// [`JobRegistration::allowed_while_read_only`](crate::job::JobRegistration::allowed_while_read_only),
+    /// [`Subscription::allowed_while_read_only`](crate::event::Subscription::allowed_while_read_only),
+    /// [`Tool::allowed_while_read_only`](crate::mcp::Tool::allowed_while_read_only).
     #[must_use]
-    pub fn allowed_while_read_only(self) -> Self {
-        Routes { router: self.router.layer(crate::tenancy::allowed_while_read_only()), ..self }
+    pub fn allowed_while_read_only(mut self) -> Self {
+        self.record(RouteMarks { while_read_only: true, ..RouteMarks::default() });
+        self
     }
 
-    /// Every response of the routes added so far — errors included — carries `Cache-Control: no-store`: no proxy,
-    /// browser or idempotency layer keeps it. For routes whose answers may hold a secret shown once (tokens,
-    /// new keys, recovery codes). `http::NoStore` does the same for one success response. Routes added
-    /// after this call are not marked.
+    /// Every response of the routes added so far — errors included, also those raised before the handler (sign-in,
+    /// permission, unknown query parameter, rate and size limits) and idempotent replays — carries
+    /// `Cache-Control: no-store`: no proxy or browser keeps it, and the idempotency layer keeps no success or redirect
+    /// (a refusal, which holds no secret, is kept and replayed as usual). For routes whose answers may hold a secret
+    /// shown once (tokens, new keys, recovery codes). `http::NoStore` does the same for one success response. Routes
+    /// added after this call are not marked.
     #[must_use]
     pub fn no_store(self) -> Self {
-        Routes {
-            router: self.router.layer(axum::middleware::map_response(no_store_response)),
-            ..self
-        }
+        self.mark(RouteMarks { no_store: true, ..RouteMarks::default() })
     }
 
     /// Every response of the routes added so far — errors, including ones raised before the handler runs (missing
-    /// token, unknown tenant) — carries `X-Robots-Tag: noindex`: search engines do not list the page. For public pages
+    /// token, unknown tenant, rate limits) and idempotent replays — carries `X-Robots-Tag: noindex`: search engines do not list the page. For public pages
     /// that are not meant to be found (draft previews, signed links). Combines with [`Routes::no_store`]. Routes
     /// added after this call are not marked.
     #[must_use]
     pub fn no_index(self) -> Self {
-        Routes {
-            router: self.router.layer(axum::middleware::map_response(no_index_response)),
-            ..self
+        self.mark(RouteMarks { no_index: true, ..RouteMarks::default() })
+    }
+
+    /// Sets the largest request body, in bytes, the routes added so far accept, instead of the shared limit
+    /// (`AUTOXIDE_HTTP_BODY_LIMIT_BYTES`, 1 MiB by default): smaller for a public form, larger for a file upload. A
+    /// longer body gets 413 `payload_too_large`: before the handler runs when `Content-Length` says so, otherwise as
+    /// soon as reading passes the limit. The limit also applies to the GraphQL field of the same endpoint. The number
+    /// may come from the module's configuration. Calling it again replaces the limit; routes added after this call keep
+    /// the shared one, so give a route its own limit before merging it with the others:
+    ///
+    /// ```
+    /// # use autoxide_kernel::http::{Routes, endpoint};
+    /// # use autoxide_kernel::routes;
+    /// /// Send the contact form.
+    /// #[endpoint(post, path = "/contact", public, responses((status = 202, description = "Received.")))]
+    /// async fn contact() {}
+    ///
+    /// /// List the messages.
+    /// #[endpoint(get, path = "/", signed_in, responses((status = 200, description = "The messages.")))]
+    /// async fn list() {}
+    ///
+    /// let public: Routes = routes![contact];
+    /// let staff: Routes = routes![list];
+    /// let all = public.body_limit(64 * 1024).no_store().merge(staff);
+    /// # let _ = all;
+    /// ```
+    #[must_use]
+    pub fn body_limit(mut self, max_bytes: usize) -> Self {
+        self.record(RouteMarks { body_limit: Some(max_bytes), ..RouteMarks::default() });
+        self
+    }
+
+    // Gắn header ở ngay route (lệnh chạy trong tiến trình của GraphQL / đồng bộ không qua lớp ngoài, và lớp
+    // idempotency đọc `no-store` từ đây để không lưu secret) và ghi lại cho lớp ngoài cùng.
+    fn mark(mut self, mark: RouteMarks) -> Self {
+        self.record(mark);
+        let router = self.router.layer(axum::middleware::map_response(
+            move |mut response: axum::response::Response| async move {
+                mark.apply(response.headers_mut());
+                response
+            },
+        ));
+        Routes { router, ..self }
+    }
+
+    // Ghi `mark` cho mọi endpoint đã thêm tới lúc này.
+    fn record(&mut self, mark: RouteMarks) {
+        for (path, item) in &self.router.get_openapi().paths.paths {
+            for method in documented_methods(item) {
+                self.marks.entry((path.clone(), method)).or_default().add(mark);
+            }
         }
     }
 
@@ -318,7 +414,11 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
 
     /// Gives the handlers their state (`State<T>`, where `T` is `state`'s type).
     pub fn with_state<S2: Clone + Send + Sync + 'static>(self, state: S) -> Routes<S2> {
-        Routes { router: self.router.with_state(state), repeated_webhooks: self.repeated_webhooks }
+        Routes {
+            router: self.router.with_state(state),
+            repeated_webhooks: self.repeated_webhooks,
+            marks: self.marks,
+        }
     }
 }
 
@@ -403,22 +503,6 @@ fn add_webhooks<S: Clone + Send + Sync + 'static>(
     }
 }
 
-async fn no_store_response(mut response: axum::response::Response) -> axum::response::Response {
-    response.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
-        axum::http::HeaderValue::from_static("no-store"),
-    );
-    response
-}
-
-async fn no_index_response(mut response: axum::response::Response) -> axum::response::Response {
-    response.headers_mut().insert(
-        axum::http::HeaderName::from_static("x-robots-tag"),
-        axum::http::HeaderValue::from_static("noindex"),
-    );
-    response
-}
-
 impl Routes {
     /// Webhook names declared more than once across `modules` (module name, its routes): inside one module's routes, or
     /// by two modules. The document has one `webhooks` section for the whole program, so one declaration would silently
@@ -449,6 +533,12 @@ impl Routes {
         problems
     }
 
+    /// The marked (path, method) pairs ([`Routes::no_store`], [`Routes::no_index`],
+    /// [`Routes::body_limit`]).
+    pub(super) fn marks(&self) -> &RouteMarkTable {
+        &self.marks
+    }
+
     // Cho kernel ghép vào router của module (chỗ duy nhất kiểu của utoipa-axum lộ ra, trong crate).
     pub(crate) fn into_router(self) -> OpenApiRouter {
         self.router
@@ -466,7 +556,7 @@ impl Routes {
 impl<S> From<OpenApiRouter<S>> for Routes<S> {
     /// Routes written with the documentation library directly (experimental tier: feature `unstable`), for tests.
     fn from(router: OpenApiRouter<S>) -> Self {
-        Routes { router, repeated_webhooks: Vec::new() }
+        Routes { router, repeated_webhooks: Vec::new(), marks: RouteMarkTable::new() }
     }
 }
 

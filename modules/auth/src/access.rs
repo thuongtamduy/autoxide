@@ -16,9 +16,10 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind};
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::access::Authenticator;
-use autoxide_kernel::unstable::tenancy::{TenantDirectory, TenantHint, ensure_serving};
+use autoxide_kernel::unstable::tenancy::{TenantHint, ensure_serving};
 
 use crate::api_key::{self, ApiKeyService};
 use crate::role::RoleService;
@@ -30,12 +31,16 @@ use crate::session::{SessionService, bearer_token};
 /// layer để REST và MCP cùng chặn.
 pub(crate) fn require_session(principal: &Principal) -> Result<(), Error> {
     if !principal.is_session() {
-        return Err(Error::forbidden(
-            "auth.session_required",
-            "This action needs you to be signed in with your password; an API key cannot do it.",
-        ));
+        return Err(session_required());
     }
     Ok(())
+}
+
+pub(crate) fn session_required() -> Error {
+    Error::forbidden(
+        "auth.session_required",
+        "This action needs you to be signed in with your password; an API key cannot do it.",
+    )
 }
 
 /// Việc tạo ra thứ sống bằng quyền LÚC NÀY của chính người làm ở khách này (token SCIM, lời mời, bảo lãnh thành viên

@@ -14,6 +14,7 @@ mod m0011_admin_requires_mfa;
 mod m0012_user_name_search;
 mod m0013_scim_token_limits;
 mod m0014_user_phone;
+mod m0015_identity_verification;
 #[cfg(test)]
 mod upgrade_tests;
 
@@ -35,5 +36,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0012_user_name_search::Migration),
         Box::new(m0013_scim_token_limits::Migration),
         Box::new(m0014_user_phone::Migration),
+        Box::new(m0015_identity_verification::Migration),
     ]
 }

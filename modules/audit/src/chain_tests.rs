@@ -157,7 +157,7 @@ pub(crate) fn probe_with(
 
 /// Bước kiểm chuỗi qua cửa `tenants` (dựng từ manifest thật), với khoá `keys`.
 pub(crate) fn probe_through(
-    tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
+    tenants: autoxide_kernel::tenancy::TenantDirectory,
     keys: DataKeys,
     anchor: Option<Arc<crate::anchor::DirectoryAnchor>>,
 ) -> ChainProbe {

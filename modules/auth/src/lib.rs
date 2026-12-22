@@ -62,6 +62,11 @@ mod holders;
 #[cfg(test)]
 mod holders_tests;
 mod http;
+mod identity_verification;
+#[cfg(test)]
+mod identity_verification_http_tests;
+#[cfg(test)]
+mod identity_verification_tests;
 mod invitation;
 mod links;
 #[cfg(test)]
@@ -101,6 +106,8 @@ mod phone_placement_tests;
 mod phone_refund_tests;
 #[cfg(test)]
 mod phone_tests;
+#[cfg(test)]
+mod phone_verification_tests;
 mod policy;
 mod privacy;
 #[cfg(test)]
@@ -117,6 +124,7 @@ pub(crate) mod registration_tests;
 mod relocation;
 mod reset;
 mod resource;
+mod retention;
 #[cfg(test)]
 mod revocation_reads_tests;
 mod role;
@@ -169,9 +177,9 @@ use std::sync::Arc;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::JobRegistration;
+use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::unstable::access::Authenticator;
-use autoxide_kernel::unstable::mail::Mailer;
 
 use crate::access::RequestAuthenticator;
 use crate::api_key::ApiKeyService;
@@ -230,7 +238,6 @@ impl Module for AuthModule {
             role::activation::sweep_schedule(),
             support::sweep::sweep_schedule(),
         ])
-        .body_limits(http::oauth::body_limits())
         .translation("vi", include_str!("../locales/vi.json"))
         .navigation(navigation::navigation())
         // Tách / gộp khách: chính sách ở `relocation.rs`; hook chép rào quyền đóng góp trong `start`.
@@ -260,7 +267,7 @@ impl Module for AuthModule {
             .ok_or_else(|| Error::internal("module `auth` started before it was configured"))?;
         // Service không giữ database: mỗi hàm nhận khách của request.
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
-        let tenants: autoxide_kernel::unstable::tenancy::TenantDirectory = context.kernel()?;
+        let tenants: autoxide_kernel::tenancy::TenantDirectory = context.kernel()?;
         let outbox: autoxide_kernel::event::Outbox = context.kernel()?;
         let jobs: autoxide_kernel::job::JobQueue = context.kernel()?;
         let entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle =
@@ -304,6 +311,13 @@ impl Module for AuthModule {
         });
         // Số điện thoại đã xác minh, cho module gửi SMS tới người dùng (`notifications`).
         context.provide::<dyn api::VerifiedPhones>(phones.clone())?;
+        context.provide::<dyn autoxide_kernel::access::AccountVerification>(phones.clone())?;
+        // Chỗ cắm cho module nối nhà cung cấp định danh (repo riêng) ghi kết quả.
+        let identities = Arc::new(identity_verification::IdentityVerificationService {
+            secrets: secrets.as_ref().clone(),
+            outbox: outbox.clone(),
+        });
+        context.provide::<dyn autoxide_kernel::access::IdentityRecorder>(identities.clone())?;
 
         let mfa = Arc::new(
             MfaService::new(secrets.as_ref().clone(), config.totp_issuer.clone(), outbox.clone())
@@ -326,7 +340,7 @@ impl Module for AuthModule {
         // Link trong thư theo khách: `kernel.public_url` và trang riêng `auth.link.*` (kernel kiểm host); cũng đọc
         // RP ID passkey theo khách (`auth.passkey_rp_id`, tên miền đã xác minh của khách).
         let links = context
-            .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
+            .require::<autoxide_kernel::tenancy::SiteLinks>()
             .map(|links| (*links).clone())
             .unwrap_or_default();
         let passkeys = Arc::new(
@@ -379,7 +393,7 @@ impl Module for AuthModule {
         // kernel công bố (luôn đăng ký trước mọi module).
         let forms = antispam::PublicForms::new(
             if config.antispam {
-                Some(context.require::<autoxide_kernel::unstable::antispam::SpamGuard>()?)
+                Some(context.require::<autoxide_kernel::antispam::SpamGuard>()?)
             } else {
                 None
             },
@@ -420,7 +434,7 @@ impl Module for AuthModule {
         // Máy chủ uỷ quyền OAuth cho client MCP: bật khi có public URL và trang
         // consent; kernel phục vụ tài liệu khám phá từ metadata nó công bố.
         let public_url = context
-            .require::<autoxide_kernel::unstable::public_url::PublicUrl>()
+            .require::<autoxide_kernel::public_url::PublicUrl>()
             .ok()
             .and_then(|url| url.base().ok().map(str::to_owned));
         let oauth_config = config.oauth_consent_url.clone().map(|consent_url| oauth::OAuthConfig {
@@ -523,7 +537,6 @@ impl Module for AuthModule {
             minutes: config.login_link_minutes,
             tenants: tenants.clone(),
             forms: forms.clone(),
-            entitlements: entitlements.clone(),
         });
         let oidc = Arc::new(oidc::OidcService {
             enabled: config.oidc,
@@ -596,6 +609,7 @@ impl Module for AuthModule {
             verifications: verifications.clone(),
             passkeys,
             phones,
+            identities,
             self_registration: config.self_registration,
             forms,
             country_header: config.country_header.clone(),
@@ -635,7 +649,6 @@ impl AuthModule {
         // Endpoint của module (`#[endpoint]`), dưới `/api/v1/auth`. Clone trạng thái chỉ là clone vài `Arc`.
         context.routes(http::endpoints((*state).clone()))?;
         let cleanup = cleanup::Cleanup {
-            spam: context.require::<autoxide_kernel::unstable::antispam::SpamGuard>().ok(),
             signups: config.unverified_signup_days.map(|days| cleanup::Signups {
                 users: state.users.clone(),
                 tenants: administrator.tenants.clone(),
@@ -746,33 +759,7 @@ impl AuthModule {
 
     // Thời hạn lưu dữ liệu cá nhân, đọc từ cấu hình đang có.
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
-        use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-        let Some(config) = &self.config else {
-            return Vec::new();
-        };
-        let days = u32::try_from(config.refresh_token_ttl.as_secs() / 86_400).unwrap_or(u32::MAX);
-        vec![
-            RetentionPolicy::new(
-                "auth.accounts",
-                "Accounts (email, name, password hash); kept until the account is deleted.",
-                DataCategory::Basic,
-                Keep::UntilDeleted,
-            ),
-            RetentionPolicy::new(
-                "auth.sessions",
-                "Sign-in sessions and refresh tokens (hashed).",
-                DataCategory::Security,
-                Keep::Days(days.max(1)),
-            )
-            .setting(config::SESSION_IDLE_MINUTES.name),
-            RetentionPolicy::new(
-                "auth.phones",
-                "Verified phone number of an account and the number waiting for its code (the code only hashed); \
-                 kept until the owner removes it or the account is deleted.",
-                DataCategory::Basic,
-                Keep::UntilDeleted,
-            ),
-        ]
+        self.config.as_ref().map(retention::policies).unwrap_or_default()
     }
 }
 

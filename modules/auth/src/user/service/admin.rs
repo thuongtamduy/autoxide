@@ -1,5 +1,5 @@
 //! Việc quản trị viên làm trên tài khoản NGƯỜI KHÁC (đổi tên, khoá / mở, xoá, đặt mật khẩu đầu, đăng xuất mọi nơi; người
-//! dùng cuối: đổi tên, khoá / mở). Mọi chốt phân quyền của các việc này ở đây — permission, "không tác động lên người
+//! dùng cuối: đổi tên, khoá / mở, xoá). Mọi chốt phân quyền của các việc này ở đây — permission, "không tác động lên người
 //! quyền cao hơn" (`require_covers`), xác nhận lại (step-up) — để REST và tool MCP gọi cùng một hàm, không chép tay chốt ở
 //! hai nơi (luật kiến trúc 5 và 8).
 
@@ -108,14 +108,41 @@ impl<'a> UserAdmin<'a> {
         expected: Option<Timestamp>,
     ) -> Result<User, Error> {
         principal.require(&END_USERS_MANAGE)?;
-        let found = self.users.get_latest(tenant, id).await?;
-        if !found.as_ref().is_some_and(|user| user.realm == Realm::EndUser) {
-            return Err(end_user_not_found(id));
-        }
+        self.require_end_user(tenant, id).await?;
         self.require_fresh_to_enable(tenant, principal, &END_USERS_MANAGE, id, changes.disabled)
             .await?;
         require_personal_ready(principal, id)?;
         self.users.update(tenant, Actor::from(principal), id, changes, expected).await
+    }
+
+    /// Xoá hẳn tài khoản người dùng cuối `id` (`DELETE /end-users/{id}`, tool `delete_end_user`): họ yêu cầu xoá dữ liệu
+    /// bằng giấy hay trực tiếp. Cùng đường với tự xoá (event cho mọi module); đòi xác nhận lại như xoá nhân sự.
+    pub(crate) async fn delete_end_user(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        // Người dùng cuối là của cả khách, không thuộc nút nào; xoá không hoàn tác được, nên quyền chỉ ở một nhánh không đủ.
+        principal.require_at_root(&END_USERS_MANAGE)?;
+        self.require_end_user(tenant, id).await?;
+        principal.require_fresh(&END_USERS_MANAGE)?;
+        let deleted = self.users.delete(tenant, Actor::from(principal), id).await;
+        // Vừa bị người khác (hay chính họ) xoá sau bước kiểm trên: cùng mã lỗi như không có từ đầu.
+        deleted.map_err(|error| match error.code() {
+            "auth.user_not_found" => end_user_not_found(id),
+            _ => error,
+        })
+    }
+
+    /// `auth.end_user_not_found` khi `id` không phải người dùng cuối của khách (nhân sự: quản lý ở `/users`).
+    async fn require_end_user(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
+        let found = self.users.get_latest(tenant, id).await?;
+        if found.is_some_and(|user| user.realm == Realm::EndUser) {
+            Ok(())
+        } else {
+            Err(end_user_not_found(id))
+        }
     }
 
     /// `Ok` khi `id` không phải tài khoản dịch vụ (người thật, hay không có — bước sau báo 404 như thường); tài khoản

@@ -716,6 +716,8 @@ pub use guard::SettingGuard;
 pub(crate) use links::LinkTrust;
 pub use links::{DOMAIN_GROUP, LINK_GROUP, SiteLinks};
 pub(crate) use rest::{PlatformSettings, routes};
-pub use stale::{StaleReport, StaleSetting, StaleTenantSettings};
+pub use stale::StaleTenantSettings;
+#[cfg(feature = "unstable")]
+pub use stale::{StaleReport, StaleSetting};
 pub(crate) use system::SettingSystem;
 pub(crate) use tools::{platform_tools, tools};

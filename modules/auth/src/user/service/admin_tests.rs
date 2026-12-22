@@ -4,7 +4,10 @@
 //! REST. Cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
@@ -159,6 +162,9 @@ async fn xoa_va_mo_lai_tai_khoan_doi_xac_nhan_lai() {
         let (status, _, body) =
             call(&app, "DELETE", &format!("/users/{carol}"), Some(&old), None).await;
         assert_refused(status, &body, expected);
+        let (status, _, body) =
+            call(&app, "DELETE", &format!("/end-users/{ann}"), Some(&old), None).await;
+        assert_refused(status, &body, expected);
         // Đổi tên, khoá thì không đòi.
         let rename = json!({"name": "Ann B"});
         let (status, _, body) =
@@ -170,6 +176,7 @@ async fn xoa_va_mo_lai_tai_khoan_doi_xac_nhan_lai() {
             ("auth.update_end_user", json!({"id": ann, "disabled": false})),
             ("auth.update_user", json!({"id": bob, "disabled": false})),
             ("auth.delete_user", json!({"id": carol})),
+            ("auth.delete_end_user", json!({"id": ann})),
         ] {
             let answer = client.call_tool(tool(name, input)).await.unwrap();
             assert_eq!(answer.is_error, Some(true), "{name}: {answer:?}");
@@ -193,6 +200,91 @@ async fn xoa_va_mo_lai_tai_khoan_doi_xac_nhan_lai() {
         let (status, _, body) =
             call(&app, "DELETE", &format!("/users/{carol}"), Some(&fresh), None).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhân sự xoá tài khoản người dùng cuối theo yêu cầu của họ: đúng permission, chỉ người dùng cuối của khách mình, cùng
+/// event với tự xoá (mọi module dọn dữ liệu), phiên của họ chết theo. REST và MCP.
+#[tokio::test]
+async fn xoa_nguoi_dung_cuoi() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let end_user = async |tenant: &TenantContext, email: &str| {
+            let input = NewUser {
+                email: email.to_owned(),
+                name: "Ann".to_owned(),
+                password: Some(PASSWORD.to_owned()),
+            };
+            services.users.create_end_user(tenant, Actor::system(), input).await.unwrap().id
+        };
+        let ann = end_user(&tenant, "ann@example.com").await;
+        let eve = end_user(&tenant, "eve@example.com").await;
+        let elsewhere = TenantContext::new(
+            TenantId::from_uuid(Uuid::now_v7()),
+            "shop-b",
+            "Shop B",
+            TenantStatus::Active,
+            MAIN_PLACEMENT,
+            services.database.clone(),
+        );
+        let theirs = end_user(&elsewhere, "ann@example.com").await;
+        let login = json!({"email": "ann@example.com", "password": PASSWORD, "realm": "end_user"});
+        let (status, _, session) = call(&app, "POST", "/login", None, Some(login)).await;
+        assert_eq!(status, StatusCode::OK, "{session}");
+        let session = format!("Bearer {}", session["data"]["access_token"].as_str().unwrap());
+        let path = |id: Uuid| format!("/end-users/{id}");
+
+        // Quyền quản lý nhân sự không phải quyền này; người dùng cuối khác cũng không xoá được.
+        let low = manager(&app, &services).await;
+        for who in [&low, &session] {
+            let (status, _, body) = call(&app, "DELETE", &path(eve), Some(who), None).await;
+            assert_refused(status, &body, (StatusCode::FORBIDDEN, "permission_denied"));
+        }
+
+        stale_admin(&app, &services).await;
+        let admin = bearer(&app, "root@example.com", PASSWORD).await;
+        let client = app.mcp(admin.trim_start_matches("Bearer ")).await.unwrap();
+        // Nhân sự, người của khách khác: như không có, ở cả hai đường.
+        let bob = staff(&services, "bob@example.com").await;
+        for id in [bob, theirs] {
+            let (status, _, body) = call(&app, "DELETE", &path(id), Some(&admin), None).await;
+            assert_refused(status, &body, (StatusCode::NOT_FOUND, "auth.end_user_not_found"));
+            let refused = client.call_tool(tool("auth.delete_end_user", json!({"id": id})));
+            let refused = refused.await.unwrap().structured_content.unwrap();
+            assert_eq!(refused["code"], "auth.end_user_not_found", "{refused}");
+        }
+        assert!(services.users.get_latest(&tenant, bob).await.unwrap().is_some());
+        assert!(services.users.get_latest(&elsewhere, theirs).await.unwrap().is_some());
+
+        let (status, _, body) = call(&app, "DELETE", &path(ann), Some(&admin), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let (status, _, _) = call(&app, "GET", "/me", Some(&session), None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "phiên của người đã xoá");
+        let (status, _, body) = call(&app, "DELETE", &path(ann), Some(&admin), None).await;
+        assert_refused(status, &body, (StatusCode::NOT_FOUND, "auth.end_user_not_found"));
+        let deleted = client.call_tool(tool("auth.delete_end_user", json!({"id": eve})));
+        let deleted = deleted.await.unwrap();
+        assert_ne!(deleted.is_error, Some(true), "{deleted:?}");
+        client.cancel().await.unwrap();
+
+        // Một event `auth.user_deleted` cho mỗi người, ghi ai xoá, chỉ mang id.
+        let sql = "SELECT payload, actor_user_id FROM auth_events \
+             WHERE tenant_id = :tenant AND name = 'auth.user_deleted' ORDER BY id";
+        let events: Vec<(String, Option<Uuid>)> =
+            tenant.db().read_latest().sql(sql).all().await.unwrap();
+        let root = services.users.find_by_email(&tenant, "root@example.com").await.unwrap();
+        let root = root.unwrap().id;
+        assert_eq!(events.len(), 2, "{events:?}");
+        for ((payload, actor), id) in events.iter().zip([ann, eve]) {
+            assert_eq!(
+                serde_json::from_str::<Value>(payload).unwrap(),
+                json!({"before": {"id": id}})
+            );
+            assert_eq!(*actor, Some(root));
+        }
     })
     .await
     .unwrap();

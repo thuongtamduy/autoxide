@@ -1,29 +1,42 @@
 //! Sending mail: a shared trait so any module can send mail without depending on how it is sent.
 //!
-//! One module (`mail`) publishes `dyn Mailer`; a module that needs to send mail gets it with
-//! `context.require::<dyn Mailer>()` (registered AFTER module `mail`). `send` only puts the mail into the
-//! queue and returns at once: sending runs in the background, and temporary errors are retried. When
-//! the receiving server flatly rejects the RECIPIENT ADDRESS ITSELF (SMTP 5xx with extended code `5.1.x` /
-//! `5.2.x`: no mailbox …) the mail is not retried and the event [`DELIVERY_FAILED`] is emitted. Any other permanent error is a sender-side error: it is retried and then goes to the dead-letter
-//! queue.
+//! One module (`mail`) publishes `dyn Mailer`; a module that sends mail takes it in `start` with
+//! `context.require::<dyn Mailer>()` (registered AFTER module `mail`). Both ways to send only put the mail into the
+//! queue and return at once; sending runs in the background, and temporary errors are retried:
+//!
+//! - [`Mailer::send_in`]: in the module's own write transaction. The mail exists exactly when the change it is about
+//!   is committed. Use it for mail that follows from a write.
+//! - [`Mailer::send`]: on its own, outside any transaction.
+//!
+//! When the receiving server flatly rejects the RECIPIENT ADDRESS ITSELF (SMTP 5xx with extended code `5.1.x` /
+//! `5.2.x`: no mailbox…) the mail is not retried and the event [`DELIVERY_FAILED`] is emitted. Any other permanent
+//! error is a sender-side error: it is retried and then goes to the dead-letter queue.
 
 use uuid::Uuid;
 
 use crate::access::{Principal, PrincipalSnapshot};
+use crate::db::TenantTx;
 use crate::error::{Error, FieldError};
 use crate::i18n::{Language, Translations};
 use crate::tenancy::TenantContext;
 
-/// Event emitted when the receiving server flatly rejects a mail. Payload:
-/// `{"to": "<address>", "dedupe_key": "<sender key>" | null, "code": "<SMTP code>",
-/// "enhanced": "<enhanced status>" | null, "hard": <bool>}`. `hard` is true only when the address itself does
-/// not work (enhanced status 5.1.1, 5.1.2, 5.1.3, 5.1.6 or 5.1.10); a mailing-list module of your own
-/// stops sending to the address only then. Events written before `hard` existed lack it: treat a missing
-/// `hard` as false (mark that one mail failed, do not stop sending to the address).
+/// Event emitted when the receiving server flatly rejects a mail for one recipient. Payload:
+///
+/// - `message_id`: the row of the mail log (`GET /api/v1/mail/messages/{id}`, masked recipient);
+/// - `user_id`: the account the mail went to ([`Mail::to_user`]), or `null`;
+/// - `dedupe_key`: the sender's own key ([`Mail::dedupe_key`]), or `null`;
+/// - `code`, `enhanced`: the SMTP code and the enhanced status (or `null`);
+/// - `hard`: `true` only when the address itself does not work (enhanced status 5.1.1, 5.1.2, 5.1.3, 5.1.6 or 5.1.10):
+///   stop mailing it only then, otherwise mark that one mail failed;
+/// - `copy`: `to`, `cc` or `bcc`, which recipient of the mail it was.
+///
+/// The address is never in the payload (events are kept and sent to webhooks after a person's data is deleted). A module
+/// that must know which of its recipients bounced gives each mail a `dedupe_key` it can look up, such as the ID of its
+/// own row for that send, never the address, and finds the recipient from the key it gets back. A mail with a private
+/// recipient emits no event.
 pub const DELIVERY_FAILED: &str = "mail.delivery_failed";
 
-/// Extra headers that may be set (compared case-insensitively). Other headers are set by the
-/// mail sender itself (`From`, `To`, `Subject`, `Message-ID`…).
+// Header bên gửi được đặt thêm (so không phân biệt hoa thường); header khác do bộ gửi tự đặt.
 pub(crate) const ALLOWED_HEADERS: [&str; 4] =
     ["List-Unsubscribe", "List-Unsubscribe-Post", "List-Id", "Auto-Submitted"];
 
@@ -49,10 +62,13 @@ pub struct Mail {
     pub html: Option<String>,
     /// Replies go to this address (e.g. the form submitter) instead of the sending address.
     pub reply_to: Option<String>,
-    /// Extra headers, only those in [`ALLOWED_HEADERS`] (e.g. `List-Unsubscribe` of a mailing list).
+    /// Extra headers (name, value): only `List-Unsubscribe`, `List-Unsubscribe-Post`, `List-Id` and `Auto-Submitted`;
+    /// the sender sets the others itself. `List-Unsubscribe…` goes to the `to` recipient only, not to copies.
     pub headers: Vec<(String, String)>,
-    /// Dedupe key: a later mail with the same key as one already queued is dropped (e.g. the ID of a
-    /// mailing-list send, so a rerun does not send twice). Included in the [`DELIVERY_FAILED`] event.
+    /// Dedupe key: a later mail of the tenant with the same key as one already queued is dropped (e.g. the ID of the
+    /// module's row for this send, so a rerun does not send twice). Write it `<module>.<kind of mail>:<id>`: the part
+    /// before the first `:` names the kind of mail in the mail log. Included in the [`DELIVERY_FAILED`] event, so it
+    /// must hold no address or other personal data.
     pub dedupe_key: Option<String>,
     /// Ids of files of the `files` module to attach. Requires [`on_behalf_of`](Self::on_behalf_of).
     pub attachments: Vec<Uuid>,
@@ -170,31 +186,33 @@ impl Mail {
     }
 
     /// Sets the HTML body.
-    pub fn html(mut self, html: String) -> Self {
-        self.html = Some(html);
+    pub fn html(mut self, html: impl Into<String>) -> Self {
+        self.html = Some(html.into());
         self
     }
 
     /// Sets the address replies go to.
-    pub fn reply_to(mut self, reply_to: String) -> Self {
-        self.reply_to = Some(reply_to);
+    pub fn reply_to(mut self, reply_to: impl Into<String>) -> Self {
+        self.reply_to = Some(reply_to.into());
         self
     }
 
-    /// Adds one extra header; only names in [`ALLOWED_HEADERS`] are sent.
+    /// Adds one extra header; any other name than those of the field [`headers`](Self::headers) is refused when the
+    /// mail is sent.
     pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.headers.push((name.into(), value.into()));
         self
     }
 
     /// Sets the key that keeps the same mail from being queued twice.
-    pub fn dedupe_key(mut self, dedupe_key: String) -> Self {
-        self.dedupe_key = Some(dedupe_key);
+    pub fn dedupe_key(mut self, dedupe_key: impl Into<String>) -> Self {
+        self.dedupe_key = Some(dedupe_key.into());
         self
     }
 
-    /// Errors of extra headers: a name outside [`ALLOWED_HEADERS`], a value containing a line break
+    /// Errors of extra headers: a name that is not allowed, a value containing a line break
     /// (header injection) or longer than 998 characters (the RFC 5322 single-line limit).
+    #[autoxide_macros::unstable_pub]
     pub fn header_problems(&self) -> Vec<FieldError> {
         let mut problems = Vec::new();
         for (index, (name, value)) in self.headers.iter().enumerate() {
@@ -220,14 +238,48 @@ impl Mail {
     }
 }
 
-/// The program's mail sender.
+/// The program's mail sender: `context.require::<dyn Mailer>()` in `start`. For a sandbox tenant the kernel holds back
+/// mail to people who may not enter the sandbox, whichever way it is sent.
 #[async_trait::async_trait]
 pub trait Mailer: Send + Sync {
     /// Queues `mail` of tenant `tenant` for sending (the mail server is chosen by the tenant's configuration).
     /// Errors when a recipient address is malformed (`validation_failed`, field `to`, `cc[i]` or `bcc[i]`), when an
     /// attachment cannot be read by [`Mail::on_behalf_of`], or when the queue cannot be written. A sender that cannot
     /// deliver copies or attachments must refuse such a mail, never drop them silently.
+    ///
+    /// Opens a write transaction of its own: never call it while holding one (SQLite has a single writer, so it would
+    /// wait for itself). Mail that follows from a write goes through [`send_in`](Self::send_in).
     async fn send(&self, tenant: &TenantContext, mail: Mail) -> Result<(), Error>;
+
+    /// Like [`send`](Self::send), as part of `transaction`, a write transaction of `tenant`: the mail is queued once the
+    /// transaction commits, and never when it rolls back.
+    ///
+    /// Malformed addresses, headers and too many recipients or attachments are errors here, as in `send`. What needs
+    /// more than the mail itself is checked after the commit, in the background: attachments that cannot be read
+    /// then put the mail in the dead-letter queue, and mail to an account ([`Mail::to_user`]) deleted meanwhile is
+    /// dropped. A sandbox tenant's mail that is held back is not checked. A mail with a private recipient
+    /// ([`Mail::private_recipient`]) and a transaction of another tenant are refused as programming mistakes
+    /// (`internal_error`); the content of a private mail may not wait in the job queue, so use `send` for it.
+    ///
+    /// ```
+    /// use autoxide_kernel::error::Error;
+    /// use autoxide_kernel::mail::{Mail, Mailer};
+    /// use autoxide_kernel::tenancy::TenantContext;
+    ///
+    /// async fn subscribe(mailer: &dyn Mailer, tenant: &TenantContext, email: &str) -> Result<(), Error> {
+    ///     let transaction = tenant.db().begin_write().await?;
+    ///     // …insert the subscriber with `transaction`…
+    ///     let mail = Mail::new(email, "Confirm your address", "Open the link to confirm.");
+    ///     mailer.send_in(&transaction, tenant, mail).await?;
+    ///     transaction.commit().await
+    /// }
+    /// ```
+    async fn send_in(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        mail: Mail,
+    ) -> Result<(), Error>;
 }
 
 /// Mail template: the English subject and body live in code (with `{name}` placeholders), the
@@ -235,7 +287,7 @@ pub trait Mailer: Send + Sync {
 /// `<key>.text` (`cargo xtask check` verifies they are complete).
 ///
 /// ```
-/// use autoxide_kernel::unstable::mail::MailTemplate;
+/// use autoxide_kernel::mail::MailTemplate;
 ///
 /// const WELCOME: MailTemplate = MailTemplate::new(
 ///     "notes.mail.welcome",
@@ -250,7 +302,7 @@ pub struct MailTemplate {
     text: &'static str,
 }
 
-/// Subject and body after filling in, in one language.
+/// Subject and body of a [`MailTemplate`] after filling in, in one language.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Rendered {
@@ -259,11 +311,12 @@ pub struct Rendered {
 }
 
 impl MailTemplate {
-    /// `key`: `<module>.mail.<name>`.
+    /// The template with key `key` (`<module>.mail.<name>`) and its English subject and body.
     pub const fn new(key: &'static str, subject: &'static str, text: &'static str) -> Self {
         MailTemplate { key, subject, text }
     }
 
+    /// The key, `<module>.mail.<name>`.
     pub fn key(&self) -> &'static str {
         self.key
     }
@@ -287,7 +340,7 @@ impl MailTemplate {
         Rendered { subject: pick("subject", self.subject), text: pick("text", self.text) }
     }
 
-    /// Builds a [`Mail`] addressed to `to`.
+    /// Builds a [`Mail`] addressed to `to`, filled in like [`render`](Self::render).
     pub fn mail(
         &self,
         to: &str,

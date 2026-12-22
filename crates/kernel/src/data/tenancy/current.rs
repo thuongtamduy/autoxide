@@ -14,7 +14,8 @@ pub struct CurrentTenant {
     pub slug: String,
     pub name: String,
     pub status: String,
-    /// Read-only: data can be read but every change is refused with `403 tenant_read_only`.
+    /// Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at
+    /// any time (withdraw consent, refuse mail, have their data deleted).
     /// Always present.
     #[serde(default)]
     #[schema(required = true)]

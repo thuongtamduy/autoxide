@@ -24,9 +24,9 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, Event, EventHandler, Subscription};
 use autoxide_kernel::i18n::{Language, Translations};
+use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
-use autoxide_kernel::unstable::throttle::Throttle;
+use autoxide_kernel::throttle::Throttle;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -511,7 +511,10 @@ impl SecurityMail {
             }
             name if name == <events::PhoneVerified as Event>::NAME => {
                 // SMS của tài khoản đi tới số mới: kẻ chiếm phiên (hay quản trị viên) đổi số thì chủ phải biết. Chỉ dạng
-                // che của số trong thư.
+                // che của số trong thư. Chủ tự chứng minh đúng số quản trị viên đã đặt hộ: số không đổi, không có gì để báo.
+                if payload["before"]["phone"] == payload["after"]["phone"] {
+                    return Ok(None);
+                }
                 params.push(("phone", masked_phone(&payload["after"]["phone"])));
                 (subject_user(event), PHONE_VERIFIED, default_dedupe)
             }

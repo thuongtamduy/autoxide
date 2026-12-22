@@ -31,8 +31,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantSetting};
+use autoxide_kernel::throttle::{Outcome, Throttle, address_key};
 use autoxide_kernel::time::Duration;
-use autoxide_kernel::unstable::throttle::{Outcome, Throttle, address_key};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

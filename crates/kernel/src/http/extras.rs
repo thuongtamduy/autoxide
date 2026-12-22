@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use super::{BodyLimit, Deprecation};
+use super::Deprecation;
 use crate::access::Authenticator;
 use crate::i18n::Translations;
 use crate::idempotency::IdempotencyStore;
@@ -28,8 +28,6 @@ pub struct Extras {
     pub deprecations: Vec<(&'static str, Deprecation)>,
     /// Names of experimental-tier modules: every one of their operations carries `x-stability`.
     pub experimental: Vec<&'static str>,
-    /// Request body limits specific to routes declared by modules: `(module name, declaration)`.
-    pub body_limits: Vec<(&'static str, BodyLimit)>,
     /// MCP tools of the modules, full names (`Modules::tools`). The `/mcp` endpoint is present
     /// when there is an `authenticator`.
     pub tools: Vec<crate::mcp::Tool>,
@@ -100,12 +98,6 @@ impl Extras {
     /// Sets the names of the experimental modules: their operations are marked `x-stability`.
     pub fn experimental(mut self, experimental: Vec<&'static str>) -> Self {
         self.experimental = experimental;
-        self
-    }
-
-    /// Sets the per-route request body limits: `(module name, declaration)`.
-    pub fn body_limits(mut self, body_limits: Vec<(&'static str, BodyLimit)>) -> Self {
-        self.body_limits = body_limits;
         self
     }
 

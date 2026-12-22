@@ -22,10 +22,11 @@ use std::sync::Arc;
 use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::security::{DataKeys, DataKeysOn, KeyKind};
-use autoxide_kernel::unstable::tenancy::{TenantDirectory, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use uuid::Uuid;
 
 use crate::entity::{AuditEntry, ChainHead, ChainedEntry, ForgottenSubject};

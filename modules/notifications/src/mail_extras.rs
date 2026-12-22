@@ -22,8 +22,8 @@
 use autoxide_files::api::Files;
 use autoxide_kernel::access::{Principal, PrincipalSnapshot};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::mail::Mail;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::mail::Mail;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

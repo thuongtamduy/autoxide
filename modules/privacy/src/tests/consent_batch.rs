@@ -1,13 +1,14 @@
 //! `has_consent_many` trả đúng như `has_consent` từng người: đồng ý, rút, chưa trả lời, trẻ em thiếu cha mẹ, đang phản
 //! đối, mục đích không dựa trên đồng ý, ID lặp — trên database gate đang chọn.
 
+use autoxide_kernel::privacy::{ConsentChannel, Subject, SubjectConsent, SubjectConsents};
 use autoxide_kernel::time::Date;
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 use uuid::Uuid;
 
 use super::{app, purpose, rest};
-use crate::api::{Consents, Subject, SubjectConsent, SubjectConsents};
+use crate::api::{Consents, Subjects};
 
 #[tokio::test]
 async fn hoi_theo_lo_tra_nhu_tung_nguoi() {
@@ -18,21 +19,28 @@ async fn hoi_theo_lo_tra_nhu_tung_nguoi() {
         let subjects = app.api::<dyn SubjectConsents>().unwrap();
         let tenant = app.default_tenant();
         let people: Vec<Uuid> = (0..8).map(|_| Uuid::now_v7()).collect();
-        let grant = |granted| SubjectConsent::new("marketing.email", granted, 1, "web");
+        let answer = |granted| {
+            if granted {
+                SubjectConsent::grant("marketing.email", 1, ConsentChannel::Web)
+            } else {
+                SubjectConsent::withdraw("marketing.email", ConsentChannel::Web)
+            }
+        };
         // 0: đồng ý; 1: đồng ý rồi rút; 2: chưa trả lời; 3: trẻ em tự đồng ý (thiếu cha mẹ); 4: đồng ý rồi phản đối;
         // 5..7: đồng ý.
         for index in [0, 1, 3, 4, 5, 6, 7] {
             let person = Subject::User(people[index]);
             if index == 3 {
-                subjects
+                app.api::<dyn Subjects>()
+                    .unwrap()
                     .record_birth_date(&tenant, &person, Date::new(2022, 1, 1).unwrap())
                     .await
                     .unwrap();
             }
-            subjects.record_subject_consent(&tenant, &person, grant(true)).await.unwrap();
+            subjects.record_subject_consent(&tenant, &person, answer(true)).await.unwrap();
         }
         subjects
-            .record_subject_consent(&tenant, &Subject::User(people[1]), grant(false))
+            .record_subject_consent(&tenant, &Subject::User(people[1]), answer(false))
             .await
             .unwrap();
         let object = json!({"user_id": people[4], "kind": "object", "channel": "email"});

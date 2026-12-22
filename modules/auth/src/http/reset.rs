@@ -8,8 +8,8 @@ use autoxide_kernel::http::{NoContent, Routes, Schema, State, ValidJson, Validat
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::response::Problem;
 use autoxide_kernel::routes;
+use autoxide_kernel::tenancy::OptionalTenant;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::tenancy::OptionalTenant;
 use serde::Deserialize;
 
 use super::HttpState;

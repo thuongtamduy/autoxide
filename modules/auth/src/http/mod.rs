@@ -9,6 +9,7 @@ pub(crate) mod delegations;
 pub(crate) mod email;
 pub(crate) mod end_users;
 pub(crate) mod guardrails;
+pub(crate) mod identity_verification;
 pub(crate) mod invitations;
 mod login_link;
 pub(crate) mod memberships;
@@ -60,6 +61,7 @@ pub(crate) struct HttpState {
     pub passkeys: Arc<crate::passkey::PasskeyService>,
     /// Số điện thoại đã xác minh của tài khoản.
     pub phones: Arc<crate::phone::PhoneService>,
+    pub identities: Arc<crate::identity_verification::IdentityVerificationService>,
     /// Cây tổ chức: cài đặt của khách (`auth.end_user_registration`…). `None`: app không có
     /// module `organizations`.
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
@@ -123,6 +125,7 @@ fn secret_routes() -> autoxide_kernel::http::Routes<Arc<HttpState>> {
         .merge(passkeys::login_routes())
         // Số điện thoại (dữ liệu cá nhân) và hạn của mã một lần: lớp idempotency không giữ lại.
         .merge(phone::routes())
+        .merge(identity_verification::routes())
         .merge(reauth::routes())
         .merge(login_link::routes())
         .merge(oidc::routes())
@@ -221,8 +224,8 @@ pub(crate) mod test_support {
 
     use autoxide_kernel::access::Permission;
     use autoxide_kernel::event::Actor;
+    use autoxide_kernel::mail::Mailer;
     use autoxide_kernel::module::{Manifest, Module};
-    use autoxide_kernel::unstable::mail::Mailer;
     use autoxide_testkit::http::{Method, StatusCode};
     use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
     use serde_json::Value;

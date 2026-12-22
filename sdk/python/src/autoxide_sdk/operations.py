@@ -806,6 +806,26 @@ class Operations:
             self._call('post', '/api/v1/auth/users', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_delete_end_user(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/end-users/{id}`: Delete an end-user account and everything it owns.
+
+        For a person who asks to have their data deleted; signed in, they do it themselves with `DELETE /api/v1/auth/me`.
+        Requires `auth.end_users.manage` for the whole tenant and a recent sign-in (step-up). Data kept by other modules is deleted shortly after.
+        This cannot be undone; to only stop someone from signing in, disable the account with
+        `PATCH /api/v1/auth/end-users/{id}` instead. Also works while the tenant is read-only.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/end-users/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def auth_delete_my_identity(
         self,
         id: str,
@@ -1156,6 +1176,20 @@ class Operations:
             self._call('get', '/api/v1/auth/end-users/{id}', path_params={'id': id}),
         )
 
+    def auth_get_identity_verification(
+        self,
+    ) -> IdentityVerificationResponse:
+        """`GET /api/v1/auth/me/identity-verification`: Your identity verification.
+
+        Any signed-in user, for their own account: whether and how an identity provider verified who they are. The server
+        keeps no identification number, name or birth date. You verify with the module that connects a provider, when the
+        server has one, or by showing your documents to staff.
+        """
+        return cast(
+            'IdentityVerificationResponse',
+            self._call('get', '/api/v1/auth/me/identity-verification'),
+        )
+
     def auth_get_mfa(
         self,
     ) -> MfaStatusResponse:
@@ -1315,6 +1349,19 @@ class Operations:
         return cast(
             'UserResponse',
             self._call('get', '/api/v1/auth/users/{id}', path_params={'id': id}),
+        )
+
+    def auth_get_user_identity_verification(
+        self,
+        id: str,
+    ) -> IdentityVerificationResponse:
+        """`GET /api/v1/auth/users/{id}/identity-verification`: A user's identity verification.
+
+        Requires `auth.identity_verifications.read`. For staff and end-user accounts.
+        """
+        return cast(
+            'IdentityVerificationResponse',
+            self._call('get', '/api/v1/auth/users/{id}/identity-verification', path_params={'id': id}),
         )
 
     def auth_get_user_memberships(
@@ -2306,6 +2353,27 @@ class Operations:
             self._call('delete', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def auth_remove_user_identity_verification(
+        self,
+        id: str,
+        *,
+        method: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/users/{id}/identity-verification`: Remove a user's identity verification.
+
+        Requires `auth.identity_verifications.manage`, and every permission the user has (you cannot act on someone with
+        more power than you). For a verification that is wrong (`method` names it), or when the person withdraws their
+        consent (all of them, without `method`). It stops counting at once; the event `auth.identity_verification_removed`
+        says so for each. The provider is not told. Without `method`, succeeds also when there is nothing to
+        remove. An AI agent's call waits
+        for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/users/{id}/identity-verification', path_params={'id': id}, query={'method': method}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def auth_remove_user_passkey(
         self,
         id: str,
@@ -3103,7 +3171,8 @@ class Operations:
         Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than
         you). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,
         with no code sent; a number waiting for a code is dropped. The user gets a security mail, and the
-        `auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).
+        `auth.phone_verified` event says `after.by_administrator: true`. Setting the number the user already verified
+        themselves keeps it so (`verified_by: sms`) and records no event. An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(
             'PhoneResponse | dict[str, Any]',
@@ -3187,8 +3256,8 @@ class Operations:
         `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server; a tenant sends at most
         `AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` (default 200) codes per hour in all. When the SMS
         provider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still
-        counts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
-        you.
+        counts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. When your verified number changes, a security
+        mail tells you. A number an administrator set for you can be verified the same way (`verified_by` then becomes `sms`).
         """
         return cast(
             'PhoneResponse',
@@ -3319,6 +3388,26 @@ class Operations:
         return cast(
             'UserResponse',
             self._call('patch', '/api/v1/auth/users/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def auth_verify_user_identity_in_person(
+        self,
+        id: str,
+        *,
+        body: VerifyInPersonRequest,
+        idempotency_key: str | None = None,
+    ) -> IdentityVerificationResponse:
+        """`PUT /api/v1/auth/users/{id}/identity-verification/in-person`: Record that you compared a user's identity documents.
+
+        Requires `auth.identity_verifications.verify`, a session (not an API key or an app's token) signed in or confirmed
+        recently (`POST /api/v1/auth/me/reauth`), and every permission the user has. For staff who had the person and their documents in front of them: the account gets the method `in_person`
+        with `by_owner: false`, the kind of document, the time and your account; doing it again replaces that. Nothing written
+        on the document is taken. You cannot do it for yourself, nor in a tenant where you have no account. The event
+        `auth.identity_verified` records it. Whether this method is enough is for each module, and the law it applies.
+        """
+        return cast(
+            'IdentityVerificationResponse',
+            self._call('put', '/api/v1/auth/users/{id}/identity-verification/in-person', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def files_cancel_upload(
@@ -5534,7 +5623,10 @@ class Operations:
         the current record. Each write needs the permission of its endpoint. Each write counts as one
         request against the rate limits (per address, per API key, per tenant), on top of the batch
         request: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its
-        result and is not run; send it again later with the same key.
+        result and is not run; send it again later with the same key. The answer of the batch
+        itself is not kept. With the results in hand, send again only the writes that answered `429` or
+        `503`; if the answer was lost, send the whole batch again. Either way use a new `Idempotency-Key`
+        header and keep the `idempotency_key` of each write.
         """
         return cast(
             'list[BatchResult]',
@@ -6557,7 +6649,8 @@ class Operations:
         `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
         mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
         recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+        tenant is read-only: a person may refuse mail at any time. Only POST: a link
         scanner that GETs the address unsubscribes nobody.
         """
         return cast(
@@ -7051,8 +7144,11 @@ class Operations:
         """`POST /api/v1/privacy/requests/{id}/close`: Close a request as completed or rejected.
 
         Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
-        `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
-        closes the person's open requests by itself. A closed request cannot be reopened. Requires
+        `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by
+        deleting the account (`DELETE /api/v1/auth/users/{id}` for staff, `DELETE /api/v1/auth/end-users/{id}` for an end
+        user) or, for a person without one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); each closes the
+        person's open requests by itself. Closing it here as `completed` is for a deletion done in part. A closed request
+        cannot be reopened. Requires
         `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
         """
         return cast(
@@ -7152,18 +7248,20 @@ class Operations:
         self,
         id: str,
         *,
+        body: SubjectDataRequest,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
-        """`DELETE /api/v1/privacy/subjects/{id}`: Erase a data subject without an account.
+        """`POST /api/v1/privacy/subjects/{id}/erase`: Erase a data subject without an account.
 
-        Their identifier (the email or phone number no longer finds them), birth date and current consents are removed;
-        the consent history stays under the bare id as proof. Event `privacy.subject_erased` tells other modules. For a
-        user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call waits
-        for a person's approval (202).
+        Every other module erases what it holds about them, then their identifier (the email or phone number no longer finds
+        them), birth date and current consents are removed and their open requests closed; the consent history stays under
+        the bare id as proof. If a module fails, the subject stays and `503 kernel.subject_data_failed` names it: send the same call
+        again to finish (for an AI agent, with a new approval). For a user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI
+        agent's call waits for a person's approval (202).
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/privacy/subjects/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('post', '/api/v1/privacy/subjects/{id}/erase', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_export_dossier(
@@ -7201,15 +7299,20 @@ class Operations:
     def privacy_export_subject(
         self,
         id: str,
-    ) -> SubjectExport:
-        """`GET /api/v1/privacy/subjects/{id}/export`: Export what the module keeps about a data subject without an account.
+        *,
+        body: SubjectDataRequest,
+        idempotency_key: str | None = None,
+    ) -> SubjectExport | dict[str, Any]:
+        """`POST /api/v1/privacy/subjects/{id}/export`: Export everything held about a data subject without an account.
 
-        Their kind, birth date and consent history (never an email or phone number: the module keeps only a keyed hash).
-        For a user, export through the account instead. Requires `privacy.requests.export` for the whole tenant.
+        Their kind, birth date, consent history and requests, and what every other module holds about them, to send to them.
+        Recorded in the audit log. For a user, export through the account instead. Requires `privacy.requests.export` for
+        the whole tenant. The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets
+        `409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).
         """
         return cast(
-            'SubjectExport',
-            self._call('get', '/api/v1/privacy/subjects/{id}/export', path_params={'id': id}),
+            'SubjectExport | dict[str, Any]',
+            self._call('post', '/api/v1/privacy/subjects/{id}/export', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_extend_privacy_request(
@@ -7785,7 +7888,8 @@ class Operations:
         """`PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`: Record a consent or withdrawal of a data subject, or of a child's parent or guardian.
 
         For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a
-        child. A withdrawal by anyone ends both the person's and the guardian's consent. Requires `privacy.consents.record`
+        child. A withdrawal by anyone ends both the person's and the guardian's consent, and can be recorded while the tenant
+        is read-only. Requires `privacy.consents.record`
         for the whole tenant.
         """
         return cast(
@@ -7804,6 +7908,7 @@ class Operations:
         """`PUT /api/v1/privacy/users/{user_id}/consents/{purpose_id}`: Record a consent or withdrawal a person gave on another channel.
 
         For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.
+        Recording a withdrawal also works while the tenant is read-only.
         Requires `privacy.consents.record` for the whole tenant.
         """
         return cast(
@@ -7893,7 +7998,7 @@ class Operations:
 
         `granted: true` consents to the notice version you read, which must be the one in use; `granted: false`
         refuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done
-        before. Any signed-in user, for themselves.
+        before. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves.
         """
         return cast(
             'ConsentStateResponse',

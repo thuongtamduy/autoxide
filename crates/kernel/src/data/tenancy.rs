@@ -14,7 +14,7 @@
 //!   to a verified domain goes straight to the tenant.
 //! - Moving a tenant between placements ([`TenantMoves`], `moves.rs`): `shared` ↔ `dedicated`, safe to rerun
 //!   after a failure midway.
-//! - The token in an email link that carries the tenant ([`link_token`], [`resolve_link_token`],
+//! - The token in an email link that carries the tenant ([`link_token`], [`TenantDirectory::resolve_link_token`],
 //!   [`OptionalTenant`]): clicking a link on the main domain still reaches the right tenant.
 //!
 //! The control-plane tables (`kernel_tenants`, `kernel_placements`, `kernel_tenant_domains`) are created by the
@@ -32,7 +32,6 @@ pub(crate) mod erasure;
 pub(crate) mod errors;
 pub(crate) mod exports;
 pub(crate) mod lease;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod link_token;
 pub(crate) mod migration_runs;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
@@ -45,6 +44,7 @@ pub(crate) mod placements;
 pub(crate) mod registry;
 pub(crate) mod relocate;
 pub(crate) mod request;
+mod request_domain;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod sandbox;
 pub(crate) mod settings;
@@ -62,11 +62,13 @@ use crate::database::Database;
 use crate::error::Error;
 
 // Hạng ổn định (`xtask/stable-surface.txt`): ngữ cảnh khách, ID, cây tổ chức, khởi tạo dữ liệu khách mới, thiết lập
-// theo khách, và `migration` (nâng bảng lên dạng theo khách).
+// theo khách, token trong link của thư và link theo khách, cửa sang khách khác, và `migration` (nâng bảng lên dạng theo khách).
 pub use admin::TenantSeed;
-pub use directory::CrossTenant;
+pub use directory::{CrossTenant, TenantDirectory};
+pub use link_token::{OptionalTenant, link_token, split_link_token};
 pub use org_tree::{OrgTree, root_of};
-pub use settings::{SettingValue, TenantSetting, TenantSettings, parsed_setting};
+pub use request_domain::RequestDomain;
+pub use settings::{SettingValue, SiteLinks, TenantSetting, TenantSettings, parsed_setting};
 
 // Phần thử nghiệm (mở ra ngoài ở `crate::unstable::tenancy`) và nội bộ (`crate::host::tenancy`, chỉ binary dùng);
 // ở đây chỉ những tên mã trong kernel gọi `tenancy::X`.
@@ -76,11 +78,10 @@ pub(crate) use admin::{
 };
 pub(crate) use config::TenancyConfig;
 pub(crate) use current::CurrentTenant;
-pub(crate) use directory::TenantDirectory;
 pub(crate) use domains::{DOMAINS_MANAGE, DnsTxtLookup, TenantDomains, normalize_domain};
 pub(crate) use erasure::{BeforeTenantErased, TENANTS_DELETE};
 pub(crate) use exports::{DATA_EXPORT, TenantExports};
-pub(crate) use link_token::{OptionalTenant, link_token, resolve_link_token};
+pub(crate) use link_token::resolve_link_token;
 pub(crate) use migration_runs::PlacementMigrationQueue;
 
 /// The `kernel.placements` check of `autoxide doctor`.
@@ -102,7 +103,7 @@ pub(crate) use relocate::{
 };
 pub(crate) use request::{SignedInTenant, TENANT_HEADER, TenantHint};
 pub(crate) use sandbox::{SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, TenantKind};
-pub(crate) use settings::{PUBLIC_URL, SETTINGS_MANAGE, SettingSystem, SiteLinks};
+pub(crate) use settings::{PUBLIC_URL, SETTINGS_MANAGE, SettingSystem};
 pub(crate) use status::{
     DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,
     TenantStatus, ensure_serving,
@@ -444,21 +445,18 @@ pub(crate) fn test_tenant() -> TenantContext {
     TenantContext::default_on(Database::detached())
 }
 
-/// Marks a route that can still write when the tenant is read-only: login, refresh / end session, password
-/// reset, links in email (confirm, unsubscribe: withdrawing consent must always work), data export. A module
-/// attaches it with `Routes::allowed_while_read_only` on the routes that hold exactly those endpoints.
+/// On a request that can still write when the tenant is read-only: login, refresh / end session, password
+/// reset, links in email (confirm, unsubscribe: withdrawing consent must always work), data export. A module marks the
+/// routes that hold exactly those endpoints with `Routes::allowed_while_read_only`; the kernel puts this on their
+/// requests (`http::route_marks`).
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct AllowedWhileReadOnly;
-
-/// Layer that attaches [`AllowedWhileReadOnly`] to the routes added to the router before it.
-pub(crate) fn allowed_while_read_only() -> axum::Extension<AllowedWhileReadOnly> {
-    axum::Extension(AllowedWhileReadOnly)
-}
 
 /// Checks whether a request (`method`, `extensions`) is allowed for `tenant`: a read-only tenant accepts
 /// only `GET`, `HEAD`, `OPTIONS`, and routes marked [`AllowedWhileReadOnly`]; anything else gets
 /// `tenant_read_only`. The kernel calls it where the request's tenant is resolved (extractors
-/// `TenantContext`, `OptionalTenant`); MCP tools check by the tool's `read_only` flag.
+/// `TenantContext`, `OptionalTenant`); MCP tools check by the tool's `read_only` and
+/// `allowed_while_read_only` marks.
 pub(crate) fn ensure_writable(
     tenant: &TenantContext,
     method: &axum::http::Method,

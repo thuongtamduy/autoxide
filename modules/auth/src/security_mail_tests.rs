@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler as _, Outbox};
+use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -299,6 +299,15 @@ struct BrokenMailer;
 #[autoxide_kernel::async_trait]
 impl Mailer for BrokenMailer {
     async fn send(&self, _: &TenantContext, _: Mail) -> Result<(), Error> {
+        Err(Error::internal("the mail server is down"))
+    }
+
+    async fn send_in(
+        &self,
+        _: &autoxide_kernel::db::TenantTx,
+        _: &TenantContext,
+        _: Mail,
+    ) -> Result<(), Error> {
         Err(Error::internal("the mail server is down"))
     }
 }

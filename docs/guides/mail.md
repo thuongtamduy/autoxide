@@ -8,6 +8,9 @@ complaints back.
 - **Transport:** every module sends through `mail`: queued, sent in the background. SMTP with `AUTOXIDE_MAIL_SMTP_URL`
   (sender `AUTOXIDE_MAIL_FROM`); without it, `.eml` files in `AUTOXIDE_MAIL_FILE_DIR` (development). Every mail carries
   `Auto-Submitted: auto-generated` (RFC 3834), so vacation replies and list servers do not answer it.
+- **Mail sent with a module's own write** (`Mailer::send_in`) first waits as a `mail.accept` job, written in the
+  module's transaction; that job checks the mail and queues it like any other. A mail refused there (an attachment that
+  cannot be read) is not in the mail log: its `mail.accept` job is in the dead-letter queue.
 - **Retries:** a temporary error (SMTP `4xx`, server unreachable, any `5xx` that is not about the recipient) is retried
   for about 2 to 4.5 days (120 attempts: 2, 4, 8… seconds, then about once an hour), then the mail is `failed` and its
   `mail.send` job is in the dead-letter queue. A refusal of the recipient (`5.1.x`, `5.2.x`) is not retried.
@@ -49,7 +52,8 @@ complaints back.
 - Sending to a suppressed address answers as usual (no leak of which addresses are suppressed); the mail is dropped
   and counted (`skipped`, `last_skipped_source`). Event `mail.address_suppressed` with `reason`.
 - **Event `mail.delivery_failed`** (a recipient refused for good) carries `message_id` (the mail log row), `user_id`
-  (when the mail went to an account) and the SMTP codes, never the address.
+  (when the mail went to an account), the sender's `dedupe_key` and the SMTP codes, never the address. A module finds
+  which of its recipients bounced from the key it gave.
 - `GET /api/v1/mail/bounces?email=…` answers "why no mail?"; `POST …/bounces/{id}/release` resets strikes;
   `DELETE …/bounces/{id}` erases what is kept (data subject request). Records expire
   `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` after their last event, except `complaint` / `manual` suppressions, kept until

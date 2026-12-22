@@ -11,11 +11,11 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::public_url::PublicUrl;
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::public_url::PublicUrl;
-use autoxide_kernel::unstable::tenancy::link_token;
 use hmac::{Hmac, KeyInit, Mac as _};
 use sha2::Sha256;
 

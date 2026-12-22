@@ -2199,7 +2199,8 @@ type CurrentTenant {
 	"""
 	platform: Boolean
 	"""
-	Read-only: data can be read but every change is refused with `403 tenant_read_only`.
+	Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at
+	any time (withdraw consent, refuse mail, have their data deleted).
 	Always present.
 	"""
 	read_only: Boolean
@@ -3339,6 +3340,16 @@ type IdentityResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+Whether and how the identity of an account was verified; never who the person is.
+"""
+type IdentityVerificationResponse {
+	"""
+	The current verifications, newest first, at most one per method; empty when the identity is not verified.
+	"""
+	verifications: [VerifiedIdentity]
 }
 
 """
@@ -5291,6 +5302,32 @@ type Mutation {
 		idempotency_key: String!,		input: CreateUserRequestInput!
 	): UserResponse
 	"""
+	Delete an end-user account and everything it owns.
+	
+	For a person who asks to have their data deleted; signed in, they do it themselves with `DELETE /api/v1/auth/me`.
+	Requires `auth.end_users.manage` for the whole tenant and a recent sign-in (step-up). Data kept by other modules is deleted shortly after.
+	This cannot be undone; to only stop someone from signing in, disable the account with
+	`PATCH /api/v1/auth/end-users/{id}` instead. Also works while the tenant is read-only.
+	
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `DELETE /api/v1/auth/end-users/{id}`. Permission: `auth.end_users.manage`.
+	"""
+	auth_delete_end_user(
+		"""
+		Id of the end-user account.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
+	"""
 	Remove an outside sign-in from your account.
 	
 	Needs a session (not an API key). Your last way to sign in cannot be removed: set a password
@@ -5927,6 +5964,36 @@ type Mutation {
 		Id of the role.
 		"""
 		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
+	"""
+	Remove a user's identity verification.
+	
+	Requires `auth.identity_verifications.manage`, and every permission the user has (you cannot act on someone with
+	more power than you). For a verification that is wrong (`method` names it), or when the person withdraws their
+	consent (all of them, without `method`). It stops counting at once; the event `auth.identity_verification_removed`
+	says so for each. The provider is not told. Without `method`, succeeds also when there is nothing to
+	remove. An AI agent's call waits
+	for a person's approval (202, see `x-approval`).
+	
+	REST: `DELETE /api/v1/auth/users/{id}/identity-verification`. Permission: `auth.identity_verifications.manage`.
+	"""
+	auth_remove_user_identity_verification(
+		"""
+		Id of the user (staff or end user).
+		"""
+		id: ID!,
+		"""
+		Only the verification by this method, as `method` of the user's verifications says; omit to remove all.
+		"""
+		method: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -6596,7 +6663,8 @@ type Mutation {
 	Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than
 	you). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,
 	with no code sent; a number waiting for a code is dropped. The user gets a security mail, and the
-	`auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).
+	`auth.phone_verified` event says `after.by_administrator: true`. Setting the number the user already verified
+	themselves keeps it so (`verified_by: sms`) and records no event. An AI agent's call waits for a person's approval (202, see `x-approval`).
 	
 	REST: `PUT /api/v1/auth/users/{id}/phone`. Permission: `auth.users.manage`.
 	"""
@@ -6688,8 +6756,8 @@ type Mutation {
 	`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server; a tenant sends at most
 	`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` (default 200) codes per hour in all. When the SMS
 	provider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still
-	counts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
-	you.
+	counts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. When your verified number changes, a security
+	mail tells you. A number an administrator set for you can be verified the same way (`verified_by` then becomes `sms`).
 	
 	REST: `PUT /api/v1/auth/me/phone`.
 	"""
@@ -6841,6 +6909,27 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: UpdateUserRequestInput!
 	): UserResponse
+	"""
+	Record that you compared a user's identity documents.
+	
+	Requires `auth.identity_verifications.verify`, a session (not an API key or an app's token) signed in or confirmed
+	recently (`POST /api/v1/auth/me/reauth`), and every permission the user has. For staff who had the person and their documents in front of them: the account gets the method `in_person`
+	with `by_owner: false`, the kind of document, the time and your account; doing it again replaces that. Nothing written
+	on the document is taken. You cannot do it for yourself, nor in a tenant where you have no account. The event
+	`auth.identity_verified` records it. Whether this method is enough is for each module, and the law it applies.
+	
+	REST: `PUT /api/v1/auth/users/{id}/identity-verification/in-person`. Permission: `auth.identity_verifications.verify`.
+	"""
+	auth_verify_user_identity_in_person(
+		"""
+		Id of the user (staff or end user).
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: VerifyInPersonRequestInput!
+	): IdentityVerificationResponse
 	"""
 	Cancel an upload.
 	
@@ -7835,7 +7924,10 @@ type Mutation {
 	the current record. Each write needs the permission of its endpoint. Each write counts as one
 	request against the rate limits (per address, per API key, per tenant), on top of the batch
 	request: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its
-	result and is not run; send it again later with the same key.
+	result and is not run; send it again later with the same key. The answer of the batch
+	itself is not kept. With the results in hand, send again only the writes that answered `429` or
+	`503`; if the answer was lost, send the whole batch again. Either way use a new `Idempotency-Key`
+	header and keep the `idempotency_key` of each write.
 	
 	REST: `POST /api/v1/kernel/sync/batch`.
 	"""
@@ -8535,7 +8627,8 @@ type Mutation {
 	`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
 	mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
 	recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+	tenant is read-only: a person may refuse mail at any time. Only POST: a link
 	scanner that GETs the address unsubscribes nobody.
 	
 	REST: `POST /api/v1/notifications/public/unsubscribe/{token}`.
@@ -8856,8 +8949,11 @@ type Mutation {
 	Close a request as completed or rejected.
 	
 	Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
-	`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
-	closes the person's open requests by itself. A closed request cannot be reopened. Requires
+	`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by
+	deleting the account (`DELETE /api/v1/auth/users/{id}` for staff, `DELETE /api/v1/auth/end-users/{id}` for an end
+	user) or, for a person without one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); each closes the
+	person's open requests by itself. Closing it here as `completed` is for a deletion done in part. A closed request
+	cannot be reopened. Requires
 	`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
 	
 	REST: `POST /api/v1/privacy/requests/{id}/close`. Permission: `privacy.requests.manage`.
@@ -8977,12 +9073,13 @@ type Mutation {
 	"""
 	Erase a data subject without an account.
 	
-	Their identifier (the email or phone number no longer finds them), birth date and current consents are removed;
-	the consent history stays under the bare id as proof. Event `privacy.subject_erased` tells other modules. For a
-	user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call waits
-	for a person's approval (202).
+	Every other module erases what it holds about them, then their identifier (the email or phone number no longer finds
+	them), birth date and current consents are removed and their open requests closed; the consent history stays under
+	the bare id as proof. If a module fails, the subject stays and `503 kernel.subject_data_failed` names it: send the same call
+	again to finish (for an AI agent, with a new approval). For a user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI
+	agent's call waits for a person's approval (202).
 	
-	REST: `DELETE /api/v1/privacy/subjects/{id}`. Permission: `privacy.requests.manage`.
+	REST: `POST /api/v1/privacy/subjects/{id}/erase`. Permission: `privacy.requests.manage`.
 	"""
 	privacy_erase_subject(
 		"""
@@ -8990,13 +9087,13 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
-		idempotency_key: String,
+		idempotency_key: String!,
 		"""
 		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
 		"""
-		approval: ID
+		approval: ID,		input: SubjectDataRequestInput!
 	): Boolean
 	"""
 	Export the data of the subject of an `access` or `provide` request.
@@ -9022,6 +9119,30 @@ type Mutation {
 		"""
 		approval: ID
 	): SubjectDataResponse
+	"""
+	Export everything held about a data subject without an account.
+	
+	Their kind, birth date, consent history and requests, and what every other module holds about them, to send to them.
+	Recorded in the audit log. For a user, export through the account instead. Requires `privacy.requests.export` for
+	the whole tenant. The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets
+	`409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).
+	
+	REST: `POST /api/v1/privacy/subjects/{id}/export`. Permission: `privacy.requests.export`.
+	"""
+	privacy_export_subject(
+		"""
+		Id of the subject.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: SubjectDataRequestInput!
+	): SubjectExport
 	"""
 	Extend the deadline of a request, once.
 	
@@ -9219,7 +9340,8 @@ type Mutation {
 	Record a consent or withdrawal of a data subject, or of a child's parent or guardian.
 	
 	For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a
-	child. A withdrawal by anyone ends both the person's and the guardian's consent. Requires `privacy.consents.record`
+	child. A withdrawal by anyone ends both the person's and the guardian's consent, and can be recorded while the tenant
+	is read-only. Requires `privacy.consents.record`
 	for the whole tenant.
 	
 	REST: `PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`. Permission: `privacy.consents.record`.
@@ -9242,6 +9364,7 @@ type Mutation {
 	Record a consent or withdrawal a person gave on another channel.
 	
 	For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.
+	Recording a withdrawal also works while the tenant is read-only.
 	Requires `privacy.consents.record` for the whole tenant.
 	
 	REST: `PUT /api/v1/privacy/users/{user_id}/consents/{purpose_id}`. Permission: `privacy.consents.record`.
@@ -9336,7 +9459,7 @@ type Mutation {
 	
 	`granted: true` consents to the notice version you read, which must be the one in use; `granted: false`
 	refuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done
-	before. Any signed-in user, for themselves.
+	before. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves.
 	
 	REST: `PUT /api/v1/privacy/me/consents/{purpose_id}`.
 	"""
@@ -12411,6 +12534,16 @@ type Query {
 		id: ID!
 	): EndUserResponse
 	"""
+	Your identity verification.
+	
+	Any signed-in user, for their own account: whether and how an identity provider verified who they are. The server
+	keeps no identification number, name or birth date. You verify with the module that connects a provider, when the
+	server has one, or by showing your documents to staff.
+	
+	REST: `GET /api/v1/auth/me/identity-verification`.
+	"""
+	auth_get_identity_verification: IdentityVerificationResponse
+	"""
 	Get your two-step sign-in settings.
 	
 	Whether sign-in asks for a code from an authenticator app, and how many unused recovery codes
@@ -12566,6 +12699,19 @@ type Query {
 		"""
 		id: ID!
 	): UserResponse
+	"""
+	A user's identity verification.
+	
+	Requires `auth.identity_verifications.read`. For staff and end-user accounts.
+	
+	REST: `GET /api/v1/auth/users/{id}/identity-verification`. Permission: `auth.identity_verifications.read`.
+	"""
+	auth_get_user_identity_verification(
+		"""
+		Id of the user (staff or end user).
+		"""
+		id: ID!
+	): IdentityVerificationResponse
 	"""
 	List the organization units a user works in, with the roles there.
 	
@@ -15750,20 +15896,6 @@ type Query {
 		id: ID!
 	): DossierExport
 	"""
-	Export what the module keeps about a data subject without an account.
-	
-	Their kind, birth date and consent history (never an email or phone number: the module keeps only a keyed hash).
-	For a user, export through the account instead. Requires `privacy.requests.export` for the whole tenant.
-	
-	REST: `GET /api/v1/privacy/subjects/{id}/export`. Permission: `privacy.requests.export`.
-	"""
-	privacy_export_subject(
-		"""
-		Id of the subject.
-		"""
-		id: ID!
-	): SubjectExport
-	"""
 	Get a personal data breach.
 	
 	Requires `privacy.breaches.read` for the whole tenant.
@@ -17082,7 +17214,8 @@ type RequestResponse {
 	Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
 	account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
 	`completed` by staff — who, when, and how many entries each module still held in the person's export then
-	(`privacy` itself excluded).
+	(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
+	who, and the modules that erased what they held (`null`: left out with `skip_modules`).
 	"""
 	evidence: JSON
 	"""
@@ -18324,6 +18457,24 @@ input SubjectConsentRequestInput {
 }
 
 """
+How to find what the other modules hold about a data subject.
+"""
+input SubjectDataRequestInput {
+	"""
+	`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
+	subject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the
+	modules are always asked.
+	"""
+	skip_modules: Boolean
+	"""
+	The person's email address or phone number, required for a subject of kind `email` or `phone`: only a hash of
+	it is kept, so it is checked against the hash and passed to every module. Never kept or returned. Omit it for
+	kind `contact`; it may also be omitted while a request of the person keeps that address (`contact_email`).
+	"""
+	value: String
+}
+
+"""
 The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…).
 """
 type SubjectDataResponse {
@@ -18334,13 +18485,26 @@ type SubjectDataResponse {
 }
 
 """
-What the module keeps about a data subject without an account (never an email or phone number).
+Everything held about a data subject without an account.
 """
 type SubjectExport {
 	"""
 	Every consent and withdrawal, oldest first.
 	"""
 	consents: [ConsentRecordResponse]
+	"""
+	What each other module holds, by module name (`null`: nothing); `null` when they were left out
+	(`skip_modules`).
+	"""
+	modules: JSON
+	"""
+	The requests they made about their data, oldest first.
+	"""
+	requests: [JSON]
+	"""
+	The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
+	root key rotation.
+	"""
 	subject: SubjectResponse
 }
 
@@ -18891,8 +19055,8 @@ type Tenant {
 	"""
 	placement: String
 	"""
-	Read-only: its data can be read (and its users can sign in and export), but every change
-	is refused with `403 tenant_read_only`. Independent of `status`. Always present.
+	Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
+	deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
 	"""
 	read_only: Boolean
 	"""
@@ -18915,8 +19079,8 @@ Changes to a tenant; omitted fields stay as they are.
 input TenantChangesInput {
 	name: String
 	"""
-	`true`: the tenant can only read (its users still sign in and export their data), every
-	change is refused with `403 tenant_read_only`; `false`: writable again. Independent of
+	`true`: the tenant can only read (its users still sign in, export their data, withdraw consent and have their
+	data deleted), other changes are refused with `403 tenant_read_only`; `false`: writable again. Independent of
 	`status`. The platform tenant cannot be made read-only.
 	"""
 	read_only: Boolean
@@ -20484,6 +20648,51 @@ type VerificationResponse {
 	`unchecked` (no check ran yet).
 	"""
 	status: String
+}
+
+"""
+One verification.
+"""
+type VerifiedIdentity {
+	"""
+	`true`: the owner of the account verified themselves with the provider; `false`: someone recorded it for them.
+	"""
+	by_owner: Boolean
+	"""
+	Kind of document staff compared with the person: `identity_card`, `passport` or `other`; `null` for other
+	methods. Never its number.
+	"""
+	document: String
+	"""
+	How: `electronic_id_1`, `electronic_id_2` (electronic identification account of that level), `electronic_id`
+	(one without a level, or whose level is not known), `id_card_chip` (chip of the identity card read and the face
+	compared), `digital_signature`, `in_person` (staff compared the documents with the person), or `other:<name>`.
+	More values may come.
+	"""
+	method: String
+	"""
+	Name of the identity provider, as the module that connects it calls it.
+	"""
+	provider: String
+	"""
+	Id of the member of staff who compared the documents, for `auth.identity_verifications.read` only; `null` in
+	your own view, for other methods, and once that account is deleted.
+	"""
+	recorded_by: ID
+	"""
+	When the provider verified it.
+	"""
+	verified_at: String
+}
+
+"""
+The identity documents you compared.
+"""
+input VerifyInPersonRequestInput {
+	"""
+	Kind of document: `identity_card`, `passport` or `other`. Never send its number, or anything written on it.
+	"""
+	document: String!
 }
 
 """

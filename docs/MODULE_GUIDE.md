@@ -72,7 +72,7 @@ impl Module for NotesModule {
 
 | Function | Holds |
 | --- | --- |
-| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `body_limits`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
+| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
 | `configure` | Reads the module's settings (`ConfigReader`) |
 | `start` | Builds the services and registers on `StartContext` what needs them: `subscribe`, `routes`, `tools`, `job`, `task`, `check`, `prompt`, `mcp_resource`, `client_config`, `usage_counter`, `resource_type`, `badge_source`, `shareable`, `import_handler`; `provide` / `require` traits between modules |
 | `dormant` | Personal-data duties of a module that is compiled in but turned off ([below](#personal-data)) |
@@ -80,7 +80,7 @@ impl Module for NotesModule {
 - **Kernel handles**: `context.kernel::<H>()` — `Outbox`, `JobQueue`, `SyncLog`, `EntitlementsHandle`, `Trash`,
   `ControlPlane`, `DatabaseRegistry`, `unstable::privacy::PersonalDataExport`… (types that implement `KernelHandle`).
 - **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`, `SandboxCopy`,
-  `SwitchHook`, `RelocationCheck`, `PersonalData`, `DataProcessors`, `WorkSource`, `FinderSource`, `ConnectionProbe`. Always name the
+  `SwitchHook`, `RelocationCheck`, `PersonalData`, `SubjectData`, `DataProcessors`, `WorkSource`, `FinderSource`, `ConnectionProbe`. Always name the
   trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
 - The contract grows only by new `Manifest` and `StartContext` functions; a module written for an older release keeps
   compiling.
@@ -110,9 +110,10 @@ parts of the contract have no example in it; read them here.
 - Ids are UUIDv7 made in the application (`Uuid::now_v7()`). Times are UTC. Money: [below](#money).
 - An index for every list and lookup; a unique index for every uniqueness rule — the database, not a prior `SELECT`,
   settles concurrent writes.
-- Event and job tables come from the kernel, in their current shape:
+- Event, job, rate-limit and form-token tables come from the kernel, in their current shape:
   `helper_tables(plan, "<module>", &[HelperTable::Events, HelperTable::Jobs])` in `up`, `drop_helper_tables` with the
-  same list in `down`. Ask only for what the module uses; one needed after a release is a new migration.
+  same list in `down` (also `HelperTable::Throttle`, `HelperTable::AntispamNonces`: [Public forms](#public-forms)). Ask
+  only for what the module uses; one needed after a release is a new migration.
 - Records: `#[derive(Record)]` (`modules/notes/src/entity.rs`), listed in `Manifest::records`, queried through
   `autoxide_kernel::db`: `tenant.db().read()` for reads, `read_latest()` for data that leads to a write,
   `tenant.db().begin_write()` for writes that go together. Keep write transactions short: no network calls, no
@@ -211,6 +212,35 @@ of one unit carries `org_id`; permissions reach it with a scope: `own`, `unit`, 
   and `unstable::tenancy::nearest`.
 - **Branch leak test**: `TestApp::builder(…).member(token, user, org, &[("notes.read", Scope::Subtree)])` on sibling
   units, then `autoxide_testkit::branch_leak_check(&app, "south", marker, &[("id", id)])` returns no leak.
+
+### One site per unit
+
+A tenant can attach a verified domain of its own to a unit (`PATCH /api/v1/kernel/domains/{id}`), so each store has its
+own site. A handler, `public` ones included, takes `RequestDomain` to know which site the request came through:
+
+```rust
+async fn list_products(
+    State(service): State<Arc<Shop>>,
+    tenant: TenantContext,
+    domain: RequestDomain,
+    Query(page): Query<PageQuery>,
+) -> Result<Page<Product>, Error> {
+    service.public_products(&tenant, domain.org(), page).await // `None`: the whole tenant
+}
+```
+
+- `org()` is `None` for a domain of the whole tenant (`name()` still gives it) and for a request that did not come
+  through a domain of its tenant: the server's common address, another tenant's domain with the `Autoxide-Tenant`
+  header naming this one, `single` mode. A page on
+  the store's domain that calls the API at the common address counts as the common address: serve the API on the
+  store's domain too, or let the page name the unit in a parameter.
+- Anyone can send any `Host`: the unit chooses which **public** data to show, never what the caller may do. Take the unit
+  of a record someone writes from it only where the public could name any unit anyway (a contact form).
+- The unit may be the root (the whole tenant; e.g. after a split), suspended or archived: filter by
+  `OrgTree::subtree`, not by equality, and check the unit as for any other `org_id`.
+- Changes to a domain reach the other servers within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
+- In tests: `TestAppBuilder::domain(tenant, "store.test")`, attach it with the `PATCH` above (needs a module that keeps
+  the tree, `organizations`), then `app.get(…).host("store.test")`.
 
 ### Splitting and merging tenants
 
@@ -344,6 +374,74 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
 - **Breaking change**: a new endpoint, the old one in `Manifest::deprecations`. `cargo xtask api-diff` reports
   breaks (refuses them from `1.x`).
 
+### Public forms
+
+An endpoint strangers write to (contact, sign-up, comment) uses three parts of the stable contract: a body limit of its
+own, `antispam::SpamGuard` (signed form token, ALTCHA challenge, honeypot, one record per token) and `throttle::Throttle`
+(limits counted in the database, per tenant). Compiled and tested in `crates/kernel/tests/integration/public_form.rs`.
+
+```rust
+// migration: the tables behind both; the kernel deletes their old rows by itself
+helper_tables(plan, "forms", &[HelperTable::Throttle, HelperTable::AntispamNonces]);
+
+// Module::start
+let hour = Duration::from_secs(3600);
+let contacts = Arc::new(Contacts {
+    guard: context.require::<SpamGuard>()?,
+    limits: Limits::default()
+        .ip(Some(Throttle::new("forms", 20, hour)?))      // per address block
+        .email(Some(Throttle::new("forms", 5, hour)?))
+        .user(Some(Throttle::new("forms", 60, hour)?)),   // a signed-in caller, who skips the rest: required
+});
+let form: Routes<Arc<Contacts>> = routes![contact];
+context.routes(form.body_limit(64 * 1024).no_store().merge(routes![/* the others */]).with_state(contacts))?;
+
+// service; the handler is `public` and takes `Option<Principal>`, `ClientInfo`, `ValidJson<ContactRequest>`
+let submission = Submission::new("forms:contact", client) // <module>:<form>
+    .principal(principal)
+    .honeypot(input.website.as_deref())                   // a field the page hides from people
+    .form_token(input.form_token.as_deref())
+    .challenge(input.challenge.as_deref())
+    .email(Some(&input.email))
+    .content(Some(&input.message));
+let checked = self.guard.check(tenant, &submission, &self.limits).await?; // BEFORE the write transaction
+let held = match &checked.verdict {
+    Verdict::Accept => false,
+    Verdict::Quarantine { .. } => true,            // store it, held for review
+    Verdict::Discard { .. } => return Ok(()),      // store nothing
+};
+let transaction = tenant.db().begin_write().await?;
+transaction.insert(Message { id, held, /* … */ }).exec().await?;
+match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: a token makes one record
+    Claim::New => transaction.commit().await,
+    Claim::Replay { .. } => transaction.rollback().await,         // a resend: already stored
+}
+```
+
+- Answer the same (`Queued`: 202, no body) whatever the verdict, so a bot learns nothing. Only errors a person can act on
+  leave `check`: `400 antispam.*` (reload the form), 429 for a signed-in caller. Name them in the endpoint's `responses`.
+- The page fetches `GET /api/v1/antispam/token?scope=forms:contact` when it SHOWS the form (never into cached HTML),
+  solves `challenge` with the ALTCHA widget when it is not `null`, and sends both. The installation turns the challenge
+  on (`AUTOXIDE_ANTISPAM_CHALLENGE=altcha`); the module changes nothing.
+- A used token gets through `check` and is caught by `claim`: between them do nothing costly and nothing that leaves the
+  transaction (a mail, a partner call) — record an event or enqueue a job in the transaction.
+- A limit of your own on any endpoint, before a write transaction, never inside one: over the limit is
+  `Ok(Outcome::Limited)`, not an `Err`, so match on it:
+
+  ```rust
+  if let Outcome::Limited { retry_after } = throttle.hit(tenant, &address_key("lookup", ip)).await? {
+      return Err(Error::too_many_requests("forms.rate_limited", "Wait {seconds} seconds, then try again.")
+          .with_param("seconds", retry_after)
+          .with_retry_after(retry_after));
+  }
+  ```
+
+  The key of an address always comes from `address_key` (rule `address-key`).
+- A module that declares `Manifest::relocation` lists both tables there: `.ephemeral(&["forms_throttle",
+  "forms_antispam_nonces"])`.
+- Tests: `.setting("AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS", "0")` (a form sent within 3 seconds is held for review), then
+  fetch the token through `TestApp`.
+
 ## MCP tools
 
 `src/tools.rs` (`modules/notes/src/tools.rs`): `Tool::new(name, description, handler)`, registered with
@@ -370,8 +468,8 @@ Everything a module declares is listed at `GET /api/v1/kernel/modules`; GraphQL 
 
 A request must not cost far more than its size. The kernel caps what it can; per-item work is the module's budget.
 
-- [ ] **Bytes**: bodies stop at `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB); a route that needs more declares it in
-      `Manifest::body_limits` (`BodyLimit`), e.g. uploads.
+- [ ] **Bytes**: bodies stop at `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB); a route that needs more (an upload) or less
+      ([a public form](#public-forms)) says so with `Routes::body_limit(bytes)`: 413 `payload_too_large` beyond it.
 - [ ] **Items**: every JSON array (items) and object (keys) of a `ValidJson<T>` body or tool input holds at most
       `Validate::MAX_ITEMS` (1000), checked before parsing; tools show it in `inputSchema`. Raise it only for a bulk
       endpoint, with `#[validate(max_items = N)]` on `T` (the outermost input type; on a nested struct it has no
@@ -442,6 +540,54 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 `Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`;
 `context.badge_source(kind, &["seller"], resolver)` gives author badges (stable codes).
 
+**Only verified accounts may do it** (publish a post, a comment). Ask the account module through the kernel, right
+before the write; the phone number itself is never given:
+
+```rust
+// start:   let accounts = context.require::<dyn AccountVerification>()?;
+let phone = accounts.phone(&tenant, principal.user_id()).await?;
+if !phone.is_some_and(|phone| phone.owner_proved_vietnam_mobile()) {
+    return Err(Error::forbidden("forum.phone_not_verified", "Verify a Vietnamese mobile number …"));
+}
+```
+
+`None` is "not verified". `is_by_owner()` is false for a number an administrator set, `is_vietnam_mobile()` for any
+other number. To react when an account stops being verified (hide its posts), subscribe to `auth.phone_removed`,
+`auth.phone_verified` (the number was replaced, or set by an administrator) and `privacy::USER_DELETED`, and on each
+**ask `phone(…)` again** for the account in the event's subject (`auth.user:<id>`). The payloads of the two phone events
+carry the number: do not read, log or store it. In tests: `FakeAccountVerification`.
+
+`accounts.identities(&tenant, user_id)` answers the same way by which methods the identity of the account was verified
+(VNeID, card chip, papers…); a module that connects the identity provider records it with `dyn IdentityRecorder`. Both, with
+examples: [verified identity](guides/identity-verification.md).
+
+## Mail and links in mail
+
+Take `context.require::<dyn Mailer>()` and `context.require::<SiteLinks>()` in `start` (register after `mail`; no feature
+needed).
+
+- **Send with the write it belongs to:** `mailer.send_in(&transaction, &tenant, mail)` in the transaction that inserts
+  the row: rolled back, nothing is sent; committed, it is queued once. No job of your own. An
+  attachment that cannot be read shows only after the commit (dead-letter queue), not to the caller, and mail with a
+  private recipient is refused: use `send` for those. `mailer.send(&tenant, mail)`
+  is for mail that follows from no write; never call it while holding a transaction.
+- **Text:** a `MailTemplate` (English in code, translations in `locales/`). `Mail::dedupe_key("<module>.<kind>:<id>")`
+  drops a repeat and comes back in the event `mail::DELIVERY_FAILED`, which never carries the address: use the id of
+  your own row to find the recipient, and stop mailing it only when `hard` is `true`.
+- **Link to a page of the tenant's site:** `SiteLinks::link` with a `TenantSetting::link`, asked for each mail: it checks
+  the tenant's domain again and falls back to the server's page.
+- **Link to the API itself** (one-click unsubscribe, RFC 8058): `PublicUrl::link`; the mailbox POSTs to it with no
+  header, so the token must carry the tenant.
+- **Token:** `random_token(32)`, store `sha256(raw)` with an expiry in the tenant's table, put `link_token(&tenant,
+  &raw)` in the link. The endpoint is a `public` `POST` (mail scanners open every
+  link with `GET`: the page of the link sends the `POST`), takes `OptionalTenant`, and in this order: `resolve_link_token` (a
+  reason declared in `Manifest::cross_tenant`), look the hash up in the tenant returned through `read_latest()` (not
+  expired, not used), `TenantDirectory::ensure_writable`, then an `UPDATE … WHERE used_at IS NULL` that must change one
+  row. Every failure before `ensure_writable` gets one and the same error. Withdrawing consent must work in a read-only
+  tenant too: skip `ensure_writable` there and
+  [mark the route](#work-that-must-run-while-a-tenant-is-read-only).
+  Example: `crates/kernel/tests/integration/tenant_link_tokens.rs`.
+
 ## Personal data
 
 - Implement `PersonalData` (the user's data as JSON, no secrets) and contribute it: it appears in
@@ -451,8 +597,44 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 - `Manifest::retention`: one `privacy::RetentionPolicy` per kind (`<module>.<kind>`, `DataCategory`,
   `Keep::Days(n)` / `UntilDeleted` / `Forever`, the setting that sets it; example: `modules/notes/src/lib.rs`). Check
   each period against the law.
-- `Module::dormant`: a turned-off module still exports and deletes — register `context.personal_data` and
-  `context.on_user_deleted` built without the service (`modules/notes/src/lib.rs`), keep clean-up with
+- **People without an account** (a form sender, a newsletter reader, a guest buyer) have the same rights. A module that
+  keeps an email address, a phone number or a record of such a person:
+  - stores the normalized form, `Subject::Email(typed).normalized()?`, in an indexed column (tenant, then the value);
+  - contributes `privacy::SubjectData`: `export` returns what it holds about the `Subject`, `erase` deletes it and may
+    be called again. Staff export or erase a person through the `privacy` module, which calls every module with the
+    normalized value ([PRIVACY](PRIVACY.md#people-without-an-account));
+  - records and asks consent through `privacy::SubjectConsents` (`context.require::<dyn SubjectConsents>()`), and puts
+    its `withdrawal_token` in every mail;
+  - never writes the address or number to a log, an event or an error message. When `export` or `erase` fails, the
+    caller gets `503 kernel.subject_data_failed` with the module's name, and the server log only the error code and the
+    database's code: log the cause yourself, without the value (`forget` below).
+
+  ```rust
+  #[autoxide_kernel::async_trait]
+  impl SubjectData for Submissions {
+      async fn export(&self, tenant: &TenantContext, subject: &Subject) -> Result<Value, Error> {
+          let Subject::Email(email) = subject else { return Ok(Value::Null) };
+          let rows = tenant.db().read_latest().find::<Submission>().filter(Submission::EMAIL.eq(email.clone())).all().await?;
+          Ok(json!(rows.iter().map(|row| json!({"sent_at": row.created_at, "message": row.message})).collect::<Vec<_>>()))
+      }
+
+      async fn erase(&self, tenant: &TenantContext, subject: &Subject) -> Result<(), Error> {
+          let Subject::Email(email) = subject else { return Ok(()) };
+          // The caller sees only this module's name: say in the log which step failed, never for whom.
+          forget(tenant, email).await.inspect_err(|error| {
+              tracing::error!(code = error.code(), step = "submissions", "submissions of a data subject not erased");
+          })
+      }
+  }
+
+  async fn forget(tenant: &TenantContext, email: &str) -> Result<(), Error> {
+      let transaction = tenant.db().begin_write().await?;
+      transaction.delete::<Submission>().filter(Submission::EMAIL.eq(email.to_owned())).exec().await?;
+      transaction.commit().await
+  }
+  ```
+- `Module::dormant`: a turned-off module still exports and deletes — register `context.personal_data`,
+  `context.subject_data` and `context.on_user_deleted` built without the service (`modules/notes/src/lib.rs`), keep clean-up with
   `context.retention_job` (`modules/notifications/src/lib.rs`), delete what you keep outside the tenant's database
   with `context.before_tenant_erased`, and keep split / merge rules with `context.relocation_check`
   (`modules/webhooks/src/lib.rs`).
@@ -481,7 +663,7 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 
 A tenant's plan ([guide](guides/plans.md)) decides its modules, features and limits. The kernel enforces modules
 itself (`403 module_not_enabled`, tools hidden, jobs wait; a suspended subscription answers `403 tenant_read_only`
-to writes); a foundation module returns `true` from `Manifest::always_enabled`. Features and limits are declared in
+to writes, [except what the law requires](#work-that-must-run-while-a-tenant-is-read-only)); a foundation module returns `true` from `Manifest::always_enabled`. Features and limits are declared in
 `Manifest::features` / `Manifest::limits` and checked with `context.kernel::<EntitlementsHandle>()`
 (`modules/notes`, limit `notes.notes`):
 
@@ -504,6 +686,34 @@ to writes); a foundation module returns `true` from `Manifest::always_enabled`. 
 - Metered (`Limit::metered`): `record_usage(tenant, &LIMIT, quantity, reference)`; over quota `429 quota_exhausted`.
 - Feature flags (gradual rollout): `Manifest::flags` ([guide](guides/feature-flags.md)).
 
+### Work that must run while a tenant is read-only
+
+A tenant is read-only when an operator says so (`{"read_only": true}`) or when its plan is suspended. Some work must run
+anyway because a person is entitled to it at any time. One mark, `allowed_while_read_only()`, lifts both kinds:
+
+| Mark | Without it, in a module governed by plans |
+| --- | --- |
+| `Routes::allowed_while_read_only` | writes answer `403 tenant_read_only` (an operator's read-only blocks them in every module) |
+| `JobRegistration::allowed_while_read_only` | the tenant's jobs wait until the plan is active again |
+| `Subscription::allowed_while_read_only` | the event is skipped for good, not delivered later |
+| `Tool::allowed_while_read_only` | an MCP tool that writes answers `tenant_read_only`, like the route |
+
+- Use it only for: withdrawing consent or unsubscribing, erasing or taking down on request (and the staff route, job or
+  handler that finishes it), a link in a mail that confirms an address, a record or notice the law sets a deadline for
+  (a data breach). Never for the module's ordinary work, nor because a customer asks to keep writing: read-only is how a tenant stops changing data. Say in a comment which duty it serves.
+- Mark only the routes that do that and nothing else (`routes![take_down].allowed_while_read_only().merge(…)`). A route
+  that also does ordinary work (give **or** withdraw) calls `TenantDirectory::ensure_writable` for the rest.
+- A route that takes the tenant from a token does not call `ensure_writable`; still mark it, because the request may name
+  the tenant too.
+- Mark the subscriptions through which another module tells yours to stop: `privacy.consent_recorded`,
+  `privacy.processing_restricted` ([PRIVACY.md](PRIVACY.md)). A plan without your module still skips them.
+- No mark needed: `privacy::USER_DELETED` (always delivered to a subscription by that name, even when the plan does not
+  include the module), `privacy::SubjectData` (called directly, whatever the plan), and cleanup schedules (jobs of the whole database, which no plan holds back).
+- It lifts read-only alone: sign-in, permissions, limits, a suspended tenant and a module outside the plan still refuse.
+- Mark a tool only when its REST endpoint is marked and it calls the same service with the same permission.
+
+Examples: `modules/privacy/src/http/mod.rs`, `modules/notifications/src/unsubscribe.rs`.
+
 ## Offline sync
 
 Declare a `SyncResource` in `Manifest::unstable(|u| u.sync_resources([…]))`, create its table with
@@ -518,7 +728,6 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
   (`ACME_…`) elsewhere.
 - **Jobs**: handlers with `context.job`, recurring ones in `Manifest::schedules`, enqueue with `JobQueue`. Handlers
   are retried, so they must be safe to run twice.
-- **Body limits** above the default: `Manifest::body_limits` (unstable tier).
 - **Client configuration** (`context.client_config`, `ClientSection`): shown without sign-in at
   `GET /api/v1/kernel/client-config` — never a secret.
 - **Doctor checks** (`context.check`): read-only probes for what an installer can get wrong (`modules/files/src/doctor.rs`).
@@ -601,7 +810,10 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
   steps included), runs `seed` to write rows in that shape, applies the newer migrations and runs `check`, reverts
   them like `autoxide rollback --to` (the schema must be exactly the released one again), applies them again and
   runs `check` once more. Example: `modules/organizations/src/tests/upgrade.rs`.
-- Fakes: `FakeTenantSettings`; of experimental contracts, behind the test kit's `unstable` feature: `FakeMailer`,
+- Work that runs later as a person: `.publish_users()` on the builder, then `app.users()` demotes (`set`), removes
+  (`remove`), revokes an API key (`revoke`) or signs out (`sign_in` before the request, `end_session` after), and
+  `PrincipalSnapshot::recheck` must refuse the work (`crates/testkit/tests/integration/sessions.rs`).
+- Fakes: `FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`; of experimental contracts, behind the test kit's `unstable` feature:
   `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
   and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature
   (dev-dependency only).
@@ -788,7 +1000,8 @@ module in `examples/external-module/bookmarks` tests with the stable contract on
 - [ ] Logic only in the service; each write records its event in the same transaction
 - [ ] Every route documented (summary, permission, every response); MCP tools for what agents should do
 - [ ] Error codes prefixed and translated
-- [ ] Personal data exported, deleted on `USER_DELETED`, also when dormant
+- [ ] Personal data exported, deleted on `USER_DELETED`, also when dormant; data about people without an account through
+      `SubjectData`
 - [ ] Money as integer minor units + currency; balances with `adjust`, locks in id order
 - [ ] Limits reserved before the write, confirmed or released after
 - [ ] Input size and per-request cost bounded ([Input size and cost](#input-size-and-cost))
