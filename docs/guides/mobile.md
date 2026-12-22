@@ -111,7 +111,7 @@ Each kind has a list endpoint (`path`) and a change feed (`changes`):
 }
 ```
 
-Each operation runs exactly as its REST endpoint (same permissions, checks, answers) and gets its own result; one failure does not stop the others; resending the batch does not repeat done work. `412`: `body.current` is the server's record — merge or ask the user, queue a new write. The server never merges.
+Each operation runs exactly as its REST endpoint (same permissions, checks, answers) and gets its own result; one failure does not stop the others; sending a write again with its `idempotency_key` does not repeat done work. With the results in hand, send again only the writes that answered `429` or `503`; if the answer was lost, send the whole batch again — each time with a new `Idempotency-Key` header. `412`: `body.current` is the server's record — merge or ask the user, queue a new write. The server never merges.
 
 ## Real-time events
 
