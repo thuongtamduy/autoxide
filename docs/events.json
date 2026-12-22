@@ -6963,7 +6963,7 @@
             "description": "An ended view-as session.",
             "properties": {
               "ended_by": {
-                "description": "`actor`, `target` when the end user withdrew consent, or `revoked`.",
+                "description": "`actor`, `target` when the end user withdrew consent, or `revoked` (e.g. one of the two accounts was deleted).",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
