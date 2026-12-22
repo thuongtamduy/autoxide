@@ -44,9 +44,9 @@ pub(crate) async fn forget_user(
 }
 
 /// Nhân sự đã xoá một chủ thể không tài khoản, và các module khác đã xoá phần của mình (`None`: không hỏi module nào).
-pub(crate) struct ErasedBy {
+pub(crate) struct ErasedBy<'a> {
     pub user_id: Uuid,
-    pub modules: Option<Vec<&'static str>>,
+    pub modules: Option<&'a [&'static str]>,
 }
 
 /// Chủ thể không tài khoản `subject_id` bị nhân sự `by` xoá: đóng yêu cầu của họ trong transaction của lệnh xoá.
@@ -56,7 +56,7 @@ pub(crate) async fn erase_subject_requests(
     tenant: &TenantContext,
     actor: Actor,
     subject_id: Uuid,
-    by: ErasedBy,
+    by: ErasedBy<'_>,
 ) -> Result<usize, Error> {
     let gone = Gone {
         actor,

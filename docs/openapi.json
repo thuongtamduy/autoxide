@@ -9558,7 +9558,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -10329,13 +10329,21 @@
                   "null"
                 ]
               },
+              "requests": {
+                "description": "The requests they made about their data, oldest first.",
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "subject": {
                 "$ref": "#/components/schemas/SubjectResponse"
               }
             },
             "required": [
               "subject",
-              "consents"
+              "consents",
+              "requests"
             ],
             "type": "object"
           }
@@ -24673,7 +24681,7 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                  "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                   "type": [
                     "object",
                     "null"
@@ -29513,7 +29521,7 @@
             "type": "string"
           },
           "evidence": {
-            "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+            "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
             "type": [
               "object",
               "null"
@@ -31465,7 +31473,7 @@
             ]
           },
           "value": {
-            "description": "The person's email address or phone number, required for a subject of kind `email` or `phone`: only a hash of\nit is kept, so it is checked against the hash and passed to every module. Never stored or returned. Omit it for\nkind `contact`; it may also be omitted while a request of the person keeps that address (`contact_email`).",
+            "description": "The person's email address or phone number, required for a subject of kind `email` or `phone`: only a hash of\nit is kept, so it is checked against the hash and passed to every module. Never kept or returned. Omit it for\nkind `contact`; it may also be omitted while a request of the person keeps that address (`contact_email`).",
             "example": "guest@example.com",
             "type": [
               "string",
@@ -31507,13 +31515,21 @@
               "null"
             ]
           },
+          "requests": {
+            "description": "The requests they made about their data, oldest first.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
           "subject": {
             "$ref": "#/components/schemas/SubjectResponse"
           }
         },
         "required": [
           "subject",
-          "consents"
+          "consents",
+          "requests"
         ],
         "type": "object"
       },
@@ -85953,7 +85969,7 @@
     },
     "/api/v1/privacy/requests/{id}/close": {
       "post": {
-        "description": "Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its\n`purpose_id`, or, without one, for every purpose the person still consents to. A\n`delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`) or, for a person without\none, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); both close the person's open requests by\nthemselves. A closed request cannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
+        "description": "Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its\n`purpose_id`, or, without one, for every purpose the person still consents to. A\n`delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`) or, for a person without\none, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); both close the person's open requests by\nthemselves. Closing it here as `completed` is for a deletion done in part. A closed request cannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_close_privacy_request",
         "parameters": [
           {
@@ -86061,7 +86077,7 @@
                 }
               }
             },
-            "description": "Already closed (`privacy.request_closed`), or a `delete` request of a subject without an account closed as `completed` (`privacy.subject_without_account`: erase the subject instead)."
+            "description": "Already closed; code `privacy.request_closed`."
           },
           "422": {
             "content": {
@@ -87935,7 +87951,7 @@
     },
     "/api/v1/privacy/subjects/{id}/erase": {
       "post": {
-        "description": "Every other module erases what it holds about them, then their identifier (the email or phone number no longer finds\nthem), birth date and current consents are removed and their open requests closed; the consent history stays under\nthe bare id as proof. If a module fails, the subject stays and the error is returned: send the same call again to\nfinish. For a user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI\nagent's call waits for a person's approval (202).",
+        "description": "Every other module erases what it holds about them, then their identifier (the email or phone number no longer finds\nthem), birth date and current consents are removed and their open requests closed; the consent history stays under\nthe bare id as proof. If a module fails, the subject stays and `503 kernel.subject_data_failed` names it: send the same call\nagain to finish (for an AI agent, with a new approval). For a user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI\nagent's call waits for a person's approval (202).",
         "operationId": "privacy_erase_subject",
         "parameters": [
           {
@@ -88059,7 +88075,7 @@
                 }
               }
             },
-            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+            "description": "A module could not finish; send the call again. Code `kernel.subject_data_failed`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -88085,7 +88101,7 @@
     },
     "/api/v1/privacy/subjects/{id}/export": {
       "post": {
-        "description": "Their kind, birth date and consent history, and what every other module holds about them, to send to them.\nRecorded in the audit log. For a user, export through the account instead. Requires `privacy.requests.export` for\nthe whole tenant. The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets\n`409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).",
+        "description": "Their kind, birth date, consent history and requests, and what every other module holds about them, to send to them.\nRecorded in the audit log. For a user, export through the account instead. Requires `privacy.requests.export` for\nthe whole tenant. The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets\n`409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_export_subject",
         "parameters": [
           {
@@ -88216,7 +88232,7 @@
                 }
               }
             },
-            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+            "description": "A module could not finish; send the call again. Code `kernel.subject_data_failed`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"

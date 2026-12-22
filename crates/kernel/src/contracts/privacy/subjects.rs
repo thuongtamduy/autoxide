@@ -94,7 +94,8 @@ fn normalize_phone(raw: &str) -> Option<String> {
 /// Called when staff answer a request of that person. `subject` is always [normalized](Subject::normalized) and never
 /// a [`Subject::User`] (those are [`PersonalData`](super::PersonalData) and [`USER_DELETED`](super::USER_DELETED)).
 /// Answer kinds you do not keep, and kinds added later, with nothing. Look only in `tenant`, and never put the email
-/// address or phone number in a log, an event or an error message.
+/// address or phone number in a log, an event or an error message. An error of one module is answered as
+/// `kernel.subject_data_failed` with the module's name; log its cause yourself.
 ///
 /// ```
 /// use autoxide_kernel::error::Error;
@@ -191,7 +192,9 @@ pub trait SubjectConsents: Send + Sync {
     /// consent counts now, as [`has_subject_consent`](Self::has_subject_consent) would. A consent is refused with
     /// `privacy.notice_outdated` when it names another version than the one in use, `privacy.purpose_inactive` when the
     /// purpose is off, `privacy.consent_not_basis` when the purpose does not rest on consent, and
-    /// `privacy.not_a_child` when a guardian answers for a person who needs none.
+    /// `privacy.not_a_child` when a guardian answers for a person who needs none. A person seen for the first time is
+    /// registered even when the answer is refused. `privacy.subject_not_found`: the person was erased at that very
+    /// moment; call again, and they are registered anew.
     async fn record_subject_consent(
         &self,
         tenant: &TenantContext,
@@ -199,8 +202,8 @@ pub trait SubjectConsents: Send + Sync {
         consent: SubjectConsent,
     ) -> Result<bool, Error>;
 
-    /// A token that withdraws the consent of `subject` to the purpose with key `purpose`, to put in a link of the mails
-    /// sent to them. Whoever holds it can only withdraw, never consent, at `POST /api/v1/privacy/withdrawals`. It does
+    /// A token that withdraws the consent of `subject` (registered the first time) to the purpose with key `purpose`, to
+    /// put in a link of the mails sent to them. Whoever holds it can only withdraw, never consent, at `POST /api/v1/privacy/withdrawals`. It does
     /// not expire (withdrawing must stay as easy as consenting) and survives key rotation while the old key is kept.
     async fn withdrawal_token(
         &self,
@@ -332,8 +335,9 @@ impl fmt::Debug for Guardian {
     }
 }
 
-/// One answer to record for a [`Subject`]: [`grant`](Self::grant) or [`withdraw`](Self::withdraw).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One answer to record for a [`Subject`]: [`grant`](Self::grant) or [`withdraw`](Self::withdraw). Its `Debug` output
+/// hides the evidence.
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SubjectConsent {
     /// Key of the purpose.
@@ -347,6 +351,18 @@ pub struct SubjectConsent {
     pub evidence: Option<String>,
     /// A parent or guardian answering for the person; `None`: the person themselves.
     pub guardian: Option<Guardian>,
+}
+
+// Bằng chứng là chữ tự do của module: có thể lỡ mang địa chỉ hay tên người.
+impl fmt::Debug for SubjectConsent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SubjectConsent")
+            .field("purpose", &self.purpose)
+            .field("granted_version", &self.granted_version)
+            .field("channel", &self.channel)
+            .field("guardian", &self.guardian)
+            .finish_non_exhaustive()
+    }
 }
 
 impl SubjectConsent {
@@ -433,6 +449,7 @@ mod tests {
             Subject::Email("ada@example.com".to_owned()),
             Subject::Phone("+84912345678".to_owned()),
             SubjectConsent::grant("newsletter", 1, ConsentChannel::Web)
+                .evidence("call with ada")
                 .guardian(Guardian::new(GuardianRelation::Parent, "Grace Hopper")),
         );
         for hidden in ["ada", "912", "Grace"] {

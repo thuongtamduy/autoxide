@@ -204,7 +204,7 @@ mod tests {
 
         async fn erase(&self, _: &TenantContext, subject: &Subject) -> Result<(), Error> {
             self.asked.lock().unwrap().push(subject.clone());
-            if self.fails { Err(Error::unavailable("forms.busy", "Try again.")) } else { Ok(()) }
+            if self.fails { Err(Error::internal("cannot erase ada@example.com")) } else { Ok(()) }
         }
     }
 
@@ -223,7 +223,8 @@ mod tests {
         let tenant = crate::tenancy::test_tenant();
         let typed = Subject::Email(" Ada@Example.com".to_owned());
         let error = subjects.erase(&tenant, &typed).await.unwrap_err();
-        assert_eq!(error.code(), "forms.busy");
+        assert_eq!(error.code(), "kernel.subject_data_failed");
+        assert!(error.to_string().contains("forms") && !error.to_string().contains("ada@"));
         let exported = subjects.export(&tenant, &typed).await.unwrap();
         assert_eq!(exported.keys().copied().collect::<Vec<_>>(), ["forms", "orders"]);
         for refused in [Subject::User(Uuid::now_v7()), Subject::Email("ada".to_owned())] {

@@ -24,7 +24,7 @@ const PHONE: &str = "+84912345678";
 
 /// Module giả giữ dữ liệu theo người, như bảng của module thật: (khách, người, nội dung).
 #[derive(Default)]
-struct Store {
+pub(super) struct Store {
     rows: Mutex<Vec<(Uuid, Subject, &'static str)>>,
     /// Lần xoá kế tiếp lỗi.
     failing: AtomicBool,
@@ -33,11 +33,11 @@ struct Store {
 }
 
 impl Store {
-    fn add(&self, tenant: &TenantContext, subject: Subject, text: &'static str) {
+    pub(super) fn add(&self, tenant: &TenantContext, subject: Subject, text: &'static str) {
         self.rows.lock().unwrap().push((tenant.id().as_uuid(), subject, text));
     }
 
-    fn texts(&self) -> BTreeSet<&'static str> {
+    pub(super) fn texts(&self) -> BTreeSet<&'static str> {
         self.rows.lock().unwrap().iter().map(|(_, _, text)| *text).collect()
     }
 }
@@ -67,7 +67,7 @@ impl SubjectData for Store {
 }
 
 /// Module `name` giữ `Store`, khai điểm móc như module ở repo riêng.
-struct Holder(&'static str, Arc<Store>);
+pub(super) struct Holder(pub &'static str, pub Arc<Store>);
 
 impl Module for Holder {
     fn manifest(&self) -> Manifest {
@@ -140,6 +140,23 @@ async fn stored(app: &TestApp) -> String {
     all
 }
 
+/// `modules` của mọi event xuất / xoá chủ thể, theo thứ tự.
+async fn subject_events(app: &TestApp) -> Vec<Value> {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    let rows: Vec<(String,)> = autoxide_testkit::all_tenants(app.database())
+        .read()
+        .sql(
+            "SELECT payload FROM privacy_events WHERE name IN \
+             ('privacy.subject_erased', 'privacy.subject_data_exported') ORDER BY id",
+        )
+        .all()
+        .await
+        .unwrap();
+    rows.iter()
+        .map(|(payload,)| serde_json::from_str::<Value>(payload).unwrap()["modules"].clone())
+        .collect()
+}
+
 #[tokio::test]
 async fn xuat_gom_moi_module_roi_xoa_het() {
     TestDatabase::run(async |test| {
@@ -153,7 +170,7 @@ async fn xuat_gom_moi_module_roi_xoa_het() {
         let grant = SubjectConsent::grant("newsletter", 1, ConsentChannel::Web);
         assert!(consents.record_subject_consent(&tenant, &email(), grant).await.unwrap());
         let id = resolve(&app, "dpo", "email", EMAIL).await;
-        let body = json!({"user_id": id, "kind": "delete", "channel": "paper"});
+        let body = json!({"user_id": id, "kind": "delete", "channel": "paper", "details": "Everything, please."});
         let (status, _) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
         assert_eq!(status, StatusCode::CREATED);
 
@@ -166,6 +183,8 @@ async fn xuat_gom_moi_module_roi_xoa_het() {
             json!({"forms": ["quote request"], "orders": ["order 7"]})
         );
         assert_eq!(exported["data"]["consents"][0]["channel"], "web");
+        assert_eq!(exported["data"]["requests"][0]["kind"], "delete", "{exported}");
+        assert_eq!(exported["data"]["requests"][0]["details"], "Everything, please.");
         assert_eq!(*forms.asked.lock().unwrap(), [email()]);
 
         let (status, answer) = call(&app, "dpo", &id, "erase", typed.clone()).await;
@@ -215,8 +234,11 @@ async fn module_loi_thi_goi_lai_xoa_tiep() {
         let (status, problem) = call(&app, "dpo", &id, "erase", value.clone()).await;
         assert_eq!(
             (status, problem["code"].as_str()),
-            (StatusCode::INTERNAL_SERVER_ERROR, Some("internal_error"))
+            (StatusCode::SERVICE_UNAVAILABLE, Some("kernel.subject_data_failed"))
         );
+        // Nêu tên module, không lộ câu lỗi của nó.
+        let detail = problem["detail"].as_str().unwrap();
+        assert!(detail.contains("forms") && !detail.contains("broken"), "{detail}");
         assert_eq!(forms.texts(), BTreeSet::from(["quote request"]));
         assert!(orders.texts().is_empty(), "module sau module lỗi vẫn xoá phần của mình");
         let (status, _) = rest(&app, "GET", &format!("/subjects/{id}"), "dpo", None).await;
@@ -324,6 +346,12 @@ async fn so_dien_thoai_ban_ghi_nguoi_va_bo_qua_module() {
         assert_eq!((status, &exported["data"]["modules"]), (StatusCode::OK, &Value::Null));
         assert_eq!(call(&app, "dpo", &id, "erase", skip).await.0, StatusCode::NO_CONTENT);
         assert_eq!(forms.texts(), BTreeSet::from(["call me", "quote request"]));
+        // Event nói rõ module nào đã được hỏi, và lần nào bỏ qua chúng.
+        let reached: Vec<Value> = subject_events(&app).await;
+        assert_eq!(
+            reached,
+            [json!(["forms", "orders"]), json!(["forms", "orders"]), Value::Null, Value::Null]
+        );
     })
     .await
     .unwrap();
@@ -420,8 +448,8 @@ async fn ban_sao_doc_tre_van_xuat_va_xoa_du() {
     .unwrap();
 }
 
-/// Yêu cầu của người không có tài khoản: bản xuất và bằng chứng xoá theo tài khoản không thấy gì về họ, nên bị từ chối
-/// và chỉ sang đường của chủ thể; vẫn từ chối (`rejected`) được.
+/// Yêu cầu của người không có tài khoản: bản xuất theo tài khoản không thấy gì về họ nên bị từ chối, chỉ sang đường của
+/// chủ thể; xoá một phần vẫn đóng được, bằng chứng ghi là không kiểm dữ liệu còn lại (không ghi "không còn gì").
 #[tokio::test]
 async fn yeu_cau_cua_nguoi_khong_tai_khoan_di_duong_cua_chu_the() {
     TestDatabase::run(async |test| {
@@ -436,19 +464,19 @@ async fn yeu_cau_cua_nguoi_khong_tai_khoan_di_duong_cua_chu_the() {
         let export = format!("/requests/{}/export", requests[0]);
         let close = format!("/requests/{}/close", requests[1]);
         let done = json!({"outcome": "completed", "resolution": "Done."});
-        for (uri, body) in [(&export, None), (&close, Some(done.clone()))] {
-            let (status, problem) = rest(&app, "POST", uri, "dpo", body).await;
-            assert_eq!(
-                (status, problem["code"].as_str()),
-                (StatusCode::CONFLICT, Some("privacy.subject_without_account")),
-                "{uri}"
-            );
-        }
-        let refused = json!({"outcome": "rejected", "resolution": "Kept by law.", "refusal_basis": "legal_obligation"});
-        let (status, closed) = rest(&app, "POST", &close, "dpo", Some(refused)).await;
+        let (status, problem) = rest(&app, "POST", &export, "dpo", None).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.subject_without_account"))
+        );
+        let (status, closed) = rest(&app, "POST", &close, "dpo", Some(done.clone())).await;
         assert_eq!(status, StatusCode::OK, "{closed}");
+        let confirmed = &closed["data"]["evidence"]["confirmed"];
+        assert_eq!(confirmed["by"], Uuid::from_u128(super::DPO).to_string(), "{closed}");
+        assert_eq!(confirmed.get("remaining"), Some(&Value::Null), "{closed}");
         let (status, closed) =
-            rest(&app, "POST", &format!("/requests/{}/close", requests[0]), "dpo", Some(done)).await;
+            rest(&app, "POST", &format!("/requests/{}/close", requests[0]), "dpo", Some(done))
+                .await;
         assert_eq!(status, StatusCode::OK, "{closed}");
     })
     .await
@@ -494,6 +522,27 @@ async fn agent_cho_duyet_va_tool_mcp_nhu_rest() {
         for (details,) in &details {
             assert!(!details.as_deref().unwrap_or_default().contains("walk.in"), "{details:?}");
         }
+
+        // Được duyệt thì lệnh của agent chạy thật, tới module.
+        let key = Uuid::now_v7().to_string();
+        let send = async |approval: Option<&str>| {
+            let mut request = app
+                .post(&format!("/api/v1/privacy/subjects/{id}/export"))
+                .token("robot")
+                .header("Idempotency-Key", &key)
+                .json(json!({"value": EMAIL}));
+            if let Some(approval) = approval {
+                request = request.header("Autoxide-Approval", approval);
+            }
+            request.send().await.unwrap()
+        };
+        let asked = send(None).await.json()["data"]["id"].as_str().unwrap().to_owned();
+        let approve = format!("/api/v1/kernel/approvals/{asked}/approve");
+        let approved = app.post(&approve).token("dpo").send().await.unwrap();
+        assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
+        let done = send(Some(&asked)).await;
+        assert_eq!(done.status_code(), StatusCode::OK, "{}", done.text());
+        assert_eq!(done.json()["data"]["modules"]["forms"], json!(["quote request"]));
 
         let dpo = app.mcp("dpo").await.unwrap();
         let exported = dpo.call_tool(tool("privacy.export_subject", input.clone())).await.unwrap();

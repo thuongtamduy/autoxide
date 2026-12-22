@@ -748,3 +748,33 @@ async fn lan_dau_het_khoa_giua_chung_khong_de_ket_qua_lan_sau() {
     .await
     .unwrap();
 }
+
+/// Dấu của request dùng khoá máy chủ: cùng request, cùng key ở máy chủ có khoá gốc khác không khớp dấu cũ (bị từ chối,
+/// không chạy lại, không phát lại); cùng khoá thì phát lại như thường.
+#[tokio::test]
+async fn dau_cua_request_theo_khoa_may_chu() {
+    TestDatabase::run(async |test| {
+        let counter = Arc::new(Counter::default());
+        let server = async |key: &str| {
+            TestApp::builder(test)
+                .setting("AUTOXIDE_SECRET_KEY", key)
+                .user("ada", 1, &[])
+                .module(crate::module())
+                .module(Notes(counter.clone()))
+                .build()
+                .await
+                .unwrap()
+        };
+        let first = server("first-root-key-for-the-fingerprint-0123456789").await;
+        assert_eq!(post(&first, Some("key-1"), "hello").await.0, StatusCode::CREATED);
+        let (_, replayed, _) = post(&first, Some("key-1"), "hello").await;
+        assert_eq!(replayed.as_deref(), Some("true"));
+
+        let second = server("second-root-key-for-the-fingerprint-012345678").await;
+        let (status, replayed, body) = post(&second, Some("key-1"), "hello").await;
+        assert_eq!((status, replayed), (StatusCode::UNPROCESSABLE_ENTITY, None), "{body}");
+        assert_eq!(counter.runs.load(Ordering::SeqCst), 1);
+    })
+    .await
+    .unwrap();
+}

@@ -110,25 +110,29 @@ entered by staff.
   forwarded mail gives a stranger no more power than the person has. When nothing is left to withdraw, nothing is
   recorded, so repeated clicks add no history entry and no event.
 - **Export and erase** cover every module. `POST /subjects/{id}/export` (`privacy.requests.export`, audited) returns the
-  kind, birth date, consent history and `modules`: what each other module holds. `POST /subjects/{id}/erase`
+  kind, birth date, consent history, their requests and `modules`: what each other module holds. `POST /subjects/{id}/erase`
   (`privacy.requests.manage`) has every other module erase its part, then removes the hash, the birth date and the
   current consents; the history stays under the bare id as proof (Decree 356/2025, Article 6). An AI agent's call to
   either waits for a person's approval.
   - Send `{"value": "<the email address or phone number>"}` for kinds `email` and `phone`: only a hash of it is kept, so
-    it is checked against the hash and passed to the modules, never stored. Kind `contact` needs no value. It may also be omitted while a request of the
+    it is checked against the hash and passed to the modules, never kept. Kind `contact` needs no value. It may also be omitted while a request of the
     person keeps that same address (`contact_email`): someone who asked for the link themselves is only an id to staff.
-  - If a module fails, its error is returned and the subject and their requests stay as they were: send the same call
-    again to finish.
+  - If a module fails, the answer is `503 kernel.subject_data_failed` naming it, and the subject and their requests stay
+    as they were: send the same call again to finish (an AI agent needs a new approval, the first one is used).
   - When nobody knows the value any more, or it can no longer be checked (a subject of a merged tenant, a root key
     removed), `{"skip_modules": true}` acts on this module only. For a merged tenant, resolve the value again in this
     tenant and erase that subject too: this reaches the modules.
+  - The events `privacy.subject_data_exported` and `privacy.subject_erased` carry `modules`, `null` when they were left
+    out.
   - An erased id takes no answer any more (`404 privacy.subject_not_found`); the same email registers a new subject.
     Erasing closes the subject's open requests like an account deletion (evidence
     `{"subject_erased": {"by": …, "modules": ["forms"]}}`, `modules: null` when they were left out).
   - Users are exported and erased through their account instead (`409 privacy.subject_is_user`).
 - **A module takes part** by contributing the stable kernel contract `dyn autoxide_kernel::privacy::SubjectData`
-  ([module guide](MODULE_GUIDE.md#personal-data)). The delivery logs of `mail` and `notifications` and the invitations of
-  `auth` do not take part: they are not in the export, and expire with their own retention periods.
+  ([module guide](MODULE_GUIDE.md#personal-data)). The core modules `mail`, `notifications` and `auth` do not
+  take part yet: their delivery logs and invitations are not in the export and expire with their own retention periods.
+  An address `mail` suppressed after a spam complaint or by hand is kept until staff delete it
+  (`DELETE /api/v1/mail/bounces/{id}`).
 - Requests without an account: see [Data subject requests](#data-subject-requests).
 
 ## Children
@@ -257,8 +261,8 @@ Closing a `delete` request stores **evidence** on it (in the `privacy.request_up
 closed by the account deletion → `{"account_deleted": {"event_id": …}}` (the `auth.user_deleted` event, kept in the
 audit log); closed by staff as `completed` → `{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}`,
 what the person's export still held then outside `privacy` (a partial deletion is allowed; the remainder is on record).
-A `delete` request of a subject without an account is carried out with `POST /subjects/{id}/erase`, which closes it;
-closing it by hand as `completed` is refused (`409 privacy.subject_without_account`).
+A `delete` request of a subject without an account is carried out with `POST /subjects/{id}/erase`, which closes it.
+Closing it by hand as `completed`, for a deletion done in part, records `remaining: null`: what is left was not checked.
 
 ### Restriction and objection
 

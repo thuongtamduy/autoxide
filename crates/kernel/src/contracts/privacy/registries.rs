@@ -159,7 +159,8 @@ impl SubjectDataRegistry {
     }
 
     /// Data about `subject` in tenant `tenant` from every registered module, keyed by module name (`null`: the module
-    /// holds none). `subject` is normalized first; a [`Subject::User`] is an error.
+    /// holds none). `subject` is normalized first; a [`Subject::User`] is an error. If a module fails:
+    /// `kernel.subject_data_failed`, never a partial result.
     pub async fn export(
         &self,
         tenant: &TenantContext,
@@ -168,14 +169,16 @@ impl SubjectDataRegistry {
         let subject = without_account(subject)?;
         let mut data = BTreeMap::new();
         for (module, part) in self.0.of(tenant).await? {
-            data.insert(module, part.export(tenant, &subject).await?);
+            let exported =
+                part.export(tenant, &subject).await.map_err(|error| failed(&[(module, error)]))?;
+            data.insert(module, exported);
         }
         Ok(data)
     }
 
     /// Has every registered module erase what it holds about `subject` in tenant `tenant`; returns their names.
-    /// Every module is asked even after one fails, then the first error is returned: call again to finish, a module
-    /// that is done has nothing left to erase. `subject` is normalized first; a [`Subject::User`] is an error.
+    /// Every module is asked even after one fails, then `kernel.subject_data_failed` names those that did: call again to
+    /// finish, a module that is done has nothing left to erase. `subject` is normalized first; a [`Subject::User`] is an error.
     pub async fn erase(
         &self,
         tenant: &TenantContext,
@@ -183,26 +186,36 @@ impl SubjectDataRegistry {
     ) -> Result<Vec<&'static str>, Error> {
         let subject = without_account(subject)?;
         let mut erased = Vec::new();
-        let mut failed = None;
+        let mut errors = Vec::new();
         for (module, part) in self.0.of(tenant).await? {
             match part.erase(tenant, &subject).await {
                 Ok(()) => erased.push(module),
-                Err(error) => {
-                    // Chỉ mã lỗi: câu lỗi do module viết có thể lỡ mang địa chỉ hay số điện thoại.
-                    tracing::warn!(
-                        module,
-                        code = error.code(),
-                        "a module failed to erase a data subject"
-                    );
-                    failed.get_or_insert(error);
-                }
+                Err(error) => errors.push((module, error)),
             }
         }
-        match failed {
-            Some(error) => Err(error),
-            None => Ok(erased),
-        }
+        if errors.is_empty() { Ok(erased) } else { Err(failed(&errors)) }
     }
+}
+
+/// The modules that failed, as one temporary error naming them. Each module's own error stays in the server log, by code.
+// Không trả (hay ghi log) câu lỗi của module: module khác viết nó, có thể lỡ mang địa chỉ hay số điện thoại. Luôn là lỗi
+// tạm (503): lỗi 4xx của module sẽ bị lớp idempotency lưu lại và phát lại cho lần gọi tiếp, và 404 của module trông như
+// "không có chủ thể".
+fn failed(errors: &[(&'static str, Error)]) -> Error {
+    for (module, error) in errors {
+        tracing::warn!(
+            module,
+            code = error.code(),
+            "a module failed to export or erase a data subject"
+        );
+    }
+    let modules: Vec<&str> = errors.iter().map(|(module, _)| *module).collect();
+    Error::unavailable(
+        "kernel.subject_data_failed",
+        "These modules could not finish with the data they hold about this person: {modules}. Send the request again; \
+         modules already done are not affected.",
+    )
+    .with_param("modules", modules.join(", "))
 }
 
 /// `subject` normalized; refuses a user, whose data goes through the account ([`PersonalData`], `USER_DELETED`).

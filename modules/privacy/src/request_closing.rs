@@ -192,14 +192,20 @@ impl PrivacyService {
         if request.kind != "delete" || request.closed_at.is_some() {
             return Ok(None);
         }
-        self.require_account(tenant, &request).await?;
-        let data = self.export.export(tenant, request.user_id).await?;
-        let remaining: BTreeMap<&str, usize> = data
-            .iter()
-            .filter(|(module, _)| **module != "privacy")
-            .map(|(module, part)| (*module, entries(part)))
-            .filter(|(_, count)| *count > 0)
-            .collect();
+        // Người không có tài khoản: bản xuất theo tài khoản không thấy gì về họ. Ghi `null` ("không kiểm") thay vì "không
+        // còn gì"; xoá hết thì đi qua `erase_subject`, đường đó ghi module nào đã xoá.
+        let remaining = if self.without_account(tenant, &request).await? {
+            None
+        } else {
+            let data = self.export.export(tenant, request.user_id).await?;
+            let remaining: BTreeMap<&str, usize> = data
+                .iter()
+                .filter(|(module, _)| **module != "privacy")
+                .map(|(module, part)| (*module, entries(part)))
+                .filter(|(_, count)| *count > 0)
+                .collect();
+            Some(remaining)
+        };
         let evidence = json!({"confirmed": {
             "by": principal.user_id(),
             "checked_at": Timestamp::now(),

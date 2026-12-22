@@ -3004,13 +3004,16 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   để xoá. Nhân sự nêu lại giá trị (`value`), service so với mã băm rồi mới chuyển cho module; không nêu thì dùng địa chỉ
   của chính người đó còn giữ trong yêu cầu của họ; không ai còn biết thì `skip_modules: true` (chỉ phần của `privacy`).
   Module xoá trước, dòng chủ thể sau cùng: module nào lỗi thì chủ thể còn nguyên, gọi lại đúng lệnh đó.
+  Lỗi của module trả thành một lỗi tạm `503 kernel.subject_data_failed` chỉ nêu tên module (câu lỗi của module có thể lỡ
+  mang địa chỉ; lỗi 4xx thì lớp idempotency lưu và phát lại cho lần gọi tiếp). Người có hai dòng chủ thể (xoay khoá mà
+  quên đặt khoá cũ) được xuất / xoá cả hai. Bằng chứng `subject_erased` và hai event mang `modules` (`null`: bỏ qua).
   Vì: `privacy` chỉ giữ mã băm; lưu thêm bản thô (hay cho nó vào event / payload job) để gọi module sau là giữ đúng thứ
-  luật bảo phải xoá. Đường yêu cầu theo tài khoản (`POST /requests/{id}/export`, đóng `delete` là `completed`) từ chối
-  người không có tài khoản (`409 privacy.subject_without_account`): nó không thấy gì về họ nên sẽ trả bản thiếu và ghi
-  bằng chứng sai.
+  luật bảo phải xoá. `POST /requests/{id}/export` từ chối người không có tài khoản
+  (`409 privacy.subject_without_account`), đóng tay yêu cầu xoá của họ (xoá một phần) ghi `remaining: null`: bản xuất
+  theo tài khoản không thấy gì về họ nên sẽ trả bản thiếu và ghi bằng chứng sai.
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1, Điều 14 (như hai mục bên cạnh; do AI rà 15–16/12/2026).
   Giới hạn: nhật ký gửi của `mail` / `notifications` và lời mời của `auth` chưa góp phần (hết hạn theo hạn lưu của
-  chúng; thư riêng tư cố ý không lộ người nhận); dữ liệu module ghi cho người đó trong lúc lệnh xoá đang chạy có thể sót;
+  chúng; thư riêng tư cố ý không lộ người nhận); địa chỉ `mail` chặn vì khiếu nại hay chặn tay giữ tới khi nhân sự xoá; dữ liệu module ghi cho người đó trong lúc lệnh xoá đang chạy có thể sót;
   email của người có tài khoản nằm trong dữ liệu gửi lúc chưa đăng nhập phải xoá riêng theo email.
 - **Yêu cầu của chủ thể không có tài khoản** (chủ dự án, 14/12/2026: mọi chủ thể, không chỉ người dùng). Ba đường,
   cùng hạn luật định và nhắc hạn: người dùng tự gửi (`/me/requests`); link trong thư — token ký HMAC theo khách
@@ -3094,7 +3097,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   bên bắt buộc đồng ý lại sau nó. Người 16–17 tuổi (chưa thành niên theo Bộ luật Dân sự nhưng không còn là trẻ em) tự
   đồng ý: Luật 91 Điều 24 dùng "trẻ em" (Luật Trẻ em Điều 1: dưới 16), không dùng "người chưa thành niên".
   Ngày sinh ghi được bằng ba đường: nhân sự (`PUT /subjects/{id}/birth-date`), module khác
-  (`SubjectConsents::record_birth_date`, được ghi đè — module đã tự kiểm tuổi), chính người dùng (`PUT /me/birth-date`)
+  (`api::Subjects::record_birth_date`, được ghi đè — module đã tự kiểm tuổi), chính người dùng (`PUT /me/birth-date`)
   chỉ MỘT lần: ngày khác đã ghi thì `409 privacy.birth_date_recorded`, vì trẻ em tự sửa thành người lớn sẽ bỏ qua đồng
   ý của cha mẹ.
   Giới hạn (thêm): tách khách thì `privacy_subject` ở lại khách nguồn — khách mới phải ghi lại ngày sinh của trẻ

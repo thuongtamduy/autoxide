@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::privacy::Subject as Person;
@@ -23,7 +23,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::entity::{Consent, ConsentState, Request, RequestLink, Subject};
-use crate::events::{self, SubjectSnapshot};
+use crate::events::{self, SubjectReached};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE};
 use crate::service::{PrivacyService, staff};
 use crate::subjects::{CONTACT, EMAIL, Identifier, USER, live_for_update, subject_is_user};
@@ -41,14 +41,25 @@ pub(crate) struct Reach {
 pub(crate) struct SubjectParts {
     pub subject: Subject,
     pub consents: Vec<Consent>,
+    /// Yêu cầu của người đó, như trong bản xuất của người có tài khoản.
+    pub requests: Vec<Value>,
     /// Phần của các module khác; `None`: không hỏi ([`Reach::skip_modules`]).
     pub modules: Option<BTreeMap<&'static str, Value>>,
 }
 
+/// Người không có tài khoản cần xuất / xoá.
+struct Found {
+    /// Người để hỏi các module khác; `None`: người gọi chủ ý bỏ qua chúng.
+    person: Option<Person>,
+    /// Mọi dòng chủ thể còn sống của người đó, theo ID. Thường một dòng; hai khi khoá gốc từng được xoay mà quên đặt khoá
+    /// cũ (`find_subject`): xoá một dòng thì dòng kia, và đồng ý của nó, sẽ được tra ra lại.
+    rows: Vec<Subject>,
+}
+
 impl PrivacyService {
-    /// Bản xuất dữ liệu về chủ thể không tài khoản `id`: chủ thể (loại, ngày sinh), toàn bộ sổ đồng ý, cũ trước, và phần
-    /// của mọi module khác. Ghi event (ai đã lấy dữ liệu của ai). Người dùng thì xuất theo đường của tài khoản. Cần
-    /// `privacy.requests.export` ở nút gốc.
+    /// Bản xuất dữ liệu về chủ thể không tài khoản `id`: chủ thể (loại, ngày sinh), toàn bộ sổ đồng ý, cũ trước, yêu cầu
+    /// của họ, và phần của mọi module khác. Ghi event (ai đã lấy dữ liệu của ai). Người dùng thì xuất theo đường của tài
+    /// khoản. Cần `privacy.requests.export` ở nút gốc.
     pub(crate) async fn export_subject(
         &self,
         tenant: &TenantContext,
@@ -58,25 +69,30 @@ impl PrivacyService {
     ) -> Result<SubjectParts, Error> {
         staff(principal, &REQUESTS_EXPORT)?;
         let subject = self.live_subject(tenant, id).await?;
-        let modules = match self.person_to_reach(tenant, &subject, reach).await? {
-            Some(person) => Some(self.export.subjects().export(tenant, &person).await?),
+        let found = self.find_person(tenant, &subject, reach).await?;
+        let modules = match &found.person {
+            Some(person) => Some(self.export.subjects().export(tenant, person).await?),
             None => None,
         };
+        let ids: Vec<Uuid> = found.rows.iter().map(|row| row.subject_id).collect();
         let consents = tenant
             .db()
             .read_latest()
             .find::<Consent>()
-            .filter(Consent::USER_ID.eq(id))
+            .filter(Consent::USER_ID.is_in(ids.iter().copied()))
             .order_asc(Consent::ID)
             .all()
             .await?;
+        let requests = crate::requests::export(tenant, &ids).await?;
         // Đọc mọi module NGOÀI transaction ghi (có thể lâu); event ghi sau trong một transaction ngắn.
         let transaction = tenant.db().begin_write().await?;
-        let event = events::SubjectDataExported(SubjectSnapshot::from(&subject));
+        let names: Option<Vec<&'static str>> =
+            modules.as_ref().map(|modules| modules.keys().copied().collect());
+        let event = events::SubjectDataExported(SubjectReached::new(&subject, names.as_deref()));
         let name = events::subject_subject(id);
         self.outbox.record(&transaction, tenant, Actor::from(principal), name, &event).await?;
         transaction.commit().await?;
-        Ok(SubjectParts { subject, consents, modules })
+        Ok(SubjectParts { subject, consents, requests, modules })
     }
 
     /// Xoá chủ thể không tài khoản `id`: dữ liệu mọi module khác giữ về họ, rồi ở module này bỏ mã băm (giá trị không còn
@@ -92,13 +108,41 @@ impl PrivacyService {
     ) -> Result<(), Error> {
         staff(principal, &REQUESTS_MANAGE)?;
         let subject = self.live_subject(tenant, id).await?;
-        let modules = match self.person_to_reach(tenant, &subject, reach).await? {
-            Some(person) => Some(self.export.subjects().erase(tenant, &person).await?),
+        let found = self.find_person(tenant, &subject, reach).await?;
+        let modules = match &found.person {
+            Some(person) => Some(self.export.subjects().erase(tenant, person).await?),
             None => None,
         };
         let transaction = tenant.db().begin_write().await?;
+        // Khoá theo thứ tự ID (hai lệnh cho hai dòng của cùng một người không khoá chéo nhau).
+        for row in &found.rows {
+            match self.erase_row(&transaction, tenant, principal, row, modules.as_deref()).await {
+                // Dòng thứ hai của người đó vừa bị lệnh khác xoá: đúng điều cần. Chính dòng được gọi thì báo 404.
+                Err(error)
+                    if row.subject_id != id && error.code() == "privacy.subject_not_found" => {}
+                done => done?,
+            }
+        }
+        // Lần xin link vừa gửi, chưa kịp tra ra chủ thể: cũng mang email thô của họ.
+        if let Some(Person::Email(email)) = found.person {
+            transaction.delete::<RequestLink>().filter(RequestLink::EMAIL.eq(email)).exec().await?;
+        }
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    /// Xoá một dòng chủ thể (`row`) và phần của module này về nó, kèm event.
+    async fn erase_row(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        principal: &Principal,
+        row: &Subject,
+        modules: Option<&[&'static str]>,
+    ) -> Result<(), Error> {
+        let id = row.subject_id;
         // Khoá ghi: lần ghi đồng ý đang chạy (khoá chia sẻ) xong trước; lần sau thấy dấu đã xoá và bị từ chối.
-        let subject = live_for_update(&transaction, id).await?;
+        let subject = live_for_update(transaction, id).await?;
         let at = Timestamp::now();
         transaction.delete::<ConsentState>().filter(ConsentState::USER_ID.eq(id)).exec().await?;
         // Email thô của các lần người đó xin link (`request_links.rs`): không giữ sau khi xoá.
@@ -121,30 +165,29 @@ impl PrivacyService {
         // Yêu cầu của họ: đóng các yêu cầu còn mở (xoá `completed`, còn lại `cancelled`), xoá nội dung tự do.
         let actor = Actor::from(principal);
         let by = crate::forget::ErasedBy { user_id: principal.user_id(), modules };
-        crate::forget::erase_subject_requests(&transaction, &self.outbox, tenant, actor, id, by)
+        crate::forget::erase_subject_requests(transaction, &self.outbox, tenant, actor, id, by)
             .await?;
-        let event = events::SubjectErased(SubjectSnapshot::from(&subject));
+        let event = events::SubjectErased(SubjectReached::new(&subject, modules));
         let name = events::subject_subject(id);
-        self.outbox.record(&transaction, tenant, actor, name, &event).await?;
-        transaction.commit().await?;
+        self.outbox.record(transaction, tenant, actor, name, &event).await?;
         Ok(())
     }
 
-    /// Người để hỏi các module khác: bản ghi người (ID đã lưu), hay email / số điện thoại người gọi nêu, sau khi khớp mã
-    /// băm của chủ thể theo một khoá còn giữ. `None`: người gọi chủ ý bỏ qua các module khác. Người dùng: từ chối.
-    async fn person_to_reach(
+    /// Người của dòng `subject`, và mọi dòng của họ: bản ghi người (ID đã lưu), hay email / số điện thoại người gọi nêu,
+    /// sau khi khớp mã băm của chủ thể theo một khoá còn giữ. Người dùng: từ chối.
+    async fn find_person(
         &self,
         tenant: &TenantContext,
         subject: &Subject,
         reach: Reach,
-    ) -> Result<Option<Person>, Error> {
+    ) -> Result<Found, Error> {
         if subject.kind == USER {
             return Err(subject_is_user(subject.subject_id));
         }
         let refused = |problem: FieldError| Err(Error::validation(vec![problem]));
         if reach.skip_modules {
             return match reach.value {
-                None => Ok(None),
+                None => Ok(Found { person: None, rows: vec![subject.clone()] }),
                 Some(_) => refused(FieldError::new(
                     "skip_modules",
                     "forbidden",
@@ -152,21 +195,31 @@ impl PrivacyService {
                 )),
             };
         }
-        if subject.kind == CONTACT {
-            return match (reach.value, subject.contact_id) {
-                (None, Some(id)) => Ok(Some(Person::Contact(id))),
-                (None, None) => Err(Error::internal("privacy: a contact without its id")),
-                (Some(_), _) => refused(FieldError::new(
-                    "value",
-                    "forbidden",
-                    "is only for a subject of kind `email` or `phone`",
-                )),
-            };
-        }
-        let Some(value) = reach.value else {
-            if let Some(person) = self.address_left(tenant, subject).await? {
-                return Ok(Some(person));
+        let identifier = if subject.kind == CONTACT {
+            match (reach.value, subject.contact_id) {
+                (None, Some(id)) => Identifier::of(&Person::Contact(id))?,
+                (None, None) => return Err(Error::internal("privacy: a contact without its id")),
+                (Some(_), _) => {
+                    return refused(FieldError::new(
+                        "value",
+                        "forbidden",
+                        "is only for a subject of kind `email` or `phone`",
+                    ));
+                }
             }
+        } else if let Some(value) = reach.value {
+            let identifier = Identifier::parse(&subject.kind, &value)?;
+            if !self.names(tenant, &identifier, subject).await? {
+                return refused(FieldError::new(
+                    "value",
+                    "mismatch",
+                    "is not the email address or phone number this subject was registered with",
+                ));
+            }
+            identifier
+        } else if let Some(identifier) = self.address_left(tenant, subject).await? {
+            identifier
+        } else {
             return refused(FieldError::new(
                 "value",
                 "required",
@@ -174,15 +227,21 @@ impl PrivacyService {
                  (only a hash of it is kept here); if nobody knows it any more, send `skip_modules: true`",
             ));
         };
-        let identifier = Identifier::parse(&subject.kind, &value)?;
-        if !self.names(tenant, &identifier, subject).await? {
-            return refused(FieldError::new(
-                "value",
-                "mismatch",
-                "is not the email address or phone number this subject was registered with",
-            ));
+        let hashes = self.hashes(tenant, &identifier).await?;
+        let mut rows = tenant
+            .db()
+            .read_latest()
+            .find::<Subject>()
+            .filter(Subject::LOOKUP_HASH.is_in(hashes))
+            .filter(Subject::ERASED_AT.is_null())
+            .all()
+            .await?;
+        // Dòng được gọi luôn có mặt (mã băm của bản ghi người từ khách đã gộp theo khoá khác, không khớp ở đây).
+        if !rows.iter().any(|row| row.id == subject.id) {
+            rows.push(subject.clone());
         }
-        identifier.person().map(Some)
+        rows.sort_by_key(|row| row.id);
+        Ok(Found { person: Some(identifier.person()?), rows })
     }
 
     /// Mã băm của `identifier`, theo một khoá còn giữ, là của `subject`.
@@ -202,7 +261,7 @@ impl PrivacyService {
         &self,
         tenant: &TenantContext,
         subject: &Subject,
-    ) -> Result<Option<Person>, Error> {
+    ) -> Result<Option<Identifier>, Error> {
         if subject.kind != EMAIL {
             return Ok(None);
         }
@@ -220,36 +279,35 @@ impl PrivacyService {
             // Địa chỉ luật email nay từ chối: bỏ qua, nhân sự nêu giá trị khác hay bỏ qua module.
             let Ok(identifier) = Identifier::parse(EMAIL, &email) else { continue };
             if self.names(tenant, &identifier, subject).await? {
-                return identifier.person().map(Some);
+                return Ok(Some(identifier));
             }
         }
         Ok(None)
     }
 
-    /// Yêu cầu `request` là của người không có tài khoản: bản xuất và bằng chứng xoá theo tài khoản không thấy gì về họ,
-    /// nên từ chối thay vì trả bản thiếu hay ghi "không còn dữ liệu".
-    pub(crate) async fn require_account(
+    /// Yêu cầu `request` là của người không có tài khoản: bản xuất theo tài khoản không thấy gì về họ.
+    pub(crate) async fn without_account(
         &self,
         tenant: &TenantContext,
         request: &Request,
-    ) -> Result<(), Error> {
-        let without_account = tenant
+    ) -> Result<bool, Error> {
+        let subject = tenant
             .db()
             .read_latest()
             .find::<Subject>()
             .filter(Subject::SUBJECT_ID.eq(request.user_id))
             .one()
-            .await?
-            .is_some_and(|subject| subject.kind != USER);
-        if !without_account {
-            return Ok(());
-        }
-        Err(Error::conflict(
-            "privacy.subject_without_account",
-            "The subject `{id}` of this request has no account. Export their data with \
-             `POST /api/v1/privacy/subjects/{id}/export`, erase it with `POST /api/v1/privacy/subjects/{id}/erase` \
-             (which also closes their requests).",
-        )
-        .with_param("id", request.user_id))
+            .await?;
+        Ok(subject.is_some_and(|subject| subject.kind != USER))
     }
+}
+
+/// Lỗi khi xuất theo yêu cầu của người không có tài khoản `id`: chỉ sang đường của chủ thể thay vì trả bản thiếu.
+pub(crate) fn subject_without_account(id: Uuid) -> Error {
+    Error::conflict(
+        "privacy.subject_without_account",
+        "The subject `{id}` of this request has no account. Export their data with \
+         `POST /api/v1/privacy/subjects/{id}/export`.",
+    )
+    .with_param("id", id)
 }

@@ -7234,7 +7234,7 @@ class RequestResponse(TypedDict):
     #: Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
     #: account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
     #: `completed` by staff — who, when, and how many entries each module still held in the person's export then
-    #: (`privacy` itself excluded). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
+    #: (`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
     #: who, and the modules that erased what they held (`null`: left out with `skip_modules`).
     evidence: NotRequired[dict[str, Any] | None]
 
@@ -8121,7 +8121,7 @@ class SubjectDataRequest(TypedDict):
     skip_modules: NotRequired[bool | None]
 
     #: The person's email address or phone number, required for a subject of kind `email` or `phone`: only a hash of
-    #: it is kept, so it is checked against the hash and passed to every module. Never stored or returned. Omit it for
+    #: it is kept, so it is checked against the hash and passed to every module. Never kept or returned. Omit it for
     #: kind `contact`; it may also be omitted while a request of the person keeps that address (`contact_email`).
     value: NotRequired[str | None]
 
@@ -8142,6 +8142,9 @@ class SubjectExport(TypedDict):
     #: What each other module holds, by module name (`null`: nothing); `null` when they were left out
     #: (`skip_modules`).
     modules: NotRequired[dict[str, Any] | None]
+
+    #: The requests they made about their data, oldest first.
+    requests: list[dict[str, Any]]
 
     subject: SubjectResponse
 

@@ -25,7 +25,7 @@ use crate::subject_data::{Reach, SubjectParts};
 #[serde(deny_unknown_fields)]
 pub(crate) struct SubjectDataRequest {
     /// The person's email address or phone number, required for a subject of kind `email` or `phone`: only a hash of
-    /// it is kept, so it is checked against the hash and passed to every module. Never stored or returned. Omit it for
+    /// it is kept, so it is checked against the hash and passed to every module. Never kept or returned. Omit it for
     /// kind `contact`; it may also be omitted while a request of the person keeps that address (`contact_email`).
     #[schema(write_only, example = "guest@example.com")]
     pub value: Option<String>,
@@ -47,6 +47,9 @@ pub(crate) struct SubjectExport {
     pub subject: SubjectResponse,
     /// Every consent and withdrawal, oldest first.
     pub consents: Vec<ConsentRecordResponse>,
+    /// The requests they made about their data, oldest first.
+    #[schema(value_type = Vec<Object>)]
+    pub requests: Vec<Value>,
     /// What each other module holds, by module name (`null`: nothing); `null` when they were left out
     /// (`skip_modules`).
     #[schema(value_type = Option<Object>)]
@@ -58,6 +61,7 @@ impl SubjectExport {
         SubjectExport {
             subject: SubjectResponse::of(service, parts.subject),
             consents: parts.consents.into_iter().map(ConsentRecordResponse::from).collect(),
+            requests: parts.requests,
             modules: parts.modules.map(|modules| {
                 modules.into_iter().map(|(name, part)| (name.to_owned(), part)).collect()
             }),
@@ -67,7 +71,7 @@ impl SubjectExport {
 
 /// Export everything held about a data subject without an account.
 ///
-/// Their kind, birth date and consent history, and what every other module holds about them, to send to them.
+/// Their kind, birth date, consent history and requests, and what every other module holds about them, to send to them.
 /// Recorded in the audit log. For a user, export through the account instead. Requires `privacy.requests.export` for
 /// the whole tenant. The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets
 /// `409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).
@@ -84,6 +88,7 @@ impl SubjectExport {
         (status = 404, description = "No subject with this id; code `privacy.subject_not_found`.", body = Problem),
         (status = 409, description = "The subject is a user account; code `privacy.subject_is_user`.", body = Problem),
         (status = 422, description = "`value` is missing, invalid or not this subject's; see `errors`.", body = Problem),
+        (status = 503, description = "A module could not finish; send the call again. Code `kernel.subject_data_failed`.", body = Problem),
     )
 )]
 pub(super) async fn export_subject(
@@ -102,8 +107,8 @@ pub(super) async fn export_subject(
 ///
 /// Every other module erases what it holds about them, then their identifier (the email or phone number no longer finds
 /// them), birth date and current consents are removed and their open requests closed; the consent history stays under
-/// the bare id as proof. If a module fails, the subject stays and the error is returned: send the same call again to
-/// finish. For a user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI
+/// the bare id as proof. If a module fails, the subject stays and `503 kernel.subject_data_failed` names it: send the same call
+/// again to finish (for an AI agent, with a new approval). For a user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI
 /// agent's call waits for a person's approval (202).
 #[endpoint(
     post,
@@ -118,6 +123,7 @@ pub(super) async fn export_subject(
         (status = 404, description = "No subject with this id, or already erased; code `privacy.subject_not_found`.", body = Problem),
         (status = 409, description = "The subject is a user account; code `privacy.subject_is_user`.", body = Problem),
         (status = 422, description = "`value` is missing, invalid or not this subject's; see `errors`.", body = Problem),
+        (status = 503, description = "A module could not finish; send the call again. Code `kernel.subject_data_failed`.", body = Problem),
     )
 )]
 pub(super) async fn erase_subject(

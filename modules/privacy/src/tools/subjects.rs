@@ -47,7 +47,7 @@ pub(crate) struct SubjectDataInput {
     /// Id of the subject.
     id: Uuid,
     /// The person's email address or phone number, required for kind `email` or `phone`: only a hash of it is kept, so it
-    /// is checked and passed to every module. Never stored or returned. Omit it for kind `contact`;
+    /// is checked and passed to every module. Never kept or returned. Omit it for kind `contact`;
     /// it may also be omitted while a request of the person keeps that address (`contact_email`).
     #[schema(write_only)]
     value: Option<String>,
@@ -305,7 +305,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
         .returns_secret(),
         Tool::new(
             "export_subject",
-            "Export everything held about a data subject without an account: kind, birth date, consent history, and what \
+            "Export everything held about a data subject without an account: kind, birth date, consent history, their requests, and what \
              every other module holds. Recorded in the audit log.",
             move |tenant: TenantContext, principal: Principal, input: SubjectDataInput| {
                 let service = export.clone();
