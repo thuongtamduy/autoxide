@@ -111,8 +111,16 @@ impl UserService {
         crate::phone::remove_in(transaction, tenant, outbox, actor, id, "locked_out").await?;
         // Danh tính kẻ chiếm có thể đã gắn là của nó, không phải của chủ: chủ xác thực lại.
         let reason = crate::identity_verification::LOCKED_OUT;
-        crate::identity_verification::remove_in(transaction, tenant, outbox, actor, id, reason)
-            .await?;
+        crate::identity_verification::remove_in(
+            transaction,
+            tenant,
+            outbox,
+            actor,
+            id,
+            reason,
+            |_| true,
+        )
+        .await?;
         Ok(())
     }
 }

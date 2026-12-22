@@ -23,6 +23,17 @@ pub(crate) struct UserIdentityVerificationInput {
     id: Uuid,
 }
 
+/// A user, and which of their identity verifications to remove.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RemoveIdentityVerificationInput {
+    /// Id of the user (staff or end user).
+    id: Uuid,
+    /// Only the verification by this method, as `get_user_identity_verification` says; omit to remove all.
+    #[validate(length(max = 100))]
+    method: Option<String>,
+}
+
 /// The identity verification was removed.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct IdentityVerificationRemoved {
@@ -35,27 +46,26 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
     vec![
         Tool::new(
             "get_identity_verification",
-            "Whether and how an identity provider verified who you are (level, provider, when); every field is null \
+            "Whether and how an identity provider verified who you are (methods, provider, when); an empty list \
              when it was not. Never an identification number or a name.",
             |tenant: TenantContext, principal: Principal, _: NoInput| async move {
-                let identity =
+                let identities =
                     crate::identity_verification::current(&tenant, principal.user_id()).await?;
-                Ok::<_, Error>(IdentityVerificationResponse::from(identity))
+                Ok::<_, Error>(IdentityVerificationResponse::from(identities))
             },
         )
         .read_only()
         .for_any_signed_in(),
         Tool::new(
             "get_user_identity_verification",
-            "Whether and how the identity of a user (staff or end user) was verified; every field is null when it was \
-             not.",
+            "Whether and how the identity of a user (staff or end user) was verified; an empty list when it was not.",
             move |tenant: TenantContext,
                   principal: Principal,
                   input: UserIdentityVerificationInput| {
                 let state = user_get.clone();
                 async move {
-                    let identity = of_user(&state, &tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(IdentityVerificationResponse::from(identity))
+                    let identities = of_user(&state, &tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(IdentityVerificationResponse::from(identities))
                 }
             },
         )
@@ -63,14 +73,15 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
         .requires(IDENTITY_VERIFICATIONS_READ),
         Tool::new(
             "remove_user_identity_verification",
-            "Remove a user's identity verification: the account counts as not verified at once; the provider is not \
-             told. You need every permission the user has.",
+            "Remove a user's identity verifications, or only the one by `method`: they stop counting at once; the \
+             provider is not told. You need every permission the user has.",
             move |tenant: TenantContext,
                   principal: Principal,
-                  input: UserIdentityVerificationInput| {
+                  input: RemoveIdentityVerificationInput| {
                 let state = user_remove.clone();
                 async move {
-                    remove_of_user(&state, &tenant, &principal, input.id).await?;
+                    remove_of_user(&state, &tenant, &principal, input.id, input.method.as_deref())
+                        .await?;
                     Ok::<_, Error>(IdentityVerificationRemoved { removed: true })
                 }
             },

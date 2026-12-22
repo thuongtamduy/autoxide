@@ -611,11 +611,11 @@ impl AccountVerification for PhoneService {
     }
 
     // Hợp đồng là một trait nên một service công bố; dữ liệu và luật của phần này ở `identity_verification`.
-    async fn identity(
+    async fn identities(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
-    ) -> Result<Option<IdentityVerification>, Error> {
+    ) -> Result<Vec<IdentityVerification>, Error> {
         crate::identity_verification::current(tenant, user_id).await
     }
 }

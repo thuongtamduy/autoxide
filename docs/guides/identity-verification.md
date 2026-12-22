@@ -1,8 +1,9 @@
-# Verified identity (VNeID and other electronic identification)
+# Verified identity (VNeID and other methods)
 
 The core can remember **that** the identity of an account was verified, and let any module ask. It ships no connection to
-an identity provider, and it never stores **who** the person is. This guide is for the operator who must link accounts to
-electronic identification, and for whoever writes the module that does it.
+an identity provider and never stores **who** the person is. It takes any method: electronic identification account,
+identity card chip, digital signature, staff check, or one you name. This guide is for the operator who must verify
+accounts, and for whoever writes the module that does it.
 
 ## Who must do it (Vietnam)
 
@@ -12,10 +13,26 @@ The duty is on **whoever operates the service**, not on the software. Installing
 | --- | --- |
 | Decree 69/2024/ND-CP, Article 40.9, added by Decree 320/2026/ND-CP, Article 19 (in force 28/09/2026): electronic transaction accounts must be linked to, and authenticated with, an electronic identification account | Platforms in education, digital literacy, securities, telecommunications, banking, electronic commerce (sellers, livestream sellers, affiliates), e-invoices, transport, tourism, pharmacy, health care, and **social networks in Vietnam**. National defence, security and cross-border services: when their platform qualifies and is connected. Ministries may list more (Article 40.10) |
 | Decree 320/2026/ND-CP, Article 20.3: accounts opened before 28/09/2026 | Before 31/12/2026; in banking before 30/06/2027 |
-| Decree 147/2024/ND-CP, Article 23.3.e and Article 27.3.b: only verified accounts may post, comment, livestream or share. Verified by a Vietnamese mobile number; by personal identification number when the user confirms having none, and always for livestreams with a commercial purpose | Social networks (foreign ones serving Vietnam; domestic ones). See [`AccountVerification::phone`](../MODULE_GUIDE.md#other-modules) |
+| Decree 147/2024/ND-CP, Article 23.3.e and Article 27.3.b: only verified accounts may post, comment, livestream or share | Social networks (foreign ones serving Vietnam; domestic ones) |
+| E-commerce Law 122/2025/QH15 (in force 01/07/2026), Article 17.1.c, Article 22.4 and Article 25.1.a; Decree 248/2026/ND-CP, Article 18.1 and Article 52.2: verify sellers, livestream sellers and affiliates before they may act | Intermediary electronic commerce platforms, social networks with commerce, affiliate services. Sellers and livestream sellers: from 01/01/2027 |
 
-Reviewed by AI on 22/12/2026 from the signed originals of the three decrees on `datafiles.chinhphu.vn` (scans, read with
-text recognition); not legal advice. Check for later amendments: a change to Decree 147 was in draft.
+**Which method each rule accepts.** The core records all of them and decides nothing; your module picks.
+
+| Rule | Accepted | In code |
+| --- | --- | --- |
+| Decree 69/2024, Article 40.9 | Only linking to an **electronic identification account**; no level is named. The text offers no other method | `owner_linked_electronic_id()` |
+| Decree 147/2024 (posting) | A **Vietnamese mobile number**. Only when the user confirms having none: the personal identification number, under the law on electronic identification | [`AccountVerification::phone`](../MODULE_GUIDE.md#other-modules), else `owner_linked_electronic_id()` |
+| Decree 147/2024 (livestream with a commercial purpose) | The **personal identification number**, under the law on electronic identification; a phone number is not enough | `owner_linked_electronic_id()` |
+| E-commerce Law (sellers, livestream sellers, affiliates in Vietnam) | **Electronic authentication** under the law on electronic identification, with name, birth date and identification number (Decree 248/2026, Article 18.1.a) | `owner_linked_electronic_id()`; `IdCardChip` when your provider's service checks those data against the national database |
+| E-commerce Law (foreign sellers, livestream sellers, affiliates) | **Legal documents**: a passport or equivalent valid for 6 more months, a business registration (Decree 248/2026, Article 18.1.b) | `InPerson`, or a method you name (`Other("passport")`) |
+
+None of these texts names a **digital signature**, or staff comparing papers for a person in Vietnam, as enough on its own:
+use those methods for rules of your own (a contract, an internal policy). Mapping an identification number check to
+`owner_linked_electronic_id()` or `IdCardChip` is our reading; confirm it with your provider and counsel.
+
+Reviewed by AI on 22/12/2026 from the signed originals of the decrees on `datafiles.chinhphu.vn` (scans, read with text
+recognition) and the laws in the Official Gazette; not legal advice. Check for later amendments: a change to Decree 147 was
+in draft.
 
 ## What the operator does
 
@@ -41,25 +58,28 @@ text recognition); not legal advice. Check for later amendments: a change to Dec
 
 | Kept | Not kept |
 | --- | --- |
-| `level`: `electronic_1`, `electronic_2` (identification account of level 1 or 2), `electronic` (no level: foreigners, organizations), `other` | Identification number, passport number |
-| `by_owner`: the owner confirmed it, or someone recorded it for them | Name, birth date, sex, address, photo |
-| `provider` (a name the module chooses), `verified_at` | The provider's answer or tokens |
+| `method`: `electronic_id_1`, `electronic_id_2`, `electronic_id` (no level: foreigners, organizations), `id_card_chip`, `digital_signature`, `in_person`, `other:<name>` | Identification number, passport number |
+| `by_owner`: the owner verified themselves, or someone recorded it for them | Name, birth date, sex, address, photo, face data |
+| `provider` (a name the module chooses), `verified_at` | The provider's answer, tokens or certificate |
 | A keyed hash of the provider's reference, bound to the account | The reference itself |
+
+An account has at most one verification per method; a new one by the same method replaces the old.
 
 An identification number is personal data, in the *basic* list (Decree 356/2025/ND-CP, Article 3.7); the sign-in name and
 password of an electronic identification account, and photos of identity cards, are *sensitive* (Article 4.1). None belongs
-in a verification: no decree above asks the platform to keep them as proof of the link.
+in a verification. A rule that makes **you** keep them (registration data of a social network, seller information) is met in
+your own module.
 
 - A person sees their own state: `GET /api/v1/auth/me/identity-verification` (MCP `auth.get_identity_verification`), and in
   the [export of their data](../PRIVACY.md).
 - `GET /api/v1/auth/users/{id}/identity-verification` needs `auth.identity_verifications.read`; `DELETE` on it needs
-  `auth.identity_verifications.manage`. Use it when a verification is wrong or the person withdraws their consent. Both
-  work for staff and end users.
+  `auth.identity_verifications.manage`: `?method=` for one that is wrong, without it for all, when the person withdraws their
+  consent. Both work for staff and end users.
 - Removed on its own when the account is deleted, or locked out because someone else may have held it.
 - Follows the account when a tenant is split or merged (Law 91/2025/QH15, Article 17.1.c). The hashed reference then no
   longer matches.
-- Events `auth.identity_verified` and `auth.identity_verification_removed` carry the kept fields, never the reference. A
-  webhook receives them only when its creator holds `auth.read_personal`.
+- Events `auth.identity_verified` and `auth.identity_verification_removed` (one per method) carry the kept fields, never
+  the reference. A webhook receives them only when its creator holds `auth.read_personal`.
 
 ## Write the provider module
 
@@ -67,11 +87,11 @@ In your own repository, registered after `auth`. Read [provider adapters](provid
 tenant, signed webhooks, no network call inside a transaction. Then record the outcome:
 
 ```rust
-use autoxide_kernel::access::{IdentityLevel, IdentityRecorder, IdentityVerification};
+use autoxide_kernel::access::{IdentityMethod, IdentityRecorder, IdentityVerification};
 
 // start:   let identities = context.require::<dyn IdentityRecorder>()?;
 // Once the provider's signature AND the single-use value you gave this account at the start were checked:
-let identity = IdentityVerification::by_owner(IdentityLevel::Electronic2, "acme-id", answer.verified_at)?;
+let identity = IdentityVerification::by_owner(IdentityMethod::ElectronicId2, "acme-id", answer.verified_at)?;
 identities.record(&tenant, Actor::user(user_id), user_id, identity, Some(&answer.transaction_id)).await?;
 ```
 
@@ -79,24 +99,29 @@ identities.record(&tenant, Actor::user(user_id), user_id, identity, Some(&answer
   their account id, and accept an answer only for it. Without that, one person can verify another person's account.
 - **Call `record` once per confirmation.** The same answer replayed after an administrator removed the verification would
   bring it back: use up the single-use value in your own transaction.
-- **Read the level from the answer.** Unknown or absent: `IdentityLevel::Electronic`. Not an electronic identification
-  account (a scanned card, a bank check): `IdentityLevel::Other`. Staff checked papers: `by_operator`, not `by_owner`.
+- **Tell the method as it was.** Electronic identification account with an unknown level: `ElectronicId`. Never report a
+  scanned card or a bank check as one: name it, `IdentityMethod::Other("bank".into())`. Staff checked papers: `InPerson` with
+  `by_operator`, not `by_owner`.
 - **Drop the rest of the answer.** Do not store, log or return the identification number, name or birth date. `reference`
   is the provider's transaction code, never an identification number.
-- `remove(&tenant, actor, user_id, "acme-id")` when the provider withdraws the link; it leaves another provider's
-  verification alone. `matches_reference` answers "was this account verified by that transaction?" without storing the code.
+- `remove(&tenant, actor, user_id, "acme-id")` when the provider withdraws the link; it leaves other providers'
+  verifications alone. `matches_reference` answers "was this account verified by that transaction?" without storing the code.
 
 ## Ask for it in another module
 
 ```rust
 // start:   let accounts = context.require::<dyn AccountVerification>()?;
-let identity = accounts.identity(&tenant, principal.user_id()).await?;
-if !identity.is_some_and(|identity| identity.owner_linked_electronic_id()) {
-    return Err(Error::forbidden("forum.identity_not_verified", "Link your electronic identification first …"));
+const ENOUGH: &[IdentityMethod] =
+    &[IdentityMethod::ElectronicId1, IdentityMethod::ElectronicId2, IdentityMethod::IdCardChip];
+
+let identities = accounts.identities(&tenant, principal.user_id()).await?;
+if !identities.iter().any(|identity| identity.is_by_owner() && identity.used_any_of(ENOUGH)) {
+    return Err(Error::forbidden("forum.identity_not_verified", "Verify your identity first …"));
 }
 ```
 
-`None` is "not verified". `owner_linked_electronic_id()` accepts every electronic level, since the law names none; check
-`level()` when your own rule needs level 2. Ask right before the write, and do not keep the answer. To react when an account
+An empty list is "not verified". For the electronic identification rule,
+`identities.iter().any(IdentityVerification::owner_linked_electronic_id)` accepts every level. Without `is_by_owner()`, a
+verification staff recorded counts too. Ask right before the write, and do not keep the answer. To react when an account
 stops being verified, subscribe to both events and `privacy::USER_DELETED`, and **ask again** for the account in the event's
 subject (`auth.user:<id>`). In tests, `FakeAccountVerification` implements both contracts.

@@ -1,4 +1,4 @@
-//! Xác thực danh tính: hợp đồng `IdentityRecorder` (module nối nhà cung cấp ghi) và `AccountVerification::identity`
+//! Xác thực danh tính: hợp đồng `IdentityRecorder` (module nối nhà cung cấp ghi) và `AccountVerification::identities`
 //! (module khác hỏi) do `auth` cài; event không mang mã tham chiếu; khoá / xoá tài khoản, cách ly khách, đọc bản vừa
 //! commit, ghi đồng thời, đổi khoá gốc, gộp khách; REST và MCP cho chủ tài khoản và quản trị viên. Chạy trên SQLite và
 //! Postgres.
@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{
-    AccountVerification, IdentityLevel, IdentityRecorder, IdentityVerification, Principal,
+    AccountVerification, IdentityMethod, IdentityRecorder, IdentityVerification, Principal,
 };
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
@@ -44,8 +44,8 @@ fn at(second: i64) -> Timestamp {
     Timestamp::parse_rfc3339("2026-10-01T08:00:00Z").unwrap() + Duration::from_secs(second)
 }
 
-fn owner(level: IdentityLevel, second: i64) -> IdentityVerification {
-    IdentityVerification::by_owner(level, "acme", at(second)).unwrap()
+fn owner(method: IdentityMethod, second: i64) -> IdentityVerification {
+    IdentityVerification::by_owner(method, "acme", at(second)).unwrap()
 }
 
 async fn record(
@@ -58,14 +58,10 @@ async fn record(
 }
 
 /// Câu trả lời như module khác nhận: qua trait của kernel.
-async fn ask(
-    services: &Services,
-    tenant: &TenantContext,
-    user: Uuid,
-) -> Option<IdentityVerification> {
+async fn ask(services: &Services, tenant: &TenantContext, user: Uuid) -> Vec<IdentityVerification> {
     let accounts: Arc<dyn AccountVerification> =
         Arc::new(crate::testing::phone_service(services, None, None));
-    accounts.identity(tenant, user).await.unwrap()
+    accounts.identities(tenant, user).await.unwrap()
 }
 
 /// Payload của các event tên `name`.
@@ -85,11 +81,11 @@ async fn ghi_doc_thay_go_va_event_khong_mang_ma_tham_chieu() {
         let tenant = &services.tenant;
         let service = identity_service(&services);
         let ada = person(&services, tenant, "ada@example.com").await;
-        assert_eq!(ask(&services, tenant, ada).await, None);
+        assert_eq!(ask(&services, tenant, ada).await, []);
 
-        let first = owner(IdentityLevel::Electronic1, 0);
+        let first = owner(IdentityMethod::ElectronicId1, 0);
         record(&service, tenant, ada, &first).await;
-        assert_eq!(ask(&services, tenant, ada).await, Some(first.clone()));
+        assert_eq!(ask(&services, tenant, ada).await, [first.clone()]);
         assert!(first.owner_linked_electronic_id());
 
         // Ghi lại y hệt (nhà cung cấp gửi lại): không đổi, không thêm event. Chỉ mã tham chiếu đổi: cũng không event.
@@ -98,30 +94,37 @@ async fn ghi_doc_thay_go_va_event_khong_mang_ma_tham_chieu() {
         assert_eq!(payloads(&services, "auth.identity_verified").await.len(), 1);
         assert!(service.matches_reference(tenant, ada, "acme", "tx-2").await.unwrap());
 
-        // Nhân viên ghi hộ thay lần trước: không còn là chủ tự xác nhận.
+        // Phương thức khác thì đứng cạnh, mới nhất trước; cùng phương thức thì thay, kể cả nhà cung cấp.
         let staff =
-            IdentityVerification::by_operator(IdentityLevel::Other, "front-desk", at(60)).unwrap();
+            IdentityVerification::by_operator(IdentityMethod::InPerson, "front-desk", at(60))
+                .unwrap();
         record(&service, tenant, ada, &staff).await;
-        assert_eq!(ask(&services, tenant, ada).await, Some(staff));
+        assert_eq!(ask(&services, tenant, ada).await, [staff.clone(), first]);
+        let again =
+            IdentityVerification::by_owner(IdentityMethod::ElectronicId1, "other-id", at(120))
+                .unwrap();
+        record(&service, tenant, ada, &again).await;
+        assert_eq!(ask(&services, tenant, ada).await, [again.clone(), staff]);
 
-        // Nhà cung cấp cũ báo gỡ muộn: không đụng lần xác thực của bên khác. Đúng bên thì gỡ, gỡ lại thì không có gì.
+        // Nhà cung cấp cũ báo gỡ muộn: không đụng lần xác thực của bên khác. Đúng bên thì chỉ gỡ của bên đó.
         let system = Actor::system();
         assert!(!service.remove(tenant, system, ada, "acme").await.unwrap());
         assert!(service.remove(tenant, system, ada, "front-desk").await.unwrap());
         assert!(!service.remove(tenant, system, ada, "front-desk").await.unwrap());
-        assert_eq!(ask(&services, tenant, ada).await, None);
+        assert_eq!(ask(&services, tenant, ada).await, [again]);
 
-        let one = json!({
-            "level": "electronic_1", "by_owner": true, "provider": "acme",
-            "verified_at": serde_json::to_value(at(0)).unwrap(),
-        });
-        let two = json!({
-            "level": "other", "by_owner": false, "provider": "front-desk",
-            "verified_at": serde_json::to_value(at(60)).unwrap(),
-        });
+        let payload = |method: &str, by_owner: bool, provider: &str, second: i64| {
+            json!({
+                "method": method, "by_owner": by_owner, "provider": provider,
+                "verified_at": serde_json::to_value(at(second)).unwrap(),
+            })
+        };
+        let one = payload("electronic_id_1", true, "acme", 0);
+        let two = payload("in_person", false, "front-desk", 60);
+        let three = payload("electronic_id_1", true, "other-id", 120);
         assert_eq!(
             payloads(&services, "auth.identity_verified").await,
-            [json!({"after": one}), json!({"before": one, "after": two})]
+            [json!({"after": one}), json!({"after": two}), json!({"before": one, "after": three})]
         );
         assert_eq!(
             payloads(&services, "auth.identity_verification_removed").await,
@@ -147,7 +150,7 @@ async fn ma_tham_chieu_chi_luu_ban_bam_va_doi_soat_duoc_sau_khi_doi_khoa() {
         let service = keyed(SecretKey::new(database.clone(), Some(old.clone())));
         let ada = person(&services, tenant, "ada@example.com").await;
         let bob = person(&services, tenant, "bob@example.com").await;
-        let identity = owner(IdentityLevel::Electronic2, 0);
+        let identity = owner(IdentityMethod::ElectronicId2, 0);
         for user in [ada, bob] {
             record(&service, tenant, user, &identity).await;
         }
@@ -185,7 +188,7 @@ async fn tu_choi_tai_khoan_khong_co_dich_vu_va_chua_xac_minh_email() {
         let tenant = &services.tenant;
         let service = identity_service(&services);
         let refuse = async |user: Uuid| {
-            let identity = owner(IdentityLevel::Electronic2, 0);
+            let identity = owner(IdentityMethod::ElectronicId2, 0);
             let refused = service.record(tenant, Actor::system(), user, identity, None).await;
             refused.unwrap_err().code().to_owned()
         };
@@ -228,15 +231,15 @@ async fn gio_o_tuong_lai_va_nano_giay() {
         let ada = person(&services, tenant, "ada@example.com").await;
         let later = Timestamp::now() + Duration::from_days(30);
         let identity =
-            IdentityVerification::by_owner(IdentityLevel::Electronic, "acme", later).unwrap();
+            IdentityVerification::by_owner(IdentityMethod::ElectronicId, "acme", later).unwrap();
         record(&identity_service(&services), tenant, ada, &identity).await;
-        let stored = ask(&services, tenant, ada).await.unwrap();
+        let stored = ask(&services, tenant, ada).await.remove(0);
         assert!(stored.verified_at() <= Timestamp::now());
 
         // Giờ có nano giây (nhà cung cấp gửi vậy) ghi hai lần vẫn là một: database chỉ giữ micro giây.
         let precise = Timestamp::parse_rfc3339("2026-10-01T08:00:00.123456789Z").unwrap();
         let identity =
-            IdentityVerification::by_owner(IdentityLevel::Electronic, "acme", precise).unwrap();
+            IdentityVerification::by_owner(IdentityMethod::ElectronicId, "acme", precise).unwrap();
         for _ in 0..2 {
             record(&identity_service(&services), tenant, ada, &identity).await;
         }
@@ -246,26 +249,26 @@ async fn gio_o_tuong_lai_va_nano_giay() {
     .unwrap();
 }
 
-/// Mức do bản mới hơn ghi mà bản này không biết: không bao giờ đọc thành định danh điện tử.
+/// Phương thức do bản mới hơn ghi mà bản này không biết: không bao giờ đọc thành định danh điện tử.
 #[tokio::test]
-async fn muc_la_doc_thanh_other() {
+async fn phuong_thuc_la_doc_thanh_other() {
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
         let tenant = &services.tenant;
         let ada = person(&services, tenant, "ada@example.com").await;
-        let identity = owner(IdentityLevel::Electronic2, 0);
+        let identity = owner(IdentityMethod::ElectronicId2, 0);
         record(&identity_service(&services), tenant, ada, &identity).await;
         let write = tenant.db().begin_write().await.unwrap();
         write
             .update::<IdentityVerificationRow>()
-            .set(IdentityVerificationRow::LEVEL, "electronic_9".to_owned())
+            .set(IdentityVerificationRow::METHOD, "electronic_id_9".to_owned())
             .filter(IdentityVerificationRow::USER_ID.eq(ada))
             .exec()
             .await
             .unwrap();
         write.commit().await.unwrap();
-        let stored = ask(&services, tenant, ada).await.unwrap();
-        assert_eq!(stored.level(), IdentityLevel::Other);
+        let stored = ask(&services, tenant, ada).await.remove(0);
+        assert_eq!(stored.method(), &IdentityMethod::Other("electronic_id_9".into()));
         assert!(!stored.owner_linked_electronic_id());
     })
     .await
@@ -278,21 +281,22 @@ async fn khoa_hay_xoa_tai_khoan_thi_het_xac_thuc() {
         let services = crate::testing::services(test).await;
         let tenant = &services.tenant;
         let service = identity_service(&services);
-        let identity = owner(IdentityLevel::Electronic2, 0);
+        let identity = owner(IdentityMethod::ElectronicId2, 0);
         let ada = person(&services, tenant, "ada@example.com").await;
         record(&service, tenant, ada, &identity).await;
+        record(&service, tenant, ada, &owner(IdentityMethod::IdCardChip, 1)).await;
         let write = tenant.db().begin_write().await.unwrap();
         services.users.lock_out_in(tenant, &write, Actor::system(), ada).await.unwrap();
         write.commit().await.unwrap();
-        assert_eq!(ask(&services, tenant, ada).await, None);
+        assert_eq!(ask(&services, tenant, ada).await, []);
         let removed = payloads(&services, "auth.identity_verification_removed").await;
-        assert_eq!(removed.len(), 1);
-        assert_eq!(removed[0]["after"]["reason"], "locked_out");
+        assert_eq!(removed.len(), 2, "mỗi phương thức một event");
+        assert!(removed.iter().all(|event| event["after"]["reason"] == "locked_out"));
 
         let bob = person(&services, tenant, "bob@example.com").await;
         record(&service, tenant, bob, &identity).await;
         services.users.delete(tenant, Actor::system(), bob).await.unwrap();
-        assert_eq!(ask(&services, tenant, bob).await, None);
+        assert_eq!(ask(&services, tenant, bob).await, []);
         let left = tenant.db().read_latest().find::<IdentityVerificationRow>().count().await;
         assert_eq!(left.unwrap(), 0, "xoá tài khoản thì dòng đi theo");
     })
@@ -314,19 +318,19 @@ async fn khach_khac_khong_thay_khong_ghi_khong_go_duoc() {
             services.database.clone(),
         );
         let service = identity_service(&services);
-        let identity = owner(IdentityLevel::Electronic2, 0);
+        let identity = owner(IdentityMethod::ElectronicId2, 0);
         let in_a = person(&services, a, "ada@example.com").await;
         let in_b = person(&services, &b, "ada@example.com").await;
         record(&service, a, in_a, &identity).await;
 
-        assert_eq!(ask(&services, &b, in_a).await, None);
-        assert_eq!(ask(&services, &b, in_b).await, None);
+        assert_eq!(ask(&services, &b, in_a).await, []);
+        assert_eq!(ask(&services, &b, in_b).await, []);
         assert!(!service.matches_reference(&b, in_a, "acme", REFERENCE).await.unwrap());
         assert!(!service.remove(&b, Actor::system(), in_a, "acme").await.unwrap());
-        service.remove_by_administrator(&b, Actor::system(), in_a).await.unwrap();
+        service.remove_by_administrator(&b, Actor::system(), in_a, None).await.unwrap();
         let refused = service.record(&b, Actor::system(), in_a, identity.clone(), None).await;
         assert_eq!(refused.unwrap_err().code(), "auth.user_not_found");
-        assert_eq!(ask(&services, a, in_a).await, Some(identity));
+        assert_eq!(ask(&services, a, in_a).await, [identity]);
     })
     .await
     .unwrap();
@@ -339,16 +343,16 @@ async fn doc_ban_vua_commit() {
         let services = crate::testing::services(test).await;
         let tenant = &services.tenant;
         let service = identity_service(&services);
-        let identity = owner(IdentityLevel::Electronic2, 0);
+        let identity = owner(IdentityMethod::ElectronicId2, 0);
         let ada = person(&services, tenant, "ada@example.com").await;
         let bob = person(&services, tenant, "bob@example.com").await;
         record(&service, tenant, ada, &identity).await;
 
         test.freeze_reads(&services.database).await.unwrap();
-        service.remove_by_administrator(tenant, Actor::system(), ada).await.unwrap();
+        service.remove_by_administrator(tenant, Actor::system(), ada, None).await.unwrap();
         record(&service, tenant, bob, &identity).await;
-        assert_eq!(ask(&services, tenant, ada).await, None);
-        assert_eq!(ask(&services, tenant, bob).await, Some(identity));
+        assert_eq!(ask(&services, tenant, ada).await, []);
+        assert_eq!(ask(&services, tenant, bob).await, [identity]);
         assert!(service.matches_reference(tenant, bob, "acme", REFERENCE).await.unwrap());
         assert!(!service.matches_reference(tenant, ada, "acme", REFERENCE).await.unwrap());
     })
@@ -369,7 +373,7 @@ async fn ghi_dong_thoi_thanh_mot_chuoi_event() {
             .map(|second| {
                 let (service, tenant) = (service.clone(), tenant.clone());
                 tokio::spawn(async move {
-                    record(&service, &tenant, ada, &owner(IdentityLevel::Electronic2, second))
+                    record(&service, &tenant, ada, &owner(IdentityMethod::ElectronicId2, second))
                         .await;
                 })
             })
@@ -386,7 +390,7 @@ async fn ghi_dong_thoi_thanh_mot_chuoi_event() {
             .filter(|after| events.iter().all(|event| event.get("before") != Some(after)))
             .collect();
         assert_eq!(ends.len(), 1, "{events:?}");
-        let stored = ask(&services, &tenant, ada).await.unwrap();
+        let stored = ask(&services, &tenant, ada).await.remove(0);
         assert_eq!(ends[0]["verified_at"], serde_json::to_value(stored.verified_at()).unwrap());
     })
     .await
@@ -408,19 +412,19 @@ async fn ban_xuat_du_lieu_ca_nhan_co_xac_thuc_danh_tinh() {
             mfa: services.mfa.clone(),
         };
         let export = data.export(tenant, ada).await.unwrap();
-        assert!(export["identity_verification"].is_null(), "{export}");
-        let identity = owner(IdentityLevel::Electronic2, 0);
+        assert_eq!(export["identity_verifications"], json!([]), "{export}");
+        let identity = owner(IdentityMethod::ElectronicId2, 0);
         record(&identity_service(&services), tenant, ada, &identity).await;
         let export = data.export(tenant, ada).await.unwrap();
         assert_eq!(
-            export["identity_verification"],
-            json!({
-                "level": "electronic_2",
+            export["identity_verifications"],
+            json!([{
+                "method": "electronic_id_2",
                 "by_owner": true,
                 "provider": "acme",
                 "verified_at": serde_json::to_value(at(0)).unwrap(),
                 "provider_reference_hash_kept": true,
-            })
+            }])
         );
     })
     .await
@@ -444,11 +448,28 @@ async fn gop_khach_thi_xac_thuc_di_theo_tai_khoan() {
         let ada = users.create(&source, Actor::system(), input).await.unwrap().id;
         let identities = app.api::<dyn IdentityRecorder>().unwrap();
         let accounts = app.api::<dyn AccountVerification>().unwrap();
-        let identity = owner(IdentityLevel::Electronic2, 0);
+        let identity = owner(IdentityMethod::ElectronicId2, 0);
         let (system, reference) = (Actor::system(), Some(REFERENCE));
         identities.record(&source, system, ada, identity.clone(), reference).await.unwrap();
         assert!(identities.matches_reference(&source, ada, "acme", REFERENCE).await.unwrap());
-        assert_eq!(accounts.identity(&target, ada).await.unwrap(), None);
+        assert_eq!(accounts.identities(&target, ada).await.unwrap(), []);
+        settle(&app).await;
+        // Tài khoản có ở cả hai khách (chép khi tách trước đó), mỗi bên tự xác thực lại: gộp không bị chặn, khách nhận
+        // giữ lần của mình.
+        let copied = users.create(&source, system, new_user("bob@example.com")).await.unwrap();
+        let mut row = {
+            use crate::user::entity::UserRow;
+            let read = source.db().read_latest();
+            read.find::<UserRow>().filter(UserRow::ID.eq(copied.id)).one().await.unwrap().unwrap()
+        };
+        row.tenant_id = autoxide_kernel::db::TenantKey::new(target.id());
+        let write = target.db().begin_write().await.unwrap();
+        write.insert(row).exec().await.unwrap();
+        write.commit().await.unwrap();
+        let later = owner(IdentityMethod::ElectronicId2, 30);
+        for (tenant, identity) in [(&source, &identity), (&target, &later)] {
+            identities.record(tenant, system, copied.id, identity.clone(), None).await.unwrap();
+        }
         settle(&app).await;
 
         let root = autoxide_kernel::tenancy::root_of(target.id()).as_uuid();
@@ -463,7 +484,8 @@ async fn gop_khach_thi_xac_thuc_di_theo_tai_khoan() {
         let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
         let done = service.run(started.id, "test").await.unwrap();
         assert_eq!(done.state, "done", "{done:?}");
-        assert_eq!(accounts.identity(&target, ada).await.unwrap(), Some(identity));
+        assert_eq!(accounts.identities(&target, ada).await.unwrap(), [identity]);
+        assert_eq!(accounts.identities(&target, copied.id).await.unwrap(), [later]);
         assert!(!identities.matches_reference(&target, ada, "acme", REFERENCE).await.unwrap());
     })
     .await
@@ -488,7 +510,7 @@ async fn confirm(
     tenant: TenantContext,
     principal: Principal,
 ) -> Result<NoContent, Error> {
-    let identity = owner(IdentityLevel::Electronic2, 0);
+    let identity = owner(IdentityMethod::ElectronicId2, 0);
     let actor = Actor::from(&principal);
     identities.record(&tenant, actor, principal.user_id(), identity, Some(REFERENCE)).await?;
     Ok(NoContent)
@@ -522,8 +544,8 @@ async fn post(
     tenant: TenantContext,
     principal: Principal,
 ) -> Result<NoContent, Error> {
-    let identity = accounts.identity(&tenant, principal.user_id()).await?;
-    if identity.is_some_and(|identity| identity.owner_linked_electronic_id()) {
+    let identities = accounts.identities(&tenant, principal.user_id()).await?;
+    if identities.iter().any(IdentityVerification::owner_linked_electronic_id) {
         return Ok(NoContent);
     }
     Err(Error::forbidden("forum.identity_not_verified", "Verify your identity first."))
@@ -567,15 +589,13 @@ async fn module_ngoai_ghi_module_khac_hoi_chu_xem_quan_tri_go() {
         assert_eq!(put("/api/v1/forum/post").await, 403);
         let (status, _, before) = call(&app, "GET", mine, Some(&session), None).await;
         assert_eq!(status, 200);
-        let nothing =
-            json!({"level": null, "by_owner": null, "provider": null, "verified_at": null});
-        assert_eq!(before["data"], nothing);
+        assert_eq!(before["data"], json!({"verifications": []}));
         assert_eq!(put("/api/v1/acmeid/confirmation").await, 204);
         assert_eq!(put("/api/v1/forum/post").await, 204);
-        let verified = json!({
-            "level": "electronic_2", "by_owner": true, "provider": "acme",
+        let verified = json!({"verifications": [{
+            "method": "electronic_id_2", "by_owner": true, "provider": "acme",
             "verified_at": serde_json::to_value(at(0)).unwrap(),
-        });
+        }]});
         let (_, _, seen) = call(&app, "GET", mine, Some(&session), None).await;
         assert_eq!(seen["data"], verified);
         let own = app.mcp(token).await.unwrap();
@@ -597,11 +617,23 @@ async fn module_ngoai_ghi_module_khac_hoi_chu_xem_quan_tri_go() {
         assert_eq!((status.as_u16(), &seen["data"]), (200, &verified), "{seen}");
         let seen = run(&admin, "auth.get_user_identity_verification", id.clone()).await;
         assert_eq!(seen["data"], verified);
+        // Gỡ đúng một phương thức thì các phương thức khác còn; gõ sai tên tham số thì không gỡ gì.
+        let desk = IdentityVerification::by_operator(IdentityMethod::InPerson, "desk", at(5));
+        record(&identity_service(&services), &tenant, buyer, &desk.unwrap()).await;
+        for (query, expected) in [("?methd=in_person", 400), ("?method=in_person", 204)] {
+            let path = format!("{theirs}{query}");
+            let (status, _, body) = call(&app, "DELETE", &path, Some(&admin_session), None).await;
+            assert_eq!(status, expected, "{query} {body}");
+        }
+        let (_, _, seen) = call(&app, "GET", &theirs, Some(&admin_session), None).await;
+        assert_eq!(seen["data"], verified);
+        assert_eq!(put("/api/v1/forum/post").await, 204);
         let (status, _, body) = call(&app, "DELETE", &theirs, Some(&admin_session), None).await;
         assert_eq!(status, 204, "{body}");
         assert_eq!(put("/api/v1/forum/post").await, 403, "gỡ là hết đăng được ngay");
         let removed = payloads(&services, "auth.identity_verification_removed").await;
-        assert_eq!(removed[0]["after"]["reason"], "administrator");
+        assert_eq!(removed.len(), 2);
+        assert!(removed.iter().all(|event| event["after"]["reason"] == "administrator"));
 
         assert_eq!(put("/api/v1/acmeid/confirmation").await, 204);
         let gone = run(&admin, "auth.remove_user_identity_verification", id).await;
@@ -634,7 +666,7 @@ async fn khong_go_duoc_cua_nguoi_nhieu_quyen_hon() {
             .await
             .unwrap()
             .id;
-        let identity = owner(IdentityLevel::Electronic2, 0);
+        let identity = owner(IdentityMethod::ElectronicId2, 0);
         record(&identity_service(&services), &tenant, root, &identity).await;
         let ada =
             services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap().id;
@@ -658,7 +690,7 @@ async fn khong_go_duoc_cua_nguoi_nhieu_quyen_hon() {
         let (status, _, body) = call(&app, "DELETE", &path, Some(&session), None).await;
         assert_eq!(status, 403, "{body}");
         assert_eq!(body["code"], "auth.target_has_more_permissions");
-        assert_eq!(ask(&services, &tenant, root).await, Some(identity));
+        assert_eq!(ask(&services, &tenant, root).await, [identity]);
     })
     .await
     .unwrap();

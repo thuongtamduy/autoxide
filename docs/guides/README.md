@@ -26,7 +26,7 @@ the secret shown when it was turned on, and `oathtool --totp -b "$TOTP_SECRET"` 
 | [realtime-events.md](realtime-events.md) | a screen should update live (Server-Sent Events) |
 | [webhooks.md](webhooks.md) | another system should receive events |
 | [files.md](files.md) | you upload or download files |
-| [identity-verification.md](identity-verification.md) | accounts must be linked to electronic identification (VNeID), or a module asks whether they are |
+| [identity-verification.md](identity-verification.md) | the identity of accounts must be verified (VNeID, card chip, papers…), or a module asks whether it is |
 | [mail.md](mail.md) | mail does not arrive: test mails, bounces, suppression list |
 | [bulk-import.md](bulk-import.md) | you import CSV or Excel files |
 | [trash.md](trash.md) | you restore deleted records, or add a trash to a module |

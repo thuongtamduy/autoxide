@@ -1,7 +1,9 @@
 //! Verified identity of an account: what a module reads ([`IdentityVerification`], through
-//! [`AccountVerification::identity`](super::AccountVerification::identity)) and the contract through which the module
+//! [`AccountVerification::identities`](super::AccountVerification::identities)) and the contract through which the module
 //! that talks to an identity provider writes it ([`IdentityRecorder`]). Neither side ever carries who the person is:
 //! no identification number, name or date of birth.
+
+use std::borrow::Cow;
 
 use uuid::Uuid;
 
@@ -10,117 +12,151 @@ use crate::event::Actor;
 use crate::tenancy::TenantContext;
 use crate::time::Timestamp;
 
-/// Longest provider name.
-const PROVIDER_MAX: usize = 64;
+/// Longest name of a provider, or of a method a module names itself.
+const NAME_MAX: usize = 64;
 
-/// What the identity of an account was verified against.
-///
-/// The three `Electronic…` levels are electronic identification accounts issued by the State; for Vietnam, the ones of
-/// Decree 69/2024/ND-CP, Article 7 (VNeID). They are not the four *authentication* levels of Article 20, which say how
-/// many factors one confirmation used.
+/// Prefix of the code of [`IdentityMethod::Other`]: a method a module names never reads as a built-in one.
+const OTHER: &str = "other:";
+
+/// How the identity of an account was verified. Which methods are enough is for the module that asks (the law differs
+/// by activity): see [`IdentityVerification::used_any_of`].
 //
-// `non_exhaustive`: hợp đồng ổn định, luật còn đổi mức (NĐ 320/2026 vừa bỏ mức của người nước ngoài).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+// `non_exhaustive`: hợp đồng ổn định, luật còn đổi (NĐ 320/2026 vừa bỏ mức của người nước ngoài).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum IdentityLevel {
-    /// An electronic identification account of level 1.
-    Electronic1,
+pub enum IdentityMethod {
+    /// An electronic identification account of level 1, issued by the State (Vietnam: VNeID, Decree 69/2024/ND-CP,
+    /// Article 7). Not to be confused with the four *authentication* levels of its Article 20.
+    ElectronicId1,
     /// An electronic identification account of level 2.
-    Electronic2,
+    ElectronicId2,
     /// An electronic identification account without a level (foreigners and organizations, in Vietnam), or whose level
     /// the provider does not tell.
-    Electronic,
-    /// Verified in another way (an identity document, a bank…): not an electronic identification account.
-    Other,
+    ElectronicId,
+    /// The chip of the identity card was read, its holder's face compared with it, and the data confirmed by the
+    /// national database through an authentication service (eKYC).
+    IdCardChip,
+    /// A signature made with a public digital certificate.
+    DigitalSignature,
+    /// Staff compared the identity documents with the person, who was there.
+    InPerson,
+    /// Another method, named by the module that records it, in the same shape as a provider name
+    /// ([`IdentityVerification::by_owner`]).
+    Other(Cow<'static, str>),
 }
 
-impl IdentityLevel {
-    /// The stable code of the level: `electronic_1`, `electronic_2`, `electronic`, `other`.
-    pub const fn code(self) -> &'static str {
-        match self {
-            IdentityLevel::Electronic1 => "electronic_1",
-            IdentityLevel::Electronic2 => "electronic_2",
-            IdentityLevel::Electronic => "electronic",
-            IdentityLevel::Other => "other",
-        }
+impl IdentityMethod {
+    /// The stable code of the method: `electronic_id_1`, `electronic_id_2`, `electronic_id`, `id_card_chip`,
+    /// `digital_signature`, `in_person`, or `other:<name>`.
+    pub fn code(&self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
+            IdentityMethod::ElectronicId1 => "electronic_id_1",
+            IdentityMethod::ElectronicId2 => "electronic_id_2",
+            IdentityMethod::ElectronicId => "electronic_id",
+            IdentityMethod::IdCardChip => "id_card_chip",
+            IdentityMethod::DigitalSignature => "digital_signature",
+            IdentityMethod::InPerson => "in_person",
+            IdentityMethod::Other(name) => return Cow::Owned(format!("{OTHER}{name}")),
+        })
     }
 
-    /// The level whose [`code`](Self::code) is `code`.
-    pub fn from_code(code: &str) -> Option<Self> {
-        [Self::Electronic1, Self::Electronic2, Self::Electronic, Self::Other]
-            .into_iter()
-            .find(|level| level.code() == code)
+    /// The method whose [`code`](Self::code) is `code`. A code this version does not know (written by a newer one) is
+    /// [`Other`](Self::Other), never a built-in method.
+    pub fn from_code(code: &str) -> Self {
+        let known = [
+            Self::ElectronicId1,
+            Self::ElectronicId2,
+            Self::ElectronicId,
+            Self::IdCardChip,
+            Self::DigitalSignature,
+            Self::InPerson,
+        ];
+        known.into_iter().find(|method| method.code() == code).unwrap_or_else(|| {
+            Self::Other(Cow::Owned(code.strip_prefix(OTHER).unwrap_or(code).to_owned()))
+        })
     }
 
     /// An electronic identification account, whatever its level.
-    pub const fn is_electronic(self) -> bool {
-        !matches!(self, IdentityLevel::Other)
+    pub const fn is_electronic_id(&self) -> bool {
+        matches!(self, Self::ElectronicId1 | Self::ElectronicId2 | Self::ElectronicId)
     }
 }
 
-/// How the identity of an account was verified. Never says who the person is.
+/// Whether `name` has the shape of a provider or method name.
+fn is_name(name: &str) -> bool {
+    name.len() <= NAME_MAX
+        && name.starts_with(|first: char| first.is_ascii_lowercase())
+        && name.bytes().all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.'))
+}
+
+/// One verification of the identity of an account. Never says who the person is.
 //
 // Trường riêng, dựng bằng hai hàm có tên, như `PhoneVerification`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentityVerification {
-    level: IdentityLevel,
+    method: IdentityMethod,
     by_owner: bool,
     provider: String,
     verified_at: Timestamp,
 }
 
 impl IdentityVerification {
-    /// The owner of the account confirmed it themselves with provider `provider` (in the provider's app, or by signing
-    /// in there) at `verified_at`.
+    /// The owner of the account verified themselves with provider `provider` (in the provider's app, by signing in or
+    /// signing there…) at `verified_at`.
     ///
     /// `provider` is a name the module chooses and keeps: a lowercase letter, then lowercase letters, digits, `_`, `-`
-    /// or `.`, 64 characters at most. Another shape is a bug of the module: an internal error, so nothing about the
-    /// person can end up there by mistake.
+    /// or `.`, 64 characters at most; so is the name in [`IdentityMethod::Other`]. Another shape is a bug of the
+    /// module: an internal error, so nothing about the person can end up there by mistake.
     pub fn by_owner(
-        level: IdentityLevel,
+        method: IdentityMethod,
         provider: &str,
         verified_at: Timestamp,
     ) -> Result<Self, Error> {
-        Self::new(level, true, provider, verified_at)
+        Self::new(method, true, provider, verified_at)
     }
 
-    /// Someone else recorded it for the account (staff who checked the person's documents); its owner confirmed
-    /// nothing. `provider`: as for [`by_owner`](Self::by_owner).
+    /// Someone else recorded it for the account (staff who checked the person's documents); nothing shows that its
+    /// owner took part. `provider`: as for [`by_owner`](Self::by_owner).
     pub fn by_operator(
-        level: IdentityLevel,
+        method: IdentityMethod,
         provider: &str,
         verified_at: Timestamp,
     ) -> Result<Self, Error> {
-        Self::new(level, false, provider, verified_at)
+        Self::new(method, false, provider, verified_at)
     }
 
     fn new(
-        level: IdentityLevel,
+        method: IdentityMethod,
         by_owner: bool,
         provider: &str,
         verified_at: Timestamp,
     ) -> Result<Self, Error> {
-        let named = provider.len() <= PROVIDER_MAX
-            && provider.starts_with(|first: char| first.is_ascii_lowercase())
-            && provider
-                .bytes()
-                .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.'));
-        if !named {
+        let method_named = match &method {
+            IdentityMethod::Other(name) => is_name(name),
+            _ => true,
+        };
+        if !is_name(provider) || !method_named {
             // Không chép giá trị vào lỗi: module lỡ truyền số định danh thì nó không được vào log.
             return Err(Error::internal(
-                "identity provider name must be a lowercase letter, then lowercase letters, digits, `_`, `-` or `.`, \
-                 64 characters at most",
+                "the name of an identity provider or method must be a lowercase letter, then lowercase letters, digits, \
+                 `_`, `-` or `.`, 64 characters at most",
             ));
         }
-        Ok(IdentityVerification { level, by_owner, provider: provider.to_owned(), verified_at })
+        Ok(IdentityVerification { method, by_owner, provider: provider.to_owned(), verified_at })
     }
 
-    /// What the identity was verified against.
-    pub const fn level(&self) -> IdentityLevel {
-        self.level
+    /// How the identity was verified.
+    pub const fn method(&self) -> &IdentityMethod {
+        &self.method
     }
 
-    /// The owner of the account confirmed it themselves. `false`: someone recorded it for them.
+    /// The method is one of `methods`. Says nothing about who took part: check
+    /// [`is_by_owner`](Self::is_by_owner) too when the owner must have verified themselves.
+    pub fn used_any_of(&self, methods: &[IdentityMethod]) -> bool {
+        methods.contains(&self.method)
+    }
+
+    /// The owner of the account verified themselves. `false`: someone recorded it for them.
     pub const fn is_by_owner(&self) -> bool {
         self.by_owner
     }
@@ -137,10 +173,10 @@ impl IdentityVerification {
 
     /// The owner linked the account to an electronic identification account, of any level: what Vietnamese law asks of
     /// accounts on social networks, of sellers in electronic commerce and in other listed sectors (Decree
-    /// 69/2024/ND-CP, Article 40.9, added by Decree 320/2026/ND-CP). The law names no level there; check
-    /// [`level`](Self::level) when your own rule needs one.
-    pub const fn owner_linked_electronic_id(&self) -> bool {
-        self.by_owner && self.level.is_electronic()
+    /// 69/2024/ND-CP, Article 40.9, added by Decree 320/2026/ND-CP). It names no level, and accepts no other method; use
+    /// [`used_any_of`](Self::used_any_of) for a rule of your own.
+    pub fn owner_linked_electronic_id(&self) -> bool {
+        self.by_owner && self.method.is_electronic_id()
     }
 }
 
@@ -155,8 +191,9 @@ impl IdentityVerification {
 // Hợp đồng ổn định: hàm thêm sau phải có thân mặc định.
 #[async_trait::async_trait]
 pub trait IdentityRecorder: Send + Sync {
-    /// Account `user_id` of tenant `tenant` is verified as `identity` says; replaces what was recorded before. A
-    /// `verified_at` in the future is stored as now. Recording the same thing again changes nothing.
+    /// Account `user_id` of tenant `tenant` is verified as `identity` says. An account has one verification per method:
+    /// this replaces the one of the same method and leaves the others. A `verified_at` in the future is stored as now.
+    /// Recording the same thing again changes nothing.
     ///
     /// `reference`: the provider's code of this confirmation, to compare later with
     /// [`matches_reference`](Self::matches_reference); only a keyed hash of it is stored. Never pass an identification
@@ -173,8 +210,8 @@ pub trait IdentityRecorder: Send + Sync {
         reference: Option<&str>,
     ) -> Result<(), Error>;
 
-    /// Provider `provider` no longer vouches for account `user_id`, or its owner withdrew: forget the verification.
-    /// `false`: the account had none from this provider, nothing changed.
+    /// Provider `provider` no longer vouches for account `user_id`, or its owner withdrew: forget every verification
+    /// recorded under this provider. `false`: there was none, nothing changed.
     async fn remove(
         &self,
         tenant: &TenantContext,
@@ -183,9 +220,8 @@ pub trait IdentityRecorder: Send + Sync {
         provider: &str,
     ) -> Result<bool, Error>;
 
-    /// Whether the current verification of account `user_id` was recorded by `provider` with this `reference`: settles
-    /// a question from the provider, an authority or the person. `false` also when it was recorded without a
-    /// reference, before the account moved to this tenant (split, merge), or under a server key that is gone.
+    /// Whether a current verification of account `user_id` was recorded by `provider` with this `reference`: settles a
+    /// question from the provider, an authority or the person. `false` also when it was recorded without a reference, before the account moved to this tenant (split, merge), or under a server key that is gone.
     async fn matches_reference(
         &self,
         tenant: &TenantContext,
@@ -200,45 +236,63 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ma_muc_doi_qua_lai_va_chi_other_khong_phai_dinh_danh_dien_tu() {
-        for level in [
-            IdentityLevel::Electronic1,
-            IdentityLevel::Electronic2,
-            IdentityLevel::Electronic,
-            IdentityLevel::Other,
-        ] {
-            assert_eq!(IdentityLevel::from_code(level.code()), Some(level));
-            assert_eq!(level.is_electronic(), level != IdentityLevel::Other);
+    fn ma_phuong_thuc_doi_qua_lai_va_ma_la_khong_thanh_phuong_thuc_san_co() {
+        let all = [
+            (IdentityMethod::ElectronicId1, "electronic_id_1", true),
+            (IdentityMethod::ElectronicId2, "electronic_id_2", true),
+            (IdentityMethod::ElectronicId, "electronic_id", true),
+            (IdentityMethod::IdCardChip, "id_card_chip", false),
+            (IdentityMethod::DigitalSignature, "digital_signature", false),
+            (IdentityMethod::InPerson, "in_person", false),
+            (IdentityMethod::Other("bank".into()), "other:bank", false),
+            // Module đặt tên trùng phương thức có sẵn: vẫn là phương thức khác.
+            (IdentityMethod::Other("electronic_id_2".into()), "other:electronic_id_2", false),
+        ];
+        for (method, code, electronic) in all {
+            assert_eq!(method.code(), code);
+            assert_eq!(method.is_electronic_id(), electronic);
+            assert_eq!(IdentityMethod::from_code(code), method);
         }
-        assert_eq!(IdentityLevel::from_code("level_2"), None);
+        let newer = IdentityMethod::from_code("electronic_id_3");
+        assert_eq!(newer, IdentityMethod::Other("electronic_id_3".into()));
+        assert!(!newer.is_electronic_id());
     }
 
     #[test]
-    fn ten_nha_cung_cap_sai_dang_bi_tu_choi_va_khong_lo_gia_tri() {
+    fn ten_sai_dang_bi_tu_choi_va_khong_lo_gia_tri() {
         let now = Timestamp::now();
-        let name = |provider: &str| {
-            IdentityVerification::by_owner(IdentityLevel::Electronic2, provider, now)
+        let (long, longer) = ("a".repeat(NAME_MAX), "a".repeat(NAME_MAX + 1));
+        let provider =
+            |name: &str| IdentityVerification::by_owner(IdentityMethod::InPerson, name, now);
+        let method = |name: &str| {
+            let method = IdentityMethod::Other(name.to_owned().into());
+            IdentityVerification::by_operator(method, "acme", now)
         };
-        for good in ["acme", "acme-id.v2", &"a".repeat(PROVIDER_MAX)] {
-            assert_eq!(name(good).unwrap().provider(), good);
+        for good in ["acme", "acme-id.v2", &long] {
+            assert_eq!(provider(good).unwrap().provider(), good);
+            assert!(method(good).is_ok());
         }
-        for bad in
-            ["", "Acme", "001099012345", "nguyen van a", "nguyễn", &"a".repeat(PROVIDER_MAX + 1)]
-        {
-            let error = name(bad).unwrap_err();
-            assert!(bad.is_empty() || !format!("{error:?}").contains(bad), "{error:?}");
+        for bad in ["", "Acme", "001099012345", "nguyen van a", "nguyễn", "a:b", &longer] {
+            for error in [provider(bad).unwrap_err(), method(bad).unwrap_err()] {
+                assert!(bad.is_empty() || !format!("{error:?}").contains(bad), "{error:?}");
+            }
         }
     }
 
     #[test]
-    fn chi_chu_tu_lien_ket_dinh_danh_dien_tu_moi_dat() {
+    fn hoi_theo_phuong_thuc_va_chinh_chu() {
         let now = Timestamp::now();
-        let owner = |level| IdentityVerification::by_owner(level, "acme", now).unwrap();
-        assert!(owner(IdentityLevel::Electronic1).owner_linked_electronic_id());
-        assert!(owner(IdentityLevel::Electronic).owner_linked_electronic_id());
-        assert!(!owner(IdentityLevel::Other).owner_linked_electronic_id());
+        let owner = |method| IdentityVerification::by_owner(method, "acme", now).unwrap();
+        for electronic in [IdentityMethod::ElectronicId1, IdentityMethod::ElectronicId] {
+            assert!(owner(electronic).owner_linked_electronic_id());
+        }
+        let chip = owner(IdentityMethod::IdCardChip);
+        assert!(!chip.owner_linked_electronic_id());
+        assert!(chip.used_any_of(&[IdentityMethod::InPerson, IdentityMethod::IdCardChip]));
+        assert!(!chip.used_any_of(&[IdentityMethod::ElectronicId2]));
+        assert!(!chip.used_any_of(&[]));
         let staff =
-            IdentityVerification::by_operator(IdentityLevel::Electronic2, "acme", now).unwrap();
+            IdentityVerification::by_operator(IdentityMethod::ElectronicId2, "acme", now).unwrap();
         assert!(!staff.owner_linked_electronic_id());
         assert!(!staff.is_by_owner());
     }

@@ -557,9 +557,9 @@ other number. To react when an account stops being verified (hide its posts), su
 **ask `phone(…)` again** for the account in the event's subject (`auth.user:<id>`). The payloads of the two phone events
 carry the number: do not read, log or store it. In tests: `FakeAccountVerification`.
 
-`accounts.identity(&tenant, user_id)` answers the same way whether the account is linked to electronic identification
-(VNeID); a module that connects the identity provider records it with `dyn IdentityRecorder`. Both, with examples:
-[verified identity](guides/identity-verification.md).
+`accounts.identities(&tenant, user_id)` answers the same way by which methods the identity of the account was verified
+(VNeID, card chip, papers…); a module that connects the identity provider records it with `dyn IdentityRecorder`. Both, with
+examples: [verified identity](guides/identity-verification.md).
 
 ## Mail and links in mail
 

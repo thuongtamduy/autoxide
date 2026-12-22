@@ -48,7 +48,7 @@ autoxide_kernel::access::Decision
 autoxide_kernel::access::AccountVerification
 autoxide_kernel::access::PhoneVerification
 autoxide_kernel::access::IdentityVerification
-autoxide_kernel::access::IdentityLevel
+autoxide_kernel::access::IdentityMethod
 autoxide_kernel::access::IdentityRecorder
 
 # ---- truy vấn ----

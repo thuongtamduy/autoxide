@@ -1,10 +1,12 @@
-- Kernel (stable): `access::AccountVerification::identity` tells a module whether and how the identity of an account was
-  verified (`IdentityVerification`: level, provider, time, by the owner or not), never who the person is.
-  `access::IdentityRecorder` lets a module that connects an identity provider record and remove it. Modules that implement
-  `AccountVerification` need no change: `identity` has a default body answering "not verified".
+- Kernel (stable): `access::AccountVerification::identities` tells a module whether and how the identity of an account
+  was verified (`IdentityVerification`: method, provider, time, by the owner or not), never who the person is. Methods
+  (`IdentityMethod`): electronic identification account (VNeID level 1 or 2), identity card chip, digital signature,
+  staff check, or one the module names. `access::IdentityRecorder` lets a module that connects an identity provider
+  record and remove verifications. Modules that implement `AccountVerification` need no change: `identities` has a
+  default body answering "not verified".
 - Module `auth` provides both. `GET /api/v1/auth/me/identity-verification`, `GET` and `DELETE
   /api/v1/auth/users/{id}/identity-verification` (permissions `auth.identity_verifications.read` and
   `auth.identity_verifications.manage`), the same as MCP tools, and the events `auth.identity_verified` and
   `auth.identity_verification_removed`. The personal data export includes it. No provider is included: see
   `docs/guides/identity-verification.md`.
-- Test kit: `FakeAccountVerification` also implements `IdentityRecorder`, with `set_identity` and `remove_identity`.
+- Test kit: `FakeAccountVerification` also implements `IdentityRecorder`, with `set_identity` and `remove_identities`.

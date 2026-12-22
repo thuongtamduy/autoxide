@@ -180,14 +180,14 @@ impl PersonalData for AuthPersonalData {
                 "code_expires_at": row.code_expires_at,
                 "updated_at": row.updated_at,
             })),
-            // Xác thực danh tính: mọi thứ máy chủ giữ (không có số định danh hay họ tên); `null`: chưa xác thực.
-            "identity_verification": others.identity.as_ref().map(|row| json!({
-                "level": row.level,
+            // Xác thực danh tính, một dòng mỗi phương thức: mọi thứ máy chủ giữ (không có số định danh hay họ tên).
+            "identity_verifications": others.identities.iter().map(|row| json!({
+                "method": row.method,
                 "by_owner": row.by_owner,
                 "provider": row.provider,
                 "verified_at": row.verified_at,
                 "provider_reference_hash_kept": row.reference_hash.is_some(),
-            })),
+            })).collect::<Vec<_>>(),
             // Dấu tài khoản khẩn cấp (break-glass); `null`: không phải.
             "emergency_account": others.emergency.as_ref().map(|row| json!({
                 "marked_at": row.created_at,
@@ -205,7 +205,7 @@ struct Others {
     consents: Vec<crate::view_as::ViewAsConsentRow>,
     emergency: Option<crate::role::emergency::EmergencyRow>,
     phone: Option<crate::phone::PhoneRow>,
-    identity: Option<crate::identity_verification::IdentityVerificationRow>,
+    identities: Vec<crate::identity_verification::IdentityVerificationRow>,
 }
 
 impl Others {
@@ -238,12 +238,12 @@ impl Others {
             .filter(crate::phone::PhoneRow::USER_ID.eq(user_id))
             .one()
             .await?;
-        let identity = read
+        let identities = read
             .find::<crate::identity_verification::IdentityVerificationRow>()
             .filter(crate::identity_verification::IdentityVerificationRow::USER_ID.eq(user_id))
-            .one()
+            .all()
             .await?;
-        Ok(Others { grants, invitations, activations, consents, emergency, phone, identity })
+        Ok(Others { grants, invitations, activations, consents, emergency, phone, identities })
     }
 }
 

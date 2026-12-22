@@ -52,15 +52,15 @@ pub(crate) const PASSKEYS_MANAGE: Permission = Permission::new(
 
 pub(crate) const IDENTITY_VERIFICATIONS_READ: Permission = Permission::new(
     "auth.identity_verifications.read",
-    "See whether and how the identity of other users (staff and end users) was verified: level, provider and time, \
+    "See whether and how the identity of other users (staff and end users) was verified: method, provider and time, \
      never an identification number or a name.",
 )
 .with_risk(Risk::SensitiveData);
 
 pub(crate) const IDENTITY_VERIFICATIONS_MANAGE: Permission = Permission::new(
     "auth.identity_verifications.manage",
-    "Remove the identity verification of other users (staff and end users): their account counts as not verified \
-     until they verify again.",
+    "Remove identity verifications of other users (staff and end users): their account counts as not verified by \
+     that method until they verify again.",
 )
 .with_risk(Risk::Destructive);
 

@@ -784,7 +784,7 @@ impl AuthModule {
             ),
             RetentionPolicy::new(
                 "auth.identity_verifications",
-                "How the identity of an account was verified (level, provider, time, the provider's reference only \
+                "How the identity of an account was verified (method, provider, time, the provider's reference only \
                  hashed), never who the person is; kept until it is removed or the account is deleted.",
                 DataCategory::Basic,
                 Keep::UntilDeleted,

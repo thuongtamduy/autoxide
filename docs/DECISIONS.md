@@ -1024,26 +1024,46 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: số điện thoại KHÔNG phải mọi điều luật đòi. Người không có số di động Việt Nam xác thực bằng số định danh
   cá nhân, và livestream bán hàng bắt buộc số định danh (cùng hai điều trên); tài khoản còn phải liên kết định danh
   điện tử (mục dưới).
-- **Chỗ cắm xác thực danh tính (VNeID): core chỉ nhớ "đã xác thực", không nhớ người đó là ai** (22/12/2026, do AI chọn,
-  theo việc chủ dự án giao). Kernel, hạng ổn định: đọc qua `AccountVerification::identity`, ghi qua `IdentityRecorder`
-  (module nối nhà cung cấp ở repo riêng gọi). `auth` cài, bảng `auth_identity_verification`: mức, chủ tự xác nhận hay
-  ghi hộ, tên nhà cung cấp, lúc xác thực, HMAC của mã tham chiếu. Không có chỗ cho số định danh, họ tên, ngày sinh; tên
-  nhà cung cấp sai dạng bị từ chối (module lỡ truyền số định danh thì không lọt).
-  Vì: hợp đồng ghi tách khỏi hợp đồng đọc để module chỉ hỏi không cầm được quyền ghi. Mỗi tài khoản một lần xác thực
-  hiện tại (lần sau thay lần trước); lịch sử ở audit. Mã tham chiếu băm gắn với tài khoản: đối soát được với nhà cung cấp
-  mà bảng bị lộ thì không nối được hai tài khoản của một người. Khoá tài khoản vì nghi bị chiếm thì gỡ luôn (danh tính
-  có thể là của kẻ chiếm); tách / gộp khách thì đi theo tài khoản. Không bao giờ dùng để đăng nhập, khôi phục hay làm
-  yếu tố thứ hai. Permission riêng `auth.identity_verifications.read` / `.manage`, cho cả nhân sự và người dùng cuối.
+- **Chỗ cắm xác thực danh tính: core chỉ nhớ "đã xác thực, bằng cách nào", không nhớ người đó là ai** (22/12/2026, do AI
+  chọn, theo việc chủ dự án giao; trung lập phương thức theo điều phối). Kernel, hạng ổn định: đọc qua
+  `AccountVerification::identities`, ghi qua `IdentityRecorder` (module nối nhà cung cấp ở repo riêng gọi). `auth` cài,
+  bảng `auth_identity_verification`: phương thức, chủ tự làm hay ghi hộ, tên nhà cung cấp, lúc xác thực, HMAC của mã
+  tham chiếu. Không có chỗ cho số định danh, họ tên, ngày sinh; tên nhà cung cấp / phương thức sai dạng bị từ chối
+  (module lỡ truyền số định danh thì không lọt).
+  Phương thức (`IdentityMethod`): tài khoản định danh điện tử mức 1 / mức 2 / không mức, chip căn cước + khuôn mặt, chữ
+  ký số, nhân viên đối chiếu giấy tờ, `Other(tên)` do module đặt (không bao giờ đọc thành phương thức có sẵn). Core
+  không quyết phương thức nào đủ: module hỏi `used_any_of(&[…])`; luật mỗi lĩnh vực nhận một kiểu.
+  Vì: hợp đồng ghi tách khỏi hợp đồng đọc để module chỉ hỏi không cầm được quyền ghi. Mỗi phương thức một lần xác thực
+  hiện tại (nhân viên ghi giấy tờ không xoá mất liên kết VNeID); lịch sử ở audit. Khoá chính ghép (khách, tài khoản,
+  phương thức), không `id` riêng: trùng khoá chính thì gộp khách bỏ qua dòng, trùng unique khác thì chặn cả lượt gộp. Mã
+  tham chiếu băm gắn với tài khoản: đối soát được với nhà cung cấp mà bảng bị lộ thì không nối được hai tài khoản của một
+  người. Khoá tài khoản vì nghi bị chiếm thì gỡ luôn (danh tính có thể là của kẻ chiếm); tách / gộp khách thì đi theo tài
+  khoản. Không bao giờ dùng để đăng nhập, khôi phục hay làm yếu tố thứ hai. Permission riêng
+  `auth.identity_verifications.read` / `.manage`, cho cả nhân sự và người dùng cuối.
+  Luật nào nhận phương thức nào (do AI rà 22/12/2026):
+  - NĐ 69/2024 Điều 40 khoản 9: chỉ tài khoản định danh điện tử, không nêu mức, không nêu cách thay thế.
+  - NĐ 147/2024 Điều 23 khoản 3 điểm e, Điều 27 khoản 3 điểm b: số di động Việt Nam; chỉ khi người dùng xác nhận không có
+    thì số định danh cá nhân theo pháp luật về định danh và xác thực điện tử; livestream có mục đích thương mại luôn phải
+    số định danh cá nhân.
+  - Luật Thương mại điện tử 122/2025/QH15 (hiệu lực 01/07/2026) Điều 17 khoản 1 điểm c (người bán), Điều 22 khoản 4
+    (livestream bán hàng), Điều 25 khoản 1 điểm a (tiếp thị liên kết): xác thực điện tử theo pháp luật về định danh và xác
+    thực điện tử; người nước ngoài thì qua giấy tờ hợp pháp. NĐ 248/2026/NĐ-CP Điều 18 khoản 1: trong nước đối chiếu họ
+    tên, ngày sinh, số định danh; nước ngoài hộ chiếu còn hạn ít nhất 6 tháng. Nghĩa vụ với người bán và người livestream
+    từ 01/01/2027 (Điều 52 khoản 2).
+  - Không văn bản nào ở trên nhận chữ ký số, hay nhân viên đối chiếu giấy tờ của người trong nước, là đủ. Coi chip căn
+    cước qua dịch vụ xác thực là "xác thực điện tử" của Luật Thương mại điện tử là cách AI hiểu, chưa có hướng dẫn nào nói
+    rõ. NĐ 69/2024 Điều 40 khoản 9 với người bán đã áp dụng từ 28/09/2026, sớm hơn NĐ 248: theo mốc sớm hơn.
   Căn cứ (do AI rà 22/12/2026; đọc bản gốc ký số trên datafiles.chinhphu.vn bằng OCR vì là bản scan —
   `vbpq/2026/8/320_2026_nd-cp_13082026-signed.signed.pdf`, `vbpq/2024/6/69-cp.signed.pdf`,
-  `vbpq/2024/11/147-nd.signed.pdf`, `vbpq/2026/01/356-nd.signed.pdf`; Luật 91/2025/QH15 bản Công báo số 971+972):
+  `vbpq/2024/11/147-nd.signed.pdf`, `vbpq/2026/7/248-ndcp.signed.pdf`, `vbpq/2026/01/356-nd.signed.pdf`; Luật
+  91/2025/QH15 bản Công báo số 971+972; Luật 122/2025/QH15 bản Công báo số 41 ngày 22/01/2026):
   - NĐ 320/2026/NĐ-CP (ký 13/08/2026, hiệu lực 28/09/2026) Điều 19 thêm khoản 9 Điều 40 NĐ 69/2024/NĐ-CP: tài khoản giao
     dịch điện tử phải liên kết, xác thực với tài khoản định danh điện tử. KHÔNG chỉ mạng xã hội: cả giáo dục, chứng
     khoán, viễn thông, ngân hàng, thương mại điện tử (người bán, livestream bán hàng, tiếp thị liên kết), hoá đơn điện
     tử, vận tải, du lịch, dược, khám chữa bệnh. Không nêu mức. Tài khoản cũ: trước 31/12/2026, ngân hàng trước
     30/06/2027 (Điều 20 khoản 3).
   - NĐ 69/2024 Điều 7 (sửa bởi NĐ 320 Điều 3): công dân có mức 1, mức 2; người nước ngoài và tổ chức không phân mức
-    (vì vậy có `electronic`). Khác với bốn mức độ xác thực ở Điều 20 (số yếu tố của một lần xác thực).
+    (vì vậy có `ElectronicId`). Khác với bốn mức độ xác thực ở Điều 20 (số yếu tố của một lần xác thực).
   - NĐ 69/2024 Điều 19 khoản 3, Điều 22, 23, Điều 18 khoản 5 (sửa bởi NĐ 320 Điều 10): tư nhân phải qua tổ chức cung cấp
     dịch vụ xác thực điện tử (đơn vị sự nghiệp công lập, doanh nghiệp trong Công an nhân dân, có giấy xác nhận), và chủ
     thể đồng ý từng lần. Vì vậy core không nối thẳng.
@@ -1052,9 +1072,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Tách / gộp khách: Luật 91/2025/QH15 Điều 17 khoản 1 điểm c cho chuyển giao để tiếp tục xử lý khi chia, tách, sáp nhập.
   - NĐ 356/2025/NĐ-CP Điều 3 khoản 7: số định danh cá nhân là dữ liệu cá nhân CƠ BẢN; nhạy cảm (Điều 4 khoản 1 điểm i) là
     tên đăng nhập, mật khẩu tài khoản định danh điện tử và ảnh thẻ căn cước.
-  - Không điều nào ở trên buộc nền tảng giữ số định danh làm bằng chứng đã liên kết. NĐ 147/2024 Điều 23 khoản 3 điểm đ,
-    Điều 27 khoản 3 điểm a buộc mạng xã hội lưu họ tên, ngày sinh, số di động (hay số định danh) lúc đăng ký: việc của
-    module sản phẩm, core không làm.
+  - NĐ 69/2024 và NĐ 320/2026 không buộc nền tảng giữ số định danh làm bằng chứng đã liên kết. Nghĩa vụ lưu ở luật khác
+    (NĐ 147/2024 Điều 23 khoản 3 điểm đ, Điều 27 khoản 3 điểm a: mạng xã hội lưu họ tên, ngày sinh, số di động hay số định
+    danh lúc đăng ký; thông tin người bán ở thương mại điện tử) là việc của module sản phẩm, core không làm.
   Giới hạn: core tin module ghi (chữ ký của nhà cung cấp, gắn câu trả lời với đúng tài khoản, không phát lại câu trả lời
   cũ là việc của module đó). Sau tách / gộp, hay khi khoá gốc cũ bị bỏ, mã tham chiếu không đối soát được nữa. Lịch sử
   khai thác phải cung cấp cho cơ quan quản lý (Điều 18 khoản 6, sửa) do người vận hành thoả thuận với nhà cung cấp.

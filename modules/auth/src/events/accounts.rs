@@ -449,12 +449,13 @@ pub(crate) const PHONE_REMOVED_HASHED: &[&str] = &["before.phone"];
 
 // --- Xác thực danh tính ---
 
-/// How the identity of an account was verified; never who the person is.
+/// One identity verification of an account; never who the person is.
 #[derive(Debug, PartialEq, Eq, Serialize, Schema)]
 pub(crate) struct IdentitySnapshot {
-    /// `electronic_1`, `electronic_2`, `electronic` or `other`; more values may come.
-    pub level: String,
-    /// `true`: the owner of the account confirmed it; `false`: someone recorded it for them.
+    /// `electronic_id_1`, `electronic_id_2`, `electronic_id`, `id_card_chip`, `digital_signature`, `in_person` or
+    /// `other:<name>`; more values may come.
+    pub method: String,
+    /// `true`: the owner of the account verified themselves; `false`: someone recorded it for them.
     pub by_owner: bool,
     /// Name of the identity provider, as the module that connects it calls it.
     pub provider: String,
@@ -465,7 +466,7 @@ pub(crate) struct IdentitySnapshot {
 /// Payload of `auth.identity_verified`.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct IdentityVerified {
-    /// The verification it replaced; absent when the account had none.
+    /// The verification by the same method it replaced; absent when there was none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub before: Option<IdentitySnapshot>,
     /// The verification now.

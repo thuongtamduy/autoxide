@@ -1,15 +1,15 @@
-//! Tài khoản đã xác thực danh tính (bảng `auth_identity_verification`): mức, nhà cung cấp, lúc xác thực, chủ tự xác nhận
-//! hay người khác ghi hộ. KHÔNG có số định danh, họ tên, ngày sinh.
+//! Tài khoản đã xác thực danh tính (bảng `auth_identity_verification`, một dòng cho mỗi phương thức): phương thức, nhà
+//! cung cấp, lúc xác thực, chủ tự làm hay người khác ghi hộ. KHÔNG có số định danh, họ tên, ngày sinh.
 //!
 //! - Ghi: module nối nhà cung cấp (repo riêng) gọi hợp đồng ổn định [`IdentityRecorder`] của kernel. `auth` không gọi
 //!   mạng, không biết nhà cung cấp nào.
-//! - Đọc: module khác qua `AccountVerification::identity`; chủ tài khoản và quản trị viên qua REST / MCP.
+//! - Đọc: module khác qua `AccountVerification::identities`; chủ tài khoản và quản trị viên qua REST / MCP.
 //! - Không bao giờ dùng để đăng nhập, khôi phục tài khoản hay làm yếu tố thứ hai (NĐ 69/2024/NĐ-CP Điều 19 khoản 4: kết
 //!   quả xác thực không có giá trị làm yếu tố xác thực trong giao dịch khác).
 //! - Mã tham chiếu của nhà cung cấp chỉ lưu HMAC gắn với khách, tài khoản và nhà cung cấp: bảng bị lộ thì không dò
 //!   ngược, không nối được hai tài khoản của cùng một người.
 
-use autoxide_kernel::access::{IdentityLevel, IdentityRecorder, IdentityVerification};
+use autoxide_kernel::access::{IdentityMethod, IdentityRecorder, IdentityVerification};
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::events;
 use crate::user::entity::{SERVICE, UserRow};
+use crate::user::lock_row_in;
 
 /// Mục đích của khoá băm mã tham chiếu (dẫn từ khoá gốc, theo khách).
 const REFERENCE_KEY_PURPOSE: &str = "auth/identity-reference/v1";
@@ -29,16 +30,15 @@ pub(crate) const BY_PROVIDER: &str = "provider";
 pub(crate) const BY_ADMINISTRATOR: &str = "administrator";
 pub(crate) const LOCKED_OUT: &str = "locked_out";
 
-/// Một dòng của `auth_identity_verification`.
+/// Một dòng của `auth_identity_verification`; khoá chính ghép (khách, tài khoản, phương thức).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "auth_identity_verification", scope = tenant)]
 pub(crate) struct IdentityVerificationRow {
-    #[record(primary_key)]
-    pub user_id: Uuid,
     pub tenant_id: TenantKey,
-    /// `IdentityLevel::code`.
-    pub level: String,
-    /// Chủ tài khoản tự xác nhận với nhà cung cấp; `false`: người khác ghi hộ.
+    pub user_id: Uuid,
+    /// `IdentityMethod::code`.
+    pub method: String,
+    /// Chủ tài khoản tự xác thực với nhà cung cấp; `false`: người khác ghi hộ.
     pub by_owner: bool,
     pub provider: String,
     pub verified_at: Timestamp,
@@ -47,20 +47,20 @@ pub(crate) struct IdentityVerificationRow {
 }
 
 impl IdentityVerificationRow {
-    /// Dòng đã lưu ở dạng của hợp đồng. Mức lạ (bản mới hơn ghi, rồi lùi phiên bản) coi là `Other`: không bao giờ đọc
-    /// thành "đã liên kết định danh điện tử".
+    /// Dòng đã lưu ở dạng của hợp đồng. Mã phương thức lạ (bản mới hơn ghi, rồi lùi phiên bản) thành `Other`: không bao
+    /// giờ đọc thành một phương thức có sẵn.
     fn verification(&self) -> Result<IdentityVerification, Error> {
-        let level = IdentityLevel::from_code(&self.level).unwrap_or(IdentityLevel::Other);
+        let method = IdentityMethod::from_code(&self.method);
         if self.by_owner {
-            IdentityVerification::by_owner(level, &self.provider, self.verified_at)
+            IdentityVerification::by_owner(method, &self.provider, self.verified_at)
         } else {
-            IdentityVerification::by_operator(level, &self.provider, self.verified_at)
+            IdentityVerification::by_operator(method, &self.provider, self.verified_at)
         }
     }
 
     fn snapshot(&self) -> events::IdentitySnapshot {
         events::IdentitySnapshot {
-            level: self.level.clone(),
+            method: self.method.clone(),
             by_owner: self.by_owner,
             provider: self.provider.clone(),
             verified_at: self.verified_at,
@@ -73,38 +73,46 @@ pub(crate) struct IdentityVerificationService {
     pub outbox: Outbox,
 }
 
-/// Danh tính của tài khoản `user_id` đã xác thực ra sao, bản vừa commit (`read_latest`): module hỏi ngay trước khi cho
-/// làm, bản sao trễ thì tài khoản vừa bị gỡ vẫn làm được.
+/// Các lần xác thực danh tính của tài khoản `user_id`, mới nhất trước; bản vừa commit (`read_latest`): module hỏi ngay
+/// trước khi cho làm, bản sao trễ thì tài khoản vừa bị gỡ vẫn làm được.
 pub(crate) async fn current(
     tenant: &TenantContext,
     user_id: Uuid,
-) -> Result<Option<IdentityVerification>, Error> {
-    latest_row(tenant, user_id).await?.map(|row| row.verification()).transpose()
+) -> Result<Vec<IdentityVerification>, Error> {
+    latest_rows(tenant, user_id).await?.iter().map(IdentityVerificationRow::verification).collect()
 }
 
-async fn latest_row(
+async fn latest_rows(
     tenant: &TenantContext,
     user_id: Uuid,
-) -> Result<Option<IdentityVerificationRow>, Error> {
+) -> Result<Vec<IdentityVerificationRow>, Error> {
     let latest = tenant.db().read_latest();
-    latest
+    let mut rows = latest
         .find::<IdentityVerificationRow>()
         .filter(IdentityVerificationRow::USER_ID.eq(user_id))
-        .one()
-        .await
+        .all()
+        .await?;
+    // Vài dòng mỗi tài khoản (một cho mỗi phương thức): sắp trong bộ nhớ. Cùng giờ thì theo mã, để thứ tự cố định.
+    rows.sort_by(|a, b| b.verified_at.cmp(&a.verified_at).then_with(|| a.method.cmp(&b.method)));
+    Ok(rows)
 }
 
 impl IdentityVerificationService {
-    /// Quản trị viên gỡ xác thực của `user_id` (người gọi đã kiểm quyền), của nhà cung cấp nào cũng gỡ. Không có thì
-    /// không đổi gì.
+    /// Quản trị viên gỡ xác thực của `user_id` (người gọi đã kiểm quyền): của mọi nhà cung cấp, chỉ phương thức `method`
+    /// khi có nêu. Không có thì không đổi gì.
     pub(crate) async fn remove_by_administrator(
         &self,
         tenant: &TenantContext,
         actor: Actor,
         user_id: Uuid,
+        method: Option<&str>,
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
-        remove_in(&transaction, tenant, &self.outbox, actor, user_id, BY_ADMINISTRATOR).await?;
+        lock_row_in(&transaction, user_id).await?;
+        let which =
+            |row: &IdentityVerificationRow| method.is_none_or(|method| row.method == method);
+        remove_in(&transaction, tenant, &self.outbox, actor, user_id, BY_ADMINISTRATOR, which)
+            .await?;
         transaction.commit().await
     }
 }
@@ -136,7 +144,7 @@ impl IdentityRecorder for IdentityVerificationService {
         let row = IdentityVerificationRow {
             user_id,
             tenant_id: TenantKey::new(tenant.id()),
-            level: identity.level().code().to_owned(),
+            method: identity.method().code().into_owned(),
             by_owner: identity.is_by_owner(),
             provider: identity.provider().to_owned(),
             verified_at,
@@ -159,7 +167,10 @@ impl IdentityRecorder for IdentityVerificationService {
         if crate::pending_registration::is_pending_in(&transaction, user_id).await? {
             return Err(crate::pending_registration::verify_email_first());
         }
-        let before = locked_row(&transaction, user_id).await?;
+        let before = rows_in(&transaction, user_id)
+            .await?
+            .into_iter()
+            .find(|before| before.method == row.method);
         if before.as_ref() == Some(&row) {
             return Ok(());
         }
@@ -167,9 +178,12 @@ impl IdentityRecorder for IdentityVerificationService {
         transaction
             .insert(row)
             .on_conflict_update(
-                [IdentityVerificationRow::USER_ID.key()],
                 [
-                    IdentityVerificationRow::LEVEL.updated(),
+                    IdentityVerificationRow::TENANT_ID.key(),
+                    IdentityVerificationRow::USER_ID.key(),
+                    IdentityVerificationRow::METHOD.key(),
+                ],
+                [
                     IdentityVerificationRow::BY_OWNER.updated(),
                     IdentityVerificationRow::PROVIDER.updated(),
                     IdentityVerificationRow::VERIFIED_AT.updated(),
@@ -197,13 +211,12 @@ impl IdentityRecorder for IdentityVerificationService {
         provider: &str,
     ) -> Result<bool, Error> {
         let transaction = tenant.db().begin_write().await?;
-        // Kiểm nhà cung cấp dưới khoá: nhà cung cấp cũ báo gỡ muộn không gỡ nhầm lần xác thực mới của bên khác.
-        let current = locked_row(&transaction, user_id).await?;
-        if current.is_none_or(|row| row.provider != provider) {
-            return Ok(false);
-        }
+        lock_row_in(&transaction, user_id).await?;
+        // Chỉ của nhà cung cấp này, xét dưới khoá: nhà cung cấp cũ báo gỡ muộn không gỡ nhầm lần xác thực mới của bên khác.
+        let which = |row: &IdentityVerificationRow| row.provider == provider;
         let removed =
-            remove_in(&transaction, tenant, &self.outbox, actor, user_id, BY_PROVIDER).await?;
+            remove_in(&transaction, tenant, &self.outbox, actor, user_id, BY_PROVIDER, which)
+                .await?;
         transaction.commit().await?;
         Ok(removed)
     }
@@ -215,40 +228,43 @@ impl IdentityRecorder for IdentityVerificationService {
         provider: &str,
         reference: &str,
     ) -> Result<bool, Error> {
-        let Some(row) = latest_row(tenant, user_id).await?.filter(|row| row.provider == provider)
-        else {
+        let stored: Vec<String> = latest_rows(tenant, user_id)
+            .await?
+            .into_iter()
+            .filter(|row| row.provider == provider)
+            .filter_map(|row| row.reference_hash)
+            .collect();
+        if stored.is_empty() {
             return Ok(false);
-        };
-        let Some(stored) = row.reference_hash else {
-            return Ok(false);
-        };
+        }
         // Mọi khoá còn kiểm được: đổi khoá gốc không làm mất khả năng đối soát khi khoá cũ còn ở `_PREVIOUS`.
         let keys = self.secrets.verification_keys_for(tenant.id(), REFERENCE_KEY_PURPOSE).await?;
         Ok(keys.iter().any(|key| {
             let given = hash_with(key, user_id, provider, reference.trim());
-            autoxide_kernel::unstable::provider::constant_time_eq(
-                given.as_bytes(),
-                stored.as_bytes(),
-            )
+            stored.iter().any(|stored| {
+                autoxide_kernel::unstable::provider::constant_time_eq(
+                    given.as_bytes(),
+                    stored.as_bytes(),
+                )
+            })
         }))
     }
 }
 
-/// Dòng của `user_id`, khoá tới hết `transaction`.
-async fn locked_row(
+/// Các dòng của `user_id`, đọc trong `transaction`. Bên gọi giữ khoá dòng tài khoản, nên không ai khác đổi chúng.
+async fn rows_in(
     transaction: &TenantTx,
     user_id: Uuid,
-) -> Result<Option<IdentityVerificationRow>, Error> {
+) -> Result<Vec<IdentityVerificationRow>, Error> {
     transaction
         .find::<IdentityVerificationRow>()
         .filter(IdentityVerificationRow::USER_ID.eq(user_id))
-        .for_update()
-        .one()
+        .all()
         .await
 }
 
-/// Gỡ xác thực danh tính của `user_id` trong `transaction` và ghi `auth.identity_verification_removed` với lý do
-/// `reason`. `false`: không có gì để gỡ.
+/// Gỡ các lần xác thực danh tính của `user_id` mà `which` chọn, trong `transaction`; mỗi lần gỡ ghi một
+/// `auth.identity_verification_removed` với lý do `reason`. `false`: không có gì để gỡ. Bên gọi đã khoá dòng tài khoản.
 pub(crate) async fn remove_in(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -256,21 +272,24 @@ pub(crate) async fn remove_in(
     actor: Actor,
     user_id: Uuid,
     reason: &str,
+    which: impl Fn(&IdentityVerificationRow) -> bool,
 ) -> Result<bool, Error> {
-    let Some(row) = locked_row(transaction, user_id).await? else {
-        return Ok(false);
-    };
-    transaction
-        .delete::<IdentityVerificationRow>()
-        .filter(IdentityVerificationRow::USER_ID.eq(user_id))
-        .exec()
-        .await?;
-    let event = events::IdentityVerificationRemoved {
-        before: row.snapshot(),
-        after: events::RemovedIdentity { reason: reason.to_owned() },
-    };
-    outbox.record(transaction, tenant, actor, events::user_subject(user_id), &event).await?;
-    Ok(true)
+    let chosen: Vec<_> =
+        rows_in(transaction, user_id).await?.into_iter().filter(|row| which(row)).collect();
+    for row in &chosen {
+        transaction
+            .delete::<IdentityVerificationRow>()
+            .filter(IdentityVerificationRow::USER_ID.eq(user_id))
+            .filter(IdentityVerificationRow::METHOD.eq(row.method.clone()))
+            .exec()
+            .await?;
+        let event = events::IdentityVerificationRemoved {
+            before: row.snapshot(),
+            after: events::RemovedIdentity { reason: reason.to_owned() },
+        };
+        outbox.record(transaction, tenant, actor, events::user_subject(user_id), &event).await?;
+    }
+    Ok(!chosen.is_empty())
 }
 
 /// Tên nhà cung cấp không chứa `:` (`IdentityVerification` kiểm), nên ghép bằng `:` không nhập nhằng.

@@ -25,7 +25,7 @@ pub struct FakeAccountVerification(Mutex<HashMap<(TenantId, Uuid), Verified>>);
 #[derive(Debug, Default)]
 struct Verified {
     phone: Option<PhoneVerification>,
-    identity: Option<(IdentityVerification, Option<String>)>,
+    identities: Vec<(IdentityVerification, Option<String>)>,
 }
 
 impl FakeAccountVerification {
@@ -39,14 +39,30 @@ impl FakeAccountVerification {
         self.accounts().entry((tenant, user_id)).or_default().phone = None;
     }
 
-    /// The identity of account `user_id` of tenant `tenant` was verified as `identity` says.
+    /// The identity of account `user_id` of tenant `tenant` was verified as `identity` says; replaces the verification
+    /// of the same method.
     pub fn set_identity(&self, tenant: TenantId, user_id: Uuid, identity: IdentityVerification) {
-        self.accounts().entry((tenant, user_id)).or_default().identity = Some((identity, None));
+        self.put_identity(tenant, user_id, identity, None);
     }
 
-    /// The identity verification of account `user_id` of tenant `tenant` was removed.
-    pub fn remove_identity(&self, tenant: TenantId, user_id: Uuid) {
-        self.accounts().entry((tenant, user_id)).or_default().identity = None;
+    /// Every identity verification of account `user_id` of tenant `tenant` was removed.
+    pub fn remove_identities(&self, tenant: TenantId, user_id: Uuid) {
+        self.accounts().entry((tenant, user_id)).or_default().identities.clear();
+    }
+
+    fn put_identity(
+        &self,
+        tenant: TenantId,
+        user_id: Uuid,
+        identity: IdentityVerification,
+        reference: Option<String>,
+    ) {
+        let mut accounts = self.accounts();
+        let identities = &mut accounts.entry((tenant, user_id)).or_default().identities;
+        identities.retain(|(old, _)| old.method() != identity.method());
+        identities.push((identity, reference));
+        // Mới nhất trước, như `auth`.
+        identities.sort_by_key(|(identity, _)| std::cmp::Reverse(identity.verified_at()));
     }
 
     fn accounts(&self) -> MutexGuard<'_, HashMap<(TenantId, Uuid), Verified>> {
@@ -64,14 +80,16 @@ impl AccountVerification for FakeAccountVerification {
         Ok(self.accounts().get(&(tenant.id(), user_id)).and_then(|account| account.phone))
     }
 
-    async fn identity(
+    async fn identities(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
-    ) -> Result<Option<IdentityVerification>, Error> {
+    ) -> Result<Vec<IdentityVerification>, Error> {
         let accounts = self.accounts();
-        let identity = accounts.get(&(tenant.id(), user_id)).and_then(|a| a.identity.as_ref());
-        Ok(identity.map(|(identity, _)| identity.clone()))
+        let known = accounts.get(&(tenant.id(), user_id));
+        Ok(known.map_or_else(Vec::new, |account| {
+            account.identities.iter().map(|(identity, _)| identity.clone()).collect()
+        }))
     }
 }
 
@@ -85,9 +103,7 @@ impl IdentityRecorder for FakeAccountVerification {
         identity: IdentityVerification,
         reference: Option<&str>,
     ) -> Result<(), Error> {
-        let reference = reference.map(str::to_owned);
-        self.accounts().entry((tenant.id(), user_id)).or_default().identity =
-            Some((identity, reference));
+        self.put_identity(tenant.id(), user_id, identity, reference.map(str::to_owned));
         Ok(())
     }
 
@@ -99,12 +115,10 @@ impl IdentityRecorder for FakeAccountVerification {
         provider: &str,
     ) -> Result<bool, Error> {
         let mut accounts = self.accounts();
-        let account = accounts.entry((tenant.id(), user_id)).or_default();
-        let recorded = account.identity.as_ref().is_some_and(|(i, _)| i.provider() == provider);
-        if recorded {
-            account.identity = None;
-        }
-        Ok(recorded)
+        let identities = &mut accounts.entry((tenant.id(), user_id)).or_default().identities;
+        let before = identities.len();
+        identities.retain(|(identity, _)| identity.provider() != provider);
+        Ok(identities.len() < before)
     }
 
     async fn matches_reference(
@@ -115,9 +129,11 @@ impl IdentityRecorder for FakeAccountVerification {
         reference: &str,
     ) -> Result<bool, Error> {
         let accounts = self.accounts();
-        let identity = accounts.get(&(tenant.id(), user_id)).and_then(|a| a.identity.as_ref());
-        Ok(identity.is_some_and(|(identity, recorded)| {
-            identity.provider() == provider && recorded.as_deref() == Some(reference)
+        let known = accounts.get(&(tenant.id(), user_id));
+        Ok(known.is_some_and(|account| {
+            account.identities.iter().any(|(identity, recorded)| {
+                identity.provider() == provider && recorded.as_deref() == Some(reference)
+            })
         }))
     }
 }

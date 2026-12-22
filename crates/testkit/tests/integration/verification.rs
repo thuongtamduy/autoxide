@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{
-    AccountVerification, IdentityLevel, IdentityRecorder, IdentityVerification, PhoneVerification,
+    AccountVerification, IdentityMethod, IdentityRecorder, IdentityVerification, PhoneVerification,
     Principal,
 };
 use autoxide_kernel::error::Error;
@@ -108,25 +108,32 @@ async fn do_gia_ghi_va_doc_xac_thuc_danh_tinh() {
         let (fake, ada) = (FakeAccountVerification::default(), Uuid::from_u128(1));
         let now = Timestamp::now();
         let identity =
-            IdentityVerification::by_owner(IdentityLevel::Electronic2, "acme", now).unwrap();
-        assert_eq!(PhoneOnly.identity(&a, ada).await.unwrap(), None);
-        assert_eq!(fake.identity(&a, ada).await.unwrap(), None);
+            IdentityVerification::by_owner(IdentityMethod::ElectronicId2, "acme", now).unwrap();
+        assert_eq!(PhoneOnly.identities(&a, ada).await.unwrap(), []);
+        assert_eq!(fake.identities(&a, ada).await.unwrap(), []);
 
         let system = Actor::system();
         fake.record(&a, system, ada, identity.clone(), Some("tx-1")).await.unwrap();
-        assert_eq!(fake.identity(&a, ada).await.unwrap(), Some(identity.clone()));
-        assert_eq!(fake.identity(&b, ada).await.unwrap(), None);
+        assert_eq!(fake.identities(&a, ada).await.unwrap(), [identity.clone()]);
+        assert_eq!(fake.identities(&b, ada).await.unwrap(), []);
         assert!(fake.matches_reference(&a, ada, "acme", "tx-1").await.unwrap());
         assert!(!fake.matches_reference(&a, ada, "acme", "tx-2").await.unwrap());
         assert!(!fake.matches_reference(&a, ada, "other", "tx-1").await.unwrap());
         assert!(!fake.remove(&a, system, ada, "other").await.unwrap());
         assert!(fake.remove(&a, system, ada, "acme").await.unwrap());
-        assert_eq!(fake.identity(&a, ada).await.unwrap(), None);
+        assert_eq!(fake.identities(&a, ada).await.unwrap(), []);
+
+        // Mỗi phương thức một lần xác thực; ghi lại cùng phương thức thì thay.
+        let papers = IdentityVerification::by_operator(IdentityMethod::InPerson, "desk", now);
+        fake.set_identity(a.id(), ada, papers.unwrap());
+        fake.set_identity(a.id(), ada, identity.clone());
+        fake.set_identity(a.id(), ada, identity.clone());
+        assert_eq!(fake.identities(&a, ada).await.unwrap().len(), 2);
 
         fake.set_identity(b.id(), ada, identity.clone());
-        assert_eq!(fake.identity(&b, ada).await.unwrap(), Some(identity));
-        fake.remove_identity(b.id(), ada);
-        assert_eq!(fake.identity(&b, ada).await.unwrap(), None);
+        assert_eq!(fake.identities(&b, ada).await.unwrap(), [identity]);
+        fake.remove_identities(b.id(), ada);
+        assert_eq!(fake.identities(&b, ada).await.unwrap(), []);
     })
     .await
     .unwrap();

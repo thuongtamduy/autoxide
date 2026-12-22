@@ -50,20 +50,23 @@ pub trait AccountVerification: Send + Sync {
         user_id: Uuid,
     ) -> Result<Option<PhoneVerification>, Error>;
 
-    /// How the identity of account `user_id` of tenant `tenant` was verified with an identity provider. `None`: it was
-    /// not, or that was removed; also in the cases where [`phone`](Self::phone) answers `None` (service account,
-    /// unknown account, account of another tenant), and always when the server has no module that records it
-    /// ([`IdentityRecorder`](super::IdentityRecorder)).
+    /// The current identity verifications of account `user_id` of tenant `tenant`, newest first, at most one per
+    /// [method](super::IdentityMethod). Empty: its identity is not verified; also in the cases where
+    /// [`phone`](Self::phone) answers `None` (service account, unknown account, account of another tenant), and always
+    /// when the server has no module that records them ([`IdentityRecorder`](super::IdentityRecorder)).
+    ///
+    /// The module that asks decides which methods are enough:
+    /// `identities.iter().any(|identity| identity.is_by_owner() && identity.used_any_of(&[…]))`.
     ///
     /// Answers from the latest committed state, like [`phone`](Self::phone). It proves something about the account, not
     /// about the current request: never use it to sign someone in, to recover an account or as a second factor.
-    async fn identity(
+    async fn identities(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
-    ) -> Result<Option<IdentityVerification>, Error> {
+    ) -> Result<Vec<IdentityVerification>, Error> {
         let _ = (tenant, user_id);
-        Ok(None)
+        Ok(Vec::new())
     }
 }
 
@@ -104,7 +107,7 @@ impl PhoneVerification {
     /// may post, comment or share (Decree 147/2024/ND-CP, Article 23.3.e and Article 27.3.b). The law also has cases
     /// this does not cover, for the module to handle: a person without a Vietnamese mobile number is verified by
     /// their personal identification number instead, selling by livestream needs that number, and accounts are to be
-    /// linked to electronic identification ([`AccountVerification::identity`]). One number may verify several accounts.
+    /// linked to electronic identification ([`AccountVerification::identities`]). One number may verify several accounts.
     pub const fn owner_proved_vietnam_mobile(self) -> bool {
         self.by_owner && self.vietnam_mobile
     }
