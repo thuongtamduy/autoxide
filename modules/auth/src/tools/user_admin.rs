@@ -128,6 +128,8 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
+        // Như REST: xoá theo yêu cầu của người đó, cả khi khách chỉ đọc.
+        .allowed_while_read_only()
         .idempotent()
         .requires(USERS_MANAGE)
         .destructive()

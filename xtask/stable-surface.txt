@@ -238,6 +238,7 @@ autoxide_kernel::public_url::PublicUrl
 # ---- dữ liệu cá nhân, phiên bản (ETag), thời gian, tiền, secret ----
 autoxide_kernel::privacy::PersonalData
 autoxide_kernel::privacy::USER_DELETED
+autoxide_kernel::privacy::SUBJECT_ERASED
 autoxide_kernel::privacy::deleted_user
 autoxide_kernel::privacy::DataProcessors
 autoxide_kernel::privacy::DataProcessorRegistry

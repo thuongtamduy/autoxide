@@ -37,7 +37,8 @@ pub(crate) use subjects::{GuardianInput, SubjectExport, SubjectResponse, Withdra
 pub(crate) fn routes(service: Arc<PrivacyService>, tenants: TenantDirectory) -> Routes {
     // Quyền của chủ thể dữ liệu dùng được cả khi khách chỉ đọc (Luật 91/2025/QH15 Điều 4 khoản 1, 4): họ rút đồng ý, gửi
     // yêu cầu về dữ liệu của mình; nhân sự ghi thay (giấy, điện thoại), xử lý và đóng yêu cầu trong hạn luật, xoá dữ liệu.
-    // Việc khác của module (khai mục đích, hồ sơ, sổ sự cố, gỡ hạn chế để xử lý tiếp) vẫn bị chặn.
+    // Sổ sự cố cũng vậy: vi phạm dữ liệu phải báo cơ quan trong 72 giờ (Điều 23), không chờ khách được ghi lại.
+    // Việc khác của module (khai mục đích, hồ sơ, gỡ hạn chế để xử lý tiếp) vẫn bị chặn.
     // Ba route trả lời đồng ý nhận cả "cho" lẫn "rút": phần CHO tự kiểm `ensure_writable`.
     let answers = routes![
         consent::set_my_consent,
@@ -59,7 +60,10 @@ pub(crate) fn routes(service: Arc<PrivacyService>, tenants: TenantDirectory) -> 
         subject_requests::submit_subject_request,
         subject_requests::get_subject_request_status,
         subject_requests::request_subject_request_link,
-        subject_requests::confirm_request_contact
+        subject_requests::confirm_request_contact,
+        breaches::record_breach,
+        breaches::update_breach,
+        breaches::record_breach_notification
     ]
     .with_state(service.clone())
     .merge(answers)
@@ -83,11 +87,8 @@ pub(crate) fn routes(service: Arc<PrivacyService>, tenants: TenantDirectory) -> 
         requests::list_privacy_requests,
         requests::get_privacy_request,
         requests::lift_privacy_request,
-        breaches::record_breach,
         breaches::list_breaches,
         breaches::get_breach,
-        breaches::update_breach,
-        breaches::record_breach_notification,
         dossiers::create_dossier,
         dossiers::list_dossiers,
         dossiers::get_dossier,

@@ -47,7 +47,8 @@ impl Subscription {
     /// Receives the event also while the tenant's plan makes it read-only (a suspended subscription), when the other
     /// subscriptions of the module are skipped: such an event is not delivered later. Only for work the law requires
     /// at any time, like [`Routes::allowed_while_read_only`](crate::http::Routes::allowed_while_read_only). Not needed
-    /// for [`USER_DELETED`](crate::privacy::USER_DELETED), which no plan holds back.
+    /// for [`USER_DELETED`](crate::privacy::USER_DELETED) and
+    /// [`SUBJECT_ERASED`](crate::privacy::SUBJECT_ERASED), which no plan holds back.
     #[must_use]
     pub fn allowed_while_read_only(mut self) -> Self {
         self.while_read_only = true;

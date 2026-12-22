@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
+use autoxide_kernel::event::{
+    Actor, Delivered, Event, EventHandler, EventInfo, Outbox, Subscription,
+};
 use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::{OrgId, TenantId};
@@ -17,10 +19,11 @@ use autoxide_kernel::unstable::entitlement::{
     Entitlements, Limit, TenantAccess, TenantEntitlements,
 };
 use autoxide_testkit::http::StatusCode;
-use autoxide_testkit::{TestApp, TestDatabase};
+use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::breaches::breach;
 use super::{ADA, ALL, DPO, events, purpose, rest};
 use crate::api::{Consents, ContactConfirmations, Subject, SubjectConsents};
 
@@ -98,10 +101,65 @@ impl Module for Accounts {
     }
 }
 
+/// Module giữ dữ liệu về liên hệ, gói của khách không có nó: vẫn phải nghe tin chủ thể bị xoá.
+struct Contacts(Arc<AtomicBool>);
+
+struct Heard(Arc<AtomicBool>);
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for Heard {
+    async fn handle(&self, _: &Delivered) -> Result<(), Error> {
+        self.0.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+impl Module for Contacts {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("contacts", "")
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        let heard = Arc::new(Heard(self.0.clone()));
+        context.subscribe(Subscription::new(autoxide_kernel::privacy::SUBJECT_ERASED, heard))
+    }
+}
+
+/// Sổ sự cố ghi được qua REST và MCP; tool ghi khác của module thì không.
+async fn breach_register(app: &TestApp) {
+    let (status, body) = rest(app, "POST", "/breaches", "dpo", Some(breach(false))).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let path = format!("/breaches/{}", body["data"]["id"].as_str().unwrap());
+    let changes = json!({"status": "contained"});
+    let (status, body) = rest(app, "PATCH", &path, "dpo", Some(changes)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let told = json!({"target": "authority", "reference": "R-1"});
+    let path = format!("{path}/notifications");
+    let (status, body) = rest(app, "POST", &path, "dpo", Some(told)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let dpo = app.mcp("dpo").await.unwrap();
+    let call = async |name: &str, input: Value| {
+        let answer = dpo.call_tool(tool(&format!("privacy.{name}"), input)).await.unwrap();
+        answer.structured_content.unwrap()
+    };
+    let made = call("record_breach", breach(false)).await;
+    let id = made["data"]["id"].as_str().unwrap().to_owned();
+    let changed = call("update_breach", json!({"id": id, "status": "contained"})).await;
+    assert_eq!(changed["data"]["status"], "contained", "{changed}");
+    let told = json!({"id": id, "target": "authority", "reference": "R-2"});
+    let told = call("record_breach_notification", told).await;
+    assert!(told["data"]["authority_notified_at"].is_string(), "{told}");
+    let refused = json!({"id": Uuid::now_v7(), "outcome": "completed", "resolution": "Done."});
+    assert_eq!(call("close_request", refused).await["code"], "tenant_read_only");
+    dpo.cancel().await.unwrap();
+}
+
 async fn check(by_plan: bool) {
     TestDatabase::run(async |test| {
         let plan = Arc::new(Plan::default());
         let outbox = Arc::new(Mutex::new(None));
+        let told = Arc::new(AtomicBool::new(false));
         // Đủ mọi quyền nhưng chỉ ở một nhánh, không ở gốc của khách.
         let grants = ALL.map(|name| {
             (name.to_owned(), Grant::new(OrgId::from_uuid(Uuid::now_v7()), Scope::Subtree))
@@ -116,6 +174,7 @@ async fn check(by_plan: bool) {
             .principal_in("acme", "branch", branch)
             .provide::<dyn Entitlements>(entitlements)
             .module(Accounts(outbox.clone()))
+            .module(Contacts(told.clone()))
             .module(crate::module())
             .build()
             .await
@@ -255,6 +314,9 @@ async fn check(by_plan: bool) {
         assert_ne!(body["code"], "tenant_read_only", "{body}");
         let (status, body) = rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        app.modules().dispatcher().unwrap().run_once().await.unwrap();
+        assert!(told.load(Ordering::SeqCst), "module ngoài gói cũng nhận tin chủ thể bị xoá");
+        breach_register(&app).await;
         // Dấu không thay cho permission.
         let path = format!("/subjects/{}", Uuid::now_v7());
         let (status, body) = rest(&app, "DELETE", &path, "ada", None).await;

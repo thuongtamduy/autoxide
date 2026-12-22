@@ -33,6 +33,10 @@ use crate::tenancy::TenantContext;
 /// user.
 pub const USER_DELETED: &str = "auth.user_deleted";
 
+/// Name of the event emitted when a person without an account was erased on request. `payload.contact_id` is the
+/// person's record in the module that keeps it (`null` when they were known by an email or phone number only).
+pub const SUBJECT_ERASED: &str = "privacy.subject_erased";
+
 /// User id of a [`USER_DELETED`] event; `None` if the event is different or has the wrong
 /// shape.
 pub fn deleted_user(event: &Delivered) -> Option<Uuid> {

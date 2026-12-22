@@ -108,7 +108,7 @@ entered by staff.
   history. `DELETE /subjects/{id}` (`privacy.requests.manage`) removes the hash, the birth date and the current consents;
   the history stays under the bare id as proof (Decree 356/2025, Article 6). An erased id takes no answer any more
   (`404 privacy.subject_not_found`); the same email registers a new subject. `privacy.subject_erased` tells modules to
-  delete what they keep about the `contact_id` (subscribe with `allowed_while_read_only()`). Users are exported and erased through their account instead
+  delete what they keep about the `contact_id` (it reaches them whatever the plan). Users are exported and erased through their account instead
   (`409 privacy.subject_is_user`). Erasing a subject also closes their open requests like an account deletion
   (evidence `{"subject_erased": {"by": …}}`).
 - Requests without an account: see [Data subject requests](#data-subject-requests).

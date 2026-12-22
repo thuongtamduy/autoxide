@@ -427,7 +427,8 @@ impl McpServer {
             // Khách chỉ đọc (trạng thái, gói): tool ghi bị từ chối khi gọi, nên cũng không liệt kê.
             if matches!(self.plan_allows(tool, caller.tenant.id()).await,
                 Ok((true, plan_read_only))
-                    if tool.is_read_only() || !(plan_read_only || caller.tenant.read_only()))
+                    if tool.runs_while_read_only()
+                        || !(plan_read_only || caller.tenant.read_only()))
             {
                 listed.push(describe(tool));
             }

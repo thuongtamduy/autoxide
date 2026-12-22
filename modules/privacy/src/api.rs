@@ -83,7 +83,7 @@ pub fn subject_withdrawal(event: &Delivered) -> Option<(Uuid, String)> {
 /// their identifier and birth date are gone; the consent history stays as proof under the bare id. `payload` has
 /// `subject_id`, `kind` and `contact_id` (the person record of another module for kind `contact`, else `null`). A
 /// module keeping data about that contact deletes it.
-pub const SUBJECT_ERASED: &str = "privacy.subject_erased";
+pub const SUBJECT_ERASED: &str = autoxide_kernel::privacy::SUBJECT_ERASED;
 
 /// Name of the event recorded when a person asks to restrict, or objects to, the processing of their data. `payload`
 /// has `request_id`, `user_id`, `kind` (`restrict` or `object`), `purpose_id` and `purpose_key` (both `null`: every

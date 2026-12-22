@@ -533,9 +533,9 @@ Tenant settings replace server settings for one tenant:
   "suspended"}` — every request `403 tenant_suspended`, no new certificates.
 - **Read-only**: `autoxide tenant read-only|writable <tenant>` or `{"read_only": true}` — reads, sign-in, password
   reset, data export and mail links work, and so does what the law grants at any time: unsubscribing, withdrawing consent,
-  deleting one's account, suppressing an address, requests on personal data and handling them. Other changes and
-  non-read-only MCP tools get `403 tenant_read_only` — including staff deleting a user's account and approving an AI
-  agent's call: make the tenant writable to carry those out within the legal deadline.
+  deleting one's account or, for staff, a user's, suppressing an address, requests on personal data and handling them,
+  the breach register. Other changes get `403 tenant_read_only`, and so do MCP tools that write, except those of the
+  breach register and `auth.delete_user`. Approving an AI agent's call is refused too: make the tenant writable for it.
 - Both keep jobs, events and retention deletions running. The platform tenant can be neither.
 - `GET /api/v1/kernel/tenants` filters: `status`, `read_only`, `placement_kind`, `schema_state`, `near_limit` (≥ 80% of a
   plan limit), `subscription_status`; `expand=placement,subscription,usage`.

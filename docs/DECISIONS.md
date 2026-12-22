@@ -2253,22 +2253,25 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chỉ nhân sự khách nền tảng quản lý khách và gói** (`require_platform`), vì admin khách nào cũng có mọi permission.
   `contribute::<dyn TenantSeed>` phải idempotent (tạo khách chạy lại được).
 - **Module bị gói tắt**: route 403, job hoãn không tính lượt thử, event bỏ qua. Module nền không nên để gói tắt.
-  Ngoại lệ: `auth.user_deleted` luôn tới module đăng ký đúng tên đó, kể cả gói không có module hay gói chỉ đọc. Vì: event
-  bị bỏ qua không giao lại, nên dữ liệu của người đã xoá tài khoản sẽ nằm lại mãi.
+  Ngoại lệ: `auth.user_deleted` và `privacy.subject_erased` (chủ thể không tài khoản) luôn tới module đăng ký đúng tên
+  đó, kể cả gói không có module hay gói chỉ đọc. Vì: event bị bỏ qua không giao lại, nên dữ liệu của người đã xoá sẽ nằm
+  lại mãi.
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá; do AI rà, nguồn ở mục "Căn cứ và phạm vi", chương Dữ liệu cá nhân).
-  Giới hạn: `privacy.subject_erased` (chủ thể không tài khoản) vẫn bị bỏ qua khi gói không có module nhận.
 - **Việc luật bắt buộc vẫn chạy khi khách chỉ đọc** (22/12/2026, do AI chọn): một dấu `allowed_while_read_only()` trên
-  `Routes`, `JobRegistration`, `Subscription` gỡ cả chỉ đọc do người vận hành lẫn chỉ đọc do gói; module nào cũng khai
-  cùng cách. Chỉ cho việc người ta có quyền làm bất cứ lúc nào và việc làm nốt quyền đó: rút đồng ý, huỷ nhận, xoá / gỡ
-  theo yêu cầu, link xác nhận trong thư. Chỉ gỡ "chỉ đọc": đăng nhập, permission, khách tạm khoá, module ngoài gói vẫn
-  chặn. Đang đánh dấu: `auth` tự xoá tài khoản (và xác minh lại để xoá); `notifications` huỷ nhận, tắt loại tin; `mail`
-  chặn địa chỉ, ghi khiếu nại / dội; `privacy` rút đồng ý, yêu cầu của chủ thể, nhân sự xử lý yêu cầu và xoá chủ thể.
+  `Routes`, `Tool`, `JobRegistration`, `Subscription` gỡ cả chỉ đọc do người vận hành lẫn chỉ đọc do gói; module nào
+  cũng khai cùng cách. Chỉ cho việc người ta có quyền làm bất cứ lúc nào và việc làm nốt quyền đó (rút đồng ý, huỷ nhận,
+  xoá / gỡ theo yêu cầu, link xác nhận trong thư), và sổ sách luật đặt hạn (sự cố dữ liệu). Chỉ gỡ "chỉ đọc": đăng nhập, permission, khách tạm khoá, module ngoài gói vẫn
+  chặn. Đang đánh dấu: `auth` tự xoá tài khoản (và xác minh lại để xoá), nhân sự xoá tài khoản người khác; `notifications` huỷ nhận, tắt loại tin; `mail`
+  chặn địa chỉ, ghi khiếu nại / dội; `privacy` rút đồng ý, yêu cầu của chủ thể, nhân sự xử lý yêu cầu và xoá chủ thể, sổ sự cố.
+  Tool MCP chỉ đánh dấu khi route cùng service, cùng permission đã đánh dấu: `auth.delete_user`, ba tool ghi sổ sự cố.
   Route nhận cả hai chiều (cho / rút, bật / tắt) tự gọi `TenantDirectory::ensure_writable` cho chiều cho / bật.
-  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền);
-  NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi). Do AI rà, nguồn ở mục "Căn cứ và phạm vi" (chương
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền),
+  Điều 23 khoản 1, 3 (báo vi phạm trong 72 giờ); NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi). Do
+  AI rà, nguồn ở mục "Căn cứ và phạm vi" (chương
   Dữ liệu cá nhân) và "Căn cứ chống thư rác" (`mail`).
-  Giới hạn: vẫn chặn, người vận hành phải mở ghi để làm: tool MCP ghi (dùng REST), duyệt lệnh của AI agent, admin xoá tài
-  khoản người khác, xoá bản ghi dội (cũng là gỡ chặn), ghi ngày sinh của chủ thể, sổ sự cố và hồ sơ của `privacy`.
+  Giới hạn: vẫn chặn, người vận hành phải mở ghi để làm: tool MCP ghi khác (dùng REST), duyệt lệnh của AI agent, xoá bản
+  ghi dội (cũng là gỡ chặn), ghi ngày sinh của chủ thể, hồ sơ của `privacy`. Kernel không biết nhân sự xoá tài khoản vì
+  lý do gì, nên lệnh xoá nào cũng chạy (vẫn đòi permission và xác nhận lại).
 - **Tạm khoá tách khỏi chỉ đọc**: khách chỉ đọc vẫn cho đăng nhập, đặt lại mật khẩu, link trong thư, rút đồng ý.
 - **Thứ tự từ chối như nhau ở REST và MCP**, lỗi không tự hết trước `quota_exhausted`, vì 429 + `Retry-After` hứa "chờ
   là được".

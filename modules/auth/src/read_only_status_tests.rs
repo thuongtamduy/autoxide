@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
 use autoxide_testkit::http::{Method, StatusCode};
-use autoxide_testkit::{TestApp, TestDatabase};
+use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
 
 use crate::http::test_support::PASSWORD;
@@ -144,6 +144,40 @@ async fn khach_chi_doc_moi_duong_dang_nhap_nhu_nhau() {
             .header("authorization", &format!("Bearer {token}"));
         let answer = request.json(json!({"current_password": PASSWORD})).send().await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::NO_CONTENT, "{}", answer.text());
+
+        // Nhân sự xoá tài khoản theo yêu cầu của người đó: REST và tool MCP; việc quản trị khác vẫn bị chặn.
+        let admin = NewUser {
+            email: "admin@alpha.example".to_owned(),
+            name: "Admin".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        services.users.create_with_roles(&tenant, Actor::system(), admin, true).await.unwrap();
+        let mut asked = Vec::new();
+        for email in ["one@alpha.example", "two@alpha.example"] {
+            let user =
+                NewUser { email: email.to_owned(), name: "Asked".to_owned(), password: None };
+            asked.push(services.users.create(&tenant, Actor::system(), user).await.unwrap().id);
+        }
+        let login = json!({"email": "admin@alpha.example", "password": PASSWORD});
+        let (status, body) = post(&app, "/api/v1/auth/login", login, true).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let token = body["data"]["access_token"].as_str().unwrap();
+        let path = format!("/api/v1/auth/users/{}", asked[0]);
+        let rename = app.request(Method::PATCH, &path).token(token).json(json!({"name": "X"}));
+        let answer = rename.send().await.unwrap();
+        assert_eq!(answer.json()["code"], "tenant_read_only", "{}", answer.text());
+        let answer = app.request(Method::DELETE, &path).token(token).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::NO_CONTENT, "{}", answer.text());
+        let client = app.mcp(token).await.unwrap();
+        let id = json!({"id": asked[1]});
+        let answer = client.call_tool(tool("auth.end_user_sessions", id.clone())).await.unwrap();
+        assert_eq!(answer.structured_content.unwrap()["code"], "tenant_read_only");
+        let answer = client.call_tool(tool("auth.delete_user", id)).await.unwrap();
+        assert_ne!(answer.is_error, Some(true), "{answer:?}");
+        client.cancel().await.unwrap();
+        for email in ["one@alpha.example", "two@alpha.example"] {
+            assert!(services.users.find_by_email(&tenant, email).await.unwrap().is_none());
+        }
 
         set_read_only(&app, false).await;
         let confirm = "/api/v1/auth/login/link/confirm";

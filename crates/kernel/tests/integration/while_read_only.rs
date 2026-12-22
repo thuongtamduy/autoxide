@@ -17,6 +17,7 @@ use autoxide_kernel::http::{NoContent, Params, Path, Query, State, endpoint};
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
+use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::USER_DELETED;
@@ -27,7 +28,7 @@ use autoxide_kernel::unstable::entitlement::{
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_kernel::unstable::sync::SyncResource;
 use autoxide_testkit::http::StatusCode;
-use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase};
+use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase, tool};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -213,6 +214,18 @@ impl Module for Comments {
                 .with_state(ran.clone())
                 .nest("/questions", nested),
         )?;
+        let tool = |name: &'static str| {
+            let ran = ran.clone();
+            Tool::new(name, "Write.", move |_: TenantContext, _: Principal, _: NoInput| {
+                let ran = ran.clone();
+                async move {
+                    ran.add(name);
+                    Ok::<_, Error>(name.to_owned())
+                }
+            })
+            .for_any_signed_in()
+        };
+        context.tools(vec![tool("take_down").allowed_while_read_only(), tool("write")])?;
         let erase = JobRegistration::new(Erase::KIND, Arc::new(ran.clone()));
         context.job(erase.allowed_while_read_only())?;
         context.job(JobRegistration::new(Digest::KIND, Arc::new(ran.clone())))?;
@@ -370,6 +383,23 @@ impl Setup {
         answer.json()["data"].clone()
     }
 
+    /// Tool MCP của khách `clerk`: tên các tool thấy được, rồi mã lỗi khi gọi `take_down` và `write`.
+    async fn mcp(&self) -> (Vec<String>, [Option<String>; 2]) {
+        let client = self.app.mcp("clerk").await.unwrap();
+        let listed = client.list_all_tools().await.unwrap();
+        let mut listed: Vec<String> = listed.iter().map(|tool| tool.name.to_string()).collect();
+        listed.retain(|name| name.starts_with("comments."));
+        listed.sort();
+        let call = async |name: &str| {
+            let answer = client.call_tool(tool(name, json!({}))).await.unwrap();
+            let failed = answer.is_error == Some(true);
+            failed.then(|| answer.structured_content.unwrap()["code"].as_str().unwrap().to_owned())
+        };
+        let answers = [call("comments.take_down").await, call("comments.write").await];
+        client.cancel().await.unwrap();
+        (listed, answers)
+    }
+
     /// Xếp một job mỗi loại và phát một event mỗi loại, chạy hết; trả những gì đã chạy.
     async fn background(&self) -> Vec<String> {
         self.ran.take();
@@ -415,6 +445,11 @@ async fn route_danh_dau_qua_ca_hai_lop_chi_doc() {
                 "{label}"
             );
             assert_eq!(setup.ran.take(), ["take-down", "take-down"], "{label}");
+            // MCP: tool đánh dấu hiện và chạy, tool ghi khác thì không.
+            let (listed, answers) = setup.mcp().await;
+            assert_eq!(listed, ["comments.take_down"], "{label}");
+            assert_eq!(answers, [None, Some("tenant_read_only".to_owned())], "{label}");
+            assert_eq!(setup.ran.take(), ["take_down"], "{label}");
             // Lô ghi đồng bộ: từng lệnh như gọi thẳng (cùng path, `PUT` đánh dấu, `POST` không).
             let results = setup.batch(&["PUT", "POST"]).await;
             assert_eq!(results[0]["status"], 204, "{label}: {results}");
@@ -436,6 +471,9 @@ async fn route_danh_dau_qua_ca_hai_lop_chi_doc() {
             setup.plan.missing.store(true, Ordering::SeqCst);
             let answer = setup.post("take-down", None).await;
             assert_eq!(answer, refused("module_not_enabled"), "{label}");
+            let (listed, _) = setup.mcp().await;
+            assert!(listed.is_empty(), "{label}: {listed:?}");
+            assert!(setup.ran.take().is_empty(), "{label}");
             setup.plan.missing.store(false, Ordering::SeqCst);
         }
         setup.change_tenant(json!({"status": "suspended"})).await;
