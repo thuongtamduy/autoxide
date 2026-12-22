@@ -58,7 +58,9 @@ def first_module():
 
 
 def upgrade(repo: str, sha: str):
-    runs = gh_json("run", "list", "--repo", repo, "--workflow", "ci.yml", "--commit", sha,
+    # `--branch main`: cùng commit còn có lần chạy của `develop` (sau khi fast-forward develop theo main), bản đó bỏ
+    # test nâng cấp.
+    runs = gh_json("run", "list", "--repo", repo, "--workflow", "ci.yml", "--commit", sha, "--branch", "main",
                    "--json", "databaseId,conclusion,status", "--limit", "5") or []
     done = [run for run in runs if run["status"] == "completed"]
     if not done:

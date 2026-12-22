@@ -729,6 +729,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: zizmor --format=github .github
+      - name: The release metrics script behaves (scripts/test-release-metrics.py)
+        run: python3 scripts/test-release-metrics.py
 
   secrets:
     name: secret scan (gitleaks)
