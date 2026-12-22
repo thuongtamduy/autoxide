@@ -2112,6 +2112,13 @@ class Data_IdentityResponse(TypedDict):
     data: IdentityResponse
 
 
+class Data_IdentityVerificationResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: Whether and how the identity of an account was verified; never who the person is.
+    data: IdentityVerificationResponse
+
+
 class Data_Import(TypedDict):
     """Envelope of a single result."""
 
@@ -3711,6 +3718,13 @@ class IdentityResponse(TypedDict):
     provider_id: str
 
     provider_name: str
+
+
+class IdentityVerificationResponse(TypedDict):
+    """Whether and how the identity of an account was verified; never who the person is."""
+
+    #: The current verifications, newest first, at most one per method; empty when the identity is not verified.
+    verifications: list[VerifiedIdentity]
 
 
 class Import(TypedDict):
@@ -9517,6 +9531,40 @@ class VerificationResponse(TypedDict):
     #: Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
     #: `unchecked` (no check ran yet).
     status: str
+
+
+class VerifiedIdentity(TypedDict):
+    """One verification."""
+
+    #: `true`: the owner of the account verified themselves with the provider; `false`: someone recorded it for them.
+    by_owner: bool
+
+    #: Kind of document staff compared with the person: `identity_card`, `passport` or `other`; `null` for other
+    #: methods. Never its number.
+    document: NotRequired[str | None]
+
+    #: How: `electronic_id_1`, `electronic_id_2` (electronic identification account of that level), `electronic_id`
+    #: (one without a level, or whose level is not known), `id_card_chip` (chip of the identity card read and the face
+    #: compared), `digital_signature`, `in_person` (staff compared the documents with the person), or `other:<name>`.
+    #: More values may come.
+    method: str
+
+    #: Name of the identity provider, as the module that connects it calls it.
+    provider: str
+
+    #: Id of the member of staff who compared the documents, for `auth.identity_verifications.read` only; `null` in
+    #: your own view, for other methods, and once that account is deleted.
+    recorded_by: NotRequired[str | None]
+
+    #: When the provider verified it.
+    verified_at: str
+
+
+class VerifyInPersonRequest(TypedDict):
+    """The identity documents you compared."""
+
+    #: Kind of document: `identity_card`, `passport` or `other`. Never send its number, or anything written on it.
+    document: str
 
 
 class ViewAsConsentResponse(TypedDict):

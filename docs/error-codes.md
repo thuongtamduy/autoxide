@@ -350,7 +350,9 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.home_account_required"></a>`auth.home_account_required` | [403](#status-403) | Only a staff account of this tenant can do this; you entered it through a delegation or support access. Sign in with an account of this tenant. |
 | <a id="auth.identity_last_method"></a>`auth.identity_last_method` | [409](#status-409) | This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first. |
 | <a id="auth.identity_not_found"></a>`auth.identity_not_found` | [404](#status-404) | You have no sign-in link with id `{id}`. |
+| <a id="auth.identity_self_verification"></a>`auth.identity_self_verification` | [403](#status-403) | You cannot verify your own identity. Ask another member of staff to check your documents. |
 | <a id="auth.identity_taken"></a>`auth.identity_taken` | [409](#status-409) | This sign-in is already linked to another account. Remove it there first. |
+| <a id="auth.identity_verification_not_found"></a>`auth.identity_verification_not_found` | [404](#status-404) | The user has no identity verification by the method `{method}`. See `GET /api/v1/auth/users/{id}/identity-verification` for the methods. |
 | <a id="auth.invalid_api_key"></a>`auth.invalid_api_key` | [401](#status-401) | The API key is unknown or was revoked. Check that the whole key was sent, or create a new one. |
 | <a id="auth.invalid_credentials"></a>`auth.invalid_credentials` | [401](#status-401) | The email or password is incorrect. |
 | <a id="auth.invalid_email_change_report_token"></a>`auth.invalid_email_change_report_token` | [400](#status-400) | This link is unknown, expired or already used. |
@@ -470,6 +472,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.view_as_self"></a>`auth.view_as_self` | [403](#status-403) | You cannot view as yourself; you already see what you see. |
 | <a id="auth.view_as_session_ended"></a>`auth.view_as_session_ended` | [401](#status-401) | This view-as session has ended or expired. Open a new one if you still need it. |
 | <a id="auth.wrong_password"></a>`auth.wrong_password` | [400](#status-400) | The current password is incorrect. If you forgot it, you can reset it by email. |
+| <a id="forum.identity_not_verified"></a>`forum.identity_not_verified` | [403](#status-403) | Verify your identity first. |
 
 ## Module `files`
 

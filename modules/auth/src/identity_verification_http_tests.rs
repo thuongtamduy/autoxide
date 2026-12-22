@@ -12,7 +12,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{NoContent, State, endpoint};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::response::Problem;
+use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::access::StepUp;
@@ -66,26 +66,21 @@ impl Module for AcmeId {
     }
 }
 
-/// Post something: only accounts linked to an electronic identification account.
+/// Whether you may post: only accounts linked to an electronic identification account.
 #[endpoint(
-    put,
-    path = "/post",
+    get,
+    path = "/may-post",
     signed_in,
-    responses(
-        (status = 204, description = "Posted."),
-        (status = 403, description = "Not verified.", body = Problem),
-    )
+    responses((status = 200, description = "Whether you may post.", body = Data<bool>))
 )]
-async fn post(
+async fn may_post(
     State(accounts): State<Arc<dyn AccountVerification>>,
     tenant: TenantContext,
     principal: Principal,
-) -> Result<NoContent, Error> {
+) -> Result<Data<bool>, Error> {
     let identities = accounts.identities(&tenant, principal.user_id()).await?;
-    if identities.iter().any(IdentityVerification::owner_linked_electronic_id) {
-        return Ok(NoContent);
-    }
-    Err(Error::forbidden("forum.identity_not_verified", "Verify your identity first."))
+    let linked = identities.iter().any(IdentityVerification::owner_linked_electronic_id);
+    Ok(Data { data: linked })
 }
 
 struct Forum;
@@ -97,7 +92,7 @@ impl Module for Forum {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let accounts = context.require::<dyn AccountVerification>()?;
-        context.routes(autoxide_kernel::routes![post].with_state(accounts))
+        context.routes(autoxide_kernel::routes![may_post].with_state(accounts))
     }
 }
 
@@ -120,15 +115,20 @@ async fn module_ngoai_ghi_module_khac_hoi_chu_xem_quan_tri_go() {
         let put = async |path: &str| {
             app.put(path).token(token).send().await.unwrap().status_code().as_u16()
         };
+        let may_post = async || {
+            let answer = app.get("/api/v1/forum/may-post").token(token).send().await.unwrap();
+            assert_eq!(answer.status_code(), 200, "{}", answer.text());
+            answer.json()["data"].as_bool().unwrap()
+        };
         let mine = "/me/identity-verification";
         let theirs = format!("/users/{buyer}/identity-verification");
 
-        assert_eq!(put("/api/v1/forum/post").await, 403);
+        assert!(!may_post().await);
         let (status, _, before) = call(&app, "GET", mine, Some(&session), None).await;
         assert_eq!(status, 200);
         assert_eq!(before["data"], json!({"verifications": []}));
         assert_eq!(put("/api/v1/acmeid/confirmation").await, 204);
-        assert_eq!(put("/api/v1/forum/post").await, 204);
+        assert!(may_post().await);
         let verified = json!({"verifications": [{
             "method": "electronic_id_2", "by_owner": true, "provider": "acme",
             "verified_at": serde_json::to_value(at(0)).unwrap(), "document": null, "recorded_by": null,
@@ -169,10 +169,10 @@ async fn module_ngoai_ghi_module_khac_hoi_chu_xem_quan_tri_go() {
         }
         let (_, _, seen) = call(&app, "GET", &theirs, Some(&admin_session), None).await;
         assert_eq!(seen["data"], verified);
-        assert_eq!(put("/api/v1/forum/post").await, 204);
+        assert!(may_post().await);
         let (status, _, body) = call(&app, "DELETE", &theirs, Some(&admin_session), None).await;
         assert_eq!(status, 204, "{body}");
-        assert_eq!(put("/api/v1/forum/post").await, 403, "gỡ là hết đăng được ngay");
+        assert!(!may_post().await, "gỡ là hết đăng được ngay");
         let removed = payloads(&services, "auth.identity_verification_removed").await;
         assert_eq!(removed.len(), 2);
         assert!(removed.iter().all(|event| event["after"]["reason"] == "administrator"));
@@ -180,7 +180,7 @@ async fn module_ngoai_ghi_module_khac_hoi_chu_xem_quan_tri_go() {
         assert_eq!(put("/api/v1/acmeid/confirmation").await, 204);
         let gone = run(&admin, "auth.remove_user_identity_verification", id).await;
         assert_eq!(gone["data"]["removed"], true, "{gone}");
-        assert_eq!(put("/api/v1/forum/post").await, 403);
+        assert!(!may_post().await);
         // Không có người đó: 404 ở cả hai đường.
         let nobody = Uuid::now_v7();
         let path = format!("/users/{nobody}/identity-verification");

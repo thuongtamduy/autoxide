@@ -195,7 +195,7 @@ pub struct IdentityConfirmation {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Begun {
-    /// Người dùng, và phiên của họ (`None`: họ không gọi bằng phiên — bị từ chối lúc ghi).
+    // Người dùng, và phiên của họ (`None`: họ không gọi bằng phiên — bị từ chối lúc ghi).
     By(Uuid, Option<Uuid>),
     Unattended,
 }

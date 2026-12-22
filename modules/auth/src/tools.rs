@@ -12,7 +12,6 @@ mod phone;
 mod service_accounts;
 mod tenant_admin;
 mod user_admin;
-use memberships::{ListMembershipsInput, SetMembershipsInput, UserMembershipsInput};
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -252,7 +251,7 @@ struct Revoked {
 pub(crate) fn all(state: &Arc<HttpState>) -> Vec<Tool> {
     let mut tools = users(state);
     tools.extend(oidc(state));
-    tools.extend(memberships(state));
+    tools.extend(memberships::tools(state));
     tools.extend(roles(state));
     tools.extend(api_keys(state));
     tools.extend(invitations::tools(state));
@@ -699,104 +698,5 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
         )
         .for_any_signed_in()
         .read_only(),
-    ]
-}
-
-/// Tool về membership theo nút: cùng service với `/api/v1/auth/memberships`.
-fn memberships(state: &Arc<HttpState>) -> Vec<Tool> {
-    let (list, set, count) = (state.clone(), state.clone(), state.clone());
-    let of_user = state.clone();
-    vec![
-        Tool::new(
-            "get_user_memberships",
-            "List the organization units one user works in, with the roles there (one entry per \
-             unit, by unit id).",
-            move |tenant: TenantContext, _: Principal, input: UserMembershipsInput| {
-                let state = of_user.clone();
-                async move {
-                    // Cùng kiểu tham số trang và cùng hàm với REST `GET /users/{id}/memberships`.
-                    let page = natural_page(input.limit, input.cursor, input.order, input.count)?;
-                    let list = state.roles.memberships_page(&tenant, input.user_id, &page).await?;
-                    crate::http::memberships::membership_page(&state, &tenant, list).await
-                }
-            },
-        )
-        .requires(USERS_READ)
-        .read_only(),
-        Tool::new(
-            "count_memberships",
-            "Count the people of every organization unit: `direct` (memberships on the unit) and \
-             `total` (on the unit or a unit above it).",
-            move |tenant: TenantContext, _: Principal, input: NaturalPageInput| {
-                let state = count.clone();
-                async move {
-                    // Cùng kiểu tham số trang và cùng hàm với REST.
-                    let page = natural_page(input.limit, input.cursor, input.order, input.count)?;
-                    crate::http::memberships::member_count_page(&state, &tenant, &page).await
-                }
-            },
-        )
-        .requires(USERS_READ)
-        .read_only(),
-        Tool::new(
-            "list_memberships",
-            "List who works in which organization unit with which role; filter by unit, role or \
-             user, and with `inherited` also count memberships on the units above.",
-            move |tenant: TenantContext, _: Principal, input: ListMembershipsInput| {
-                let state = list.clone();
-                async move {
-                    let filter = crate::role::MembershipFilter {
-                        org_id: input.org_id,
-                        role_id: input.role_id,
-                        user_id: input.user_id,
-                        inherited: input.inherited,
-                    };
-                    let page = autoxide_kernel::mcp::PageInput::new(
-                        input.limit,
-                        input.cursor,
-                        input.order,
-                    )
-                    .with_count(input.count.unwrap_or(false))
-                    .page()?;
-                    let page = state.roles.list_memberships(&tenant, &filter, &page).await?;
-                    Ok::<_, Error>(page.map(crate::http::memberships::MembershipRowResponse::from))
-                }
-            },
-        )
-        .requires(USERS_READ)
-        .read_only(),
-        Tool::new(
-            "set_memberships",
-            "Replace every organization unit a user works in and the roles there. You can only \
-             give or take away roles whose permissions you have as widely, in units you work in, \
-             and only take away a role whose banned permissions you all have; otherwise the call \
-             is refused with `auth.role_beyond_you` (its `errors` name a role you tried to give).",
-            move |tenant: TenantContext, principal: Principal, input: SetMembershipsInput| {
-                let state = set.clone();
-                async move {
-                    let wanted = input
-                        .memberships
-                        .into_iter()
-                        .map(|entry| crate::role::MembershipWrite {
-                            org_id: entry.org_id,
-                            role_ids: entry.role_ids,
-                            conditions: entry.conditions.map(Option::unwrap_or_default),
-                            eligible: entry.eligible_role_ids,
-                        })
-                        .collect();
-                    let after = state
-                        .roles
-                        .set_conditional_memberships(&tenant, &principal, input.user_id, wanted)
-                        .await?;
-                    // Cùng danh sách `MembershipResponse` như REST `PUT /users/{id}/memberships`.
-                    let after =
-                        crate::http::memberships::memberships(&state, &tenant, after).await?;
-                    Ok::<_, Error>(after.data)
-                }
-            },
-        )
-        .idempotent()
-        .requires(ROLES_MANAGE)
-        .requires_approval_for_agent(),
     ]
 }
