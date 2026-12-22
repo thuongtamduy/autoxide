@@ -88,7 +88,8 @@ impl Module for Accounts {
                     |plan| drop_helper_tables(plan, "auth", &[HelperTable::Events]),
                 )]
             })
-            .events([EventInfo::new(ACCESS_REVOKED, "Every way into an account was cut.")])
+            // Mô tả chép một câu đã có bản dịch: module giả không cần câu riêng.
+            .events([EventInfo::new(ACCESS_REVOKED, "A data subject request was received.")])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
