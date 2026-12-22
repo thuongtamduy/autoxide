@@ -31,9 +31,6 @@ use crate::service::{PrivacyService, invalid, one_of, staff, text};
 pub(crate) const SELF_CHANNELS: [&str; 3] = ["web", "app", "api"];
 /// Kênh nhân sự ghi thay (Nghị định 356/2025 Điều 6 khoản 1: văn bản, cuộc gọi ghi âm, tin nhắn, thư điện tử…).
 pub(crate) const STAFF_CHANNELS: [&str; 5] = ["paper", "call", "sms", "email", "other"];
-/// Kênh module khác ghi thay người không có tài khoản (form trên web, xác nhận qua thư…).
-pub(crate) const MODULE_CHANNELS: [&str; 8] =
-    ["web", "app", "api", "paper", "call", "sms", "email", "other"];
 /// Kênh của việc rút đồng ý khi đóng một yêu cầu rút đồng ý.
 pub(crate) const REQUEST_CHANNEL: &str = "request";
 /// Kênh của việc rút đồng ý qua link trong thư (`POST /privacy/withdrawals`).
@@ -42,13 +39,27 @@ pub(crate) const LINK_CHANNEL: &str = "link";
 /// 136 khoản 1–3).
 pub(crate) const GUARDIAN_RELATIONS: [&str; 3] = ["parent", "guardian", "court_appointed"];
 
+/// Cha, mẹ, người giám hộ như người gọi REST / MCP nêu, chưa kiểm (`relation` thuộc [`GUARDIAN_RELATIONS`]: kiểm cùng
+/// các trường khác, báo mọi lỗi một lần). Module khác đi qua `autoxide_kernel::privacy::Guardian`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Guardian {
+    pub relation: String,
+    pub name: String,
+}
+
+impl Guardian {
+    pub(crate) fn new(relation: impl Into<String>, name: impl Into<String>) -> Self {
+        Guardian { relation: relation.into(), name: name.into() }
+    }
+}
+
 /// Ai trả lời.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Party {
     /// Chính chủ thể.
     Subject,
     /// Cha, mẹ hay người giám hộ trả lời thay (trẻ em).
-    Guardian(crate::api::Guardian),
+    Guardian(Guardian),
     /// Link rút đồng ý trong thư: không biết ai bấm; chỉ rút được.
     Link,
 }
@@ -235,8 +246,8 @@ impl PrivacyService {
         Ok(state)
     }
 
-    /// Module khác ghi thay (`api::SubjectConsents::record_subject_consent`): kênh rộng hơn nhân sự (form web của
-    /// module), người ghi là hệ thống.
+    /// Module khác ghi thay (`SubjectConsents::record_subject_consent` của kernel): kênh rộng hơn nhân sự (form web của
+    /// module; `ConsentChannel` chỉ có giá trị hợp lệ), người ghi là hệ thống.
     pub(crate) async fn record_consent_by_module(
         &self,
         tenant: &TenantContext,
@@ -244,7 +255,6 @@ impl PrivacyService {
         input: ConsentInput,
     ) -> Result<CurrentConsent, Error> {
         let mut problems = Vec::new();
-        one_of(&mut problems, "channel", &input.channel, &MODULE_CHANNELS);
         check_recorded(&mut problems, &input);
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;

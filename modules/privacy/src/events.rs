@@ -106,6 +106,31 @@ impl From<&Subject> for SubjectSnapshot {
     }
 }
 
+/// A data subject without an account whose data was exported or erased, and how far that went (without their email or
+/// phone number).
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct SubjectReached {
+    pub subject_id: Uuid,
+    /// `email`, `phone` or `contact`.
+    pub kind: String,
+    /// The person record of another module, for kind `contact`.
+    pub contact_id: Option<Uuid>,
+    /// The other modules that exported or erased what they hold; `null`: staff left them out (`skip_modules`), so what
+    /// they hold is not covered.
+    pub modules: Option<Vec<String>>,
+}
+
+impl SubjectReached {
+    pub(crate) fn new(subject: &Subject, modules: Option<&[&'static str]>) -> Self {
+        SubjectReached {
+            subject_id: subject.subject_id,
+            kind: subject.kind.clone(),
+            contact_id: subject.contact_id,
+            modules: modules.map(|names| names.iter().map(|name| (*name).to_owned()).collect()),
+        }
+    }
+}
+
 /// What a data subject request looked like (without its free text).
 #[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct RequestSnapshot {
@@ -125,7 +150,9 @@ pub(crate) struct RequestSnapshot {
     pub closed_at: Option<Timestamp>,
     /// Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the
     /// account deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and
-    /// `remaining`: the modules whose part of the person's data export still held entries then, with their count).
+    /// `remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:
+    /// not checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held
+    /// about a subject without an account, `null` when left out).
     #[schema(value_type = Option<Object>)]
     pub evidence: Option<serde_json::Value>,
     /// When a completed restriction or objection was lifted (status `lifted`).
@@ -360,7 +387,8 @@ event!(DossierDeleted, Change<DossierSnapshot>, "privacy.dossier_deleted");
 event!(ControllerUpdated, Change<ControllerSnapshot>, "privacy.controller_updated");
 event!(SubjectRegistered, Change<SubjectSnapshot>, "privacy.subject_registered");
 event!(SubjectUpdated, Change<SubjectSnapshot>, "privacy.subject_updated");
-event!(SubjectErased, SubjectSnapshot, "privacy.subject_erased");
+event!(SubjectErased, SubjectReached, "privacy.subject_erased");
+event!(SubjectDataExported, SubjectReached, "privacy.subject_data_exported");
 event!(RequestLinkRequested, RequestLinkAsk, "privacy.request_link_requested");
 event!(RequestContactAdded, ContactAdded, "privacy.request_contact_added");
 
@@ -391,7 +419,13 @@ pub(crate) fn all() -> Vec<EventInfo> {
         .about_tenant(),
         EventInfo::of::<SubjectErased>(
             "A data subject without an account was erased: their identifier, birth date and current consents are gone; \
-             the consent history stays under the bare id. Delete what you keep about `contact_id`.",
+             the consent history stays under the bare id. `modules`: the other modules that \
+             erased what they held about them first; `null` when staff left them out.",
+        )
+        .about_tenant(),
+        EventInfo::of::<SubjectDataExported>(
+            "The data held about a data subject without an account was exported for them by a staff member. `modules`: \
+             the other modules included; `null` when staff left them out.",
         )
         .about_tenant(),
         EventInfo::of::<RequestLinkRequested>(

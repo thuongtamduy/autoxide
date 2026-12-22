@@ -3,6 +3,9 @@
 //! không mất chủ thể. Lần tra chỉ đọc không ghi gì. Chạy trên database gate đang chọn (SQLite và Postgres).
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::privacy::{
+    ConsentChannel, Subject as ApiSubject, SubjectConsent, SubjectConsents,
+};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
@@ -12,7 +15,6 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{ALL, rest};
-use crate::api::{Subject as ApiSubject, SubjectConsents};
 use crate::entity::Subject;
 use crate::subjects::{EMAIL, Identifier, LOOKUP_KEY, hash_with, renew_hash};
 
@@ -257,6 +259,123 @@ async fn dia_chi_nay_bi_tu_choi_nhu_nhau_du_co_trong_so() {
         assert_eq!(found["errors"][0]["code"], "email_confusable", "{found}");
         let count = tenant.db().read_latest().find::<Subject>().count().await.unwrap();
         assert_eq!(count, 1, "no new subject");
+    })
+    .await
+    .unwrap();
+}
+
+/// Người có hai dòng chủ thể (xoay khoá mà quên đặt khoá cũ, sau đặt lại): nêu email khớp được dòng theo khoá cũ, bản xuất
+/// gom cả hai dòng, xoá một lần là hết — không dòng nào, đồng ý nào của họ được tra ra lại.
+#[tokio::test]
+async fn xuat_xoa_du_hai_dong_cua_cung_mot_nguoi() {
+    TestDatabase::run(async |test| {
+        let forms = std::sync::Arc::new(super::subject_data::Store::default());
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_SECRET_KEY", NEW)
+            .setting("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD)
+            .user("dpo", super::DPO, &ALL)
+            .module(crate::module())
+            .module(super::subject_data::Holder("forms", forms.clone()))
+            .build()
+            .await
+            .unwrap();
+        super::purpose(&app, "newsletter").await;
+        let tenant = app.default_tenant();
+        let person = ApiSubject::Email("twin@example.com".to_owned());
+        forms.add(&tenant, person.clone(), "quote request");
+        let at = Timestamp::now();
+        let consents = app.api::<dyn SubjectConsents>().unwrap();
+        // Dòng mới có đồng ý trước; dòng theo khoá cũ xuất hiện sau, và là dòng nhân sự gọi tên.
+        let answer = SubjectConsent::grant("newsletter", 1, ConsentChannel::Web);
+        assert!(consents.record_subject_consent(&tenant, &person, answer).await.unwrap());
+        let stale =
+            insert(&tenant, hash_under(&app, &tenant, OLD, "twin@example.com").await, at).await;
+        let current = resolve(&app, "twin@example.com").await;
+        assert_ne!(current, stale.to_string());
+
+        let body = json!({"value": "twin@example.com"});
+        let uri = |action: &str| format!("/subjects/{stale}/{action}");
+        let (status, exported) =
+            rest(&app, "POST", &uri("export"), "dpo", Some(body.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{exported}");
+        assert_eq!(exported["data"]["consents"].as_array().unwrap().len(), 1, "{exported}");
+        assert_eq!(exported["data"]["modules"]["forms"], json!(["quote request"]));
+        let (status, _) = rest(&app, "POST", &uri("erase"), "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(forms.texts().is_empty());
+        for id in [stale, current.parse().unwrap()] {
+            assert!(row(&tenant, id).await.erased_at.is_some());
+        }
+        assert!(!consents.has_subject_consent(&tenant, &person, "newsletter").await.unwrap());
+    })
+    .await
+    .unwrap();
+}
+
+/// Mã băm theo khoá không còn giữ (khoá cũ đã gỡ, hay chủ thể chuyển sang từ khách đã gộp): không kiểm được giá trị nên
+/// chỉ bỏ qua module được; đăng ký lại giá trị đó rồi xoá thì tới được các module.
+#[tokio::test]
+async fn chu_the_khong_con_kiem_duoc_van_xoa_het_duoc() {
+    TestDatabase::run(async |test| {
+        let forms = std::sync::Arc::new(super::subject_data::Store::default());
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_SECRET_KEY", NEW)
+            .user("dpo", super::DPO, &ALL)
+            .module(crate::module())
+            .module(super::subject_data::Holder("forms", forms.clone()))
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.default_tenant();
+        forms.add(&tenant, ApiSubject::Email("lost@example.com".to_owned()), "quote request");
+        let hash = hash_under(&app, &tenant, OLD, "lost@example.com").await;
+        let lost = insert(&tenant, hash, Timestamp::now()).await;
+        let value = json!({"value": "lost@example.com"});
+        let uri = format!("/subjects/{lost}/erase");
+        let (_, problem) = rest(&app, "POST", &uri, "dpo", Some(value.clone())).await;
+        assert_eq!(problem["errors"][0]["code"], "mismatch", "{problem}");
+        assert_eq!(super::erase_subject(&app, "dpo", lost).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(forms.texts().len(), 1);
+
+        let again = resolve(&app, "lost@example.com").await;
+        let uri = format!("/subjects/{again}/erase");
+        let (status, _) = rest(&app, "POST", &uri, "dpo", Some(value)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(forms.texts().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Cùng một bản ghi người có hai dòng (một dòng chuyển sang từ khách đã gộp, băm theo khoá khác): xoá từ dòng nào cũng hết
+/// cả hai, kể cả khi bỏ qua module.
+#[tokio::test]
+async fn ban_ghi_nguoi_hai_dong_xoa_ca_hai() {
+    TestDatabase::run(async |test| {
+        let app = super::app(test).await;
+        let tenant = app.default_tenant();
+        for (record, body) in [(1u128, json!({})), (2, json!({"skip_modules": true}))] {
+            let contact = Uuid::from_u128(record);
+            let moved = insert(&tenant, format!("moved-{record}"), Timestamp::now()).await;
+            let tx = tenant.db().begin_write().await.unwrap();
+            tx.update::<Subject>()
+                .set(Subject::KIND, crate::subjects::CONTACT.to_owned())
+                .set(Subject::CONTACT_ID, Some(contact))
+                .filter(Subject::SUBJECT_ID.eq(moved))
+                .exec()
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            let found = json!({"kind": "contact", "value": contact.to_string()});
+            let (_, found) = rest(&app, "POST", "/subjects/resolve", "dpo", Some(found)).await;
+            let current: Uuid = found["data"]["id"].as_str().unwrap().parse().unwrap();
+            assert_ne!(current, moved);
+            let uri = format!("/subjects/{current}/erase");
+            assert_eq!(rest(&app, "POST", &uri, "dpo", Some(body)).await.0, StatusCode::NO_CONTENT);
+            for id in [current, moved] {
+                assert!(row(&tenant, id).await.erased_at.is_some(), "{record}");
+            }
+        }
     })
     .await
     .unwrap();

@@ -217,7 +217,7 @@ impl EventHandler for DormantPrivacy {
 /// Phần của module trong bản xuất dữ liệu cá nhân.
 async fn export_part(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
     let consents = crate::consent::export(tenant, user_id).await?;
-    let requests = crate::requests::export(tenant, user_id).await?;
+    let requests = Value::Array(crate::requests::export(tenant, &[user_id]).await?);
     let mut part = BTreeMap::new();
     part.insert("consents", consents);
     part.insert("requests", requests);

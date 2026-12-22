@@ -7055,8 +7055,10 @@ class Operations:
         """`POST /api/v1/privacy/requests/{id}/close`: Close a request as completed or rejected.
 
         Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
-        `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
-        closes the person's open requests by itself. A closed request cannot be reopened. Requires
+        `purpose_id`, or, without one, for every purpose the person still consents to. A
+        `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`) or, for a person without
+        one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); both close the person's open requests by
+        themselves. Closing it here as `completed` is for a deletion done in part. A closed request cannot be reopened. Requires
         `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
         """
         return cast(
@@ -7156,18 +7158,20 @@ class Operations:
         self,
         id: str,
         *,
+        body: SubjectDataRequest,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
-        """`DELETE /api/v1/privacy/subjects/{id}`: Erase a data subject without an account.
+        """`POST /api/v1/privacy/subjects/{id}/erase`: Erase a data subject without an account.
 
-        Their identifier (the email or phone number no longer finds them), birth date and current consents are removed;
-        the consent history stays under the bare id as proof. Event `privacy.subject_erased` tells other modules. For a
-        user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call waits
-        for a person's approval (202).
+        Every other module erases what it holds about them, then their identifier (the email or phone number no longer finds
+        them), birth date and current consents are removed and their open requests closed; the consent history stays under
+        the bare id as proof. If a module fails, the subject stays and `503 kernel.subject_data_failed` names it: send the same call
+        again to finish (for an AI agent, with a new approval). For a user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI
+        agent's call waits for a person's approval (202).
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/privacy/subjects/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('post', '/api/v1/privacy/subjects/{id}/erase', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_export_dossier(
@@ -7205,15 +7209,20 @@ class Operations:
     def privacy_export_subject(
         self,
         id: str,
-    ) -> SubjectExport:
-        """`GET /api/v1/privacy/subjects/{id}/export`: Export what the module keeps about a data subject without an account.
+        *,
+        body: SubjectDataRequest,
+        idempotency_key: str | None = None,
+    ) -> SubjectExport | dict[str, Any]:
+        """`POST /api/v1/privacy/subjects/{id}/export`: Export everything held about a data subject without an account.
 
-        Their kind, birth date and consent history (never an email or phone number: the module keeps only a keyed hash).
-        For a user, export through the account instead. Requires `privacy.requests.export` for the whole tenant.
+        Their kind, birth date, consent history and requests, and what every other module holds about them, to send to them.
+        Recorded in the audit log. For a user, export through the account instead. Requires `privacy.requests.export` for
+        the whole tenant. The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets
+        `409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).
         """
         return cast(
-            'SubjectExport',
-            self._call('get', '/api/v1/privacy/subjects/{id}/export', path_params={'id': id}),
+            'SubjectExport | dict[str, Any]',
+            self._call('post', '/api/v1/privacy/subjects/{id}/export', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_extend_privacy_request(

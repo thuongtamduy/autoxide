@@ -195,6 +195,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kiểu thư viện bọc (`PublicCache::{new, revalidate, with_etag}`, `NoStore(T)` trường công khai, đóng theo bản chất).
   Đường `unstable::http::{PublicCache, NoStore}` đã gỡ. Phần còn lại của header trả lời (`Replayed`, tải file) vẫn ở
   `unstable::http`.
+- **Hợp đồng dữ liệu của người không có tài khoản là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo
+  riêng): `kernel::privacy::{Subject, SubjectData, SubjectConsents, SubjectConsent, CurrentNotice, ConsentChannel,
+  Guardian, GuardianRelation}` và `DormantContext::subject_data`. Đặt ở kernel, module `privacy` cài, vì `api` Rust của
+  module không thuộc SemVer; module ngoài không phụ thuộc crate `autoxide-privacy`. `SubjectConsents` chỉ có bốn hàm
+  module cần (thông báo hiện hành, ghi, hỏi, token rút); phần còn lại (`subject_id`, `request_token`,
+  `record_birth_date`) ở `autoxide_privacy::api::Subjects`, không ổn định.
 - **Chống spam form công khai và giới hạn số lần lên ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo
   riêng): `antispam::{SpamGuard, Submission, Limits, Checked, Verdict, Claim}`, `throttle::{Throttle, Outcome,
   address_key}`, bảng phụ bằng `HelperTable::{Throttle, AntispamNonces}`. Scope của form là `<module>:<form>` và chỉ ra
@@ -3046,20 +3052,37 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   HMAC-SHA256 với khoá dẫn xuất theo khách (`SecretKey::derive_for`, tra bằng `verification_keys_for`: sau khi đổi
   khoá gốc, chủ thể được đăng ký / tra lại (`resolve`) hay xin link bằng email thì băm lại theo khoá mới; chủ thể không
   quay lại trước khi gỡ khoá cũ thì mất — chủ thể không có hạn lưu nên giữ khoá cũ chừng nào họ còn có thể quay
-  lại, `docs/OPERATIONS.md`); không lưu, không trả bản thô. Module khác dùng trait mới `api::SubjectConsents` (trait riêng: thêm
-  hàm bắt buộc vào `Consents` làm hỏng bản giả của module khác; chữ ký cũ giữ nguyên). Rút không cần tài khoản: token
+  lại, `docs/OPERATIONS.md`); không lưu, không trả bản thô. Module khác hỏi / ghi đồng ý qua hợp đồng ổn định của kernel
+  `autoxide_kernel::privacy::SubjectConsents` (`privacy` cài; chủ dự án, 22/12/2026: cập nhật mục này theo hợp đồng
+  kernel của 0.3.0, vì module ở repo riêng chỉ dựa vào phần ổn định, không dựa `privacy::api`). Rút không cần tài khoản: token
   ký HMAC theo khách trong link thư, `POST /privacy/withdrawals` công khai, không hết hạn, chỉ rút được; không còn gì
   để rút thì không ghi (bấm lại không làm phình sổ, không bắn event). Xuất / xoá theo
-  chủ thể trong module (xoá bỏ mã băm, ngày sinh, trạng thái; sổ đồng ý giữ dưới ID trần; event `privacy.subject_erased`).
-  Không chạm kernel.
-  Giới hạn: bản xuất / xoá xuyên module (`PersonalData`) chỉ
-  theo người dùng — module khác tự nghe `privacy.subject_erased`; `privacy` không phụ thuộc `auth` nên không kiểm một ID
+  chủ thể (xoá bỏ mã băm, ngày sinh, trạng thái; sổ đồng ý giữ dưới ID trần; event `privacy.subject_erased`) gọi cả phần
+  của mọi module qua `autoxide_kernel::privacy::SubjectData` — mục ngay dưới.
+  Giới hạn: `privacy` không phụ thuộc `auth` nên không kiểm một ID
   `user` có là người dùng của khách không (chỉ ảnh hưởng chính khách đó); số điện thoại không bỏ số 0 sau mã nước
   (`+840912…` khác `+84912…`).
+- **Xuất / xoá người không có tài khoản ở mọi module** (22/12/2026, do AI chọn): module giữ dữ liệu theo email, số điện
+  thoại hay bản ghi người góp `privacy::SubjectData` (`export`, `erase`), kể cả khi tắt (`DormantContext::subject_data`).
+  `privacy` gọi mọi module khi nhân sự xuất (`POST /subjects/{id}/export`) hay xoá (`POST /subjects/{id}/erase`); module
+  ngoài không nghe `privacy.subject_erased` để xoá. Nhân sự nêu lại giá trị (`value`), service so với mã băm rồi mới chuyển cho module; không nêu thì dùng địa chỉ
+  của chính người đó còn giữ trong yêu cầu của họ; không ai còn biết thì `skip_modules: true` (chỉ phần của `privacy`).
+  Module xoá trước, dòng chủ thể sau cùng: module nào lỗi thì chủ thể còn nguyên, gọi lại đúng lệnh đó.
+  Lỗi của module trả thành một lỗi tạm `503 kernel.subject_data_failed` chỉ nêu tên module (câu lỗi của module có thể lỡ
+  mang địa chỉ; lỗi 4xx thì lớp idempotency lưu và phát lại cho lần gọi tiếp). Người có hai dòng chủ thể (xoay khoá mà
+  quên đặt khoá cũ) được xuất / xoá cả hai. Bằng chứng `subject_erased` và hai event mang `modules` (`null`: bỏ qua).
+  Vì: `privacy` chỉ giữ mã băm; lưu thêm bản thô (hay cho nó vào event / payload job) để gọi module sau là giữ đúng thứ
+  luật bảo phải xoá. `POST /requests/{id}/export` từ chối người không có tài khoản
+  (`409 privacy.subject_without_account`), đóng tay yêu cầu xoá của họ (xoá một phần) ghi `remaining: null`: bản xuất
+  theo tài khoản không thấy gì về họ nên sẽ trả bản thiếu và ghi bằng chứng sai.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1, Điều 14 (như hai mục bên cạnh; do AI rà 15–16/12/2026).
+  Giới hạn: nhật ký gửi của `mail` / `notifications` và lời mời của `auth` chưa góp phần (hết hạn theo hạn lưu của
+  chúng; thư riêng tư cố ý không lộ người nhận); địa chỉ `mail` chặn vì khiếu nại hay chặn tay giữ tới khi nhân sự xoá; dữ liệu module ghi cho người đó trong lúc lệnh xoá đang chạy có thể sót;
+  email của người có tài khoản nằm trong dữ liệu gửi lúc chưa đăng nhập phải xoá riêng theo email.
 - **Yêu cầu của chủ thể không có tài khoản** (chủ dự án, 14/12/2026: mọi chủ thể, không chỉ người dùng). Ba đường,
   cùng hạn luật định và nhắc hạn: người dùng tự gửi (`/me/requests`); link trong thư — token ký HMAC theo khách
   (`r1.<chủ thể>.<hết hạn>.<HMAC>`, khoá dẫn xuất riêng, không mở được bằng token rút), phát cho nhân sự có
-  `privacy.requests.manage` (`GET /subjects/{id}/request-token`) hay module khác (`SubjectConsents::request_token`),
+  `privacy.requests.manage` (`GET /subjects/{id}/request-token`) hay module khác (`api::Subjects::request_token`),
   gửi tới `POST /privacy/subject-requests` công khai, kênh `link`; nhân sự ghi thay yêu cầu nhận trực tiếp / giấy tờ
   (`POST /requests` với ID chủ thể). Token CÓ hạn 30 ngày (khác token rút không hạn): nó mở yêu cầu xem / xoá, nên thư
   cũ bị chuyển tiếp không dùng mãi được; bên kiểm soát vẫn xác minh trước khi trả dữ liệu, kênh trả lời là địa chỉ đã
@@ -3073,7 +3096,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `object` (chỉ làm dừng xử lý: nhận cả khi trẻ tự gửi, hướng an toàn cho chủ thể, như link rút); người thành niên kèm
   `guardian` thì `409 privacy.not_a_child`. Áp cho cả ba đường. Tên người gửi thay không vào event (chỉ quan hệ); xoá
   cùng nội dung tự do. Xoá chủ thể không tài khoản đóng yêu cầu còn mở của họ như xoá tài khoản (xoá `completed`, bằng
-  chứng `{"subject_erased": {"by"}}`; còn lại `cancelled`; nội dung tự do xoá; `subject_deleted_at`).
+  chứng `{"subject_erased": {"by", "modules"}}`; còn lại `cancelled`; nội dung tự do xoá; `subject_deleted_at`).
   Căn cứ (do AI rà 15/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972
   (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf) Điều 2 (chủ thể là mọi
   người có dữ liệu được xử lý), Điều 4 khoản 1 (quyền), khoản 4 (không gây khó khăn, cản trở việc thực hiện quyền),
@@ -3138,7 +3161,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   bên bắt buộc đồng ý lại sau nó. Người 16–17 tuổi (chưa thành niên theo Bộ luật Dân sự nhưng không còn là trẻ em) tự
   đồng ý: Luật 91 Điều 24 dùng "trẻ em" (Luật Trẻ em Điều 1: dưới 16), không dùng "người chưa thành niên".
   Ngày sinh ghi được bằng ba đường: nhân sự (`PUT /subjects/{id}/birth-date`), module khác
-  (`SubjectConsents::record_birth_date`, được ghi đè — module đã tự kiểm tuổi), chính người dùng (`PUT /me/birth-date`)
+  (`api::Subjects::record_birth_date`, được ghi đè — module đã tự kiểm tuổi), chính người dùng (`PUT /me/birth-date`)
   chỉ MỘT lần: ngày khác đã ghi thì `409 privacy.birth_date_recorded`, vì trẻ em tự sửa thành người lớn sẽ bỏ qua đồng
   ý của cha mẹ.
   Giới hạn (thêm): tách khách thì `privacy_subject` ở lại khách nguồn — khách mới phải ghi lại ngày sinh của trẻ

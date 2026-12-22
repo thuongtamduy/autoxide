@@ -173,7 +173,7 @@ async fn yeu_cau_xoa_dong_kem_bang_chung() {
 
         let tenant = app.default_tenant();
         let ada = Uuid::from_u128(ADA);
-        let exported = crate::requests::export(&tenant, ada).await.unwrap();
+        let exported = crate::requests::export(&tenant, &[ada]).await.unwrap();
         let confirmed = &exported[0]["evidence"]["confirmed"];
         assert_eq!(confirmed["by"], Uuid::from_u128(DPO).to_string());
         assert!(confirmed["checked_at"].is_string());
@@ -214,14 +214,12 @@ async fn yeu_cau_xoa_dong_kem_bang_chung() {
         );
         service.handle(&deleted).await.unwrap();
         service.handle(&deleted).await.unwrap();
-        let exported = crate::requests::export(&tenant, ada).await.unwrap();
-        let closed =
-            exported.as_array().unwrap().iter().find(|row| row["id"] == pending.as_str()).unwrap();
+        let exported = crate::requests::export(&tenant, &[ada]).await.unwrap();
+        let closed = exported.iter().find(|row| row["id"] == pending.as_str()).unwrap();
         assert_eq!(closed["status"], "completed");
         assert_eq!(closed["evidence"]["account_deleted"]["event_id"], deleted.id.to_string());
         // Yêu cầu đã đóng trước đó giữ bằng chứng của nó.
-        let first =
-            exported.as_array().unwrap().iter().find(|row| row["id"] == manual.as_str()).unwrap();
+        let first = exported.iter().find(|row| row["id"] == manual.as_str()).unwrap();
         assert!(first["evidence"]["confirmed"].is_object());
     })
     .await

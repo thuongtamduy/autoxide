@@ -2,12 +2,12 @@
 //! lực khi biết rõ — người không có tài khoản cũng phải đọc được điều họ đồng ý): chỉ chữ, phiên bản, cờ nhạy cảm; mục đích tắt hay
 //! không có là 404; theo khách của request.
 
+use autoxide_kernel::privacy::{ConsentChannel, Subject, SubjectConsent, SubjectConsents};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
 use super::{ALL, app, purpose, rest};
-use crate::api::{Subject, SubjectConsent, SubjectConsents};
 
 /// `GET /api/v1/privacy/notices/{key}` không token, ở khách `tenant` (mặc định: khách mặc định).
 async fn read(app: &TestApp, tenant: Option<&str>, key: &str) -> (StatusCode, Value) {
@@ -52,7 +52,7 @@ async fn doc_thong_bao_khong_can_dang_nhap() {
         assert_eq!((current.version, current.sensitive), (2, true));
         assert_eq!(current.text, body["data"]["text"].as_str().unwrap());
         let guest = Subject::Email("guest@example.com".to_owned());
-        let consent = SubjectConsent::new("newsletter", true, current.version, "web");
+        let consent = SubjectConsent::grant("newsletter", current.version, ConsentChannel::Web);
         assert!(consents.record_subject_consent(&tenant, &guest, consent).await.unwrap());
 
         // Không có khoá: 404.

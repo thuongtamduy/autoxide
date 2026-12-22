@@ -251,13 +251,11 @@ async fn run(
         .map(HeaderValue::as_bytes)
         .collect::<Vec<_>>()
         .join(&b","[..]);
-    let fingerprint = hash(&[
-        parts.method.as_str().as_bytes(),
-        target.as_bytes(),
-        content_type,
-        &if_match,
-        &content,
-    ]);
+    let fingerprint = keyed_hash(
+        &tenant,
+        &[parts.method.as_str().as_bytes(), target.as_bytes(), content_type, &if_match, &content],
+    )
+    .await?;
     let lock = SignedDuration::try_from(settings.request_timeout + LOCK_MARGIN)
         .map_err(Error::internal)?;
     // Hạn chót của mọi lần ghi lên dòng này (lưu, bỏ): trước khi khoá hết hạn một khoảng, để kết quả kịp lưu trước khi
@@ -633,6 +631,27 @@ fn replay(stored: StoredResponse) -> Response {
     }
     response.headers_mut().insert(IDEMPOTENT_REPLAYED, HeaderValue::from_static("true"));
     response
+}
+
+/// The HMAC of the parts joined together as in [`hash`], under a key derived from the server's root key.
+// Như băm lệnh chờ duyệt (`ops::approvals`): dấu nằm lại trong database, còn thân request là dữ liệu của người gọi.
+// Khoá gốc đọc một lần rồi giữ trong tiến trình nên không thêm truy vấn. Đổi khoá gốc: lần gửi lại key cũ thành "khác
+// request" (từ chối), không bao giờ chạy lại lệnh. Khách do sổ database của một máy chủ đã khởi động trao luôn có khoá;
+// chỉ sổ dựng tay (test) thì không, khi đó dùng `hash`.
+async fn keyed_hash(
+    tenant: &crate::tenancy::TenantContext,
+    parts: &[&[u8]],
+) -> Result<String, Error> {
+    use hmac::{Hmac, KeyInit, Mac};
+    let Some(secret) = tenant.secret() else { return Ok(hash(parts)) };
+    let key = secret.derive("autoxide/idempotency/fingerprint/v1").await?;
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&key)
+        .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
+    for part in parts {
+        mac.update(&(part.len() as u64).to_be_bytes());
+        mac.update(part);
+    }
+    Ok(URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
 }
 
 /// The SHA-256 of the parts joined together (each part with its length, so that `ab|c` differs from

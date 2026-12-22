@@ -7,6 +7,7 @@ mod consent;
 mod controller;
 mod dossiers;
 mod requests;
+mod subject_data;
 mod subject_requests;
 mod subjects;
 
@@ -30,8 +31,9 @@ pub(crate) use dossiers::{
     DossierExport, DossierRequest, DossierResponse, responses as dossier_responses,
 };
 pub(crate) use requests::SubjectDataResponse;
+pub(crate) use subject_data::{SubjectDataRequest, SubjectExport};
 pub(crate) use subject_requests::RequestTokenResponse;
-pub(crate) use subjects::{GuardianInput, SubjectExport, SubjectResponse, WithdrawalTokenResponse};
+pub(crate) use subjects::{GuardianInput, SubjectResponse, WithdrawalTokenResponse};
 
 pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
     routes![
@@ -86,8 +88,8 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         subjects::list_subject_consent_history,
         subjects::record_subject_consent,
         subjects::get_subject_withdrawal_token,
-        subjects::export_subject,
-        subjects::erase_subject,
+        subject_data::export_subject,
+        subject_data::erase_subject,
         subjects::withdraw_consent_by_link,
         subjects::set_own_birth_date,
         subject_requests::get_subject_request_token,
@@ -314,7 +316,8 @@ pub(crate) struct RequestResponse {
     /// Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
     /// account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
     /// `completed` by staff — who, when, and how many entries each module still held in the person's export then
-    /// (`privacy` itself excluded).
+    /// (`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
+    /// who, and the modules that erased what they held (`null`: left out with `skip_modules`).
     #[schema(value_type = Option<Object>)]
     pub evidence: Option<serde_json::Value>,
     /// Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).

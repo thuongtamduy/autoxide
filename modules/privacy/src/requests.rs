@@ -64,7 +64,7 @@ pub(crate) struct NewRequest {
     pub details: String,
     pub purpose_id: Option<Uuid>,
     /// Cha, mẹ hay người giám hộ gửi thay trẻ em; `None`: chính chủ thể.
-    pub guardian: Option<crate::api::Guardian>,
+    pub guardian: Option<crate::consent::Guardian>,
     /// Nơi báo kết quả cho người không tài khoản hay người gửi thay; bỏ qua (không lưu) với người dùng tự gửi.
     pub contact: Option<Contact>,
 }
@@ -441,6 +441,9 @@ impl PrivacyService {
         if request.closed_at.is_some() {
             return Err(request_closed(id));
         }
+        if self.without_account(tenant, &request).await? {
+            return Err(crate::subject_data::subject_without_account(request.user_id));
+        }
         // Xuất NGOÀI transaction ghi (đọc mọi module, có thể lâu); event ghi sau trong một transaction ngắn.
         let data = self.export.export(tenant, request.user_id).await?;
         let transaction = tenant.db().begin_write().await?;
@@ -633,13 +636,17 @@ fn request_closed(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-/// Yêu cầu của người dùng, cho bản xuất dữ liệu cá nhân.
-pub(crate) async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
+/// Yêu cầu của một người, cho bản xuất dữ liệu cá nhân. `subject_ids`: ID người dùng, hay ID (các) dòng chủ thể của cùng
+/// một người không có tài khoản.
+pub(crate) async fn export(
+    tenant: &TenantContext,
+    subject_ids: &[Uuid],
+) -> Result<Vec<Value>, Error> {
     let requests = tenant
         .db()
-        .read()
+        .read_latest()
         .find::<Request>()
-        .filter(Request::USER_ID.eq(user_id))
+        .filter(Request::USER_ID.is_in(subject_ids.iter().copied()))
         .order_asc(Request::ID)
         .all()
         .await?;
@@ -659,7 +666,7 @@ pub(crate) async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Valu
             })
         })
         .collect();
-    Ok(Value::Array(requests))
+    Ok(requests)
 }
 
 /// Tài khoản dịch vụ (bên gọi mang `ActorKind::Service`) không dùng được việc tự phục vụ: gửi yêu cầu về dữ liệu, đồng ý /

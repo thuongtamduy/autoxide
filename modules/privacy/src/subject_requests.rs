@@ -110,14 +110,14 @@ impl PrivacyService {
         self.request_token(tenant, id).await
     }
 
-    /// Token gửi yêu cầu cho chủ thể theo hợp đồng `api::SubjectConsents` (đăng ký lần đầu nếu chưa có).
+    /// Token gửi yêu cầu cho chủ thể theo hợp đồng `api::Subjects` (đăng ký lần đầu nếu chưa có).
     pub(crate) async fn request_token_by_module(
         &self,
         tenant: &TenantContext,
-        subject: &crate::api::Subject,
+        subject: &autoxide_kernel::privacy::Subject,
     ) -> Result<RequestToken, Error> {
         // Người dùng: từ chối trước khi đăng ký gì (không để lại dòng chủ thể hay event thừa).
-        if let crate::api::Subject::User(id) = subject {
+        if let autoxide_kernel::privacy::Subject::User(id) = subject {
             return Err(crate::subjects::subject_is_user(*id));
         }
         let identifier = crate::subjects::Identifier::of(subject)?;

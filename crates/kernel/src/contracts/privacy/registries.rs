@@ -1,29 +1,85 @@
 //! The registries the kernel fills at start and the account-management and privacy modules read: every module's
-//! [`PersonalData`] part (gathered with [`PersonalDataExport::export`]) and every module's retention periods
-//! ([`RetentionCatalog`]). Experimental tier (`autoxide_kernel::unstable::privacy`).
+//! [`PersonalData`] part (gathered with [`PersonalDataExport::export`]), every module's [`SubjectData`] part
+//! ([`PersonalDataExport::subjects`]) and every module's retention periods ([`RetentionCatalog`]). Experimental tier (`autoxide_kernel::unstable::privacy`).
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{PersonalData, RetentionPolicy};
+use super::{PersonalData, RetentionPolicy, Subject, SubjectData};
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 
-/// Part of a module: (module name, exporter, the module is turned off — dormant mode).
-type Exporter = (&'static str, Arc<dyn PersonalData>, bool);
+/// Part of a module: (module name, the part, the module is turned off — dormant mode).
+type Part<T> = (&'static str, Arc<T>, bool);
 
-/// Registry of the registered [`PersonalData`] exporters, shared by all modules. Cloning is cheap: every
-/// clone sees the same registry, including registrations made after the clone.
+/// The parts of one kind (`T`: [`PersonalData`] or [`SubjectData`]), one per module.
+struct Parts<T: ?Sized> {
+    // Ghi chỉ lúc khởi động; đọc mỗi lần xuất / xoá. `RwLock` của thư viện chuẩn: không bao
+    // giờ giữ khoá qua một `await` (chép danh sách ra rồi mới gọi).
+    parts: RwLock<Vec<Part<T>>>,
+    /// Set by [`release`](Self::release): reading after it would silently miss every module's part.
+    released: AtomicBool,
+}
+
+// Viết tay: `#[derive(Default)]` đòi `T: Default`, điều một `dyn Trait` không bao giờ có.
+impl<T: ?Sized> Default for Parts<T> {
+    fn default() -> Self {
+        Parts { parts: RwLock::default(), released: AtomicBool::default() }
+    }
+}
+
+impl<T: ?Sized> Parts<T> {
+    fn release(&self) {
+        self.released.store(true, Ordering::Release);
+        self.parts.write().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    }
+
+    fn insert(&self, module: &'static str, part: Arc<T>, dormant: bool) -> Result<(), Error> {
+        let mut parts = self.parts.write().map_err(|_| poisoned())?;
+        if parts.iter().any(|(name, _, _)| *name == module) {
+            return Err(Error::internal(format!(
+                "module `{module}` registers personal data twice; register it once"
+            )));
+        }
+        parts.push((module, part, dormant));
+        Ok(())
+    }
+
+    fn modules(&self) -> Result<Vec<&'static str>, Error> {
+        let parts = self.parts.read().map_err(|_| poisoned())?;
+        Ok(parts.iter().map(|(name, _, _)| *name).collect())
+    }
+
+    /// The parts to ask for `tenant`, in registration order: a turned-off module only when the tenant's database has
+    /// its tables.
+    async fn of(&self, tenant: &TenantContext) -> Result<Vec<(&'static str, Arc<T>)>, Error> {
+        let parts = self.parts.read().map_err(|_| poisoned())?.clone();
+        // Sổ đã dọn (chương trình đã bị bỏ): kết quả thiếu phần của module là sai, nên báo lỗi thay vì trả thiếu.
+        if self.released.load(Ordering::Acquire) {
+            return Err(crate::module::stopped());
+        }
+        let mut asked = Vec::with_capacity(parts.len());
+        for (module, part, dormant) in parts {
+            // Module đang tắt mà database của khách chưa từng có bảng của nó: không có dữ liệu.
+            if dormant && !crate::module::installed(module, tenant).await? {
+                continue;
+            }
+            asked.push((module, part));
+        }
+        Ok(asked)
+    }
+}
+
+/// Registry of the registered [`PersonalData`] and [`SubjectData`] parts, shared by all modules. Cloning is cheap:
+/// every clone sees the same registry, including registrations made after the clone.
 #[derive(Clone, Default)]
 pub struct PersonalDataExport {
-    // Ghi chỉ lúc khởi động; đọc mỗi lần xuất. `RwLock` của thư viện chuẩn: không bao
-    // giờ giữ khoá qua một `await` (chép danh sách ra rồi mới gọi).
-    exporters: Arc<RwLock<Vec<Exporter>>>,
-    /// Set by [`release`](Self::release): an export after it would silently miss every module's part.
-    released: Arc<std::sync::atomic::AtomicBool>,
+    users: Arc<Parts<dyn PersonalData>>,
+    subjects: SubjectDataRegistry,
 }
 
 impl PersonalDataExport {
@@ -31,8 +87,8 @@ impl PersonalDataExport {
     /// both hold this registry and be held by it, so without this the two keep each other alive after the
     /// program is dropped. An export after this fails instead of returning an incomplete result.
     pub(crate) fn release(&self) {
-        self.released.store(true, std::sync::atomic::Ordering::Release);
-        self.exporters.write().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        self.users.release();
+        self.subjects.0.release();
     }
 
     /// Registers the part for module `module`. Modules use
@@ -43,7 +99,7 @@ impl PersonalDataExport {
         module: &'static str,
         exporter: Arc<dyn PersonalData>,
     ) -> Result<(), Error> {
-        self.insert(module, exporter, false)
+        self.users.insert(module, exporter, false)
     }
 
     /// Registers the part of module `module`, which is turned off (dormant mode): it is asked only for tenants whose database has the module's tables.
@@ -52,31 +108,14 @@ impl PersonalDataExport {
         module: &'static str,
         exporter: Arc<dyn PersonalData>,
     ) -> Result<(), Error> {
-        self.insert(module, exporter, true)
-    }
-
-    fn insert(
-        &self,
-        module: &'static str,
-        exporter: Arc<dyn PersonalData>,
-        dormant: bool,
-    ) -> Result<(), Error> {
-        let mut exporters = self.exporters.write().map_err(|_| poisoned())?;
-        if exporters.iter().any(|(name, _, _)| *name == module) {
-            return Err(Error::internal(format!(
-                "module `{module}` registers personal data twice; register it once"
-            )));
-        }
-        exporters.push((module, exporter, dormant));
-        Ok(())
+        self.users.insert(module, exporter, true)
     }
 
     /// Names of the modules that registered a part (turned-off modules included), in registration order.
     // Cho test của chương trình (crate `autoxide` kiểm mọi module có phần "nghỉ"); không thuộc hợp đồng.
     #[doc(hidden)]
     pub fn modules(&self) -> Result<Vec<&'static str>, Error> {
-        let exporters = self.exporters.read().map_err(|_| poisoned())?;
-        Ok(exporters.iter().map(|(name, _, _)| *name).collect())
+        self.users.modules()
     }
 
     /// Data of user `user_id` of tenant `tenant` from every registered module, keyed by module
@@ -86,20 +125,110 @@ impl PersonalDataExport {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<BTreeMap<&'static str, Value>, Error> {
-        let exporters = self.exporters.read().map_err(|_| poisoned())?.clone();
-        // Sổ đã dọn (chương trình đã bị bỏ): bản xuất thiếu phần của module là sai, nên báo lỗi thay vì trả thiếu.
-        if self.released.load(std::sync::atomic::Ordering::Acquire) {
-            return Err(crate::module::stopped());
-        }
         let mut data = BTreeMap::new();
-        for (module, exporter, dormant) in exporters {
-            // Module đang tắt mà database của khách chưa từng có bảng của nó: không có dữ liệu.
-            if dormant && !crate::module::installed(module, tenant).await? {
-                continue;
-            }
-            data.insert(module, exporter.export(tenant, user_id).await?);
+        for (module, part) in self.users.of(tenant).await? {
+            data.insert(module, part.export(tenant, user_id).await?);
         }
         Ok(data)
+    }
+
+    /// The parts about people without an account.
+    pub fn subjects(&self) -> &SubjectDataRegistry {
+        &self.subjects
+    }
+}
+
+/// The registered [`SubjectData`] parts ([`PersonalDataExport::subjects`]).
+#[derive(Clone, Default)]
+pub struct SubjectDataRegistry(Arc<Parts<dyn SubjectData>>);
+
+impl SubjectDataRegistry {
+    /// Registers the part for module `module`. Modules use `context.contribute::<dyn SubjectData>(…)`; calling this
+    /// function directly is for tests only.
+    pub fn register(&self, module: &'static str, part: Arc<dyn SubjectData>) -> Result<(), Error> {
+        self.0.insert(module, part, false)
+    }
+
+    /// Like [`register`](Self::register), for a turned-off module (dormant mode).
+    pub(crate) fn register_dormant(
+        &self,
+        module: &'static str,
+        part: Arc<dyn SubjectData>,
+    ) -> Result<(), Error> {
+        self.0.insert(module, part, true)
+    }
+
+    /// Data about `subject` in tenant `tenant` from every registered module, keyed by module name (`null`: the module
+    /// holds none). `subject` is normalized first; a [`Subject::User`] is an error. If a module fails:
+    /// `kernel.subject_data_failed`, never a partial result.
+    pub async fn export(
+        &self,
+        tenant: &TenantContext,
+        subject: &Subject,
+    ) -> Result<BTreeMap<&'static str, Value>, Error> {
+        let subject = without_account(subject)?;
+        let mut data = BTreeMap::new();
+        for (module, part) in self.0.of(tenant).await? {
+            let exported =
+                part.export(tenant, &subject).await.map_err(|error| failed(&[(module, error)]))?;
+            data.insert(module, exported);
+        }
+        Ok(data)
+    }
+
+    /// Has every registered module erase what it holds about `subject` in tenant `tenant`; returns their names.
+    /// Every module is asked even after one fails, then `kernel.subject_data_failed` names those that did: call again to
+    /// finish, a module that is done has nothing left to erase. `subject` is normalized first; a [`Subject::User`] is an error.
+    pub async fn erase(
+        &self,
+        tenant: &TenantContext,
+        subject: &Subject,
+    ) -> Result<Vec<&'static str>, Error> {
+        let subject = without_account(subject)?;
+        let mut erased = Vec::new();
+        let mut errors = Vec::new();
+        for (module, part) in self.0.of(tenant).await? {
+            match part.erase(tenant, &subject).await {
+                Ok(()) => erased.push(module),
+                Err(error) => errors.push((module, error)),
+            }
+        }
+        if errors.is_empty() { Ok(erased) } else { Err(failed(&errors)) }
+    }
+}
+
+/// The modules that failed, as one temporary error naming them. The server log has the code of each
+/// module's error, and the database's code when it has one.
+// Không trả (hay ghi log) câu lỗi của module: module khác viết nó, có thể lỡ mang địa chỉ hay số điện thoại. Luôn là lỗi
+// tạm (503): lỗi 4xx của module sẽ bị lớp idempotency lưu lại và phát lại cho lần gọi tiếp, và 404 của module trông như
+// "không có chủ thể".
+fn failed(errors: &[(&'static str, Error)]) -> Error {
+    for (module, error) in errors {
+        // Mã lỗi database (SQLSTATE…) không mang dữ liệu, đủ để người vận hành biết hỏng vì sao.
+        let database_code = crate::database::code_in_chain(error).unwrap_or_default();
+        tracing::warn!(
+            module,
+            code = error.code(),
+            database_code,
+            "a module failed to export or erase a data subject"
+        );
+    }
+    let modules: Vec<&str> = errors.iter().map(|(module, _)| *module).collect();
+    Error::unavailable(
+        "kernel.subject_data_failed",
+        "These modules could not finish with the data they hold about this person: {modules}. Send the request again; \
+         modules already done are not affected.",
+    )
+    .with_param("modules", modules.join(", "))
+}
+
+/// `subject` normalized; refuses a user, whose data goes through the account ([`PersonalData`], `USER_DELETED`).
+fn without_account(subject: &Subject) -> Result<Subject, Error> {
+    match subject {
+        Subject::User(_) => Err(Error::internal(
+            "a user account's data is exported and erased through the account, not as a `Subject`",
+        )),
+        _ => subject.normalized(),
     }
 }
 

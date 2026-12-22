@@ -329,7 +329,7 @@ pub(crate) struct Subject {
     /// Căn cứ người thành niên này có người đại diện theo pháp luật (vd. số quyết định của Toà án). `Some`: đồng ý và
     /// yêu cầu như trẻ em dưới tuổi tự đồng ý — chỉ người đại diện (Luật 91/2025 Điều 24 khoản 2, 3).
     pub representative_basis: Option<String>,
-    /// Đã xoá (`DELETE /privacy/subjects/{id}`): mã băm và ngày sinh đã bỏ, dòng giữ lại để không ai ghi đồng ý cho ID
+    /// Đã xoá (`POST /privacy/subjects/{id}/erase`): mã băm và ngày sinh đã bỏ, dòng giữ lại để không ai ghi đồng ý cho ID
     /// này nữa và để biết loại của nó.
     pub erased_at: Option<Timestamp>,
     pub created_at: Timestamp,

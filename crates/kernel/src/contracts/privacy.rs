@@ -1,4 +1,4 @@
-//! Personal data: exporting and deleting one user's data across every module.
+//! Personal data: exporting and deleting one person's data across every module, and their consent.
 //!
 //! - **Export:** a module that holds user data implements [`PersonalData`] and registers it with
 //!   `context.contribute::<dyn PersonalData>(…)` ([`StartContext::contribute`](crate::module::StartContext::contribute)).
@@ -7,14 +7,22 @@
 //!   deleted; other modules receive it through `StartContext::subscribe` and delete that person's data
 //!   (get the id with [`deleted_user`]). Events are redelivered until the receiver finishes, so the
 //!   receiver must tolerate receiving it again.
+//! - **People without an account** (a form sender, a newsletter reader, a guest buyer): a module that holds data
+//!   about them implements [`SubjectData`] (export and erase by email address, phone number or person record), and
+//!   records and asks their consent through [`SubjectConsents`].
 
 mod fields;
 mod processors;
+mod subjects;
 
 pub(crate) use fields::SENSITIVE_DATA_READ;
 pub use fields::{MASK, SensitiveReads, mask_email, mask_phone, mask_text, mask_url};
 pub use processors::{
     DataProcessorRegistry, DataProcessors, Processor, ProcessorService, data_kind,
+};
+pub use subjects::{
+    ConsentChannel, CurrentNotice, Guardian, GuardianRelation, Subject, SubjectConsent,
+    SubjectConsents, SubjectData,
 };
 // Hạng thử nghiệm: hai sổ chung chỉ module quản lý tài khoản / quyền riêng tư dùng (gom bản xuất, đọc sổ thời hạn lưu).
 // Bên ngoài đi qua `autoxide_kernel::unstable::privacy::…`; trong kernel vẫn viết `crate::privacy::…`.
@@ -42,7 +50,7 @@ pub fn deleted_user(event: &Delivered) -> Option<Uuid> {
     event.payload.get("before")?.get("id")?.as_str()?.parse().ok()
 }
 
-/// A module exports the data it holds about a user.
+/// A module exports the data it holds about a user account. Data about people without an account: [`SubjectData`].
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -172,9 +180,61 @@ mod tests {
         let registry = PersonalDataExport::default();
         registry.register("notes", Arc::new(Fixed(json!([])))).unwrap();
         registry.release();
-        let error =
-            registry.export(&crate::tenancy::test_tenant(), Uuid::now_v7()).await.unwrap_err();
+        let tenant = crate::tenancy::test_tenant();
+        let error = registry.export(&tenant, Uuid::now_v7()).await.unwrap_err();
         assert_eq!(error.code(), "shutting_down");
+        let ada = Subject::Email("ada@example.com".to_owned());
+        let error = registry.subjects().erase(&tenant, &ada).await.unwrap_err();
+        assert_eq!(error.code(), "shutting_down");
+    }
+
+    // Ghi lại người được hỏi; lỗi khi `fails`.
+    #[derive(Default)]
+    struct Holder {
+        asked: std::sync::Mutex<Vec<Subject>>,
+        fails: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl SubjectData for Holder {
+        async fn export(&self, _: &TenantContext, subject: &Subject) -> Result<Value, Error> {
+            self.asked.lock().unwrap().push(subject.clone());
+            Ok(Value::Null)
+        }
+
+        async fn erase(&self, _: &TenantContext, subject: &Subject) -> Result<(), Error> {
+            self.asked.lock().unwrap().push(subject.clone());
+            if self.fails { Err(Error::internal("cannot erase ada@example.com")) } else { Ok(()) }
+        }
+    }
+
+    // Người không tài khoản: module nhận dạng chuẩn hoá; module lỗi không chặn module sau; người dùng và địa chỉ sai bị
+    // từ chối trước khi hỏi ai.
+    #[tokio::test]
+    async fn hoi_moi_module_ve_nguoi_khong_tai_khoan() {
+        let registry = PersonalDataExport::default();
+        let (broken, working) =
+            (Arc::new(Holder { fails: true, ..Holder::default() }), Arc::new(Holder::default()));
+        let subjects = registry.subjects();
+        subjects.register("forms", broken.clone()).unwrap();
+        subjects.register("orders", working.clone()).unwrap();
+        assert!(subjects.register("orders", working.clone()).is_err());
+
+        let tenant = crate::tenancy::test_tenant();
+        let typed = Subject::Email(" Ada@Example.com".to_owned());
+        let error = subjects.erase(&tenant, &typed).await.unwrap_err();
+        assert_eq!(error.code(), "kernel.subject_data_failed");
+        assert!(error.to_string().contains("forms") && !error.to_string().contains("ada@"));
+        let exported = subjects.export(&tenant, &typed).await.unwrap();
+        assert_eq!(exported.keys().copied().collect::<Vec<_>>(), ["forms", "orders"]);
+        for refused in [Subject::User(Uuid::now_v7()), Subject::Email("ada".to_owned())] {
+            assert!(subjects.erase(&tenant, &refused).await.is_err());
+            assert!(subjects.export(&tenant, &refused).await.is_err());
+        }
+        let normalized = Subject::Email("ada@example.com".to_owned());
+        for holder in [&broken, &working] {
+            assert_eq!(*holder.asked.lock().unwrap(), [normalized.clone(), normalized.clone()]);
+        }
     }
 
     #[test]

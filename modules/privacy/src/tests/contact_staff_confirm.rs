@@ -145,7 +145,7 @@ async fn nhan_su_xac_nhan_thay_dia_chi() {
         assert_eq!(expired["code"], "privacy.request_contact_missing");
 
         // Xoá chủ thể: địa chỉ, người và lý do xác nhận đi cùng; xác nhận thay không còn gì để xác nhận.
-        let (status, _) = rest(&app, "DELETE", &format!("/subjects/{kid}"), "dpo", None).await;
+        let (status, _) = super::erase_subject(&app, "dpo", &kid).await;
         assert!(status.is_success(), "{status}");
         // Event của lần xoá không nói địa chỉ còn giữ.
         let payload = updated_payloads(&app).await.pop().unwrap();
@@ -343,8 +343,8 @@ async fn xac_nhan_thay_cach_ly_giua_khach() {
             .await
             .unwrap();
         let one = app.tenant("one").await.unwrap();
-        let consents = app.api::<dyn crate::api::SubjectConsents>().unwrap();
-        let subject = crate::api::Subject::Contact(Uuid::from_u128(0xc434));
+        let consents = app.api::<dyn crate::api::Subjects>().unwrap();
+        let subject = autoxide_kernel::privacy::Subject::Contact(Uuid::from_u128(0xc434));
         let kid = consents.subject_id(&one, &subject).await.unwrap();
         let born = (autoxide_kernel::time::Timestamp::now()
             - autoxide_kernel::time::Duration::from_hours(24 * 365 * 5))

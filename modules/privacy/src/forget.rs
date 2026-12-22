@@ -1,5 +1,5 @@
 //! Chủ thể không còn — tài khoản bị xoá (`auth.user_deleted`) hay chủ thể không tài khoản bị xoá
-//! (`DELETE /privacy/subjects/{id}`): đóng các yêu cầu còn mở của họ, xoá nội dung tự do của mọi yêu cầu của họ. Dòng
+//! (`POST /privacy/subjects/{id}/erase`): đóng các yêu cầu còn mở của họ, xoá nội dung tự do của mọi yêu cầu của họ. Dòng
 //! yêu cầu (loại, mốc thời gian) giữ làm bằng chứng đã xử lý đúng hạn.
 
 use autoxide_kernel::db::{Queries as _, TenantTx};
@@ -43,6 +43,12 @@ pub(crate) async fn forget_user(
     Ok(())
 }
 
+/// Nhân sự đã xoá một chủ thể không tài khoản, và các module khác đã xoá phần của mình (`None`: không hỏi module nào).
+pub(crate) struct ErasedBy<'a> {
+    pub user_id: Uuid,
+    pub modules: Option<&'a [&'static str]>,
+}
+
 /// Chủ thể không tài khoản `subject_id` bị nhân sự `by` xoá: đóng yêu cầu của họ trong transaction của lệnh xoá.
 pub(crate) async fn erase_subject_requests(
     transaction: &TenantTx,
@@ -50,10 +56,13 @@ pub(crate) async fn erase_subject_requests(
     tenant: &TenantContext,
     actor: Actor,
     subject_id: Uuid,
-    by: Uuid,
+    by: ErasedBy<'_>,
 ) -> Result<usize, Error> {
-    let gone =
-        Gone { actor, resolution: SUBJECT_ERASED, evidence: json!({"subject_erased": {"by": by}}) };
+    let gone = Gone {
+        actor,
+        resolution: SUBJECT_ERASED,
+        evidence: json!({"subject_erased": {"by": by.user_id, "modules": by.modules}}),
+    };
     close_gone(transaction, Some(outbox), tenant, subject_id, &gone).await
 }
 

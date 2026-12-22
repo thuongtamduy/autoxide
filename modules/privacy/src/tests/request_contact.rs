@@ -2,6 +2,7 @@
 //! trả qua `OutcomeRecipients`, xoá sau khi yêu cầu đóng quá hạn giữ và khi chủ thể bị xoá — trên database gate chọn.
 
 use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::privacy::Subject;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestDatabase;
@@ -10,7 +11,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{app, rest};
-use crate::api::{OutcomeRecipients, Subject, SubjectConsents};
+use crate::api::{OutcomeRecipients, Subjects};
 use crate::service::PrivacyService;
 
 const ADDRESS: &str = "guardian.walkin@example.com";
@@ -123,7 +124,7 @@ async fn chi_giu_dia_chi_khi_co_nguoi_can_no_va_xoa_khi_chu_the_bi_xoa() {
         let id: Uuid = created["data"]["id"].as_str().unwrap().parse().unwrap();
         assert!(recipients.outcome_recipient(&tenant, id).await.unwrap().is_none());
 
-        let consents = app.api::<dyn SubjectConsents>().unwrap();
+        let consents = app.api::<dyn Subjects>().unwrap();
         let child =
             consents.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0xc41d))).await.unwrap();
         let born = (Timestamp::now() - Duration::from_hours(24 * 365 * 5)).format("%Y-%m-%d");
@@ -165,7 +166,7 @@ async fn chi_giu_dia_chi_khi_co_nguoi_can_no_va_xoa_khi_chu_the_bi_xoa() {
             }
         };
         assert_eq!(stored(request).await.as_deref(), Some(ADDRESS));
-        let (status, _) = rest(&app, "DELETE", &format!("/subjects/{child}"), "dpo", None).await;
+        let (status, _) = super::erase_subject(&app, "dpo", &child).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert!(recipients.outcome_recipient(&tenant, request).await.unwrap().is_none());
         // Cột thật sự đã xoá (không chỉ bị lọc khi đọc).
@@ -210,7 +211,7 @@ async fn event_that_doc_duoc_va_tool_mcp_nhan_dia_chi() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let tenant = app.default_tenant();
-        let consents = app.api::<dyn SubjectConsents>().unwrap();
+        let consents = app.api::<dyn Subjects>().unwrap();
         let child = consents.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0xc41e))).await.unwrap();
         let born = (Timestamp::now() - Duration::from_hours(24 * 365 * 5)).format("%Y-%m-%d");
         rest(&app, "PUT", &format!("/subjects/{child}/birth-date"), "dpo", Some(json!({"birth_date": born}))).await;
