@@ -91,7 +91,8 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
     let (get, delete, sessions, emergency) =
         (state.clone(), state.clone(), state.clone(), state.clone());
     let (passkeys, remove_all, remove_one) = (state.clone(), state.clone(), state.clone());
-    let (end_list, end_get, end_update) = (state.clone(), state.clone(), state.clone());
+    let (end_list, end_get, end_update, end_delete) =
+        (state.clone(), state.clone(), state.clone(), state.clone());
     vec![
         Tool::new(
             "get_user",
@@ -128,6 +129,8 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
+        // Như REST: xoá theo yêu cầu của người đó, cả khi khách chỉ đọc.
+        .allowed_while_read_only()
         .idempotent()
         .requires(USERS_MANAGE)
         .destructive()
@@ -275,5 +278,27 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
         )
         .idempotent()
         .requires(END_USERS_MANAGE),
+        Tool::new(
+            "delete_end_user",
+            "Delete an end-user account and everything it owns, when the person asks to have their data deleted; data \
+             other modules keep is deleted shortly after. This cannot be undone: to only stop them signing in, use \
+             `update_end_user` with `disabled: true`. Needs the permission for the whole tenant and a recent sign-in, \
+             which an API key cannot confirm.",
+            move |tenant: TenantContext, principal: Principal, input: IdInput| {
+                let state = end_delete.clone();
+                async move {
+                    crate::http::users::user_admin(&state)
+                        .delete_end_user(&tenant, &principal, input.id)
+                        .await?;
+                    Ok::<_, Error>(Deleted::new(input.id))
+                }
+            },
+        )
+        // Như REST: xoá theo yêu cầu của người đó, cả khi khách chỉ đọc.
+        .allowed_while_read_only()
+        .idempotent()
+        .requires(END_USERS_MANAGE)
+        .destructive()
+        .requires_approval_for_agent(),
     ]
 }

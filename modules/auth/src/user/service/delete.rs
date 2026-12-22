@@ -1,5 +1,6 @@
-//! Xoá hẳn một tài khoản: người thật qua `DELETE /users/{id}`, tài khoản dịch vụ qua `DELETE /service-accounts/{id}`.
-//! Một đường cho cả hai (tách khỏi `service.rs` theo trách nhiệm): dữ liệu đi kèm và event cho module khác như nhau.
+//! Xoá hẳn một tài khoản: nhân sự qua `DELETE /users/{id}`, người dùng cuối qua
+//! `DELETE /end-users/{id}`, chính mình qua `DELETE /me`, tài khoản dịch vụ qua `DELETE /service-accounts/{id}`.
+//! Một đường cho tất cả (tách khỏi `service.rs` theo trách nhiệm): dữ liệu đi kèm và event cho module khác như nhau.
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
@@ -108,6 +109,10 @@ impl UserService {
             transaction.rollback().await?;
             return Err(crate::role::last_admin());
         }
+        // Lời mời, mã đồng ý và phiên "xem như": không có foreign key, dọn cùng transaction.
+        let verified = row.email_verified_at.map(|_| row.email.as_str());
+        crate::invitation::forget_user_in(&transaction, tenant, id, verified).await?;
+        crate::view_as::forget_user_in(&transaction, tenant, &self.outbox, actor, id).await?;
         autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
             .forget(&transaction, tenant, &id.to_string())
             .await?;

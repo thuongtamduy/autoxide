@@ -229,6 +229,7 @@ impl Modules {
         let databases = self.started()?;
         let mut handlers: HashMap<&'static str, Arc<dyn JobHandler>> = HashMap::new();
         let mut timeouts: HashMap<&'static str, std::time::Duration> = HashMap::new();
+        let mut while_read_only = std::collections::HashSet::new();
         let mut modules = Vec::new();
         let mut schedules = Vec::new();
         let mut problems = Vec::new();
@@ -251,6 +252,9 @@ impl Modules {
                 }
                 if let Some(limit) = registration.time_limit() {
                     timeouts.insert(kind, limit);
+                }
+                if registration.runs_while_read_only() {
+                    while_read_only.insert(kind);
                 }
                 if handlers.insert(kind, registration.handler()).is_some() {
                     problems.push(format!("job kind `{kind}` has two handlers"));
@@ -329,6 +333,7 @@ impl Modules {
         Ok(Worker::new(databases, modules, handlers, schedules, concurrency)
             .with_sync(crate::sync::logs(&self.modules, self.sync_keep), self.sync_keep)
             .with_timeouts(timeouts)
+            .with_while_read_only(while_read_only)
             .with_sweeps(sweeps)
             .with_dormant(dormant)
             .with_entitlements(self.entitlements.clone()))

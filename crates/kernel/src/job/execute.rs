@@ -272,7 +272,7 @@ pub(super) async fn run_job(
             return left_over(database, table, worker, &job, tenant.placement()).await;
         }
         let module = crate::job::module_of(&job.kind).unwrap_or_default();
-        if gate.blocks(module, tenant).await? {
+        if gate.blocks(module, &job.kind, tenant).await? {
             metrics::counter!("entitlement_denials_total", "kind" => "job").increment(1);
             let delay = gate.delay.unwrap_or(BLOCKED_DELAY);
             return put_back_after(database, table, worker, &job, delay).await;

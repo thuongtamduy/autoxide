@@ -16,7 +16,8 @@ use serde_json::Value;
 use super::HttpState;
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
-    routes![export_personal_data, delete_own_account]
+    // Xoá tài khoản là quyền của người đó, dùng được cả khi khách chỉ đọc (Luật 91/2025/QH15 Điều 4 khoản 1).
+    routes![delete_own_account].allowed_while_read_only().merge(routes![export_personal_data])
 }
 
 /// Confirms deleting your own account.

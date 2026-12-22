@@ -85,7 +85,7 @@ pub(crate) const END_USERS_READ: Permission = Permission::new(
 
 pub(crate) const END_USERS_MANAGE: Permission = Permission::new(
     "auth.end_users.manage",
-    "Rename, disable and enable end-user accounts of the tenant.",
+    "Rename, disable, enable and delete end-user accounts of the tenant.",
 );
 
 pub(crate) const INVITATIONS_MANAGE: ScopedPermission = ScopedPermission::new(

@@ -286,7 +286,7 @@ async fn fixture_extra(
         builder = builder.provide::<dyn autoxide_privacy::api::Consents>(consents);
     }
     if other_tenant {
-        builder = builder.tenant("other");
+        builder = builder.tenant("other").user_in("other", "carol", 0xca401, &[]);
     }
     if let Some(site) = site {
         builder = builder.setting("AUTOXIDE_HTTP_PUBLIC_URL", site);
@@ -313,6 +313,7 @@ async fn fixture_extra(
         .user("bob", BOB, &[])
         .user("settings", 4, &["kernel.settings.manage"])
         .user("staff", 3, &["notifications.platform_notices.send"])
+        .user("platform", 9, &["kernel.tenants.manage", "kernel.tenants.read"])
         .user("sender", 5, &["notifications.send"])
         .provide::<dyn Users>(users)
         .provide::<dyn TenantAdmins>(admins)

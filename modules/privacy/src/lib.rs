@@ -207,10 +207,13 @@ impl Module for PrivacyModule {
             reminders::REMIND,
             Arc::new(reminders::Reminders { service: service.clone(), tenants: context.kernel()? }),
         ))?;
-        context.job(autoxide_kernel::job::JobRegistration::new(
+        // Quyền của chủ thể (rút đồng ý, gửi yêu cầu) dùng được bất cứ lúc nào, kể cả khi khách chỉ đọc: route đánh dấu ở
+        // `http::routes`, job và event làm nốt việc đó đánh dấu ở đây.
+        let send_link = autoxide_kernel::job::JobRegistration::new(
             request_links::SEND_REQUEST_LINK,
             Arc::new(request_links::RequestLinkSender(service.clone())),
-        ))?;
+        );
+        context.job(send_link.allowed_while_read_only())?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.subscribe(Subscription::new(
             autoxide_kernel::privacy::USER_DELETED,
@@ -218,11 +221,12 @@ impl Module for PrivacyModule {
         ))?;
         // Tài khoản bị khoá vì người lạ có thể đã giữ nó: đồng ý ghi trước đó không phải ý chí của chủ thể
         // (`takeover.rs`).
-        context.subscribe(Subscription::new(
+        let access_revoked = Subscription::new(
             autoxide_kernel::unstable::accounts::ACCESS_REVOKED,
             Arc::new(takeover::AccessRevokedListener(service.clone())),
-        ))?;
-        context.routes(http::routes(service.clone()))?;
+        );
+        context.subscribe(access_revoked.allowed_while_read_only())?;
+        context.routes(http::routes(service.clone(), context.kernel()?))?;
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(

@@ -106,15 +106,18 @@ pub(crate) struct Gate {
     pub entitlements: crate::entitlement::EntitlementsHandle,
     /// Postpone a blocked job by this much (the attempt is not counted).
     pub delay: Option<SignedDuration>,
+    /// Job kinds that run while the tenant's plan is read-only (`JobRegistration::allowed_while_read_only`).
+    pub while_read_only: Arc<std::collections::HashSet<&'static str>>,
 }
 
 impl Gate {
-    /// Whether the job of module `module` for tenant `tenant` is blocked by the plan: the module is not
-    /// enabled for the tenant, or the tenant is read-only because of its subscription. A module that is
-    /// `always_enabled` is never blocked.
+    /// Whether a job of kind `kind` of module `module` for tenant `tenant` is blocked by the plan: the module is not
+    /// enabled for the tenant, or the tenant is read-only because of its subscription and the kind is not marked to run
+    /// then. A module that is `always_enabled` is never blocked.
     pub(super) async fn blocks(
         &self,
         module: &str,
+        kind: &str,
         tenant: &crate::tenancy::TenantContext,
     ) -> Result<bool, Error> {
         if !self.entitlements.is_enforced() || self.entitlements.catalog().is_always_enabled(module)
@@ -123,7 +126,8 @@ impl Gate {
         }
         let snapshot = self.entitlements.snapshot(tenant.id()).await?;
         Ok(!snapshot.has_module(module)
-            || snapshot.access == crate::entitlement::TenantAccess::ReadOnly)
+            || (snapshot.access == crate::entitlement::TenantAccess::ReadOnly
+                && !self.while_read_only.contains(kind)))
     }
 }
 
@@ -231,6 +235,15 @@ impl Worker {
 
     pub(crate) fn with_timeouts(mut self, timeouts: HashMap<&'static str, Duration>) -> Self {
         self.timeouts = Arc::new(timeouts);
+        self
+    }
+
+    /// Job kinds that also run while the tenant's plan is read-only. Called by `Modules::worker`.
+    pub(crate) fn with_while_read_only(
+        mut self,
+        kinds: std::collections::HashSet<&'static str>,
+    ) -> Self {
+        self.gate.while_read_only = Arc::new(kinds);
         self
     }
 

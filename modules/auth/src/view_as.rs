@@ -19,7 +19,7 @@
 //!   không thư cho mỗi request.
 
 use autoxide_kernel::access::{AccessPath, Principal, Realm};
-use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantTx};
+use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
@@ -406,44 +406,15 @@ impl ViewAsService {
         ended_by: &str,
         actor: Actor,
     ) -> Result<(), Error> {
-        let now = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
-        let mut open =
-            transaction.find::<ViewAsSessionRow>().filter(ViewAsSessionRow::ENDED_AT.is_null());
+        let mut which = Cond::all();
         if let Some(session) = session {
-            open = open.filter(ViewAsSessionRow::ID.eq(session));
+            which = which.with(ViewAsSessionRow::ID.eq(session));
         }
         if let Some(target) = target {
-            open = open.filter(ViewAsSessionRow::TARGET_ID.eq(target));
+            which = which.with(ViewAsSessionRow::TARGET_ID.eq(target));
         }
-        let rows = open.filter(ViewAsSessionRow::EXPIRES_AT.gt(now)).all().await?;
-        for row in rows {
-            let closed = transaction
-                .update::<ViewAsSessionRow>()
-                .set(ViewAsSessionRow::ENDED_AT, Some(now))
-                .set(ViewAsSessionRow::ENDED_BY, Some(ended_by.to_owned()))
-                .filter(ViewAsSessionRow::ID.eq(row.id))
-                .filter(ViewAsSessionRow::ENDED_AT.is_null())
-                .exec()
-                .await?;
-            if closed == 1 {
-                let event = events::ViewAsEnded {
-                    after: events::EndedViewAs {
-                        session_id: row.id,
-                        ended_by: ended_by.to_owned(),
-                    },
-                };
-                self.outbox
-                    .record(
-                        &transaction,
-                        tenant,
-                        actor,
-                        events::user_subject(row.target_id),
-                        &event,
-                    )
-                    .await?;
-            }
-        }
+        close_in(&transaction, tenant, &self.outbox, which, ended_by, actor).await?;
         transaction.commit().await
     }
 
@@ -522,6 +493,64 @@ impl ViewAsService {
         transaction.commit().await?;
         self.close(tenant, None, Some(user), "target", Actor::from(principal)).await
     }
+}
+
+/// Đóng trong `transaction` mọi phiên còn mở khớp `which`, mỗi phiên một event `auth.view_as_ended`.
+async fn close_in(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    outbox: &Outbox,
+    which: Cond<ViewAsSessionRow>,
+    ended_by: &str,
+    actor: Actor,
+) -> Result<(), Error> {
+    let now = Timestamp::now();
+    let rows = transaction
+        .find::<ViewAsSessionRow>()
+        .filter(which)
+        .filter(ViewAsSessionRow::ENDED_AT.is_null())
+        .filter(ViewAsSessionRow::EXPIRES_AT.gt(now))
+        .all()
+        .await?;
+    for row in rows {
+        let closed = transaction
+            .update::<ViewAsSessionRow>()
+            .set(ViewAsSessionRow::ENDED_AT, Some(now))
+            .set(ViewAsSessionRow::ENDED_BY, Some(ended_by.to_owned()))
+            .filter(ViewAsSessionRow::ID.eq(row.id))
+            .filter(ViewAsSessionRow::ENDED_AT.is_null())
+            .exec()
+            .await?;
+        if closed == 1 {
+            let event = events::ViewAsEnded {
+                after: events::EndedViewAs { session_id: row.id, ended_by: ended_by.to_owned() },
+            };
+            let subject = events::user_subject(row.target_id);
+            outbox.record(transaction, tenant, actor, subject, &event).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Tài khoản `user_id` bị xoá: xoá mọi mã đồng ý của họ, đóng phiên người khác đang xem họ và phiên họ đang xem người
+/// khác. Dòng phiên đã đóng ở lại tới hạn dọn, chỉ mang ID.
+pub(crate) async fn forget_user_in(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    outbox: &Outbox,
+    actor: Actor,
+    user_id: Uuid,
+) -> Result<(), Error> {
+    transaction
+        .delete::<ViewAsConsentRow>()
+        .filter(ViewAsConsentRow::USER_ID.eq(user_id))
+        .exec()
+        .await?;
+    // ID người dùng là UUIDv7: ID người xem ở khách khác (nhân sự nền tảng) không trùng.
+    let which = Cond::any()
+        .with(ViewAsSessionRow::TARGET_ID.eq(user_id))
+        .with(ViewAsSessionRow::ACTOR_ID.eq(user_id));
+    close_in(transaction, tenant, outbox, which, "revoked", actor).await
 }
 
 /// Xoá mã đồng ý chưa dùng của `user_id` trong `transaction` (đổi / đặt lại mật khẩu, khoá tài khoản): mã phát trước

@@ -202,8 +202,8 @@ pub(super) async fn mark_done(database: &Database, id: Uuid) -> Result<(), Error
 }
 
 /// Retry `retry` failed again: schedules the next attempt with backoff, or moves it to the dead-letter queue
-/// after [`MAX_ATTEMPTS`](super::MAX_ATTEMPTS) attempts - except account deletion events, which retry every hour
-/// forever.
+/// after [`MAX_ATTEMPTS`](super::MAX_ATTEMPTS) attempts - except the events of [`NEVER_GIVE_UP`], which retry
+/// every hour forever.
 pub(super) async fn mark_failed(
     database: &Database,
     retry: &Retry,

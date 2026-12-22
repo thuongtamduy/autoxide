@@ -68,16 +68,6 @@ fn answerable(challenge: &str) -> bool {
         || challenge.contains("insufficient_scope")
 }
 
-/// `error` as a response; marked [`RetryLater`] when it [`is_retryable`] but its status alone does not say so.
-pub(super) fn passing_refusal(error: Error) -> Response {
-    let retryable = is_retryable(&error);
-    let mut response = error.into_response();
-    if retryable {
-        response.extensions_mut().insert(RetryLater);
-    }
-    response
-}
-
 /// A response larger than this is not stored (replaced by an explanation): the idempotency store does not
 /// bloat from large responses (file reads over MCP...).
 const MAX_STORED_BODY: usize = 256 * 1024;
@@ -183,14 +173,13 @@ async fn run(
     };
     // Khách người gọi đang làm việc (kể cả nhân sự nền tảng vào khách khác bằng header).
     let tenant = databases.tenant(principal.tenant_id()).await?;
-    // Khách tạm khoá / chỉ đọc: lệnh ghi bị từ chối vì một trạng thái sẽ qua —
-    // không lưu câu trả lời đó, để gửi lại cùng key sau khi khách mở lại thì lệnh được làm thật.
+    // Khách tạm khoá: mọi lệnh bị từ chối vì một trạng thái sẽ qua — không lưu câu trả lời đó, để gửi lại cùng key sau
+    // khi khách mở lại thì lệnh được làm thật.
     // Người gọi chỉ đọc ("xem như", lần cấp hỗ trợ `read`): lệnh ghi luôn bị từ chối ở extractor; không đọc,
     // không lưu gì vào phạm vi key của người bị xem.
-    if tenant.read_only()
-        || principal.is_read_only()
-        || crate::tenancy::ensure_serving(&tenant).is_err()
-    {
+    // Khách chỉ đọc vẫn đi tiếp: route và tool đánh dấu `allowed_while_read_only` chạy thật nên gửi lại cùng key không được
+    // làm hai lần; lời từ chối `tenant_read_only` thì `settle` không giữ (`is_retryable`).
+    if principal.is_read_only() || crate::tenancy::ensure_serving(&tenant).is_err() {
         return Ok(next.run(request).await);
     }
     // Người gọi trong khách: cùng tài khoản (cùng `user_id`) ở hai khách là hai phạm vi. Khách mặc
@@ -416,7 +405,10 @@ async fn settle(
     }
     // Lệnh chờ người duyệt: không giữ 202, để agent gửi lại cùng key khi được duyệt.
     let pending = response.extensions().get::<crate::ops::approvals::Pending>().is_some();
+    // Mọi lỗi mang chính `Error` trong extensions: lời từ chối vì trạng thái sẽ qua (`tenant_read_only`…) không giữ, dù
+    // lớp gói trả hay handler tự kiểm (`TenantDirectory::ensure_writable`) trả.
     let retry_later = response.extensions().get::<RetryLater>().is_some()
+        || response.extensions().get::<Arc<Error>>().is_some_and(|error| is_retryable(error))
         || response
             .headers()
             .get_all(header::WWW_AUTHENTICATE)

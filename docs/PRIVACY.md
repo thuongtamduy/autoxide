@@ -45,6 +45,9 @@ texts. A request or breach keeps the version in force on the day it was received
    Ongoing processing subscribes to `privacy.consent_recorded` and stops when
    `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose; it also subscribes to
    `privacy.processing_restricted` / `privacy.processing_resumed` (`autoxide_privacy::api::restriction(&event)`).
+   Mark the subscriptions that stop processing with
+   [`allowed_while_read_only()`](MODULE_GUIDE.md#work-that-must-run-while-a-tenant-is-read-only), or they are skipped
+   while the tenant's plan is read-only.
 6. **Legal basis.** Each notice version states what the processing rests on (`legal_basis`): `consent` (the
    default), or a case where the law needs no consent — `vital_interest`, `emergency`, `state_function`, `contract`,
    `legal_obligation` (Law 91/2025, Article 19, clause 1, points a–đ; the list, with citations, is `legal_bases` in
@@ -116,7 +119,8 @@ entered by staff.
   current consents; the history stays under the bare id as proof (Decree 356/2025, Article 6). An AI agent's call to
   either waits for a person's approval.
   - Send `{"value": "<the email address or phone number>"}` for kinds `email` and `phone`: only a hash of it is kept, so
-    it is checked against the hash and passed to the modules, never kept. Kind `contact` needs no value. It may also be omitted while a request of the
+    it is checked against the hash and passed to the modules, never kept. Kind `contact` needs no value: its id is known, so the
+    modules are always asked, also with `skip_modules`. It may also be omitted while a request of the
     person keeps that same address (`contact_email`): someone who asked for the link themselves is only an id to staff.
   - If a module fails, the answer is `503 kernel.subject_data_failed` naming it, and the subject and their requests stay
     as they were: send the same call again to finish (an AI agent needs a new approval, the first one is used).
@@ -253,7 +257,8 @@ deadline first). `access` / `provide` are answered with the person's own export 
 `privacy.requests.export`, audited; an AI agent's call waits for a person's approval), or, for a subject without an
 account, `POST /subjects/{id}/export` (the request endpoint answers `409 privacy.subject_without_account`).
 
-`delete` is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}` or `DELETE /api/v1/auth/me`): the
+`delete` is carried out by deleting the account (`DELETE /api/v1/auth/end-users/{id}` for an end user,
+`DELETE /api/v1/auth/users/{id}` for staff, or the person's own `DELETE /api/v1/auth/me`): the
 `auth.user_deleted` event closes the person's open requests (`delete` → `completed`, others → `cancelled`), erases
 their free text (every request's `resolution` becomes "The account and its data were deleted." and
 `subject_deleted_at` is set) and drops their current consents. The consent history stays, holding only the person's id. Other

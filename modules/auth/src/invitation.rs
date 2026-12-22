@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Decision;
 use autoxide_kernel::access::{OrgTarget, Principal, Realm};
-use autoxide_kernel::db::{Col, Queries as _, Record, TenantKey, TenantTx};
+use autoxide_kernel::db::{Col, Cond, Queries as _, Record, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
@@ -103,6 +103,27 @@ const INVITE_CODE: MailTemplate = MailTemplate::new(
      (`POST /api/v1/auth/invitations/accept`):\n\n{token}\n\nIf you do not want to, ignore this \
      mail.",
 );
+
+/// Tài khoản `user_id` bị xoá: xoá lời mời họ đã nhận và lời mời gửi tới `verified_email`, kèm token. Email chưa xác minh
+/// chỉ là lời khai: bên gọi truyền `None`, nếu không ai cũng đăng ký bằng email của người khác rồi tự xoá để huỷ lời mời
+/// của họ. Lời mời họ GỬI thì ở lại: đó là dữ liệu của người được mời, và chấp nhận sẽ bị từ chối vì người mời không còn.
+pub(crate) async fn forget_user_in(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    user_id: Uuid,
+    verified_email: Option<&str>,
+) -> Result<(), Error> {
+    let mut received = Cond::any().with(InvitationRow::ACCEPTED_USER_ID.eq(Some(user_id)));
+    if let Some(email) = verified_email.filter(|email| !email.is_empty()) {
+        received = received.with(InvitationRow::EMAIL.eq(email.to_owned()));
+    }
+    // Dòng lời mời rồi mới tới token: cùng thứ tự khoá với `accept` / `revoke`.
+    for row in transaction.find::<InvitationRow>().filter(received).all().await? {
+        transaction.delete::<InvitationRow>().filter(InvitationRow::ID.eq(row.id)).exec().await?;
+        tokens().forget(transaction, tenant, &row.id.to_string()).await?;
+    }
+    Ok(())
+}
 
 /// Loại job gửi mail mời.
 pub(crate) const SEND_INVITATION: &str = "auth.send_invitation";

@@ -19,11 +19,13 @@ use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_kernel::unstable::mcp::Background;
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
-use autoxide_testkit::TestDatabase;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::mcp::McpClient;
+use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -334,4 +336,42 @@ async fn started(test: &TestDatabase, modules: Vec<Box<dyn Module>>) -> Modules 
     let mut modules = Modules::new(modules).unwrap();
     modules.start(&database).unwrap();
     modules
+}
+
+/// Khách chỉ đọc: `tasks/cancel` được ack (huỷ là "hợp tác") nhưng tool huỷ chưa chạy; ack đó không bị giữ theo
+/// `Idempotency-Key` — khách ghi lại được thì cùng key huỷ thật.
+#[tokio::test]
+async fn huy_khi_khach_chi_doc_khong_bi_giu_theo_key() {
+    TestDatabase::run(async |test| {
+        let board = Board::default();
+        let app = TestApp::builder(test)
+            .tenant("acme")
+            .user("platform", 1, &["kernel.tenants.manage", "kernel.tenants.read"])
+            .user_in("acme", "runner", 2, &["work.run"])
+            .provide::<dyn IdempotencyStore>(Arc::new(MemoryIdempotencyStore::default()))
+            .module(Works(board.clone()))
+            .build()
+            .await
+            .unwrap();
+        let path = format!("/api/v1/kernel/tenants/{}", app.tenant("acme").await.unwrap().id());
+        let read_only = async |on: bool| {
+            let change = app.patch(&path).token("platform").json(json!({"read_only": on}));
+            assert_eq!(change.send().await.unwrap().status_code(), StatusCode::OK);
+        };
+        let task = start(&with_tasks(app.mcp("runner").await.unwrap())).await;
+        let task = json!({"taskId": task["taskId"]});
+        let key = Uuid::now_v7().to_string();
+        let runner = with_tasks(app.mcp("runner").await.unwrap());
+        let runner = runner.with_header("Idempotency-Key", &key);
+
+        let status = || board.lock().unwrap().values().next().cloned().unwrap();
+        read_only(true).await;
+        assert_eq!(runner.request("tasks/cancel", task.clone()).await.unwrap(), json!({}));
+        assert_eq!(status(), "running");
+        read_only(false).await;
+        assert_eq!(runner.request("tasks/cancel", task).await.unwrap(), json!({}));
+        assert_eq!(status(), "cancelled");
+    })
+    .await
+    .unwrap();
 }

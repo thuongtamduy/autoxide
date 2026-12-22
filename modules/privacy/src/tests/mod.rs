@@ -18,6 +18,7 @@ mod lift;
 mod locations;
 mod mcp;
 mod public_notice;
+mod read_only;
 mod reconsent;
 mod representative;
 mod request_contact;

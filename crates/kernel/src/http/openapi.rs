@@ -120,8 +120,9 @@ credential, a header naming no tenant answers `404` with code `tenant_not_found`
 one tenant ignores both.
 - **Tenant state**: any endpoint of a tenant may answer `403` with code `tenant_suspended` (the \
 tenant is suspended: nothing works, reads included), `403` with code `tenant_read_only` (the \
-tenant can only read for now: `GET` works, as do sign-in, exports and links from mails; other \
-changes are refused; MCP tools that are not read-only too) or `503` with code \
+tenant can only read for now: `GET` works, as do sign-in, exports, links from mails, refusing mail, \
+withdrawing consent, requests about personal data, erasing a person and recording a data breach; other changes are \
+refused, and so is an MCP tool that writes unless `tools/list` still shows it) or `503` with code \
 `tenant_maintenance` and a `Retry-After` header.
 - **Webhooks**: events sent to your webhook endpoints are described under `webhooks`: a signed \
 `POST` (Standard Webhooks) that you acknowledge with any `2xx`.
@@ -178,10 +179,16 @@ pub(super) fn label_module(module: &str, openapi: &mut OpenApi) {
 
 /// Records on every operation of a plan-governed module that it may return 403 because of the
 /// plan: appends a sentence to an existing 403 response, or adds a new 403 response.
-pub(super) fn document_plan_gate(openapi: &mut OpenApi) {
-    for item in openapi.paths.paths.values_mut() {
+pub(super) fn document_plan_gate(
+    openapi: &mut OpenApi,
+    while_read_only: impl Fn(&str, &axum::http::Method) -> bool,
+) {
+    for (path, item) in &mut openapi.paths.paths {
         for (method, operation) in operations_mut(item) {
-            let writes = matches!(method, "post" | "put" | "patch" | "delete");
+            // Route chạy cả khi khách chỉ đọc (`Routes::allowed_while_read_only`): không hứa lỗi mà nó không trả.
+            let marked = axum::http::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
+                .is_ok_and(|method| while_read_only(path, &method));
+            let writes = matches!(method, "post" | "put" | "patch" | "delete") && !marked;
             let sentence = if writes {
                 "The tenant's plan does not include this module (`module_not_enabled`), or the \
                  subscription is suspended or canceled and data can only be read \

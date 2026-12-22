@@ -580,7 +580,8 @@ needed).
   reason declared in `Manifest::cross_tenant`), look the hash up in the tenant returned through `read_latest()` (not
   expired, not used), `TenantDirectory::ensure_writable`, then an `UPDATE … WHERE used_at IS NULL` that must change one
   row. Every failure before `ensure_writable` gets one and the same error. Withdrawing consent must work in a read-only
-  tenant too: skip `ensure_writable` there and mark the route with `Routes::allowed_while_read_only`.
+  tenant too: skip `ensure_writable` there and
+  [mark the route](#work-that-must-run-while-a-tenant-is-read-only).
   Example: `crates/kernel/tests/integration/tenant_link_tokens.rs`.
 
 ## Personal data
@@ -658,7 +659,7 @@ needed).
 
 A tenant's plan ([guide](guides/plans.md)) decides its modules, features and limits. The kernel enforces modules
 itself (`403 module_not_enabled`, tools hidden, jobs wait; a suspended subscription answers `403 tenant_read_only`
-to writes); a foundation module returns `true` from `Manifest::always_enabled`. Features and limits are declared in
+to writes, [except what the law requires](#work-that-must-run-while-a-tenant-is-read-only)); a foundation module returns `true` from `Manifest::always_enabled`. Features and limits are declared in
 `Manifest::features` / `Manifest::limits` and checked with `context.kernel::<EntitlementsHandle>()`
 (`modules/notes`, limit `notes.notes`):
 
@@ -680,6 +681,34 @@ to writes); a foundation module returns `true` from `Manifest::always_enabled`. 
 - Limit with parts (`.per("unit type")`): `reserve_part` after the shared hold; implement `UsageCounter::count_parts`.
 - Metered (`Limit::metered`): `record_usage(tenant, &LIMIT, quantity, reference)`; over quota `429 quota_exhausted`.
 - Feature flags (gradual rollout): `Manifest::flags` ([guide](guides/feature-flags.md)).
+
+### Work that must run while a tenant is read-only
+
+A tenant is read-only when an operator says so (`{"read_only": true}`) or when its plan is suspended. Some work must run
+anyway because a person is entitled to it at any time. One mark, `allowed_while_read_only()`, lifts both kinds:
+
+| Mark | Without it, in a module governed by plans |
+| --- | --- |
+| `Routes::allowed_while_read_only` | writes answer `403 tenant_read_only` (an operator's read-only blocks them in every module) |
+| `JobRegistration::allowed_while_read_only` | the tenant's jobs wait until the plan is active again |
+| `Subscription::allowed_while_read_only` | the event is skipped for good, not delivered later |
+| `Tool::allowed_while_read_only` | an MCP tool that writes answers `tenant_read_only`, like the route |
+
+- Use it only for: withdrawing consent or unsubscribing, erasing or taking down on request (and the staff route, job or
+  handler that finishes it), a link in a mail that confirms an address, a record or notice the law sets a deadline for
+  (a data breach). Never for the module's ordinary work, nor because a customer asks to keep writing: read-only is how a tenant stops changing data. Say in a comment which duty it serves.
+- Mark only the routes that do that and nothing else (`routes![take_down].allowed_while_read_only().merge(…)`). A route
+  that also does ordinary work (give **or** withdraw) calls `TenantDirectory::ensure_writable` for the rest.
+- A route that takes the tenant from a token does not call `ensure_writable`; still mark it, because the request may name
+  the tenant too.
+- Mark the subscriptions through which another module tells yours to stop: `privacy.consent_recorded`,
+  `privacy.processing_restricted` ([PRIVACY.md](PRIVACY.md)). A plan without your module still skips them.
+- No mark needed: `privacy::USER_DELETED` (always delivered to a subscription by that name, even when the plan does not
+  include the module), `privacy::SubjectData` (called directly, whatever the plan), and cleanup schedules (jobs of the whole database, which no plan holds back).
+- It lifts read-only alone: sign-in, permissions, limits, a suspended tenant and a module outside the plan still refuse.
+- Mark a tool only when its REST endpoint is marked and it calls the same service with the same permission.
+
+Examples: `modules/privacy/src/http/mod.rs`, `modules/notifications/src/unsubscribe.rs`.
 
 ## Offline sync
 

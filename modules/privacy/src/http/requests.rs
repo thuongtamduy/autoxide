@@ -432,10 +432,11 @@ pub(super) async fn extend_privacy_request(
 /// Close a request as completed or rejected.
 ///
 /// Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
-/// `purpose_id`, or, without one, for every purpose the person still consents to. A
-/// `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`) or, for a person without
-/// one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); both close the person's open requests by
-/// themselves. Closing it here as `completed` is for a deletion done in part. A closed request cannot be reopened. Requires
+/// `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by
+/// deleting the account (`DELETE /api/v1/auth/users/{id}` for staff, `DELETE /api/v1/auth/end-users/{id}` for an end
+/// user) or, for a person without one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); each closes the
+/// person's open requests by itself. Closing it here as `completed` is for a deletion done in part. A closed request
+/// cannot be reopened. Requires
 /// `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
 #[endpoint(
     post,

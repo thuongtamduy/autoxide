@@ -30,7 +30,8 @@ pub(crate) struct SubjectDataRequest {
     #[schema(write_only, example = "guest@example.com")]
     pub value: Option<String>,
     /// `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
-    /// subject of a merged tenant). What they hold stays there.
+    /// subject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the
+    /// modules are always asked.
     #[schema(example = false)]
     pub skip_modules: Option<bool>,
 }

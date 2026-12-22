@@ -224,7 +224,7 @@ pub struct Routes<S = ()> {
     // khai một tên): tài liệu chỉ giữ được một bản, nên kernel báo lỗi lúc khởi động (`webhook_collisions`). Builder
     // không trả `Result`, nên ghi lại ở đây thay vì báo ngay.
     repeated_webhooks: Vec<String>,
-    // Endpoint đã `no_store` / `no_index` / `body_limit`, theo (path, method) của tài liệu. Lớp của `Routes` chỉ bọc route: response
+    // Endpoint đã `no_store` / `no_index` / `body_limit` / `allowed_while_read_only`, theo (path, method) của tài liệu. Lớp của `Routes` chỉ bọc route: response
     // bị từ chối trước route (gate, giới hạn request) hay idempotency phát lại không đi qua, nên kernel đọc bảng này để
     // gắn cùng header ở lớp ngoài cùng (`route_marks`).
     marks: RouteMarkTable,
@@ -316,12 +316,24 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         self
     }
 
-    /// Marks every route added so far as callable while the tenant is read-only (`tenancy::ensure_writable`): links in
-    /// mails that confirm an address or withdraw consent must keep working. Routes added after this call are not
-    /// marked.
+    /// Lets every route added so far write while the tenant is read-only, whether an operator set it or its plan did
+    /// (a suspended subscription): the kernel then does not answer `403 tenant_read_only` for them. Everything else
+    /// still applies: sign-in, permissions, limits, a suspended tenant, a module the plan does not include. Routes
+    /// added after this call are not marked.
+    ///
+    /// Only for what the law or a person's access to their own account requires at any time: withdrawing consent,
+    /// unsubscribing, erasing or taking down on request, a link in a mail that confirms an address, a record or notice
+    /// the law sets a deadline for (a data breach). Never for the ordinary work of the module: read-only is how a tenant is kept from changing data. The route may do only that
+    /// work; for one that also does more (give or withdraw), check the rest with
+    /// [`TenantDirectory::ensure_writable`](crate::tenancy::TenantDirectory::ensure_writable). Jobs and event handlers
+    /// that finish the work, and the MCP tool that calls the same service, are marked too:
+    /// [`JobRegistration::allowed_while_read_only`](crate::job::JobRegistration::allowed_while_read_only),
+    /// [`Subscription::allowed_while_read_only`](crate::event::Subscription::allowed_while_read_only),
+    /// [`Tool::allowed_while_read_only`](crate::mcp::Tool::allowed_while_read_only).
     #[must_use]
-    pub fn allowed_while_read_only(self) -> Self {
-        Routes { router: self.router.layer(crate::tenancy::allowed_while_read_only()), ..self }
+    pub fn allowed_while_read_only(mut self) -> Self {
+        self.record(RouteMarks { while_read_only: true, ..RouteMarks::default() });
+        self
     }
 
     /// Every response of the routes added so far — errors included, also those raised before the handler (sign-in,

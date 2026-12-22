@@ -1368,7 +1368,8 @@ export type CurrentTenant = {
   /** Whether this is the platform tenant (the operator's own). */
   platform: boolean;
   /**
-   * Read-only: data can be read but every change is refused with `403 tenant_read_only`.
+   * Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at
+   * any time (withdraw consent, refuse mail, have their data deleted).
    * Always present.
    */
   read_only: boolean;
@@ -1991,7 +1992,8 @@ export type Data_CurrentTenant = {
     /** Whether this is the platform tenant (the operator's own). */
     platform: boolean;
     /**
-     * Read-only: data can be read but every change is refused with `403 tenant_read_only`.
+     * Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at
+     * any time (withdraw consent, refuse mail, have their data deleted).
      * Always present.
      */
     read_only: boolean;
@@ -3986,8 +3988,8 @@ export type Data_Tenant = {
     /** Name of the placement (database) that keeps its data. */
     placement: string;
     /**
-     * Read-only: its data can be read (and its users can sign in and export), but every change
-     * is refused with `403 tenant_read_only`. Independent of `status`. Always present.
+     * Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
+     * deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
      */
     read_only: boolean;
     /** Short name: lower-case letters, digits and `-`; unique on the platform. */
@@ -9344,8 +9346,8 @@ export type Page_Tenant = {
     /** Name of the placement (database) that keeps its data. */
     placement: string;
     /**
-     * Read-only: its data can be read (and its users can sign in and export), but every change
-     * is refused with `403 tenant_read_only`. Independent of `status`. Always present.
+     * Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
+     * deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
      */
     read_only: boolean;
     /** Short name: lower-case letters, digits and `-`; unique on the platform. */
@@ -11630,8 +11632,8 @@ export type Tenant = {
   /** Name of the placement (database) that keeps its data. */
   placement: string;
   /**
-   * Read-only: its data can be read (and its users can sign in and export), but every change
-   * is refused with `403 tenant_read_only`. Independent of `status`. Always present.
+   * Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
+   * deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
    */
   read_only: boolean;
   /** Short name: lower-case letters, digits and `-`; unique on the platform. */
@@ -11650,8 +11652,8 @@ export type Tenant = {
 export type TenantChanges = {
   name?: string | null;
   /**
-   * `true`: the tenant can only read (its users still sign in and export their data), every
-   * change is refused with `403 tenant_read_only`; `false`: writable again. Independent of
+   * `true`: the tenant can only read (its users still sign in, export their data, withdraw consent and have their
+   * data deleted), other changes are refused with `403 tenant_read_only`; `false`: writable again. Independent of
    * `status`. The platform tenant cannot be made read-only.
    */
   read_only?: boolean | null;
@@ -13174,6 +13176,22 @@ export interface paths {
         412: Problem;
         422: Problem;
         429: Problem;
+        default: Problem;
+      };
+    };
+    /** Delete an end-user account and everything it owns. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -17662,6 +17680,7 @@ export interface paths {
       responses: {
         200: Data_NotificationPreferencesSaved;
         401: Problem;
+        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -17808,7 +17827,6 @@ export interface paths {
       responses: {
         204: void;
         400: Problem;
-        403: Problem;
         429: Problem;
         default: Problem;
       };

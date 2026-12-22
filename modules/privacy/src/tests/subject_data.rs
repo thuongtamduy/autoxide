@@ -336,12 +336,13 @@ async fn so_dien_thoai_ban_ghi_nguoi_va_bo_qua_module() {
         let (_, exported) =
             call(&app, "dpo", &phone, "export", json!({"value": "+84 (912) 345-678"})).await;
         assert_eq!(exported["data"]["modules"]["forms"], json!(["call me"]), "{exported}");
+        let skip = json!({"skip_modules": true});
+        // Bản ghi người: ID đã biết, nên module vẫn được hỏi dù gửi `skip_modules`.
         let card = resolve(&app, "dpo", "contact", &contact.to_string()).await;
-        assert_eq!(call(&app, "dpo", &card, "erase", json!({})).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(call(&app, "dpo", &card, "erase", skip.clone()).await.0, StatusCode::NO_CONTENT);
         assert_eq!(forms.texts(), BTreeSet::from(["call me", "quote request"]));
 
         let id = resolve(&app, "dpo", "email", EMAIL).await;
-        let skip = json!({"skip_modules": true});
         let (status, exported) = call(&app, "dpo", &id, "export", skip.clone()).await;
         assert_eq!((status, &exported["data"]["modules"]), (StatusCode::OK, &Value::Null));
         assert_eq!(call(&app, "dpo", &id, "erase", skip).await.0, StatusCode::NO_CONTENT);

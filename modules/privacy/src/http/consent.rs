@@ -7,7 +7,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Created, Data, Problem};
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{TenantContext, TenantDirectory};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -17,6 +17,21 @@ use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, PURPOSES_MANAGE};
 use crate::purposes::{NewNotice, NewPurpose, PurposeChanges};
 use crate::rules::RuleVersion;
 use crate::service::PrivacyService;
+
+/// State of the routes that record an answer to a purpose: giving consent asks whether the tenant accepts writes,
+/// withdrawing works at any time.
+#[derive(Clone)]
+pub(super) struct Answers {
+    pub service: Arc<PrivacyService>,
+    pub tenants: TenantDirectory,
+}
+
+impl Answers {
+    /// Refuses `granted: true` while the tenant is read-only (`tenant_read_only`).
+    pub(super) async fn allow(&self, tenant: &TenantContext, granted: bool) -> Result<(), Error> {
+        if granted { self.tenants.ensure_writable(tenant).await } else { Ok(()) }
+    }
+}
 
 /// A new processing purpose and the first version of its notice.
 #[derive(Debug, Deserialize, Validate, Schema)]
@@ -469,7 +484,7 @@ pub(super) async fn list_my_consent_history(
 ///
 /// `granted: true` consents to the notice version you read, which must be the one in use; `granted: false`
 /// refuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done
-/// before. Any signed-in user, for themselves.
+/// before. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves.
 #[endpoint(
     put,
     path = "/me/consents/{purpose_id}",
@@ -479,21 +494,24 @@ pub(super) async fn list_my_consent_history(
     responses(
         (status = 200, description = "Your consent to the purpose now.", body = Data<ConsentStateResponse>),
         (status = 401, description = "Not signed in.", body = Problem),
-        (status = 403, description = "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`.", body = Problem),
+        (status = 403, description = "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. Or consent was given while the tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
         (status = 409, description = "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
 pub(super) async fn set_my_consent(
-    State(service): State<Arc<PrivacyService>>,
+    State(answers): State<Answers>,
     tenant: TenantContext,
     principal: Principal,
     Path(purpose_id): Path<Uuid>,
     ValidJson(input): ValidJson<ConsentRequest>,
 ) -> Result<Data<ConsentStateResponse>, Error> {
-    let state =
-        service.record_own_consent(&tenant, &principal, input.input(purpose_id, "api")).await?;
+    answers.allow(&tenant, input.granted).await?;
+    let state = answers
+        .service
+        .record_own_consent(&tenant, &principal, input.input(purpose_id, "api"))
+        .await?;
     Ok(Data { data: state.into() })
 }
 
@@ -554,6 +572,7 @@ pub(super) async fn list_user_consent_history(
 /// Record a consent or withdrawal a person gave on another channel.
 ///
 /// For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.
+/// Recording a withdrawal also works while the tenant is read-only.
 /// Requires `privacy.consents.record` for the whole tenant.
 #[endpoint(
     put,
@@ -563,21 +582,23 @@ pub(super) async fn list_user_consent_history(
     request_body = ConsentRequest,
     responses(
         (status = 200, description = "The person's consent to the purpose now.", body = Data<ConsentStateResponse>),
-        (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). Or consent was given while the tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
         (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
 pub(super) async fn record_user_consent(
-    State(service): State<Arc<PrivacyService>>,
+    State(answers): State<Answers>,
     tenant: TenantContext,
     principal: Principal,
     Path((user_id, purpose_id)): Path<(Uuid, Uuid)>,
     ValidJson(input): ValidJson<ConsentRequest>,
 ) -> Result<Data<ConsentStateResponse>, Error> {
-    principal.require(&CONSENTS_RECORD)?;
+    // Đủ quyền ở nút gốc rồi mới xét khách chỉ đọc: người không đủ quyền không biết trạng thái của khách.
+    principal.require_at_root(&CONSENTS_RECORD)?;
+    answers.allow(&tenant, input.granted).await?;
     let input = input.input(purpose_id, "");
-    let state = service.record_consent_for(&tenant, &principal, user_id, input).await?;
+    let state = answers.service.record_consent_for(&tenant, &principal, user_id, input).await?;
     Ok(Data { data: state.into() })
 }

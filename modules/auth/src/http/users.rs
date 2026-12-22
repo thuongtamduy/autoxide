@@ -28,15 +28,10 @@ use crate::role::RoleService;
 use crate::user::{AccountFacts, NewUser, UserChanges, UserService, UserStatus};
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
-    routes![
-        list_users,
-        create_user,
-        get_user,
-        update_user,
-        delete_user,
-        request_registration,
-        set_user_password
-    ]
+    routes![list_users, create_user, get_user, update_user, request_registration, set_user_password]
+        // Nhân sự xoá tài khoản theo yêu cầu xoá dữ liệu của người đó: có hạn luật định, nên chạy cả khi khách chỉ đọc
+        // (Luật 91/2025/QH15 Điều 4 khoản 1).
+        .merge(routes![delete_user].allowed_while_read_only())
 }
 
 /// The first password of an account.

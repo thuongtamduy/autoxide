@@ -25,6 +25,7 @@ pub struct Subscription {
     pub(super) event: &'static str,
     pub(super) handler: Arc<dyn EventHandler>,
     optional: bool,
+    pub(super) while_read_only: bool,
 }
 
 impl Subscription {
@@ -32,7 +33,7 @@ impl Subscription {
     pub const ALL: &'static str = "*";
 
     pub fn new(event: &'static str, handler: Arc<dyn EventHandler>) -> Self {
-        Subscription { event, handler, optional: false }
+        Subscription { event, handler, optional: false, while_read_only: false }
     }
 
     /// Like [`new`](Self::new), but for events of a module that MAY NOT be installed:
@@ -40,7 +41,17 @@ impl Subscription {
     /// level instead of failing startup. Used when a module registered earlier listens to a module registered
     /// later (e.g. `notifications` listens to `notes.note_created`).
     pub fn optional(event: &'static str, handler: Arc<dyn EventHandler>) -> Self {
-        Subscription { event, handler, optional: true }
+        Subscription { event, handler, optional: true, while_read_only: false }
+    }
+
+    /// Receives the event also while the tenant's plan makes it read-only (a suspended subscription), when the other
+    /// subscriptions of the module are skipped: such an event is not delivered later. Only for work the law requires
+    /// at any time, like [`Routes::allowed_while_read_only`](crate::http::Routes::allowed_while_read_only). Not needed
+    /// for [`USER_DELETED`](crate::privacy::USER_DELETED), which no plan holds back.
+    #[must_use]
+    pub fn allowed_while_read_only(mut self) -> Self {
+        self.while_read_only = true;
+        self
     }
 
     pub fn event(&self) -> &'static str {

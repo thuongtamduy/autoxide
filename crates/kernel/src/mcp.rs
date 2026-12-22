@@ -204,6 +204,7 @@ pub struct Tool {
     /// Short human-readable name for UIs (MCP `title`); derived from the name when not declared.
     title: Option<&'static str>,
     read_only: bool,
+    while_read_only: bool,
     destructive: bool,
     /// Calling it again with the same arguments changes nothing more (MCP `idempotentHint`).
     idempotent: bool,
@@ -264,6 +265,7 @@ impl Tool {
             requires_replaced: None,
             title: None,
             read_only: false,
+            while_read_only: false,
             destructive: false,
             idempotent: false,
             open_world: false,
@@ -407,6 +409,13 @@ impl Tool {
         self
     }
 
+    /// The tool also writes while the tenant is read-only: only for what the law requires, and only when its REST
+    /// endpoint is marked too (`Routes::allowed_while_read_only`, same service, same permission).
+    pub fn allowed_while_read_only(mut self) -> Self {
+        self.while_read_only = true;
+        self
+    }
+
     /// A short human-readable name shown by MCP clients (`title`), in English, e.g. `"Create note"`.
     /// Without it the title is made from the name (`create_note` → `Create note`).
     pub fn titled(mut self, title: &'static str) -> Self {
@@ -470,6 +479,12 @@ impl Tool {
 
     pub fn is_read_only(&self) -> bool {
         self.read_only
+    }
+
+    /// Whether a read-only tenant may call the tool: it reads, or is marked with
+    /// [`allowed_while_read_only`](Self::allowed_while_read_only).
+    pub(crate) fn runs_while_read_only(&self) -> bool {
+        self.read_only || self.while_read_only
     }
 
     /// The title shown by MCP clients: the declared one, or one made from the short name.

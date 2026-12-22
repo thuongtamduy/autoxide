@@ -400,7 +400,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Tên và đăng ký.** Event `<module>.<việc>`, payload JSON; nghe event không ai khai là lỗi khởi động. Payload không
   bao giờ chứa mật khẩu, hash, secret, token, API key.
 - **Giao từng bên nhận độc lập**: bên lỗi không chặn bên sau, thử lại / dead-letter riêng bên đó; event `NEVER_GIVE_UP`
-  (xoá người dùng, thu hồi truy cập / API key / OAuth) không bao giờ vào dead-letter. Lỗi tra khách tạm thời thì hoãn,
+  (xoá người dùng, xoá chủ thể, thu hồi truy cập / API key / OAuth) không bao giờ vào dead-letter. Lỗi tra khách tạm thời thì hoãn,
   không đánh dấu hỏng (mất event vì lỗi tạm). Đã giao xoá sau 7 ngày; dead-letter giữ 90 ngày để người vận hành xem.
 - **Không giữ thứ tự.** Giao ít nhất một lần và không theo thứ tự, kể cả event của cùng một bản ghi: lượt giao lỗi
   thử lại riêng trong khi event sau đi tiếp, nhiều tiến trình cùng giao, id lấy lúc ghi chứ không lúc commit. Bên nhận
@@ -761,8 +761,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Idempotency và chống ghi đè
 - **`Idempotency-Key` cho `POST/PUT/PATCH/DELETE` mọi endpoint, ở lớp HTTP, chỉ request đã xác thực;** phạm vi = khách +
-  người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx, 429 / 408, lệnh agent đang chờ duyệt và response
-  `no-store` không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
+  người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx, 429 / 408, lệnh agent đang chờ duyệt, response
+  `no-store` và lời từ chối vì trạng thái khách sẽ qua (`tenant_read_only`, `module_not_enabled`) không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
 - **Key bắt buộc với `POST` của người đã đăng nhập** (`400 idempotency_key_required`) ở thao tác có `x-permissions`;
   endpoint công khai (SCIM, OAuth, webhook…) giữ key tuỳ chọn. SDK tự sinh key cho mỗi `POST`.
   Vì: `POST` là method duy nhất không idempotent (RFC 9110 §9.2.2); `PATCH` ở đây đặt giá trị và nhận `If-Match`.
@@ -1554,6 +1554,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu
   handler.
 - **Phân quyền quản trị người dùng chốt ở service `UserAdmin`**; REST và MCP gọi chung, không kiểm riêng ở handler.
+- **Nhân sự xoá được tài khoản người dùng cuối** (22/12/2026, do AI chọn): `DELETE /auth/end-users/{id}`, tool
+  `auth.delete_end_user`, cùng permission `auth.end_users.manage` với đổi / khoá nhưng phải giữ ở nút gốc, đòi step-up, agent cần người duyệt, đi
+  cùng đường với tự xoá (`UserService::delete`). Vì: người gửi yêu cầu xoá bằng giấy hay trực tiếp không tự đăng nhập xoá.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá; do AI rà, nguồn ở mục "Căn cứ và phạm vi", chương Dữ liệu cá nhân).
+- **Xoá tài khoản dọn cả lời mời gửi tới email ĐÃ xác minh của người đó** (và lời mời họ đã nhận), mã đồng ý và phiên "xem
+  như" (22/12/2026, do AI chọn). Vì: email chưa xác minh chỉ là lời khai; xoá theo nó thì ai cũng huỷ được lời mời của
+  người khác bằng cách đăng ký rồi tự xoá. Giới hạn: tài khoản chưa xác minh thì lời mời còn chờ ở lại tới hạn dọn.
 - **Xoá tài khoản người khác và mở lại tài khoản bị vô hiệu đòi step-up.**
 - **Ngôn ngữ mail của tool MCP** = tham số `language` → locale người gọi → `en`, như REST.
 
@@ -2259,6 +2266,29 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chỉ nhân sự khách nền tảng quản lý khách và gói** (`require_platform`), vì admin khách nào cũng có mọi permission.
   `contribute::<dyn TenantSeed>` phải idempotent (tạo khách chạy lại được).
 - **Module bị gói tắt**: route 403, job hoãn không tính lượt thử, event bỏ qua. Module nền không nên để gói tắt.
+  Ngoại lệ: `auth.user_deleted` luôn tới module đăng ký đúng tên đó, kể cả gói không có module hay gói chỉ đọc, thử lại
+  tới khi xong. Vì: event bị bỏ qua không giao lại, nên dữ liệu của người đã xoá sẽ nằm lại mãi. Người không có tài khoản
+  không đi đường event: `privacy` gọi thẳng `SubjectData` của mọi module, không hỏi gói (mục "Xuất / xoá người không có
+  tài khoản ở mọi module"); `privacy.subject_erased` chỉ là dấu kiểm toán, giao như event thường.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá; do AI rà, nguồn ở mục "Căn cứ và phạm vi", chương Dữ liệu cá
+  nhân).
+- **Việc luật bắt buộc vẫn chạy khi khách chỉ đọc** (22/12/2026, do AI chọn): một dấu `allowed_while_read_only()` trên
+  `Routes`, `Tool`, `JobRegistration`, `Subscription` gỡ cả chỉ đọc do người vận hành lẫn chỉ đọc do gói; module nào
+  cũng khai cùng cách. Chỉ cho việc người ta có quyền làm bất cứ lúc nào và việc làm nốt quyền đó (rút đồng ý, huỷ nhận,
+  xoá / gỡ theo yêu cầu, link xác nhận trong thư), và sổ sách luật đặt hạn (sự cố dữ liệu). Chỉ gỡ "chỉ đọc": đăng nhập,
+  permission, khách tạm khoá, module ngoài gói vẫn chặn. Đang đánh dấu: `auth` tự xoá tài khoản (và xác minh lại để
+  xoá), nhân sự xoá tài khoản nhân sự khác hay người dùng cuối; `notifications` huỷ nhận, tắt loại tin; `mail` chặn địa
+  chỉ, ghi khiếu nại / dội; `privacy` rút đồng ý, yêu cầu của chủ thể, nhân sự xử lý yêu cầu và xoá chủ thể, sổ sự cố.
+  Tool MCP chỉ đánh dấu khi route cùng service, cùng permission đã đánh dấu: `auth.delete_user`, `auth.delete_end_user`,
+  ba tool ghi sổ sự cố.
+  Route nhận cả hai chiều (cho / rút, bật / tắt) tự gọi `TenantDirectory::ensure_writable` cho chiều cho / bật.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền),
+  Điều 23 khoản 1, 3 (báo vi phạm trong 72 giờ); NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi). Do
+  AI rà, nguồn ở mục "Căn cứ và phạm vi" (chương Dữ liệu cá nhân) và "Căn cứ chống thư rác" (`mail`).
+  Giới hạn: vẫn chặn, người vận hành phải mở ghi để làm: tool MCP ghi khác (dùng REST), duyệt lệnh của AI agent, lệnh
+  xoá qua SCIM, xoá bản ghi dội (cũng là gỡ chặn), ghi ngày sinh của chủ thể, hồ sơ của `privacy`. Lệnh của agent cần
+  duyệt vẫn được nhận (202) nhưng hết hạn nếu khách không được mở ghi kịp. Kernel không biết nhân sự xoá tài khoản vì lý do
+  gì, nên lệnh xoá nào cũng chạy (vẫn đòi permission và xác nhận lại).
 - **Tạm khoá tách khỏi chỉ đọc**: khách chỉ đọc vẫn cho đăng nhập, đặt lại mật khẩu, link trong thư, rút đồng ý.
 - **Thứ tự từ chối như nhau ở REST và MCP**, lỗi không tự hết trước `quota_exhausted`, vì 429 + `Retry-After` hứa "chờ
   là được".
@@ -2454,8 +2484,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   áp vào khách nào (REST / `record`: `404 mail.message_not_found`; `record_for_message`: `None`). Riêng REST / `record`
   khi token đúng là khách gọi mà nhật ký không còn bản đã gửi tới địa chỉ đó (đã dọn theo hạn giữ, thư xếp hàng trước
   bản này): ghi theo địa chỉ như phản hồi không nêu thư, vì khiếu nại là lời từ chối phải chặn ngay (NĐ 91/2020 Điều 13 khoản 4) và chỉ chạm
-  sổ của chính khách gọi; `record_for_message` thì bỏ (không kiểm được địa chỉ thuộc thư). `record_for_message` không ghi vào
-  khách chỉ đọc (`TenantDirectory::ensure_writable`, như không gán được) và chỉ dành cho bộ nối của SMTP chung của server;
+  sổ của chính khách gọi; `record_for_message` thì bỏ (không kiểm được địa chỉ thuộc thư). Khách chỉ đọc vẫn nhận phản hồi (REST lẫn
+  `record_for_message`): lời từ chối phải chặn ngay, và thư của khách đó vẫn đang được gửi. `record_for_message` chỉ
+  dành cho bộ nối của SMTP chung của server;
   bộ nối của nhà cung cấp thuộc một khách gọi `record(khách)`. Bộ nối SMTP chung (không
   biết khách) gọi `MailFeedback::record_for_message` trong process, khách lấy qua `TenantDirectory::resolve_link_token`
   (lý do `mail.feedback_routing`). Vì: `Message-ID` là header nhà cung cấp và thư báo dội (RFC 3464) đều trả lại, không
@@ -2945,8 +2976,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `PUT /me/preferences`, actor hệ thống). Token = `link_token` của kernel (khách lấy từ token, lý do xuyên khách
   `notifications.unsubscribe`) + ID người dùng, 8 hex băm khoá loại tin, 32 hex HMAC-SHA256 (khoá `derive_for(khách,
   "notifications.unsubscribe")`, nhận cả khoá cũ sau đổi khoá gốc); không hạn dùng (thư cũ vẫn huỷ được, token chỉ tắt
-  đúng một loại email của một người); chỉ `POST` (trình quét link GET không huỷ); khách chỉ đọc → 403
-  (`TenantDirectory::ensure_writable`); tài khoản đã xoá → trả như thành công, không ghi (không tạo lại dữ liệu gắn ID người đã
+  đúng một loại email của một người); chỉ `POST` (trình quét link GET không huỷ); khách chỉ đọc vẫn
+  huỷ được (`allowed_while_read_only`; người nhận từ chối bất cứ lúc nào, NĐ 91/2020/NĐ-CP Điều 13 khoản 4); tài khoản đã xoá → trả như thành công, không ghi (không tạo lại dữ liệu gắn ID người đã
   xoá). Không có link: tin bảo mật, tin tới địa chỉ thô, mail tổng hợp, `AUTOXIDE_HTTP_PUBLIC_URL` chưa đặt hay không
   `https` (RFC 8058). Link dùng địa chỉ máy chủ, không `kernel.public_url` của khách (đó là giao diện).
   Giới hạn: ai có thư (người nhận chuyển tiếp thư) tắt được email loại đó của người nhận — chỉ một kênh, bật lại được.
@@ -3066,7 +3097,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   thoại hay bản ghi người góp `privacy::SubjectData` (`export`, `erase`), kể cả khi tắt (`DormantContext::subject_data`).
   `privacy` gọi mọi module khi nhân sự xuất (`POST /subjects/{id}/export`) hay xoá (`POST /subjects/{id}/erase`); module
   ngoài không nghe `privacy.subject_erased` để xoá. Nhân sự nêu lại giá trị (`value`), service so với mã băm rồi mới chuyển cho module; không nêu thì dùng địa chỉ
-  của chính người đó còn giữ trong yêu cầu của họ; không ai còn biết thì `skip_modules: true` (chỉ phần của `privacy`).
+  của chính người đó còn giữ trong yêu cầu của họ; không ai còn biết thì `skip_modules: true` (chỉ phần của `privacy`; dữ liệu
+  ở module khác ở lại, không có tin nào báo chúng xoá sau). Bản ghi người (`contact`) thì ID đã biết nên luôn hỏi module, kể cả khi
+  gửi `skip_modules`.
   Module xoá trước, dòng chủ thể sau cùng: module nào lỗi thì chủ thể còn nguyên, gọi lại đúng lệnh đó.
   Lỗi của module trả thành một lỗi tạm `503 kernel.subject_data_failed` chỉ nêu tên module (câu lỗi của module có thể lỡ
   mang địa chỉ; lỗi 4xx thì lớp idempotency lưu và phát lại cho lần gọi tiếp). Người có hai dòng chủ thể (xoay khoá mà

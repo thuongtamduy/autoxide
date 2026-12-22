@@ -285,7 +285,7 @@
   "text:Platform tenant only: grant platform staff time-limited access to a tenant's data for support, with a reason; see and revoke those grants.": "Chỉ ở khách nền tảng: cấp cho nhân sự nền tảng quyền vào dữ liệu một khách có thời hạn để hỗ trợ, kèm lý do; xem và thu hồi các lần cấp đó.",
   "text:Read notes.": "Đọc ghi chú.",
   "text:Read users.": "Xem người dùng.",
-  "text:Rename, disable and enable end-user accounts of the tenant.": "Đổi tên, khoá và mở khoá tài khoản người dùng cuối của khách.",
+  "text:Rename, disable, enable and delete end-user accounts of the tenant.": "Đổi tên, khoá, mở khoá và xoá tài khoản người dùng cuối của khách.",
   "text:Revoke a platform staff support access to this tenant that is still running (not one granted for a request of a competent authority).": "Thu hồi quyền vào hỗ trợ còn hạn của nhân sự nền tảng vào khách này (trừ lần cấp theo yêu cầu của cơ quan có thẩm quyền).",
   "text:See the passkeys of other users (name, when added and last used; never key material).": "Xem passkey của người dùng khác (tên, lúc thêm và lần dùng gần nhất; không bao giờ có dữ liệu khoá).",
   "text:See and remove the passkeys of other users. Give it only to people who handle account recovery.": "Xem và gỡ passkey của người dùng khác. Chỉ cấp cho người lo khôi phục tài khoản.",

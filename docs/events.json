@@ -6963,7 +6963,7 @@
             "description": "An ended view-as session.",
             "properties": {
               "ended_by": {
-                "description": "`actor`, `target` when the end user withdrew consent, or `revoked`.",
+                "description": "`actor`, `target` when the end user withdrew consent, or `revoked` (e.g. one of the two accounts was deleted).",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -9661,7 +9661,7 @@
                 "x-autoxide-untrusted": true
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {
@@ -10276,7 +10276,7 @@
                 "x-autoxide-untrusted": true
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {

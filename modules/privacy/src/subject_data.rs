@@ -34,6 +34,7 @@ pub(crate) struct Reach {
     /// Email / số điện thoại của chủ thể, như người gọi gõ.
     pub value: Option<String>,
     /// Bỏ qua các module khác: không ai còn biết giá trị, hay mã băm không kiểm được nữa (khách đã gộp, khoá cũ đã gỡ).
+    /// Không áp cho bản ghi người (`contact`): ID đã biết.
     pub skip_modules: bool,
 }
 
@@ -185,9 +186,10 @@ impl PrivacyService {
             return Err(subject_is_user(subject.subject_id));
         }
         let refused = |problem: FieldError| Err(Error::validation(vec![problem]));
-        if reach.skip_modules {
+        // Bản ghi người: ID đã lưu, luôn hỏi được module khác, nên `skip_modules` không có gì để bỏ qua.
+        if reach.skip_modules && subject.kind != CONTACT {
             return match reach.value {
-                // Bản ghi người: ID đã lưu nên vẫn gom đủ dòng. Email / số điện thoại: không có giá trị để tìm dòng khác.
+                // Không có giá trị để tìm dòng khác của người đó.
                 None => Ok(Found {
                     person: None,
                     rows: self.rows_of(tenant, subject, Vec::new()).await?,

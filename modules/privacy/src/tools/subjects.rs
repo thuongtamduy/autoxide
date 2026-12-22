@@ -52,7 +52,7 @@ pub(crate) struct SubjectDataInput {
     #[schema(write_only)]
     value: Option<String>,
     /// `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
-    /// subject of a merged tenant).
+    /// subject of a merged tenant). No effect for kind `contact`, whose id is known.
     skip_modules: Option<bool>,
 }
 

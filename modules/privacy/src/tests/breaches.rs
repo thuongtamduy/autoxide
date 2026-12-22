@@ -11,7 +11,7 @@ fn at(value: &Value) -> Timestamp {
     Timestamp::parse_rfc3339(value.as_str().unwrap()).unwrap()
 }
 
-fn breach(special_data: bool) -> Value {
+pub(super) fn breach(special_data: bool) -> Value {
     json!({
         "title": "Exported customer list sent to a wrong address",
         "description": "On 5 June a staff member emailed the customer list to an outside address.",

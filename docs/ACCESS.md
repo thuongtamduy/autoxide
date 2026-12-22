@@ -119,7 +119,7 @@ access, role activation); changing the support access mode; opening view-as; any
 never asked); settings `auth.step_up`, `auth.step_up_permissions`, `auth.api_keys.require_approval`, provider
 connections, `kernel.public_url`, `auth.link.*`, `auth.passkey_rp_id`; another user's first password
 (`PUT /users/{id}/password`), turning off their MFA (`DELETE /users/{id}/mfa`), deleting their account
-(`DELETE /users/{id}`), enabling a disabled account (`PATCH /users/{id}`, `PATCH /end-users/{id}`); creating a webhook endpoint or changing its `url` / `events` (`webhooks.manage` is
+(`DELETE /users/{id}`, `DELETE /end-users/{id}`), enabling a disabled account (`PATCH /users/{id}`, `PATCH /end-users/{id}`); creating a webhook endpoint or changing its `url` / `events` (`webhooks.manage` is
 `sensitive_data`). An automation rule never does these (403 `step_up_not_automatable`). Protect exports or reads by
 adding their permissions to `auth.step_up_permissions`.
 
