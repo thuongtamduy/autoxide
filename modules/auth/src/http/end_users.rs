@@ -1,4 +1,4 @@
-//! Tài khoản người dùng cuối của khách: xem, đổi tên, khoá / mở. Không có role, không permission;
+//! Tài khoản người dùng cuối của khách: xem, đổi tên, khoá / mở, xoá. Không có role, không permission;
 //! nhân sự quản lý qua `/users`.
 
 use autoxide_kernel::time::Timestamp;
@@ -7,7 +7,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::{Principal, Realm};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
-    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
@@ -24,7 +24,10 @@ use crate::permissions::{END_USERS_MANAGE, END_USERS_READ};
 use crate::user::{UserChanges, UserStatus};
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    // Xoá theo yêu cầu xoá dữ liệu của người đó: có hạn luật định, chạy cả khi khách chỉ đọc (Luật 91/2025/QH15 Điều 4
+    // khoản 1).
     routes![list_end_users, get_end_user, update_end_user]
+        .merge(routes![delete_end_user].allowed_while_read_only())
 }
 
 /// An end-user account of the tenant.
@@ -229,6 +232,38 @@ pub(crate) async fn update(
     let masked = super::users::masked_for(principal, user.id)?;
     let personal = !masked || user.id == principal.user_id();
     Ok((EndUserResponse::shown(principal, personal, user), masked))
+}
+
+/// Delete an end-user account and everything it owns.
+///
+/// For a person who asks to have their data deleted; signed in, they do it themselves with `DELETE /api/v1/auth/me`.
+/// Requires `auth.end_users.manage` and a recent sign-in (step-up). Data kept by other modules is deleted shortly after.
+/// This cannot be undone; to only stop someone from signing in, disable the account with
+/// `PATCH /api/v1/auth/end-users/{id}` instead. Also works while the tenant is read-only.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
+#[endpoint(
+    delete,
+    path = "/end-users/{id}",
+    permission = "auth.end_users.manage", approval = "agent",
+    operation_id = "delete_end_user",
+    params(("id" = Uuid, Path, description = "Id of the end-user account.")),
+    responses(
+        (status = 204, description = "The account was deleted."),
+        (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
+        (status = 403, description = "Missing permission `auth.end_users.manage`; code `permission_denied`.", body = Problem),
+        (status = 404, description = "No end-user account has this id; code `auth.end_user_not_found`. A staff account is deleted with `DELETE /api/v1/auth/users/{id}`.", body = Problem),
+    )
+)]
+async fn delete_end_user(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+) -> Result<NoContent, Error> {
+    principal.require(&END_USERS_MANAGE)?;
+    super::users::user_admin(&state).delete_end_user(&tenant, &principal, id).await?;
+    Ok(NoContent)
 }
 
 #[cfg(test)]

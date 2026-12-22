@@ -1548,6 +1548,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu
   handler.
 - **Phân quyền quản trị người dùng chốt ở service `UserAdmin`**; REST và MCP gọi chung, không kiểm riêng ở handler.
+- **Nhân sự xoá được tài khoản người dùng cuối** (22/12/2026, do AI chọn): `DELETE /auth/end-users/{id}`, tool
+  `auth.delete_end_user`, cùng permission `auth.end_users.manage` với đổi / khoá, đòi step-up, agent cần người duyệt, đi
+  cùng đường với tự xoá (`UserService::delete`). Vì: người gửi yêu cầu xoá bằng giấy hay trực tiếp không tự đăng nhập xoá.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá; do AI rà, nguồn ở mục "Căn cứ và phạm vi", chương Dữ liệu cá nhân).
 - **Xoá tài khoản người khác và mở lại tài khoản bị vô hiệu đòi step-up.**
 - **Ngôn ngữ mail của tool MCP** = tham số `language` → locale người gọi → `en`, như REST.
 
@@ -2263,9 +2267,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   cũng khai cùng cách. Chỉ cho việc người ta có quyền làm bất cứ lúc nào và việc làm nốt quyền đó (rút đồng ý, huỷ nhận,
   xoá / gỡ theo yêu cầu, link xác nhận trong thư), và sổ sách luật đặt hạn (sự cố dữ liệu). Chỉ gỡ "chỉ đọc": đăng nhập,
   permission, khách tạm khoá, module ngoài gói vẫn chặn. Đang đánh dấu: `auth` tự xoá tài khoản (và xác minh lại để
-  xoá), nhân sự xoá tài khoản nhân sự khác; `notifications` huỷ nhận, tắt loại tin; `mail` chặn địa chỉ, ghi khiếu nại /
-  dội; `privacy` rút đồng ý, yêu cầu của chủ thể, nhân sự xử lý yêu cầu và xoá chủ thể, sổ sự cố.
-  Tool MCP chỉ đánh dấu khi route cùng service, cùng permission đã đánh dấu: `auth.delete_user`, ba tool ghi sổ sự cố.
+  xoá), nhân sự xoá tài khoản nhân sự khác hay người dùng cuối; `notifications` huỷ nhận, tắt loại tin; `mail` chặn địa
+  chỉ, ghi khiếu nại / dội; `privacy` rút đồng ý, yêu cầu của chủ thể, nhân sự xử lý yêu cầu và xoá chủ thể, sổ sự cố.
+  Tool MCP chỉ đánh dấu khi route cùng service, cùng permission đã đánh dấu: `auth.delete_user`, `auth.delete_end_user`,
+  ba tool ghi sổ sự cố.
   Route nhận cả hai chiều (cho / rút, bật / tắt) tự gọi `TenantDirectory::ensure_writable` cho chiều cho / bật.
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền),
   Điều 23 khoản 1, 3 (báo vi phạm trong 72 giờ); NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi). Do

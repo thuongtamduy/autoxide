@@ -175,6 +175,23 @@ async fn khach_chi_doc_moi_duong_dang_nhap_nhu_nhau() {
         assert_eq!(answer.structured_content.unwrap()["code"], "tenant_read_only");
         let answer = client.call_tool(tool("auth.delete_user", id)).await.unwrap();
         assert_ne!(answer.is_error, Some(true), "{answer:?}");
+        // Người dùng cuối: như nhân sự.
+        let mut asked = Vec::new();
+        for email in ["buyer1@example.com", "buyer2@example.com"] {
+            let user =
+                NewUser { email: email.to_owned(), name: "Asked".to_owned(), password: None };
+            let user = services.users.create_end_user(&tenant, Actor::system(), user).await;
+            asked.push(user.unwrap().id);
+        }
+        let path = format!("/api/v1/auth/end-users/{}", asked[0]);
+        let answer = app.request(Method::DELETE, &path).token(token).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::NO_CONTENT, "{}", answer.text());
+        let id = json!({"id": asked[1]});
+        let answer = client.call_tool(tool("auth.delete_end_user", id)).await.unwrap();
+        assert_ne!(answer.is_error, Some(true), "{answer:?}");
+        for id in asked {
+            assert!(services.users.get_latest(&tenant, id).await.unwrap().is_none());
+        }
         client.cancel().await.unwrap();
         for email in ["one@alpha.example", "two@alpha.example"] {
             assert!(services.users.find_by_email(&tenant, email).await.unwrap().is_none());

@@ -193,6 +193,7 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
             ),
             ("auth.create_invitation", json!({"email": "x@example.com", "role_ids": []})),
             ("auth.delete_user", json!({"id": user})),
+            ("auth.delete_end_user", json!({"id": user})),
             ("auth.delete_service_account", json!({"id": id})),
             ("auth.set_guardrail", json!({"tenant_id": id, "max_permissions": []})),
         ] {

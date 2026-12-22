@@ -1,5 +1,6 @@
-//! Xoá hẳn một tài khoản: người thật qua `DELETE /users/{id}`, tài khoản dịch vụ qua `DELETE /service-accounts/{id}`.
-//! Một đường cho cả hai (tách khỏi `service.rs` theo trách nhiệm): dữ liệu đi kèm và event cho module khác như nhau.
+//! Xoá hẳn một tài khoản: nhân sự qua `DELETE /users/{id}`, người dùng cuối qua
+//! `DELETE /end-users/{id}`, chính mình qua `DELETE /me`, tài khoản dịch vụ qua `DELETE /service-accounts/{id}`.
+//! Một đường cho tất cả (tách khỏi `service.rs` theo trách nhiệm): dữ liệu đi kèm và event cho module khác như nhau.
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;

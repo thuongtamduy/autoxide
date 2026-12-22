@@ -108,14 +108,35 @@ impl<'a> UserAdmin<'a> {
         expected: Option<Timestamp>,
     ) -> Result<User, Error> {
         principal.require(&END_USERS_MANAGE)?;
-        let found = self.users.get_latest(tenant, id).await?;
-        if !found.as_ref().is_some_and(|user| user.realm == Realm::EndUser) {
-            return Err(end_user_not_found(id));
-        }
+        self.require_end_user(tenant, id).await?;
         self.require_fresh_to_enable(tenant, principal, &END_USERS_MANAGE, id, changes.disabled)
             .await?;
         require_personal_ready(principal, id)?;
         self.users.update(tenant, Actor::from(principal), id, changes, expected).await
+    }
+
+    /// Xoá hẳn tài khoản người dùng cuối `id` (`DELETE /end-users/{id}`, tool `delete_end_user`): họ yêu cầu xoá dữ liệu
+    /// bằng giấy hay trực tiếp. Cùng đường với tự xoá (event cho mọi module); đòi xác nhận lại như xoá nhân sự.
+    pub(crate) async fn delete_end_user(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        principal.require(&END_USERS_MANAGE)?;
+        self.require_end_user(tenant, id).await?;
+        principal.require_fresh(&END_USERS_MANAGE)?;
+        self.users.delete(tenant, Actor::from(principal), id).await
+    }
+
+    /// `auth.end_user_not_found` khi `id` không phải người dùng cuối của khách (nhân sự: quản lý ở `/users`).
+    async fn require_end_user(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
+        let found = self.users.get_latest(tenant, id).await?;
+        if found.is_some_and(|user| user.realm == Realm::EndUser) {
+            Ok(())
+        } else {
+            Err(end_user_not_found(id))
+        }
     }
 
     /// `Ok` khi `id` không phải tài khoản dịch vụ (người thật, hay không có — bước sau báo 404 như thường); tài khoản

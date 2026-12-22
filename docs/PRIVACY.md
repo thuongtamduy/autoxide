@@ -225,7 +225,8 @@ Staff find their work with filters on `GET /requests` (and MCP `list_requests`):
 deadline first). `access` / `provide` are answered with the person's own export (`POST /requests/{id}/export`,
 `privacy.requests.export`, audited; an AI agent's call waits for a person's approval).
 
-`delete` is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}` or `DELETE /api/v1/auth/me`): the
+`delete` is carried out by deleting the account (`DELETE /api/v1/auth/end-users/{id}` for an end user,
+`DELETE /api/v1/auth/users/{id}` for staff, or the person's own `DELETE /api/v1/auth/me`): the
 `auth.user_deleted` event closes the person's open requests (`delete` → `completed`, others → `cancelled`), erases
 their free text (every request's `resolution` becomes "The account and its data were deleted." and
 `subject_deleted_at` is set) and drops their current consents. The consent history stays, holding only the person's id. Other
