@@ -514,6 +514,9 @@ async fn doi_hay_xoa_so_co_thu_bao_mat_chi_dang_che() {
         // Khoá tài khoản bỏ số: chủ không tự làm, không gửi thư.
         let locked = json!({"before": {"phone": NUMBER}, "after": {"reason": "locked_out"}});
         handler.handle(&event("auth.phone_removed", locked)).await.unwrap();
+        // Chủ tự chứng minh đúng số quản trị viên đã đặt: số không đổi, không có thư.
+        let proved = json!({"before": {"phone": NUMBER}, "after": {"phone": NUMBER, "by_administrator": false}});
+        handler.handle(&event("auth.phone_verified", proved)).await.unwrap();
         let mails = services.mails.sent();
         assert_eq!(mails.len(), 2, "{mails:?}");
         assert_eq!(mails[0].subject, "The phone number of your account changed");

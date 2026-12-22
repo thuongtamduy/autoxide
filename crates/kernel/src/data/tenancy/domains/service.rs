@@ -384,12 +384,13 @@ impl TenantDomains {
             .ok_or_else(tenant_domain_not_found)
     }
 
-    /// Row `id` of tenant `tenant` (including revoked ones); a row of another tenant counts as "not found".
+    /// Row `id` of tenant `tenant` (including revoked ones); a row of another tenant counts as "not found". The latest
+    /// committed state: `verify`, `revoke` and `assign_org` decide from it whether to write.
     async fn find_owned(&self, tenant: &TenantContext, id: Uuid) -> Result<DomainRow, Error> {
         let plane = plane(self.control());
         plane
             .tenant(tenant.id())
-            .read()
+            .read_latest()
             .find::<DomainRow>()
             .filter(DomainRow::ID.eq(id))
             .one()

@@ -511,7 +511,10 @@ impl SecurityMail {
             }
             name if name == <events::PhoneVerified as Event>::NAME => {
                 // SMS của tài khoản đi tới số mới: kẻ chiếm phiên (hay quản trị viên) đổi số thì chủ phải biết. Chỉ dạng
-                // che của số trong thư.
+                // che của số trong thư. Chủ tự chứng minh đúng số quản trị viên đã đặt hộ: số không đổi, không có gì để báo.
+                if payload["before"]["phone"] == payload["after"]["phone"] {
+                    return Ok(None);
+                }
                 params.push(("phone", masked_phone(&payload["after"]["phone"])));
                 (subject_user(event), PHONE_VERIFIED, default_dedupe)
             }

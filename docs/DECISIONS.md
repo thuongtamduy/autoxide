@@ -2134,7 +2134,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: extractor chứ không phải hàm trên `TenantContext`, vì ngữ cảnh khách còn đi vào job, event và cache — ở đó không có
   "tên miền của request", câu trả lời rỗng dễ bị hiểu nhầm là "cả khách". Đọc từ ảnh chụp tên miền có sẵn (không thêm
   câu truy vấn); chủ và nút lấy từ cùng một dòng rồi so với khách của request, nên khách chọn bằng header trên tên miền
-  của khách khác không nhận được nút đó. Gắn / gỡ nút bỏ ảnh chụp ngay ở máy chủ đó.
+  của khách khác không nhận được nút đó. Gắn / gỡ nút bỏ ảnh chụp ngay ở máy chủ đó, và lượt đọc kế tiếp
+  đọc primary (bản sao trễ không đưa nút cũ trở lại).
   Header `Autoxide-Tenant` nêu đúng khách của tên miền thì vẫn là website của tên miền (client hay gửi kèm header).
   Gộp khách: tên miền không gắn nút của khách bị gộp theo nút gốc cũ của khách đó, để website của họ không thành
   website của cả khách nhận.

@@ -419,7 +419,8 @@ pub(crate) struct VerifiedPhone {
 /// Payload of `auth.phone_verified`.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct PhoneVerified {
-    /// The verified number it replaced; absent when the account had none.
+    /// The verified number it replaced; absent when the account had none. The same number as `after.phone` when the
+    /// owner verified the number an administrator had set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub before: Option<PhoneSnapshot>,
     /// The new verified number.

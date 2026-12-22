@@ -32,7 +32,8 @@ use crate::tenancy::TenantContext;
 /// }
 /// ```
 //
-// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
+// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`. Hợp đồng ổn định: hàm thêm sau (định danh điện tử…) phải có thân
+// mặc định, không thì vỡ module / đồ giả đang cài trait.
 #[async_trait::async_trait]
 pub trait AccountVerification: Send + Sync {
     /// How the current verified phone number of account `user_id` of tenant `tenant` was verified. `None`: the
@@ -83,9 +84,10 @@ impl PhoneVerification {
     }
 
     /// The owner proved a mobile number of Vietnam: what Vietnamese law asks of a social network account before it
-    /// may post, comment or share (Decree 147/2024/ND-CP, Article 23.3.e and Article 27.3.b). The law asks more in
-    /// some cases (selling by livestream, linking the account to electronic identification): those are the
-    /// module's to check.
+    /// may post, comment or share (Decree 147/2024/ND-CP, Article 23.3.e and Article 27.3.b). The law also has cases
+    /// this does not cover, for the module to handle: a person without a Vietnamese mobile number is verified by
+    /// their personal identification number instead, selling by livestream needs that number, and accounts are to be
+    /// linked to electronic identification. One number may verify several accounts.
     pub const fn owner_proved_vietnam_mobile(self) -> bool {
         self.by_owner && self.vietnam_mobile
     }

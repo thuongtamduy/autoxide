@@ -10,14 +10,15 @@
 //! - [`VerifiedDomains::invalidate`] (a domain was verified, revoked, failed, moved or attached to another unit on
 //!   this server) drops
 //!   the snapshot at once and bumps a generation number: a read that started before the change does not
-//!   store its now-stale result.
+//!   store its now-stale result. The next read comes from the primary, not a read replica that may not have the
+//!   change yet (and would put the old answer back for a whole TTL); later refreshes use the replica as usual.
 //! - A read that takes longer than [`READ_TIMEOUT`] (a hung control database) counts as failed.
 //! - A failed read is remembered for [`FAILURE_PAUSE`]: while the control database does not answer, waiting
 //!   requests fail at once (CORS refused, fail closed) instead of each one querying again in turn.
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -88,6 +89,8 @@ pub(crate) struct VerifiedDomains {
     failed_at: Mutex<Option<Instant>>,
     /// Bumped by every invalidation.
     generation: AtomicU64,
+    /// An invalidation happened since the snapshot was last stored: read the primary.
+    changed: AtomicBool,
     /// Number of reads of the table (for tests: a burst of requests causes one read).
     reads: AtomicU64,
     /// Only one party reads at a time.
@@ -101,7 +104,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl VerifiedDomains {
     /// The snapshot, reading `control` when it is missing or older than `ttl`.
     pub(crate) async fn known(&self, control: &Database, ttl: Duration) -> Result<Snapshot, Error> {
-        self.known_with(ttl, || read(control)).await
+        self.known_with(ttl, || read(control, self.changed.load(Ordering::SeqCst))).await
     }
 
     /// Like [`known`](Self::known), with the read of the table given (tests stand in a read that hangs).
@@ -143,6 +146,7 @@ impl VerifiedDomains {
         let mut snapshot = lock(&self.snapshot);
         if self.generation.load(Ordering::SeqCst) == generation {
             *snapshot = Some((Instant::now(), map));
+            self.changed.store(false, Ordering::SeqCst);
         }
     }
 
@@ -151,6 +155,7 @@ impl VerifiedDomains {
         // Tăng thế hệ trong cùng khoá với lúc lưu: lượt đọc cũ không thể lưu sau dòng này.
         let mut snapshot = lock(&self.snapshot);
         self.generation.fetch_add(1, Ordering::SeqCst);
+        self.changed.store(true, Ordering::SeqCst);
         *snapshot = None;
     }
 
@@ -180,7 +185,8 @@ fn unavailable() -> Error {
     )
 }
 
-async fn read(control: &Database) -> Result<Known, Error> {
+// `latest`: đọc primary (tên miền vừa đổi ở máy chủ này); không thì đọc bản sao như mọi câu đọc.
+async fn read(control: &Database, latest: bool) -> Result<Known, Error> {
     // tenant-scope: ảnh chụp tên miền đã xác minh của mọi khách, để biết origin / host thuộc khách nào.
     let select = Query::select()
         .column(Alias::new("domain"))
@@ -191,7 +197,8 @@ async fn read(control: &Database) -> Result<Known, Error> {
         .order_by(Alias::new("id"), Order::Asc)
         .limit(MAX_VERIFIED_DOMAINS + 1)
         .to_owned();
-    let rows = control.read().query_all(&select).await?;
+    let connection = if latest { control.write() } else { control.read() };
+    let rows = connection.query_all(&select).await?;
     let complete = rows.len() as u64 <= MAX_VERIFIED_DOMAINS;
     if !complete {
         tracing::error!(

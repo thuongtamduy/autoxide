@@ -1,6 +1,7 @@
 //! `RequestDomain`: request (nhất là route công khai) tới qua tên miền riêng nào của khách và tên miền đó gắn nút tổ
 //! chức nào. Tên miền có / không gắn nút, địa chỉ chung, header chọn khách, khách khác cùng máy chủ, gắn / gỡ nút và
-//! thu hồi khi tên miền đã nằm trong cache, proxy tin cậy, chế độ một khách.
+//! thu hồi khi tên miền đã nằm trong cache, bản sao đọc bị trễ, proxy tin cậy / lạ, HTTP/2, GraphQL, nhân sự nền tảng
+//! vào khách khác, chế độ một khách.
 
 use autoxide_kernel::tenancy::RequestDomain;
 use autoxide_testkit::TestRequest;
@@ -13,16 +14,28 @@ const PATH: &str = "/api/v1/site";
 /// Module thử: website của khách, mỗi tên miền một chi nhánh.
 struct Site;
 
+/// The site a request reached.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct Seen {
+    tenant: String,
+    domain: Option<String>,
+    org: Option<Uuid>,
+}
+
 /// Tell which site of which tenant the request reached.
 #[autoxide_kernel::http::endpoint(
     get,
     path = "/",
     public,
-    responses((status = 200, description = "The site of the request.", body = Data<Value>))
+    responses((status = 200, description = "The site of the request.", body = Data<Seen>))
 )]
-async fn site(tenant: TenantContext, domain: RequestDomain) -> Result<Data<Value>, Error> {
-    let org = domain.org().map(|org| org.as_uuid());
-    Ok(Data { data: json!({"tenant": tenant.slug(), "domain": domain.name(), "org": org}) })
+async fn site(tenant: TenantContext, domain: RequestDomain) -> Result<Data<Seen>, Error> {
+    let data = Seen {
+        tenant: tenant.slug().to_owned(),
+        domain: domain.name().map(str::to_owned),
+        org: domain.org().map(|org| org.as_uuid()),
+    };
+    Ok(Data { data })
 }
 
 impl Module for Site {
@@ -217,6 +230,144 @@ async fn mot_khach_thi_luon_rong() {
         assert_eq!(
             at(&app, "store-a.test").await,
             json!({"tenant": "default", "domain": null, "org": null})
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản sao đọc bị trễ: đổi nút rồi thì request kế tiếp thấy nút mới (không đưa nút cũ trong bản sao trở lại cache), và
+/// gỡ nút ngay sau đó thật sự ghi — không tưởng "vốn đã không gắn" theo bản sao.
+#[tokio::test]
+async fn doi_nut_khi_ban_sao_doc_bi_tre() {
+    TestDatabase::run(async |test| {
+        let (store_a, store_b) = (Uuid::now_v7(), Uuid::now_v7());
+        let app = builder(test, store_a, store_b).build().await.unwrap();
+        let id = id_of(&app, "admin-a", "store-a.test").await;
+        let whole = json!({"tenant": "a", "domain": "store-a.test", "org": null});
+        assert_eq!(at(&app, "store-a.test").await, whole);
+        test.freeze_reads(app.database()).await.unwrap();
+
+        let (status, body) = attach(&app, "admin-a", &id, json!({"org_id": store_a})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(at(&app, "store-a.test").await["org"], json!(store_a));
+        let (status, body) = attach(&app, "admin-a", &id, json!({"org_id": null})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(at(&app, "store-a.test").await, whole);
+        // Lệnh gỡ có ghi thật: event thứ hai mang nút cũ.
+        let latest: Vec<(Option<Uuid>,)> = {
+            use autoxide_kernel::unstable::db::SqlQueries as _;
+            autoxide_testkit::all_tenants(app.database())
+                .read_latest()
+                .sql("SELECT org_id FROM kernel_tenant_domains WHERE domain = 'store-a.test'")
+                .all()
+                .await
+                .unwrap()
+        };
+        assert_eq!(latest, [(None,)]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Tên miền do proxy chuyển tiếp chỉ tính khi kết nối đến từ dải tin cậy.
+#[tokio::test]
+async fn proxy_tin_cay_chuyen_tiep_ten_mien() {
+    use tower::ServiceExt as _;
+    TestDatabase::run(async |test| {
+        let (store_a, store_b) = (Uuid::now_v7(), Uuid::now_v7());
+        let app = builder(test, store_a, store_b)
+            .setting("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "X-Forwarded-For")
+            .setting("AUTOXIDE_HTTP_TRUSTED_PROXIES", "10.0.0.0/24")
+            .build()
+            .await
+            .unwrap();
+        put_on(&app, "admin-a", "store-a.test", Some(store_a)).await;
+        for (peer, domain, org) in [
+            ("10.0.0.5", json!("store-a.test"), json!(store_a)),
+            ("203.0.113.50", json!(null), json!(null)),
+        ] {
+            let mut request = axum::http::Request::get(PATH)
+                .header("host", "internal.platform.test")
+                .header("autoxide-tenant", "a")
+                .header("x-forwarded-host", "store-a.test")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let address: std::net::SocketAddr = format!("{peer}:4711").parse().unwrap();
+            request.extensions_mut().insert(axum::extract::ConnectInfo(address));
+            let answer = app.router().into_axum().oneshot(request).await.unwrap();
+            let body = axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(
+                body["data"],
+                json!({"tenant": "a", "domain": domain, "org": org}),
+                "{peer}"
+            );
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// HTTP/2 không gửi `Host`, tên miền nằm ở `:authority` (URI của request).
+#[tokio::test]
+async fn http2_doc_ten_mien_tu_authority() {
+    use tower::ServiceExt as _;
+    TestDatabase::run(async |test| {
+        let (store_a, store_b) = (Uuid::now_v7(), Uuid::now_v7());
+        let app = builder(test, store_a, store_b).build().await.unwrap();
+        put_on(&app, "admin-a", "store-a.test", Some(store_a)).await;
+        let request = axum::http::Request::get(format!("https://store-a.test{PATH}"))
+            .version(axum::http::Version::HTTP_2)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let answer = app.router().into_axum().oneshot(request).await.unwrap();
+        let body = axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["data"], json!({"tenant": "a", "domain": "store-a.test", "org": store_a}));
+    })
+    .await
+    .unwrap();
+}
+
+/// GraphQL chạy handler REST bên trong: cùng website như request bên ngoài.
+#[tokio::test]
+async fn graphql_thay_cung_ten_mien() {
+    TestDatabase::run(async |test| {
+        let (store_a, store_b) = (Uuid::now_v7(), Uuid::now_v7());
+        let app = builder(test, store_a, store_b).build().await.unwrap();
+        put_on(&app, "admin-a", "store-a.test", Some(store_a)).await;
+        let query = json!({"query": "{ site_site { tenant domain org } }"});
+        let ask = app.post("/api/v1/graphql").host("store-a.test").token("admin-a").json(query);
+        let answer = ask.send().await.unwrap().json();
+        assert_eq!(
+            answer["data"]["site_site"],
+            json!({"tenant": "a", "domain": "store-a.test", "org": store_a}),
+            "{answer}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhân sự nền tảng vào khách B từ tên miền của A: không nhận nút của A.
+#[tokio::test]
+async fn nhan_su_nen_tang_vao_khach_khac_khong_nhan_nut() {
+    TestDatabase::run(async |test| {
+        let (store_a, store_b) = (Uuid::now_v7(), Uuid::now_v7());
+        let app = builder(test, store_a, store_b)
+            .user("ops", 9, &["kernel.tenants.operate"])
+            .build()
+            .await
+            .unwrap();
+        put_on(&app, "admin-a", "store-a.test", Some(store_a)).await;
+        let into = |slug: &str| {
+            app.get(PATH).host("store-a.test").token("ops").header("autoxide-tenant", slug)
+        };
+        assert_eq!(data(into("b")).await, json!({"tenant": "b", "domain": null, "org": null}));
+        assert_eq!(
+            data(into("a")).await,
+            json!({"tenant": "a", "domain": "store-a.test", "org": store_a})
         );
     })
     .await

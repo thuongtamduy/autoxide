@@ -16,6 +16,9 @@ use crate::error::Error;
 /// `single` tenancy mode, where own domains have no effect. The domain is the one of the address the request was
 /// sent to (`Host`, or what a trusted proxy forwards), never the page it was sent from (`Origin`).
 ///
+/// Fails like [`TenantContext`](super::TenantContext) when the tenant of the request cannot be told
+/// (`tenant_required`, a bad credential…).
+///
 /// It says which site the caller is looking at, **not** what they may do: anyone can send any `Host`. Use it to
 /// choose which public data to show; keep checking permissions with
 /// [`Principal`](crate::access::Principal). A change to a domain reaches every server within
@@ -51,7 +54,8 @@ impl RequestDomain {
     }
 
     /// The organization unit the domain is attached to; `None`: it belongs to the tenant as a whole, or there is no
-    /// domain ([`name`](Self::name) tells which). The unit may have been suspended or archived since.
+    /// domain ([`name`](Self::name) tells which). It may be the root unit (all of the tenant),
+    /// and may have been suspended or archived since.
     pub fn org(&self) -> Option<OrgId> {
         self.0.as_ref().and_then(|own| own.org)
     }

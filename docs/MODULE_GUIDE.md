@@ -229,12 +229,14 @@ async fn list_products(
 ```
 
 - `org()` is `None` for a domain of the whole tenant (`name()` still gives it) and for a request that did not come
-  through a domain of its tenant: the server's common address, the `Autoxide-Tenant` header, `single` mode. A page on
+  through a domain of its tenant: the server's common address, another tenant's domain with the `Autoxide-Tenant`
+  header naming this one, `single` mode. A page on
   the store's domain that calls the API at the common address counts as the common address: serve the API on the
   store's domain too, or let the page name the unit in a parameter.
 - Anyone can send any `Host`: the unit chooses which **public** data to show, never what the caller may do. Take the unit
   of a record someone writes from it only where the public could name any unit anyway (a contact form).
-- The unit may be suspended or archived: filter by `OrgTree::subtree` or check the unit as for any other `org_id`.
+- The unit may be the root (the whole tenant; e.g. after a split), suspended or archived: filter by
+  `OrgTree::subtree`, not by equality, and check the unit as for any other `org_id`.
 - Changes to a domain reach the other servers within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
 - In tests: `TestAppBuilder::domain(tenant, "store.test")`, attach it with the `PATCH` above (needs a module that keeps
   the tree, `organizations`), then `app.get(…).host("store.test")`.
@@ -481,8 +483,10 @@ if !phone.is_some_and(|phone| phone.owner_proved_vietnam_mobile()) {
 ```
 
 `None` is "not verified". `is_by_owner()` is false for a number an administrator set, `is_vietnam_mobile()` for any
-other number. Hide or stop what an account published when its number goes away by subscribing to
-`auth.phone_removed`. In tests: `FakeAccountVerification`.
+other number. To react when an account stops being verified (hide its posts), subscribe to `auth.phone_removed`,
+`auth.phone_verified` (the number was replaced, or set by an administrator) and `privacy::USER_DELETED`, and on each
+**ask `phone(…)` again** for the account in the event's subject (`auth.user:<id>`). The payloads of the two phone events
+carry the number: do not read, log or store it. In tests: `FakeAccountVerification`.
 
 ## Personal data
 
