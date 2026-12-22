@@ -442,6 +442,21 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 `Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`;
 `context.badge_source(kind, &["seller"], resolver)` gives author badges (stable codes).
 
+**Only verified accounts may do it** (publish a post, a comment). Ask the account module through the kernel, right
+before the write; the phone number itself is never given:
+
+```rust
+// start:   let accounts = context.require::<dyn AccountVerification>()?;
+let phone = accounts.phone(&tenant, principal.user_id()).await?;
+if !phone.is_some_and(|phone| phone.owner_proved_vietnam_mobile()) {
+    return Err(Error::forbidden("forum.phone_not_verified", "Verify a Vietnamese mobile number …"));
+}
+```
+
+`None` is "not verified". `is_by_owner()` is false for a number an administrator set, `is_vietnam_mobile()` for any
+other number. Hide or stop what an account published when its number goes away by subscribing to
+`auth.phone_removed`. In tests: `FakeAccountVerification`.
+
 ## Personal data
 
 - Implement `PersonalData` (the user's data as JSON, no secrets) and contribute it: it appears in
@@ -604,7 +619,7 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 - Work that runs later as a person: `.publish_users()` on the builder, then `app.users()` demotes (`set`), removes
   (`remove`), revokes an API key (`revoke`) or signs out (`sign_in` before the request, `end_session` after), and
   `PrincipalSnapshot::recheck` must refuse the work (`crates/testkit/tests/integration/sessions.rs`).
-- Fakes: `FakeTenantSettings`; of experimental contracts, behind the test kit's `unstable` feature: `FakeMailer`,
+- Fakes: `FakeTenantSettings`, `FakeAccountVerification`; of experimental contracts, behind the test kit's `unstable` feature: `FakeMailer`,
   `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
   and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature
   (dev-dependency only).

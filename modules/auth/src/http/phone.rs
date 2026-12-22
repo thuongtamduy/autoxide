@@ -117,7 +117,7 @@ async fn get_phone(
 /// `AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` (default 200) codes per hour in all. When the SMS
 /// provider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still
 /// counts for the number and the tenant unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
-/// you.
+/// you. A number an administrator set for you can be verified the same way (`verified_by` then becomes `sms`).
 #[endpoint(
     put,
     path = "/me/phone",
@@ -129,7 +129,7 @@ async fn get_phone(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Called with an API key (code `auth.session_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 404, description = "You have no account in this tenant (you work here through a delegation or support access); code `auth.user_not_found`.", body = Problem),
-        (status = 409, description = "It is already your verified number (code `auth.phone_already_verified`), or the account is a service account (code `auth.not_a_person`).", body = Problem),
+        (status = 409, description = "You already verified this number yourself (code `auth.phone_already_verified`), or the account is a service account (code `auth.not_a_person`).", body = Problem),
         (status = 422, description = "The number is not a phone number, or the SMS provider refused it; `errors` names the field `phone`.", body = Problem),
         (status = 429, description = "Too many codes for this account, to this number (in this tenant or across the server), or from this tenant; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
         (status = 503, description = "The server cannot send SMS (no SMS provider installed; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later.", body = Problem),
@@ -233,7 +233,8 @@ async fn get_user_phone(
 /// Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than
 /// you). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,
 /// with no code sent; a number waiting for a code is dropped. The user gets a security mail, and the
-/// `auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).
+/// `auth.phone_verified` event says `after.by_administrator: true`. Setting the number the user already verified
+/// themselves keeps it so (`verified_by: sms`) and records no event. An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[endpoint(
     put,
     path = "/users/{id}/phone",

@@ -43,6 +43,9 @@ autoxide_kernel::access::ACTOR_REVOKED
 autoxide_kernel::access::CREDENTIAL_REVOKED
 autoxide_kernel::access::PERMISSION_REVOKED
 autoxide_kernel::access::Decision
+# Tài khoản đã xác thực số điện thoại chưa (hợp đồng do module tài khoản cài).
+autoxide_kernel::access::AccountVerification
+autoxide_kernel::access::PhoneVerification
 
 # ---- truy vấn ----
 autoxide_kernel::db::Record
@@ -297,6 +300,8 @@ autoxide_testkit::module_openapi
 autoxide_testkit::check_openapi_snapshot
 # Đồ giả của hợp đồng ổn định `tenancy::TenantSettings`.
 autoxide_testkit::FakeTenantSettings
+# Đồ giả của hợp đồng ổn định `access::AccountVerification`.
+autoxide_testkit::FakeAccountVerification
 # Client MCP của `TestApp::mcp` và kiểu vào / ra của nó.
 autoxide_testkit::mcp::McpClient
 autoxide_testkit::mcp::McpClientError

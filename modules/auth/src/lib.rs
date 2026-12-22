@@ -101,6 +101,8 @@ mod phone_placement_tests;
 mod phone_refund_tests;
 #[cfg(test)]
 mod phone_tests;
+#[cfg(test)]
+mod phone_verification_tests;
 mod policy;
 mod privacy;
 #[cfg(test)]
@@ -304,6 +306,7 @@ impl Module for AuthModule {
         });
         // Số điện thoại đã xác minh, cho module gửi SMS tới người dùng (`notifications`).
         context.provide::<dyn api::VerifiedPhones>(phones.clone())?;
+        context.provide::<dyn autoxide_kernel::access::AccountVerification>(phones.clone())?;
 
         let mfa = Arc::new(
             MfaService::new(secrets.as_ref().clone(), config.totp_issuer.clone(), outbox.clone())
