@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 mod org_nodes;
+mod request_domain;
 
 const MANAGE: &str = "kernel.domains.manage";
 

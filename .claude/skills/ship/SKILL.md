@@ -34,34 +34,43 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   `TEST_DATABASE_URL=postgres://postgres:autoxide@127.0.0.1:5432/postgres` (máy cloud có sẵn, xem `.claude/CLOUD-SESSIONS.md`).
 - Đổi cấu hình hay API: `cargo xtask regen` sinh lại `docs/openapi.json`, `docs/mcp-tools.json`, `docs/events.json`, `.env.example`, SDK.
 - Lệnh cargo gõ tay: `export CARGO_INCREMENTAL=0` (như gate; cache incremental tốn thêm ~11 GB).
+- **Vòng sửa dùng `cargo check`, dựng test một lần** (chủ dự án, 22/12/2026): trong lúc viết và sửa (cả sau kiểm độc
+  lập) chỉ `cargo check -p <crate> --all-targets --all-features` (không sinh mã máy, nhanh hơn dựng test 2–3 lần) tới khi
+  sạch lỗi; rồi mới dựng và chạy test vừa viết hay sửa (cả hai database), rồi gate / `xtask check` một lần trước khi
+  push. Test đỏ thì sửa, `cargo check`, rồi chỉ chạy lại bài đỏ. Không chạy gate hay dựng test sau mỗi chỗ sửa nhỏ.
 - Lời nhắc "chưa commit / chưa push" lúc dừng lượt đến từ nền tảng, không vượt luật gate: chưa xanh thì chưa push (commit
   cục bộ thì được).
 
 ## Nhánh và gộp
 
-- Việc gom vào nhánh `develop` (push vào đó không chạy CI).
-- **Phiên con tự gộp vào `develop`** (chủ dự án): làm trên nhánh riêng tách từ `origin/develop`, test cả hai database,
-  rồi:
-  1. Việc chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly khách, migration: **kiểm độc lập** trước — gọi một
-     agent khác (Agent tool) chỉ đọc diff và hợp đồng, không đưa kết luận của mình. **Một vòng** (chủ dự án,
-     21/12/2026): sửa mục chặn / cao / nên sửa, rồi **một** vòng xem lại phần đã sửa chỉ khi có mục chặn hay cao; mục
-     thấp sửa luôn nếu rẻ, không mở vòng kiểm mới. Rủi ro nhỏ không sửa thì nêu trong tin báo phiên điều phối (bước 4).
-  2. `git fetch origin develop && git merge origin/develop`; xung đột ở baseline (`xtask/*.txt`) thì lấy bản
-     `develop` rồi áp đúng phần giảm của mình; nhánh đổi API thì `cargo xtask sdk`.
-  3. `cargo xtask check` (và `cargo xtask regen --check` nếu đổi cấu hình / API / migration), rồi
-     `git push origin HEAD:develop`. Bị từ chối vì `develop` có commit mới thì lặp lại từ bước 2 — không force-push.
-  4. Báo phiên điều phối một tin ngắn: commit trên `develop`, đã đổi gì, kết quả kiểm độc lập (nếu có), điều chưa chắc.
-  Không gate đầy đủ trên máy: CI của PR là chỗ kiểm. Không mở PR.
+- Việc gom vào nhánh `develop`; mỗi lần push `develop` chạy CI (SQLite).
+- **Nhánh đợt, gộp `develop` một lần** (chủ dự án, 22/12/2026): kernel là một crate lớn, đổi một dòng là dựng lại kernel
+  và mọi crate trên nó, nên phiên nào gộp `develop` trước thì phiên song song phải gộp và dựng lại; mỗi lần gộp lại chạy
+  một lượt CI, CI đỏ lại thêm vòng sửa (đợt 0.3.0 mất 20–40 phút mỗi phiên vì vậy). Vì thế **phiên con không push
+  `develop`**; mọi việc core thuộc một **đợt** do điều phối mở, brief ghi "đợt `<tên>`, gốc `<sha>`":
+  1. Phiên con làm trên nhánh `claude/<việc>` tách từ đúng `<sha>`, không gộp `develop` giữa chừng.
+     Việc chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly khách, migration, dữ liệu cá nhân: **kiểm độc lập**
+     trước khi báo xong — gọi một agent khác (Agent tool) chỉ đọc diff và hợp đồng, không đưa kết luận của mình. **Một
+     vòng** (chủ dự án, 21/12/2026): sửa mục chặn / cao / nên sửa, rồi **một** vòng xem lại phần đã sửa chỉ khi có mục
+     chặn hay cao; mục thấp sửa luôn nếu rẻ, không mở vòng kiểm mới. Rủi ro nhỏ không sửa thì nêu trong tin báo.
+  2. `cargo xtask check` (và `cargo xtask regen --check` nếu đổi cấu hình / API / migration), test vừa viết hay sửa trên
+     cả hai database, rồi `git push -u origin claude/<việc>` (push lại được, không force-push).
+  3. Báo phiên điều phối một tin ngắn: nhánh + SHA, đã đổi gì, kết quả kiểm độc lập (nếu có), điều chưa chắc. Không mở
+     PR, không gate đầy đủ trên máy.
+  4. Hết đợt (mọi nhánh đã báo, điều phối đã đọc diff), **một phiên gom** làm trên nhánh `claude/gom-<tên>` từ
+     `origin/develop` mới nhất: gộp lần lượt mọi nhánh của đợt, gỡ xung đột một lần (giữ ý của cả hai bên; xung đột
+     baseline `xtask/*.txt` thì lấy bản `develop` rồi áp đúng phần giảm; xung đột hợp đồng thì hỏi điều phối), `cargo
+     xtask sdk` nếu đổi API, `cargo xtask check`, `regen --check`, chạy lại test của cả đợt trên cả hai database, rồi
+     `git push origin HEAD:develop` **một lần** và theo CI; CI đỏ thì sửa trên nhánh gom rồi push lại. Đợt chỉ có một
+     nhánh mà gốc vẫn là đầu `develop` thì điều phối đẩy thẳng SHA đó lên `develop` (fast-forward), không cần phiên gom.
 - **Phiên điều phối:** giao việc (vùng file không chồng nhau), giữ PR lô vào `main`, sửa khi CI đỏ, lưu trữ phiên
   con đã xong. Nhánh `claude/*` đã gộp hết vào `develop` do workflow `prune-branches.yml` tự xoá; chỉ nhánh lô
   `claude/batch-*` và nhánh phát hành còn lại thì liệt kê để chủ dự án xoá.
-  - **Nhịp gộp vào `develop`** (chủ dự án, 13/12/2026): nhánh con xanh `./gate.sh --quick` + test vừa viết (chạm
-    database thì chạy thêm trên Postgres local) là gộp. **Trên máy chỉ chạy test vừa viết hay sửa**, không chạy bộ test
-    cả workspace hay cả crate lớn (chủ dự án, 21/12/2026: chạy cả bộ trên máy 4 nhân, cả hai database, lặp mỗi vòng sửa
-    là chỗ làm chậm chính) — CI `develop` chạy mọi test SQLite, CI PR lô chạy Postgres; phiên con xem CI `develop` của
-    commit mình, đỏ thì sửa ngay; **không** dispatch CI `databases=all` cho nhánh con trước khi
-    gộp — CI đầy đủ chạy ở PR lô / `main`. Kiểm độc lập (bước 1 ở trên) vẫn bắt buộc với việc chạm bảo mật / phân quyền,
-    tiền, thuế, chứng từ, cách ly khách, migration.
+  - **Nhịp:** nhánh con xanh `cargo xtask check` + test vừa viết (cả hai database) là xong phần mình. **Trên máy chỉ chạy
+    test vừa viết hay sửa**, không chạy bộ test cả workspace hay cả crate lớn (chủ dự án, 21/12/2026: chạy cả bộ trên
+    máy 4 nhân, cả hai database, lặp mỗi vòng sửa là chỗ làm chậm chính) — CI `develop` chạy mọi test SQLite, CI PR lô
+    chạy Postgres; **không** dispatch CI cho nhánh con hay nhánh gom — CI chạy khi push `develop`, CI đầy đủ ở PR lô /
+    `main`.
   - **Báo chủ dự án bằng số đã tra:** thời gian CI, tốc độ, số test… lấy từ nguồn thật (`gh api …/actions/runs`,
     `docs/BENCHMARKS.md`, kết quả lệnh) và ghi nguồn; không tra được thì nói "chưa biết", không ước theo cảm giác. Tách
     "đã kiểm" (tự xem diff / chạy / đọc CI) với "phiên con báo".
@@ -71,10 +80,11 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     cả hai database (`TEST_DATABASE_URL` Postgres local), không chạy cả bộ; vùng file được sửa / không được sửa (nêu phiên song song); việc chạm bảo mật /
     phân quyền / cách ly khách / migration / dữ liệu cá nhân thì phiên con **tự gọi subagent kiểm độc lập trước khi báo
     xong** (brief chỉ gồm nhánh, phạm vi diff, hợp đồng — không kèm kết luận), một vòng như bước 1; điều phối
-    vẫn kiểm lần cuối. Việc nhỏ: mỗi phiên 1–3 mục; chạy song song nhiều phiên (3–5) khi vùng file tách được. Brief nêu cách gộp **đúng như mục
-    "Phiên con tự gộp vào `develop`"** ở trên (chủ dự án giữ cách này, 14/12/2026) — không viết "chỉ push nhánh, báo SHA";
-    điều phối đọc lại diff sau khi phiên con gộp, có lỗi thì giao sửa tiếp.
-- Gộp vào `main` **theo lô lớn, bằng nhánh lô cố định** (chủ dự án): nhiều phiên con gộp vào `develop` liên tục, nên PR
+    vẫn kiểm lần cuối. Việc nhỏ: mỗi phiên 1–3 mục; chạy song song nhiều phiên (3–5) khi vùng file tách được. Brief ghi
+    tên đợt, SHA gốc, nhánh `claude/<việc>` và cách gộp **đúng như mục "Nhánh đợt, gộp `develop` một lần"** (phiên con
+    chỉ push nhánh mình, báo SHA); brief chép luật "vòng sửa dùng `cargo check`" ở mục Gate. Điều phối đọc diff từng
+    nhánh khi phiên báo, có lỗi thì giao sửa trên chính nhánh đó trước khi mở phiên gom.
+- Gộp vào `main` **theo lô lớn, bằng nhánh lô cố định** (chủ dự án): các đợt gộp vào `develop` liên tục, nên PR
   `develop` → `main` bị CI chạy lại từ đầu sau mỗi lần gộp và gần như không lượt nào chạy xong. Vì vậy:
   1. Chốt lô: đẩy commit hiện tại của `develop` thành nhánh `claude/batch-<ngày>`
      (`git push origin <sha>:refs/heads/claude/batch-<ngày>`) và mở PR nhánh đó → `main`, theo
@@ -87,7 +97,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
      CI. `main` bắt check `ci-ok` xanh nên GitHub chỉ gộp khi CI xanh.
   4. Gộp xong thì đưa nhánh lô vào danh sách nhánh chủ dự án xoá.
   Lỗi chỉ-Postgres lộ ở PR lô, nên chốt lô 1–2 lần mỗi ngày hay sau một cụm việc lớn. Lô đỏ
-  không chặn phiên khác: các phiên vẫn gộp vào `develop` như thường, chỉ sửa lỗi của đợt đó rồi đưa lên nhánh lô
+  không chặn phiên khác: các đợt vẫn gộp vào `develop` như thường, chỉ sửa lỗi của đợt đó rồi đưa lên nhánh lô
   (chủ dự án).
 - **CI ba mức** (chủ dự án, 10/12/2026; `scripts/ci-full-run.sh`):
   1. Push `develop` tự chạy CI nhanh (~8–10 phút): lint + mọi test trên **SQLite**, không PostgreSQL, không dựng image,

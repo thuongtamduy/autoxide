@@ -213,6 +213,35 @@ of one unit carries `org_id`; permissions reach it with a scope: `own`, `unit`, 
 - **Branch leak test**: `TestApp::builder(…).member(token, user, org, &[("notes.read", Scope::Subtree)])` on sibling
   units, then `autoxide_testkit::branch_leak_check(&app, "south", marker, &[("id", id)])` returns no leak.
 
+### One site per unit
+
+A tenant can attach a verified domain of its own to a unit (`PATCH /api/v1/kernel/domains/{id}`), so each store has its
+own site. A handler, `public` ones included, takes `RequestDomain` to know which site the request came through:
+
+```rust
+async fn list_products(
+    State(service): State<Arc<Shop>>,
+    tenant: TenantContext,
+    domain: RequestDomain,
+    Query(page): Query<PageQuery>,
+) -> Result<Page<Product>, Error> {
+    service.public_products(&tenant, domain.org(), page).await // `None`: the whole tenant
+}
+```
+
+- `org()` is `None` for a domain of the whole tenant (`name()` still gives it) and for a request that did not come
+  through a domain of its tenant: the server's common address, another tenant's domain with the `Autoxide-Tenant`
+  header naming this one, `single` mode. A page on
+  the store's domain that calls the API at the common address counts as the common address: serve the API on the
+  store's domain too, or let the page name the unit in a parameter.
+- Anyone can send any `Host`: the unit chooses which **public** data to show, never what the caller may do. Take the unit
+  of a record someone writes from it only where the public could name any unit anyway (a contact form).
+- The unit may be the root (the whole tenant; e.g. after a split), suspended or archived: filter by
+  `OrgTree::subtree`, not by equality, and check the unit as for any other `org_id`.
+- Changes to a domain reach the other servers within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
+- In tests: `TestAppBuilder::domain(tenant, "store.test")`, attach it with the `PATCH` above (needs a module that keeps
+  the tree, `organizations`), then `app.get(…).host("store.test")`.
+
 ### Splitting and merging tenants
 
 Staff can split a branch into its own tenant or merge tenants
@@ -511,6 +540,23 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 `Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`;
 `context.badge_source(kind, &["seller"], resolver)` gives author badges (stable codes).
 
+**Only verified accounts may do it** (publish a post, a comment). Ask the account module through the kernel, right
+before the write; the phone number itself is never given:
+
+```rust
+// start:   let accounts = context.require::<dyn AccountVerification>()?;
+let phone = accounts.phone(&tenant, principal.user_id()).await?;
+if !phone.is_some_and(|phone| phone.owner_proved_vietnam_mobile()) {
+    return Err(Error::forbidden("forum.phone_not_verified", "Verify a Vietnamese mobile number …"));
+}
+```
+
+`None` is "not verified". `is_by_owner()` is false for a number an administrator set, `is_vietnam_mobile()` for any
+other number. To react when an account stops being verified (hide its posts), subscribe to `auth.phone_removed`,
+`auth.phone_verified` (the number was replaced, or set by an administrator) and `privacy::USER_DELETED`, and on each
+**ask `phone(…)` again** for the account in the event's subject (`auth.user:<id>`). The payloads of the two phone events
+carry the number: do not read, log or store it. In tests: `FakeAccountVerification`.
+
 ## Mail and links in mail
 
 Take `context.require::<dyn Mailer>()` and `context.require::<SiteLinks>()` in `start` (register after `mail`; no feature
@@ -727,7 +773,7 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 - Work that runs later as a person: `.publish_users()` on the builder, then `app.users()` demotes (`set`), removes
   (`remove`), revokes an API key (`revoke`) or signs out (`sign_in` before the request, `end_session` after), and
   `PrincipalSnapshot::recheck` must refuse the work (`crates/testkit/tests/integration/sessions.rs`).
-- Fakes: `FakeTenantSettings`, `FakeMailer`; of experimental contracts, behind the test kit's `unstable` feature:
+- Fakes: `FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`; of experimental contracts, behind the test kit's `unstable` feature:
   `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
   and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature
   (dev-dependency only).

@@ -1005,6 +1005,28 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`verified_by = sms`) cho sản phẩm như vậy dùng. NĐ 116/2026/NĐ-CP (hiệu lực 08/04/2026) sửa NĐ 147 nhưng không sửa
   hai điểm này. Do AI rà 17/12/2026: đọc bản gốc ký số của NĐ 147 trên datafiles.chinhphu.vn (trang 1, 31–33, 45,
   106); danh sách điều NĐ 116/2026 sửa đọc qua bản tóm tắt của luatvietnam.vn, chưa đọc được bản gốc.
+- **Module hỏi "tài khoản đã xác thực số điện thoại chưa" qua `access::AccountVerification` của kernel, hạng ổn định**
+  (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng). `auth` cài; trả `PhoneVerification` (chủ tự gõ mã
+  hay quản trị viên đặt hộ; có phải số di động Việt Nam), không bao giờ trả số. `VerifiedPhones` (trả số, để gửi SMS)
+  vẫn ở `api` của `auth`, không ổn định. `auth_user_phone` đã đủ dữ liệu, không thêm bảng.
+  Vì: trait riêng chứ không `Principal::phone_verified()`, để request không cần câu trả lời thì không tốn câu đọc, và
+  câu trả lời luôn là bản vừa commit (`read_latest`), không phải bản chụp lúc xác thực. Hỏi ở khách khác khách của tài
+  khoản thì ra "chưa" (làm việc nhờ uỷ quyền / hỗ trợ không mang xác thực theo).
+  Kèm theo: chủ tài khoản tự xác thực được chính số quản trị viên đã đặt hộ; quản trị viên lưu lại đúng số chủ đã tự
+  xác thực thì giữ nguyên bằng chứng (không hạ thành `administrator`).
+  Số di động Việt Nam = `+84` + 9 chữ số, đầu 3 / 5 / 7 / 8 / 9 (`PhoneNumber::is_vietnam_mobile`, chỗ duy nhất). Do AI
+  rà 22/12/2026: theo đầu số đang dùng, chưa đọc được bản gốc quy hoạch kho số (TT 22/2014/TT-BTTTT; TT
+  34/2026/TT-BKHCN đặt trình tự duyệt quy hoạch mới). Đầu số lạ bị coi là không phải di động; có quy hoạch mới thì sửa.
+  Căn cứ: NĐ 147/2024/NĐ-CP (hiệu lực 25/12/2024) Điều 23 khoản 3 điểm e, Điều 27 khoản 3 điểm b: xác thực bằng số di
+  động tại Việt Nam, chỉ tài khoản đã xác thực được viết bài, bình luận, livestream, chia sẻ. Do AI rà 22/12/2026: đọc
+  bản gốc ký số (trang 33, 45); chưa thấy nghị định thay thế, bản sửa đổi mới ở mức dự thảo (hồ sơ thẩm định
+  28/08/2026, theo báo chí).
+  Giới hạn: số điện thoại KHÔNG phải mọi điều luật đòi. (a) Người không có số di động Việt Nam xác thực bằng số định
+  danh cá nhân, và livestream bán hàng bắt buộc số định danh (cùng hai điều trên). (b) NĐ 69/2024/NĐ-CP Điều 40 khoản
+  9 (thêm bởi NĐ 320/2026/NĐ-CP Điều 19, hiệu lực 28/09/2026): tài khoản giao dịch điện tử trên mạng xã hội tại Việt
+  Nam phải liên kết, xác thực với tài khoản định danh điện tử (VNeID); tài khoản có trước ngày đó chậm nhất trước
+  31/12/2026 (Điều 20). Core chưa có hai cách này; sản phẩm là mạng xã hội phải tự nối. Đọc NĐ 320 qua bản chép toàn
+  văn ở trang ngoài, đối chiếu thông cáo ký số của Bộ Tư pháp (văn bản tháng 8/2026) trên datafiles.chinhphu.vn.
 - **Email trong core** (chủ dự án): SMTP qua job queue, đặt lại mật khẩu, xác minh email. Xác minh email không chặn
   đăng nhập.
 - **Tài khoản do người vận hành tạo chưa xác minh email** (chủ dự án, 16/12/2026): `autoxide user create` và admin đầu
@@ -2131,6 +2153,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Tên miền riêng
 - **Xác minh bằng TXT qua `DnsTxtLookup`** (`hickory-resolver`; test dùng `FakeDns`); từ chối IP, `localhost`, host nền
   tảng. Nhiều khách được cùng chờ một tên miền, khách xác minh trước thắng; `verified` kiểm lại định kỳ.
+- **Module biết website của chi nhánh nào qua extractor `tenancy::RequestDomain`, hạng ổn định** (22/12/2026, do AI
+  chọn, theo yêu cầu của module ở repo riêng): `name()` = tên miền riêng mà request tới, `org()` = nút gắn với nó.
+  Vì: extractor chứ không phải hàm trên `TenantContext`, vì ngữ cảnh khách còn đi vào job, event và cache — ở đó không có
+  "tên miền của request", câu trả lời rỗng dễ bị hiểu nhầm là "cả khách". Đọc từ ảnh chụp tên miền có sẵn (không thêm
+  câu truy vấn); chủ và nút lấy từ cùng một dòng rồi so với khách của request, nên khách chọn bằng header trên tên miền
+  của khách khác không nhận được nút đó. Gắn / gỡ nút bỏ ảnh chụp ngay ở máy chủ đó, và lượt đọc kế tiếp
+  đọc primary (bản sao trễ không đưa nút cũ trở lại).
+  Header `Autoxide-Tenant` nêu đúng khách của tên miền thì vẫn là website của tên miền (client hay gửi kèm header).
+  Gộp khách: tên miền không gắn nút của khách bị gộp theo nút gốc cũ của khách đó, để website của họ không thành
+  website của cả khách nhận.
+  `Origin` không tính: trang ở tên miền chi nhánh gọi API ở địa chỉ chung thì rỗng.
+  Giới hạn: `Host` ai cũng gửi được nên chỉ để chọn dữ liệu công khai, không phải phân quyền; máy chủ khác thấy thay đổi
+  sau tối đa `AUTOXIDE_TENANCY_CACHE_SECONDS`; chế độ `single` luôn rỗng (tên miền riêng chỉ có ở `multi`).
 
 ### Cây tổ chức, uỷ quyền, cài đặt
 - **Cây là của kernel** (`kernel_org_units`, `kernel_org_closure`), vì lọc theo nhánh cần subquery ở mọi module; `OrgTree`

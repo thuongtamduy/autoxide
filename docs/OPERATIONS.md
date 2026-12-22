@@ -696,8 +696,8 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
 - Source and target must be different databases (move a tenant first if needed).
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300; those of turned-off modules are marked failed). Rows copy in one
-  transaction; the branch root becomes the new tenant (same id); the switch carries attached domains; a merged tenant
-  becomes `merged`. Files are copied; moved audit entries are rewritten into the target chain.
+  transaction; the branch root becomes the new tenant (same id); the switch carries attached domains (on a merge
+  every domain; those of the whole merged tenant are attached to the unit it becomes); a merged tenant becomes `merged`. Files are copied; moved audit entries are rewritten into the target chain.
 - What moves is declared per module (`Manifest::relocation`): unit-less personal data stays on split, moves on merge;
   staff with a role in the branch are copied; sessions, subscriptions and counters stay.
 - `--reason` is required (a transfer between controllers may need a legal basis); kept in the run and the audit log.

@@ -3179,7 +3179,7 @@
             "oneOf": [
               {
                 "$ref": "#/$defs/PhoneSnapshot",
-                "description": "The verified number it replaced; absent when the account had none."
+                "description": "The verified number it replaced; absent when the account had none. The same number as `after.phone` when the\nowner verified the number an administrator had set."
               },
               {
                 "type": "null"

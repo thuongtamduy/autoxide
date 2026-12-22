@@ -14,7 +14,7 @@ impl OrgNodes for Orgs {
 }
 
 /// Module thử công bố cây tổ chức giả, như module `organizations` làm.
-struct OrgsModule(Vec<(&'static str, Uuid)>);
+pub(super) struct OrgsModule(pub(super) Vec<(&'static str, Uuid)>);
 
 impl Module for OrgsModule {
     fn manifest(&self) -> Manifest {
@@ -42,7 +42,12 @@ async fn updates(tenant: &TenantContext) -> Vec<Value> {
         .collect()
 }
 
-async fn attach(app: &TestApp, token: &str, id: &str, body: Value) -> (StatusCode, Value) {
+pub(super) async fn attach(
+    app: &TestApp,
+    token: &str,
+    id: &str,
+    body: Value,
+) -> (StatusCode, Value) {
     let answer = app
         .patch(&format!("/api/v1/kernel/domains/{id}"))
         .token(token)
