@@ -8,7 +8,7 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-21
+## [0.2.0] - 2026-12-22
 
 ### Upgrade notes
 
@@ -23,8 +23,9 @@ release may contain breaking changes, which are always listed under **Changed** 
   `unpublish_file`). Anyone downloads a public file without signing in at a stable address derived from the tenant and
   the file id (`GET /api/v1/files/public/{token}`, with `?variant=` for thumbnails), cacheable (`Cache-Control: public`,
   `ETag`); raster images are sent `inline`, every other type as `attachment`. A file that is not public, in the trash
-  or not cleared by the virus scan answers `404`. Other modules get the address with `Files::public_url`; files show
-  `published_at`. Events `files.file_published` and `files.file_unpublished`.
+  or not cleared by the virus scan answers `404`. Other modules get the addresses of a batch of files with
+  `Files::public_urls`, which needs no permission on them; files show `published_at`. Events `files.file_published` and
+  `files.file_unpublished`.
 - `autoxide_kernel::http::PublicCache::revalidate_for(body, seconds)`: a public read whose content is known to change in `seconds` (banner or promotion with a start / end time). The CDN keeps it for `min(AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS, seconds)`, with `stale-while-revalidate` never going past `seconds`; `Vary`, `ETag` and `304` as for `revalidate`, and a cache turned off (`0`) stays off.
 - `autoxide_kernel::http::PublicCache` (`public, no-cache` or `public, max-age`, with an `ETag`) and
   `autoxide_kernel::http::NoStore` are stable: a module can mark a public read for the kernel's cache / CDN layer, or
@@ -65,7 +66,7 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ### Breaking (Rust)
 
-- `autoxide-files` — pub trait method added (`trait_method_added`): `Files::public_url`. Code that implements `Files`
+- `autoxide-files` — pub trait method added (`trait_method_added`): `Files::public_urls`. Code that implements `Files`
   itself (a test double) must add it; callers are not affected.
 
 ## [0.1.0] - 2026-12-21

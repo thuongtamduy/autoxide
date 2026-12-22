@@ -18,6 +18,7 @@
   "field:must be valid base64": "phải là base64 hợp lệ",
   "field:must list at least one media type": "phải nêu ít nhất một loại nội dung",
   "field:must list at least one of `unscanned`, `scan_failed`, `clean`, `infected`": "phải nêu ít nhất một trong `unscanned`, `scan_failed`, `clean`, `infected`",
+  "field:must list at most {max} files": "tối đa {max} file",
   "field:must list media types like `image/*,application/pdf`": "phải liệt kê loại nội dung như `image/*,application/pdf`",
   "field:must not be before `created_from`": "không được sớm hơn `created_from`",
   "field:must not be empty": "không được để trống",

@@ -1,11 +1,12 @@
 //! Test của file công khai (cả hai database): đánh dấu cần `files.share` + `files.share_permanent` và quyền xem file;
 //! người không đăng nhập tải ở địa chỉ ổn định, header an toàn và cache công khai; thôi công khai / thùng rác / chưa quét
 //! sạch / khách khác / token sai đều 404 cùng một mã; gọi lại an toàn, đánh dấu đồng thời chỉ một event; tool MCP; hàm
-//! `Files::public_url`; tải đọc bản mới nhất.
+//! `Files::public_urls`; tải đọc bản mới nhất.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
@@ -13,9 +14,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::Files;
-use crate::entity::{FileRow, SCAN_PENDING};
+use crate::entity::{FileRow, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING, SCAN_UNSCANNED};
 use crate::range::RangeRequest;
-use crate::testing::{no_limits, service, upload, upload_http};
+use crate::testing::{no_limits, other_tenant, service, upload, upload_http};
 
 /// Ảnh PNG thật `width`×`height` (dựng được ảnh thu nhỏ).
 fn png(width: u32, height: u32) -> Vec<u8> {
@@ -350,30 +351,112 @@ fn sharer(id: Uuid) -> Principal {
     Principal::new(id, permissions.map(str::to_owned))
 }
 
-/// `Files::public_url`: theo luật xem của `files`; `Some` chỉ khi file đang được phục vụ công khai.
+/// Đặt thẳng trong database: file `id` (kể cả trong thùng rác) mang dấu công khai và kết quả quét `scan`.
+async fn mark_public(tenant: &TenantContext, id: Uuid, scan: &str) {
+    let transaction = tenant.db().begin_write().await.unwrap();
+    let update = transaction
+        .update::<FileRow>()
+        .with_deleted()
+        .set(FileRow::PUBLISHED_AT, Some(Timestamp::now()))
+        .set(FileRow::SCAN_STATUS, scan.to_owned());
+    assert_eq!(update.filter(FileRow::ID.eq(id)).exec().await.unwrap(), 1);
+    transaction.commit().await.unwrap();
+}
+
+/// `Files::public_urls`: lô trộn chỉ trả file đang được phục vụ công khai của đúng khách, không cần người gọi; ID khác
+/// vắng mặt như nhau; ID trùng không sao; lô rỗng trả rỗng.
 #[tokio::test]
-async fn ham_public_url_cua_trait() {
+async fn public_urls_chi_tra_file_dang_cong_khai() {
     TestDatabase::run(async |test| {
         let (files, database) = service(test, no_limits()).await;
         let tenant = TenantContext::default_on(database.clone());
+        let other = other_tenant(&database);
         let ada = sharer(Uuid::now_v7());
-        let file = upload(&files, &tenant, &ada, "a.txt", "text/plain", b"x").await;
-        assert_eq!(Files::public_url(&*files, &tenant, &ada, file.id).await.unwrap(), None);
-        files.publish(&tenant, &ada, file.id).await.unwrap();
-        let url = Files::public_url(&*files, &tenant, &ada, file.id).await.unwrap().unwrap();
-        // Khách mặc định: chỉ ID file, không tiền tố.
-        assert!(url.ends_with(&format!("/api/v1/files/public/{}", file.id)), "{url}");
-        // Người khác không xem được file: như không có. Người quản lý xem được.
-        let other = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
-        let refused = Files::public_url(&*files, &tenant, &other, file.id).await.unwrap_err();
-        assert_eq!(refused.code(), "files.file_not_found");
-        let manager = Principal::new(Uuid::now_v7(), ["files.manage".to_owned()]);
-        assert_eq!(
-            Files::public_url(&*files, &tenant, &manager, file.id).await.unwrap(),
-            Some(url)
-        );
-        files.unpublish(&tenant, &ada, file.id).await.unwrap();
-        assert_eq!(Files::public_url(&*files, &tenant, &ada, file.id).await.unwrap(), None);
+        let new = async |tenant: &TenantContext, public: bool| {
+            let file = upload(&files, tenant, &ada, "a.txt", "text/plain", b"x").await;
+            if public {
+                files.publish(tenant, &ada, file.id).await.unwrap();
+            }
+            file.id
+        };
+        let (first, second) = (new(&tenant, true).await, new(&tenant, true).await);
+        let private = new(&tenant, false).await;
+        let stopped = new(&tenant, true).await;
+        files.unpublish(&tenant, &ada, stopped).await.unwrap();
+        let trashed = new(&tenant, true).await;
+        files.delete(&tenant, &ada, trashed).await.unwrap();
+        // Trong thùng rác mà còn dấu công khai (dữ liệu lệch): vẫn không trả.
+        let marked = new(&tenant, true).await;
+        files.delete(&tenant, &ada, marked).await.unwrap();
+        mark_public(&tenant, marked, SCAN_UNSCANNED).await;
+        // Còn dấu công khai nhưng chưa quét sạch.
+        let mut unscanned = Vec::new();
+        for status in [SCAN_PENDING, SCAN_INFECTED, SCAN_FAILED] {
+            let id = new(&tenant, true).await;
+            mark_public(&tenant, id, status).await;
+            unscanned.push(id);
+        }
+        let foreign = new(&other, true).await;
+
+        let mut batch = vec![first, private, stopped, trashed, marked, foreign, Uuid::now_v7()];
+        batch.extend(unscanned);
+        batch.extend([second, first]);
+        let urls = Files::public_urls(&*files, &tenant, &batch).await.unwrap();
+        assert_eq!(urls.len(), 2, "{urls:?}");
+        for id in [first, second] {
+            // Khách mặc định: chỉ ID file, không tiền tố.
+            assert!(urls[&id].ends_with(&format!("/api/v1/files/public/{id}")), "{urls:?}");
+        }
+        // Khách kia chỉ thấy file của mình, địa chỉ mang tiền tố của nó.
+        let urls = Files::public_urls(&*files, &other, &batch).await.unwrap();
+        let token = format!("t{}.{foreign}", other.id().as_uuid().simple());
+        assert_eq!(urls.len(), 1, "{urls:?}");
+        assert!(urls[&foreign].ends_with(&format!("/api/v1/files/public/{token}")), "{urls:?}");
+
+        assert!(Files::public_urls(&*files, &tenant, &[]).await.unwrap().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// `Files::public_urls`: tối đa 200 ID khác nhau; số truy vấn không đổi theo cỡ lô; lô rỗng hay quá giới hạn không chạm
+/// database.
+#[tokio::test]
+async fn public_urls_gioi_han_va_so_truy_van() {
+    TestDatabase::run(async |test| {
+        // Qua app: `Files` do module công bố, trên database mà bộ đếm câu lệnh của test thấy.
+        let app = app(test).await;
+        let files = app.api::<dyn Files>().unwrap();
+        let tenant = app.tenant("a").await.unwrap();
+        let mut ids = Vec::new();
+        let mut given = std::collections::HashMap::new();
+        for _ in 0..3 {
+            let id = uploaded(&app, "ada", "a.txt", "text/plain", b"x").await;
+            let url = published(&app, &id).await;
+            ids.push(Uuid::parse_str(&id).unwrap());
+            given.insert(ids[ids.len() - 1], url);
+        }
+        let (one, single) = test.statements(files.public_urls(&tenant, &ids[..1])).await;
+        assert_eq!(one.unwrap().len(), 1);
+        ids.resize_with(200, Uuid::now_v7);
+        // ID trùng không tính vào giới hạn.
+        ids.push(ids[0]);
+        let (many, full) = test.statements(files.public_urls(&tenant, &ids)).await;
+        // Đúng địa chỉ mà lệnh đánh dấu công khai đã trả.
+        assert_eq!(many.unwrap(), given);
+        assert_eq!(full.len(), single.len(), "{single:#?} {full:#?}");
+        let queries = full.iter().filter(|sql| sql.contains("files_file")).count();
+        assert_eq!(queries, 1, "{full:#?}");
+
+        ids.push(Uuid::now_v7());
+        let (refused, none) = test.statements(files.public_urls(&tenant, &ids)).await;
+        let refused = refused.unwrap_err();
+        assert_eq!(refused.code(), "validation_failed");
+        let field = &refused.fields()[0];
+        assert_eq!((field.field.as_str(), field.code.as_str()), ("ids", "too_many"));
+        assert!(none.is_empty(), "{none:#?}");
+        let (empty, none) = test.statements(files.public_urls(&tenant, &[])).await;
+        assert!(empty.unwrap().is_empty() && none.is_empty(), "{none:#?}");
     })
     .await
     .unwrap();

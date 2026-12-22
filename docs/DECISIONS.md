@@ -2511,7 +2511,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`/files/public/<link_token(khách, ID)>`, khách chỉ lấy từ URL); không công khai / thùng rác / chưa quét sạch / khách
   khác / token sai đều 404 `files.public_file_not_found`; thùng rác, cách ly virus, xoá tài khoản xoá dấu công khai cùng
   transaction; cache công khai `no-cache` + ETag; chỉ ảnh raster hiển thị inline, còn lại tải về. Module khác hỏi bằng
-  `Files::public_url`. Vì: link chia sẻ không hạn chỉ trả token một lần, không tra lại được từ ID file, nên website chỉ
+  `Files::public_urls`. Vì: link chia sẻ không hạn chỉ trả token một lần, không tra lại được từ ID file, nên website chỉ
   giữ ID ảnh thì không dựng được địa chỉ (thay quyết định 14/12/2026 "không có file công khai riêng").
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức

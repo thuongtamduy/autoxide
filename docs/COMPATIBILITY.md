@@ -220,13 +220,13 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::{database, graphql}` | `Database` (the handle a test gets from `TestDatabase::connect`; opening one is internal); `Relation` (`Manifest::graphql`) |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fakes of stable contracts (`FakeTenantSettings`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
 | `autoxide` | `Autoxide` |
-| `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_url`), `FileInfo`, `OpenedFile`, `Attachments` (`attach`, `detach`, `detach_record`, `list`, `open`), `RecordKey`, `Scanner`, `ScanVerdict`, `ScanError` |
+| `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_urls`), `FileInfo`, `OpenedFile`, `Attachments` (`attach`, `detach`, `detach_record`, `list`, `open`), `RecordKey`, `Scanner`, `ScanVerdict`, `ScanError` |
 
 The table is the promise, whatever path an item has today. Everything else public in `autoxide-kernel` and
 `autoxide-testkit` is **unstable** (see [Contract tiers](#contract-tiers-of-the-rust-api)). The Rust `api` of a module
 crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events — with
 one exception: `autoxide_files::api` (above), which business modules in other repositories call to read uploaded files,
-attach files to their records and get a file's public address.
+attach files to their records and get the public addresses of files.
 The list is [`xtask/stable-surface.txt`](../xtask/stable-surface.txt), enforced by `cargo xtask stable-signatures`: a
 new `pub` item outside it fails the gate; signatures are checked for listed items.
 
