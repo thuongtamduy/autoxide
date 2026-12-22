@@ -310,16 +310,21 @@
 <a href=#310 id=310 data-nosnippet>310</a>    ))
 <a href=#311 id=311 data-nosnippet>311</a>}
 <a href=#312 id=312 data-nosnippet>312</a>
-<a href=#313 id=313 data-nosnippet>313</a><span class="doccomment">/// Routes under `/api/v1/kernel`.
-<a href=#314 id=314 data-nosnippet>314</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>routes(service: Arc&lt;ImportService&gt;) -&gt; OpenApiRouter {
-<a href=#315 id=315 data-nosnippet>315</a>    OpenApiRouter::new()
-<a href=#316 id=316 data-nosnippet>316</a>        .routes(<span class="macro">routes!</span>(list_importers))
-<a href=#317 id=317 data-nosnippet>317</a>        .routes(<span class="macro">routes!</span>(download_import_template))
-<a href=#318 id=318 data-nosnippet>318</a>        .routes(<span class="macro">routes!</span>(create_import, list_imports))
-<a href=#319 id=319 data-nosnippet>319</a>        .routes(<span class="macro">routes!</span>(get_import))
-<a href=#320 id=320 data-nosnippet>320</a>        .routes(<span class="macro">routes!</span>(cancel_import))
-<a href=#321 id=321 data-nosnippet>321</a>        .routes(<span class="macro">routes!</span>(list_import_errors))
-<a href=#322 id=322 data-nosnippet>322</a>        .routes(<span class="macro">routes!</span>(download_import_errors))
-<a href=#323 id=323 data-nosnippet>323</a>        .with_state(service)
-<a href=#324 id=324 data-nosnippet>324</a>}
+<a href=#313 id=313 data-nosnippet>313</a><span class="doccomment">/// The upload route: declared apart, for its own request body limit.
+<a href=#314 id=314 data-nosnippet>314</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>upload_routes(service: Arc&lt;ImportService&gt;) -&gt; OpenApiRouter {
+<a href=#315 id=315 data-nosnippet>315</a>    OpenApiRouter::new().routes(<span class="macro">routes!</span>(create_import)).with_state(service)
+<a href=#316 id=316 data-nosnippet>316</a>}
+<a href=#317 id=317 data-nosnippet>317</a>
+<a href=#318 id=318 data-nosnippet>318</a><span class="doccomment">/// The other routes under `/api/v1/kernel`.
+<a href=#319 id=319 data-nosnippet>319</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>routes(service: Arc&lt;ImportService&gt;) -&gt; OpenApiRouter {
+<a href=#320 id=320 data-nosnippet>320</a>    OpenApiRouter::new()
+<a href=#321 id=321 data-nosnippet>321</a>        .routes(<span class="macro">routes!</span>(list_importers))
+<a href=#322 id=322 data-nosnippet>322</a>        .routes(<span class="macro">routes!</span>(download_import_template))
+<a href=#323 id=323 data-nosnippet>323</a>        .routes(<span class="macro">routes!</span>(list_imports))
+<a href=#324 id=324 data-nosnippet>324</a>        .routes(<span class="macro">routes!</span>(get_import))
+<a href=#325 id=325 data-nosnippet>325</a>        .routes(<span class="macro">routes!</span>(cancel_import))
+<a href=#326 id=326 data-nosnippet>326</a>        .routes(<span class="macro">routes!</span>(list_import_errors))
+<a href=#327 id=327 data-nosnippet>327</a>        .routes(<span class="macro">routes!</span>(download_import_errors))
+<a href=#328 id=328 data-nosnippet>328</a>        .with_state(service)
+<a href=#329 id=329 data-nosnippet>329</a>}
 </code></pre></div></section></main></body></html>

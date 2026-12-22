@@ -6,7 +6,7 @@
 <a href=#6 id=6 data-nosnippet>6</a>
 <a href=#7 id=7 data-nosnippet>7</a><span class="kw">use </span><span class="kw">crate</span>::error::{Error, ErrorKind};
 <a href=#8 id=8 data-nosnippet>8</a>
-<a href=#9 id=9 data-nosnippet>9</a><span class="doccomment">/// The whole request body as bytes, read up to the route's body limit (`BodyLimit`, `Manifest::body_limits`).
+<a href=#9 id=9 data-nosnippet>9</a><span class="doccomment">/// The whole request body as bytes, read up to the route's body limit (`Routes::body_limit`).
 <a href=#10 id=10 data-nosnippet>10</a>/// Take it as the **last** input of a handler (it consumes the body): `body: RawBody`, then `&amp;body` or
 <a href=#11 id=11 data-nosnippet>11</a>/// [`as_bytes`](Self::as_bytes) where `&amp;[u8]` is wanted. Over the limit: 413 `payload_too_large`; a body the
 <a href=#12 id=12 data-nosnippet>12</a>/// client stopped sending: 400 `bad_request` — both as the standard problem body.

@@ -6,7 +6,7 @@
 <a href=#6 id=6 data-nosnippet>6</a>//! other), `data/` (database), `security/`, `ops/` (operations), `values/` (value types). On top are the
 <a href=#7 id=7 data-nosnippet>7</a>//! parts every module touches: `error`, `response`, `i18n`, `module`, `config`, `http`, `event`, `job`,
 <a href=#8 id=8 data-nosnippet>8</a>//! `mcp`. Public paths do NOT carry the group name: the `pub use` below keeps
-<a href=#9 id=9 data-nosnippet>9</a>//! `autoxide_kernel::unstable::mail::Mailer` for modules in separate repos, and `crate::mail::…` inside the
+<a href=#9 id=9 data-nosnippet>9</a>//! `autoxide_kernel::mail::Mailer` for modules in separate repos, and `crate::mail::…` inside the
 <a href=#10 id=10 data-nosnippet>10</a>//! kernel - the group is private so there is no second path (`autoxide_kernel::contracts::mail`). A new
 <a href=#11 id=11 data-nosnippet>11</a>//! module goes into the group that fits it (each group file records which modules belong there)
 <a href=#12 id=12 data-nosnippet>12</a>//! and is then added to `pub use`; the test `tests/public_paths.rs` guards every public path.
@@ -30,9 +30,9 @@
 <a href=#30 id=30 data-nosnippet>30</a><span class="kw">mod </span>untrusted;
 <a href=#31 id=31 data-nosnippet>31</a><span class="kw">mod </span>values;
 <a href=#32 id=32 data-nosnippet>32</a>
-<a href=#33 id=33 data-nosnippet>33</a><span class="kw">pub use </span>contracts::privacy;
-<a href=#34 id=34 data-nosnippet>34</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(unused_imports))]
-<a href=#35 id=35 data-nosnippet>35</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>contracts::{accounts, mail, provider, push, resource, sms, storage};
+<a href=#33 id=33 data-nosnippet>33</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(unused_imports))]
+<a href=#34 id=34 data-nosnippet>34</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>contracts::{accounts, provider, push, resource, sms, storage};
+<a href=#35 id=35 data-nosnippet>35</a><span class="kw">pub use </span>contracts::{mail, privacy};
 <a href=#36 id=36 data-nosnippet>36</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(unused_imports))]
 <a href=#37 id=37 data-nosnippet>37</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>data::search;
 <a href=#38 id=38 data-nosnippet>38</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(unused_imports))]
@@ -52,15 +52,15 @@
 <a href=#52 id=52 data-nosnippet>52</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>ops::{builtin, module_catalog, user_flags};
 <a href=#53 id=53 data-nosnippet>53</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(unused_imports))]
 <a href=#54 id=54 data-nosnippet>54</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>ops::{doctor, task};
-<a href=#55 id=55 data-nosnippet>55</a><span class="kw">pub use </span>security::{access, secret};
+<a href=#55 id=55 data-nosnippet>55</a><span class="kw">pub use </span>security::{access, antispam, secret, throttle};
 <a href=#56 id=56 data-nosnippet>56</a><span class="comment">// `tls`: cài provider của rustls trước khi dựng HTTP client — hạng thử nghiệm (`unstable::tls`).
 <a href=#57 id=57 data-nosnippet>57</a></span><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(unused_imports))]
 <a href=#58 id=58 data-nosnippet>58</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>security::tls;
 <a href=#59 id=59 data-nosnippet>59</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(unused_imports))]
-<a href=#60 id=60 data-nosnippet>60</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>security::{antispam, entitlement, idempotency, ip_hash, net, throttle};
-<a href=#61 id=61 data-nosnippet>61</a><span class="kw">pub use </span>values::{currency, time};
+<a href=#60 id=60 data-nosnippet>60</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>security::{entitlement, idempotency, ip_hash, net};
+<a href=#61 id=61 data-nosnippet>61</a><span class="kw">pub use </span>values::{currency, public_url, time};
 <a href=#62 id=62 data-nosnippet>62</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(unused_imports))]
-<a href=#63 id=63 data-nosnippet>63</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>values::{email, public_url, template};
+<a href=#63 id=63 data-nosnippet>63</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>values::{email, template};
 <a href=#64 id=64 data-nosnippet>64</a><span class="comment">// Hạng thử nghiệm: các mô-đun trên ở `pub(crate) use` chỉ cho mã bên trong kernel
 <a href=#65 id=65 data-nosnippet>65</a>// (`crate::blocks::…`); bên ngoài đi qua `autoxide_kernel::unstable::…` khi bật feature `unstable`. Tắt feature thì
 <a href=#66 id=66 data-nosnippet>66</a>// phần mà chỉ module dùng thành "không ai gọi" — `allow` ở trên và ở chỗ khai mô-đun là vì thế, không phải mã chết.

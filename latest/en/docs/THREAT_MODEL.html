@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Threat model of the core - Autoxide documentation v0.2.0</title>
+        <title>Threat model of the core - Autoxide documentation v0.3.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-765fc1ad.js";
+            window.path_to_searchindex_js = "../searchindex-05d4ebb2.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-40164c62.js"></script>
+        <script src="../toc-45bb1520.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.2.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.3.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                         <h1 id="threat-model-of-the-core"><a class="header" href="#threat-model-of-the-core">Threat model of the core</a></h1>
 <p>Maintainers’ model of what an attacker could target in an Autoxide server, today’s controls and what is open. Written
 with AI assistance from the code as input for outside penetration testing. <strong>Not an audit</strong>; no claim that Autoxide is
-free of vulnerabilities. Report problems via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+free of vulnerabilities. Report problems via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <ul>
 <li><strong>Date:</strong> 2026-12-09. The core holds no business modules or provider connectors and calls no AI provider (B8).</li>
 <li><strong>Builds on:</strong> the maintainers’ code review and black-box tests of the core on both databases.</li>
@@ -190,7 +190,7 @@ boundary (Spoofing, Tampering, Repudiation, Information disclosure, Denial of se
 <h2 id="how-to-read-this-document"><a class="header" href="#how-to-read-this-document">How to read this document</a></h2>
 <p>Per boundary: <strong>assets</strong>, <strong>entry points</strong>, <strong>trust assumptions</strong> (a test that breaks one is a finding) and a STRIDE
 table: threat → control → residual risk → level. Controls name a code path (<code>kernel/…</code> = <code>crates/kernel/src/…</code>), a
-topic of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> or a <code>cargo xtask check</code> rule. <strong>(to verify)</strong>: described by design or
+topic of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> or a <code>cargo xtask check</code> rule. <strong>(to verify)</strong>: described by design or
 docs, not traced end to end in code (<a href="#controls-to-verify">list</a>).</p>
 <p><strong>Level</strong> = residual risk with today’s controls:</p>
 <div class="table-wrapper">
@@ -261,7 +261,7 @@ serves many tenants from one process: most boundaries, the mode to test.</p>
 <tr><td>Anonymous visitor</td><td>none</td><td>one tenant’s public routes (sign-up, sign-in, public reads, your modules’ public routes)</td></tr>
 <tr><td>End user</td><td>end-user access token</td><td>own records; never staff data</td></tr>
 <tr><td>Tenant staff</td><td>access token, optional TOTP / passkey; role permissions, possibly scoped to an organization unit and conditions (IP range, time window)</td><td>what the permissions allow, inside their tenant and branch</td></tr>
-<tr><td>Tenant administrator</td><td>as staff, with admin-equivalent permissions</td><td>all of their tenant; <strong>not</strong> other tenants (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a>)</td></tr>
+<tr><td>Tenant administrator</td><td>as staff, with admin-equivalent permissions</td><td>all of their tenant; <strong>not</strong> other tenants (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a>)</td></tr>
 <tr><td>Machine / AI agent</td><td>API key <code>axk1_…</code> (scope ∩ owner’s current rights, optional IP fence and record list)</td><td>the key’s scope; never more than the owner</td></tr>
 <tr><td>MCP client (OAuth)</td><td>access token <code>axo1_…</code> from the built-in authorization server</td><td>grant ∩ the user’s current rights, for one resource (<code>/mcp</code>, <code>/mcp/&lt;module&gt;</code>, <code>/api/v1</code>)</td></tr>
 <tr><td>SCIM client</td><td>SCIM token bound to its creator’s current rights; refused once the creator cannot manage SCIM</td><td>provisioning within its creator’s reach</td></tr>
@@ -334,7 +334,7 @@ your modules’ public forms; signed-link downloads (tenant exports); <code>GET 
 <tr><td>D</td><td>Slow or idle connections</td><td>First byte within <code>AUTOXIDE_HTTP_FIRST_BYTE_SECONDS</code> (10 s), header read timeout 30 s, idle connections closed, <code>AUTOXIDE_HTTP_MAX_CONNECTIONS</code> overall and <code>AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP</code> (256) per IPv4 address or IPv6 /56 by the TCP peer, over it closed at once (<code>kernel/http/server.rs</code>, <code>server/per_ip.rs</code>)</td><td>Behind a proxy the peer is the proxy: trusted proxies are not counted, so the per-address cap then rests on the proxy; many addresses together can still fill the overall cap. Volumetric DoS out of scope</td><td>Low</td></tr>
 <tr><td>D</td><td>Floods by one client, key or tenant</td><td>GCRA per client address (<code>kernel/http/rate_limit.rs</code>) and per API key; per tenant (<code>kernel/http/tenant_rate_limit.rs</code>) <strong>only if</strong> <code>AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE</code> or plan <code>kernel.api_rate_per_minute</code> sets one (off by default; platform staff and support access never counted); per-address limit counted per process</td><td>A sync batch counts as one request plus one per write against all three limits (writes go through a sub-router with the per-address layer, re-authenticate, and pass the per-tenant layer, like GraphQL fields: <code>kernel/http/sync.rs</code>, <code>kernel/http/inner_call.rs</code>); a write over a limit gets <code>429</code> in its result and does not run. Per-address counting stays per process</td><td>Low</td></tr>
 <tr><td>D</td><td>Flood domain lookup with random <code>Host</code></td><td>No per-<code>Host</code> cache; lookups use the verified-domain snapshot shared with CORS (<code>kernel/data/tenancy/registry.rs</code>, <code>verified_domains.rs</code>)</td><td>Above ~100,000 verified domains, a <code>Host</code> outside the snapshot queries the database each time</td><td>Low</td></tr>
-<tr><td>D</td><td>Anti-spam cost on public forms</td><td>Honeypot, signed form token, single-use nonce, limits by hashed address; ALTCHA on a blocking thread (<code>kernel/security/antispam/</code>)</td><td>None known</td><td>Low</td></tr>
+<tr><td>D</td><td>Anti-spam cost on public forms</td><td>Honeypot, signed form token, single-use nonce (expired ones deleted hourly by the job worker), limits by hashed address; ALTCHA on a blocking thread (<code>kernel/security/antispam/</code>); a form route sets a smaller body limit (<code>Routes::body_limit</code>)</td><td>None known</td><td>Low</td></tr>
 <tr><td>E</td><td>Call an endpoint without permission</td><td><code>Principal::require</code> in every handler (rule 7) + shared <code>x-permissions</code> gate</td><td>None known</td><td>Low</td></tr>
 <tr><td>E</td><td>See other tenants’ or branches’ events on the event stream</td><td><code>StreamHub</code> filters by tenant, permission and reach (<code>kernel/event/stream.rs</code>); limits per user (5), tenant (200), server; SSE re-authenticates and rebuilds the filter every <code>AUTOXIDE_EVENTS_RECHECK_SECONDS</code> (10 s): broken credentials or nothing left to receive close it, narrower permissions narrow it (<code>kernel/http/stream.rs</code>)</td><td>Revocation, removed role or permission, or a failing membership condition takes effect within one re-check interval, not at once; each re-check authenticates once per stream (counted against an API key’s rate limit)</td><td>Low</td></tr>
 </tbody>
@@ -403,7 +403,7 @@ approvals); jobs and automations acting as a user.</p>
 <tr><td>S</td><td>Stolen refresh token</td><td>Rotation with families; reuse revokes the family (<code>modules/auth/src/session/</code>); only a hash stored</td><td>None known</td><td>Low</td></tr>
 <tr><td>S</td><td>Password guessing</td><td>Argon2id, OWASP parameters (<code>modules/auth/src/password.rs</code>); breached-password check (<code>modules/auth/src/breached.rs</code>); throttling per email + address with a wider per-email cap, counted in the database (<code>modules/auth/src/session/throttle.rs</code>)</td><td>The per-email cap lets a stranger lock one account out of password sign-in for a while</td><td>Low</td></tr>
 <tr><td>S</td><td>Second-factor bypass</td><td>TOTP codes single-use per step, recovery codes (<code>modules/auth/src/mfa/</code>); consecutive wrong codes capped per account across every path, with a growing pause (<code>mfa/guard.rs</code>); roles requiring two-step sign-in also apply in delegations and support access; passkey-only accounts must use the passkey; passkeys via <code>webauthn_rp</code>, single-use ceremonies</td><td>Passkeys and OIDC not tested end to end in a browser</td><td>Low</td></tr>
-<tr><td>S</td><td>One-time tokens (reset, verify, sign-in link) reused or moved between tenants</td><td>32 random bytes, SHA-256 stored, purpose- and tenant-scoped, consumed atomically (<code>kernel/security/tokens.rs</code>); link tokens carry the tenant (<code>kernel/data/tenancy/link_token.rs</code>)</td><td>None known</td><td>Low</td></tr>
+<tr><td>S</td><td>One-time tokens (reset, verify, sign-in link) reused or moved between tenants</td><td>32 random bytes, SHA-256 stored, purpose- and tenant-scoped, consumed atomically (<code>kernel/security/tokens.rs</code>); link tokens carry the tenant (<code>kernel/data/tenancy/link_token.rs</code>)</td><td>The tenant in a link token is chosen by whoever writes it: an external module that skips checking the raw part would open that tenant (declared reason, counted)</td><td>Low</td></tr>
 <tr><td>S</td><td>API keys used elsewhere or beyond their owner</td><td>Key = scope ∩ owner’s current rights, optional record list and IP / CIDR fence, SHA-256 at rest, rotation (<code>modules/auth/src/api_key/</code>); keys cannot create keys, SCIM tokens or sign-in providers (P-1, <code>auth.session_required</code>); a key lists and revokes only itself; revoking another person’s key needs covering its owner’s permissions (#572)</td><td>None known</td><td>Low</td></tr>
 <tr><td>S</td><td>“View as” used to act as another user</td><td>Read-only, short-lived, viewer in <code>act</code>, no refresh token, separately derived signing key; the viewed user gets a mail naming the session, every request is in the request log under <code>view_session_id</code> and answers with <code>Autoxide-View-As</code> (<code>modules/auth/src/view_as.rs</code>, <code>token.rs</code>)</td><td>None known</td><td>Low</td></tr>
 <tr><td>T</td><td>Grant more than one holds, to others or oneself</td><td>“Only grant what you hold”, also to oneself, scope compared everywhere, one 403 code; SCIM changes judged by the token creator’s rights, SCIM group members wait for approval, a raised account loses its old ways in</td><td>None known</td><td>Low</td></tr>
@@ -411,7 +411,7 @@ approvals); jobs and automations acting as a user.</p>
 <tr><td>T</td><td>Change configuration at runtime</td><td><code>Setting</code> + <code>ConfigReader</code> (gate <code>env-access</code>); per-tenant secret settings write-only and sealed (<code>kernel/contracts/provider.rs</code>, <code>kernel/data/tenancy/settings.rs</code>); tenant settings changes audited</td><td>An API key with <code>kernel.settings.manage</code> can turn step-up off for the tenant (by design: keys get no step-up)</td><td>Low</td></tr>
 <tr><td>R</td><td>Security actions leave no trace</td><td>Sign-in, role changes, grants, delegations, support access, key changes go to the audit chain; support access needs a reason; the tenant sees support grants in its own audit (<code>modules/auth/src/support/</code>)</td><td><code>legal_request</code> support grants can be withheld from the tenant’s audit (<code>withhold_notice</code>) until the platform lifts the flag, and remain possible when the tenant set support access to <code>disabled</code> — by design for lawful requests</td><td>Low</td></tr>
 <tr><td>I</td><td>Personal data in logs and limiter tables</td><td>No bodies, tokens, query strings or raw IPs in logs; IPs stored for audit hashed with keyed HMAC by /24 or /64 (<code>kernel/security/ip_hash.rs</code>); phone numbers masked in logs; limiter keys (IPv4, IPv6 /64, phones, emails) stored as HMAC-SHA256 under a per-tenant key derived from the root key (<code>kernel/security/throttle.rs</code>)</td><td>Counters stored before the change restarted from zero once (accepted). With <code>AUTOXIDE_SECRET_KEY</code> unset (development servers only) the root key is in the database, so a dump can recompute the keys</td><td>Low</td></tr>
-<tr><td>D</td><td>Limiter tables grow without bound</td><td>The job worker’s hourly clean-up (same pass that deletes old jobs) runs on every database and deletes, in every <code>&lt;module&gt;_throttle</code> table (from the catalog, turned-off modules included), unblocked rows whose window started over 25 hours ago; windows ≤ 1 day (<code>kernel/security/throttle.rs</code>); modules may purge sooner (<code>Throttle::purge</code>); idempotency rows expire after 24 h</td><td>A blocked key keeps its row until the block ends</td><td>Low</td></tr>
+<tr><td>D</td><td>Limiter tables grow without bound</td><td>The job worker’s hourly clean-up (same pass that deletes old jobs) runs on every database and deletes, in every <code>&lt;module&gt;_throttle</code> table (from the catalog, turned-off modules included), unblocked rows whose window started over 25 hours ago; windows ≤ 1 day (<code>kernel/security/throttle/purge.rs</code>); idempotency rows expire after 24 h</td><td>A blocked key keeps its row until the block ends</td><td>Low</td></tr>
 <tr><td>D</td><td>Outbox / job poll load</td><td>Idle pass = one <code>EXISTS</code> per database; graceful stop between batches</td><td>None known</td><td>Low</td></tr>
 <tr><td>T</td><td>Jobs or events processed twice or by two workers</td><td>Jobs claimed with <code>SKIP LOCKED</code> (PostgreSQL) or one atomic statement (SQLite) behind <code>Claim</code> (<code>kernel/job/claim.rs</code>); events written in the business transaction, claimed with a conditional update (<code>kernel/event/outbox.rs</code>, <code>dispatcher.rs</code>); subscribers tolerate redelivery</td><td>No multi-server CI test yet</td><td>Low</td></tr>
 <tr><td>E</td><td>A narrow principal reaches admin actions</td><td>Permissions <code>&lt;module&gt;.&lt;action&gt;</code>, scopes per organization unit, membership conditions (IP range, time window) checked every request, <code>Principal::only</code> and <code>bounded_by</code> for automations (scope snapshot) (<code>kernel/security/access/bound.rs</code>)</td><td>Paths without a request have no client address: IP-range conditions cannot apply there. Work that writes later as a person (<code>PrincipalSnapshot::recheck</code>, <code>Rights::Acting</code>) applies time-window conditions at run time; standing checks (<code>principal_of</code>, <code>Rights::Standing</code>: inviter, SCIM owner, a unit’s webhook) treat conditions as met. Work that writes as a person (<code>Rights::Acting</code>) started from a sign-in session stops at its next recheck once that session ends, through <code>Authenticator::session_active</code> (module <code>auth</code>: signing out, signing out everywhere, a password change or a lock ends the session; an expired session still counts as live). Support access ignores conditions</td><td>Low</td></tr>
@@ -483,7 +483,7 @@ from the schema.</li>
 <tr><td>T</td><td>Invariants broken by races (overselling, double coupon use, double settlement)</td><td>Atomic bounded updates and conditional claims (<a href="MODULE_GUIDE.html#money">Money</a> in the module guide); concurrency tests on both databases</td><td>Your business modules must use and test the same patterns on both databases</td><td>Low</td></tr>
 <tr><td>T</td><td>Subscribers trust event payloads blindly</td><td>Subscribers re-read state from own tables or the publisher’s trait; tolerate redelivery</td><td>None known</td><td>Low</td></tr>
 <tr><td>R</td><td>Changes through a module untraceable</td><td><code>audit</code> subscribes to every event, appends to a keyed hash chain (<code>modules/audit/</code>)</td><td>None known</td><td>Low</td></tr>
-<tr><td>I</td><td>Personal data left after account deletion or partial export</td><td>Modules register personal data for export and deletion (<code>PersonalData</code>; <code>kernel/module/contribute.rs</code>); <code>auth.user_deleted</code> never given up on</td><td>Each new module must register; no gate checks it <strong>(to verify)</strong></td><td>Low</td></tr>
+<tr><td>I</td><td>Personal data left after account deletion or partial export</td><td>Modules register personal data for export and deletion (<code>PersonalData</code>, <code>SubjectData</code> for people without an account; <code>kernel/module/contribute.rs</code>); <code>auth.user_deleted</code> never given up on; a module that fails to erase a person without an account fails the whole call</td><td>Each new module must register; no gate checks it <strong>(to verify)</strong></td><td>Low</td></tr>
 <tr><td>D</td><td>A turned-off module still reachable</td><td>Serves no routes, tools, jobs or events (<code>kernel/module/</code>, <a href="MODULES.html"><code>docs/MODULES.md</code></a>)</td><td>None known</td><td>Low</td></tr>
 <tr><td>E</td><td>Experimental modules weaken the core</td><td>Off by default; official modules never depend on experimental ones; none shipped with the core is experimental</td><td>Your experimental modules get less review</td><td>Low</td></tr>
 <tr><td>E</td><td>An external module bypasses kernel checks</td><td>None at runtime (no in-process sandbox in Rust); the <a href="MODULE_GUIDE.html">module guide</a> asks for <code>Principal</code>, <code>tenant.db()</code> and <code>api</code> contracts</td><td>Installers must review external modules like any dependency</td><td>Low (operator’s choice)</td></tr>
@@ -505,7 +505,7 @@ feature runs on SQLite and PostgreSQL.</p>
 </thead>
 <tbody>
 <tr><td>T</td><td>A request writes through the read connection</td><td>Read handles read-only on both databases (SQLite <code>read_only</code>, PostgreSQL <code>BEGIN READ ONLY</code>); the <code>db.sql</code> guard refuses statements changing the session, transaction or temporary tables (<code>kernel/data/db/sql/session.rs</code>)</td><td>The guard reads text; the real boundary would be a read-only PostgreSQL role (an operator step today); SQLite <code>mode=ro</code> can still write the temp schema</td><td>Low</td></tr>
-<tr><td>T</td><td>SQL injection in hand-written statements</td><td><code>db.sql</code> with named bound parameters (<code>kernel/data/db/sql.rs</code>); raw SQL only where measured, reason in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>; <code>cargo xtask check</code> counts uses</td><td>The renderer also replaces <code>:name</code> inside string literals (wrong query, not injection)</td><td>Low</td></tr>
+<tr><td>T</td><td>SQL injection in hand-written statements</td><td><code>db.sql</code> with named bound parameters (<code>kernel/data/db/sql.rs</code>); raw SQL only where measured, reason in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>; <code>cargo xtask check</code> counts uses</td><td>The renderer also replaces <code>:name</code> inside string literals (wrong query, not injection)</td><td>Low</td></tr>
 <tr><td>T</td><td>Two processes migrate at once</td><td>Migration lock: PostgreSQL advisory lock, OS file lock for SQLite (<code>kernel/data/migration/lock.rs</code>); released migrations never edited</td><td>None known</td><td>Low</td></tr>
 <tr><td>T</td><td>Undetected edits to audit rows</td><td>Hash chain; each new row and chain head is an HMAC under a per-tenant chain key in <code>kernel_data_keys</code>, wrapped with the installation key from <code>AUTOXIDE_SECRET_KEY</code> (<code>modules/audit/src/chain.rs</code>, <code>kernel/security/keys/</code>); signed Ed25519 checkpoints every 15 minutes outside the database when <code>AUTOXIDE_AUDIT_ANCHOR_DIR</code> is set (<code>modules/audit/src/anchor.rs</code>); compared by <code>autoxide doctor</code> and <code>autoxide task audit.verify_anchors</code></td><td>Without checkpoints (off by default) a database writer can restore an older signed head and drop later entries, or restore an older consistent copy. With them: <strong>the <code>audit.anchor</code> schedule is in the same database, so a writer can block the job, cut the chain back to the last checkpoint and unblock it without a trace</strong> if the block lasts under the 45 minutes after which <code>doctor</code> reports entries without a checkpoint (24 hours while a tenant moves; no signed heartbeat yet); the public key is inside the checkpoint, so outsiders cannot pin it; with <code>AUTOXIDE_SECRET_KEY</code> unset (development only; required in production) whoever reads the database can compute the chain key (<code>doctor</code> warns)</td><td>Medium</td></tr>
 <tr><td>T</td><td>A sealed secret swapped in the database</td><td>AES-256-GCM bound to purpose, tenant and row (<code>kernel/security/seal.rs</code>)</td><td>Values without the <code>sealed:</code> prefix are refused, but placement URLs (<code>kernel/data/tenancy/registry.rs</code>) still accept a plaintext URL written by hand into the control-plane table</td><td>Low</td></tr>
@@ -589,7 +589,7 @@ drafts.</p>
 <h2 id="out-of-scope"><a class="header" href="#out-of-scope">Out of scope</a></h2>
 <ul>
 <li>The operator (shell, environment, database, file store, backups); misconfigurations listed in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a> (CORS <code>*</code>, public <code>/metrics</code>, rate limits at
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a> (CORS <code>*</code>, public <code>/metrics</code>, rate limits at
 <code>0</code>, client-address header without a proxy, unset secrets).</li>
 <li>Volumetric DoS (cheap single-request amplification <strong>is</strong> in scope).</li>
 <li>Administrators doing what administrators may do in their own tenant.</li>
@@ -628,7 +628,7 @@ runtime, DNS of tenants’ domains.</li>
 </div>
 <h2 id="residual-risks-without-a-full-control"><a class="header" href="#residual-risks-without-a-full-control">Residual risks without a full control</a></h2>
 <p>The <strong>Medium</strong> rows; none High at the time of writing. Maintainers track every item; only classes are named here,
-details of open issues are shared privately via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+details of open issues are shared privately via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -666,7 +666,7 @@ tokens, jobs).</li>
 <li><strong>Each control in <a href="#controls-to-verify">Controls to verify</a>.</strong></li>
 </ol>
 <p><strong>Reporting.</strong> Severity by <a href="https://www.first.org/cvss/v4-0/">CVSS v4.0</a> (Critical, High, Medium, Low), private
-channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md"><code>SECURITY.md</code></a>; name the boundary (B1–B9) and STRIDE category.</p>
+channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/.github/SECURITY.md"><code>SECURITY.md</code></a>; name the boundary (B1–B9) and STRIDE category.</p>
 <h2 id="controls-to-verify"><a class="header" href="#controls-to-verify">Controls to verify</a></h2>
 <p>Described by design or documentation, not traced end to end in code:</p>
 <ol>

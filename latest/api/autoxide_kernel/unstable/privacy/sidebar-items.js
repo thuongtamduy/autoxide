@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["PersonalDataExport","RetentionCatalog"]};
+window.SIDEBAR_ITEMS = {"struct":["PersonalDataExport","RetentionCatalog","SubjectDataRegistry"]};

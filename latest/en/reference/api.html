@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>REST API reference - Autoxide documentation v0.2.0</title>
+        <title>REST API reference - Autoxide documentation v0.3.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-765fc1ad.js";
+            window.path_to_searchindex_js = "../searchindex-05d4ebb2.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-40164c62.js"></script>
+        <script src="../toc-45bb1520.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.2.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.3.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,7 +178,7 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="rest-api-reference"><a class="header" href="#rest-api-reference">REST API reference</a></h1>
-<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.2.0). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
+<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.3.0). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
 <h2 id="address"><a class="header" href="#address">address</a></h2>
 <ul>
 <li><strong><code>GET /api/v1/address/provinces</code></strong>: List the provinces.</li>
@@ -218,6 +218,7 @@
 <li><strong><code>POST /api/v1/auth/email-verification/confirm</code></strong>: Confirm an email address with the token from a verification mail.</li>
 <li><strong><code>GET /api/v1/auth/emergency-accounts</code></strong>: List the emergency (break-glass) accounts.</li>
 <li><strong><code>GET /api/v1/auth/end-users</code></strong>: List or search the end-user accounts of the tenant.</li>
+<li><strong><code>DELETE /api/v1/auth/end-users/{id}</code></strong>: Delete an end-user account and everything it owns.</li>
 <li><strong><code>GET /api/v1/auth/end-users/{id}</code></strong>: Get an end-user account.</li>
 <li><strong><code>PATCH /api/v1/auth/end-users/{id}</code></strong>: Rename, disable or enable an end-user account.</li>
 <li><strong><code>GET /api/v1/auth/guardrails</code></strong>: List the guardrails this tenant set for tenants below it.</li>
@@ -247,6 +248,7 @@
 <li><strong><code>DELETE /api/v1/auth/me/identities/{id}</code></strong>: Remove an outside sign-in from your account.</li>
 <li><strong><code>POST /api/v1/auth/me/identities/{slug}/callback</code></strong>: Finish linking a provider to your account.</li>
 <li><strong><code>POST /api/v1/auth/me/identities/{slug}/start</code></strong>: Start linking a provider to your account.</li>
+<li><strong><code>GET /api/v1/auth/me/identity-verification</code></strong>: Your identity verification.</li>
 <li><strong><code>GET /api/v1/auth/me/memberships</code></strong>: List the organization units you work in, with your roles there.</li>
 <li><strong><code>GET /api/v1/auth/me/mfa</code></strong>: Get your two-step sign-in settings.</li>
 <li><strong><code>POST /api/v1/auth/me/mfa/recovery-codes</code></strong>: Replace your recovery codes with ten new ones.</li>
@@ -360,6 +362,9 @@
 <li><strong><code>POST /api/v1/auth/users/{id}/email/verification</code></strong>: Send the verification mail of a user again.</li>
 <li><strong><code>DELETE /api/v1/auth/users/{id}/emergency</code></strong>: Remove the emergency mark of an account.</li>
 <li><strong><code>PUT /api/v1/auth/users/{id}/emergency</code></strong>: Mark an account as an emergency (break-glass) account.</li>
+<li><strong><code>DELETE /api/v1/auth/users/{id}/identity-verification</code></strong>: Remove a user’s identity verification.</li>
+<li><strong><code>GET /api/v1/auth/users/{id}/identity-verification</code></strong>: A user’s identity verification.</li>
+<li><strong><code>PUT /api/v1/auth/users/{id}/identity-verification/in-person</code></strong>: Record that you compared a user’s identity documents.</li>
 <li><strong><code>GET /api/v1/auth/users/{id}/memberships</code></strong>: List the organization units a user works in, with the roles there.</li>
 <li><strong><code>PUT /api/v1/auth/users/{id}/memberships</code></strong>: Replace every organization unit a user works in, and the roles there.</li>
 <li><strong><code>DELETE /api/v1/auth/users/{id}/mfa</code></strong>: Turn off two-step sign-in for a user who lost their device.</li>
@@ -655,13 +660,13 @@
 <li><strong><code>POST /api/v1/privacy/subject-requests/links</code></strong>: Ask for a new request link by email, without an account.</li>
 <li><strong><code>POST /api/v1/privacy/subject-requests/status</code></strong>: See where your requests stand, with the token of a request link.</li>
 <li><strong><code>POST /api/v1/privacy/subjects/resolve</code></strong>: Find or register a data subject without an account.</li>
-<li><strong><code>DELETE /api/v1/privacy/subjects/{id}</code></strong>: Erase a data subject without an account.</li>
 <li><strong><code>GET /api/v1/privacy/subjects/{id}</code></strong>: Get a data subject.</li>
 <li><strong><code>PUT /api/v1/privacy/subjects/{id}/birth-date</code></strong>: Record or clear the birth date of a data subject.</li>
 <li><strong><code>GET /api/v1/privacy/subjects/{id}/consents</code></strong>: List a data subject’s answers to each purpose.</li>
 <li><strong><code>GET /api/v1/privacy/subjects/{id}/consents/history</code></strong>: List the history of a data subject’s consents and withdrawals.</li>
 <li><strong><code>PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}</code></strong>: Record a consent or withdrawal of a data subject, or of a child’s parent or guardian.</li>
-<li><strong><code>GET /api/v1/privacy/subjects/{id}/export</code></strong>: Export what the module keeps about a data subject without an account.</li>
+<li><strong><code>POST /api/v1/privacy/subjects/{id}/erase</code></strong>: Erase a data subject without an account.</li>
+<li><strong><code>POST /api/v1/privacy/subjects/{id}/export</code></strong>: Export everything held about a data subject without an account.</li>
 <li><strong><code>PUT /api/v1/privacy/subjects/{id}/representative</code></strong>: Record or clear that an adult data subject has a legal representative.</li>
 <li><strong><code>GET /api/v1/privacy/subjects/{id}/request-token</code></strong>: Get the token of a link that lets a data subject without an account make requests.</li>
 <li><strong><code>GET /api/v1/privacy/subjects/{id}/withdrawal-token</code></strong>: Get the token of a link that withdraws a data subject’s consent.</li>

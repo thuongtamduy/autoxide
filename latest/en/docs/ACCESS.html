@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Access control - Autoxide documentation v0.2.0</title>
+        <title>Access control - Autoxide documentation v0.3.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-765fc1ad.js";
+            window.path_to_searchindex_js = "../searchindex-05d4ebb2.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-40164c62.js"></script>
+        <script src="../toc-45bb1520.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.2.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.3.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -284,8 +284,8 @@ access, role activation); changing the support access mode; opening view-as; any
 never asked); settings <code>auth.step_up</code>, <code>auth.step_up_permissions</code>, <code>auth.api_keys.require_approval</code>, provider
 connections, <code>kernel.public_url</code>, <code>auth.link.*</code>, <code>auth.passkey_rp_id</code>; another user’s first password
 (<code>PUT /users/{id}/password</code>), turning off their MFA (<code>DELETE /users/{id}/mfa</code>), deleting their account
-(<code>DELETE /users/{id}</code>), enabling a disabled account (<code>PATCH /users/{id}</code>, <code>PATCH /end-users/{id}</code>); creating a webhook endpoint or changing its <code>url</code> / <code>events</code> (<code>webhooks.manage</code> is
-<code>sensitive_data</code>). An automation rule never does these (403 <code>step_up_not_automatable</code>). Protect exports or reads by
+(<code>DELETE /users/{id}</code>, <code>DELETE /end-users/{id}</code>), enabling a disabled account (<code>PATCH /users/{id}</code>, <code>PATCH /end-users/{id}</code>); creating a webhook endpoint or changing its <code>url</code> / <code>events</code> (<code>webhooks.manage</code> is
+<code>sensitive_data</code>); recording that you compared someone’s identity documents. An automation rule never does these (403 <code>step_up_not_automatable</code>). Protect exports or reads by
 adding their permissions to <code>auth.step_up_permissions</code>.</p>
 <p><strong>Giving high-risk access</strong> asks too (error names <code>auth.roles.grant</code>). High-risk role: <code>admin</code>, or holding a
 <code>destructive</code>, <code>money</code>, <code>sensitive_data</code> or tenant-marked permission (wider than for use: an accomplice always passes

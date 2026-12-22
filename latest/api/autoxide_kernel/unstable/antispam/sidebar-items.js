@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["ChallengeKind","ChallengeOutcome","Claim","Classification","FailMode","Verdict"],"fn":["content_hash","create_table","drop_table"],"struct":["AntispamConfig","Checked","IssuedToken","Limits","SpamGuard","Submission"],"trait":["ChallengeVerifier","ContentClassifier"]};
+window.SIDEBAR_ITEMS = {"enum":["ChallengeKind","ChallengeOutcome","Classification","FailMode"],"fn":["content_hash"],"struct":["AntispamConfig","IssuedToken"],"trait":["ChallengeVerifier","ContentClassifier"]};

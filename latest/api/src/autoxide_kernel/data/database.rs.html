@@ -464,258 +464,264 @@
 <a href=#464 id=464 data-nosnippet>464</a>/// [`Database::write_with_retry`]). Walks the cause chain looking for the database's error.
 <a href=#465 id=465 data-nosnippet>465</a></span><span class="comment">// Hạng thử nghiệm: bên ngoài kernel đi qua `autoxide_kernel::unstable::db::is_transient`.
 <a href=#466 id=466 data-nosnippet>466</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_transient(error: <span class="kw-2">&amp;</span>(<span class="kw">dyn </span>std::error::Error + <span class="lifetime">'static</span>)) -&gt; bool {
-<a href=#467 id=467 data-nosnippet>467</a>    <span class="kw">let </span><span class="kw-2">mut </span>current = <span class="prelude-val">Some</span>(error);
-<a href=#468 id=468 data-nosnippet>468</a>    <span class="kw">while let </span><span class="prelude-val">Some</span>(error) = current {
-<a href=#469 id=469 data-nosnippet>469</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(code) = error.downcast_ref::&lt;DbErr&gt;().and_then(database_code) {
-<a href=#470 id=470 data-nosnippet>470</a>            <span class="kw">return </span>is_transient_code(<span class="kw-2">&amp;</span>code);
-<a href=#471 id=471 data-nosnippet>471</a>        }
-<a href=#472 id=472 data-nosnippet>472</a>        current = error.source();
-<a href=#473 id=473 data-nosnippet>473</a>    }
-<a href=#474 id=474 data-nosnippet>474</a>    <span class="bool-val">false
-<a href=#475 id=475 data-nosnippet>475</a></span>}
-<a href=#476 id=476 data-nosnippet>476</a>
-<a href=#477 id=477 data-nosnippet>477</a><span class="doccomment">/// The database error code (Postgres SQLSTATE, SQLite result code) in `error`, if any.
-<a href=#478 id=478 data-nosnippet>478</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>database_code(error: <span class="kw-2">&amp;</span>DbErr) -&gt; <span class="prelude-ty">Option</span>&lt;String&gt; {
-<a href=#479 id=479 data-nosnippet>479</a>    <span class="kw">let </span>runtime = <span class="kw">match </span>error {
-<a href=#480 id=480 data-nosnippet>480</a>        DbErr::Conn(runtime) | DbErr::Exec(runtime) | DbErr::Query(runtime) =&gt; runtime,
-<a href=#481 id=481 data-nosnippet>481</a>        <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">None</span>,
-<a href=#482 id=482 data-nosnippet>482</a>    };
-<a href=#483 id=483 data-nosnippet>483</a>    <span class="kw">match </span>runtime {
-<a href=#484 id=484 data-nosnippet>484</a>        RuntimeErr::SqlxError(sqlx) =&gt; sqlx
-<a href=#485 id=485 data-nosnippet>485</a>            .as_database_error()
-<a href=#486 id=486 data-nosnippet>486</a>            .and_then(|database| database.code())
-<a href=#487 id=487 data-nosnippet>487</a>            .map(|code| code.into_owned()),
-<a href=#488 id=488 data-nosnippet>488</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#489 id=489 data-nosnippet>489</a>    }
-<a href=#490 id=490 data-nosnippet>490</a>}
-<a href=#491 id=491 data-nosnippet>491</a>
-<a href=#492 id=492 data-nosnippet>492</a><span class="kw">fn </span>is_transient_code(code: <span class="kw-2">&amp;</span>str) -&gt; bool {
-<a href=#493 id=493 data-nosnippet>493</a>    <span class="kw">match </span>code {
-<a href=#494 id=494 data-nosnippet>494</a>        <span class="comment">// Postgres: serialization_failure, deadlock_detected.
-<a href=#495 id=495 data-nosnippet>495</a>        </span><span class="string">"40001" </span>| <span class="string">"40P01" </span>=&gt; <span class="bool-val">true</span>,
-<a href=#496 id=496 data-nosnippet>496</a>        <span class="comment">// SQLite: mã kết quả mở rộng; byte thấp là mã chính — 5 SQLITE_BUSY (cả BUSY_RECOVERY,
-<a href=#497 id=497 data-nosnippet>497</a>        // BUSY_SNAPSHOT, BUSY_TIMEOUT), 6 SQLITE_LOCKED.
-<a href=#498 id=498 data-nosnippet>498</a>        </span><span class="kw">_ </span>=&gt; code.parse::&lt;u32&gt;().is_ok_and(|code| <span class="macro">matches!</span>(code &amp; <span class="number">0xff</span>, <span class="number">5 </span>| <span class="number">6</span>)),
-<a href=#499 id=499 data-nosnippet>499</a>    }
-<a href=#500 id=500 data-nosnippet>500</a>}
-<a href=#501 id=501 data-nosnippet>501</a>
-<a href=#502 id=502 data-nosnippet>502</a><span class="doccomment">/// A new [`Database::instance`] number.
-<a href=#503 id=503 data-nosnippet>503</a></span><span class="kw">fn </span>next_instance() -&gt; u64 {
-<a href=#504 id=504 data-nosnippet>504</a>    <span class="kw">static </span>NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(<span class="number">1</span>);
-<a href=#505 id=505 data-nosnippet>505</a>    NEXT.fetch_add(<span class="number">1</span>, std::sync::atomic::Ordering::Relaxed)
+<a href=#467 id=467 data-nosnippet>467</a>    code_in_chain(error).is_some_and(|code| is_transient_code(<span class="kw-2">&amp;</span>code))
+<a href=#468 id=468 data-nosnippet>468</a>}
+<a href=#469 id=469 data-nosnippet>469</a>
+<a href=#470 id=470 data-nosnippet>470</a><span class="doccomment">/// The [`database_code`] of the first database error in the cause chain of `error`, if any: safe to log, unlike the
+<a href=#471 id=471 data-nosnippet>471</a>/// message of the database (which can quote a value).
+<a href=#472 id=472 data-nosnippet>472</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>code_in_chain(error: <span class="kw-2">&amp;</span>(<span class="kw">dyn </span>std::error::Error + <span class="lifetime">'static</span>)) -&gt; <span class="prelude-ty">Option</span>&lt;String&gt; {
+<a href=#473 id=473 data-nosnippet>473</a>    <span class="kw">let </span><span class="kw-2">mut </span>current = <span class="prelude-val">Some</span>(error);
+<a href=#474 id=474 data-nosnippet>474</a>    <span class="kw">while let </span><span class="prelude-val">Some</span>(error) = current {
+<a href=#475 id=475 data-nosnippet>475</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(code) = error.downcast_ref::&lt;DbErr&gt;().and_then(database_code) {
+<a href=#476 id=476 data-nosnippet>476</a>            <span class="kw">return </span><span class="prelude-val">Some</span>(code);
+<a href=#477 id=477 data-nosnippet>477</a>        }
+<a href=#478 id=478 data-nosnippet>478</a>        current = error.source();
+<a href=#479 id=479 data-nosnippet>479</a>    }
+<a href=#480 id=480 data-nosnippet>480</a>    <span class="prelude-val">None
+<a href=#481 id=481 data-nosnippet>481</a></span>}
+<a href=#482 id=482 data-nosnippet>482</a>
+<a href=#483 id=483 data-nosnippet>483</a><span class="doccomment">/// The database error code (Postgres SQLSTATE, SQLite result code) in `error`, if any.
+<a href=#484 id=484 data-nosnippet>484</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>database_code(error: <span class="kw-2">&amp;</span>DbErr) -&gt; <span class="prelude-ty">Option</span>&lt;String&gt; {
+<a href=#485 id=485 data-nosnippet>485</a>    <span class="kw">let </span>runtime = <span class="kw">match </span>error {
+<a href=#486 id=486 data-nosnippet>486</a>        DbErr::Conn(runtime) | DbErr::Exec(runtime) | DbErr::Query(runtime) =&gt; runtime,
+<a href=#487 id=487 data-nosnippet>487</a>        <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">None</span>,
+<a href=#488 id=488 data-nosnippet>488</a>    };
+<a href=#489 id=489 data-nosnippet>489</a>    <span class="kw">match </span>runtime {
+<a href=#490 id=490 data-nosnippet>490</a>        RuntimeErr::SqlxError(sqlx) =&gt; sqlx
+<a href=#491 id=491 data-nosnippet>491</a>            .as_database_error()
+<a href=#492 id=492 data-nosnippet>492</a>            .and_then(|database| database.code())
+<a href=#493 id=493 data-nosnippet>493</a>            .map(|code| code.into_owned()),
+<a href=#494 id=494 data-nosnippet>494</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#495 id=495 data-nosnippet>495</a>    }
+<a href=#496 id=496 data-nosnippet>496</a>}
+<a href=#497 id=497 data-nosnippet>497</a>
+<a href=#498 id=498 data-nosnippet>498</a><span class="kw">fn </span>is_transient_code(code: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#499 id=499 data-nosnippet>499</a>    <span class="kw">match </span>code {
+<a href=#500 id=500 data-nosnippet>500</a>        <span class="comment">// Postgres: serialization_failure, deadlock_detected.
+<a href=#501 id=501 data-nosnippet>501</a>        </span><span class="string">"40001" </span>| <span class="string">"40P01" </span>=&gt; <span class="bool-val">true</span>,
+<a href=#502 id=502 data-nosnippet>502</a>        <span class="comment">// SQLite: mã kết quả mở rộng; byte thấp là mã chính — 5 SQLITE_BUSY (cả BUSY_RECOVERY,
+<a href=#503 id=503 data-nosnippet>503</a>        // BUSY_SNAPSHOT, BUSY_TIMEOUT), 6 SQLITE_LOCKED.
+<a href=#504 id=504 data-nosnippet>504</a>        </span><span class="kw">_ </span>=&gt; code.parse::&lt;u32&gt;().is_ok_and(|code| <span class="macro">matches!</span>(code &amp; <span class="number">0xff</span>, <span class="number">5 </span>| <span class="number">6</span>)),
+<a href=#505 id=505 data-nosnippet>505</a>    }
 <a href=#506 id=506 data-nosnippet>506</a>}
 <a href=#507 id=507 data-nosnippet>507</a>
-<a href=#508 id=508 data-nosnippet>508</a><span class="doccomment">/// Wait before run number `attempt + 1`: 10 ms, 20 ms, 40 ms, 80 ms... plus a random jitter up to the same
-<a href=#509 id=509 data-nosnippet>509</a>/// amount, so two transactions that just collided do not rerun at the same moment.
-<a href=#510 id=510 data-nosnippet>510</a></span><span class="kw">fn </span>retry_delay(attempt: u32) -&gt; Duration {
-<a href=#511 id=511 data-nosnippet>511</a>    <span class="kw">let </span>base = <span class="number">10u64 </span>&lt;&lt; attempt.saturating_sub(<span class="number">1</span>).min(<span class="number">6</span>);
-<a href=#512 id=512 data-nosnippet>512</a>    <span class="kw">let </span><span class="kw-2">mut </span>byte = [<span class="number">0u8</span>; <span class="number">1</span>];
-<a href=#513 id=513 data-nosnippet>513</a>    <span class="kw">let </span>jitter = <span class="kw">match </span>getrandom::fill(<span class="kw-2">&amp;mut </span>byte) {
-<a href=#514 id=514 data-nosnippet>514</a>        <span class="prelude-val">Ok</span>(()) =&gt; base * u64::from(byte[<span class="number">0</span>]) / <span class="number">255</span>,
-<a href=#515 id=515 data-nosnippet>515</a>        <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; <span class="number">0</span>,
-<a href=#516 id=516 data-nosnippet>516</a>    };
-<a href=#517 id=517 data-nosnippet>517</a>    Duration::from_millis(base + jitter)
-<a href=#518 id=518 data-nosnippet>518</a>}
-<a href=#519 id=519 data-nosnippet>519</a>
-<a href=#520 id=520 data-nosnippet>520</a><span class="attr">#[cfg(test)]
-<a href=#521 id=521 data-nosnippet>521</a></span><span class="kw">mod </span>tests {
-<a href=#522 id=522 data-nosnippet>522</a>    <span class="kw">use </span><span class="kw">super</span>::connect::sqlite_file_has_no_tables;
-<a href=#523 id=523 data-nosnippet>523</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#524 id=524 data-nosnippet>524</a>
-<a href=#525 id=525 data-nosnippet>525</a>    <span class="comment">// Bản không có pool (dùng trong test của kernel) trả 0, không panic như `get_sqlite_connection_pool()`.
-<a href=#526 id=526 data-nosnippet>526</a>    </span><span class="attr">#[test]
-<a href=#527 id=527 data-nosnippet>527</a>    </span><span class="kw">fn </span>database_khong_pool_co_co_pool_doc_bang_khong() {
-<a href=#528 id=528 data-nosnippet>528</a>        <span class="macro">assert_eq!</span>(Database::detached().read_pool_size(), <span class="number">0</span>);
-<a href=#529 id=529 data-nosnippet>529</a>    }
+<a href=#508 id=508 data-nosnippet>508</a><span class="doccomment">/// A new [`Database::instance`] number.
+<a href=#509 id=509 data-nosnippet>509</a></span><span class="kw">fn </span>next_instance() -&gt; u64 {
+<a href=#510 id=510 data-nosnippet>510</a>    <span class="kw">static </span>NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(<span class="number">1</span>);
+<a href=#511 id=511 data-nosnippet>511</a>    NEXT.fetch_add(<span class="number">1</span>, std::sync::atomic::Ordering::Relaxed)
+<a href=#512 id=512 data-nosnippet>512</a>}
+<a href=#513 id=513 data-nosnippet>513</a>
+<a href=#514 id=514 data-nosnippet>514</a><span class="doccomment">/// Wait before run number `attempt + 1`: 10 ms, 20 ms, 40 ms, 80 ms... plus a random jitter up to the same
+<a href=#515 id=515 data-nosnippet>515</a>/// amount, so two transactions that just collided do not rerun at the same moment.
+<a href=#516 id=516 data-nosnippet>516</a></span><span class="kw">fn </span>retry_delay(attempt: u32) -&gt; Duration {
+<a href=#517 id=517 data-nosnippet>517</a>    <span class="kw">let </span>base = <span class="number">10u64 </span>&lt;&lt; attempt.saturating_sub(<span class="number">1</span>).min(<span class="number">6</span>);
+<a href=#518 id=518 data-nosnippet>518</a>    <span class="kw">let </span><span class="kw-2">mut </span>byte = [<span class="number">0u8</span>; <span class="number">1</span>];
+<a href=#519 id=519 data-nosnippet>519</a>    <span class="kw">let </span>jitter = <span class="kw">match </span>getrandom::fill(<span class="kw-2">&amp;mut </span>byte) {
+<a href=#520 id=520 data-nosnippet>520</a>        <span class="prelude-val">Ok</span>(()) =&gt; base * u64::from(byte[<span class="number">0</span>]) / <span class="number">255</span>,
+<a href=#521 id=521 data-nosnippet>521</a>        <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; <span class="number">0</span>,
+<a href=#522 id=522 data-nosnippet>522</a>    };
+<a href=#523 id=523 data-nosnippet>523</a>    Duration::from_millis(base + jitter)
+<a href=#524 id=524 data-nosnippet>524</a>}
+<a href=#525 id=525 data-nosnippet>525</a>
+<a href=#526 id=526 data-nosnippet>526</a><span class="attr">#[cfg(test)]
+<a href=#527 id=527 data-nosnippet>527</a></span><span class="kw">mod </span>tests {
+<a href=#528 id=528 data-nosnippet>528</a>    <span class="kw">use </span><span class="kw">super</span>::connect::sqlite_file_has_no_tables;
+<a href=#529 id=529 data-nosnippet>529</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
 <a href=#530 id=530 data-nosnippet>530</a>
-<a href=#531 id=531 data-nosnippet>531</a>    <span class="comment">// Cổng 1 không có ai nghe: nguyên nhân gốc là "không tới được", không phải "pool timed out" chung chung.
-<a href=#532 id=532 data-nosnippet>532</a>    </span><span class="attr">#[tokio::test]
-<a href=#533 id=533 data-nosnippet>533</a>    </span><span class="kw">async fn </span>postgres_sai_cong_noi_nguyen_nhan_goc() {
-<a href=#534 id=534 data-nosnippet>534</a>        <span class="kw">let </span>url: DatabaseUrl = <span class="string">"postgres://u:p@127.0.0.1:1/db"</span>.parse().unwrap();
-<a href=#535 id=535 data-nosnippet>535</a>        <span class="kw">let </span>cause = tcp_cause(<span class="kw-2">&amp;</span>url).<span class="kw">await</span>.unwrap();
-<a href=#536 id=536 data-nosnippet>536</a>        <span class="macro">assert!</span>(cause.contains(<span class="string">"127.0.0.1:1"</span>), <span class="string">"{cause}"</span>);
-<a href=#537 id=537 data-nosnippet>537</a>        <span class="kw">let </span>sqlite: DatabaseUrl = <span class="string">"sqlite://data/x.sqlite"</span>.parse().unwrap();
-<a href=#538 id=538 data-nosnippet>538</a>        <span class="macro">assert_eq!</span>(tcp_cause(<span class="kw-2">&amp;</span>sqlite).<span class="kw">await</span>, <span class="prelude-val">None</span>);
-<a href=#539 id=539 data-nosnippet>539</a>    }
-<a href=#540 id=540 data-nosnippet>540</a>
-<a href=#541 id=541 data-nosnippet>541</a>    <span class="comment">// Cổng bị từ chối hẳn thì `open` báo ngay (không chờ pool timeout 10 giây) và nói rõ máy, cổng.
-<a href=#542 id=542 data-nosnippet>542</a>    </span><span class="attr">#[tokio::test]
-<a href=#543 id=543 data-nosnippet>543</a>    </span><span class="kw">async fn </span>postgres_cong_bi_tu_choi_bao_loi_nhanh() {
-<a href=#544 id=544 data-nosnippet>544</a>        <span class="kw">let </span>url: DatabaseUrl = <span class="string">"postgres://u:p@127.0.0.1:1/db"</span>.parse().unwrap();
-<a href=#545 id=545 data-nosnippet>545</a>        <span class="kw">let </span>started = std::time::Instant::now();
-<a href=#546 id=546 data-nosnippet>546</a>        <span class="kw">let </span>error = connect::open(sea_orm::ConnectOptions::new(url.expose().to_owned()), <span class="kw-2">&amp;</span>url)
-<a href=#547 id=547 data-nosnippet>547</a>            .<span class="kw">await
-<a href=#548 id=548 data-nosnippet>548</a>            </span>.unwrap_err();
-<a href=#549 id=549 data-nosnippet>549</a>        <span class="macro">assert!</span>(started.elapsed() &lt; Duration::from_secs(<span class="number">3</span>), <span class="string">"{:?}"</span>, started.elapsed());
-<a href=#550 id=550 data-nosnippet>550</a>        <span class="macro">assert!</span>(error.to_string().contains(<span class="string">"127.0.0.1:1"</span>), <span class="string">"{error}"</span>);
-<a href=#551 id=551 data-nosnippet>551</a>        <span class="macro">assert!</span>(refused_cause(<span class="kw-2">&amp;</span>url).<span class="kw">await</span>.is_some());
-<a href=#552 id=552 data-nosnippet>552</a>        <span class="kw">let </span>sqlite: DatabaseUrl = <span class="string">"sqlite://data/x.sqlite"</span>.parse().unwrap();
-<a href=#553 id=553 data-nosnippet>553</a>        <span class="macro">assert_eq!</span>(refused_cause(<span class="kw-2">&amp;</span>sqlite).<span class="kw">await</span>, <span class="prelude-val">None</span>);
-<a href=#554 id=554 data-nosnippet>554</a>    }
-<a href=#555 id=555 data-nosnippet>555</a>
-<a href=#556 id=556 data-nosnippet>556</a>    <span class="comment">// SQLite tự nói tệp có bảng hay không; tệp không tồn tại hay không đọc được thì coi là "không chắc" (giữ).
-<a href=#557 id=557 data-nosnippet>557</a>    </span><span class="attr">#[tokio::test]
-<a href=#558 id=558 data-nosnippet>558</a>    </span><span class="kw">async fn </span>tep_sqlite_co_bang_hay_khong_do_sqlite_tra_loi() {
-<a href=#559 id=559 data-nosnippet>559</a>        <span class="kw">let </span>dir = std::env::temp_dir().join(<span class="macro">format!</span>(<span class="string">"autoxide-notables-{}"</span>, std::process::id()));
-<a href=#560 id=560 data-nosnippet>560</a>        <span class="kw">let _ </span>= std::fs::remove_dir_all(<span class="kw-2">&amp;</span>dir);
-<a href=#561 id=561 data-nosnippet>561</a>        std::fs::create_dir_all(<span class="kw-2">&amp;</span>dir).unwrap();
-<a href=#562 id=562 data-nosnippet>562</a>        <span class="kw">let </span>file = dir.join(<span class="string">"x.sqlite"</span>);
-<a href=#563 id=563 data-nosnippet>563</a>        <span class="macro">assert!</span>(!sqlite_file_has_no_tables(<span class="kw-2">&amp;</span>file).<span class="kw">await</span>, <span class="string">"tệp không tồn tại: không chắc"</span>);
-<a href=#564 id=564 data-nosnippet>564</a>        <span class="kw">let </span>url = <span class="macro">format!</span>(<span class="string">"sqlite://{}"</span>, file.display());
-<a href=#565 id=565 data-nosnippet>565</a>        <span class="kw">let </span>source = <span class="kw">crate</span>::config::ConfigSource::from_pairs([(<span class="string">"DATABASE_URL"</span>, url.as_str())]);
-<a href=#566 id=566 data-nosnippet>566</a>        <span class="kw">let </span><span class="kw-2">mut </span>reader = <span class="kw">crate</span>::config::ConfigReader::new(<span class="kw-2">&amp;</span>source);
-<a href=#567 id=567 data-nosnippet>567</a>        <span class="kw">let </span>config = DatabaseConfig::read(<span class="kw-2">&amp;mut </span>reader);
-<a href=#568 id=568 data-nosnippet>568</a>        <span class="kw">let </span>(config, <span class="kw">_</span>) = reader.finish(config).unwrap();
-<a href=#569 id=569 data-nosnippet>569</a>        <span class="kw">let </span>database = Database::connect(<span class="kw-2">&amp;</span>config).<span class="kw">await</span>.unwrap();
-<a href=#570 id=570 data-nosnippet>570</a>        <span class="macro">assert!</span>(sqlite_file_has_no_tables(<span class="kw-2">&amp;</span>file).<span class="kw">await</span>, <span class="string">"mới tạo, chưa có bảng"</span>);
-<a href=#571 id=571 data-nosnippet>571</a>        sea_orm::ConnectionTrait::execute_unprepared(
-<a href=#572 id=572 data-nosnippet>572</a>            database.write(),
-<a href=#573 id=573 data-nosnippet>573</a>            <span class="string">"CREATE TABLE t (id INTEGER)"</span>,
-<a href=#574 id=574 data-nosnippet>574</a>        )
-<a href=#575 id=575 data-nosnippet>575</a>        .<span class="kw">await
-<a href=#576 id=576 data-nosnippet>576</a>        </span>.unwrap();
-<a href=#577 id=577 data-nosnippet>577</a>        <span class="comment">// Kết nối còn mở nên bảng có thể còn trong `-wal`: vẫn phải thấy.
-<a href=#578 id=578 data-nosnippet>578</a>        </span><span class="macro">assert!</span>(!sqlite_file_has_no_tables(<span class="kw-2">&amp;</span>file).<span class="kw">await</span>, <span class="string">"đã có bảng"</span>);
-<a href=#579 id=579 data-nosnippet>579</a>        database.close().<span class="kw">await</span>.unwrap();
-<a href=#580 id=580 data-nosnippet>580</a>        <span class="kw">let _ </span>= std::fs::remove_dir_all(<span class="kw-2">&amp;</span>dir);
-<a href=#581 id=581 data-nosnippet>581</a>    }
-<a href=#582 id=582 data-nosnippet>582</a>
-<a href=#583 id=583 data-nosnippet>583</a>    <span class="attr">#[test]
-<a href=#584 id=584 data-nosnippet>584</a>    </span><span class="kw">fn </span>database_chua_tao_duoc_noi_ro_va_chi_cach_tao() {
-<a href=#585 id=585 data-nosnippet>585</a>        <span class="kw">let </span>url: DatabaseUrl = <span class="string">"postgres://u:p@127.0.0.1:5432/shop"</span>.parse().unwrap();
-<a href=#586 id=586 data-nosnippet>586</a>        <span class="kw">let </span>raw = <span class="string">"Connection Error: error returned from database: database \"shop\" does not exist at line 1021"</span>;
-<a href=#587 id=587 data-nosnippet>587</a>        <span class="macro">assert_eq!</span>(
-<a href=#588 id=588 data-nosnippet>588</a>            without_server_line(raw),
-<a href=#589 id=589 data-nosnippet>589</a>            <span class="string">"Connection Error: error returned from database: database \"shop\" does not exist"
-<a href=#590 id=590 data-nosnippet>590</a>        </span>);
-<a href=#591 id=591 data-nosnippet>591</a>        <span class="kw">let </span>hint = missing_database_hint(<span class="kw-2">&amp;</span>url, raw).unwrap();
-<a href=#592 id=592 data-nosnippet>592</a>        <span class="macro">assert!</span>(hint.contains(<span class="string">"`shop` does not exist"</span>) &amp;&amp; hint.contains(<span class="string">"createdb shop"</span>), <span class="string">"{hint}"</span>);
-<a href=#593 id=593 data-nosnippet>593</a>        <span class="comment">// Lỗi khác, hay tên database khác với URL: không gợi ý bừa.
-<a href=#594 id=594 data-nosnippet>594</a>        </span><span class="macro">assert_eq!</span>(missing_database_hint(<span class="kw-2">&amp;</span>url, <span class="string">"password authentication failed"</span>), <span class="prelude-val">None</span>);
-<a href=#595 id=595 data-nosnippet>595</a>        <span class="macro">assert_eq!</span>(missing_database_hint(<span class="kw-2">&amp;</span>url, <span class="string">"database \"other\" does not exist"</span>), <span class="prelude-val">None</span>);
-<a href=#596 id=596 data-nosnippet>596</a>        <span class="kw">let </span>sqlite: DatabaseUrl = <span class="string">"sqlite://data/x.sqlite"</span>.parse().unwrap();
-<a href=#597 id=597 data-nosnippet>597</a>        <span class="macro">assert_eq!</span>(missing_database_hint(<span class="kw-2">&amp;</span>sqlite, raw), <span class="prelude-val">None</span>);
-<a href=#598 id=598 data-nosnippet>598</a>        <span class="macro">assert_eq!</span>(without_server_line(<span class="string">"failed at line two"</span>), <span class="string">"failed at line two"</span>);
-<a href=#599 id=599 data-nosnippet>599</a>    }
-<a href=#600 id=600 data-nosnippet>600</a>
-<a href=#601 id=601 data-nosnippet>601</a>    <span class="attr">#[test]
-<a href=#602 id=602 data-nosnippet>602</a>    </span><span class="kw">fn </span>dich_tham_do_chi_khi_url_noi_ro_mot_dich_tcp() {
-<a href=#603 id=603 data-nosnippet>603</a>        <span class="kw">let </span>target = |url: <span class="kw-2">&amp;</span>str| probe_target(url);
-<a href=#604 id=604 data-nosnippet>604</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u:p@db.example:6543/x"</span>), <span class="prelude-val">Some</span>((<span class="string">"db.example"</span>.into(), <span class="number">6543</span>)));
-<a href=#605 id=605 data-nosnippet>605</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u:p@db.example/x"</span>), <span class="prelude-val">Some</span>((<span class="string">"db.example"</span>.into(), <span class="number">5432</span>)));
-<a href=#606 id=606 data-nosnippet>606</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u:p@[::1]:5433/x"</span>), <span class="prelude-val">Some</span>((<span class="string">"::1"</span>.into(), <span class="number">5433</span>)));
-<a href=#607 id=607 data-nosnippet>607</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u:p@%2Fvar%2Frun%2Fpostgresql/x"</span>), <span class="prelude-val">None</span>);
-<a href=#608 id=608 data-nosnippet>608</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u@/x?host=/var/run/postgresql"</span>), <span class="prelude-val">None</span>);
-<a href=#609 id=609 data-nosnippet>609</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u@db.example/x?hostaddr=10.0.0.1"</span>), <span class="prelude-val">None</span>);
-<a href=#610 id=610 data-nosnippet>610</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u@db.example/x?port=6000"</span>), <span class="prelude-val">None</span>);
-<a href=#611 id=611 data-nosnippet>611</a>    }
-<a href=#612 id=612 data-nosnippet>612</a>
-<a href=#613 id=613 data-nosnippet>613</a>    <span class="attr">#[test]
-<a href=#614 id=614 data-nosnippet>614</a>    </span><span class="kw">fn </span>ma_loi_tam_thoi() {
-<a href=#615 id=615 data-nosnippet>615</a>        <span class="kw">for </span>code <span class="kw">in </span>[<span class="string">"40001"</span>, <span class="string">"40P01"</span>, <span class="string">"5"</span>, <span class="string">"6"</span>, <span class="string">"261"</span>, <span class="string">"517"</span>, <span class="string">"773"</span>, <span class="string">"262"</span>] {
-<a href=#616 id=616 data-nosnippet>616</a>            <span class="macro">assert!</span>(is_transient_code(code), <span class="string">"{code}"</span>);
-<a href=#617 id=617 data-nosnippet>617</a>        }
-<a href=#618 id=618 data-nosnippet>618</a>        <span class="kw">for </span>code <span class="kw">in </span>[<span class="string">"23505"</span>, <span class="string">"23503"</span>, <span class="string">"42P01"</span>, <span class="string">"19"</span>, <span class="string">"2067"</span>, <span class="string">"1555"</span>, <span class="string">""</span>, <span class="string">"abc"</span>] {
-<a href=#619 id=619 data-nosnippet>619</a>            <span class="macro">assert!</span>(!is_transient_code(code), <span class="string">"{code}"</span>);
-<a href=#620 id=620 data-nosnippet>620</a>        }
-<a href=#621 id=621 data-nosnippet>621</a>        <span class="kw">let </span>plain = Error::conflict(<span class="string">"notes.title_taken"</span>, <span class="string">"taken"</span>);
-<a href=#622 id=622 data-nosnippet>622</a>        <span class="macro">assert!</span>(!is_transient(<span class="kw-2">&amp;</span>plain));
-<a href=#623 id=623 data-nosnippet>623</a>    }
-<a href=#624 id=624 data-nosnippet>624</a>
-<a href=#625 id=625 data-nosnippet>625</a>    <span class="attr">#[test]
-<a href=#626 id=626 data-nosnippet>626</a>    </span><span class="kw">fn </span>thoi_gian_cho_tang_dan() {
-<a href=#627 id=627 data-nosnippet>627</a>        <span class="kw">for </span>attempt <span class="kw">in </span><span class="number">1</span>..RETRY_ATTEMPTS {
-<a href=#628 id=628 data-nosnippet>628</a>            <span class="kw">let </span>base = <span class="number">10u64 </span>&lt;&lt; (attempt - <span class="number">1</span>);
-<a href=#629 id=629 data-nosnippet>629</a>            <span class="kw">let </span>delay = retry_delay(attempt).as_millis() <span class="kw">as </span>u64;
-<a href=#630 id=630 data-nosnippet>630</a>            <span class="macro">assert!</span>((base..=<span class="number">2 </span>* base).contains(<span class="kw-2">&amp;</span>delay), <span class="string">"{attempt}: {delay}"</span>);
-<a href=#631 id=631 data-nosnippet>631</a>        }
-<a href=#632 id=632 data-nosnippet>632</a>    }
-<a href=#633 id=633 data-nosnippet>633</a>}
-<a href=#634 id=634 data-nosnippet>634</a>
-<a href=#635 id=635 data-nosnippet>635</a><span class="doccomment">/// A hand-written SQL statement with parameters: use it INSTEAD OF `sea_orm::Statement::from_sql_and_values`
-<a href=#636 id=636 data-nosnippet>636</a>/// (`cargo xtask check` rejects the old way, rule `raw-statement`).
-<a href=#637 id=637 data-nosnippet>637</a>///
-<a href=#638 id=638 data-nosnippet>638</a>/// Why: the kernel's time values (`Timestamp`, `Date`) reach the driver as a string with a type name
-<a href=#639 id=639 data-nosnippet>639</a>/// (`timestamptz`, `date`); SQLite needs exactly the string we wrote. The SeaORM / sea-query builder
-<a href=#640 id=640 data-nosnippet>640</a>/// inserts the type name into Postgres statements itself (`$1::"timestamptz"`); for a hand-written
-<a href=#641 id=641 data-nosnippet>641</a>/// statement nobody does, and Postgres receives a string and rejects it (error 42804). This function
-<a href=#642 id=642 data-nosnippet>642</a>/// inserts it exactly as the builder does: each parameter that carries a type name turns `$n` into
-<a href=#643 id=643 data-nosnippet>643</a>/// `$n::"&lt;type&gt;"` (Postgres only; SQLite is left unchanged). Do not write `CAST(? AS timestamptz)`
-<a href=#644 id=644 data-nosnippet>644</a>/// yourself: SQLite reads an unknown type as a number.
-<a href=#645 id=645 data-nosnippet>645</a>///
-<a href=#646 id=646 data-nosnippet>646</a>/// Write Postgres statements with `$1`, `$2`... as usual; a `$n` string inside a `'…'` literal is rewritten
-<a href=#647 id=647 data-nosnippet>647</a>/// too, so do not write `$` in a literal of a statement that has time parameters.
-<a href=#648 id=648 data-nosnippet>648</a></span><span class="attr">#[autoxide_macros::unstable_pub(feature = <span class="string">"host"</span>)]
-<a href=#649 id=649 data-nosnippet>649</a></span><span class="kw">pub fn </span>statement&lt;I&gt;(
-<a href=#650 id=650 data-nosnippet>650</a>    backend: sea_orm::DbBackend,
-<a href=#651 id=651 data-nosnippet>651</a>    sql: <span class="kw">impl </span>Into&lt;String&gt;,
-<a href=#652 id=652 data-nosnippet>652</a>    values: I,
-<a href=#653 id=653 data-nosnippet>653</a>) -&gt; sea_orm::Statement
-<a href=#654 id=654 data-nosnippet>654</a><span class="kw">where
-<a href=#655 id=655 data-nosnippet>655</a>    </span>I: IntoIterator&lt;Item = sea_orm::Value&gt;,
-<a href=#656 id=656 data-nosnippet>656</a>{
-<a href=#657 id=657 data-nosnippet>657</a>    <span class="kw">let </span>values: Vec&lt;sea_orm::Value&gt; = values.into_iter().collect();
-<a href=#658 id=658 data-nosnippet>658</a>    <span class="kw">let </span><span class="kw-2">mut </span>sql: String = sql.into();
-<a href=#659 id=659 data-nosnippet>659</a>    <span class="kw">if </span>backend == sea_orm::DbBackend::Postgres {
-<a href=#660 id=660 data-nosnippet>660</a>        <span class="kw">for </span>(index, value) <span class="kw">in </span>values.iter().enumerate() {
-<a href=#661 id=661 data-nosnippet>661</a>            <span class="kw">let </span>type_name = <span class="kw">match </span>value {
-<a href=#662 id=662 data-nosnippet>662</a>                sea_orm::Value::Enum(sea_orm::sea_query::OptionEnum::Some(inner)) =&gt; {
-<a href=#663 id=663 data-nosnippet>663</a>                    inner.type_name.to_string()
-<a href=#664 id=664 data-nosnippet>664</a>                }
-<a href=#665 id=665 data-nosnippet>665</a>                sea_orm::Value::Enum(sea_orm::sea_query::OptionEnum::None(type_name)) =&gt; {
-<a href=#666 id=666 data-nosnippet>666</a>                    type_name.to_string()
-<a href=#667 id=667 data-nosnippet>667</a>                }
-<a href=#668 id=668 data-nosnippet>668</a>                <span class="kw">_ </span>=&gt; <span class="kw">continue</span>,
-<a href=#669 id=669 data-nosnippet>669</a>            };
-<a href=#670 id=670 data-nosnippet>670</a>            sql = cast_placeholder(<span class="kw-2">&amp;</span>sql, index + <span class="number">1</span>, <span class="kw-2">&amp;</span>type_name);
-<a href=#671 id=671 data-nosnippet>671</a>        }
-<a href=#672 id=672 data-nosnippet>672</a>    }
-<a href=#673 id=673 data-nosnippet>673</a>    sea_orm::Statement::from_sql_and_values(backend, sql, values)
-<a href=#674 id=674 data-nosnippet>674</a>}
-<a href=#675 id=675 data-nosnippet>675</a>
-<a href=#676 id=676 data-nosnippet>676</a><span class="doccomment">/// Appends `::"&lt;type_name&gt;"` after each standalone `$&lt;number&gt;` (not the `$1` in `$10`, with no `::` already
-<a href=#677 id=677 data-nosnippet>677</a>/// following).
-<a href=#678 id=678 data-nosnippet>678</a></span><span class="kw">fn </span>cast_placeholder(sql: <span class="kw-2">&amp;</span>str, number: usize, type_name: <span class="kw-2">&amp;</span>str) -&gt; String {
-<a href=#679 id=679 data-nosnippet>679</a>    <span class="kw">let </span>placeholder = <span class="macro">format!</span>(<span class="string">"${number}"</span>);
-<a href=#680 id=680 data-nosnippet>680</a>    <span class="kw">let </span><span class="kw-2">mut </span>out = String::with_capacity(sql.len() + <span class="number">16</span>);
-<a href=#681 id=681 data-nosnippet>681</a>    <span class="kw">let </span><span class="kw-2">mut </span>rest = sql;
-<a href=#682 id=682 data-nosnippet>682</a>    <span class="kw">while let </span><span class="prelude-val">Some</span>(position) = rest.find(<span class="kw-2">&amp;</span>placeholder) {
-<a href=#683 id=683 data-nosnippet>683</a>        <span class="kw">let </span>after = <span class="kw-2">&amp;</span>rest[position + placeholder.len()..];
-<a href=#684 id=684 data-nosnippet>684</a>        out.push_str(<span class="kw-2">&amp;</span>rest[..position + placeholder.len()]);
-<a href=#685 id=685 data-nosnippet>685</a>        <span class="kw">let </span>standalone = !after.starts_with(|c: char| c.is_ascii_digit());
-<a href=#686 id=686 data-nosnippet>686</a>        <span class="kw">if </span>standalone &amp;&amp; !after.starts_with(<span class="string">"::"</span>) {
-<a href=#687 id=687 data-nosnippet>687</a>            out.push_str(<span class="string">"::\""</span>);
-<a href=#688 id=688 data-nosnippet>688</a>            out.push_str(type_name);
-<a href=#689 id=689 data-nosnippet>689</a>            out.push(<span class="string">'"'</span>);
-<a href=#690 id=690 data-nosnippet>690</a>        }
-<a href=#691 id=691 data-nosnippet>691</a>        rest = after;
-<a href=#692 id=692 data-nosnippet>692</a>    }
-<a href=#693 id=693 data-nosnippet>693</a>    out.push_str(rest);
-<a href=#694 id=694 data-nosnippet>694</a>    out
-<a href=#695 id=695 data-nosnippet>695</a>}
-<a href=#696 id=696 data-nosnippet>696</a>
-<a href=#697 id=697 data-nosnippet>697</a><span class="attr">#[cfg(test)]
-<a href=#698 id=698 data-nosnippet>698</a></span><span class="kw">mod </span>statement_tests {
-<a href=#699 id=699 data-nosnippet>699</a>    <span class="kw">use super</span>::{cast_placeholder, statement};
-<a href=#700 id=700 data-nosnippet>700</a>    <span class="kw">use </span><span class="kw">crate</span>::time::{Date, Timestamp};
-<a href=#701 id=701 data-nosnippet>701</a>    <span class="kw">use </span>sea_orm::DbBackend;
+<a href=#531 id=531 data-nosnippet>531</a>    <span class="comment">// Bản không có pool (dùng trong test của kernel) trả 0, không panic như `get_sqlite_connection_pool()`.
+<a href=#532 id=532 data-nosnippet>532</a>    </span><span class="attr">#[test]
+<a href=#533 id=533 data-nosnippet>533</a>    </span><span class="kw">fn </span>database_khong_pool_co_co_pool_doc_bang_khong() {
+<a href=#534 id=534 data-nosnippet>534</a>        <span class="macro">assert_eq!</span>(Database::detached().read_pool_size(), <span class="number">0</span>);
+<a href=#535 id=535 data-nosnippet>535</a>    }
+<a href=#536 id=536 data-nosnippet>536</a>
+<a href=#537 id=537 data-nosnippet>537</a>    <span class="comment">// Cổng 1 không có ai nghe: nguyên nhân gốc là "không tới được", không phải "pool timed out" chung chung.
+<a href=#538 id=538 data-nosnippet>538</a>    </span><span class="attr">#[tokio::test]
+<a href=#539 id=539 data-nosnippet>539</a>    </span><span class="kw">async fn </span>postgres_sai_cong_noi_nguyen_nhan_goc() {
+<a href=#540 id=540 data-nosnippet>540</a>        <span class="kw">let </span>url: DatabaseUrl = <span class="string">"postgres://u:p@127.0.0.1:1/db"</span>.parse().unwrap();
+<a href=#541 id=541 data-nosnippet>541</a>        <span class="kw">let </span>cause = tcp_cause(<span class="kw-2">&amp;</span>url).<span class="kw">await</span>.unwrap();
+<a href=#542 id=542 data-nosnippet>542</a>        <span class="macro">assert!</span>(cause.contains(<span class="string">"127.0.0.1:1"</span>), <span class="string">"{cause}"</span>);
+<a href=#543 id=543 data-nosnippet>543</a>        <span class="kw">let </span>sqlite: DatabaseUrl = <span class="string">"sqlite://data/x.sqlite"</span>.parse().unwrap();
+<a href=#544 id=544 data-nosnippet>544</a>        <span class="macro">assert_eq!</span>(tcp_cause(<span class="kw-2">&amp;</span>sqlite).<span class="kw">await</span>, <span class="prelude-val">None</span>);
+<a href=#545 id=545 data-nosnippet>545</a>    }
+<a href=#546 id=546 data-nosnippet>546</a>
+<a href=#547 id=547 data-nosnippet>547</a>    <span class="comment">// Cổng bị từ chối hẳn thì `open` báo ngay (không chờ pool timeout 10 giây) và nói rõ máy, cổng.
+<a href=#548 id=548 data-nosnippet>548</a>    </span><span class="attr">#[tokio::test]
+<a href=#549 id=549 data-nosnippet>549</a>    </span><span class="kw">async fn </span>postgres_cong_bi_tu_choi_bao_loi_nhanh() {
+<a href=#550 id=550 data-nosnippet>550</a>        <span class="kw">let </span>url: DatabaseUrl = <span class="string">"postgres://u:p@127.0.0.1:1/db"</span>.parse().unwrap();
+<a href=#551 id=551 data-nosnippet>551</a>        <span class="kw">let </span>started = std::time::Instant::now();
+<a href=#552 id=552 data-nosnippet>552</a>        <span class="kw">let </span>error = connect::open(sea_orm::ConnectOptions::new(url.expose().to_owned()), <span class="kw-2">&amp;</span>url)
+<a href=#553 id=553 data-nosnippet>553</a>            .<span class="kw">await
+<a href=#554 id=554 data-nosnippet>554</a>            </span>.unwrap_err();
+<a href=#555 id=555 data-nosnippet>555</a>        <span class="macro">assert!</span>(started.elapsed() &lt; Duration::from_secs(<span class="number">3</span>), <span class="string">"{:?}"</span>, started.elapsed());
+<a href=#556 id=556 data-nosnippet>556</a>        <span class="macro">assert!</span>(error.to_string().contains(<span class="string">"127.0.0.1:1"</span>), <span class="string">"{error}"</span>);
+<a href=#557 id=557 data-nosnippet>557</a>        <span class="macro">assert!</span>(refused_cause(<span class="kw-2">&amp;</span>url).<span class="kw">await</span>.is_some());
+<a href=#558 id=558 data-nosnippet>558</a>        <span class="kw">let </span>sqlite: DatabaseUrl = <span class="string">"sqlite://data/x.sqlite"</span>.parse().unwrap();
+<a href=#559 id=559 data-nosnippet>559</a>        <span class="macro">assert_eq!</span>(refused_cause(<span class="kw-2">&amp;</span>sqlite).<span class="kw">await</span>, <span class="prelude-val">None</span>);
+<a href=#560 id=560 data-nosnippet>560</a>    }
+<a href=#561 id=561 data-nosnippet>561</a>
+<a href=#562 id=562 data-nosnippet>562</a>    <span class="comment">// SQLite tự nói tệp có bảng hay không; tệp không tồn tại hay không đọc được thì coi là "không chắc" (giữ).
+<a href=#563 id=563 data-nosnippet>563</a>    </span><span class="attr">#[tokio::test]
+<a href=#564 id=564 data-nosnippet>564</a>    </span><span class="kw">async fn </span>tep_sqlite_co_bang_hay_khong_do_sqlite_tra_loi() {
+<a href=#565 id=565 data-nosnippet>565</a>        <span class="kw">let </span>dir = std::env::temp_dir().join(<span class="macro">format!</span>(<span class="string">"autoxide-notables-{}"</span>, std::process::id()));
+<a href=#566 id=566 data-nosnippet>566</a>        <span class="kw">let _ </span>= std::fs::remove_dir_all(<span class="kw-2">&amp;</span>dir);
+<a href=#567 id=567 data-nosnippet>567</a>        std::fs::create_dir_all(<span class="kw-2">&amp;</span>dir).unwrap();
+<a href=#568 id=568 data-nosnippet>568</a>        <span class="kw">let </span>file = dir.join(<span class="string">"x.sqlite"</span>);
+<a href=#569 id=569 data-nosnippet>569</a>        <span class="macro">assert!</span>(!sqlite_file_has_no_tables(<span class="kw-2">&amp;</span>file).<span class="kw">await</span>, <span class="string">"tệp không tồn tại: không chắc"</span>);
+<a href=#570 id=570 data-nosnippet>570</a>        <span class="kw">let </span>url = <span class="macro">format!</span>(<span class="string">"sqlite://{}"</span>, file.display());
+<a href=#571 id=571 data-nosnippet>571</a>        <span class="kw">let </span>source = <span class="kw">crate</span>::config::ConfigSource::from_pairs([(<span class="string">"DATABASE_URL"</span>, url.as_str())]);
+<a href=#572 id=572 data-nosnippet>572</a>        <span class="kw">let </span><span class="kw-2">mut </span>reader = <span class="kw">crate</span>::config::ConfigReader::new(<span class="kw-2">&amp;</span>source);
+<a href=#573 id=573 data-nosnippet>573</a>        <span class="kw">let </span>config = DatabaseConfig::read(<span class="kw-2">&amp;mut </span>reader);
+<a href=#574 id=574 data-nosnippet>574</a>        <span class="kw">let </span>(config, <span class="kw">_</span>) = reader.finish(config).unwrap();
+<a href=#575 id=575 data-nosnippet>575</a>        <span class="kw">let </span>database = Database::connect(<span class="kw-2">&amp;</span>config).<span class="kw">await</span>.unwrap();
+<a href=#576 id=576 data-nosnippet>576</a>        <span class="macro">assert!</span>(sqlite_file_has_no_tables(<span class="kw-2">&amp;</span>file).<span class="kw">await</span>, <span class="string">"mới tạo, chưa có bảng"</span>);
+<a href=#577 id=577 data-nosnippet>577</a>        sea_orm::ConnectionTrait::execute_unprepared(
+<a href=#578 id=578 data-nosnippet>578</a>            database.write(),
+<a href=#579 id=579 data-nosnippet>579</a>            <span class="string">"CREATE TABLE t (id INTEGER)"</span>,
+<a href=#580 id=580 data-nosnippet>580</a>        )
+<a href=#581 id=581 data-nosnippet>581</a>        .<span class="kw">await
+<a href=#582 id=582 data-nosnippet>582</a>        </span>.unwrap();
+<a href=#583 id=583 data-nosnippet>583</a>        <span class="comment">// Kết nối còn mở nên bảng có thể còn trong `-wal`: vẫn phải thấy.
+<a href=#584 id=584 data-nosnippet>584</a>        </span><span class="macro">assert!</span>(!sqlite_file_has_no_tables(<span class="kw-2">&amp;</span>file).<span class="kw">await</span>, <span class="string">"đã có bảng"</span>);
+<a href=#585 id=585 data-nosnippet>585</a>        database.close().<span class="kw">await</span>.unwrap();
+<a href=#586 id=586 data-nosnippet>586</a>        <span class="kw">let _ </span>= std::fs::remove_dir_all(<span class="kw-2">&amp;</span>dir);
+<a href=#587 id=587 data-nosnippet>587</a>    }
+<a href=#588 id=588 data-nosnippet>588</a>
+<a href=#589 id=589 data-nosnippet>589</a>    <span class="attr">#[test]
+<a href=#590 id=590 data-nosnippet>590</a>    </span><span class="kw">fn </span>database_chua_tao_duoc_noi_ro_va_chi_cach_tao() {
+<a href=#591 id=591 data-nosnippet>591</a>        <span class="kw">let </span>url: DatabaseUrl = <span class="string">"postgres://u:p@127.0.0.1:5432/shop"</span>.parse().unwrap();
+<a href=#592 id=592 data-nosnippet>592</a>        <span class="kw">let </span>raw = <span class="string">"Connection Error: error returned from database: database \"shop\" does not exist at line 1021"</span>;
+<a href=#593 id=593 data-nosnippet>593</a>        <span class="macro">assert_eq!</span>(
+<a href=#594 id=594 data-nosnippet>594</a>            without_server_line(raw),
+<a href=#595 id=595 data-nosnippet>595</a>            <span class="string">"Connection Error: error returned from database: database \"shop\" does not exist"
+<a href=#596 id=596 data-nosnippet>596</a>        </span>);
+<a href=#597 id=597 data-nosnippet>597</a>        <span class="kw">let </span>hint = missing_database_hint(<span class="kw-2">&amp;</span>url, raw).unwrap();
+<a href=#598 id=598 data-nosnippet>598</a>        <span class="macro">assert!</span>(hint.contains(<span class="string">"`shop` does not exist"</span>) &amp;&amp; hint.contains(<span class="string">"createdb shop"</span>), <span class="string">"{hint}"</span>);
+<a href=#599 id=599 data-nosnippet>599</a>        <span class="comment">// Lỗi khác, hay tên database khác với URL: không gợi ý bừa.
+<a href=#600 id=600 data-nosnippet>600</a>        </span><span class="macro">assert_eq!</span>(missing_database_hint(<span class="kw-2">&amp;</span>url, <span class="string">"password authentication failed"</span>), <span class="prelude-val">None</span>);
+<a href=#601 id=601 data-nosnippet>601</a>        <span class="macro">assert_eq!</span>(missing_database_hint(<span class="kw-2">&amp;</span>url, <span class="string">"database \"other\" does not exist"</span>), <span class="prelude-val">None</span>);
+<a href=#602 id=602 data-nosnippet>602</a>        <span class="kw">let </span>sqlite: DatabaseUrl = <span class="string">"sqlite://data/x.sqlite"</span>.parse().unwrap();
+<a href=#603 id=603 data-nosnippet>603</a>        <span class="macro">assert_eq!</span>(missing_database_hint(<span class="kw-2">&amp;</span>sqlite, raw), <span class="prelude-val">None</span>);
+<a href=#604 id=604 data-nosnippet>604</a>        <span class="macro">assert_eq!</span>(without_server_line(<span class="string">"failed at line two"</span>), <span class="string">"failed at line two"</span>);
+<a href=#605 id=605 data-nosnippet>605</a>    }
+<a href=#606 id=606 data-nosnippet>606</a>
+<a href=#607 id=607 data-nosnippet>607</a>    <span class="attr">#[test]
+<a href=#608 id=608 data-nosnippet>608</a>    </span><span class="kw">fn </span>dich_tham_do_chi_khi_url_noi_ro_mot_dich_tcp() {
+<a href=#609 id=609 data-nosnippet>609</a>        <span class="kw">let </span>target = |url: <span class="kw-2">&amp;</span>str| probe_target(url);
+<a href=#610 id=610 data-nosnippet>610</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u:p@db.example:6543/x"</span>), <span class="prelude-val">Some</span>((<span class="string">"db.example"</span>.into(), <span class="number">6543</span>)));
+<a href=#611 id=611 data-nosnippet>611</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u:p@db.example/x"</span>), <span class="prelude-val">Some</span>((<span class="string">"db.example"</span>.into(), <span class="number">5432</span>)));
+<a href=#612 id=612 data-nosnippet>612</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u:p@[::1]:5433/x"</span>), <span class="prelude-val">Some</span>((<span class="string">"::1"</span>.into(), <span class="number">5433</span>)));
+<a href=#613 id=613 data-nosnippet>613</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u:p@%2Fvar%2Frun%2Fpostgresql/x"</span>), <span class="prelude-val">None</span>);
+<a href=#614 id=614 data-nosnippet>614</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u@/x?host=/var/run/postgresql"</span>), <span class="prelude-val">None</span>);
+<a href=#615 id=615 data-nosnippet>615</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u@db.example/x?hostaddr=10.0.0.1"</span>), <span class="prelude-val">None</span>);
+<a href=#616 id=616 data-nosnippet>616</a>        <span class="macro">assert_eq!</span>(target(<span class="string">"postgres://u@db.example/x?port=6000"</span>), <span class="prelude-val">None</span>);
+<a href=#617 id=617 data-nosnippet>617</a>    }
+<a href=#618 id=618 data-nosnippet>618</a>
+<a href=#619 id=619 data-nosnippet>619</a>    <span class="attr">#[test]
+<a href=#620 id=620 data-nosnippet>620</a>    </span><span class="kw">fn </span>ma_loi_tam_thoi() {
+<a href=#621 id=621 data-nosnippet>621</a>        <span class="kw">for </span>code <span class="kw">in </span>[<span class="string">"40001"</span>, <span class="string">"40P01"</span>, <span class="string">"5"</span>, <span class="string">"6"</span>, <span class="string">"261"</span>, <span class="string">"517"</span>, <span class="string">"773"</span>, <span class="string">"262"</span>] {
+<a href=#622 id=622 data-nosnippet>622</a>            <span class="macro">assert!</span>(is_transient_code(code), <span class="string">"{code}"</span>);
+<a href=#623 id=623 data-nosnippet>623</a>        }
+<a href=#624 id=624 data-nosnippet>624</a>        <span class="kw">for </span>code <span class="kw">in </span>[<span class="string">"23505"</span>, <span class="string">"23503"</span>, <span class="string">"42P01"</span>, <span class="string">"19"</span>, <span class="string">"2067"</span>, <span class="string">"1555"</span>, <span class="string">""</span>, <span class="string">"abc"</span>] {
+<a href=#625 id=625 data-nosnippet>625</a>            <span class="macro">assert!</span>(!is_transient_code(code), <span class="string">"{code}"</span>);
+<a href=#626 id=626 data-nosnippet>626</a>        }
+<a href=#627 id=627 data-nosnippet>627</a>        <span class="kw">let </span>plain = Error::conflict(<span class="string">"notes.title_taken"</span>, <span class="string">"taken"</span>);
+<a href=#628 id=628 data-nosnippet>628</a>        <span class="macro">assert!</span>(!is_transient(<span class="kw-2">&amp;</span>plain));
+<a href=#629 id=629 data-nosnippet>629</a>    }
+<a href=#630 id=630 data-nosnippet>630</a>
+<a href=#631 id=631 data-nosnippet>631</a>    <span class="attr">#[test]
+<a href=#632 id=632 data-nosnippet>632</a>    </span><span class="kw">fn </span>thoi_gian_cho_tang_dan() {
+<a href=#633 id=633 data-nosnippet>633</a>        <span class="kw">for </span>attempt <span class="kw">in </span><span class="number">1</span>..RETRY_ATTEMPTS {
+<a href=#634 id=634 data-nosnippet>634</a>            <span class="kw">let </span>base = <span class="number">10u64 </span>&lt;&lt; (attempt - <span class="number">1</span>);
+<a href=#635 id=635 data-nosnippet>635</a>            <span class="kw">let </span>delay = retry_delay(attempt).as_millis() <span class="kw">as </span>u64;
+<a href=#636 id=636 data-nosnippet>636</a>            <span class="macro">assert!</span>((base..=<span class="number">2 </span>* base).contains(<span class="kw-2">&amp;</span>delay), <span class="string">"{attempt}: {delay}"</span>);
+<a href=#637 id=637 data-nosnippet>637</a>        }
+<a href=#638 id=638 data-nosnippet>638</a>    }
+<a href=#639 id=639 data-nosnippet>639</a>}
+<a href=#640 id=640 data-nosnippet>640</a>
+<a href=#641 id=641 data-nosnippet>641</a><span class="doccomment">/// A hand-written SQL statement with parameters: use it INSTEAD OF `sea_orm::Statement::from_sql_and_values`
+<a href=#642 id=642 data-nosnippet>642</a>/// (`cargo xtask check` rejects the old way, rule `raw-statement`).
+<a href=#643 id=643 data-nosnippet>643</a>///
+<a href=#644 id=644 data-nosnippet>644</a>/// Why: the kernel's time values (`Timestamp`, `Date`) reach the driver as a string with a type name
+<a href=#645 id=645 data-nosnippet>645</a>/// (`timestamptz`, `date`); SQLite needs exactly the string we wrote. The SeaORM / sea-query builder
+<a href=#646 id=646 data-nosnippet>646</a>/// inserts the type name into Postgres statements itself (`$1::"timestamptz"`); for a hand-written
+<a href=#647 id=647 data-nosnippet>647</a>/// statement nobody does, and Postgres receives a string and rejects it (error 42804). This function
+<a href=#648 id=648 data-nosnippet>648</a>/// inserts it exactly as the builder does: each parameter that carries a type name turns `$n` into
+<a href=#649 id=649 data-nosnippet>649</a>/// `$n::"&lt;type&gt;"` (Postgres only; SQLite is left unchanged). Do not write `CAST(? AS timestamptz)`
+<a href=#650 id=650 data-nosnippet>650</a>/// yourself: SQLite reads an unknown type as a number.
+<a href=#651 id=651 data-nosnippet>651</a>///
+<a href=#652 id=652 data-nosnippet>652</a>/// Write Postgres statements with `$1`, `$2`... as usual; a `$n` string inside a `'…'` literal is rewritten
+<a href=#653 id=653 data-nosnippet>653</a>/// too, so do not write `$` in a literal of a statement that has time parameters.
+<a href=#654 id=654 data-nosnippet>654</a></span><span class="attr">#[autoxide_macros::unstable_pub(feature = <span class="string">"host"</span>)]
+<a href=#655 id=655 data-nosnippet>655</a></span><span class="kw">pub fn </span>statement&lt;I&gt;(
+<a href=#656 id=656 data-nosnippet>656</a>    backend: sea_orm::DbBackend,
+<a href=#657 id=657 data-nosnippet>657</a>    sql: <span class="kw">impl </span>Into&lt;String&gt;,
+<a href=#658 id=658 data-nosnippet>658</a>    values: I,
+<a href=#659 id=659 data-nosnippet>659</a>) -&gt; sea_orm::Statement
+<a href=#660 id=660 data-nosnippet>660</a><span class="kw">where
+<a href=#661 id=661 data-nosnippet>661</a>    </span>I: IntoIterator&lt;Item = sea_orm::Value&gt;,
+<a href=#662 id=662 data-nosnippet>662</a>{
+<a href=#663 id=663 data-nosnippet>663</a>    <span class="kw">let </span>values: Vec&lt;sea_orm::Value&gt; = values.into_iter().collect();
+<a href=#664 id=664 data-nosnippet>664</a>    <span class="kw">let </span><span class="kw-2">mut </span>sql: String = sql.into();
+<a href=#665 id=665 data-nosnippet>665</a>    <span class="kw">if </span>backend == sea_orm::DbBackend::Postgres {
+<a href=#666 id=666 data-nosnippet>666</a>        <span class="kw">for </span>(index, value) <span class="kw">in </span>values.iter().enumerate() {
+<a href=#667 id=667 data-nosnippet>667</a>            <span class="kw">let </span>type_name = <span class="kw">match </span>value {
+<a href=#668 id=668 data-nosnippet>668</a>                sea_orm::Value::Enum(sea_orm::sea_query::OptionEnum::Some(inner)) =&gt; {
+<a href=#669 id=669 data-nosnippet>669</a>                    inner.type_name.to_string()
+<a href=#670 id=670 data-nosnippet>670</a>                }
+<a href=#671 id=671 data-nosnippet>671</a>                sea_orm::Value::Enum(sea_orm::sea_query::OptionEnum::None(type_name)) =&gt; {
+<a href=#672 id=672 data-nosnippet>672</a>                    type_name.to_string()
+<a href=#673 id=673 data-nosnippet>673</a>                }
+<a href=#674 id=674 data-nosnippet>674</a>                <span class="kw">_ </span>=&gt; <span class="kw">continue</span>,
+<a href=#675 id=675 data-nosnippet>675</a>            };
+<a href=#676 id=676 data-nosnippet>676</a>            sql = cast_placeholder(<span class="kw-2">&amp;</span>sql, index + <span class="number">1</span>, <span class="kw-2">&amp;</span>type_name);
+<a href=#677 id=677 data-nosnippet>677</a>        }
+<a href=#678 id=678 data-nosnippet>678</a>    }
+<a href=#679 id=679 data-nosnippet>679</a>    sea_orm::Statement::from_sql_and_values(backend, sql, values)
+<a href=#680 id=680 data-nosnippet>680</a>}
+<a href=#681 id=681 data-nosnippet>681</a>
+<a href=#682 id=682 data-nosnippet>682</a><span class="doccomment">/// Appends `::"&lt;type_name&gt;"` after each standalone `$&lt;number&gt;` (not the `$1` in `$10`, with no `::` already
+<a href=#683 id=683 data-nosnippet>683</a>/// following).
+<a href=#684 id=684 data-nosnippet>684</a></span><span class="kw">fn </span>cast_placeholder(sql: <span class="kw-2">&amp;</span>str, number: usize, type_name: <span class="kw-2">&amp;</span>str) -&gt; String {
+<a href=#685 id=685 data-nosnippet>685</a>    <span class="kw">let </span>placeholder = <span class="macro">format!</span>(<span class="string">"${number}"</span>);
+<a href=#686 id=686 data-nosnippet>686</a>    <span class="kw">let </span><span class="kw-2">mut </span>out = String::with_capacity(sql.len() + <span class="number">16</span>);
+<a href=#687 id=687 data-nosnippet>687</a>    <span class="kw">let </span><span class="kw-2">mut </span>rest = sql;
+<a href=#688 id=688 data-nosnippet>688</a>    <span class="kw">while let </span><span class="prelude-val">Some</span>(position) = rest.find(<span class="kw-2">&amp;</span>placeholder) {
+<a href=#689 id=689 data-nosnippet>689</a>        <span class="kw">let </span>after = <span class="kw-2">&amp;</span>rest[position + placeholder.len()..];
+<a href=#690 id=690 data-nosnippet>690</a>        out.push_str(<span class="kw-2">&amp;</span>rest[..position + placeholder.len()]);
+<a href=#691 id=691 data-nosnippet>691</a>        <span class="kw">let </span>standalone = !after.starts_with(|c: char| c.is_ascii_digit());
+<a href=#692 id=692 data-nosnippet>692</a>        <span class="kw">if </span>standalone &amp;&amp; !after.starts_with(<span class="string">"::"</span>) {
+<a href=#693 id=693 data-nosnippet>693</a>            out.push_str(<span class="string">"::\""</span>);
+<a href=#694 id=694 data-nosnippet>694</a>            out.push_str(type_name);
+<a href=#695 id=695 data-nosnippet>695</a>            out.push(<span class="string">'"'</span>);
+<a href=#696 id=696 data-nosnippet>696</a>        }
+<a href=#697 id=697 data-nosnippet>697</a>        rest = after;
+<a href=#698 id=698 data-nosnippet>698</a>    }
+<a href=#699 id=699 data-nosnippet>699</a>    out.push_str(rest);
+<a href=#700 id=700 data-nosnippet>700</a>    out
+<a href=#701 id=701 data-nosnippet>701</a>}
 <a href=#702 id=702 data-nosnippet>702</a>
-<a href=#703 id=703 data-nosnippet>703</a>    <span class="attr">#[test]
-<a href=#704 id=704 data-nosnippet>704</a>    </span><span class="kw">fn </span>chen_ten_kieu_dung_cho_tham_so_postgres() {
-<a href=#705 id=705 data-nosnippet>705</a>        <span class="macro">assert_eq!</span>(
-<a href=#706 id=706 data-nosnippet>706</a>            cast_placeholder(<span class="string">"a = $1 AND b = $10"</span>, <span class="number">1</span>, <span class="string">"date"</span>),
-<a href=#707 id=707 data-nosnippet>707</a>            <span class="string">"a = $1::\"date\" AND b = $10"
-<a href=#708 id=708 data-nosnippet>708</a>        </span>);
-<a href=#709 id=709 data-nosnippet>709</a>        <span class="macro">assert_eq!</span>(cast_placeholder(<span class="string">"a = $1::text"</span>, <span class="number">1</span>, <span class="string">"date"</span>), <span class="string">"a = $1::text"</span>, <span class="string">"đã có kiểu: giữ"</span>);
-<a href=#710 id=710 data-nosnippet>710</a>        <span class="kw">let </span>at = Timestamp::UNIX_EPOCH;
-<a href=#711 id=711 data-nosnippet>711</a>        <span class="kw">let </span>day = Date::new(<span class="number">2026</span>, <span class="number">11</span>, <span class="number">21</span>).unwrap();
-<a href=#712 id=712 data-nosnippet>712</a>        <span class="kw">let </span>sql = <span class="string">"UPDATE t SET at = $1, day = $2, n = $3 WHERE id = $4"</span>;
-<a href=#713 id=713 data-nosnippet>713</a>        <span class="kw">let </span>values = || [at.into(), day.into(), <span class="number">1_i64</span>.into(), <span class="prelude-val">None</span>::&lt;Timestamp&gt;.into()];
-<a href=#714 id=714 data-nosnippet>714</a>        <span class="macro">assert_eq!</span>(
-<a href=#715 id=715 data-nosnippet>715</a>            statement(DbBackend::Postgres, sql, values()).sql,
-<a href=#716 id=716 data-nosnippet>716</a>            <span class="string">"UPDATE t SET at = $1::\"timestamptz\", day = $2::\"date\", n = $3 WHERE id = $4::\"timestamptz\""
-<a href=#717 id=717 data-nosnippet>717</a>        </span>);
-<a href=#718 id=718 data-nosnippet>718</a>        <span class="macro">assert_eq!</span>(statement(DbBackend::Sqlite, sql, values()).sql, sql, <span class="string">"SQLite giữ nguyên"</span>);
-<a href=#719 id=719 data-nosnippet>719</a>    }
-<a href=#720 id=720 data-nosnippet>720</a>}
+<a href=#703 id=703 data-nosnippet>703</a><span class="attr">#[cfg(test)]
+<a href=#704 id=704 data-nosnippet>704</a></span><span class="kw">mod </span>statement_tests {
+<a href=#705 id=705 data-nosnippet>705</a>    <span class="kw">use super</span>::{cast_placeholder, statement};
+<a href=#706 id=706 data-nosnippet>706</a>    <span class="kw">use </span><span class="kw">crate</span>::time::{Date, Timestamp};
+<a href=#707 id=707 data-nosnippet>707</a>    <span class="kw">use </span>sea_orm::DbBackend;
+<a href=#708 id=708 data-nosnippet>708</a>
+<a href=#709 id=709 data-nosnippet>709</a>    <span class="attr">#[test]
+<a href=#710 id=710 data-nosnippet>710</a>    </span><span class="kw">fn </span>chen_ten_kieu_dung_cho_tham_so_postgres() {
+<a href=#711 id=711 data-nosnippet>711</a>        <span class="macro">assert_eq!</span>(
+<a href=#712 id=712 data-nosnippet>712</a>            cast_placeholder(<span class="string">"a = $1 AND b = $10"</span>, <span class="number">1</span>, <span class="string">"date"</span>),
+<a href=#713 id=713 data-nosnippet>713</a>            <span class="string">"a = $1::\"date\" AND b = $10"
+<a href=#714 id=714 data-nosnippet>714</a>        </span>);
+<a href=#715 id=715 data-nosnippet>715</a>        <span class="macro">assert_eq!</span>(cast_placeholder(<span class="string">"a = $1::text"</span>, <span class="number">1</span>, <span class="string">"date"</span>), <span class="string">"a = $1::text"</span>, <span class="string">"đã có kiểu: giữ"</span>);
+<a href=#716 id=716 data-nosnippet>716</a>        <span class="kw">let </span>at = Timestamp::UNIX_EPOCH;
+<a href=#717 id=717 data-nosnippet>717</a>        <span class="kw">let </span>day = Date::new(<span class="number">2026</span>, <span class="number">11</span>, <span class="number">21</span>).unwrap();
+<a href=#718 id=718 data-nosnippet>718</a>        <span class="kw">let </span>sql = <span class="string">"UPDATE t SET at = $1, day = $2, n = $3 WHERE id = $4"</span>;
+<a href=#719 id=719 data-nosnippet>719</a>        <span class="kw">let </span>values = || [at.into(), day.into(), <span class="number">1_i64</span>.into(), <span class="prelude-val">None</span>::&lt;Timestamp&gt;.into()];
+<a href=#720 id=720 data-nosnippet>720</a>        <span class="macro">assert_eq!</span>(
+<a href=#721 id=721 data-nosnippet>721</a>            statement(DbBackend::Postgres, sql, values()).sql,
+<a href=#722 id=722 data-nosnippet>722</a>            <span class="string">"UPDATE t SET at = $1::\"timestamptz\", day = $2::\"date\", n = $3 WHERE id = $4::\"timestamptz\""
+<a href=#723 id=723 data-nosnippet>723</a>        </span>);
+<a href=#724 id=724 data-nosnippet>724</a>        <span class="macro">assert_eq!</span>(statement(DbBackend::Sqlite, sql, values()).sql, sql, <span class="string">"SQLite giữ nguyên"</span>);
+<a href=#725 id=725 data-nosnippet>725</a>    }
+<a href=#726 id=726 data-nosnippet>726</a>}
 </code></pre></div></section></main></body></html>

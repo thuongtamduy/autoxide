@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Compatibility policy - Autoxide documentation v0.2.0</title>
+        <title>Compatibility policy - Autoxide documentation v0.3.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-765fc1ad.js";
+            window.path_to_searchindex_js = "../searchindex-05d4ebb2.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-40164c62.js"></script>
+        <script src="../toc-45bb1520.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.2.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.3.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                         <h1 id="compatibility-policy"><a class="header" href="#compatibility-policy">Compatibility policy</a></h1>
 <h2 id="versions-0x"><a class="header" href="#versions-0x">Versions 0.x</a></h2>
 <p>While the version is <code>0.x</code>, any release may change the HTTP API, the Rust contract, unreleased migrations and
-settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
+settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
 <strong>Changed</strong> or <strong>Removed</strong> with what to do instead.</p>
 <p>The rest of this page is the promise from the first stable major version (<code>1.x</code>) on. Its checks
 (<code>cargo xtask api-diff</code>, <code>cargo xtask semver</code>, the <code>migration-safety</code> check) already run on every change: with major version
@@ -385,7 +385,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 <tr><td><code>autoxide_kernel::module</code></td><td><code>Module</code>, <code>Manifest</code>, <code>StartContext</code>, <code>DormantContext</code>, <code>Later</code>, <code>Stability</code></td></tr>
 <tr><td><code>autoxide_kernel::error</code></td><td><code>Error</code> and its constructors</td></tr>
 <tr><td><code>autoxide_kernel::stream</code></td><td><code>ByteStream</code> (file content read chunk by chunk)</td></tr>
-<tr><td><code>autoxide_kernel::access</code></td><td><code>Principal</code> (and <code>PrincipalSnapshot</code>), <code>Permission</code>, <code>Risk</code> and the scope types used to check a permission (<code>Realm</code>, <code>Scope</code>, <code>Grant</code>, <code>OrgTarget</code>, <code>ActorKind</code>, <code>AccessPath</code>)</td></tr>
+<tr><td><code>autoxide_kernel::access</code></td><td><code>Principal</code> (and <code>PrincipalSnapshot</code>), <code>Permission</code>, <code>Risk</code> and the scope types used to check a permission (<code>Realm</code>, <code>Scope</code>, <code>Grant</code>, <code>OrgTarget</code>, <code>ActorKind</code>, <code>AccessPath</code>); <code>AccountVerification</code>, <code>PhoneVerification</code>, <code>IdentityVerification</code> and <code>IdentityMethod</code> (whether an account proved its phone number, or its identity), <code>IdentityRecorder</code> with <code>IdentityConfirmation</code> (records the latter)</td></tr>
 <tr><td><code>autoxide_kernel::db</code></td><td><code>Record</code> (derive), <code>Queries</code>, <code>Find</code>, <code>Col</code>, <code>Expr</code>, <code>Cond</code>, <code>Insert</code>, <code>Update</code>, <code>Delete</code>, aggregates (<code>count</code>, <code>sum</code>…), the handles <code>TenantDb</code>, <code>TenantTx</code>, <code>ControlPlane</code>, <code>AllTenants</code> and what they return, <code>Executor</code></td></tr>
 <tr><td><code>autoxide_kernel::migration</code></td><td><code>Migration</code>, <code>Plan</code>, <code>Table</code>, <code>Alter</code>, <code>Index</code>, <code>ForeignKey</code>, <code>DataStep</code>, <code>schema</code>, <code>ModuleMigrations</code>, <code>HelperTable</code>, <code>helper_tables</code>, <code>drop_helper_tables</code>, data upgrades (<code>DataUpgrade</code>, <code>UpgradeContext</code>)</td></tr>
 <tr><td><code>autoxide_kernel::pagination</code></td><td><code>Page</code>, <code>Pagination</code>, <code>PageQuery</code>, <code>NaturalOrderPageQuery</code>, <code>SortChoicePageQuery</code>, <code>PageRequest</code>, <code>Order</code>, <code>MAX_LIMIT</code>, <code>page_of</code> (a list not in the database)</td></tr>
@@ -397,10 +397,14 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 <tr><td><code>autoxide_kernel::config</code></td><td><code>Setting</code>, <code>ConfigReader</code>, <code>Invalid</code>, <code>parse_in_range</code>, <code>parse_bool</code>, <code>DatabaseBackend</code></td></tr>
 <tr><td><code>autoxide_kernel::i18n</code></td><td>declaring translations</td></tr>
 <tr><td><code>autoxide_kernel::program</code></td><td><code>name</code>, <code>command</code> (the running program’s name in messages that name a command)</td></tr>
-<tr><td><code>autoxide_kernel::tenancy</code></td><td><code>TenantContext</code>, <code>TenantId</code>, <code>OrgId</code>, <code>OrgTree</code>, <code>root_of</code>, <code>CrossTenant</code>, <code>TenantSeed</code>, <code>TenantSetting</code>, <code>TenantSettings</code>, <code>SettingValue</code>, <code>parsed_setting</code></td></tr>
-<tr><td><code>autoxide_kernel::{privacy, version, time, currency, secret}</code></td><td><code>PersonalData</code>, <code>DataProcessors</code> (<code>Processor</code>), retention (<code>RetentionPolicy</code>, <code>DataCategory</code>, <code>Keep</code>), masking personal fields (<code>MASK</code>, <code>mask_email</code>, <code>mask_phone</code>, <code>mask_text</code>, <code>mask_url</code>, <code>SensitiveReads</code>); ETags (<code>IfMatch</code>, <code>Masked</code>); <code>Timestamp</code>, <code>Date</code>, <code>Duration</code>, <code>TimeZone</code>, <code>DateTime</code>, <code>TimeOfDay</code>, <code>Weekday</code>, <code>TimeUnit</code>, <code>Precision</code>, <code>ParseError</code>; <code>Currency</code>, <code>CURRENCIES</code>; <code>SecretKey</code>, <code>Sealer</code>, <code>is_sealed</code></td></tr>
+<tr><td><code>autoxide_kernel::tenancy</code></td><td><code>TenantContext</code>, <code>TenantId</code>, <code>OrgId</code>, <code>OrgTree</code>, <code>root_of</code>, <code>RequestDomain</code> (the tenant’s own domain a request came through), <code>CrossTenant</code>, <code>TenantSeed</code>, <code>TenantSetting</code>, <code>TenantSettings</code>, <code>SettingValue</code>, <code>parsed_setting</code>; links in mail: <code>link_token</code>, <code>split_link_token</code>, <code>OptionalTenant</code>, <code>TenantDirectory</code> (<code>resolve_link_token</code>, <code>ensure_writable</code>), <code>SiteLinks</code> (<code>link</code>)</td></tr>
+<tr><td><code>autoxide_kernel::mail</code></td><td><code>Mailer</code> (<code>send</code>, <code>send_in</code>), <code>Mail</code>, <code>MailPriority</code>, <code>MailTemplate</code>, <code>Rendered</code>, <code>DELIVERY_FAILED</code></td></tr>
+<tr><td><code>autoxide_kernel::public_url</code></td><td><code>PublicUrl</code> (<code>base</code>, <code>link</code>)</td></tr>
+<tr><td><code>autoxide_kernel::{privacy, version, time, currency, secret}</code></td><td><code>PersonalData</code>, people without an account (<code>Subject</code>, <code>SubjectData</code>, <code>SubjectConsents</code> and the types it takes), <code>DataProcessors</code> (<code>Processor</code>), retention (<code>RetentionPolicy</code>, <code>DataCategory</code>, <code>Keep</code>), masking personal fields (<code>MASK</code>, <code>mask_email</code>, <code>mask_phone</code>, <code>mask_text</code>, <code>mask_url</code>, <code>SensitiveReads</code>); ETags (<code>IfMatch</code>, <code>Masked</code>); <code>Timestamp</code>, <code>Date</code>, <code>Duration</code>, <code>TimeZone</code>, <code>DateTime</code>, <code>TimeOfDay</code>, <code>Weekday</code>, <code>TimeUnit</code>, <code>Precision</code>, <code>ParseError</code>; <code>Currency</code>, <code>CURRENCIES</code>; <code>SecretKey</code>, <code>Sealer</code>, <code>is_sealed</code></td></tr>
+<tr><td><code>autoxide_kernel::antispam</code></td><td><code>SpamGuard</code> (<code>check</code>), <code>Submission</code>, <code>Limits</code>, <code>Checked</code> (<code>claim</code>, <code>retry_after</code>), <code>Verdict</code>, <code>Claim</code>: spam protection of a public form</td></tr>
+<tr><td><code>autoxide_kernel::throttle</code></td><td><code>Throttle</code> (<code>new</code>, <code>with_lock</code>, <code>hit</code>, <code>refund</code>, <code>clear</code>), <code>Outcome</code>, <code>address_key</code>: limits counted per key</td></tr>
 <tr><td><code>autoxide_kernel::{database, graphql}</code></td><td><code>Database</code> (the handle a test gets from <code>TestDatabase::connect</code>; opening one is internal); <code>Relation</code> (<code>Manifest::graphql</code>)</td></tr>
-<tr><td><code>autoxide_testkit</code></td><td><code>TestDatabase</code>, <code>TestApp</code>, the request builders, the MCP client (<code>mcp::McpClient</code> and its request / result types), the fakes of stable contracts (<code>FakeTenantSettings</code>), the test-only handles <code>all_tenants</code> and <code>control_plane</code>, the module checks (<code>leak_check</code>, <code>branch_leak_check</code>, <code>cursor_leak_check</code>, <code>schema_snapshot</code>, <code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>, <code>module_openapi</code>, <code>check_openapi_snapshot</code>), <code>TEST_DATABASE_URL</code></td></tr>
+<tr><td><code>autoxide_testkit</code></td><td><code>TestDatabase</code>, <code>TestApp</code>, the request builders, the MCP client (<code>mcp::McpClient</code> and its request / result types), the fake users (<code>FakeUsers</code>), the fakes of stable contracts (<code>FakeTenantSettings</code>, <code>FakeMailer</code>, <code>FakeAccountVerification</code>), the test-only handles <code>all_tenants</code> and <code>control_plane</code>, the module checks (<code>leak_check</code>, <code>branch_leak_check</code>, <code>cursor_leak_check</code>, <code>schema_snapshot</code>, <code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>, <code>module_openapi</code>, <code>check_openapi_snapshot</code>), <code>TEST_DATABASE_URL</code></td></tr>
 <tr><td><code>autoxide</code></td><td><code>Autoxide</code></td></tr>
 <tr><td><code>autoxide_files</code></td><td><code>module</code>; in <code>api</code>: <code>Files</code> (<code>find</code>, <code>open</code>, <code>public_urls</code>), <code>FileInfo</code>, <code>OpenedFile</code>, <code>Attachments</code> (<code>attach</code>, <code>detach</code>, <code>detach_record</code>, <code>list</code>, <code>open</code>), <code>RecordKey</code>, <code>Scanner</code>, <code>ScanVerdict</code>, <code>ScanError</code></td></tr>
 </tbody>
@@ -411,7 +415,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events — with
 one exception: <code>autoxide_files::api</code> (above), which business modules in other repositories call to read uploaded files,
 attach files to their records and get the public addresses of files.
-The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
+The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
 new <code>pub</code> item outside it fails the gate; signatures are checked for listed items.</p>
 <p>Rules (<a href="https://doc.rust-lang.org/cargo/reference/semver.html">Cargo’s SemVer guide</a>):</p>
 <ul>
@@ -453,19 +457,21 @@ wrapped library, except modules listed in <code>xtask/library-baseline.txt</code
 <li>provider connector contracts (<code>sms</code>, <code>push</code>); features still settling (<code>sync</code>, operations helpers <code>find</code>, <code>work</code>,
 <code>connections</code>, <code>approvals</code>);</li>
 <li><code>unstable::tenancy</code>: multi-tenancy outside the stable list (tenant administration and statuses, <code>DEFAULT_TENANT</code>,
-placements, <code>DatabaseRegistry</code>, splitting and merging (<code>Relocation</code>), organization-tree settings, <code>SiteLinks</code>,
-sandboxes, moves, domains, sites, link tokens) and <code>TenantDirectory</code>
+placements, <code>DatabaseRegistry</code>, splitting and merging (<code>Relocation</code>), organization-tree settings,
+sandboxes, moves, domains, sites) and the doors of <code>TenantDirectory</code> to other tenants
 (<a href="#tenant-isolation-in-the-rust-api">Tenant isolation</a>);</li>
 <li><code>unstable::module</code> (registry <code>Modules</code>, client-configuration sections, <code>navigation</code>); <code>unstable::config</code> (the
 kernel’s <code>Config</code>, <code>ConfigSource</code>, configuration errors and value types such as <code>IpRange</code>);</li>
 <li>shared services not yet settled, each whole path moved (e.g. <code>autoxide_kernel::unstable::search</code>): <code>accounts</code>,
-<code>mail</code>, <code>storage</code>, <code>provider</code>, <code>resource</code>, <code>entitlement</code>, <code>search</code>, <code>antispam</code>, <code>throttle</code>, <code>tokens</code>, <code>net</code>,
-<code>ip_hash</code>, <code>idempotency</code>, <code>upload</code>, <code>task</code>, <code>doctor</code>, <code>tls</code>, and value helpers <code>template</code>, <code>email</code>, <code>phone</code>,
-<code>public_url</code>;</li>
+<code>storage</code>, <code>provider</code>, <code>resource</code>, <code>entitlement</code>, <code>search</code>, <code>tokens</code>, <code>net</code>,
+<code>ip_hash</code>, <code>idempotency</code>, <code>upload</code>, <code>task</code>, <code>doctor</code>, <code>tls</code>, and value helpers <code>template</code>, <code>email</code>, <code>phone</code>;</li>
 <li>registries and helpers only the binary or a few foundation modules use: <code>unstable::privacy</code> (<code>PersonalDataExport</code>,
 <code>RetentionCatalog</code>), <code>unstable::telemetry::propagate</code>, <code>unstable::graphql::GraphqlSetup</code>, <code>unstable::response</code>
 (<code>WithStatus</code>, <code>problem_type</code>), <code>unstable::db::is_transient</code>, <code>unstable::pagination::text_key_cursor</code> (with
 <code>PageRequest::text_key_after</code>: lists ordered by an aggregate);</li>
+<li>the non-stable parts of <code>antispam</code> and <code>throttle</code>: <code>unstable::antispam</code> (building a <code>SpamGuard</code> by hand, issuing a
+token, replacing the challenge, a content classifier), <code>Throttle::{check, record, take, purge}</code> with
+<code>unstable::throttle::Taken</code>;</li>
 <li>the non-stable parts of <code>http</code>, <code>access</code>, <code>mcp</code>: <code>unstable::http</code> (assembling the app: <code>build</code>, <code>Extras</code>,
 <code>AppRouter</code>, <code>lint</code>; download headers, uploads, raw bodies, webhooks), <code>unstable::access</code> (permission
 catalog, the <code>Authenticator</code> a sign-in module publishes, OAuth access, step-up, sharing), <code>unstable::mcp</code>
@@ -474,11 +480,11 @@ catalog, the <code>Authenticator</code> a sign-in module publishes, OAuth access
 <code>Sql</code>, <code>FromRow</code>, <code>QUERY_TIMEOUT</code>), running migrations (<code>unstable::migration::Migrator</code> and its errors), event
 catalog, dispatcher and stream hub (<code>unstable::event</code>), job worker, <code>JobRecord</code>, <code>runs</code>, <code>backlog</code> (<code>unstable::job</code>).</li>
 </ul>
-<p>Every public item of the default build is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>; anything else
+<p>Every public item of the default build is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>; anything else
 is behind the feature <code>unstable</code> or <code>host</code> and carries no promise. Promoting an item to stable is a recorded decision. A
 <a href="MODULE_GUIDE.html#declaring-a-module"><code>Manifest</code></a> declares experimental concepts through <code>Manifest::unstable</code>.</p>
 <p>Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
-<code>FakeSmsSender</code>, <code>FakeWebPushSender</code>, <code>FakeMailer</code>, <code>MemoryStorage</code>, <code>MemoryIdempotencyStore</code>, <code>FakeProviderServer</code>, and
+<code>FakeSmsSender</code>, <code>FakeWebPushSender</code>, <code>MemoryStorage</code>, <code>MemoryIdempotencyStore</code>, <code>FakeProviderServer</code>, and
 for helpers that take or return <code>unstable::</code> types such as <code>McpClient::new</code>), then write the <code>unstable::</code> path:</p>
 <pre><code class="language-toml">[dependencies]
 autoxide-kernel = { version = "…", features = ["unstable"] }
@@ -509,8 +515,12 @@ module declares (for a job, the job kind’s module), counted in <code>kernel_al
 <li>a data upgrade rewrites every tenant’s rows by design, like a migration: <code>UpgradeContext::sweep_all_tenants</code>, with a
 <code>CrossTenant</code> reason of the upgrade’s module (tests load it with <code>UpgradeContext::declared_by</code>);</li>
 <li>opening another tenant, the platform tenant, every tenant, every database or every file store:
-<code>unstable::tenancy::TenantDirectory</code> (<code>open_other_tenant</code>, <code>platform_tenant</code>, <code>every_tenant</code>, <code>every_database</code>,
-<code>shared_file_store</code>, <code>every_file_store</code>), from <code>context.kernel::&lt;TenantDirectory&gt;()</code> or <code>DormantContext::tenants()</code>.</li>
+<code>TenantDirectory</code> (<code>open_other_tenant</code>, <code>platform_tenant</code>, <code>every_tenant</code>, <code>every_database</code>,
+<code>shared_file_store</code>, <code>every_file_store</code>: feature <code>unstable</code>), from <code>context.kernel::&lt;TenantDirectory&gt;()</code> or
+<code>DormantContext::tenants()</code>;</li>
+<li>the tenant named by the token of a link: <code>TenantDirectory::resolve_link_token</code> (stable). It opens whichever
+tenant the token names, so in power it equals opening a tenant by ID: safe only because the module proves the raw part
+of the token in that tenant before it reads or writes anything else. Check that when reviewing a module that uses it.</li>
 </ul>
 <p>A <code>CrossTenant</code> reason (<code>autoxide_kernel::tenancy::CrossTenant</code>: key <code>&lt;module&gt;.&lt;reason&gt;</code> and a sentence) must be
 declared in <code>Manifest::cross_tenant</code>; an undeclared reason is refused at call time, and every use is counted in
@@ -530,9 +540,7 @@ every kernel handle across tenants names a <code>kernel.&lt;reason&gt;</code> to
 the <code>tenant-scope</code> rule instead). Every reason, the kernel’s included, is listed in <code>xtask/cross-tenant-baseline.txt</code>,
 and <code>cargo xtask check</code> (rule <code>cross-tenant</code>) refuses an undeclared one and the removed free-text form.</p>
 <p><strong>Known limits</strong> (all in the unstable tier): <code>unstable::tenancy::DatabaseRegistry</code> and
-<code>DormantContext::tenancy()</code> hand out the whole tenant registry; <code>JobContext::database</code> reaches a raw database;
-<code>unstable::tenancy::resolve_link_token</code> takes the whole registry (<code>TenantDirectory::resolve_link_token</code> takes a
-declared reason). New code uses <code>TenantDirectory</code>.</p>
+<code>DormantContext::tenancy()</code> hand out the whole tenant registry; <code>JobContext::database</code> reaches a raw database. New code uses <code>TenantDirectory</code>.</p>
 <p><strong>Not a sandbox.</strong> These rules stop accidental cross-tenant access and make deliberate access visible (named call,
 declared reason, metric, list reviewed with every change). A module runs in the server process with its permissions,
 so a malicious module can bypass them (read the environment, open its own connection). Run only modules you trust;
@@ -657,7 +665,7 @@ Release and attested; the image carries an SPDX SBOM (<code>sbom.spdx.json</code
 <h2 id="support"><a class="header" href="#support">Support</a></h2>
 <ul>
 <li>Supported lines and fix periods (from <code>1.x</code>: latest minor every fix; previous minor security fixes for 3 months; last
-minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
+minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
 <li><strong>Backporting.</strong> Fixed on <code>main</code> first. For a supported older line, a maintainer cherry-picks onto <code>release/X.Y</code> cut
 from the latest <code>vX.Y.Z</code> tag, runs the full gate on both databases, and ships <code>X.Y.Z+1</code> with only that fix. A patch
 release never has new features, new required settings or contract changes, so it is safe on its own.</li>

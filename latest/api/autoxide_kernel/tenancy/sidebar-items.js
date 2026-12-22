@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["parsed_setting","root_of"],"struct":["CrossTenant","OrgId","OrgTree","SettingValue","TenantContext","TenantId","TenantSetting"],"trait":["TenantSeed","TenantSettings"]};
+window.SIDEBAR_ITEMS = {"fn":["link_token","parsed_setting","root_of","split_link_token"],"struct":["CrossTenant","OptionalTenant","OrgId","OrgTree","RequestDomain","SettingValue","SiteLinks","TenantContext","TenantDirectory","TenantId","TenantSetting"],"trait":["TenantSeed","TenantSettings"]};

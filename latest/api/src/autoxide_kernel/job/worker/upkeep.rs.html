@@ -91,7 +91,7 @@
 <a href=#91 id=91 data-nosnippet>91</a>    }
 <a href=#92 id=92 data-nosnippet>92</a>
 <a href=#93 id=93 data-nosnippet>93</a>    <span class="doccomment">/// Deletes jobs finished more than [`KEEP_COMPLETED`](super::super::execute::KEEP_COMPLETED) ago and old limiter
-<a href=#94 id=94 data-nosnippet>94</a>    /// rows ([`purge_all`](crate::throttle::purge_all)), once an hour, on every database.
+<a href=#94 id=94 data-nosnippet>94</a>    /// rows ([`purge_all`](crate::throttle::purge_all)) and expired form tokens, once an hour, on every database.
 <a href=#95 id=95 data-nosnippet>95</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>cleanup(<span class="kw-2">&amp;</span><span class="self">self</span>, databases: <span class="kw-2">&amp;</span>[Placement]) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
 <a href=#96 id=96 data-nosnippet>96</a>        {
 <a href=#97 id=97 data-nosnippet>97</a>            <span class="kw">let </span><span class="kw-2">mut </span>last = <span class="self">self</span>.last_cleanup.lock().map_err(|<span class="kw">_</span>| Error::internal(<span class="string">"cleanup lock"</span>))<span class="question-mark">?</span>;
@@ -149,90 +149,98 @@
 <a href=#149 id=149 data-nosnippet>149</a>                    <span class="macro">tracing::warn!</span>(placement = %name, error = %error, <span class="string">"purging limiter tables failed"</span>)
 <a href=#150 id=150 data-nosnippet>150</a>                }
 <a href=#151 id=151 data-nosnippet>151</a>            }
-<a href=#152 id=152 data-nosnippet>152</a>            <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = refresh_planner_statistics(database).<span class="kw">await </span>{
-<a href=#153 id=153 data-nosnippet>153</a>                <span class="macro">tracing::warn!</span>(placement = %name, error = %error, <span class="string">"refreshing SQLite statistics failed"</span>);
-<a href=#154 id=154 data-nosnippet>154</a>            }
-<a href=#155 id=155 data-nosnippet>155</a>        }
-<a href=#156 id=156 data-nosnippet>156</a>        <span class="prelude-val">Ok</span>(())
-<a href=#157 id=157 data-nosnippet>157</a>    }
-<a href=#158 id=158 data-nosnippet>158</a>
-<a href=#159 id=159 data-nosnippet>159</a>    <span class="doccomment">/// Moves jobs that ran their last attempt without recording a result to the dead-letter queue: cut off at shutdown
-<a href=#160 id=160 data-nosnippet>160</a>    /// once their hold ended, or still held by a stopped process a fifth of the lease after it ended (see
-<a href=#161 id=161 data-nosnippet>161</a>    /// [`stranded`]). Runs every fifth of the lease (one minute by default), not with the hourly cleanup: a job cut off
-<a href=#162 id=162 data-nosnippet>162</a>    /// at its last attempt does not wait an hour for its [`JobHandler::gave_up`]. One statement per database asks
-<a href=#163 id=163 data-nosnippet>163</a>    /// which tables have such jobs.
-<a href=#164 id=164 data-nosnippet>164</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>dead_letter(<span class="kw-2">&amp;</span><span class="self">self</span>, databases: <span class="kw-2">&amp;</span>[Placement]) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#165 id=165 data-nosnippet>165</a>        {
-<a href=#166 id=166 data-nosnippet>166</a>            <span class="kw">let </span>every = std::cmp::max(<span class="self">self</span>.lease / <span class="number">5</span>, Duration::from_millis(<span class="number">200</span>));
-<a href=#167 id=167 data-nosnippet>167</a>            <span class="kw">let </span><span class="kw-2">mut </span>last =
-<a href=#168 id=168 data-nosnippet>168</a>                <span class="self">self</span>.last_stranded.lock().map_err(|<span class="kw">_</span>| Error::internal(<span class="string">"stranded lock"</span>))<span class="question-mark">?</span>;
-<a href=#169 id=169 data-nosnippet>169</a>            <span class="kw">if </span>last.is_some_and(|at| at.elapsed() &lt; every) {
-<a href=#170 id=170 data-nosnippet>170</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#171 id=171 data-nosnippet>171</a>            }
-<a href=#172 id=172 data-nosnippet>172</a>            <span class="kw-2">*</span>last = <span class="prelude-val">Some</span>(Instant::now());
-<a href=#173 id=173 data-nosnippet>173</a>        }
-<a href=#174 id=174 data-nosnippet>174</a>        <span class="kw">let </span>ending =
-<a href=#175 id=175 data-nosnippet>175</a>            Ending { registry: <span class="kw-2">&amp;</span><span class="self">self</span>.databases, handlers: <span class="kw-2">&amp;</span><span class="self">self</span>.handlers, sweeps: <span class="kw-2">&amp;</span><span class="self">self</span>.sweeps };
-<a href=#176 id=176 data-nosnippet>176</a>        <span class="comment">// Ân hạn cho job còn mang `claimed_by`: worker giữ nó có thể vừa chạy xong sát lúc hết giữ và đang ghi kết
-<a href=#177 id=177 data-nosnippet>177</a>        // quả (database bận); đưa vào dead-letter lúc đó thì việc đã xong bị ghi là hỏng. Job kẹt không cần dọn gấp.
-<a href=#178 id=178 data-nosnippet>178</a>        </span><span class="kw">let </span>grace = SignedDuration::try_from(<span class="self">self</span>.lease / <span class="number">5</span>).map_err(Error::internal)<span class="question-mark">?</span>;
-<a href=#179 id=179 data-nosnippet>179</a>        <span class="kw">let </span>tables: Vec&lt;String&gt; = <span class="self">self</span>.modules.iter().map(|module| table_name(module)).collect();
-<a href=#180 id=180 data-nosnippet>180</a>        <span class="kw">for </span>target <span class="kw">in </span>databases {
-<a href=#181 id=181 data-nosnippet>181</a>            <span class="kw">let </span>(placement, <span class="kw">_</span>, database) = target;
-<a href=#182 id=182 data-nosnippet>182</a>            <span class="kw">let </span>work = <span class="kw">async </span>{
-<a href=#183 id=183 data-nosnippet>183</a>                <span class="kw">let </span>now = Timestamp::now();
-<a href=#184 id=184 data-nosnippet>184</a>                <span class="kw">let </span>condition = stranded(now, now - grace);
-<a href=#185 id=185 data-nosnippet>185</a>                <span class="kw">let </span>busy = <span class="kw">crate</span>::data::busy::tables_with(database, <span class="kw-2">&amp;</span>tables, <span class="kw-2">&amp;</span>condition).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#186 id=186 data-nosnippet>186</a>                <span class="kw">for </span>(module, <span class="kw">_</span>) <span class="kw">in </span><span class="self">self</span>.modules.iter().zip(busy).filter(|(<span class="kw">_</span>, busy)| <span class="kw-2">*</span>busy) {
-<a href=#187 id=187 data-nosnippet>187</a>                    dead_letter_stranded(<span class="kw-2">*</span>placement, database, module, grace, ending).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#188 id=188 data-nosnippet>188</a>                }
-<a href=#189 id=189 data-nosnippet>189</a>                <span class="kw">for </span>module <span class="kw">in </span><span class="self">self</span>.dormant_on(<span class="kw-2">*</span>placement, database).<span class="kw">await</span><span class="question-mark">? </span>{
-<a href=#190 id=190 data-nosnippet>190</a>                    <span class="kw">let </span>moved =
-<a href=#191 id=191 data-nosnippet>191</a>                        dead_letter_stranded(<span class="kw-2">*</span>placement, database, module, grace, ending).<span class="kw">await</span>;
-<a href=#192 id=192 data-nosnippet>192</a>                    <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = moved {
-<a href=#193 id=193 data-nosnippet>193</a>                        <span class="self">self</span>.forget(<span class="kw-2">*</span>placement, module, <span class="kw-2">&amp;</span>error);
-<a href=#194 id=194 data-nosnippet>194</a>                    }
-<a href=#195 id=195 data-nosnippet>195</a>                }
-<a href=#196 id=196 data-nosnippet>196</a>                <span class="prelude-val">Ok</span>(())
-<a href=#197 id=197 data-nosnippet>197</a>            };
-<a href=#198 id=198 data-nosnippet>198</a>            <span class="self">self</span>.databases.isolate(target, work).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#199 id=199 data-nosnippet>199</a>        }
-<a href=#200 id=200 data-nosnippet>200</a>        <span class="prelude-val">Ok</span>(())
-<a href=#201 id=201 data-nosnippet>201</a>    }
-<a href=#202 id=202 data-nosnippet>202</a>}
-<a href=#203 id=203 data-nosnippet>203</a>
-<a href=#204 id=204 data-nosnippet>204</a><span class="kw">impl </span>Worker {
-<a href=#205 id=205 data-nosnippet>205</a>    <span class="doccomment">/// The schedules of `module` whose period is longer than [`KEEP_COMPLETED`](super::super::execute::KEEP_COMPLETED):
-<a href=#206 id=206 data-nosnippet>206</a>    /// (schedule name, period).
-<a href=#207 id=207 data-nosnippet>207</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>long_schedules(<span class="kw-2">&amp;</span><span class="self">self</span>, module: <span class="kw-2">&amp;</span>str) -&gt; Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, SignedDuration)&gt; {
-<a href=#208 id=208 data-nosnippet>208</a>        <span class="self">self</span>.schedules
-<a href=#209 id=209 data-nosnippet>209</a>            .iter()
-<a href=#210 id=210 data-nosnippet>210</a>            .filter(|schedule| module_of(schedule.kind) == <span class="prelude-val">Some</span>(module))
-<a href=#211 id=211 data-nosnippet>211</a>            .filter_map(|schedule| {
-<a href=#212 id=212 data-nosnippet>212</a>                <span class="kw">let </span>every = SignedDuration::try_from(schedule.every).ok()<span class="question-mark">?</span>;
-<a href=#213 id=213 data-nosnippet>213</a>                (every &gt; <span class="kw">super</span>::<span class="kw">super</span>::execute::KEEP_COMPLETED).then_some((schedule.name, every))
-<a href=#214 id=214 data-nosnippet>214</a>            })
-<a href=#215 id=215 data-nosnippet>215</a>            .collect()
-<a href=#216 id=216 data-nosnippet>216</a>    }
-<a href=#217 id=217 data-nosnippet>217</a>}
-<a href=#218 id=218 data-nosnippet>218</a>
-<a href=#219 id=219 data-nosnippet>219</a><span class="doccomment">/// SQLite: `PRAGMA optimize` on the write connection, so the query planner has statistics for tables that grew since
-<a href=#220 id=220 data-nosnippet>220</a>/// the connection opened. Postgres does this itself (autovacuum `ANALYZE`).
-<a href=#221 id=221 data-nosnippet>221</a></span><span class="comment">//
-<a href=#222 id=222 data-nosnippet>222</a>// Vì sao ở đây: kết nối ghi SQLite mở suốt đời tiến trình, nên `optimize` lúc mở / lúc đóng (`connect.rs`) không thấy
-<a href=#223 id=223 data-nosnippet>223</a>// bảng lớn lên khi đang chạy — chưa có `sqlite_stat1` thì SQLite chọn sai index. Đo 17/12/2026: câu con chia sẻ của
-<a href=#224 id=224 data-nosnippet>224</a>// danh sách (`scope_on`, 165k chia sẻ của một khách) 27,8 ms → 4,9 ms sau lần `optimize` này; `optimize` mất 19 ms
-<a href=#225 id=225 data-nosnippet>225</a>// lần đầu, gần 0 khi không bảng nào cần (chỉ phân tích bảng cần, mỗi index đọc tối đa `analysis_limit` dòng).
-<a href=#226 id=226 data-nosnippet>226</a></span><span class="kw">async fn </span>refresh_planner_statistics(database: <span class="kw-2">&amp;</span>Database) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#227 id=227 data-nosnippet>227</a>    <span class="kw">use </span>sea_orm::ConnectionTrait <span class="kw">as _</span>;
-<a href=#228 id=228 data-nosnippet>228</a>    <span class="kw">if </span>database.backend() != <span class="kw">crate</span>::config::DatabaseBackend::Sqlite {
-<a href=#229 id=229 data-nosnippet>229</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#230 id=230 data-nosnippet>230</a>    }
-<a href=#231 id=231 data-nosnippet>231</a>    <span class="kw">let </span>connection = database.write();
-<a href=#232 id=232 data-nosnippet>232</a>    <span class="kw">let </span>sql = <span class="string">"PRAGMA optimize=0x10002"</span>;
-<a href=#233 id=233 data-nosnippet>233</a>    connection
-<a href=#234 id=234 data-nosnippet>234</a>        .execute_raw(<span class="kw">crate</span>::database::statement(connection.get_database_backend(), sql, []))
-<a href=#235 id=235 data-nosnippet>235</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#236 id=236 data-nosnippet>236</a>    <span class="prelude-val">Ok</span>(())
-<a href=#237 id=237 data-nosnippet>237</a>}
+<a href=#152 id=152 data-nosnippet>152</a>            <span class="comment">// Mọi bảng `&lt;module&gt;_antispam_nonces` (token form đã dùng, quá hạn), cùng cách.
+<a href=#153 id=153 data-nosnippet>153</a>            </span><span class="kw">match </span><span class="kw">crate</span>::antispam::purge_all(database).<span class="kw">await </span>{
+<a href=#154 id=154 data-nosnippet>154</a>                <span class="prelude-val">Ok</span>(deleted) <span class="kw">if </span>deleted &gt; <span class="number">0 </span>=&gt; <span class="macro">tracing::info!</span>(deleted, <span class="string">"expired form tokens purged"</span>),
+<a href=#155 id=155 data-nosnippet>155</a>                <span class="prelude-val">Ok</span>(<span class="kw">_</span>) =&gt; {}
+<a href=#156 id=156 data-nosnippet>156</a>                <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#157 id=157 data-nosnippet>157</a>                    <span class="macro">tracing::warn!</span>(placement = %name, error = %error, <span class="string">"purging form token tables failed"</span>)
+<a href=#158 id=158 data-nosnippet>158</a>                }
+<a href=#159 id=159 data-nosnippet>159</a>            }
+<a href=#160 id=160 data-nosnippet>160</a>            <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = refresh_planner_statistics(database).<span class="kw">await </span>{
+<a href=#161 id=161 data-nosnippet>161</a>                <span class="macro">tracing::warn!</span>(placement = %name, error = %error, <span class="string">"refreshing SQLite statistics failed"</span>);
+<a href=#162 id=162 data-nosnippet>162</a>            }
+<a href=#163 id=163 data-nosnippet>163</a>        }
+<a href=#164 id=164 data-nosnippet>164</a>        <span class="prelude-val">Ok</span>(())
+<a href=#165 id=165 data-nosnippet>165</a>    }
+<a href=#166 id=166 data-nosnippet>166</a>
+<a href=#167 id=167 data-nosnippet>167</a>    <span class="doccomment">/// Moves jobs that ran their last attempt without recording a result to the dead-letter queue: cut off at shutdown
+<a href=#168 id=168 data-nosnippet>168</a>    /// once their hold ended, or still held by a stopped process a fifth of the lease after it ended (see
+<a href=#169 id=169 data-nosnippet>169</a>    /// [`stranded`]). Runs every fifth of the lease (one minute by default), not with the hourly cleanup: a job cut off
+<a href=#170 id=170 data-nosnippet>170</a>    /// at its last attempt does not wait an hour for its [`JobHandler::gave_up`]. One statement per database asks
+<a href=#171 id=171 data-nosnippet>171</a>    /// which tables have such jobs.
+<a href=#172 id=172 data-nosnippet>172</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>dead_letter(<span class="kw-2">&amp;</span><span class="self">self</span>, databases: <span class="kw-2">&amp;</span>[Placement]) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#173 id=173 data-nosnippet>173</a>        {
+<a href=#174 id=174 data-nosnippet>174</a>            <span class="kw">let </span>every = std::cmp::max(<span class="self">self</span>.lease / <span class="number">5</span>, Duration::from_millis(<span class="number">200</span>));
+<a href=#175 id=175 data-nosnippet>175</a>            <span class="kw">let </span><span class="kw-2">mut </span>last =
+<a href=#176 id=176 data-nosnippet>176</a>                <span class="self">self</span>.last_stranded.lock().map_err(|<span class="kw">_</span>| Error::internal(<span class="string">"stranded lock"</span>))<span class="question-mark">?</span>;
+<a href=#177 id=177 data-nosnippet>177</a>            <span class="kw">if </span>last.is_some_and(|at| at.elapsed() &lt; every) {
+<a href=#178 id=178 data-nosnippet>178</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#179 id=179 data-nosnippet>179</a>            }
+<a href=#180 id=180 data-nosnippet>180</a>            <span class="kw-2">*</span>last = <span class="prelude-val">Some</span>(Instant::now());
+<a href=#181 id=181 data-nosnippet>181</a>        }
+<a href=#182 id=182 data-nosnippet>182</a>        <span class="kw">let </span>ending =
+<a href=#183 id=183 data-nosnippet>183</a>            Ending { registry: <span class="kw-2">&amp;</span><span class="self">self</span>.databases, handlers: <span class="kw-2">&amp;</span><span class="self">self</span>.handlers, sweeps: <span class="kw-2">&amp;</span><span class="self">self</span>.sweeps };
+<a href=#184 id=184 data-nosnippet>184</a>        <span class="comment">// Ân hạn cho job còn mang `claimed_by`: worker giữ nó có thể vừa chạy xong sát lúc hết giữ và đang ghi kết
+<a href=#185 id=185 data-nosnippet>185</a>        // quả (database bận); đưa vào dead-letter lúc đó thì việc đã xong bị ghi là hỏng. Job kẹt không cần dọn gấp.
+<a href=#186 id=186 data-nosnippet>186</a>        </span><span class="kw">let </span>grace = SignedDuration::try_from(<span class="self">self</span>.lease / <span class="number">5</span>).map_err(Error::internal)<span class="question-mark">?</span>;
+<a href=#187 id=187 data-nosnippet>187</a>        <span class="kw">let </span>tables: Vec&lt;String&gt; = <span class="self">self</span>.modules.iter().map(|module| table_name(module)).collect();
+<a href=#188 id=188 data-nosnippet>188</a>        <span class="kw">for </span>target <span class="kw">in </span>databases {
+<a href=#189 id=189 data-nosnippet>189</a>            <span class="kw">let </span>(placement, <span class="kw">_</span>, database) = target;
+<a href=#190 id=190 data-nosnippet>190</a>            <span class="kw">let </span>work = <span class="kw">async </span>{
+<a href=#191 id=191 data-nosnippet>191</a>                <span class="kw">let </span>now = Timestamp::now();
+<a href=#192 id=192 data-nosnippet>192</a>                <span class="kw">let </span>condition = stranded(now, now - grace);
+<a href=#193 id=193 data-nosnippet>193</a>                <span class="kw">let </span>busy = <span class="kw">crate</span>::data::busy::tables_with(database, <span class="kw-2">&amp;</span>tables, <span class="kw-2">&amp;</span>condition).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#194 id=194 data-nosnippet>194</a>                <span class="kw">for </span>(module, <span class="kw">_</span>) <span class="kw">in </span><span class="self">self</span>.modules.iter().zip(busy).filter(|(<span class="kw">_</span>, busy)| <span class="kw-2">*</span>busy) {
+<a href=#195 id=195 data-nosnippet>195</a>                    dead_letter_stranded(<span class="kw-2">*</span>placement, database, module, grace, ending).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#196 id=196 data-nosnippet>196</a>                }
+<a href=#197 id=197 data-nosnippet>197</a>                <span class="kw">for </span>module <span class="kw">in </span><span class="self">self</span>.dormant_on(<span class="kw-2">*</span>placement, database).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#198 id=198 data-nosnippet>198</a>                    <span class="kw">let </span>moved =
+<a href=#199 id=199 data-nosnippet>199</a>                        dead_letter_stranded(<span class="kw-2">*</span>placement, database, module, grace, ending).<span class="kw">await</span>;
+<a href=#200 id=200 data-nosnippet>200</a>                    <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = moved {
+<a href=#201 id=201 data-nosnippet>201</a>                        <span class="self">self</span>.forget(<span class="kw-2">*</span>placement, module, <span class="kw-2">&amp;</span>error);
+<a href=#202 id=202 data-nosnippet>202</a>                    }
+<a href=#203 id=203 data-nosnippet>203</a>                }
+<a href=#204 id=204 data-nosnippet>204</a>                <span class="prelude-val">Ok</span>(())
+<a href=#205 id=205 data-nosnippet>205</a>            };
+<a href=#206 id=206 data-nosnippet>206</a>            <span class="self">self</span>.databases.isolate(target, work).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#207 id=207 data-nosnippet>207</a>        }
+<a href=#208 id=208 data-nosnippet>208</a>        <span class="prelude-val">Ok</span>(())
+<a href=#209 id=209 data-nosnippet>209</a>    }
+<a href=#210 id=210 data-nosnippet>210</a>}
+<a href=#211 id=211 data-nosnippet>211</a>
+<a href=#212 id=212 data-nosnippet>212</a><span class="kw">impl </span>Worker {
+<a href=#213 id=213 data-nosnippet>213</a>    <span class="doccomment">/// The schedules of `module` whose period is longer than [`KEEP_COMPLETED`](super::super::execute::KEEP_COMPLETED):
+<a href=#214 id=214 data-nosnippet>214</a>    /// (schedule name, period).
+<a href=#215 id=215 data-nosnippet>215</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>long_schedules(<span class="kw-2">&amp;</span><span class="self">self</span>, module: <span class="kw-2">&amp;</span>str) -&gt; Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, SignedDuration)&gt; {
+<a href=#216 id=216 data-nosnippet>216</a>        <span class="self">self</span>.schedules
+<a href=#217 id=217 data-nosnippet>217</a>            .iter()
+<a href=#218 id=218 data-nosnippet>218</a>            .filter(|schedule| module_of(schedule.kind) == <span class="prelude-val">Some</span>(module))
+<a href=#219 id=219 data-nosnippet>219</a>            .filter_map(|schedule| {
+<a href=#220 id=220 data-nosnippet>220</a>                <span class="kw">let </span>every = SignedDuration::try_from(schedule.every).ok()<span class="question-mark">?</span>;
+<a href=#221 id=221 data-nosnippet>221</a>                (every &gt; <span class="kw">super</span>::<span class="kw">super</span>::execute::KEEP_COMPLETED).then_some((schedule.name, every))
+<a href=#222 id=222 data-nosnippet>222</a>            })
+<a href=#223 id=223 data-nosnippet>223</a>            .collect()
+<a href=#224 id=224 data-nosnippet>224</a>    }
+<a href=#225 id=225 data-nosnippet>225</a>}
+<a href=#226 id=226 data-nosnippet>226</a>
+<a href=#227 id=227 data-nosnippet>227</a><span class="doccomment">/// SQLite: `PRAGMA optimize` on the write connection, so the query planner has statistics for tables that grew since
+<a href=#228 id=228 data-nosnippet>228</a>/// the connection opened. Postgres does this itself (autovacuum `ANALYZE`).
+<a href=#229 id=229 data-nosnippet>229</a></span><span class="comment">//
+<a href=#230 id=230 data-nosnippet>230</a>// Vì sao ở đây: kết nối ghi SQLite mở suốt đời tiến trình, nên `optimize` lúc mở / lúc đóng (`connect.rs`) không thấy
+<a href=#231 id=231 data-nosnippet>231</a>// bảng lớn lên khi đang chạy — chưa có `sqlite_stat1` thì SQLite chọn sai index. Đo 17/12/2026: câu con chia sẻ của
+<a href=#232 id=232 data-nosnippet>232</a>// danh sách (`scope_on`, 165k chia sẻ của một khách) 27,8 ms → 4,9 ms sau lần `optimize` này; `optimize` mất 19 ms
+<a href=#233 id=233 data-nosnippet>233</a>// lần đầu, gần 0 khi không bảng nào cần (chỉ phân tích bảng cần, mỗi index đọc tối đa `analysis_limit` dòng).
+<a href=#234 id=234 data-nosnippet>234</a></span><span class="kw">async fn </span>refresh_planner_statistics(database: <span class="kw-2">&amp;</span>Database) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#235 id=235 data-nosnippet>235</a>    <span class="kw">use </span>sea_orm::ConnectionTrait <span class="kw">as _</span>;
+<a href=#236 id=236 data-nosnippet>236</a>    <span class="kw">if </span>database.backend() != <span class="kw">crate</span>::config::DatabaseBackend::Sqlite {
+<a href=#237 id=237 data-nosnippet>237</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#238 id=238 data-nosnippet>238</a>    }
+<a href=#239 id=239 data-nosnippet>239</a>    <span class="kw">let </span>connection = database.write();
+<a href=#240 id=240 data-nosnippet>240</a>    <span class="kw">let </span>sql = <span class="string">"PRAGMA optimize=0x10002"</span>;
+<a href=#241 id=241 data-nosnippet>241</a>    connection
+<a href=#242 id=242 data-nosnippet>242</a>        .execute_raw(<span class="kw">crate</span>::database::statement(connection.get_database_backend(), sql, []))
+<a href=#243 id=243 data-nosnippet>243</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#244 id=244 data-nosnippet>244</a>    <span class="prelude-val">Ok</span>(())
+<a href=#245 id=245 data-nosnippet>245</a>}
 </code></pre></div></section></main></body></html>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.2.0</title>
+        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.3.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-765fc1ad.js";
+            window.path_to_searchindex_js = "../../searchindex-05d4ebb2.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-40164c62.js"></script>
+        <script src="../../toc-45bb1520.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.2.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.3.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -185,6 +185,9 @@ complaints back.</p>
 <li><strong>Transport:</strong> every module sends through <code>mail</code>: queued, sent in the background. SMTP with <code>AUTOXIDE_MAIL_SMTP_URL</code>
 (sender <code>AUTOXIDE_MAIL_FROM</code>); without it, <code>.eml</code> files in <code>AUTOXIDE_MAIL_FILE_DIR</code> (development). Every mail carries
 <code>Auto-Submitted: auto-generated</code> (RFC 3834), so vacation replies and list servers do not answer it.</li>
+<li><strong>Mail sent with a module’s own write</strong> (<code>Mailer::send_in</code>) first waits as a <code>mail.accept</code> job, written in the
+module’s transaction; that job checks the mail and queues it like any other. A mail refused there (an attachment that
+cannot be read) is not in the mail log: its <code>mail.accept</code> job is in the dead-letter queue.</li>
 <li><strong>Retries:</strong> a temporary error (SMTP <code>4xx</code>, server unreachable, any <code>5xx</code> that is not about the recipient) is retried
 for about 2 to 4.5 days (120 attempts: 2, 4, 8… seconds, then about once an hour), then the mail is <code>failed</code> and its
 <code>mail.send</code> job is in the dead-letter queue. A refusal of the recipient (<code>5.1.x</code>, <code>5.2.x</code>) is not retried.</li>
@@ -228,7 +231,8 @@ the address itself is not stored. Kept <code>AUTOXIDE_MAIL_MESSAGE_RETENTION_DAY
 <li>Sending to a suppressed address answers as usual (no leak of which addresses are suppressed); the mail is dropped
 and counted (<code>skipped</code>, <code>last_skipped_source</code>). Event <code>mail.address_suppressed</code> with <code>reason</code>.</li>
 <li><strong>Event <code>mail.delivery_failed</code></strong> (a recipient refused for good) carries <code>message_id</code> (the mail log row), <code>user_id</code>
-(when the mail went to an account) and the SMTP codes, never the address.</li>
+(when the mail went to an account), the sender’s <code>dedupe_key</code> and the SMTP codes, never the address. A module finds
+which of its recipients bounced from the key it gave.</li>
 <li><code>GET /api/v1/mail/bounces?email=…</code> answers “why no mail?”; <code>POST …/bounces/{id}/release</code> resets strikes;
 <code>DELETE …/bounces/{id}</code> erases what is kept (data subject request). Records expire
 <code>AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS</code> after their last event, except <code>complaint</code> / <code>manual</code> suppressions, kept until
@@ -247,7 +251,7 @@ plain <code>smtp://user:password@…</code> and <code>?tls=opportunistic</code> 
 <code>List-Id</code> and <code>Auto-Submitted</code> are allowed. The core sends only security and transaction mail; <code>notifications</code> adds
 these headers to email of kinds people may turn off (<a href="../NOTIFICATIONS.html#turning-email-off-from-the-mail">NOTIFICATIONS.md</a>).</li>
 <li>Permissions: <code>mail.bounces.read</code> (list, stats), <code>mail.bounces.manage</code> (suppress, release, delete). MCP tools:
-<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.2.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
+<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
 </ul>
 <h2 id="example"><a class="header" href="#example">Example</a></h2>
 <!-- example: sign-in -->
@@ -297,7 +301,7 @@ these headers to email of kinds people may turn off (<a href="../NOTIFICATIONS.h
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../docs/guides/graphql.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../docs/guides/identity-verification.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -311,7 +315,7 @@ these headers to email of kinds people may turn off (<a href="../NOTIFICATIONS.h
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../docs/guides/graphql.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../docs/guides/identity-verification.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

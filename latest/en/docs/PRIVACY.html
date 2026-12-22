@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Personal data compliance (privacy) - Autoxide documentation v0.2.0</title>
+        <title>Personal data compliance (privacy) - Autoxide documentation v0.3.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-765fc1ad.js";
+            window.path_to_searchindex_js = "../searchindex-05d4ebb2.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-40164c62.js"></script>
+        <script src="../toc-45bb1520.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.2.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.3.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -197,7 +197,7 @@ adds data kinds, adds sensitive data, or the notice in use came from a merged te
 <p>Anyone can read the notice in use without signing in: <code>GET /notices/{key}</code> (the tenant of the request) returns only
 <code>purpose</code>, <code>version</code>, <code>text</code>, <code>sensitive</code> and <code>legal_basis</code>; a purpose that is off, unknown, or whose notice cannot take consent
 (published by a merged tenant, or its key changed since) is <code>404 privacy.purpose_not_found</code>.
-Other modules read it with <code>SubjectConsents::current_notice</code> before recording a consent with its version.</p>
+Other modules read it with <code>SubjectConsents::current_notice</code> (<a href="#people-without-an-account">below</a>) before recording a consent with its version.</p>
 </li>
 <li>
 <p>A person answers for themselves: <code>PUT /me/consents/{purpose_id}</code> with <code>granted</code> and the <code>notice_version</code> read.
@@ -226,7 +226,10 @@ force for the purpose (see <a href="#restriction-and-objection">Restriction and 
 on consent asks <code>is_restricted(&amp;tenant, user_id, key)</code> instead.</p>
 <p>Ongoing processing subscribes to <code>privacy.consent_recorded</code> and stops when
 <code>autoxide_privacy::api::withdrawal(&amp;event)</code> returns the person and purpose; it also subscribes to
-<code>privacy.processing_restricted</code> / <code>privacy.processing_resumed</code> (<code>autoxide_privacy::api::restriction(&amp;event)</code>).</p>
+<code>privacy.processing_restricted</code> / <code>privacy.processing_resumed</code> (<code>autoxide_privacy::api::restriction(&amp;event)</code>).
+Mark the subscriptions that stop processing with
+<a href="MODULE_GUIDE.html#work-that-must-run-while-a-tenant-is-read-only"><code>allowed_while_read_only()</code></a>, or they are skipped
+while the tenant’s plan is read-only.</p>
 </li>
 <li>
 <p><strong>Legal basis.</strong> Each notice version states what the processing rests on (<code>legal_basis</code>): <code>consent</code> (the
@@ -267,7 +270,8 @@ registered by that address.</p>
 <li>
 <p><strong>No email or phone number is stored or returned</strong>: only an HMAC-SHA256 hash keyed per tenant from the server’s key
 (<code>AUTOXIDE_SECRET_KEY</code>), enough to find the subject again. The same address in two tenants gives two unrelated
-subjects. Lookups also try keys kept in <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code>, and a subject resolved again with an old key gets
+subjects. The hash protects a copied database only when <code>AUTOXIDE_SECRET_KEY</code> is set
+(the server warns at start when it is not): without it the server’s key is kept in that same database. Lookups also try keys kept in <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code>, and a subject resolved again with an old key gets
 its hash written again with the current key (the raw value is not stored, so only a lookup can do that). A subject not
 looked up before its old key is removed can no longer be found by email or phone: keep old keys for as long as that
 matters (<a href="OPERATIONS.html#rotating-the-root-key">OPERATIONS</a>).</p>
@@ -278,14 +282,21 @@ matters (<a href="OPERATIONS.html#rotating-the-root-key">OPERATIONS</a>).</p>
 apply unchanged.</p>
 </li>
 <li>
-<p>Other modules use <code>dyn autoxide_privacy::api::SubjectConsents</code> (provided by the same module):</p>
+<p>Any module, also one in another repository, uses the stable kernel contract <code>dyn autoxide_kernel::privacy::SubjectConsents</code>,
+provided by this module:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
-</span>let subjects = context.require::&lt;dyn autoxide_privacy::api::SubjectConsents&gt;()?;
+</span>use autoxide_kernel::privacy::{ConsentChannel, Subject, SubjectConsent, SubjectConsents};
+
+let consents = context.require::&lt;dyn SubjectConsents&gt;()?;
 let guest = Subject::Email(address.to_owned());
-subjects.record_subject_consent(&amp;tenant, &amp;guest, SubjectConsent::new("newsletter", true, 1, "web")).await?;
-if subjects.has_subject_consent(&amp;tenant, &amp;guest, "newsletter").await? { /* send */ }
+let notice = consents.current_notice(&amp;tenant, "newsletter").await?; // show `notice.text` with the form
+let answer = SubjectConsent::grant("newsletter", notice.version, ConsentChannel::Web).evidence("signup form 7");
+consents.record_subject_consent(&amp;tenant, &amp;guest, answer).await?;
+if consents.has_subject_consent(&amp;tenant, &amp;guest, "newsletter").await? { /* send */ }
 <span class="boring">}</span></code></pre>
+<p>Record the version the person actually saw (send it with the form), not the one in use when the form arrives: a notice
+published in between is refused with <code>privacy.notice_outdated</code>, and the person reads the new one.</p>
 <p><code>privacy.consent_recorded</code> carries <code>subject_id</code> and <code>subject_kind</code>; <code>api::subject_withdrawal(&amp;event)</code> reads a
 withdrawal of any subject (<code>api::withdrawal</code> keeps returning users only).</p>
 </li>
@@ -297,13 +308,39 @@ forwarded mail gives a stranger no more power than the person has. When nothing 
 recorded, so repeated clicks add no history entry and no event.</p>
 </li>
 <li>
-<p><strong>Export and erase</strong>: <code>GET /subjects/{id}/export</code> (<code>privacy.requests.export</code>) returns the kind, birth date and consent
-history. <code>DELETE /subjects/{id}</code> (<code>privacy.requests.manage</code>) removes the hash, the birth date and the current consents;
-the history stays under the bare id as proof (Decree 356/2025, Article 6). An erased id takes no answer any more
-(<code>404 privacy.subject_not_found</code>); the same email registers a new subject. <code>privacy.subject_erased</code> tells modules to
-delete what they keep about the <code>contact_id</code>. Users are exported and erased through their account instead
-(<code>409 privacy.subject_is_user</code>). Erasing a subject also closes their open requests like an account deletion
-(evidence <code>{"subject_erased": {"by": …}}</code>).</p>
+<p><strong>Export and erase</strong> cover every module. <code>POST /subjects/{id}/export</code> (<code>privacy.requests.export</code>, audited) returns the
+kind, birth date, consent history, their requests and <code>modules</code>: what each other module holds. <code>POST /subjects/{id}/erase</code>
+(<code>privacy.requests.manage</code>) has every other module erase its part, then removes the hash, the birth date and the
+current consents; the history stays under the bare id as proof (Decree 356/2025, Article 6). An AI agent’s call to
+either waits for a person’s approval.</p>
+<ul>
+<li>Send <code>{"value": "&lt;the email address or phone number&gt;"}</code> for kinds <code>email</code> and <code>phone</code>: only a hash of it is kept, so
+it is checked against the hash and passed to the modules, never kept. <code>value</code> may also be omitted while a request of the
+person keeps that same address (<code>contact_email</code>): someone who asked for the link themselves is only an id to staff.</li>
+<li>Kind <code>contact</code> takes no <code>value</code>: its id is known, so the modules are always asked, also with <code>skip_modules</code>.</li>
+<li>If a module fails, the answer is <code>503 kernel.subject_data_failed</code> naming it, and the subject and their requests stay
+as they were: send the same call again to finish (an AI agent needs a new approval, the first one is used).</li>
+<li>When nobody knows the value any more, or it can no longer be checked (a subject of a merged tenant, a root key
+removed), <code>{"skip_modules": true}</code> acts on this module only. For a merged tenant, resolve the value again in this
+tenant and erase that subject too: this reaches the modules.</li>
+<li>A person can be registered twice, when a root key was rotated without keeping the old one and it was put back later.
+With <code>value</code> (and always for kind <code>contact</code>) both registrations are covered; with <code>skip_modules</code> an <code>email</code> or
+<code>phone</code> one is covered alone, so erase the other id too. The export’s <code>subject</code> (birth date, representative) and
+the export event are those of the id you name: export the other id for its own.</li>
+<li>The events <code>privacy.subject_data_exported</code> and <code>privacy.subject_erased</code> carry <code>modules</code>, <code>null</code> when they were left
+out.</li>
+<li>An erased id takes no answer any more (<code>404 privacy.subject_not_found</code>); the same email registers a new subject.
+Erasing closes the subject’s open requests like an account deletion (evidence
+<code>{"subject_erased": {"by": …, "modules": ["forms"]}}</code>, <code>modules: null</code> when they were left out).</li>
+<li>Users are exported and erased through their account instead (<code>409 privacy.subject_is_user</code>).</li>
+</ul>
+</li>
+<li>
+<p><strong>A module takes part</strong> by contributing the stable kernel contract <code>dyn autoxide_kernel::privacy::SubjectData</code>
+(<a href="MODULE_GUIDE.html#personal-data">module guide</a>). The core modules <code>mail</code>, <code>notifications</code> and <code>auth</code> do not
+take part yet: their delivery logs and invitations are not in the export and expire with their own retention periods.
+An address <code>mail</code> suppressed after a spam complaint or by hand is kept until staff delete it
+(<code>DELETE /api/v1/mail/bounces/{id}</code>).</p>
 </li>
 <li>
 <p>Requests without an account: see <a href="#data-subject-requests">Data subject requests</a>.</p>
@@ -316,7 +353,7 @@ consent as well. Both thresholds are rules with an effective date: see <code>chi
 91/2025, Article 24; Decree 330/2026/ND-CP, Article 60, clause 1.</p>
 <ul>
 <li>Record the birth date when a person may be a child: <code>PUT /subjects/{id}/birth-date</code> (<code>privacy.consents.record</code>;
-for a user, resolve <code>{"kind": "user", "value": "&lt;user id&gt;"}</code> first), <code>SubjectConsents::record_birth_date</code> from
+for a user, resolve <code>{"kind": "user", "value": "&lt;user id&gt;"}</code> first), <code>autoxide_privacy::api::Subjects::record_birth_date</code> from
 another module (a sign-up form that checked the age), or <code>PUT /me/birth-date</code> by the user themselves — once: the
 same date again changes nothing, another one is <code>409 privacy.birth_date_recorded</code> (staff correct it, so a child
 cannot make themselves an adult). <strong>Without a birth date a person counts as an
@@ -324,7 +361,7 @@ adult</strong>: checking a person’s age before processing their data is the te
 clause 1, point a, fines skipping it); the module only applies the birth date it is given.</li>
 <li>A parent or guardian answers with <code>guardian: {"relation": "parent" | "guardian" | "court_appointed", "name": "…"}</code>
 and a required <code>evidence</code> (how they were identified) on <code>PUT /subjects/{id}/consents/{purpose_id}</code>, or with
-<code>SubjectConsent::by_guardian(…).evidence(…)</code>. Only for a child by the birth date recorded, or an adult with a legal
+<code>SubjectConsent::grant(…).guardian(…).evidence(…)</code>. Only for a child by the birth date recorded, or an adult with a legal
 representative recorded (below; <code>409 privacy.not_a_child</code> otherwise). The history records the <code>party</code>, relation and name.</li>
 <li>Every consent response shows <code>requires</code>: <code>subject</code> (an adult), <code>guardian</code> (a child under the age of own consent) or
 <code>guardian_and_subject</code>. A consent counts (<code>has_consent</code>, <code>has_subject_consent</code>, <code>effective</code>) only when every consent
@@ -360,7 +397,7 @@ deadlines and reminders:</p>
 <code>withdraw_consent</code>, <code>protect</code>).</li>
 <li>A person <strong>without an account</strong> uses a link mailed to their own address: its token comes from
 <code>GET /subjects/{id}/request-token</code> (<code>privacy.requests.manage</code>, MCP <code>privacy.get_subject_request_token</code>) or
-<code>SubjectConsents::request_token</code>; the page behind the link sends it with the request to the public
+<code>autoxide_privacy::api::Subjects::request_token</code>; the page behind the link sends it with the request to the public
 <code>POST /subject-requests</code> (channel <code>link</code>). The token is signed per tenant and valid 30 days. The endpoint takes no
 email or phone number, and a forged token, another tenant’s, or one of an erased subject all answer the same
 <code>400 privacy.invalid_request_token</code> (<code>privacy.request_token_expired</code> once expired), so nobody can probe which
@@ -422,8 +459,10 @@ their link).</p>
 <p>Staff find their work with filters on <code>GET /requests</code> (and MCP <code>list_requests</code>): <code>status</code>, <code>user_id</code>, <code>kind</code>,
 <code>assignee_id</code>, <code>due_before</code> (open requests due before a moment: now for overdue ones), and <code>sort=due</code> (soonest
 deadline first). <code>access</code> / <code>provide</code> are answered with the person’s own export (<code>POST /requests/{id}/export</code>,
-<code>privacy.requests.export</code>, audited; an AI agent’s call waits for a person’s approval).</p>
-<p><code>delete</code> is carried out by deleting the account (<code>DELETE /api/v1/auth/users/{id}</code> or <code>DELETE /api/v1/auth/me</code>): the
+<code>privacy.requests.export</code>, audited; an AI agent’s call waits for a person’s approval), or, for a subject without an
+account, <code>POST /subjects/{id}/export</code> (the request endpoint answers <code>409 privacy.subject_without_account</code>).</p>
+<p><code>delete</code> is carried out by deleting the account (<code>DELETE /api/v1/auth/end-users/{id}</code> for an end user,
+<code>DELETE /api/v1/auth/users/{id}</code> for staff, or the person’s own <code>DELETE /api/v1/auth/me</code>): the
 <code>auth.user_deleted</code> event closes the person’s open requests (<code>delete</code> → <code>completed</code>, others → <code>cancelled</code>), erases
 their free text (every request’s <code>resolution</code> becomes “The account and its data were deleted.” and
 <code>subject_deleted_at</code> is set) and drops their current consents. The consent history stays, holding only the person’s id. Other
@@ -434,7 +473,9 @@ address lingers in event payloads, webhook deliveries or the audit log.</p>
 <p>Closing a <code>delete</code> request stores <strong>evidence</strong> on it (in the <code>privacy.request_updated</code> event and the person’s export):
 closed by the account deletion → <code>{"account_deleted": {"event_id": …}}</code> (the <code>auth.user_deleted</code> event, kept in the
 audit log); closed by staff as <code>completed</code> → <code>{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}</code>,
-what the person’s export still held then outside <code>privacy</code> (a partial deletion is allowed; the remainder is on record).</p>
+what the person’s export still held then outside <code>privacy</code> (a partial deletion is allowed; the remainder is on record).
+A <code>delete</code> request of a subject without an account is carried out with <code>POST /subjects/{id}/erase</code>, which closes it.
+Closing it by hand as <code>completed</code>, for a deletion done in part, records <code>remaining: null</code>: what is left was not checked.</p>
 <h3 id="restriction-and-objection"><a class="header" href="#restriction-and-objection">Restriction and objection</a></h3>
 <p>A <code>restrict</code> or <code>object</code> request is in force <strong>from the moment it is recorded</strong>, not when it is closed — stricter than
 the decree’s 15-day deadline, so processing the person refused does not continue while staff work on it:</p>

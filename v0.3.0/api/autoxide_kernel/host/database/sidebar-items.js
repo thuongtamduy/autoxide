@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["in_statement_scope","sqlite_file_has_no_tables","statement_scope"],"struct":["DatabaseError"]};

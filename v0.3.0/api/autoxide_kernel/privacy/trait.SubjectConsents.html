@@ -1,0 +1,122 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Consent of any data subject, with or without an account, to the purposes the tenant declared, published by the `privacy` module. Get it with `context.require::&#60;dyn SubjectConsents&#62;()`, or `Manifest::optional` and `StartContext::optional` for a module that also runs without `privacy`."><title>SubjectConsents in autoxide_kernel::privacy - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc trait"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">SubjectConsents</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../autoxide_kernel/index.html">autoxide_<wbr>kernel</a><span class="version">0.3.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Subject<wbr>Consents</a></h2><h3><a href="#required-methods">Required Methods</a></h3><ul class="block"><li><a href="#tymethod.current_notice" title="current_notice">current_notice</a></li><li><a href="#tymethod.has_subject_consent" title="has_subject_consent">has_subject_consent</a></li><li><a href="#tymethod.record_subject_consent" title="record_subject_consent">record_subject_consent</a></li><li><a href="#tymethod.withdrawal_token" title="withdrawal_token">withdrawal_token</a></li></ul><h3><a href="#implementors">Implementors</a></h3></section><div id="rustdoc-modnav"><h2><a href="index.html">In autoxide_<wbr>kernel::<wbr>privacy</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">autoxide_kernel</a>::<wbr><a href="index.html">privacy</a></div><h1>Trait <span class="trait">Subject<wbr>Consents</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/autoxide_kernel/contracts/privacy/subjects.rs.html#166-214">Source</a> </span></div><pre class="rust item-decl"><code>pub trait SubjectConsents: <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Sync.html" title="trait core::marker::Sync">Sync</a> {
+    // Required methods
+    fn <a href="#tymethod.current_notice" class="fn">current_notice</a>&lt;'life0, 'life1, 'life2, 'async_trait&gt;(
+        &amp;'life0 self,
+        tenant: &amp;'life1 <a class="struct" href="../tenancy/struct.TenantContext.html" title="struct autoxide_kernel::tenancy::TenantContext">TenantContext</a>,
+        purpose: &amp;'life2 <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>,
+    ) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="struct.CurrentNotice.html" title="struct autoxide_kernel::privacy::CurrentNotice">CurrentNotice</a>, <a class="struct" href="../error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;
+       <span class="where">where Self: 'async_trait,
+             'life0: 'async_trait,
+             'life1: 'async_trait,
+             'life2: 'async_trait</span>;
+<span class="item-spacer"></span>    fn <a href="#tymethod.has_subject_consent" class="fn">has_subject_consent</a>&lt;'life0, 'life1, 'life2, 'life3, 'async_trait&gt;(
+        &amp;'life0 self,
+        tenant: &amp;'life1 <a class="struct" href="../tenancy/struct.TenantContext.html" title="struct autoxide_kernel::tenancy::TenantContext">TenantContext</a>,
+        subject: &amp;'life2 <a class="enum" href="enum.Subject.html" title="enum autoxide_kernel::privacy::Subject">Subject</a>,
+        purpose: &amp;'life3 <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>,
+    ) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.bool.html">bool</a>, <a class="struct" href="../error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;
+       <span class="where">where Self: 'async_trait,
+             'life0: 'async_trait,
+             'life1: 'async_trait,
+             'life2: 'async_trait,
+             'life3: 'async_trait</span>;
+<span class="item-spacer"></span>    fn <a href="#tymethod.record_subject_consent" class="fn">record_subject_consent</a>&lt;'life0, 'life1, 'life2, 'async_trait&gt;(
+        &amp;'life0 self,
+        tenant: &amp;'life1 <a class="struct" href="../tenancy/struct.TenantContext.html" title="struct autoxide_kernel::tenancy::TenantContext">TenantContext</a>,
+        subject: &amp;'life2 <a class="enum" href="enum.Subject.html" title="enum autoxide_kernel::privacy::Subject">Subject</a>,
+        consent: <a class="struct" href="struct.SubjectConsent.html" title="struct autoxide_kernel::privacy::SubjectConsent">SubjectConsent</a>,
+    ) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.bool.html">bool</a>, <a class="struct" href="../error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;
+       <span class="where">where Self: 'async_trait,
+             'life0: 'async_trait,
+             'life1: 'async_trait,
+             'life2: 'async_trait</span>;
+<span class="item-spacer"></span>    fn <a href="#tymethod.withdrawal_token" class="fn">withdrawal_token</a>&lt;'life0, 'life1, 'life2, 'life3, 'async_trait&gt;(
+        &amp;'life0 self,
+        tenant: &amp;'life1 <a class="struct" href="../tenancy/struct.TenantContext.html" title="struct autoxide_kernel::tenancy::TenantContext">TenantContext</a>,
+        subject: &amp;'life2 <a class="enum" href="enum.Subject.html" title="enum autoxide_kernel::privacy::Subject">Subject</a>,
+        purpose: &amp;'life3 <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>,
+    ) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/string/struct.String.html" title="struct alloc::string::String">String</a>, <a class="struct" href="../error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;
+       <span class="where">where Self: 'async_trait,
+             'life0: 'async_trait,
+             'life1: 'async_trait,
+             'life2: 'async_trait,
+             'life3: 'async_trait</span>;
+}</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Consent of any data subject, with or without an account, to the purposes the tenant declared, published by the
+<code>privacy</code> module. Get it with <code>context.require::&lt;dyn SubjectConsents&gt;()</code>, or <code>Manifest::optional</code> and
+<code>StartContext::optional</code> for a module that also runs without <code>privacy</code>.</p>
+<p>Show the person the notice in use, record their answer with its version, and ask again before each processing: a
+withdrawal, a purpose turned off or a notice requiring consent again counts at once.</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>autoxide_kernel::error::Error;
+<span class="kw">use </span>autoxide_kernel::privacy::{ConsentChannel, Subject, SubjectConsent, SubjectConsents};
+<span class="kw">use </span>autoxide_kernel::tenancy::TenantContext;
+
+<span class="kw">async fn </span>subscribe(
+    consents: <span class="kw-2">&amp;</span><span class="kw">dyn </span>SubjectConsents,
+    tenant: <span class="kw-2">&amp;</span>TenantContext,
+    email: <span class="kw-2">&amp;</span>str,
+    notice_version: i32,
+) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+    <span class="kw">let </span>guest = Subject::Email(email.to_owned());
+    <span class="kw">let </span>answer = SubjectConsent::grant(<span class="string">"newsletter"</span>, notice_version, ConsentChannel::Web)
+        .evidence(<span class="string">"signup form, address confirmed by mail"</span>);
+    consents.record_subject_consent(tenant, <span class="kw-2">&amp;</span>guest, answer).<span class="kw">await
+</span>}</code></pre></div></div></details><h2 id="required-methods" class="section-header">Required Methods<a href="#required-methods" class="anchor">§</a></h2><div class="methods"><details class="toggle method-toggle" open><summary><section id="tymethod.current_notice" class="method"><a class="src rightside" href="../../src/autoxide_kernel/contracts/privacy/subjects.rs.html#170-174">Source</a><h4 class="code-header">fn <a href="#tymethod.current_notice" class="fn">current_notice</a>&lt;'life0, 'life1, 'life2, 'async_trait&gt;(
+    &amp;'life0 self,
+    tenant: &amp;'life1 <a class="struct" href="../tenancy/struct.TenantContext.html" title="struct autoxide_kernel::tenancy::TenantContext">TenantContext</a>,
+    purpose: &amp;'life2 <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>,
+) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="struct.CurrentNotice.html" title="struct autoxide_kernel::privacy::CurrentNotice">CurrentNotice</a>, <a class="struct" href="../error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;<div class="where">where
+    Self: 'async_trait,
+    'life0: 'async_trait,
+    'life1: 'async_trait,
+    'life2: 'async_trait,</div></h4></section></summary><div class="docblock"><p>The notice in use of the purpose with key <code>purpose</code>, to show the person before recording their consent.
+<code>privacy.purpose_not_found</code> when the purpose does not exist, is turned off, or its notice cannot take consent
+yet (published by a merged tenant, or the key changed since it was published).</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="tymethod.has_subject_consent" class="method"><a class="src rightside" href="../../src/autoxide_kernel/contracts/privacy/subjects.rs.html#183-188">Source</a><h4 class="code-header">fn <a href="#tymethod.has_subject_consent" class="fn">has_subject_consent</a>&lt;'life0, 'life1, 'life2, 'life3, 'async_trait&gt;(
+    &amp;'life0 self,
+    tenant: &amp;'life1 <a class="struct" href="../tenancy/struct.TenantContext.html" title="struct autoxide_kernel::tenancy::TenantContext">TenantContext</a>,
+    subject: &amp;'life2 <a class="enum" href="enum.Subject.html" title="enum autoxide_kernel::privacy::Subject">Subject</a>,
+    purpose: &amp;'life3 <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>,
+) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.bool.html">bool</a>, <a class="struct" href="../error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;<div class="where">where
+    Self: 'async_trait,
+    'life0: 'async_trait,
+    'life1: 'async_trait,
+    'life2: 'async_trait,
+    'life3: 'async_trait,</div></h4></section></summary><div class="docblock"><p>Whether <code>subject</code> may be processed for the purpose with key <code>purpose</code> NOW: their latest answer is a consent to
+a notice version still in force, the purpose is on, and no request to restrict or object to it is in force. For
+a child (by the birth date recorded) or a person with a legal representative, the parent’s, guardian’s or
+representative’s consent is needed. A person never seen has no consent: <code>false</code>. For a purpose that does not
+rest on consent: whether the purpose is on and not restricted. <code>privacy.purpose_not_found</code> for a purpose the
+tenant never declared; an invalid email address or phone number is a validation error. Reads the latest
+committed state.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="tymethod.record_subject_consent" class="method"><a class="src rightside" href="../../src/autoxide_kernel/contracts/privacy/subjects.rs.html#198-203">Source</a><h4 class="code-header">fn <a href="#tymethod.record_subject_consent" class="fn">record_subject_consent</a>&lt;'life0, 'life1, 'life2, 'async_trait&gt;(
+    &amp;'life0 self,
+    tenant: &amp;'life1 <a class="struct" href="../tenancy/struct.TenantContext.html" title="struct autoxide_kernel::tenancy::TenantContext">TenantContext</a>,
+    subject: &amp;'life2 <a class="enum" href="enum.Subject.html" title="enum autoxide_kernel::privacy::Subject">Subject</a>,
+    consent: <a class="struct" href="struct.SubjectConsent.html" title="struct autoxide_kernel::privacy::SubjectConsent">SubjectConsent</a>,
+) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.bool.html">bool</a>, <a class="struct" href="../error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;<div class="where">where
+    Self: 'async_trait,
+    'life0: 'async_trait,
+    'life1: 'async_trait,
+    'life2: 'async_trait,</div></h4></section></summary><div class="docblock"><p>Records an answer of <code>subject</code>, on behalf of the calling module: for example a newsletter form after the address
+was confirmed. A withdrawal, by anyone, ends both the person’s and the guardian’s consent. Returns whether the
+consent counts now, as <a href="trait.SubjectConsents.html#tymethod.has_subject_consent" title="method autoxide_kernel::privacy::SubjectConsents::has_subject_consent"><code>has_subject_consent</code></a> would. A consent is refused with
+<code>privacy.notice_outdated</code> when it names another version than the one in use, <code>privacy.purpose_inactive</code> when the
+purpose is off, <code>privacy.consent_not_basis</code> when the purpose does not rest on consent, and
+<code>privacy.not_a_child</code> when a guardian answers for a person who needs none. A person seen for the first time is
+registered even when the answer is refused. <code>privacy.subject_not_found</code>: the person was erased at that very
+moment; call again, and they are registered anew.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="tymethod.withdrawal_token" class="method"><a class="src rightside" href="../../src/autoxide_kernel/contracts/privacy/subjects.rs.html#208-213">Source</a><h4 class="code-header">fn <a href="#tymethod.withdrawal_token" class="fn">withdrawal_token</a>&lt;'life0, 'life1, 'life2, 'life3, 'async_trait&gt;(
+    &amp;'life0 self,
+    tenant: &amp;'life1 <a class="struct" href="../tenancy/struct.TenantContext.html" title="struct autoxide_kernel::tenancy::TenantContext">TenantContext</a>,
+    subject: &amp;'life2 <a class="enum" href="enum.Subject.html" title="enum autoxide_kernel::privacy::Subject">Subject</a>,
+    purpose: &amp;'life3 <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>,
+) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/string/struct.String.html" title="struct alloc::string::String">String</a>, <a class="struct" href="../error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;<div class="where">where
+    Self: 'async_trait,
+    'life0: 'async_trait,
+    'life1: 'async_trait,
+    'life2: 'async_trait,
+    'life3: 'async_trait,</div></h4></section></summary><div class="docblock"><p>A token that withdraws the consent of <code>subject</code> (registered the first time) to the purpose with key <code>purpose</code>, to
+put in a link of the mails sent to them. Whoever holds it can only withdraw, never consent, at <code>POST /api/v1/privacy/withdrawals</code>. It does
+not expire (withdrawing must stay as easy as consenting) and survives key rotation while the old key is kept.</p>
+</div></details></div><h2 id="dyn-compatibility" class="section-header">Dyn Compatibility<a href="#dyn-compatibility" class="anchor">§</a></h2><div class="dyn-compatibility-info"><p>This trait <b>is</b> <a href="https://doc.rust-lang.org/1.100.1/reference/items/traits.html#dyn-compatibility">dyn compatible</a>.</p><p><i>In older versions of Rust, dyn compatibility was called "object safety".</i></p></div><h2 id="implementors" class="section-header">Implementors<a href="#implementors" class="anchor">§</a></h2><div id="implementors-list"></div><script src="../../trait.impl/autoxide_kernel/contracts/privacy/subjects/trait.SubjectConsents.js" async></script></section></div></main></body></html>

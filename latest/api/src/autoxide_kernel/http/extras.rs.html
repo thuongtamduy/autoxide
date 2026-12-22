@@ -3,7 +3,7 @@
 <a href=#3 id=3 data-nosnippet>3</a>
 <a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">use </span>std::sync::Arc;
 <a href=#5 id=5 data-nosnippet>5</a>
-<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use super</span>::{BodyLimit, Deprecation};
+<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span><span class="kw">super</span>::Deprecation;
 <a href=#7 id=7 data-nosnippet>7</a><span class="kw">use </span><span class="kw">crate</span>::access::Authenticator;
 <a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span><span class="kw">crate</span>::i18n::Translations;
 <a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span><span class="kw">crate</span>::idempotency::IdempotencyStore;
@@ -28,161 +28,153 @@
 <a href=#28 id=28 data-nosnippet>28</a>    </span><span class="kw">pub </span>deprecations: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Deprecation)&gt;,
 <a href=#29 id=29 data-nosnippet>29</a>    <span class="doccomment">/// Names of experimental-tier modules: every one of their operations carries `x-stability`.
 <a href=#30 id=30 data-nosnippet>30</a>    </span><span class="kw">pub </span>experimental: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
-<a href=#31 id=31 data-nosnippet>31</a>    <span class="doccomment">/// Request body limits specific to routes declared by modules: `(module name, declaration)`.
-<a href=#32 id=32 data-nosnippet>32</a>    </span><span class="kw">pub </span>body_limits: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, BodyLimit)&gt;,
-<a href=#33 id=33 data-nosnippet>33</a>    <span class="doccomment">/// MCP tools of the modules, full names (`Modules::tools`). The `/mcp` endpoint is present
-<a href=#34 id=34 data-nosnippet>34</a>    /// when there is an `authenticator`.
-<a href=#35 id=35 data-nosnippet>35</a>    </span><span class="kw">pub </span>tools: Vec&lt;<span class="kw">crate</span>::mcp::Tool&gt;,
-<a href=#36 id=36 data-nosnippet>36</a>    <span class="doccomment">/// MCP resources of the modules, full URIs (`Modules::mcp_resources`). The kernel adds
-<a href=#37 id=37 data-nosnippet>37</a>    /// `autoxide://kernel/llms.txt` and `autoxide://kernel/openapi.json`.
-<a href=#38 id=38 data-nosnippet>38</a>    </span><span class="kw">pub </span>resources: Vec&lt;<span class="kw">crate</span>::mcp::McpResource&gt;,
-<a href=#39 id=39 data-nosnippet>39</a>    <span class="doccomment">/// MCP prompts of the modules, full names (`Modules::prompts`).
-<a href=#40 id=40 data-nosnippet>40</a>    </span><span class="kw">pub </span>prompts: Vec&lt;<span class="kw">crate</span>::mcp::Prompt&gt;,
-<a href=#41 id=41 data-nosnippet>41</a>    <span class="doccomment">/// Names and descriptions of the modules (`Modules::descriptions`), for `/llms.txt`.
-<a href=#42 id=42 data-nosnippet>42</a>    </span><span class="kw">pub </span>modules: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)&gt;,
-<a href=#43 id=43 data-nosnippet>43</a>    <span class="doccomment">/// Public URL of the API (`AUTOXIDE_HTTP_PUBLIC_URL`): `/llms.txt` links are absolute when set.
-<a href=#44 id=44 data-nosnippet>44</a>    </span><span class="kw">pub </span>public_url: <span class="prelude-ty">Option</span>&lt;String&gt;,
-<a href=#45 id=45 data-nosnippet>45</a>    <span class="doccomment">/// The OAuth authorization server a module published: with `public_url` set, the kernel serves
-<a href=#46 id=46 data-nosnippet>46</a>    /// the discovery documents and accepts OAuth access tokens issued for this server's resources.
-<a href=#47 id=47 data-nosnippet>47</a>    </span><span class="kw">pub </span>authorization_server: <span class="prelude-ty">Option</span>&lt;Arc&lt;<span class="kw">dyn </span><span class="kw">crate</span>::access::AuthorizationServer&gt;&gt;,
-<a href=#48 id=48 data-nosnippet>48</a>    <span class="doccomment">/// Error message translations (default: to use only the kernel's translations use
-<a href=#49 id=49 data-nosnippet>49</a>    /// `Translations::new(Vec::new())`; empty means every error is in English).
-<a href=#50 id=50 data-nosnippet>50</a>    </span><span class="kw">pub </span>translations: Translations,
-<a href=#51 id=51 data-nosnippet>51</a>    <span class="doccomment">/// The installation's database registry: handlers taking
-<a href=#52 id=52 data-nosnippet>52</a>    /// [`TenantContext`](crate::tenancy::TenantContext) use it. `None`: a handler that needs a tenant returns a
-<a href=#53 id=53 data-nosnippet>53</a>    /// 500 error stating what is missing.
-<a href=#54 id=54 data-nosnippet>54</a>    </span><span class="kw">pub </span>tenancy: <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::tenancy::DatabaseRegistry&gt;,
-<a href=#55 id=55 data-nosnippet>55</a>    <span class="doccomment">/// Per-tenant entitlements: routes and MCP tools of modules that the tenant's plan lacks are
-<a href=#56 id=56 data-nosnippet>56</a>    /// blocked. Default: no provider, nothing blocked.
-<a href=#57 id=57 data-nosnippet>57</a>    </span><span class="kw">pub </span>entitlements: <span class="kw">crate</span>::entitlement::EntitlementsHandle,
-<a href=#58 id=58 data-nosnippet>58</a>    <span class="comment">// Kiểu đồng bộ (`SyncResource`) thuộc hạng thử nghiệm: trường riêng tư, chỉ đặt qua `sync` khi bật feature
-<a href=#59 id=59 data-nosnippet>59</a>    // `unstable`, để hợp đồng ổn định của `Extras` không nhắc kiểu thử nghiệm.
-<a href=#60 id=60 data-nosnippet>60</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) sync: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw">crate</span>::sync::SyncResource)&gt;,
-<a href=#61 id=61 data-nosnippet>61</a>    <span class="comment">// Chỉ bật được qua `without_permission_gate` (feature `permission-audit`, testkit); riêng tư để không ai đặt thẳng.
-<a href=#62 id=62 data-nosnippet>62</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) without_permission_gate: bool,
-<a href=#63 id=63 data-nosnippet>63</a>    <span class="comment">// Cấu hình và quan hệ của GraphQL, đặt qua `graphql`.
-<a href=#64 id=64 data-nosnippet>64</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) graphql: <span class="kw">crate</span>::graphql::GraphqlSetup,
-<a href=#65 id=65 data-nosnippet>65</a>    <span class="comment">// Danh mục permission của mọi module, đặt qua `permissions`: lệnh agent đã duyệt chạy lại với phạm vi lúc xin.
-<a href=#66 id=66 data-nosnippet>66</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) permissions: <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::access::PermissionCatalog&gt;,
-<a href=#67 id=67 data-nosnippet>67</a>}
-<a href=#68 id=68 data-nosnippet>68</a>
-<a href=#69 id=69 data-nosnippet>69</a><span class="kw">impl </span>Extras {
-<a href=#70 id=70 data-nosnippet>70</a>    <span class="doccomment">/// Sets the database registry (tenancy).
-<a href=#71 id=71 data-nosnippet>71</a>    </span><span class="kw">pub fn </span>tenancy(<span class="kw-2">mut </span><span class="self">self</span>, registry: <span class="kw">crate</span>::tenancy::DatabaseRegistry) -&gt; <span class="self">Self </span>{
-<a href=#72 id=72 data-nosnippet>72</a>        <span class="self">self</span>.tenancy = <span class="prelude-val">Some</span>(registry);
-<a href=#73 id=73 data-nosnippet>73</a>        <span class="self">self
-<a href=#74 id=74 data-nosnippet>74</a>    </span>}
-<a href=#75 id=75 data-nosnippet>75</a>
-<a href=#76 id=76 data-nosnippet>76</a>    <span class="doccomment">/// Sets what each tenant may use.
-<a href=#77 id=77 data-nosnippet>77</a>    </span><span class="kw">pub fn </span>entitlements(<span class="kw-2">mut </span><span class="self">self</span>, entitlements: <span class="kw">crate</span>::entitlement::EntitlementsHandle) -&gt; <span class="self">Self </span>{
-<a href=#78 id=78 data-nosnippet>78</a>        <span class="self">self</span>.entitlements = entitlements;
-<a href=#79 id=79 data-nosnippet>79</a>        <span class="self">self
-<a href=#80 id=80 data-nosnippet>80</a>    </span>}
-<a href=#81 id=81 data-nosnippet>81</a>
-<a href=#82 id=82 data-nosnippet>82</a>    <span class="doccomment">/// Sets the authenticator a module published.
-<a href=#83 id=83 data-nosnippet>83</a>    </span><span class="kw">pub fn </span>authenticator(<span class="kw-2">mut </span><span class="self">self</span>, authenticator: <span class="prelude-ty">Option</span>&lt;Arc&lt;<span class="kw">dyn </span>Authenticator&gt;&gt;) -&gt; <span class="self">Self </span>{
-<a href=#84 id=84 data-nosnippet>84</a>        <span class="self">self</span>.authenticator = authenticator;
-<a href=#85 id=85 data-nosnippet>85</a>        <span class="self">self
-<a href=#86 id=86 data-nosnippet>86</a>    </span>}
-<a href=#87 id=87 data-nosnippet>87</a>
-<a href=#88 id=88 data-nosnippet>88</a>    <span class="doccomment">/// Sets the store for idempotency keys.
-<a href=#89 id=89 data-nosnippet>89</a>    </span><span class="kw">pub fn </span>idempotency(<span class="kw-2">mut </span><span class="self">self</span>, idempotency: <span class="prelude-ty">Option</span>&lt;Arc&lt;<span class="kw">dyn </span>IdempotencyStore&gt;&gt;) -&gt; <span class="self">Self </span>{
-<a href=#90 id=90 data-nosnippet>90</a>        <span class="self">self</span>.idempotency = idempotency;
-<a href=#91 id=91 data-nosnippet>91</a>        <span class="self">self
-<a href=#92 id=92 data-nosnippet>92</a>    </span>}
-<a href=#93 id=93 data-nosnippet>93</a>
-<a href=#94 id=94 data-nosnippet>94</a>    <span class="doccomment">/// Sets the deprecated endpoints: `(module name, declaration)`.
-<a href=#95 id=95 data-nosnippet>95</a>    </span><span class="kw">pub fn </span>deprecations(<span class="kw-2">mut </span><span class="self">self</span>, deprecations: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Deprecation)&gt;) -&gt; <span class="self">Self </span>{
-<a href=#96 id=96 data-nosnippet>96</a>        <span class="self">self</span>.deprecations = deprecations;
-<a href=#97 id=97 data-nosnippet>97</a>        <span class="self">self
-<a href=#98 id=98 data-nosnippet>98</a>    </span>}
-<a href=#99 id=99 data-nosnippet>99</a>
-<a href=#100 id=100 data-nosnippet>100</a>    <span class="doccomment">/// Sets the names of the experimental modules: their operations are marked `x-stability`.
-<a href=#101 id=101 data-nosnippet>101</a>    </span><span class="kw">pub fn </span>experimental(<span class="kw-2">mut </span><span class="self">self</span>, experimental: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;) -&gt; <span class="self">Self </span>{
-<a href=#102 id=102 data-nosnippet>102</a>        <span class="self">self</span>.experimental = experimental;
-<a href=#103 id=103 data-nosnippet>103</a>        <span class="self">self
-<a href=#104 id=104 data-nosnippet>104</a>    </span>}
-<a href=#105 id=105 data-nosnippet>105</a>
-<a href=#106 id=106 data-nosnippet>106</a>    <span class="doccomment">/// Sets the per-route request body limits: `(module name, declaration)`.
-<a href=#107 id=107 data-nosnippet>107</a>    </span><span class="kw">pub fn </span>body_limits(<span class="kw-2">mut </span><span class="self">self</span>, body_limits: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, BodyLimit)&gt;) -&gt; <span class="self">Self </span>{
-<a href=#108 id=108 data-nosnippet>108</a>        <span class="self">self</span>.body_limits = body_limits;
-<a href=#109 id=109 data-nosnippet>109</a>        <span class="self">self
-<a href=#110 id=110 data-nosnippet>110</a>    </span>}
-<a href=#111 id=111 data-nosnippet>111</a>
-<a href=#112 id=112 data-nosnippet>112</a>    <span class="doccomment">/// Sets the MCP tools of the modules, with full names.
-<a href=#113 id=113 data-nosnippet>113</a>    </span><span class="kw">pub fn </span>tools(<span class="kw-2">mut </span><span class="self">self</span>, tools: Vec&lt;<span class="kw">crate</span>::mcp::Tool&gt;) -&gt; <span class="self">Self </span>{
-<a href=#114 id=114 data-nosnippet>114</a>        <span class="self">self</span>.tools = tools;
-<a href=#115 id=115 data-nosnippet>115</a>        <span class="self">self
-<a href=#116 id=116 data-nosnippet>116</a>    </span>}
-<a href=#117 id=117 data-nosnippet>117</a>
-<a href=#118 id=118 data-nosnippet>118</a>    <span class="doccomment">/// Sets the MCP resources of the modules, with full URIs.
-<a href=#119 id=119 data-nosnippet>119</a>    </span><span class="kw">pub fn </span>resources(<span class="kw-2">mut </span><span class="self">self</span>, resources: Vec&lt;<span class="kw">crate</span>::mcp::McpResource&gt;) -&gt; <span class="self">Self </span>{
-<a href=#120 id=120 data-nosnippet>120</a>        <span class="self">self</span>.resources = resources;
-<a href=#121 id=121 data-nosnippet>121</a>        <span class="self">self
-<a href=#122 id=122 data-nosnippet>122</a>    </span>}
-<a href=#123 id=123 data-nosnippet>123</a>
-<a href=#124 id=124 data-nosnippet>124</a>    <span class="doccomment">/// Sets the MCP prompts of the modules, with full names.
-<a href=#125 id=125 data-nosnippet>125</a>    </span><span class="kw">pub fn </span>prompts(<span class="kw-2">mut </span><span class="self">self</span>, prompts: Vec&lt;<span class="kw">crate</span>::mcp::Prompt&gt;) -&gt; <span class="self">Self </span>{
-<a href=#126 id=126 data-nosnippet>126</a>        <span class="self">self</span>.prompts = prompts;
-<a href=#127 id=127 data-nosnippet>127</a>        <span class="self">self
-<a href=#128 id=128 data-nosnippet>128</a>    </span>}
-<a href=#129 id=129 data-nosnippet>129</a>
-<a href=#130 id=130 data-nosnippet>130</a>    <span class="doccomment">/// Sets the names and one-line descriptions of the modules, for `/llms.txt`.
-<a href=#131 id=131 data-nosnippet>131</a>    </span><span class="kw">pub fn </span>modules(<span class="kw-2">mut </span><span class="self">self</span>, modules: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)&gt;) -&gt; <span class="self">Self </span>{
-<a href=#132 id=132 data-nosnippet>132</a>        <span class="self">self</span>.modules = modules;
-<a href=#133 id=133 data-nosnippet>133</a>        <span class="self">self
-<a href=#134 id=134 data-nosnippet>134</a>    </span>}
-<a href=#135 id=135 data-nosnippet>135</a>
-<a href=#136 id=136 data-nosnippet>136</a>    <span class="doccomment">/// Sets the public address of the API (`AUTOXIDE_HTTP_PUBLIC_URL`).
-<a href=#137 id=137 data-nosnippet>137</a>    </span><span class="kw">pub fn </span>public_url(<span class="kw-2">mut </span><span class="self">self</span>, public_url: <span class="prelude-ty">Option</span>&lt;String&gt;) -&gt; <span class="self">Self </span>{
-<a href=#138 id=138 data-nosnippet>138</a>        <span class="self">self</span>.public_url = public_url;
-<a href=#139 id=139 data-nosnippet>139</a>        <span class="self">self
-<a href=#140 id=140 data-nosnippet>140</a>    </span>}
-<a href=#141 id=141 data-nosnippet>141</a>
-<a href=#142 id=142 data-nosnippet>142</a>    <span class="doccomment">/// Sets the OAuth authorization server a module published.
-<a href=#143 id=143 data-nosnippet>143</a>    </span><span class="kw">pub fn </span>authorization_server(
-<a href=#144 id=144 data-nosnippet>144</a>        <span class="kw-2">mut </span><span class="self">self</span>,
-<a href=#145 id=145 data-nosnippet>145</a>        server: <span class="prelude-ty">Option</span>&lt;Arc&lt;<span class="kw">dyn </span><span class="kw">crate</span>::access::AuthorizationServer&gt;&gt;,
-<a href=#146 id=146 data-nosnippet>146</a>    ) -&gt; <span class="self">Self </span>{
-<a href=#147 id=147 data-nosnippet>147</a>        <span class="self">self</span>.authorization_server = server;
+<a href=#31 id=31 data-nosnippet>31</a>    <span class="doccomment">/// MCP tools of the modules, full names (`Modules::tools`). The `/mcp` endpoint is present
+<a href=#32 id=32 data-nosnippet>32</a>    /// when there is an `authenticator`.
+<a href=#33 id=33 data-nosnippet>33</a>    </span><span class="kw">pub </span>tools: Vec&lt;<span class="kw">crate</span>::mcp::Tool&gt;,
+<a href=#34 id=34 data-nosnippet>34</a>    <span class="doccomment">/// MCP resources of the modules, full URIs (`Modules::mcp_resources`). The kernel adds
+<a href=#35 id=35 data-nosnippet>35</a>    /// `autoxide://kernel/llms.txt` and `autoxide://kernel/openapi.json`.
+<a href=#36 id=36 data-nosnippet>36</a>    </span><span class="kw">pub </span>resources: Vec&lt;<span class="kw">crate</span>::mcp::McpResource&gt;,
+<a href=#37 id=37 data-nosnippet>37</a>    <span class="doccomment">/// MCP prompts of the modules, full names (`Modules::prompts`).
+<a href=#38 id=38 data-nosnippet>38</a>    </span><span class="kw">pub </span>prompts: Vec&lt;<span class="kw">crate</span>::mcp::Prompt&gt;,
+<a href=#39 id=39 data-nosnippet>39</a>    <span class="doccomment">/// Names and descriptions of the modules (`Modules::descriptions`), for `/llms.txt`.
+<a href=#40 id=40 data-nosnippet>40</a>    </span><span class="kw">pub </span>modules: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)&gt;,
+<a href=#41 id=41 data-nosnippet>41</a>    <span class="doccomment">/// Public URL of the API (`AUTOXIDE_HTTP_PUBLIC_URL`): `/llms.txt` links are absolute when set.
+<a href=#42 id=42 data-nosnippet>42</a>    </span><span class="kw">pub </span>public_url: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#43 id=43 data-nosnippet>43</a>    <span class="doccomment">/// The OAuth authorization server a module published: with `public_url` set, the kernel serves
+<a href=#44 id=44 data-nosnippet>44</a>    /// the discovery documents and accepts OAuth access tokens issued for this server's resources.
+<a href=#45 id=45 data-nosnippet>45</a>    </span><span class="kw">pub </span>authorization_server: <span class="prelude-ty">Option</span>&lt;Arc&lt;<span class="kw">dyn </span><span class="kw">crate</span>::access::AuthorizationServer&gt;&gt;,
+<a href=#46 id=46 data-nosnippet>46</a>    <span class="doccomment">/// Error message translations (default: to use only the kernel's translations use
+<a href=#47 id=47 data-nosnippet>47</a>    /// `Translations::new(Vec::new())`; empty means every error is in English).
+<a href=#48 id=48 data-nosnippet>48</a>    </span><span class="kw">pub </span>translations: Translations,
+<a href=#49 id=49 data-nosnippet>49</a>    <span class="doccomment">/// The installation's database registry: handlers taking
+<a href=#50 id=50 data-nosnippet>50</a>    /// [`TenantContext`](crate::tenancy::TenantContext) use it. `None`: a handler that needs a tenant returns a
+<a href=#51 id=51 data-nosnippet>51</a>    /// 500 error stating what is missing.
+<a href=#52 id=52 data-nosnippet>52</a>    </span><span class="kw">pub </span>tenancy: <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::tenancy::DatabaseRegistry&gt;,
+<a href=#53 id=53 data-nosnippet>53</a>    <span class="doccomment">/// Per-tenant entitlements: routes and MCP tools of modules that the tenant's plan lacks are
+<a href=#54 id=54 data-nosnippet>54</a>    /// blocked. Default: no provider, nothing blocked.
+<a href=#55 id=55 data-nosnippet>55</a>    </span><span class="kw">pub </span>entitlements: <span class="kw">crate</span>::entitlement::EntitlementsHandle,
+<a href=#56 id=56 data-nosnippet>56</a>    <span class="comment">// Kiểu đồng bộ (`SyncResource`) thuộc hạng thử nghiệm: trường riêng tư, chỉ đặt qua `sync` khi bật feature
+<a href=#57 id=57 data-nosnippet>57</a>    // `unstable`, để hợp đồng ổn định của `Extras` không nhắc kiểu thử nghiệm.
+<a href=#58 id=58 data-nosnippet>58</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) sync: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw">crate</span>::sync::SyncResource)&gt;,
+<a href=#59 id=59 data-nosnippet>59</a>    <span class="comment">// Chỉ bật được qua `without_permission_gate` (feature `permission-audit`, testkit); riêng tư để không ai đặt thẳng.
+<a href=#60 id=60 data-nosnippet>60</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) without_permission_gate: bool,
+<a href=#61 id=61 data-nosnippet>61</a>    <span class="comment">// Cấu hình và quan hệ của GraphQL, đặt qua `graphql`.
+<a href=#62 id=62 data-nosnippet>62</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) graphql: <span class="kw">crate</span>::graphql::GraphqlSetup,
+<a href=#63 id=63 data-nosnippet>63</a>    <span class="comment">// Danh mục permission của mọi module, đặt qua `permissions`: lệnh agent đã duyệt chạy lại với phạm vi lúc xin.
+<a href=#64 id=64 data-nosnippet>64</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) permissions: <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::access::PermissionCatalog&gt;,
+<a href=#65 id=65 data-nosnippet>65</a>}
+<a href=#66 id=66 data-nosnippet>66</a>
+<a href=#67 id=67 data-nosnippet>67</a><span class="kw">impl </span>Extras {
+<a href=#68 id=68 data-nosnippet>68</a>    <span class="doccomment">/// Sets the database registry (tenancy).
+<a href=#69 id=69 data-nosnippet>69</a>    </span><span class="kw">pub fn </span>tenancy(<span class="kw-2">mut </span><span class="self">self</span>, registry: <span class="kw">crate</span>::tenancy::DatabaseRegistry) -&gt; <span class="self">Self </span>{
+<a href=#70 id=70 data-nosnippet>70</a>        <span class="self">self</span>.tenancy = <span class="prelude-val">Some</span>(registry);
+<a href=#71 id=71 data-nosnippet>71</a>        <span class="self">self
+<a href=#72 id=72 data-nosnippet>72</a>    </span>}
+<a href=#73 id=73 data-nosnippet>73</a>
+<a href=#74 id=74 data-nosnippet>74</a>    <span class="doccomment">/// Sets what each tenant may use.
+<a href=#75 id=75 data-nosnippet>75</a>    </span><span class="kw">pub fn </span>entitlements(<span class="kw-2">mut </span><span class="self">self</span>, entitlements: <span class="kw">crate</span>::entitlement::EntitlementsHandle) -&gt; <span class="self">Self </span>{
+<a href=#76 id=76 data-nosnippet>76</a>        <span class="self">self</span>.entitlements = entitlements;
+<a href=#77 id=77 data-nosnippet>77</a>        <span class="self">self
+<a href=#78 id=78 data-nosnippet>78</a>    </span>}
+<a href=#79 id=79 data-nosnippet>79</a>
+<a href=#80 id=80 data-nosnippet>80</a>    <span class="doccomment">/// Sets the authenticator a module published.
+<a href=#81 id=81 data-nosnippet>81</a>    </span><span class="kw">pub fn </span>authenticator(<span class="kw-2">mut </span><span class="self">self</span>, authenticator: <span class="prelude-ty">Option</span>&lt;Arc&lt;<span class="kw">dyn </span>Authenticator&gt;&gt;) -&gt; <span class="self">Self </span>{
+<a href=#82 id=82 data-nosnippet>82</a>        <span class="self">self</span>.authenticator = authenticator;
+<a href=#83 id=83 data-nosnippet>83</a>        <span class="self">self
+<a href=#84 id=84 data-nosnippet>84</a>    </span>}
+<a href=#85 id=85 data-nosnippet>85</a>
+<a href=#86 id=86 data-nosnippet>86</a>    <span class="doccomment">/// Sets the store for idempotency keys.
+<a href=#87 id=87 data-nosnippet>87</a>    </span><span class="kw">pub fn </span>idempotency(<span class="kw-2">mut </span><span class="self">self</span>, idempotency: <span class="prelude-ty">Option</span>&lt;Arc&lt;<span class="kw">dyn </span>IdempotencyStore&gt;&gt;) -&gt; <span class="self">Self </span>{
+<a href=#88 id=88 data-nosnippet>88</a>        <span class="self">self</span>.idempotency = idempotency;
+<a href=#89 id=89 data-nosnippet>89</a>        <span class="self">self
+<a href=#90 id=90 data-nosnippet>90</a>    </span>}
+<a href=#91 id=91 data-nosnippet>91</a>
+<a href=#92 id=92 data-nosnippet>92</a>    <span class="doccomment">/// Sets the deprecated endpoints: `(module name, declaration)`.
+<a href=#93 id=93 data-nosnippet>93</a>    </span><span class="kw">pub fn </span>deprecations(<span class="kw-2">mut </span><span class="self">self</span>, deprecations: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, Deprecation)&gt;) -&gt; <span class="self">Self </span>{
+<a href=#94 id=94 data-nosnippet>94</a>        <span class="self">self</span>.deprecations = deprecations;
+<a href=#95 id=95 data-nosnippet>95</a>        <span class="self">self
+<a href=#96 id=96 data-nosnippet>96</a>    </span>}
+<a href=#97 id=97 data-nosnippet>97</a>
+<a href=#98 id=98 data-nosnippet>98</a>    <span class="doccomment">/// Sets the names of the experimental modules: their operations are marked `x-stability`.
+<a href=#99 id=99 data-nosnippet>99</a>    </span><span class="kw">pub fn </span>experimental(<span class="kw-2">mut </span><span class="self">self</span>, experimental: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;) -&gt; <span class="self">Self </span>{
+<a href=#100 id=100 data-nosnippet>100</a>        <span class="self">self</span>.experimental = experimental;
+<a href=#101 id=101 data-nosnippet>101</a>        <span class="self">self
+<a href=#102 id=102 data-nosnippet>102</a>    </span>}
+<a href=#103 id=103 data-nosnippet>103</a>
+<a href=#104 id=104 data-nosnippet>104</a>    <span class="doccomment">/// Sets the MCP tools of the modules, with full names.
+<a href=#105 id=105 data-nosnippet>105</a>    </span><span class="kw">pub fn </span>tools(<span class="kw-2">mut </span><span class="self">self</span>, tools: Vec&lt;<span class="kw">crate</span>::mcp::Tool&gt;) -&gt; <span class="self">Self </span>{
+<a href=#106 id=106 data-nosnippet>106</a>        <span class="self">self</span>.tools = tools;
+<a href=#107 id=107 data-nosnippet>107</a>        <span class="self">self
+<a href=#108 id=108 data-nosnippet>108</a>    </span>}
+<a href=#109 id=109 data-nosnippet>109</a>
+<a href=#110 id=110 data-nosnippet>110</a>    <span class="doccomment">/// Sets the MCP resources of the modules, with full URIs.
+<a href=#111 id=111 data-nosnippet>111</a>    </span><span class="kw">pub fn </span>resources(<span class="kw-2">mut </span><span class="self">self</span>, resources: Vec&lt;<span class="kw">crate</span>::mcp::McpResource&gt;) -&gt; <span class="self">Self </span>{
+<a href=#112 id=112 data-nosnippet>112</a>        <span class="self">self</span>.resources = resources;
+<a href=#113 id=113 data-nosnippet>113</a>        <span class="self">self
+<a href=#114 id=114 data-nosnippet>114</a>    </span>}
+<a href=#115 id=115 data-nosnippet>115</a>
+<a href=#116 id=116 data-nosnippet>116</a>    <span class="doccomment">/// Sets the MCP prompts of the modules, with full names.
+<a href=#117 id=117 data-nosnippet>117</a>    </span><span class="kw">pub fn </span>prompts(<span class="kw-2">mut </span><span class="self">self</span>, prompts: Vec&lt;<span class="kw">crate</span>::mcp::Prompt&gt;) -&gt; <span class="self">Self </span>{
+<a href=#118 id=118 data-nosnippet>118</a>        <span class="self">self</span>.prompts = prompts;
+<a href=#119 id=119 data-nosnippet>119</a>        <span class="self">self
+<a href=#120 id=120 data-nosnippet>120</a>    </span>}
+<a href=#121 id=121 data-nosnippet>121</a>
+<a href=#122 id=122 data-nosnippet>122</a>    <span class="doccomment">/// Sets the names and one-line descriptions of the modules, for `/llms.txt`.
+<a href=#123 id=123 data-nosnippet>123</a>    </span><span class="kw">pub fn </span>modules(<span class="kw-2">mut </span><span class="self">self</span>, modules: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)&gt;) -&gt; <span class="self">Self </span>{
+<a href=#124 id=124 data-nosnippet>124</a>        <span class="self">self</span>.modules = modules;
+<a href=#125 id=125 data-nosnippet>125</a>        <span class="self">self
+<a href=#126 id=126 data-nosnippet>126</a>    </span>}
+<a href=#127 id=127 data-nosnippet>127</a>
+<a href=#128 id=128 data-nosnippet>128</a>    <span class="doccomment">/// Sets the public address of the API (`AUTOXIDE_HTTP_PUBLIC_URL`).
+<a href=#129 id=129 data-nosnippet>129</a>    </span><span class="kw">pub fn </span>public_url(<span class="kw-2">mut </span><span class="self">self</span>, public_url: <span class="prelude-ty">Option</span>&lt;String&gt;) -&gt; <span class="self">Self </span>{
+<a href=#130 id=130 data-nosnippet>130</a>        <span class="self">self</span>.public_url = public_url;
+<a href=#131 id=131 data-nosnippet>131</a>        <span class="self">self
+<a href=#132 id=132 data-nosnippet>132</a>    </span>}
+<a href=#133 id=133 data-nosnippet>133</a>
+<a href=#134 id=134 data-nosnippet>134</a>    <span class="doccomment">/// Sets the OAuth authorization server a module published.
+<a href=#135 id=135 data-nosnippet>135</a>    </span><span class="kw">pub fn </span>authorization_server(
+<a href=#136 id=136 data-nosnippet>136</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#137 id=137 data-nosnippet>137</a>        server: <span class="prelude-ty">Option</span>&lt;Arc&lt;<span class="kw">dyn </span><span class="kw">crate</span>::access::AuthorizationServer&gt;&gt;,
+<a href=#138 id=138 data-nosnippet>138</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#139 id=139 data-nosnippet>139</a>        <span class="self">self</span>.authorization_server = server;
+<a href=#140 id=140 data-nosnippet>140</a>        <span class="self">self
+<a href=#141 id=141 data-nosnippet>141</a>    </span>}
+<a href=#142 id=142 data-nosnippet>142</a>
+<a href=#143 id=143 data-nosnippet>143</a>    <span class="doccomment">/// Sets the kinds of records offline apps can keep in sync: `(module name, declaration)`. When present the
+<a href=#144 id=144 data-nosnippet>144</a>    /// kernel serves `/api/v1/kernel/sync/...` (a write batch runs commands through these modules' routes).
+<a href=#145 id=145 data-nosnippet>145</a>    </span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
+<a href=#146 id=146 data-nosnippet>146</a>    </span><span class="kw">pub fn </span>sync(<span class="kw-2">mut </span><span class="self">self</span>, sync: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw">crate</span>::sync::SyncResource)&gt;) -&gt; <span class="self">Self </span>{
+<a href=#147 id=147 data-nosnippet>147</a>        <span class="self">self</span>.sync = sync;
 <a href=#148 id=148 data-nosnippet>148</a>        <span class="self">self
 <a href=#149 id=149 data-nosnippet>149</a>    </span>}
 <a href=#150 id=150 data-nosnippet>150</a>
-<a href=#151 id=151 data-nosnippet>151</a>    <span class="doccomment">/// Sets the kinds of records offline apps can keep in sync: `(module name, declaration)`. When present the
-<a href=#152 id=152 data-nosnippet>152</a>    /// kernel serves `/api/v1/kernel/sync/...` (a write batch runs commands through these modules' routes).
-<a href=#153 id=153 data-nosnippet>153</a>    </span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
-<a href=#154 id=154 data-nosnippet>154</a>    </span><span class="kw">pub fn </span>sync(<span class="kw-2">mut </span><span class="self">self</span>, sync: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw">crate</span>::sync::SyncResource)&gt;) -&gt; <span class="self">Self </span>{
-<a href=#155 id=155 data-nosnippet>155</a>        <span class="self">self</span>.sync = sync;
-<a href=#156 id=156 data-nosnippet>156</a>        <span class="self">self
-<a href=#157 id=157 data-nosnippet>157</a>    </span>}
-<a href=#158 id=158 data-nosnippet>158</a>
-<a href=#159 id=159 data-nosnippet>159</a>    <span class="doccomment">/// Sets the GraphQL configuration and the relations modules declared ([`Modules::graphql`](crate::module::Modules::graphql)).
-<a href=#160 id=160 data-nosnippet>160</a>    </span><span class="kw">pub fn </span>graphql(<span class="kw-2">mut </span><span class="self">self</span>, setup: <span class="kw">crate</span>::graphql::GraphqlSetup) -&gt; <span class="self">Self </span>{
-<a href=#161 id=161 data-nosnippet>161</a>        <span class="self">self</span>.graphql = setup;
+<a href=#151 id=151 data-nosnippet>151</a>    <span class="doccomment">/// Sets the GraphQL configuration and the relations modules declared ([`Modules::graphql`](crate::module::Modules::graphql)).
+<a href=#152 id=152 data-nosnippet>152</a>    </span><span class="kw">pub fn </span>graphql(<span class="kw-2">mut </span><span class="self">self</span>, setup: <span class="kw">crate</span>::graphql::GraphqlSetup) -&gt; <span class="self">Self </span>{
+<a href=#153 id=153 data-nosnippet>153</a>        <span class="self">self</span>.graphql = setup;
+<a href=#154 id=154 data-nosnippet>154</a>        <span class="self">self
+<a href=#155 id=155 data-nosnippet>155</a>    </span>}
+<a href=#156 id=156 data-nosnippet>156</a>
+<a href=#157 id=157 data-nosnippet>157</a>    <span class="doccomment">/// Sets the permission catalog of every module (`Modules::permissions`): a command an agent resends after
+<a href=#158 id=158 data-nosnippet>158</a>    /// approval runs within the reach the agent had when it asked, and the catalog tells which permissions are
+<a href=#159 id=159 data-nosnippet>159</a>    /// scoped. Not set: every permission counts as scoped.
+<a href=#160 id=160 data-nosnippet>160</a>    </span><span class="kw">pub fn </span>permissions(<span class="kw-2">mut </span><span class="self">self</span>, catalog: <span class="kw">crate</span>::access::PermissionCatalog) -&gt; <span class="self">Self </span>{
+<a href=#161 id=161 data-nosnippet>161</a>        <span class="self">self</span>.permissions = <span class="prelude-val">Some</span>(catalog);
 <a href=#162 id=162 data-nosnippet>162</a>        <span class="self">self
 <a href=#163 id=163 data-nosnippet>163</a>    </span>}
 <a href=#164 id=164 data-nosnippet>164</a>
-<a href=#165 id=165 data-nosnippet>165</a>    <span class="doccomment">/// Sets the permission catalog of every module (`Modules::permissions`): a command an agent resends after
-<a href=#166 id=166 data-nosnippet>166</a>    /// approval runs within the reach the agent had when it asked, and the catalog tells which permissions are
-<a href=#167 id=167 data-nosnippet>167</a>    /// scoped. Not set: every permission counts as scoped.
-<a href=#168 id=168 data-nosnippet>168</a>    </span><span class="kw">pub fn </span>permissions(<span class="kw-2">mut </span><span class="self">self</span>, catalog: <span class="kw">crate</span>::access::PermissionCatalog) -&gt; <span class="self">Self </span>{
-<a href=#169 id=169 data-nosnippet>169</a>        <span class="self">self</span>.permissions = <span class="prelude-val">Some</span>(catalog);
-<a href=#170 id=170 data-nosnippet>170</a>        <span class="self">self
-<a href=#171 id=171 data-nosnippet>171</a>    </span>}
-<a href=#172 id=172 data-nosnippet>172</a>
-<a href=#173 id=173 data-nosnippet>173</a>    <span class="doccomment">/// Sets the translations of error messages.
-<a href=#174 id=174 data-nosnippet>174</a>    </span><span class="kw">pub fn </span>translations(<span class="kw-2">mut </span><span class="self">self</span>, translations: Translations) -&gt; <span class="self">Self </span>{
-<a href=#175 id=175 data-nosnippet>175</a>        <span class="self">self</span>.translations = translations;
-<a href=#176 id=176 data-nosnippet>176</a>        <span class="self">self
-<a href=#177 id=177 data-nosnippet>177</a>    </span>}
-<a href=#178 id=178 data-nosnippet>178</a>
-<a href=#179 id=179 data-nosnippet>179</a>    <span class="doccomment">/// Builds the routes WITHOUT the layer that enforces `x-permissions`, so a test can
-<a href=#180 id=180 data-nosnippet>180</a>    /// see what the services themselves accept and check the documented lists against it. Only available with the
-<a href=#181 id=181 data-nosnippet>181</a>    /// test-only feature `permission-audit` (turned on by `autoxide-testkit`); never use it in a running application.
-<a href=#182 id=182 data-nosnippet>182</a>    </span><span class="attr">#[cfg(feature = <span class="string">"permission-audit"</span>)]
-<a href=#183 id=183 data-nosnippet>183</a>    </span><span class="kw">pub fn </span>without_permission_gate(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; <span class="self">Self </span>{
-<a href=#184 id=184 data-nosnippet>184</a>        <span class="self">self</span>.without_permission_gate = <span class="bool-val">true</span>;
-<a href=#185 id=185 data-nosnippet>185</a>        <span class="self">self
-<a href=#186 id=186 data-nosnippet>186</a>    </span>}
-<a href=#187 id=187 data-nosnippet>187</a>}
+<a href=#165 id=165 data-nosnippet>165</a>    <span class="doccomment">/// Sets the translations of error messages.
+<a href=#166 id=166 data-nosnippet>166</a>    </span><span class="kw">pub fn </span>translations(<span class="kw-2">mut </span><span class="self">self</span>, translations: Translations) -&gt; <span class="self">Self </span>{
+<a href=#167 id=167 data-nosnippet>167</a>        <span class="self">self</span>.translations = translations;
+<a href=#168 id=168 data-nosnippet>168</a>        <span class="self">self
+<a href=#169 id=169 data-nosnippet>169</a>    </span>}
+<a href=#170 id=170 data-nosnippet>170</a>
+<a href=#171 id=171 data-nosnippet>171</a>    <span class="doccomment">/// Builds the routes WITHOUT the layer that enforces `x-permissions`, so a test can
+<a href=#172 id=172 data-nosnippet>172</a>    /// see what the services themselves accept and check the documented lists against it. Only available with the
+<a href=#173 id=173 data-nosnippet>173</a>    /// test-only feature `permission-audit` (turned on by `autoxide-testkit`); never use it in a running application.
+<a href=#174 id=174 data-nosnippet>174</a>    </span><span class="attr">#[cfg(feature = <span class="string">"permission-audit"</span>)]
+<a href=#175 id=175 data-nosnippet>175</a>    </span><span class="kw">pub fn </span>without_permission_gate(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; <span class="self">Self </span>{
+<a href=#176 id=176 data-nosnippet>176</a>        <span class="self">self</span>.without_permission_gate = <span class="bool-val">true</span>;
+<a href=#177 id=177 data-nosnippet>177</a>        <span class="self">self
+<a href=#178 id=178 data-nosnippet>178</a>    </span>}
+<a href=#179 id=179 data-nosnippet>179</a>}
 </code></pre></div></section></main></body></html>

@@ -338,310 +338,309 @@
 <a href=#338 id=338 data-nosnippet>338</a>        ])
 <a href=#339 id=339 data-nosnippet>339</a>        .tenant_settings([<span class="kw">crate</span>::tenancy::PUBLIC_URL, <span class="kw">crate</span>::tenancy::sandbox::WEBHOOK_URLS])
 <a href=#340 id=340 data-nosnippet>340</a>        .navigation(navigation())
-<a href=#341 id=341 data-nosnippet>341</a>        <span class="comment">// Nhập hàng loạt: file nhận thẳng trong thân request tới `AUTOXIDE_IMPORT_MAX_BYTES`; lượt và lỗi dòng giữ
-<a href=#342 id=342 data-nosnippet>342</a>        // `AUTOXIDE_IMPORT_RETENTION_DAYS` ngày (job dọn theo từng khách, tự hoãn mỗi ngày).
-<a href=#343 id=343 data-nosnippet>343</a>        </span>.body_limits(<span class="self">self</span>.imports.body_limits())
-<a href=#344 id=344 data-nosnippet>344</a>        .retention(<span class="self">self</span>.imports.retention_policies())
-<a href=#345 id=345 data-nosnippet>345</a>        <span class="comment">// Nội dung lệnh của agent chờ duyệt (người nhận, bcc…): job dọn của từng khách, tự hoãn mỗi ngày.
-<a href=#346 id=346 data-nosnippet>346</a>        </span>.retention([<span class="kw">crate</span>::ops::approvals::retention_policy()])
-<a href=#347 id=347 data-nosnippet>347</a>        <span class="comment">// Lịch phụ thuộc tên miền riêng và kho file: manifest được đọc lại sau `start`.
-<a href=#348 id=348 data-nosnippet>348</a>        </span>.schedules(<span class="self">self</span>.schedules())
-<a href=#349 id=349 data-nosnippet>349</a>    }
-<a href=#350 id=350 data-nosnippet>350</a>
-<a href=#351 id=351 data-nosnippet>351</a>    <span class="kw">fn </span>configure(<span class="kw-2">&amp;mut </span><span class="self">self</span>, reader: <span class="kw-2">&amp;mut </span>ConfigReader&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), Invalid&gt; {
-<a href=#352 id=352 data-nosnippet>352</a>        <span class="kw">let </span>secret = <span class="kw">match </span><span class="kw">crate</span>::secret::read_setting(reader) {
-<a href=#353 id=353 data-nosnippet>353</a>            <span class="comment">// Chế độ `multi` bắt buộc khoá gốc ngoài database: nhiều khách chung một bản
-<a href=#354 id=354 data-nosnippet>354</a>            // cài thì khoá nằm trong database không bảo vệ được bản backup của khách nào.
-<a href=#355 id=355 data-nosnippet>355</a>            </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) <span class="kw">if </span>multi_tenant(reader) =&gt; reader.reject(
-<a href=#356 id=356 data-nosnippet>356</a>                <span class="kw-2">&amp;</span><span class="kw">crate</span>::secret::SECRET_KEY,
-<a href=#357 id=357 data-nosnippet>357</a>                <span class="string">"is required when AUTOXIDE_TENANCY_MODE=multi: secrets of every tenant are \
-<a href=#358 id=358 data-nosnippet>358</a>                 encrypted with it, and a key kept in the database does not protect a backup. \
-<a href=#359 id=359 data-nosnippet>359</a>                 Generate one with `openssl rand -base64 48` and back it up apart from the database"</span>,
-<a href=#360 id=360 data-nosnippet>360</a>            ),
-<a href=#361 id=361 data-nosnippet>361</a>            <span class="comment">// Production (cùng cách nhận biết như HSTS mặc định: URL công khai `https://`): khoá gốc nằm trong database
-<a href=#362 id=362 data-nosnippet>362</a>            // thì đi theo mọi bản sao lưu — ai có bản sao lưu mở được mọi secret đã mã hoá.
-<a href=#363 id=363 data-nosnippet>363</a>            </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) <span class="kw">if </span>production(reader) =&gt; reader.reject(
-<a href=#364 id=364 data-nosnippet>364</a>                <span class="kw-2">&amp;</span><span class="kw">crate</span>::secret::SECRET_KEY,
-<a href=#365 id=365 data-nosnippet>365</a>                <span class="string">"is required in production (AUTOXIDE_HTTP_PUBLIC_URL starts with `https://`): \
-<a href=#366 id=366 data-nosnippet>366</a>                 without it the root key is kept in the database, so every backup holds the key to \
-<a href=#367 id=367 data-nosnippet>367</a>                 the secrets stored encrypted. Generate one with `openssl rand -base64 48`, set the \
-<a href=#368 id=368 data-nosnippet>368</a>                 same value on every server and keep a copy apart from the database and its backups"</span>,
-<a href=#369 id=369 data-nosnippet>369</a>            ),
-<a href=#370 id=370 data-nosnippet>370</a>            other =&gt; other,
-<a href=#371 id=371 data-nosnippet>371</a>        };
-<a href=#372 id=372 data-nosnippet>372</a>        <span class="kw">let </span>previous = <span class="kw">crate</span>::secret::read_previous(reader);
-<a href=#373 id=373 data-nosnippet>373</a>        <span class="kw">let </span>public_url = <span class="kw">crate</span>::public_url::read_setting(reader);
-<a href=#374 id=374 data-nosnippet>374</a>        <span class="kw">let </span>max_flags = user_flags::read_setting(reader);
-<a href=#375 id=375 data-nosnippet>375</a>        <span class="kw">let </span>template_bytes = <span class="kw">crate</span>::template::read_setting(reader);
-<a href=#376 id=376 data-nosnippet>376</a>        <span class="kw">let </span>export_days = reader.get_with(<span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::exports::EXPORT_RETENTION_DAYS, |raw| {
-<a href=#377 id=377 data-nosnippet>377</a>            <span class="kw">crate</span>::config::parse_in_range(raw, <span class="number">1i64</span>, <span class="number">365</span>)
-<a href=#378 id=378 data-nosnippet>378</a>        });
-<a href=#379 id=379 data-nosnippet>379</a>        <span class="kw">let </span>stream_config = <span class="kw">crate</span>::event::stream::StreamConfig::read(reader);
-<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">let </span>graphql = <span class="kw">crate</span>::graphql::read_settings(reader);
-<a href=#381 id=381 data-nosnippet>381</a>        <span class="kw">let </span>relocation_drain = <span class="kw">crate</span>::tenancy::relocate::Wiring::read(reader);
-<a href=#382 id=382 data-nosnippet>382</a>        <span class="kw">let </span>sandbox = <span class="kw">crate</span>::tenancy::sandbox::Wiring::read(reader);
-<a href=#383 id=383 data-nosnippet>383</a>        <span class="kw">let </span>imports = <span class="kw">crate</span>::ops::imports::ImportSettings::read(reader);
-<a href=#384 id=384 data-nosnippet>384</a>        <span class="kw">let </span>source_timeout = <span class="kw">crate</span>::ops::work::read_source_timeout(reader);
-<a href=#385 id=385 data-nosnippet>385</a>        <span class="kw">let </span>backup_config = <span class="kw">crate</span>::backup::scheduled::BackupConfig::read(reader);
-<a href=#386 id=386 data-nosnippet>386</a>        <span class="kw">let </span>provider_bytes = <span class="kw">crate</span>::contracts::provider::read_setting(reader);
-<a href=#387 id=387 data-nosnippet>387</a>        <span class="kw">let </span>key_store = <span class="kw">crate</span>::security::keys::read_key_store(reader);
-<a href=#388 id=388 data-nosnippet>388</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(seconds) = request_timeout(reader) {
-<a href=#389 id=389 data-nosnippet>389</a>            <span class="self">self</span>.request_timeout = std::time::Duration::from_secs(seconds);
-<a href=#390 id=390 data-nosnippet>390</a>        }
-<a href=#391 id=391 data-nosnippet>391</a>        <span class="self">self</span>.backup_config = backup_config<span class="question-mark">?</span>;
-<a href=#392 id=392 data-nosnippet>392</a>        <span class="kw">crate</span>::contracts::provider::set_max_response_bytes(provider_bytes<span class="question-mark">?</span>);
-<a href=#393 id=393 data-nosnippet>393</a>        <span class="self">self</span>.keys.set(secret<span class="question-mark">?</span>, previous<span class="question-mark">?</span>);
-<a href=#394 id=394 data-nosnippet>394</a>        <span class="self">self</span>.key_store = key_store<span class="question-mark">?</span>;
-<a href=#395 id=395 data-nosnippet>395</a>        <span class="self">self</span>.public_url = public_url<span class="question-mark">?</span>;
-<a href=#396 id=396 data-nosnippet>396</a>        <span class="self">self</span>.max_flags = max_flags<span class="question-mark">?</span>;
-<a href=#397 id=397 data-nosnippet>397</a>        <span class="self">self</span>.templates = <span class="kw">crate</span>::template::TemplateEngine::new(template_bytes<span class="question-mark">?</span>);
-<a href=#398 id=398 data-nosnippet>398</a>        <span class="self">self</span>.export_days = export_days<span class="question-mark">?</span>;
-<a href=#399 id=399 data-nosnippet>399</a>        <span class="self">self</span>.source_timeout = source_timeout<span class="question-mark">?</span>;
-<a href=#400 id=400 data-nosnippet>400</a>        <span class="self">self</span>.stream_config = stream_config<span class="question-mark">?</span>;
-<a href=#401 id=401 data-nosnippet>401</a>        <span class="self">self</span>.graphql = graphql<span class="question-mark">?</span>;
-<a href=#402 id=402 data-nosnippet>402</a>        <span class="self">self</span>.relocations.set(relocation_drain<span class="question-mark">?</span>);
-<a href=#403 id=403 data-nosnippet>403</a>        <span class="self">self</span>.sandboxes.set(sandbox<span class="question-mark">?</span>);
-<a href=#404 id=404 data-nosnippet>404</a>        <span class="self">self</span>.imports.set(imports<span class="question-mark">?</span>);
-<a href=#405 id=405 data-nosnippet>405</a>        <span class="prelude-val">Ok</span>(())
-<a href=#406 id=406 data-nosnippet>406</a>    }
-<a href=#407 id=407 data-nosnippet>407</a>
-<a href=#408 id=408 data-nosnippet>408</a>    <span class="kw">fn </span>start(<span class="kw-2">&amp;mut </span><span class="self">self</span>, context: <span class="kw-2">&amp;mut </span>StartContext&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#409 id=409 data-nosnippet>409</a>        <span class="self">self</span>.resources = <span class="prelude-val">Some</span>((context.resources(), context.permissions().clone()));
-<a href=#410 id=410 data-nosnippet>410</a>        <span class="self">self</span>.database = <span class="prelude-val">Some</span>(context.database().clone());
-<a href=#411 id=411 data-nosnippet>411</a>        <span class="self">self</span>.translations = context.translations().clone();
-<a href=#412 id=412 data-nosnippet>412</a>        <span class="self">self</span>.entitlements = <span class="prelude-val">Some</span>(context.entitlements());
-<a href=#413 id=413 data-nosnippet>413</a>        <span class="self">self</span>.outbox = <span class="prelude-val">Some</span>(context.outbox()<span class="question-mark">?</span>);
-<a href=#414 id=414 data-nosnippet>414</a>        <span class="kw">let </span>shares = <span class="kw">crate</span>::access::Shares::new(context.shareables(), context.outbox()<span class="question-mark">?</span>);
-<a href=#415 id=415 data-nosnippet>415</a>        context.provide::&lt;<span class="kw">crate</span>::access::Shares&gt;(Arc::new(shares.clone()))<span class="question-mark">?</span>;
-<a href=#416 id=416 data-nosnippet>416</a>        <span class="self">self</span>.shares = <span class="prelude-val">Some</span>(shares);
-<a href=#417 id=417 data-nosnippet>417</a>        <span class="comment">// Đọc dữ liệu nhạy cảm có audit.
-<a href=#418 id=418 data-nosnippet>418</a>        </span>context.provide::&lt;<span class="kw">crate</span>::privacy::SensitiveReads&gt;(Arc::new(
-<a href=#419 id=419 data-nosnippet>419</a>            <span class="kw">crate</span>::privacy::SensitiveReads::new(context.outbox()<span class="question-mark">?</span>),
-<a href=#420 id=420 data-nosnippet>420</a>        ))<span class="question-mark">?</span>;
-<a href=#421 id=421 data-nosnippet>421</a>        <span class="comment">// Stream event SSE: một hub mỗi tiến trình; `serve` đóng nó khi tắt.
-<a href=#422 id=422 data-nosnippet>422</a>        </span><span class="kw">let </span>hub = <span class="kw">crate</span>::event::StreamHub::new(<span class="self">self</span>.stream_config.clone(), context.event_catalog());
-<a href=#423 id=423 data-nosnippet>423</a>        <span class="self">self</span>.stream = <span class="prelude-val">Some</span>(hub.clone());
-<a href=#424 id=424 data-nosnippet>424</a>        context.provide::&lt;<span class="kw">crate</span>::event::StreamHub&gt;(Arc::new(hub))<span class="question-mark">?</span>;
-<a href=#425 id=425 data-nosnippet>425</a>        context.provide::&lt;<span class="kw">crate</span>::graphql::GraphqlConfig&gt;(Arc::new(<span class="self">self</span>.graphql.clone()))<span class="question-mark">?</span>;
-<a href=#426 id=426 data-nosnippet>426</a>        <span class="comment">// Yêu cầu duyệt của agent vào hộp việc của người quyết được.
-<a href=#427 id=427 data-nosnippet>427</a>        </span>context.contribute::&lt;<span class="kw">dyn </span><span class="kw">crate</span>::ops::work::WorkSource&gt;(Arc::new(
-<a href=#428 id=428 data-nosnippet>428</a>            <span class="kw">crate</span>::ops::approvals::ApprovalsWork,
-<a href=#429 id=429 data-nosnippet>429</a>        ))<span class="question-mark">?</span>;
-<a href=#430 id=430 data-nosnippet>430</a>        <span class="kw">let </span>flags = Arc::new(UserFlags::new(<span class="self">self</span>.max_flags));
-<a href=#431 id=431 data-nosnippet>431</a>        <span class="comment">// Phần xuất dữ liệu cá nhân của kernel: cờ giao diện, và yêu cầu duyệt do agent của người đó xin.
-<a href=#432 id=432 data-nosnippet>432</a>        </span>context.contribute::&lt;<span class="kw">dyn </span><span class="kw">crate</span>::privacy::PersonalData&gt;(Arc::new(
-<a href=#433 id=433 data-nosnippet>433</a>            <span class="kw">crate</span>::ops::approvals::WithApprovals(flags.clone()),
-<a href=#434 id=434 data-nosnippet>434</a>        ))<span class="question-mark">?</span>;
-<a href=#435 id=435 data-nosnippet>435</a>        <span class="self">self</span>.flags.fill(flags);
-<a href=#436 id=436 data-nosnippet>436</a>        <span class="comment">// Feature flag: danh mục đã dựng từ manifest của mọi module; dịch vụ gắn vào handle mà module khác nhận.
-<a href=#437 id=437 data-nosnippet>437</a>        </span><span class="kw">let </span>feature_flags = Arc::new(<span class="kw">crate</span>::ops::flags::FlagService::new(
-<a href=#438 id=438 data-nosnippet>438</a>            context.flags().catalog(),
-<a href=#439 id=439 data-nosnippet>439</a>            context.tenancy().clone(),
-<a href=#440 id=440 data-nosnippet>440</a>            context.outbox()<span class="question-mark">?</span>,
-<a href=#441 id=441 data-nosnippet>441</a>            std::time::Duration::from_secs(context.tenancy().config().cache_seconds),
-<a href=#442 id=442 data-nosnippet>442</a>        ));
-<a href=#443 id=443 data-nosnippet>443</a>        context.flags().fill_service(feature_flags.clone());
-<a href=#444 id=444 data-nosnippet>444</a>        <span class="self">self</span>.feature_flags = <span class="prelude-val">Some</span>(feature_flags);
-<a href=#445 id=445 data-nosnippet>445</a>        <span class="kw">let </span>key = <span class="self">self</span>.keys.key_for(context.database());
-<a href=#446 id=446 data-nosnippet>446</a>        <span class="comment">// Khoá dữ liệu của mọi khách: audit ký chuỗi băm, trường nhạy cảm mã hoá.
-<a href=#447 id=447 data-nosnippet>447</a>        </span><span class="kw">let </span>data_keys = <span class="kw">crate</span>::security::keys::DataKeys::new(key.clone(), <span class="self">self</span>.key_store.clone());
-<a href=#448 id=448 data-nosnippet>448</a>        <span class="self">self</span>.data_keys = <span class="prelude-val">Some</span>(data_keys.clone());
-<a href=#449 id=449 data-nosnippet>449</a>        context.provide::&lt;<span class="kw">crate</span>::security::keys::DataKeys&gt;(Arc::new(data_keys.clone()))<span class="question-mark">?</span>;
-<a href=#450 id=450 data-nosnippet>450</a>        <span class="comment">// Sổ database mở URL placement đã mã hoá bằng khoá gốc này.
-<a href=#451 id=451 data-nosnippet>451</a>        </span>context.tenancy().use_secret_key(key.clone());
-<a href=#452 id=452 data-nosnippet>452</a>        <span class="kw">let </span>settings = Arc::new(<span class="kw">crate</span>::tenancy::settings::SettingsService::new(
-<a href=#453 id=453 data-nosnippet>453</a>            <span class="self">self</span>.tenant_settings.clone(),
-<a href=#454 id=454 data-nosnippet>454</a>            key.clone(),
-<a href=#455 id=455 data-nosnippet>455</a>            context.outbox()<span class="question-mark">?</span>,
-<a href=#456 id=456 data-nosnippet>456</a>            std::time::Duration::from_secs(context.tenancy().config().cache_seconds),
-<a href=#457 id=457 data-nosnippet>457</a>        ));
-<a href=#458 id=458 data-nosnippet>458</a>        <span class="self">self</span>.registry = <span class="prelude-val">Some</span>(context.tenancy().clone());
-<a href=#459 id=459 data-nosnippet>459</a>        <span class="self">self</span>.settings = <span class="prelude-val">Some</span>(settings.clone());
-<a href=#460 id=460 data-nosnippet>460</a>        <span class="comment">// Cài đặt khách không module nào còn khai (module đã gỡ): lệnh `autoxide tenant settings prune` tìm và xoá.
-<a href=#461 id=461 data-nosnippet>461</a>        </span>context.provide::&lt;<span class="kw">crate</span>::tenancy::settings::StaleTenantSettings&gt;(Arc::new(
-<a href=#462 id=462 data-nosnippet>462</a>            <span class="kw">crate</span>::tenancy::settings::StaleTenantSettings::new(
-<a href=#463 id=463 data-nosnippet>463</a>                settings.clone(),
-<a href=#464 id=464 data-nosnippet>464</a>                context.tenancy().clone(),
-<a href=#465 id=465 data-nosnippet>465</a>            ),
-<a href=#466 id=466 data-nosnippet>466</a>        ))<span class="question-mark">?</span>;
-<a href=#467 id=467 data-nosnippet>467</a>        <span class="kw">let </span>accounts = <span class="kw">crate</span>::provider::ProviderAccounts::new(
-<a href=#468 id=468 data-nosnippet>468</a>            settings.clone(),
-<a href=#469 id=469 data-nosnippet>469</a>            context.tenancy().clone(),
-<a href=#470 id=470 data-nosnippet>470</a>            key.clone(),
-<a href=#471 id=471 data-nosnippet>471</a>            <span class="self">self</span>.public_url.clone(),
-<a href=#472 id=472 data-nosnippet>472</a>        );
-<a href=#473 id=473 data-nosnippet>473</a>        <span class="self">self</span>.accounts = <span class="prelude-val">Some</span>(accounts.clone());
-<a href=#474 id=474 data-nosnippet>474</a>        context.provide::&lt;<span class="kw">crate</span>::provider::ProviderAccounts&gt;(Arc::new(accounts))<span class="question-mark">?</span>;
-<a href=#475 id=475 data-nosnippet>475</a>        <span class="kw">let </span>admin = Arc::new(
-<a href=#476 id=476 data-nosnippet>476</a>            <span class="kw">crate</span>::tenancy::TenantAdmin::new(
-<a href=#477 id=477 data-nosnippet>477</a>                context.tenancy().clone(),
-<a href=#478 id=478 data-nosnippet>478</a>                <span class="self">self</span>.seeds.clone(),
-<a href=#479 id=479 data-nosnippet>479</a>                context.outbox()<span class="question-mark">?</span>,
-<a href=#480 id=480 data-nosnippet>480</a>            )
-<a href=#481 id=481 data-nosnippet>481</a>            .with_entitlements(context.entitlements())
-<a href=#482 id=482 data-nosnippet>482</a>            .with_setup(<span class="self">self</span>.move_setup.clone())
-<a href=#483 id=483 data-nosnippet>483</a>            .with_data_keys(data_keys),
-<a href=#484 id=484 data-nosnippet>484</a>        );
-<a href=#485 id=485 data-nosnippet>485</a>        <span class="self">self</span>.admin = <span class="prelude-val">Some</span>(admin.clone());
-<a href=#486 id=486 data-nosnippet>486</a>        <span class="self">self</span>.sandboxes.start(context, admin.clone())<span class="question-mark">?</span>;
-<a href=#487 id=487 data-nosnippet>487</a>        <span class="self">self</span>.plans.start(context)<span class="question-mark">?</span>;
-<a href=#488 id=488 data-nosnippet>488</a>        <span class="self">self</span>.imports.start(context)<span class="question-mark">?</span>;
-<a href=#489 id=489 data-nosnippet>489</a>        context.provide::&lt;<span class="kw">crate</span>::tenancy::TenantAdmin&gt;(admin)<span class="question-mark">?</span>;
-<a href=#490 id=490 data-nosnippet>490</a>        <span class="kw">let </span>platform_host =
-<a href=#491 id=491 data-nosnippet>491</a>            <span class="self">self</span>.public_url.base().ok().and_then(<span class="kw">crate</span>::tenancy::domains::host_of_url);
-<a href=#492 id=492 data-nosnippet>492</a>        <span class="kw">let </span>domains = Arc::new(<span class="kw">crate</span>::tenancy::TenantDomains::new(
-<a href=#493 id=493 data-nosnippet>493</a>            context.tenancy().clone(),
-<a href=#494 id=494 data-nosnippet>494</a>            context.outbox()<span class="question-mark">?</span>,
-<a href=#495 id=495 data-nosnippet>495</a>            <span class="self">self</span>.dns.clone(),
-<a href=#496 id=496 data-nosnippet>496</a>            <span class="self">self</span>.orgs.clone(),
-<a href=#497 id=497 data-nosnippet>497</a>            platform_host.clone(),
-<a href=#498 id=498 data-nosnippet>498</a>        ));
-<a href=#499 id=499 data-nosnippet>499</a>        <span class="self">self</span>.domains = <span class="prelude-val">Some</span>(domains.clone());
-<a href=#500 id=500 data-nosnippet>500</a>        <span class="comment">// Link riêng của khách trong mail chỉ trỏ được tới host khách sở hữu.
-<a href=#501 id=501 data-nosnippet>501</a>        </span><span class="kw">let </span>trust = <span class="kw">crate</span>::tenancy::settings::LinkTrust::new(
-<a href=#502 id=502 data-nosnippet>502</a>            <span class="prelude-val">Some</span>(context.tenancy().clone()),
-<a href=#503 id=503 data-nosnippet>503</a>            platform_host,
-<a href=#504 id=504 data-nosnippet>504</a>        );
-<a href=#505 id=505 data-nosnippet>505</a>        settings.use_link_trust(trust.clone());
-<a href=#506 id=506 data-nosnippet>506</a>        <span class="kw">let </span>links = <span class="kw">crate</span>::tenancy::SiteLinks::new(settings.clone()).with_trust(trust);
-<a href=#507 id=507 data-nosnippet>507</a>        context.provide::&lt;<span class="kw">crate</span>::tenancy::SiteLinks&gt;(Arc::new(links))<span class="question-mark">?</span>;
-<a href=#508 id=508 data-nosnippet>508</a>        context.provide::&lt;<span class="kw">crate</span>::tenancy::TenantDomains&gt;(domains)<span class="question-mark">?</span>;
-<a href=#509 id=509 data-nosnippet>509</a>        <span class="kw">let </span>moves = Arc::new(<span class="kw">crate</span>::tenancy::TenantMoves::new(
-<a href=#510 id=510 data-nosnippet>510</a>            context.tenancy().clone(),
-<a href=#511 id=511 data-nosnippet>511</a>            <span class="self">self</span>.move_setup.clone(),
-<a href=#512 id=512 data-nosnippet>512</a>            context.outbox()<span class="question-mark">?</span>,
-<a href=#513 id=513 data-nosnippet>513</a>            context.jobs(),
-<a href=#514 id=514 data-nosnippet>514</a>            <span class="self">self</span>.request_timeout,
-<a href=#515 id=515 data-nosnippet>515</a>            context.translations().clone(),
-<a href=#516 id=516 data-nosnippet>516</a>        ));
-<a href=#517 id=517 data-nosnippet>517</a>        <span class="self">self</span>.moves = <span class="prelude-val">Some</span>(moves.clone());
-<a href=#518 id=518 data-nosnippet>518</a>        context.provide::&lt;<span class="kw">crate</span>::tenancy::TenantMoves&gt;(moves)<span class="question-mark">?</span>;
-<a href=#519 id=519 data-nosnippet>519</a>        <span class="self">self</span>.relocations.start(
-<a href=#520 id=520 data-nosnippet>520</a>            context,
-<a href=#521 id=521 data-nosnippet>521</a>            <span class="self">self</span>.move_setup.clone(),
-<a href=#522 id=522 data-nosnippet>522</a>            key.clone(),
-<a href=#523 id=523 data-nosnippet>523</a>            <span class="self">self</span>.seeds.clone(),
-<a href=#524 id=524 data-nosnippet>524</a>            <span class="self">self</span>.request_timeout,
-<a href=#525 id=525 data-nosnippet>525</a>            <span class="self">self</span>.settings.clone(),
-<a href=#526 id=526 data-nosnippet>526</a>        )<span class="question-mark">?</span>;
-<a href=#527 id=527 data-nosnippet>527</a>        <span class="kw">let </span>exports = Arc::new(<span class="kw">crate</span>::tenancy::TenantExports::new(
-<a href=#528 id=528 data-nosnippet>528</a>            context.tenancy().clone(),
-<a href=#529 id=529 data-nosnippet>529</a>            <span class="self">self</span>.move_setup.clone(),
-<a href=#530 id=530 data-nosnippet>530</a>            context.jobs(),
-<a href=#531 id=531 data-nosnippet>531</a>            context.outbox()<span class="question-mark">?</span>,
-<a href=#532 id=532 data-nosnippet>532</a>            <span class="self">self</span>.export_days,
-<a href=#533 id=533 data-nosnippet>533</a>        ));
-<a href=#534 id=534 data-nosnippet>534</a>        <span class="self">self</span>.exports = <span class="prelude-val">Some</span>(exports.clone());
-<a href=#535 id=535 data-nosnippet>535</a>        context.provide::&lt;<span class="kw">crate</span>::tenancy::TenantExports&gt;(exports)<span class="question-mark">?</span>;
-<a href=#536 id=536 data-nosnippet>536</a>        <span class="kw">let </span>backups = Arc::new(<span class="kw">crate</span>::backup::scheduled::ScheduledBackups::new(
-<a href=#537 id=537 data-nosnippet>537</a>            context.tenancy().clone(),
-<a href=#538 id=538 data-nosnippet>538</a>            <span class="self">self</span>.move_setup.clone(),
-<a href=#539 id=539 data-nosnippet>539</a>            <span class="self">self</span>.backup_config,
-<a href=#540 id=540 data-nosnippet>540</a>        ));
-<a href=#541 id=541 data-nosnippet>541</a>        <span class="self">self</span>.backups = <span class="prelude-val">Some</span>(backups.clone());
-<a href=#542 id=542 data-nosnippet>542</a>        context.provide::&lt;<span class="kw">crate</span>::backup::scheduled::ScheduledBackups&gt;(backups)<span class="question-mark">?</span>;
-<a href=#543 id=543 data-nosnippet>543</a>        <span class="kw">let </span>runs = Arc::new(<span class="kw">crate</span>::tenancy::migration_runs::MigrationRuns::new(
-<a href=#544 id=544 data-nosnippet>544</a>            context.tenancy().clone(),
-<a href=#545 id=545 data-nosnippet>545</a>            <span class="self">self</span>.move_setup.clone(),
-<a href=#546 id=546 data-nosnippet>546</a>            context.jobs(),
-<a href=#547 id=547 data-nosnippet>547</a>        ));
-<a href=#548 id=548 data-nosnippet>548</a>        <span class="self">self</span>.migration_runs = <span class="prelude-val">Some</span>(runs.clone());
-<a href=#549 id=549 data-nosnippet>549</a>        context.provide::&lt;<span class="kw">crate</span>::tenancy::PlacementMigrationQueue&gt;(Arc::new(
-<a href=#550 id=550 data-nosnippet>550</a>            <span class="kw">crate</span>::tenancy::PlacementMigrationQueue::new(runs),
-<a href=#551 id=551 data-nosnippet>551</a>        ))<span class="question-mark">?</span>;
-<a href=#552 id=552 data-nosnippet>552</a>        <span class="comment">// Một hệ cài đặt: cùng dịch vụ, thêm phạm vi theo cây, cache và luật chéo.
-<a href=#553 id=553 data-nosnippet>553</a>        </span>context.provide::&lt;<span class="kw">crate</span>::tenancy::SettingSystem&gt;(Arc::new(
-<a href=#554 id=554 data-nosnippet>554</a>            <span class="kw">crate</span>::tenancy::SettingSystem::new(settings.clone(), context.org_settings()),
-<a href=#555 id=555 data-nosnippet>555</a>        ))<span class="question-mark">?</span>;
-<a href=#556 id=556 data-nosnippet>556</a>        context.provide::&lt;<span class="kw">dyn </span><span class="kw">crate</span>::tenancy::TenantSettings&gt;(settings)<span class="question-mark">?</span>;
-<a href=#557 id=557 data-nosnippet>557</a>        context.provide::&lt;SecretKey&gt;(Arc::new(key))<span class="question-mark">?</span>;
-<a href=#558 id=558 data-nosnippet>558</a>        context.provide::&lt;<span class="kw">crate</span>::template::TemplateEngine&gt;(Arc::new(<span class="self">self</span>.templates.clone()))<span class="question-mark">?</span>;
-<a href=#559 id=559 data-nosnippet>559</a>        context.provide::&lt;PublicUrl&gt;(Arc::new(<span class="self">self</span>.public_url.clone()))<span class="question-mark">?</span>;
-<a href=#560 id=560 data-nosnippet>560</a>        <span class="self">self</span>.register(context)
-<a href=#561 id=561 data-nosnippet>561</a>    }
-<a href=#562 id=562 data-nosnippet>562</a>}
-<a href=#563 id=563 data-nosnippet>563</a>
-<a href=#564 id=564 data-nosnippet>564</a><span class="doccomment">/// The menu of the kernel module.
-<a href=#565 id=565 data-nosnippet>565</a></span><span class="kw">fn </span>navigation() -&gt; <span class="kw">crate</span>::module::navigation::Navigation {
-<a href=#566 id=566 data-nosnippet>566</a>    <span class="kw">use </span><span class="kw">crate</span>::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
-<a href=#567 id=567 data-nosnippet>567</a>    <span class="kw">use </span><span class="kw">crate</span>::tenancy::{PLACEMENTS_READ, TENANTS_READ};
-<a href=#568 id=568 data-nosnippet>568</a>    Navigation::default()
-<a href=#569 id=569 data-nosnippet>569</a>        .group(NavGroup::new(<span class="string">"home"</span>, <span class="string">"Home"</span>, <span class="string">"home"</span>, <span class="number">10</span>))
-<a href=#570 id=570 data-nosnippet>570</a>        .group(NavGroup::new(<span class="string">"settings"</span>, <span class="string">"Settings"</span>, <span class="string">"gear"</span>, <span class="number">110</span>))
-<a href=#571 id=571 data-nosnippet>571</a>        .group(NavGroup::new(<span class="string">"platform"</span>, <span class="string">"Platform"</span>, <span class="string">"server"</span>, <span class="number">200</span>).platform())
-<a href=#572 id=572 data-nosnippet>572</a>        .item(
-<a href=#573 id=573 data-nosnippet>573</a>            NavItem::new(<span class="string">"home.dashboard"</span>, <span class="string">"home"</span>, <span class="string">"Overview"</span>, <span class="number">10</span>)
-<a href=#574 id=574 data-nosnippet>574</a>                .mobile(MobilePlacement::Primary, <span class="number">10</span>),
-<a href=#575 id=575 data-nosnippet>575</a>        )
-<a href=#576 id=576 data-nosnippet>576</a>        .item(
-<a href=#577 id=577 data-nosnippet>577</a>            NavItem::new(<span class="string">"home.work"</span>, <span class="string">"home"</span>, <span class="string">"Work and activity"</span>, <span class="number">20</span>)
-<a href=#578 id=578 data-nosnippet>578</a>                .counter(<span class="string">"work"</span>)
-<a href=#579 id=579 data-nosnippet>579</a>                .mobile(MobilePlacement::Primary, <span class="number">20</span>),
-<a href=#580 id=580 data-nosnippet>580</a>        )
-<a href=#581 id=581 data-nosnippet>581</a>        .item(NavItem::new(<span class="string">"settings.general"</span>, <span class="string">"settings"</span>, <span class="string">"General"</span>, <span class="number">10</span>).permissions(<span class="kw-2">&amp;</span>[
-<a href=#582 id=582 data-nosnippet>582</a>            <span class="kw">crate</span>::ops::module_catalog::MODULES_READ,
-<a href=#583 id=583 data-nosnippet>583</a>            <span class="kw">crate</span>::tenancy::SETTINGS_MANAGE,
-<a href=#584 id=584 data-nosnippet>584</a>        ]))
-<a href=#585 id=585 data-nosnippet>585</a>        .item(
-<a href=#586 id=586 data-nosnippet>586</a>            NavItem::new(<span class="string">"platform.tenants"</span>, <span class="string">"platform"</span>, <span class="string">"Tenants"</span>, <span class="number">10</span>)
-<a href=#587 id=587 data-nosnippet>587</a>                .permissions(<span class="kw-2">&amp;</span>[TENANTS_READ]),
-<a href=#588 id=588 data-nosnippet>588</a>        )
-<a href=#589 id=589 data-nosnippet>589</a>        .item(
-<a href=#590 id=590 data-nosnippet>590</a>            NavItem::new(<span class="string">"platform.fleet"</span>, <span class="string">"platform"</span>, <span class="string">"Databases"</span>, <span class="number">40</span>)
-<a href=#591 id=591 data-nosnippet>591</a>                .permissions(<span class="kw-2">&amp;</span>[PLACEMENTS_READ])
-<a href=#592 id=592 data-nosnippet>592</a>                .mobile(MobilePlacement::Hidden, <span class="number">40</span>),
-<a href=#593 id=593 data-nosnippet>593</a>        )
-<a href=#594 id=594 data-nosnippet>594</a>        .item(
-<a href=#595 id=595 data-nosnippet>595</a>            NavItem::new(<span class="string">"platform.health"</span>, <span class="string">"platform"</span>, <span class="string">"Health"</span>, <span class="number">50</span>).permissions(<span class="kw-2">&amp;</span>[TENANTS_READ]),
-<a href=#596 id=596 data-nosnippet>596</a>        )
-<a href=#597 id=597 data-nosnippet>597</a>}
-<a href=#598 id=598 data-nosnippet>598</a>
-<a href=#599 id=599 data-nosnippet>599</a><span class="doccomment">/// The kernel module's migrations, in order.
-<a href=#600 id=600 data-nosnippet>600</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>migrations() -&gt; Vec&lt;Box&lt;<span class="kw">dyn </span><span class="kw">crate</span>::migration::Migration&gt;&gt; {
-<a href=#601 id=601 data-nosnippet>601</a>    <span class="macro">vec!</span>[
-<a href=#602 id=602 data-nosnippet>602</a>        Box::new(schema::CreateKernel),
-<a href=#603 id=603 data-nosnippet>603</a>        Box::new(schema::AddTenantLease),
-<a href=#604 id=604 data-nosnippet>604</a>        Box::new(schema::ApprovalPendingUnique),
-<a href=#605 id=605 data-nosnippet>605</a>        Box::new(schema::DeadDeliveriesPage),
-<a href=#606 id=606 data-nosnippet>606</a>        Box::new(schema::TenantPath),
-<a href=#607 id=607 data-nosnippet>607</a>        Box::new(schema::RequestLogAccess),
-<a href=#608 id=608 data-nosnippet>608</a>        Box::new(schema::RetainedDataKeys),
-<a href=#609 id=609 data-nosnippet>609</a>        Box::new(schema::ShareLifecycle),
-<a href=#610 id=610 data-nosnippet>610</a>    ]
-<a href=#611 id=611 data-nosnippet>611</a>}
-<a href=#612 id=612 data-nosnippet>612</a>
-<a href=#613 id=613 data-nosnippet>613</a><span class="doccomment">/// Staff of the platform tenant enter another tenant with the `Autoxide-Tenant` header. Permissions
-<a href=#614 id=614 data-nosnippet>614</a>/// keep the same permission names they already have in the target tenant.
-<a href=#615 id=615 data-nosnippet>615</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>TENANTS_OPERATE: Permission = Permission::new(
-<a href=#616 id=616 data-nosnippet>616</a>    <span class="string">"kernel.tenants.operate"</span>,
-<a href=#617 id=617 data-nosnippet>617</a>    <span class="string">"Act inside another tenant with the header `Autoxide-Tenant` (platform staff only: it works \
-<a href=#618 id=618 data-nosnippet>618</a>     only for accounts of the platform tenant)."</span>,
-<a href=#619 id=619 data-nosnippet>619</a>)
-<a href=#620 id=620 data-nosnippet>620</a>.with_risk(<span class="kw">crate</span>::access::Risk::SensitiveData);
-<a href=#621 id=621 data-nosnippet>621</a>
-<a href=#622 id=622 data-nosnippet>622</a><span class="doccomment">/// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`, already read by the kernel settings (read before modules).
-<a href=#623 id=623 data-nosnippet>623</a></span><span class="kw">fn </span>request_timeout(reader: <span class="kw-2">&amp;</span>ConfigReader&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;u64&gt; {
-<a href=#624 id=624 data-nosnippet>624</a>    reader
-<a href=#625 id=625 data-nosnippet>625</a>        .values()
-<a href=#626 id=626 data-nosnippet>626</a>        .iter()
-<a href=#627 id=627 data-nosnippet>627</a>        .find(|value| value.setting.name == <span class="string">"AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS"</span>)
-<a href=#628 id=628 data-nosnippet>628</a>        .and_then(|value| value.display_value().trim().parse().ok())
-<a href=#629 id=629 data-nosnippet>629</a>}
-<a href=#630 id=630 data-nosnippet>630</a>
-<a href=#631 id=631 data-nosnippet>631</a><span class="doccomment">/// The server runs in production: its public URL (`AUTOXIDE_HTTP_PUBLIC_URL`) is `https://` — the same test that turns
-<a href=#632 id=632 data-nosnippet>632</a>/// HSTS on by default. A development machine has no public URL or an `http://` one.
-<a href=#633 id=633 data-nosnippet>633</a></span><span class="comment">//
-<a href=#634 id=634 data-nosnippet>634</a>// Đứng sau proxy (`AUTOXIDE_HTTP_CLIENT_IP_HEADER`) hay bind `0.0.0.0` không tính là production: test và ảnh Docker
-<a href=#635 id=635 data-nosnippet>635</a>// `demo` dùng cả hai; đường triển khai chính thức (`compose.yml`, Secret Kubernetes, systemd) đã bắt buộc
-<a href=#636 id=636 data-nosnippet>636</a>// `AUTOXIDE_SECRET_KEY`.
-<a href=#637 id=637 data-nosnippet>637</a></span><span class="kw">fn </span>production(reader: <span class="kw-2">&amp;</span>ConfigReader&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
-<a href=#638 id=638 data-nosnippet>638</a>    reader.configured(<span class="kw-2">&amp;</span><span class="kw">crate</span>::public_url::PUBLIC_URL).is_some_and(<span class="kw">crate</span>::public_url::is_https)
-<a href=#639 id=639 data-nosnippet>639</a>}
-<a href=#640 id=640 data-nosnippet>640</a>
-<a href=#641 id=641 data-nosnippet>641</a><span class="doccomment">/// The kernel settings (read before modules) set `AUTOXIDE_TENANCY_MODE=multi`.
-<a href=#642 id=642 data-nosnippet>642</a></span><span class="kw">fn </span>multi_tenant(reader: <span class="kw-2">&amp;</span>ConfigReader&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
-<a href=#643 id=643 data-nosnippet>643</a>    reader.values().iter().any(|value| {
-<a href=#644 id=644 data-nosnippet>644</a>        value.setting.name == <span class="string">"AUTOXIDE_TENANCY_MODE" </span>&amp;&amp; value.display_value().trim() == <span class="string">"multi"
-<a href=#645 id=645 data-nosnippet>645</a>    </span>})
-<a href=#646 id=646 data-nosnippet>646</a>}
+<a href=#341 id=341 data-nosnippet>341</a>        <span class="comment">// Nhập hàng loạt: lượt và lỗi dòng giữ `AUTOXIDE_IMPORT_RETENTION_DAYS` ngày (job dọn theo từng khách, tự hoãn
+<a href=#342 id=342 data-nosnippet>342</a>        // mỗi ngày).
+<a href=#343 id=343 data-nosnippet>343</a>        </span>.retention(<span class="self">self</span>.imports.retention_policies())
+<a href=#344 id=344 data-nosnippet>344</a>        <span class="comment">// Nội dung lệnh của agent chờ duyệt (người nhận, bcc…): job dọn của từng khách, tự hoãn mỗi ngày.
+<a href=#345 id=345 data-nosnippet>345</a>        </span>.retention([<span class="kw">crate</span>::ops::approvals::retention_policy()])
+<a href=#346 id=346 data-nosnippet>346</a>        <span class="comment">// Lịch phụ thuộc tên miền riêng và kho file: manifest được đọc lại sau `start`.
+<a href=#347 id=347 data-nosnippet>347</a>        </span>.schedules(<span class="self">self</span>.schedules())
+<a href=#348 id=348 data-nosnippet>348</a>    }
+<a href=#349 id=349 data-nosnippet>349</a>
+<a href=#350 id=350 data-nosnippet>350</a>    <span class="kw">fn </span>configure(<span class="kw-2">&amp;mut </span><span class="self">self</span>, reader: <span class="kw-2">&amp;mut </span>ConfigReader&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), Invalid&gt; {
+<a href=#351 id=351 data-nosnippet>351</a>        <span class="kw">let </span>secret = <span class="kw">match </span><span class="kw">crate</span>::secret::read_setting(reader) {
+<a href=#352 id=352 data-nosnippet>352</a>            <span class="comment">// Chế độ `multi` bắt buộc khoá gốc ngoài database: nhiều khách chung một bản
+<a href=#353 id=353 data-nosnippet>353</a>            // cài thì khoá nằm trong database không bảo vệ được bản backup của khách nào.
+<a href=#354 id=354 data-nosnippet>354</a>            </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) <span class="kw">if </span>multi_tenant(reader) =&gt; reader.reject(
+<a href=#355 id=355 data-nosnippet>355</a>                <span class="kw-2">&amp;</span><span class="kw">crate</span>::secret::SECRET_KEY,
+<a href=#356 id=356 data-nosnippet>356</a>                <span class="string">"is required when AUTOXIDE_TENANCY_MODE=multi: secrets of every tenant are \
+<a href=#357 id=357 data-nosnippet>357</a>                 encrypted with it, and a key kept in the database does not protect a backup. \
+<a href=#358 id=358 data-nosnippet>358</a>                 Generate one with `openssl rand -base64 48` and back it up apart from the database"</span>,
+<a href=#359 id=359 data-nosnippet>359</a>            ),
+<a href=#360 id=360 data-nosnippet>360</a>            <span class="comment">// Production (cùng cách nhận biết như HSTS mặc định: URL công khai `https://`): khoá gốc nằm trong database
+<a href=#361 id=361 data-nosnippet>361</a>            // thì đi theo mọi bản sao lưu — ai có bản sao lưu mở được mọi secret đã mã hoá.
+<a href=#362 id=362 data-nosnippet>362</a>            </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) <span class="kw">if </span>production(reader) =&gt; reader.reject(
+<a href=#363 id=363 data-nosnippet>363</a>                <span class="kw-2">&amp;</span><span class="kw">crate</span>::secret::SECRET_KEY,
+<a href=#364 id=364 data-nosnippet>364</a>                <span class="string">"is required in production (AUTOXIDE_HTTP_PUBLIC_URL starts with `https://`): \
+<a href=#365 id=365 data-nosnippet>365</a>                 without it the root key is kept in the database, so every backup holds the key to \
+<a href=#366 id=366 data-nosnippet>366</a>                 the secrets stored encrypted. Generate one with `openssl rand -base64 48`, set the \
+<a href=#367 id=367 data-nosnippet>367</a>                 same value on every server and keep a copy apart from the database and its backups"</span>,
+<a href=#368 id=368 data-nosnippet>368</a>            ),
+<a href=#369 id=369 data-nosnippet>369</a>            other =&gt; other,
+<a href=#370 id=370 data-nosnippet>370</a>        };
+<a href=#371 id=371 data-nosnippet>371</a>        <span class="kw">let </span>previous = <span class="kw">crate</span>::secret::read_previous(reader);
+<a href=#372 id=372 data-nosnippet>372</a>        <span class="kw">let </span>public_url = <span class="kw">crate</span>::public_url::read_setting(reader);
+<a href=#373 id=373 data-nosnippet>373</a>        <span class="kw">let </span>max_flags = user_flags::read_setting(reader);
+<a href=#374 id=374 data-nosnippet>374</a>        <span class="kw">let </span>template_bytes = <span class="kw">crate</span>::template::read_setting(reader);
+<a href=#375 id=375 data-nosnippet>375</a>        <span class="kw">let </span>export_days = reader.get_with(<span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::exports::EXPORT_RETENTION_DAYS, |raw| {
+<a href=#376 id=376 data-nosnippet>376</a>            <span class="kw">crate</span>::config::parse_in_range(raw, <span class="number">1i64</span>, <span class="number">365</span>)
+<a href=#377 id=377 data-nosnippet>377</a>        });
+<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw">let </span>stream_config = <span class="kw">crate</span>::event::stream::StreamConfig::read(reader);
+<a href=#379 id=379 data-nosnippet>379</a>        <span class="kw">let </span>graphql = <span class="kw">crate</span>::graphql::read_settings(reader);
+<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">let </span>relocation_drain = <span class="kw">crate</span>::tenancy::relocate::Wiring::read(reader);
+<a href=#381 id=381 data-nosnippet>381</a>        <span class="kw">let </span>sandbox = <span class="kw">crate</span>::tenancy::sandbox::Wiring::read(reader);
+<a href=#382 id=382 data-nosnippet>382</a>        <span class="kw">let </span>imports = <span class="kw">crate</span>::ops::imports::ImportSettings::read(reader);
+<a href=#383 id=383 data-nosnippet>383</a>        <span class="kw">let </span>source_timeout = <span class="kw">crate</span>::ops::work::read_source_timeout(reader);
+<a href=#384 id=384 data-nosnippet>384</a>        <span class="kw">let </span>backup_config = <span class="kw">crate</span>::backup::scheduled::BackupConfig::read(reader);
+<a href=#385 id=385 data-nosnippet>385</a>        <span class="kw">let </span>provider_bytes = <span class="kw">crate</span>::contracts::provider::read_setting(reader);
+<a href=#386 id=386 data-nosnippet>386</a>        <span class="kw">let </span>key_store = <span class="kw">crate</span>::security::keys::read_key_store(reader);
+<a href=#387 id=387 data-nosnippet>387</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(seconds) = request_timeout(reader) {
+<a href=#388 id=388 data-nosnippet>388</a>            <span class="self">self</span>.request_timeout = std::time::Duration::from_secs(seconds);
+<a href=#389 id=389 data-nosnippet>389</a>        }
+<a href=#390 id=390 data-nosnippet>390</a>        <span class="self">self</span>.backup_config = backup_config<span class="question-mark">?</span>;
+<a href=#391 id=391 data-nosnippet>391</a>        <span class="kw">crate</span>::contracts::provider::set_max_response_bytes(provider_bytes<span class="question-mark">?</span>);
+<a href=#392 id=392 data-nosnippet>392</a>        <span class="self">self</span>.keys.set(secret<span class="question-mark">?</span>, previous<span class="question-mark">?</span>);
+<a href=#393 id=393 data-nosnippet>393</a>        <span class="self">self</span>.key_store = key_store<span class="question-mark">?</span>;
+<a href=#394 id=394 data-nosnippet>394</a>        <span class="self">self</span>.public_url = public_url<span class="question-mark">?</span>;
+<a href=#395 id=395 data-nosnippet>395</a>        <span class="self">self</span>.max_flags = max_flags<span class="question-mark">?</span>;
+<a href=#396 id=396 data-nosnippet>396</a>        <span class="self">self</span>.templates = <span class="kw">crate</span>::template::TemplateEngine::new(template_bytes<span class="question-mark">?</span>);
+<a href=#397 id=397 data-nosnippet>397</a>        <span class="self">self</span>.export_days = export_days<span class="question-mark">?</span>;
+<a href=#398 id=398 data-nosnippet>398</a>        <span class="self">self</span>.source_timeout = source_timeout<span class="question-mark">?</span>;
+<a href=#399 id=399 data-nosnippet>399</a>        <span class="self">self</span>.stream_config = stream_config<span class="question-mark">?</span>;
+<a href=#400 id=400 data-nosnippet>400</a>        <span class="self">self</span>.graphql = graphql<span class="question-mark">?</span>;
+<a href=#401 id=401 data-nosnippet>401</a>        <span class="self">self</span>.relocations.set(relocation_drain<span class="question-mark">?</span>);
+<a href=#402 id=402 data-nosnippet>402</a>        <span class="self">self</span>.sandboxes.set(sandbox<span class="question-mark">?</span>);
+<a href=#403 id=403 data-nosnippet>403</a>        <span class="self">self</span>.imports.set(imports<span class="question-mark">?</span>);
+<a href=#404 id=404 data-nosnippet>404</a>        <span class="prelude-val">Ok</span>(())
+<a href=#405 id=405 data-nosnippet>405</a>    }
+<a href=#406 id=406 data-nosnippet>406</a>
+<a href=#407 id=407 data-nosnippet>407</a>    <span class="kw">fn </span>start(<span class="kw-2">&amp;mut </span><span class="self">self</span>, context: <span class="kw-2">&amp;mut </span>StartContext&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#408 id=408 data-nosnippet>408</a>        <span class="self">self</span>.resources = <span class="prelude-val">Some</span>((context.resources(), context.permissions().clone()));
+<a href=#409 id=409 data-nosnippet>409</a>        <span class="self">self</span>.database = <span class="prelude-val">Some</span>(context.database().clone());
+<a href=#410 id=410 data-nosnippet>410</a>        <span class="self">self</span>.translations = context.translations().clone();
+<a href=#411 id=411 data-nosnippet>411</a>        <span class="self">self</span>.entitlements = <span class="prelude-val">Some</span>(context.entitlements());
+<a href=#412 id=412 data-nosnippet>412</a>        <span class="self">self</span>.outbox = <span class="prelude-val">Some</span>(context.outbox()<span class="question-mark">?</span>);
+<a href=#413 id=413 data-nosnippet>413</a>        <span class="kw">let </span>shares = <span class="kw">crate</span>::access::Shares::new(context.shareables(), context.outbox()<span class="question-mark">?</span>);
+<a href=#414 id=414 data-nosnippet>414</a>        context.provide::&lt;<span class="kw">crate</span>::access::Shares&gt;(Arc::new(shares.clone()))<span class="question-mark">?</span>;
+<a href=#415 id=415 data-nosnippet>415</a>        <span class="self">self</span>.shares = <span class="prelude-val">Some</span>(shares);
+<a href=#416 id=416 data-nosnippet>416</a>        <span class="comment">// Đọc dữ liệu nhạy cảm có audit.
+<a href=#417 id=417 data-nosnippet>417</a>        </span>context.provide::&lt;<span class="kw">crate</span>::privacy::SensitiveReads&gt;(Arc::new(
+<a href=#418 id=418 data-nosnippet>418</a>            <span class="kw">crate</span>::privacy::SensitiveReads::new(context.outbox()<span class="question-mark">?</span>),
+<a href=#419 id=419 data-nosnippet>419</a>        ))<span class="question-mark">?</span>;
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="comment">// Stream event SSE: một hub mỗi tiến trình; `serve` đóng nó khi tắt.
+<a href=#421 id=421 data-nosnippet>421</a>        </span><span class="kw">let </span>hub = <span class="kw">crate</span>::event::StreamHub::new(<span class="self">self</span>.stream_config.clone(), context.event_catalog());
+<a href=#422 id=422 data-nosnippet>422</a>        <span class="self">self</span>.stream = <span class="prelude-val">Some</span>(hub.clone());
+<a href=#423 id=423 data-nosnippet>423</a>        context.provide::&lt;<span class="kw">crate</span>::event::StreamHub&gt;(Arc::new(hub))<span class="question-mark">?</span>;
+<a href=#424 id=424 data-nosnippet>424</a>        context.provide::&lt;<span class="kw">crate</span>::graphql::GraphqlConfig&gt;(Arc::new(<span class="self">self</span>.graphql.clone()))<span class="question-mark">?</span>;
+<a href=#425 id=425 data-nosnippet>425</a>        <span class="comment">// Yêu cầu duyệt của agent vào hộp việc của người quyết được.
+<a href=#426 id=426 data-nosnippet>426</a>        </span>context.contribute::&lt;<span class="kw">dyn </span><span class="kw">crate</span>::ops::work::WorkSource&gt;(Arc::new(
+<a href=#427 id=427 data-nosnippet>427</a>            <span class="kw">crate</span>::ops::approvals::ApprovalsWork,
+<a href=#428 id=428 data-nosnippet>428</a>        ))<span class="question-mark">?</span>;
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="kw">let </span>flags = Arc::new(UserFlags::new(<span class="self">self</span>.max_flags));
+<a href=#430 id=430 data-nosnippet>430</a>        <span class="comment">// Phần xuất dữ liệu cá nhân của kernel: cờ giao diện, và yêu cầu duyệt do agent của người đó xin.
+<a href=#431 id=431 data-nosnippet>431</a>        </span>context.contribute::&lt;<span class="kw">dyn </span><span class="kw">crate</span>::privacy::PersonalData&gt;(Arc::new(
+<a href=#432 id=432 data-nosnippet>432</a>            <span class="kw">crate</span>::ops::approvals::WithApprovals(flags.clone()),
+<a href=#433 id=433 data-nosnippet>433</a>        ))<span class="question-mark">?</span>;
+<a href=#434 id=434 data-nosnippet>434</a>        <span class="self">self</span>.flags.fill(flags);
+<a href=#435 id=435 data-nosnippet>435</a>        <span class="comment">// Feature flag: danh mục đã dựng từ manifest của mọi module; dịch vụ gắn vào handle mà module khác nhận.
+<a href=#436 id=436 data-nosnippet>436</a>        </span><span class="kw">let </span>feature_flags = Arc::new(<span class="kw">crate</span>::ops::flags::FlagService::new(
+<a href=#437 id=437 data-nosnippet>437</a>            context.flags().catalog(),
+<a href=#438 id=438 data-nosnippet>438</a>            context.tenancy().clone(),
+<a href=#439 id=439 data-nosnippet>439</a>            context.outbox()<span class="question-mark">?</span>,
+<a href=#440 id=440 data-nosnippet>440</a>            std::time::Duration::from_secs(context.tenancy().config().cache_seconds),
+<a href=#441 id=441 data-nosnippet>441</a>        ));
+<a href=#442 id=442 data-nosnippet>442</a>        context.flags().fill_service(feature_flags.clone());
+<a href=#443 id=443 data-nosnippet>443</a>        <span class="self">self</span>.feature_flags = <span class="prelude-val">Some</span>(feature_flags);
+<a href=#444 id=444 data-nosnippet>444</a>        <span class="kw">let </span>key = <span class="self">self</span>.keys.key_for(context.database());
+<a href=#445 id=445 data-nosnippet>445</a>        <span class="comment">// Khoá dữ liệu của mọi khách: audit ký chuỗi băm, trường nhạy cảm mã hoá.
+<a href=#446 id=446 data-nosnippet>446</a>        </span><span class="kw">let </span>data_keys = <span class="kw">crate</span>::security::keys::DataKeys::new(key.clone(), <span class="self">self</span>.key_store.clone());
+<a href=#447 id=447 data-nosnippet>447</a>        <span class="self">self</span>.data_keys = <span class="prelude-val">Some</span>(data_keys.clone());
+<a href=#448 id=448 data-nosnippet>448</a>        context.provide::&lt;<span class="kw">crate</span>::security::keys::DataKeys&gt;(Arc::new(data_keys.clone()))<span class="question-mark">?</span>;
+<a href=#449 id=449 data-nosnippet>449</a>        <span class="comment">// Sổ database mở URL placement đã mã hoá bằng khoá gốc này.
+<a href=#450 id=450 data-nosnippet>450</a>        </span>context.tenancy().use_secret_key(key.clone());
+<a href=#451 id=451 data-nosnippet>451</a>        <span class="kw">let </span>settings = Arc::new(<span class="kw">crate</span>::tenancy::settings::SettingsService::new(
+<a href=#452 id=452 data-nosnippet>452</a>            <span class="self">self</span>.tenant_settings.clone(),
+<a href=#453 id=453 data-nosnippet>453</a>            key.clone(),
+<a href=#454 id=454 data-nosnippet>454</a>            context.outbox()<span class="question-mark">?</span>,
+<a href=#455 id=455 data-nosnippet>455</a>            std::time::Duration::from_secs(context.tenancy().config().cache_seconds),
+<a href=#456 id=456 data-nosnippet>456</a>        ));
+<a href=#457 id=457 data-nosnippet>457</a>        <span class="self">self</span>.registry = <span class="prelude-val">Some</span>(context.tenancy().clone());
+<a href=#458 id=458 data-nosnippet>458</a>        <span class="self">self</span>.settings = <span class="prelude-val">Some</span>(settings.clone());
+<a href=#459 id=459 data-nosnippet>459</a>        <span class="comment">// Cài đặt khách không module nào còn khai (module đã gỡ): lệnh `autoxide tenant settings prune` tìm và xoá.
+<a href=#460 id=460 data-nosnippet>460</a>        </span>context.provide::&lt;<span class="kw">crate</span>::tenancy::settings::StaleTenantSettings&gt;(Arc::new(
+<a href=#461 id=461 data-nosnippet>461</a>            <span class="kw">crate</span>::tenancy::settings::StaleTenantSettings::new(
+<a href=#462 id=462 data-nosnippet>462</a>                settings.clone(),
+<a href=#463 id=463 data-nosnippet>463</a>                context.tenancy().clone(),
+<a href=#464 id=464 data-nosnippet>464</a>            ),
+<a href=#465 id=465 data-nosnippet>465</a>        ))<span class="question-mark">?</span>;
+<a href=#466 id=466 data-nosnippet>466</a>        <span class="kw">let </span>accounts = <span class="kw">crate</span>::provider::ProviderAccounts::new(
+<a href=#467 id=467 data-nosnippet>467</a>            settings.clone(),
+<a href=#468 id=468 data-nosnippet>468</a>            context.tenancy().clone(),
+<a href=#469 id=469 data-nosnippet>469</a>            key.clone(),
+<a href=#470 id=470 data-nosnippet>470</a>            <span class="self">self</span>.public_url.clone(),
+<a href=#471 id=471 data-nosnippet>471</a>        );
+<a href=#472 id=472 data-nosnippet>472</a>        <span class="self">self</span>.accounts = <span class="prelude-val">Some</span>(accounts.clone());
+<a href=#473 id=473 data-nosnippet>473</a>        context.provide::&lt;<span class="kw">crate</span>::provider::ProviderAccounts&gt;(Arc::new(accounts))<span class="question-mark">?</span>;
+<a href=#474 id=474 data-nosnippet>474</a>        <span class="kw">let </span>admin = Arc::new(
+<a href=#475 id=475 data-nosnippet>475</a>            <span class="kw">crate</span>::tenancy::TenantAdmin::new(
+<a href=#476 id=476 data-nosnippet>476</a>                context.tenancy().clone(),
+<a href=#477 id=477 data-nosnippet>477</a>                <span class="self">self</span>.seeds.clone(),
+<a href=#478 id=478 data-nosnippet>478</a>                context.outbox()<span class="question-mark">?</span>,
+<a href=#479 id=479 data-nosnippet>479</a>            )
+<a href=#480 id=480 data-nosnippet>480</a>            .with_entitlements(context.entitlements())
+<a href=#481 id=481 data-nosnippet>481</a>            .with_setup(<span class="self">self</span>.move_setup.clone())
+<a href=#482 id=482 data-nosnippet>482</a>            .with_data_keys(data_keys),
+<a href=#483 id=483 data-nosnippet>483</a>        );
+<a href=#484 id=484 data-nosnippet>484</a>        <span class="self">self</span>.admin = <span class="prelude-val">Some</span>(admin.clone());
+<a href=#485 id=485 data-nosnippet>485</a>        <span class="self">self</span>.sandboxes.start(context, admin.clone())<span class="question-mark">?</span>;
+<a href=#486 id=486 data-nosnippet>486</a>        <span class="self">self</span>.plans.start(context)<span class="question-mark">?</span>;
+<a href=#487 id=487 data-nosnippet>487</a>        <span class="self">self</span>.imports.start(context)<span class="question-mark">?</span>;
+<a href=#488 id=488 data-nosnippet>488</a>        context.provide::&lt;<span class="kw">crate</span>::tenancy::TenantAdmin&gt;(admin)<span class="question-mark">?</span>;
+<a href=#489 id=489 data-nosnippet>489</a>        <span class="kw">let </span>platform_host =
+<a href=#490 id=490 data-nosnippet>490</a>            <span class="self">self</span>.public_url.base().ok().and_then(<span class="kw">crate</span>::tenancy::domains::host_of_url);
+<a href=#491 id=491 data-nosnippet>491</a>        <span class="kw">let </span>domains = Arc::new(<span class="kw">crate</span>::tenancy::TenantDomains::new(
+<a href=#492 id=492 data-nosnippet>492</a>            context.tenancy().clone(),
+<a href=#493 id=493 data-nosnippet>493</a>            context.outbox()<span class="question-mark">?</span>,
+<a href=#494 id=494 data-nosnippet>494</a>            <span class="self">self</span>.dns.clone(),
+<a href=#495 id=495 data-nosnippet>495</a>            <span class="self">self</span>.orgs.clone(),
+<a href=#496 id=496 data-nosnippet>496</a>            platform_host.clone(),
+<a href=#497 id=497 data-nosnippet>497</a>        ));
+<a href=#498 id=498 data-nosnippet>498</a>        <span class="self">self</span>.domains = <span class="prelude-val">Some</span>(domains.clone());
+<a href=#499 id=499 data-nosnippet>499</a>        <span class="comment">// Link riêng của khách trong mail chỉ trỏ được tới host khách sở hữu.
+<a href=#500 id=500 data-nosnippet>500</a>        </span><span class="kw">let </span>trust = <span class="kw">crate</span>::tenancy::settings::LinkTrust::new(
+<a href=#501 id=501 data-nosnippet>501</a>            <span class="prelude-val">Some</span>(context.tenancy().clone()),
+<a href=#502 id=502 data-nosnippet>502</a>            platform_host,
+<a href=#503 id=503 data-nosnippet>503</a>        );
+<a href=#504 id=504 data-nosnippet>504</a>        settings.use_link_trust(trust.clone());
+<a href=#505 id=505 data-nosnippet>505</a>        <span class="kw">let </span>links = <span class="kw">crate</span>::tenancy::SiteLinks::new(settings.clone()).with_trust(trust);
+<a href=#506 id=506 data-nosnippet>506</a>        context.provide::&lt;<span class="kw">crate</span>::tenancy::SiteLinks&gt;(Arc::new(links))<span class="question-mark">?</span>;
+<a href=#507 id=507 data-nosnippet>507</a>        context.provide::&lt;<span class="kw">crate</span>::tenancy::TenantDomains&gt;(domains)<span class="question-mark">?</span>;
+<a href=#508 id=508 data-nosnippet>508</a>        <span class="kw">let </span>moves = Arc::new(<span class="kw">crate</span>::tenancy::TenantMoves::new(
+<a href=#509 id=509 data-nosnippet>509</a>            context.tenancy().clone(),
+<a href=#510 id=510 data-nosnippet>510</a>            <span class="self">self</span>.move_setup.clone(),
+<a href=#511 id=511 data-nosnippet>511</a>            context.outbox()<span class="question-mark">?</span>,
+<a href=#512 id=512 data-nosnippet>512</a>            context.jobs(),
+<a href=#513 id=513 data-nosnippet>513</a>            <span class="self">self</span>.request_timeout,
+<a href=#514 id=514 data-nosnippet>514</a>            context.translations().clone(),
+<a href=#515 id=515 data-nosnippet>515</a>        ));
+<a href=#516 id=516 data-nosnippet>516</a>        <span class="self">self</span>.moves = <span class="prelude-val">Some</span>(moves.clone());
+<a href=#517 id=517 data-nosnippet>517</a>        context.provide::&lt;<span class="kw">crate</span>::tenancy::TenantMoves&gt;(moves)<span class="question-mark">?</span>;
+<a href=#518 id=518 data-nosnippet>518</a>        <span class="self">self</span>.relocations.start(
+<a href=#519 id=519 data-nosnippet>519</a>            context,
+<a href=#520 id=520 data-nosnippet>520</a>            <span class="self">self</span>.move_setup.clone(),
+<a href=#521 id=521 data-nosnippet>521</a>            key.clone(),
+<a href=#522 id=522 data-nosnippet>522</a>            <span class="self">self</span>.seeds.clone(),
+<a href=#523 id=523 data-nosnippet>523</a>            <span class="self">self</span>.request_timeout,
+<a href=#524 id=524 data-nosnippet>524</a>            <span class="self">self</span>.settings.clone(),
+<a href=#525 id=525 data-nosnippet>525</a>        )<span class="question-mark">?</span>;
+<a href=#526 id=526 data-nosnippet>526</a>        <span class="kw">let </span>exports = Arc::new(<span class="kw">crate</span>::tenancy::TenantExports::new(
+<a href=#527 id=527 data-nosnippet>527</a>            context.tenancy().clone(),
+<a href=#528 id=528 data-nosnippet>528</a>            <span class="self">self</span>.move_setup.clone(),
+<a href=#529 id=529 data-nosnippet>529</a>            context.jobs(),
+<a href=#530 id=530 data-nosnippet>530</a>            context.outbox()<span class="question-mark">?</span>,
+<a href=#531 id=531 data-nosnippet>531</a>            <span class="self">self</span>.export_days,
+<a href=#532 id=532 data-nosnippet>532</a>        ));
+<a href=#533 id=533 data-nosnippet>533</a>        <span class="self">self</span>.exports = <span class="prelude-val">Some</span>(exports.clone());
+<a href=#534 id=534 data-nosnippet>534</a>        context.provide::&lt;<span class="kw">crate</span>::tenancy::TenantExports&gt;(exports)<span class="question-mark">?</span>;
+<a href=#535 id=535 data-nosnippet>535</a>        <span class="kw">let </span>backups = Arc::new(<span class="kw">crate</span>::backup::scheduled::ScheduledBackups::new(
+<a href=#536 id=536 data-nosnippet>536</a>            context.tenancy().clone(),
+<a href=#537 id=537 data-nosnippet>537</a>            <span class="self">self</span>.move_setup.clone(),
+<a href=#538 id=538 data-nosnippet>538</a>            <span class="self">self</span>.backup_config,
+<a href=#539 id=539 data-nosnippet>539</a>        ));
+<a href=#540 id=540 data-nosnippet>540</a>        <span class="self">self</span>.backups = <span class="prelude-val">Some</span>(backups.clone());
+<a href=#541 id=541 data-nosnippet>541</a>        context.provide::&lt;<span class="kw">crate</span>::backup::scheduled::ScheduledBackups&gt;(backups)<span class="question-mark">?</span>;
+<a href=#542 id=542 data-nosnippet>542</a>        <span class="kw">let </span>runs = Arc::new(<span class="kw">crate</span>::tenancy::migration_runs::MigrationRuns::new(
+<a href=#543 id=543 data-nosnippet>543</a>            context.tenancy().clone(),
+<a href=#544 id=544 data-nosnippet>544</a>            <span class="self">self</span>.move_setup.clone(),
+<a href=#545 id=545 data-nosnippet>545</a>            context.jobs(),
+<a href=#546 id=546 data-nosnippet>546</a>        ));
+<a href=#547 id=547 data-nosnippet>547</a>        <span class="self">self</span>.migration_runs = <span class="prelude-val">Some</span>(runs.clone());
+<a href=#548 id=548 data-nosnippet>548</a>        context.provide::&lt;<span class="kw">crate</span>::tenancy::PlacementMigrationQueue&gt;(Arc::new(
+<a href=#549 id=549 data-nosnippet>549</a>            <span class="kw">crate</span>::tenancy::PlacementMigrationQueue::new(runs),
+<a href=#550 id=550 data-nosnippet>550</a>        ))<span class="question-mark">?</span>;
+<a href=#551 id=551 data-nosnippet>551</a>        <span class="comment">// Một hệ cài đặt: cùng dịch vụ, thêm phạm vi theo cây, cache và luật chéo.
+<a href=#552 id=552 data-nosnippet>552</a>        </span>context.provide::&lt;<span class="kw">crate</span>::tenancy::SettingSystem&gt;(Arc::new(
+<a href=#553 id=553 data-nosnippet>553</a>            <span class="kw">crate</span>::tenancy::SettingSystem::new(settings.clone(), context.org_settings()),
+<a href=#554 id=554 data-nosnippet>554</a>        ))<span class="question-mark">?</span>;
+<a href=#555 id=555 data-nosnippet>555</a>        context.provide::&lt;<span class="kw">dyn </span><span class="kw">crate</span>::tenancy::TenantSettings&gt;(settings)<span class="question-mark">?</span>;
+<a href=#556 id=556 data-nosnippet>556</a>        context.provide::&lt;SecretKey&gt;(Arc::new(key))<span class="question-mark">?</span>;
+<a href=#557 id=557 data-nosnippet>557</a>        context.provide::&lt;<span class="kw">crate</span>::template::TemplateEngine&gt;(Arc::new(<span class="self">self</span>.templates.clone()))<span class="question-mark">?</span>;
+<a href=#558 id=558 data-nosnippet>558</a>        context.provide::&lt;PublicUrl&gt;(Arc::new(<span class="self">self</span>.public_url.clone()))<span class="question-mark">?</span>;
+<a href=#559 id=559 data-nosnippet>559</a>        <span class="self">self</span>.register(context)
+<a href=#560 id=560 data-nosnippet>560</a>    }
+<a href=#561 id=561 data-nosnippet>561</a>}
+<a href=#562 id=562 data-nosnippet>562</a>
+<a href=#563 id=563 data-nosnippet>563</a><span class="doccomment">/// The menu of the kernel module.
+<a href=#564 id=564 data-nosnippet>564</a></span><span class="kw">fn </span>navigation() -&gt; <span class="kw">crate</span>::module::navigation::Navigation {
+<a href=#565 id=565 data-nosnippet>565</a>    <span class="kw">use </span><span class="kw">crate</span>::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
+<a href=#566 id=566 data-nosnippet>566</a>    <span class="kw">use </span><span class="kw">crate</span>::tenancy::{PLACEMENTS_READ, TENANTS_READ};
+<a href=#567 id=567 data-nosnippet>567</a>    Navigation::default()
+<a href=#568 id=568 data-nosnippet>568</a>        .group(NavGroup::new(<span class="string">"home"</span>, <span class="string">"Home"</span>, <span class="string">"home"</span>, <span class="number">10</span>))
+<a href=#569 id=569 data-nosnippet>569</a>        .group(NavGroup::new(<span class="string">"settings"</span>, <span class="string">"Settings"</span>, <span class="string">"gear"</span>, <span class="number">110</span>))
+<a href=#570 id=570 data-nosnippet>570</a>        .group(NavGroup::new(<span class="string">"platform"</span>, <span class="string">"Platform"</span>, <span class="string">"server"</span>, <span class="number">200</span>).platform())
+<a href=#571 id=571 data-nosnippet>571</a>        .item(
+<a href=#572 id=572 data-nosnippet>572</a>            NavItem::new(<span class="string">"home.dashboard"</span>, <span class="string">"home"</span>, <span class="string">"Overview"</span>, <span class="number">10</span>)
+<a href=#573 id=573 data-nosnippet>573</a>                .mobile(MobilePlacement::Primary, <span class="number">10</span>),
+<a href=#574 id=574 data-nosnippet>574</a>        )
+<a href=#575 id=575 data-nosnippet>575</a>        .item(
+<a href=#576 id=576 data-nosnippet>576</a>            NavItem::new(<span class="string">"home.work"</span>, <span class="string">"home"</span>, <span class="string">"Work and activity"</span>, <span class="number">20</span>)
+<a href=#577 id=577 data-nosnippet>577</a>                .counter(<span class="string">"work"</span>)
+<a href=#578 id=578 data-nosnippet>578</a>                .mobile(MobilePlacement::Primary, <span class="number">20</span>),
+<a href=#579 id=579 data-nosnippet>579</a>        )
+<a href=#580 id=580 data-nosnippet>580</a>        .item(NavItem::new(<span class="string">"settings.general"</span>, <span class="string">"settings"</span>, <span class="string">"General"</span>, <span class="number">10</span>).permissions(<span class="kw-2">&amp;</span>[
+<a href=#581 id=581 data-nosnippet>581</a>            <span class="kw">crate</span>::ops::module_catalog::MODULES_READ,
+<a href=#582 id=582 data-nosnippet>582</a>            <span class="kw">crate</span>::tenancy::SETTINGS_MANAGE,
+<a href=#583 id=583 data-nosnippet>583</a>        ]))
+<a href=#584 id=584 data-nosnippet>584</a>        .item(
+<a href=#585 id=585 data-nosnippet>585</a>            NavItem::new(<span class="string">"platform.tenants"</span>, <span class="string">"platform"</span>, <span class="string">"Tenants"</span>, <span class="number">10</span>)
+<a href=#586 id=586 data-nosnippet>586</a>                .permissions(<span class="kw-2">&amp;</span>[TENANTS_READ]),
+<a href=#587 id=587 data-nosnippet>587</a>        )
+<a href=#588 id=588 data-nosnippet>588</a>        .item(
+<a href=#589 id=589 data-nosnippet>589</a>            NavItem::new(<span class="string">"platform.fleet"</span>, <span class="string">"platform"</span>, <span class="string">"Databases"</span>, <span class="number">40</span>)
+<a href=#590 id=590 data-nosnippet>590</a>                .permissions(<span class="kw-2">&amp;</span>[PLACEMENTS_READ])
+<a href=#591 id=591 data-nosnippet>591</a>                .mobile(MobilePlacement::Hidden, <span class="number">40</span>),
+<a href=#592 id=592 data-nosnippet>592</a>        )
+<a href=#593 id=593 data-nosnippet>593</a>        .item(
+<a href=#594 id=594 data-nosnippet>594</a>            NavItem::new(<span class="string">"platform.health"</span>, <span class="string">"platform"</span>, <span class="string">"Health"</span>, <span class="number">50</span>).permissions(<span class="kw-2">&amp;</span>[TENANTS_READ]),
+<a href=#595 id=595 data-nosnippet>595</a>        )
+<a href=#596 id=596 data-nosnippet>596</a>}
+<a href=#597 id=597 data-nosnippet>597</a>
+<a href=#598 id=598 data-nosnippet>598</a><span class="doccomment">/// The kernel module's migrations, in order.
+<a href=#599 id=599 data-nosnippet>599</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>migrations() -&gt; Vec&lt;Box&lt;<span class="kw">dyn </span><span class="kw">crate</span>::migration::Migration&gt;&gt; {
+<a href=#600 id=600 data-nosnippet>600</a>    <span class="macro">vec!</span>[
+<a href=#601 id=601 data-nosnippet>601</a>        Box::new(schema::CreateKernel),
+<a href=#602 id=602 data-nosnippet>602</a>        Box::new(schema::AddTenantLease),
+<a href=#603 id=603 data-nosnippet>603</a>        Box::new(schema::ApprovalPendingUnique),
+<a href=#604 id=604 data-nosnippet>604</a>        Box::new(schema::DeadDeliveriesPage),
+<a href=#605 id=605 data-nosnippet>605</a>        Box::new(schema::TenantPath),
+<a href=#606 id=606 data-nosnippet>606</a>        Box::new(schema::RequestLogAccess),
+<a href=#607 id=607 data-nosnippet>607</a>        Box::new(schema::RetainedDataKeys),
+<a href=#608 id=608 data-nosnippet>608</a>        Box::new(schema::ShareLifecycle),
+<a href=#609 id=609 data-nosnippet>609</a>    ]
+<a href=#610 id=610 data-nosnippet>610</a>}
+<a href=#611 id=611 data-nosnippet>611</a>
+<a href=#612 id=612 data-nosnippet>612</a><span class="doccomment">/// Staff of the platform tenant enter another tenant with the `Autoxide-Tenant` header. Permissions
+<a href=#613 id=613 data-nosnippet>613</a>/// keep the same permission names they already have in the target tenant.
+<a href=#614 id=614 data-nosnippet>614</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>TENANTS_OPERATE: Permission = Permission::new(
+<a href=#615 id=615 data-nosnippet>615</a>    <span class="string">"kernel.tenants.operate"</span>,
+<a href=#616 id=616 data-nosnippet>616</a>    <span class="string">"Act inside another tenant with the header `Autoxide-Tenant` (platform staff only: it works \
+<a href=#617 id=617 data-nosnippet>617</a>     only for accounts of the platform tenant)."</span>,
+<a href=#618 id=618 data-nosnippet>618</a>)
+<a href=#619 id=619 data-nosnippet>619</a>.with_risk(<span class="kw">crate</span>::access::Risk::SensitiveData);
+<a href=#620 id=620 data-nosnippet>620</a>
+<a href=#621 id=621 data-nosnippet>621</a><span class="doccomment">/// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`, already read by the kernel settings (read before modules).
+<a href=#622 id=622 data-nosnippet>622</a></span><span class="kw">fn </span>request_timeout(reader: <span class="kw-2">&amp;</span>ConfigReader&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;u64&gt; {
+<a href=#623 id=623 data-nosnippet>623</a>    reader
+<a href=#624 id=624 data-nosnippet>624</a>        .values()
+<a href=#625 id=625 data-nosnippet>625</a>        .iter()
+<a href=#626 id=626 data-nosnippet>626</a>        .find(|value| value.setting.name == <span class="string">"AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS"</span>)
+<a href=#627 id=627 data-nosnippet>627</a>        .and_then(|value| value.display_value().trim().parse().ok())
+<a href=#628 id=628 data-nosnippet>628</a>}
+<a href=#629 id=629 data-nosnippet>629</a>
+<a href=#630 id=630 data-nosnippet>630</a><span class="doccomment">/// The server runs in production: its public URL (`AUTOXIDE_HTTP_PUBLIC_URL`) is `https://` — the same test that turns
+<a href=#631 id=631 data-nosnippet>631</a>/// HSTS on by default. A development machine has no public URL or an `http://` one.
+<a href=#632 id=632 data-nosnippet>632</a></span><span class="comment">//
+<a href=#633 id=633 data-nosnippet>633</a>// Đứng sau proxy (`AUTOXIDE_HTTP_CLIENT_IP_HEADER`) hay bind `0.0.0.0` không tính là production: test và ảnh Docker
+<a href=#634 id=634 data-nosnippet>634</a>// `demo` dùng cả hai; đường triển khai chính thức (`compose.yml`, Secret Kubernetes, systemd) đã bắt buộc
+<a href=#635 id=635 data-nosnippet>635</a>// `AUTOXIDE_SECRET_KEY`.
+<a href=#636 id=636 data-nosnippet>636</a></span><span class="kw">fn </span>production(reader: <span class="kw-2">&amp;</span>ConfigReader&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
+<a href=#637 id=637 data-nosnippet>637</a>    reader.configured(<span class="kw-2">&amp;</span><span class="kw">crate</span>::public_url::PUBLIC_URL).is_some_and(<span class="kw">crate</span>::public_url::is_https)
+<a href=#638 id=638 data-nosnippet>638</a>}
+<a href=#639 id=639 data-nosnippet>639</a>
+<a href=#640 id=640 data-nosnippet>640</a><span class="doccomment">/// The kernel settings (read before modules) set `AUTOXIDE_TENANCY_MODE=multi`.
+<a href=#641 id=641 data-nosnippet>641</a></span><span class="kw">fn </span>multi_tenant(reader: <span class="kw-2">&amp;</span>ConfigReader&lt;<span class="lifetime">'_</span>&gt;) -&gt; bool {
+<a href=#642 id=642 data-nosnippet>642</a>    reader.values().iter().any(|value| {
+<a href=#643 id=643 data-nosnippet>643</a>        value.setting.name == <span class="string">"AUTOXIDE_TENANCY_MODE" </span>&amp;&amp; value.display_value().trim() == <span class="string">"multi"
+<a href=#644 id=644 data-nosnippet>644</a>    </span>})
+<a href=#645 id=645 data-nosnippet>645</a>}
 </code></pre></div></section></main></body></html>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.2.0</title>
+        <title>MCP tools - Autoxide documentation v0.3.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-765fc1ad.js";
+            window.path_to_searchindex_js = "../searchindex-05d4ebb2.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-40164c62.js"></script>
+        <script src="../toc-45bb1520.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.2.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.3.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -204,6 +204,7 @@
 <li><strong><code>auth.create_role</code></strong> (changes data): Create a role that grants the listed permissions (see <code>list_permissions</code>).</li>
 <li><strong><code>auth.create_scim_group_mapping</code></strong> (changes data): Give every member of a SCIM group a role at a unit, now and as members come and go. Members whose voucher could not give the role wait for <code>approve_scim_group_member</code>.</li>
 <li><strong><code>auth.create_service_account</code></strong> (changes data): Create a service account with no role; give it roles with <code>set_memberships</code> (never <code>admin</code> or a role that requires two-step sign-in). A person creates its API keys over REST. At most 50 per tenant.</li>
+<li><strong><code>auth.delete_end_user</code></strong> (destructive): Delete an end-user account and everything it owns, when the person asks to have their data deleted; data other modules keep is deleted shortly after. This cannot be undone: to only stop them signing in, use <code>update_end_user</code> with <code>disabled: true</code>. Needs the permission for the whole tenant and a recent sign-in, which an API key cannot confirm.</li>
 <li><strong><code>auth.delete_oidc_provider</code></strong> (destructive): Remove a sign-in provider from this tenant, with every account link to it.</li>
 <li><strong><code>auth.delete_role</code></strong> (destructive): Delete a role; users who had it lose its permissions. You can only delete a role you could take away: you have its permissions as widely, and every permission it bans (<code>auth.role_beyond_you</code>). The built-in <code>admin</code> role cannot be deleted.</li>
 <li><strong><code>auth.delete_scim_group_mapping</code></strong> (destructive): Delete a group mapping rule: members keep no role that only this rule gave.</li>
@@ -212,12 +213,14 @@
 <li><strong><code>auth.end_my_role_activation</code></strong> (changes data): End one of your role activations early (a pending one is cancelled). Ending one already over changes nothing. Needs a password session.</li>
 <li><strong><code>auth.end_user_sessions</code></strong> (destructive): Sign a user out everywhere: ends all their sessions and app approvals, and their access tokens stop working at once. Their API keys and SCIM tokens stay; to cut those too, disable the account. You need every permission the user has.</li>
 <li><strong><code>auth.get_end_user</code></strong> (read-only): Get one end-user account (email is masked without <code>auth.read_personal</code>).</li>
+<li><strong><code>auth.get_identity_verification</code></strong> (read-only): Whether and how an identity provider verified who you are (methods, provider, when); an empty list when it was not. Never an identification number or a name.</li>
 <li><strong><code>auth.get_my_role_activation</code></strong> (read-only): Get one of your role activations.</li>
 <li><strong><code>auth.get_oidc_provider</code></strong> (read-only): Get one sign-in provider (the client secret is never returned).</li>
 <li><strong><code>auth.get_phone</code></strong> (read-only): Your phone number: the verified one (SMS to your account go there) and the one waiting for its code.</li>
 <li><strong><code>auth.get_role</code></strong> (read-only): Get one role.</li>
 <li><strong><code>auth.get_service_account</code></strong> (read-only): Get one service account. Its roles: <code>list_memberships</code> with its id as <code>user_id</code>.</li>
 <li><strong><code>auth.get_user</code></strong> (read-only): Get one user account (email is masked without <code>auth.read_personal</code>). Its roles: <code>get_user_roles</code>.</li>
+<li><strong><code>auth.get_user_identity_verification</code></strong> (read-only): Whether and how the identity of a user (staff or end user) was verified; an empty list when it was not.</li>
 <li><strong><code>auth.get_user_memberships</code></strong> (read-only): List the organization units one user works in, with the roles there (one entry per unit, by unit id).</li>
 <li><strong><code>auth.get_user_phone</code></strong> (read-only): A user’s phone number (verified and waiting). Needs <code>auth.read_personal</code> as well.</li>
 <li><strong><code>auth.get_user_roles</code></strong> (read-only): List the roles of a user (<code>id</code> is the user’s id), by name; follow <code>pagination.next_cursor</code> for more.</li>
@@ -247,6 +250,7 @@
 <li><strong><code>auth.mark_emergency_account</code></strong> (changes data): Mark an account as an emergency (break-glass) account: every sign-in of it is then reported to every administrator. The account must hold the built-in <code>admin</code> role at the root unit. You need every permission, a password session and a recent confirmation of who you are.</li>
 <li><strong><code>auth.remove_guardrail</code></strong> (destructive): Remove the guardrail this tenant set for a tenant below it.</li>
 <li><strong><code>auth.remove_phone</code></strong> (destructive): Remove your phone number (verified and waiting); no SMS goes to your account afterwards. Needs a password session.</li>
+<li><strong><code>auth.remove_user_identity_verification</code></strong> (destructive): Remove a user’s identity verifications, or only the one by <code>method</code>: they stop counting at once; the provider is not told. You need every permission the user has.</li>
 <li><strong><code>auth.remove_user_passkey</code></strong> (destructive): Remove one passkey of a user (ids from <code>list_user_passkeys</code>). You need every permission the user has.</li>
 <li><strong><code>auth.remove_user_passkeys</code></strong> (destructive): Remove every passkey of a user, e.g. after they lost a device. They can still sign in another way, and register new passkeys. You need every permission the user has.</li>
 <li><strong><code>auth.remove_user_phone</code></strong> (destructive): Remove a user’s phone number (verified and waiting). You need every permission the user has.</li>
@@ -271,6 +275,7 @@
 <li><strong><code>auth.update_oidc_provider</code></strong> (changes data): Change a sign-in provider of this tenant (name, issuer, client, redirect pages, allowed email domains, sign-up, default role, enabled). Its default role must be one you could give yourself (<code>auth.role_beyond_you</code>).</li>
 <li><strong><code>auth.update_service_account</code></strong> (changes data): Rename, disable or enable a service account. Disabling revokes all its API keys at once.</li>
 <li><strong><code>auth.update_user</code></strong> (changes data): Rename, disable or enable a user account. Disabling signs the user out everywhere; the last active administrator cannot be disabled.</li>
+<li><strong><code>auth.verify_user_identity_in_person</code></strong> (changes data): Record that you, a person on staff, compared a user’s identity documents with the person in front of you. Takes only the kind of document. Not for yourself. Needs a password session and every permission the user has.</li>
 <li><strong><code>auth.whoami</code></strong> (read-only): Get the calling user (id, email, name) and the permissions they hold. Start here to learn what you may do.</li>
 <li><strong><code>files.cancel_upload</code></strong> (destructive): Cancel an upload that is not completed; what was sent is removed. Same access as <code>files.get_upload</code>.</li>
 <li><strong><code>files.complete_upload</code></strong> (changes data): Complete an upload once its bytes were sent: the server checks the size, the SHA-256 (if declared) and the real type read from the content, then creates the file. A one-part upload answers with <code>status</code> <code>completed</code> and the <code>file</code>; a larger one with <code>completing</code> — call <code>files.get_upload</code> until it is <code>completed</code> or <code>failed</code>. Calling it again does not do it twice. Same access as <code>files.get_upload</code>.</li>
@@ -450,10 +455,10 @@
 <li><strong><code>privacy.create_dossier</code></strong> (changes data): Start a processing register or impact assessment dossier as a draft; <code>prefill: true</code> drafts items from the declared purposes, the processors register and retention periods.</li>
 <li><strong><code>privacy.create_purpose</code></strong> (changes data): Declare a processing purpose with the first version of its notice.</li>
 <li><strong><code>privacy.delete_dossier</code></strong> (destructive): Discard a draft dossier (a completed version is never deleted).</li>
-<li><strong><code>privacy.erase_subject</code></strong> (changes data): Erase a data subject without an account: their identifier, birth date and current consents; the consent history stays under the bare id as proof.</li>
+<li><strong><code>privacy.erase_subject</code></strong> (changes data): Erase a data subject without an account: what every other module holds about them, then their identifier, birth date and current consents; the consent history stays under the bare id as proof. If a module fails, call again to finish.</li>
 <li><strong><code>privacy.export_dossier</code></strong> (read-only): Export one dossier version item by item, with the legal name and basis of each item and the required items still missing.</li>
 <li><strong><code>privacy.export_privacy_request_data</code></strong> (changes data): Export the data of the subject of an open <code>access</code> or <code>provide</code> request, one entry per module. Recorded in the audit log.</li>
-<li><strong><code>privacy.export_subject</code></strong> (read-only): Export what the module keeps about a data subject without an account: kind, birth date, consent history.</li>
+<li><strong><code>privacy.export_subject</code></strong> (changes data): Export everything held about a data subject without an account: kind, birth date, consent history, their requests, and what every other module holds. Recorded in the audit log.</li>
 <li><strong><code>privacy.extend_privacy_request</code></strong> (changes data): Extend the deadline of a request, once; the reason is told to the subject.</li>
 <li><strong><code>privacy.finalize_dossier</code></strong> (changes data): Complete a draft dossier once every required item is filled in; it no longer changes afterwards.</li>
 <li><strong><code>privacy.get_breach</code></strong> (read-only): Get a personal data breach with its notification deadlines.</li>

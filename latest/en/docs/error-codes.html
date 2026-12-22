@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.2.0</title>
+        <title>Error codes - Autoxide documentation v0.3.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-765fc1ad.js";
+            window.path_to_searchindex_js = "../searchindex-05d4ebb2.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-40164c62.js"></script>
+        <script src="../toc-45bb1520.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.2.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.3.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -336,6 +336,7 @@
 <tr><td><a id="kernel.stream_slow_client"></a><code>kernel.stream_slow_client</code></td><td><a href="#status-503">503</a></td><td>The stream was closed because your client did not read events fast enough. Reconnect with <code>Last-Event-ID</code> set to the last event you received.</td></tr>
 <tr><td><a id="kernel.stream_too_many"></a><code>kernel.stream_too_many</code></td><td><a href="#status-429">429</a></td><td>Too many event streams are open ({limit}). Close some before opening another.</td></tr>
 <tr><td><a id="kernel.stream_unknown_event"></a><code>kernel.stream_unknown_event</code></td><td><a href="#status-422">422</a></td><td>Event <code>{name}</code> does not exist or cannot be streamed. The module catalog (<code>GET /api/v1/kernel/modules</code>) lists each event with its <code>stream_permission</code>.</td></tr>
+<tr><td><a id="kernel.subject_data_failed"></a><code>kernel.subject_data_failed</code></td><td><a href="#status-503">503</a></td><td>These modules could not finish with the data they hold about this person: {modules}. Send the request again; modules already done are not affected.</td></tr>
 <tr><td><a id="kernel.tenant_key_not_initialized"></a><code>kernel.tenant_key_not_initialized</code></td><td><a href="#status-500">500</a></td><td>Tenant {tenant} has no key yet. Run <code>{program} keys init</code>.</td></tr>
 <tr><td><a id="kernel.version_changed"></a><code>kernel.version_changed</code></td><td><a href="#status-412">412</a></td><td>The record changed since you read it. Read it again, reapply your change, and pass the new <code>version</code>.</td></tr>
 <tr><td><a id="length_required"></a><code>length_required</code></td><td><a href="#status-411">411</a></td><td><em>Varies with the cause.</em> The request has a body but no <code>Content-Length</code>.</td></tr>
@@ -545,7 +546,9 @@
 <tr><td><a id="auth.home_account_required"></a><code>auth.home_account_required</code></td><td><a href="#status-403">403</a></td><td>Only a staff account of this tenant can do this; you entered it through a delegation or support access. Sign in with an account of this tenant.</td></tr>
 <tr><td><a id="auth.identity_last_method"></a><code>auth.identity_last_method</code></td><td><a href="#status-409">409</a></td><td>This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first.</td></tr>
 <tr><td><a id="auth.identity_not_found"></a><code>auth.identity_not_found</code></td><td><a href="#status-404">404</a></td><td>You have no sign-in link with id <code>{id}</code>.</td></tr>
+<tr><td><a id="auth.identity_self_verification"></a><code>auth.identity_self_verification</code></td><td><a href="#status-403">403</a></td><td>You cannot verify your own identity. Ask another member of staff to check your documents.</td></tr>
 <tr><td><a id="auth.identity_taken"></a><code>auth.identity_taken</code></td><td><a href="#status-409">409</a></td><td>This sign-in is already linked to another account. Remove it there first.</td></tr>
+<tr><td><a id="auth.identity_verification_not_found"></a><code>auth.identity_verification_not_found</code></td><td><a href="#status-404">404</a></td><td>The user has no identity verification by the method <code>{method}</code>. See <code>GET /api/v1/auth/users/{id}/identity-verification</code> for the methods.</td></tr>
 <tr><td><a id="auth.invalid_api_key"></a><code>auth.invalid_api_key</code></td><td><a href="#status-401">401</a></td><td>The API key is unknown or was revoked. Check that the whole key was sent, or create a new one.</td></tr>
 <tr><td><a id="auth.invalid_credentials"></a><code>auth.invalid_credentials</code></td><td><a href="#status-401">401</a></td><td>The email or password is incorrect.</td></tr>
 <tr><td><a id="auth.invalid_email_change_report_token"></a><code>auth.invalid_email_change_report_token</code></td><td><a href="#status-400">400</a></td><td>This link is unknown, expired or already used.</td></tr>
@@ -607,7 +610,7 @@
 <tr><td><a id="auth.passkeys_disabled"></a><code>auth.passkeys_disabled</code></td><td><a href="#status-403">403</a></td><td>Passkey sign-in is not enabled here. The server’s operator turns it on with AUTOXIDE_AUTH_PASSKEY_RP_ID, or the tenant with the setting <code>auth.passkey_rp_id</code>.</td></tr>
 <tr><td><a id="auth.password_already_set"></a><code>auth.password_already_set</code></td><td><a href="#status-409">409</a></td><td>This account already has a password. Only its owner can change it, or reset it by email.</td></tr>
 <tr><td><a id="auth.permission_beyond_you"></a><code>auth.permission_beyond_you</code></td><td><a href="#status-403">403</a></td><td>You cannot give a role permission <code>{permission}</code> (or give it more widely, lift a ban on it, take it away, narrow it or ban it): you do not have it that widely yourself. Ask someone who has it.</td></tr>
-<tr><td><a id="auth.phone_already_verified"></a><code>auth.phone_already_verified</code></td><td><a href="#status-409">409</a></td><td>This number is already the verified phone number of your account.</td></tr>
+<tr><td><a id="auth.phone_already_verified"></a><code>auth.phone_already_verified</code></td><td><a href="#status-409">409</a></td><td>You already verified this phone number for your account.</td></tr>
 <tr><td><a id="auth.phone_code_throttled"></a><code>auth.phone_code_throttled</code></td><td><a href="#status-429">429</a></td><td>Too many verification codes were sent for this account, to this number, or by this tenant. Wait {seconds} seconds, then try again.</td></tr>
 <tr><td><a id="auth.phone_confirm_throttled"></a><code>auth.phone_confirm_throttled</code></td><td><a href="#status-429">429</a></td><td>Too many wrong phone verification codes for this account. Wait {seconds} seconds, then try again.</td></tr>
 <tr><td><a id="auth.phone_not_pending"></a><code>auth.phone_not_pending</code></td><td><a href="#status-409">409</a></td><td>No phone number is waiting for a code. Add one with <code>PUT /api/v1/auth/me/phone</code>; a code is sent to it.</td></tr>
@@ -861,6 +864,7 @@
 <tr><td><a id="privacy.subject_id_taken"></a><code>privacy.subject_id_taken</code></td><td><a href="#status-409">409</a></td><td>Id <code>{id}</code> already names another data subject of this tenant, or an erased one.</td></tr>
 <tr><td><a id="privacy.subject_is_user"></a><code>privacy.subject_is_user</code></td><td><a href="#status-409">409</a></td><td>Data subject <code>{id}</code> is a user account: export or delete its data through the account (<code>GET /api/v1/auth/me/export</code>, account deletion).</td></tr>
 <tr><td><a id="privacy.subject_not_found"></a><code>privacy.subject_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no data subject <code>{id}</code>. Find or register it with <code>POST /api/v1/privacy/subjects/resolve</code>.</td></tr>
+<tr><td><a id="privacy.subject_without_account"></a><code>privacy.subject_without_account</code></td><td><a href="#status-409">409</a></td><td>The subject <code>{id}</code> of this request has no account. Export their data with <code>POST /api/v1/privacy/subjects/{id}/export</code>.</td></tr>
 <tr><td><a id="privacy.too_many_open_requests"></a><code>privacy.too_many_open_requests</code></td><td><a href="#status-429">429</a></td><td>You already have {max} open requests. Wait for an answer to them before making another.</td></tr>
 </tbody>
 </table>

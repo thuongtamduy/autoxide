@@ -67,7 +67,7 @@
 <a href=#67 id=67 data-nosnippet>67</a>    <span class="kw">let </span>module = tool.name().split(<span class="string">'.'</span>).next().unwrap_or_default();
 <a href=#68 id=68 data-nosnippet>68</a>    <span class="comment">// Thứ tự như REST: khách chỉ đọc (trạng thái khách — REST từ chối ngay lúc lấy khách của request), module
 <a href=#69 id=69 data-nosnippet>69</a>    // ngoài gói, chỉ đọc do thuê bao; hết lượng request (`call_tool`) kiểm sau cùng.
-<a href=#70 id=70 data-nosnippet>70</a>    </span><span class="kw">if </span>tenant.read_only() &amp;&amp; !tool.is_read_only() {
+<a href=#70 id=70 data-nosnippet>70</a>    </span><span class="kw">if </span>tenant.read_only() &amp;&amp; !tool.runs_while_read_only() {
 <a href=#71 id=71 data-nosnippet>71</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="kw">crate</span>::tenancy::errors::tenant_read_only());
 <a href=#72 id=72 data-nosnippet>72</a>    }
 <a href=#73 id=73 data-nosnippet>73</a>    <span class="comment">// Gói của khách không có module của tool: cùng lỗi như REST.
@@ -76,9 +76,9 @@
 <a href=#76 id=76 data-nosnippet>76</a>        <span class="macro">metrics::counter!</span>(<span class="string">"entitlement_denials_total"</span>, <span class="string">"kind" </span>=&gt; <span class="string">"module"</span>).increment(<span class="number">1</span>);
 <a href=#77 id=77 data-nosnippet>77</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="kw">crate</span>::entitlement::module_not_enabled(module));
 <a href=#78 id=78 data-nosnippet>78</a>    }
-<a href=#79 id=79 data-nosnippet>79</a>    <span class="comment">// Khách chỉ đọc (trạng thái khách hay thuê bao): tool đọc vẫn chạy, tool ghi nhận cùng lỗi
-<a href=#80 id=80 data-nosnippet>80</a>    // như REST.
-<a href=#81 id=81 data-nosnippet>81</a>    </span><span class="kw">if </span>plan_read_only &amp;&amp; !tool.is_read_only() {
+<a href=#79 id=79 data-nosnippet>79</a>    <span class="comment">// Khách chỉ đọc (trạng thái khách hay thuê bao): tool đọc và tool đánh dấu `allowed_while_read_only` vẫn chạy, tool
+<a href=#80 id=80 data-nosnippet>80</a>    // ghi khác nhận cùng lỗi như REST.
+<a href=#81 id=81 data-nosnippet>81</a>    </span><span class="kw">if </span>plan_read_only &amp;&amp; !tool.runs_while_read_only() {
 <a href=#82 id=82 data-nosnippet>82</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="kw">crate</span>::tenancy::errors::tenant_read_only());
 <a href=#83 id=83 data-nosnippet>83</a>    }
 <a href=#84 id=84 data-nosnippet>84</a>    <span class="prelude-val">Ok</span>(())

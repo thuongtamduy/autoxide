@@ -4,85 +4,87 @@
 <a href=#4 id=4 data-nosnippet>4</a>//!
 <a href=#5 id=5 data-nosnippet>5</a>//! - The tenant's plan lacks the module: 403 `module_not_enabled`;
 <a href=#6 id=6 data-nosnippet>6</a>//! - the tenant is read-only due to its subscription (suspended / cancelled): write requests (`POST`,
-<a href=#7 id=7 data-nosnippet>7</a>//!   `PUT`, `PATCH`, `DELETE`) get 403 `tenant_read_only`; reads still pass;
-<a href=#8 id=8 data-nosnippet>8</a>//! - the tenant's `kernel.api_requests` quota is used up: 429 `quota_exhausted`.
-<a href=#9 id=9 data-nosnippet>9</a>//!
-<a href=#10 id=10 data-nosnippet>10</a>//! In this order, the same as MCP: refusals that do not go away by waiting come before the 429.
-<a href=#11 id=11 data-nosnippet>11</a>//!
-<a href=#12 id=12 data-nosnippet>12</a>//! Only signed-in callers are counted and held to the quota, against the tenant they act in (see
-<a href=#13 id=13 data-nosnippet>13</a>//! `tenant_rate_limit::budget_tenant`); a request refused by the rate limit per tenant is not counted. The request's tenant
-<a href=#14 id=14 data-nosnippet>14</a>//! for the plan checks is resolved with the same extractor the handlers use (the result is cached in the
-<a href=#15 id=15 data-nosnippet>15</a>//! request, so handlers do not resolve it again). If it cannot be resolved (a public route without a
-<a href=#16 id=16 data-nosnippet>16</a>//! tenant...), the request passes through: the handler returns its own error.
-<a href=#17 id=17 data-nosnippet>17</a>
-<a href=#18 id=18 data-nosnippet>18</a></span><span class="kw">use </span>axum::extract::Request;
-<a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>axum::http::Method;
-<a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span>axum::middleware::Next;
-<a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span>axum::response::{IntoResponse, Response};
-<a href=#22 id=22 data-nosnippet>22</a>
-<a href=#23 id=23 data-nosnippet>23</a><span class="kw">use </span><span class="kw">crate</span>::entitlement::{EntitlementsHandle, TenantAccess, module_not_enabled};
-<a href=#24 id=24 data-nosnippet>24</a>
-<a href=#25 id=25 data-nosnippet>25</a><span class="doccomment">/// Marks a request already counted for `kernel.api_requests`.
-<a href=#26 id=26 data-nosnippet>26</a></span><span class="attr">#[derive(Clone, Copy)]
-<a href=#27 id=27 data-nosnippet>27</a></span><span class="kw">struct </span>Counted;
-<a href=#28 id=28 data-nosnippet>28</a>
-<a href=#29 id=29 data-nosnippet>29</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>gate(
-<a href=#30 id=30 data-nosnippet>30</a>    entitlements: EntitlementsHandle,
-<a href=#31 id=31 data-nosnippet>31</a>    module: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
-<a href=#32 id=32 data-nosnippet>32</a>    always_enabled: bool,
-<a href=#33 id=33 data-nosnippet>33</a>    request: Request,
-<a href=#34 id=34 data-nosnippet>34</a>    next: Next,
-<a href=#35 id=35 data-nosnippet>35</a>) -&gt; Response {
-<a href=#36 id=36 data-nosnippet>36</a>    <span class="kw">if </span>!entitlements.is_enforced() {
-<a href=#37 id=37 data-nosnippet>37</a>        <span class="kw">return </span>next.run(request).<span class="kw">await</span>;
-<a href=#38 id=38 data-nosnippet>38</a>    }
-<a href=#39 id=39 data-nosnippet>39</a>    <span class="kw">let </span>(<span class="kw-2">mut </span>parts, body) = request.into_parts();
-<a href=#40 id=40 data-nosnippet>40</a>    <span class="comment">// Khách chịu hạn mức `kernel.api_requests` của request này: chỉ người gọi đã xác thực, vào khách họ làm
-<a href=#41 id=41 data-nosnippet>41</a>    // việc (của mình hay khách đã uỷ quyền).
-<a href=#42 id=42 data-nosnippet>42</a>    // Request ẩn danh nêu tên khách không làm cạn, cũng không bị chặn bởi, lượng của khách đó; nhân sự nền tảng
-<a href=#43 id=43 data-nosnippet>43</a>    // và quyền hỗ trợ cũng vậy, để hỗ trợ được khách đã hết lượng. Lệnh trong một lô ghi mang dấu của lô: lô
-<a href=#44 id=44 data-nosnippet>44</a>    // tính một lần.
-<a href=#45 id=45 data-nosnippet>45</a>    </span><span class="kw">let </span>budget = <span class="kw">if </span>parts.extensions.get::&lt;Counted&gt;().is_some() {
-<a href=#46 id=46 data-nosnippet>46</a>        <span class="prelude-val">None
-<a href=#47 id=47 data-nosnippet>47</a>    </span>} <span class="kw">else </span>{
-<a href=#48 id=48 data-nosnippet>48</a>        <span class="kw">match </span><span class="kw">super</span>::tenant_rate_limit::signed_in(<span class="kw-2">&amp;mut </span>parts).<span class="kw">await </span>{
-<a href=#49 id=49 data-nosnippet>49</a>            <span class="prelude-val">Ok</span>(principal) =&gt; principal.as_ref().and_then(<span class="kw">super</span>::tenant_rate_limit::budget_tenant),
-<a href=#50 id=50 data-nosnippet>50</a>            <span class="prelude-val">Err</span>(error) =&gt; <span class="kw">return </span>error.into_response(),
-<a href=#51 id=51 data-nosnippet>51</a>        }
-<a href=#52 id=52 data-nosnippet>52</a>    };
-<a href=#53 id=53 data-nosnippet>53</a>    <span class="kw">if let </span><span class="prelude-val">Ok</span>(tenant) = <span class="kw">crate</span>::tenancy::request::tenant(<span class="kw-2">&amp;mut </span>parts).<span class="kw">await
-<a href=#54 id=54 data-nosnippet>54</a>        </span>&amp;&amp; !always_enabled
-<a href=#55 id=55 data-nosnippet>55</a>    {
-<a href=#56 id=56 data-nosnippet>56</a>        <span class="kw">let </span>snapshot = <span class="kw">match </span>entitlements.snapshot(tenant.id()).<span class="kw">await </span>{
-<a href=#57 id=57 data-nosnippet>57</a>            <span class="prelude-val">Ok</span>(snapshot) =&gt; snapshot,
-<a href=#58 id=58 data-nosnippet>58</a>            <span class="prelude-val">Err</span>(error) =&gt; <span class="kw">return </span>error.into_response(),
-<a href=#59 id=59 data-nosnippet>59</a>        };
-<a href=#60 id=60 data-nosnippet>60</a>        <span class="kw">if </span>!snapshot.has_module(module) {
-<a href=#61 id=61 data-nosnippet>61</a>            <span class="macro">metrics::counter!</span>(<span class="string">"entitlement_denials_total"</span>, <span class="string">"kind" </span>=&gt; <span class="string">"module"</span>).increment(<span class="number">1</span>);
-<a href=#62 id=62 data-nosnippet>62</a>            <span class="comment">// Trạng thái gói sẽ qua: lớp idempotency không giữ lời từ chối, gửi lại cùng key sau khi gói đổi thì chạy.
-<a href=#63 id=63 data-nosnippet>63</a>            </span><span class="kw">return </span><span class="kw">super</span>::idempotency::passing_refusal(module_not_enabled(module));
-<a href=#64 id=64 data-nosnippet>64</a>        }
-<a href=#65 id=65 data-nosnippet>65</a>        <span class="kw">let </span>writes = !<span class="macro">matches!</span>(parts.method, Method::GET | Method::HEAD | Method::OPTIONS);
-<a href=#66 id=66 data-nosnippet>66</a>        <span class="kw">if </span>writes &amp;&amp; snapshot.access == TenantAccess::ReadOnly {
-<a href=#67 id=67 data-nosnippet>67</a>            <span class="macro">metrics::counter!</span>(<span class="string">"entitlement_denials_total"</span>, <span class="string">"kind" </span>=&gt; <span class="string">"read_only"</span>).increment(<span class="number">1</span>);
-<a href=#68 id=68 data-nosnippet>68</a>            <span class="kw">return </span><span class="kw">super</span>::idempotency::passing_refusal(<span class="kw">crate</span>::tenancy::errors::tenant_read_only());
-<a href=#69 id=69 data-nosnippet>69</a>        }
-<a href=#70 id=70 data-nosnippet>70</a>    }
-<a href=#71 id=71 data-nosnippet>71</a>    <span class="comment">// Hết lượng request của kỳ (gói đặt mức tối đa): chặn mọi module, kể cả module nền; chỉ module của chính kernel
-<a href=#72 id=72 data-nosnippet>72</a>    // vẫn chạy (xem gói, khách, menu; đăng nhập là request ẩn danh nên không bị tính). Kiểm SAU các lỗi không tự hết
-<a href=#73 id=73 data-nosnippet>73</a>    // (module ngoài gói, khách chỉ đọc), cùng thứ tự với MCP: 429 hứa "thử lại sau là được".
-<a href=#74 id=74 data-nosnippet>74</a>    </span><span class="kw">if </span>!entitlements.quota_exempt(module)
-<a href=#75 id=75 data-nosnippet>75</a>        &amp;&amp; <span class="kw">let </span><span class="prelude-val">Some</span>(wait) = budget.and_then(|budget| entitlements.request_quota_wait(budget))
-<a href=#76 id=76 data-nosnippet>76</a>    {
-<a href=#77 id=77 data-nosnippet>77</a>        <span class="kw">return </span><span class="kw">crate</span>::entitlement::quota_exhausted(<span class="kw">crate</span>::entitlement::API_REQUESTS.key(), wait)
-<a href=#78 id=78 data-nosnippet>78</a>            .into_response();
-<a href=#79 id=79 data-nosnippet>79</a>    }
-<a href=#80 id=80 data-nosnippet>80</a>    <span class="comment">// Đếm khi request được cho qua (sau giới hạn theo khách ở lớp ngoài và các chốt của gói ở trên): request bị
-<a href=#81 id=81 data-nosnippet>81</a>    // từ chối không tiêu lượng của gói, nên agent retry qua 429 không đốt hạn mức.
-<a href=#82 id=82 data-nosnippet>82</a>    </span><span class="kw">if let </span><span class="prelude-val">Some</span>(budget) = budget {
-<a href=#83 id=83 data-nosnippet>83</a>        entitlements.count_request(budget);
-<a href=#84 id=84 data-nosnippet>84</a>        parts.extensions.insert(Counted);
-<a href=#85 id=85 data-nosnippet>85</a>    }
-<a href=#86 id=86 data-nosnippet>86</a>    next.run(Request::from_parts(parts, body)).<span class="kw">await
-<a href=#87 id=87 data-nosnippet>87</a></span>}
+<a href=#7 id=7 data-nosnippet>7</a>//!   `PUT`, `PATCH`, `DELETE`) get 403 `tenant_read_only`; reads still pass, and so do routes marked with
+<a href=#8 id=8 data-nosnippet>8</a>//!   `Routes::allowed_while_read_only` (what the law requires at any time);
+<a href=#9 id=9 data-nosnippet>9</a>//! - the tenant's `kernel.api_requests` quota is used up: 429 `quota_exhausted`.
+<a href=#10 id=10 data-nosnippet>10</a>//!
+<a href=#11 id=11 data-nosnippet>11</a>//! In this order, the same as MCP: refusals that do not go away by waiting come before the 429.
+<a href=#12 id=12 data-nosnippet>12</a>//!
+<a href=#13 id=13 data-nosnippet>13</a>//! Only signed-in callers are counted and held to the quota, against the tenant they act in (see
+<a href=#14 id=14 data-nosnippet>14</a>//! `tenant_rate_limit::budget_tenant`); a request refused by the rate limit per tenant is not counted. The request's tenant
+<a href=#15 id=15 data-nosnippet>15</a>//! for the plan checks is resolved with the same extractor the handlers use (the result is cached in the
+<a href=#16 id=16 data-nosnippet>16</a>//! request, so handlers do not resolve it again). If it cannot be resolved (a public route without a
+<a href=#17 id=17 data-nosnippet>17</a>//! tenant...), the request passes through: the handler returns its own error.
+<a href=#18 id=18 data-nosnippet>18</a>
+<a href=#19 id=19 data-nosnippet>19</a></span><span class="kw">use </span>axum::extract::Request;
+<a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span>axum::http::Method;
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span>axum::middleware::Next;
+<a href=#22 id=22 data-nosnippet>22</a><span class="kw">use </span>axum::response::{IntoResponse, Response};
+<a href=#23 id=23 data-nosnippet>23</a>
+<a href=#24 id=24 data-nosnippet>24</a><span class="kw">use </span><span class="kw">crate</span>::entitlement::{EntitlementsHandle, TenantAccess, module_not_enabled};
+<a href=#25 id=25 data-nosnippet>25</a>
+<a href=#26 id=26 data-nosnippet>26</a><span class="doccomment">/// Marks a request already counted for `kernel.api_requests`.
+<a href=#27 id=27 data-nosnippet>27</a></span><span class="attr">#[derive(Clone, Copy)]
+<a href=#28 id=28 data-nosnippet>28</a></span><span class="kw">struct </span>Counted;
+<a href=#29 id=29 data-nosnippet>29</a>
+<a href=#30 id=30 data-nosnippet>30</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>gate(
+<a href=#31 id=31 data-nosnippet>31</a>    entitlements: EntitlementsHandle,
+<a href=#32 id=32 data-nosnippet>32</a>    module: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#33 id=33 data-nosnippet>33</a>    always_enabled: bool,
+<a href=#34 id=34 data-nosnippet>34</a>    request: Request,
+<a href=#35 id=35 data-nosnippet>35</a>    next: Next,
+<a href=#36 id=36 data-nosnippet>36</a>) -&gt; Response {
+<a href=#37 id=37 data-nosnippet>37</a>    <span class="kw">if </span>!entitlements.is_enforced() {
+<a href=#38 id=38 data-nosnippet>38</a>        <span class="kw">return </span>next.run(request).<span class="kw">await</span>;
+<a href=#39 id=39 data-nosnippet>39</a>    }
+<a href=#40 id=40 data-nosnippet>40</a>    <span class="kw">let </span>(<span class="kw-2">mut </span>parts, body) = request.into_parts();
+<a href=#41 id=41 data-nosnippet>41</a>    <span class="comment">// Khách chịu hạn mức `kernel.api_requests` của request này: chỉ người gọi đã xác thực, vào khách họ làm
+<a href=#42 id=42 data-nosnippet>42</a>    // việc (của mình hay khách đã uỷ quyền).
+<a href=#43 id=43 data-nosnippet>43</a>    // Request ẩn danh nêu tên khách không làm cạn, cũng không bị chặn bởi, lượng của khách đó; nhân sự nền tảng
+<a href=#44 id=44 data-nosnippet>44</a>    // và quyền hỗ trợ cũng vậy, để hỗ trợ được khách đã hết lượng. Lệnh trong một lô ghi mang dấu của lô: lô
+<a href=#45 id=45 data-nosnippet>45</a>    // tính một lần.
+<a href=#46 id=46 data-nosnippet>46</a>    </span><span class="kw">let </span>budget = <span class="kw">if </span>parts.extensions.get::&lt;Counted&gt;().is_some() {
+<a href=#47 id=47 data-nosnippet>47</a>        <span class="prelude-val">None
+<a href=#48 id=48 data-nosnippet>48</a>    </span>} <span class="kw">else </span>{
+<a href=#49 id=49 data-nosnippet>49</a>        <span class="kw">match </span><span class="kw">super</span>::tenant_rate_limit::signed_in(<span class="kw-2">&amp;mut </span>parts).<span class="kw">await </span>{
+<a href=#50 id=50 data-nosnippet>50</a>            <span class="prelude-val">Ok</span>(principal) =&gt; principal.as_ref().and_then(<span class="kw">super</span>::tenant_rate_limit::budget_tenant),
+<a href=#51 id=51 data-nosnippet>51</a>            <span class="prelude-val">Err</span>(error) =&gt; <span class="kw">return </span>error.into_response(),
+<a href=#52 id=52 data-nosnippet>52</a>        }
+<a href=#53 id=53 data-nosnippet>53</a>    };
+<a href=#54 id=54 data-nosnippet>54</a>    <span class="kw">if let </span><span class="prelude-val">Ok</span>(tenant) = <span class="kw">crate</span>::tenancy::request::tenant(<span class="kw-2">&amp;mut </span>parts).<span class="kw">await
+<a href=#55 id=55 data-nosnippet>55</a>        </span>&amp;&amp; !always_enabled
+<a href=#56 id=56 data-nosnippet>56</a>    {
+<a href=#57 id=57 data-nosnippet>57</a>        <span class="kw">let </span>snapshot = <span class="kw">match </span>entitlements.snapshot(tenant.id()).<span class="kw">await </span>{
+<a href=#58 id=58 data-nosnippet>58</a>            <span class="prelude-val">Ok</span>(snapshot) =&gt; snapshot,
+<a href=#59 id=59 data-nosnippet>59</a>            <span class="prelude-val">Err</span>(error) =&gt; <span class="kw">return </span>error.into_response(),
+<a href=#60 id=60 data-nosnippet>60</a>        };
+<a href=#61 id=61 data-nosnippet>61</a>        <span class="kw">if </span>!snapshot.has_module(module) {
+<a href=#62 id=62 data-nosnippet>62</a>            <span class="macro">metrics::counter!</span>(<span class="string">"entitlement_denials_total"</span>, <span class="string">"kind" </span>=&gt; <span class="string">"module"</span>).increment(<span class="number">1</span>);
+<a href=#63 id=63 data-nosnippet>63</a>            <span class="comment">// Trạng thái gói sẽ qua: lớp idempotency không giữ lời từ chối, gửi lại cùng key sau khi gói đổi thì chạy.
+<a href=#64 id=64 data-nosnippet>64</a>            </span><span class="kw">return </span>module_not_enabled(module).into_response();
+<a href=#65 id=65 data-nosnippet>65</a>        }
+<a href=#66 id=66 data-nosnippet>66</a>        <span class="kw">let </span>writes = !<span class="macro">matches!</span>(parts.method, Method::GET | Method::HEAD | Method::OPTIONS)
+<a href=#67 id=67 data-nosnippet>67</a>            &amp;&amp; parts.extensions.get::&lt;<span class="kw">crate</span>::tenancy::AllowedWhileReadOnly&gt;().is_none();
+<a href=#68 id=68 data-nosnippet>68</a>        <span class="kw">if </span>writes &amp;&amp; snapshot.access == TenantAccess::ReadOnly {
+<a href=#69 id=69 data-nosnippet>69</a>            <span class="macro">metrics::counter!</span>(<span class="string">"entitlement_denials_total"</span>, <span class="string">"kind" </span>=&gt; <span class="string">"read_only"</span>).increment(<span class="number">1</span>);
+<a href=#70 id=70 data-nosnippet>70</a>            <span class="kw">return </span><span class="kw">crate</span>::tenancy::errors::tenant_read_only().into_response();
+<a href=#71 id=71 data-nosnippet>71</a>        }
+<a href=#72 id=72 data-nosnippet>72</a>    }
+<a href=#73 id=73 data-nosnippet>73</a>    <span class="comment">// Hết lượng request của kỳ (gói đặt mức tối đa): chặn mọi module, kể cả module nền; chỉ module của chính kernel
+<a href=#74 id=74 data-nosnippet>74</a>    // vẫn chạy (xem gói, khách, menu; đăng nhập là request ẩn danh nên không bị tính). Kiểm SAU các lỗi không tự hết
+<a href=#75 id=75 data-nosnippet>75</a>    // (module ngoài gói, khách chỉ đọc), cùng thứ tự với MCP: 429 hứa "thử lại sau là được".
+<a href=#76 id=76 data-nosnippet>76</a>    </span><span class="kw">if </span>!entitlements.quota_exempt(module)
+<a href=#77 id=77 data-nosnippet>77</a>        &amp;&amp; <span class="kw">let </span><span class="prelude-val">Some</span>(wait) = budget.and_then(|budget| entitlements.request_quota_wait(budget))
+<a href=#78 id=78 data-nosnippet>78</a>    {
+<a href=#79 id=79 data-nosnippet>79</a>        <span class="kw">return </span><span class="kw">crate</span>::entitlement::quota_exhausted(<span class="kw">crate</span>::entitlement::API_REQUESTS.key(), wait)
+<a href=#80 id=80 data-nosnippet>80</a>            .into_response();
+<a href=#81 id=81 data-nosnippet>81</a>    }
+<a href=#82 id=82 data-nosnippet>82</a>    <span class="comment">// Đếm khi request được cho qua (sau giới hạn theo khách ở lớp ngoài và các chốt của gói ở trên): request bị
+<a href=#83 id=83 data-nosnippet>83</a>    // từ chối không tiêu lượng của gói, nên agent retry qua 429 không đốt hạn mức.
+<a href=#84 id=84 data-nosnippet>84</a>    </span><span class="kw">if let </span><span class="prelude-val">Some</span>(budget) = budget {
+<a href=#85 id=85 data-nosnippet>85</a>        entitlements.count_request(budget);
+<a href=#86 id=86 data-nosnippet>86</a>        parts.extensions.insert(Counted);
+<a href=#87 id=87 data-nosnippet>87</a>    }
+<a href=#88 id=88 data-nosnippet>88</a>    next.run(Request::from_parts(parts, body)).<span class="kw">await
+<a href=#89 id=89 data-nosnippet>89</a></span>}
 </code></pre></div></section></main></body></html>

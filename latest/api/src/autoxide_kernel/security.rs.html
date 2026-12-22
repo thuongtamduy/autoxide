@@ -2,25 +2,23 @@
 <a href=#2 id=2 data-nosnippet>2</a>//! addresses, idempotency, TLS, anti-spam, keys for data at rest.
 <a href=#3 id=3 data-nosnippet>3</a>
 <a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">pub mod </span>access;
-<a href=#5 id=5 data-nosnippet>5</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
-<a href=#6 id=6 data-nosnippet>6</a></span><span class="kw">pub mod </span>antispam;
-<a href=#7 id=7 data-nosnippet>7</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
-<a href=#8 id=8 data-nosnippet>8</a></span><span class="kw">pub mod </span>entitlement;
-<a href=#9 id=9 data-nosnippet>9</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
-<a href=#10 id=10 data-nosnippet>10</a></span><span class="kw">pub mod </span>idempotency;
-<a href=#11 id=11 data-nosnippet>11</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
-<a href=#12 id=12 data-nosnippet>12</a></span><span class="kw">pub mod </span>ip_hash;
-<a href=#13 id=13 data-nosnippet>13</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
-<a href=#14 id=14 data-nosnippet>14</a></span><span class="kw">pub mod </span>net;
-<a href=#15 id=15 data-nosnippet>15</a><span class="comment">// Hạng thử nghiệm: bên ngoài kernel chỉ thấy qua `unstable::security`; tắt feature thì phần chỉ module dùng thành
-<a href=#16 id=16 data-nosnippet>16</a>// "không ai gọi".
-<a href=#17 id=17 data-nosnippet>17</a></span><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
-<a href=#18 id=18 data-nosnippet>18</a></span><span class="kw">pub mod </span>keys;
-<a href=#19 id=19 data-nosnippet>19</a><span class="kw">mod </span>seal;
-<a href=#20 id=20 data-nosnippet>20</a><span class="kw">pub mod </span>secret;
-<a href=#21 id=21 data-nosnippet>21</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
-<a href=#22 id=22 data-nosnippet>22</a></span><span class="kw">pub mod </span>throttle;
-<a href=#23 id=23 data-nosnippet>23</a><span class="kw">pub mod </span>tls;
-<a href=#24 id=24 data-nosnippet>24</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
-<a href=#25 id=25 data-nosnippet>25</a></span><span class="kw">pub mod </span>tokens;
+<a href=#5 id=5 data-nosnippet>5</a><span class="kw">pub mod </span>antispam;
+<a href=#6 id=6 data-nosnippet>6</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
+<a href=#7 id=7 data-nosnippet>7</a></span><span class="kw">pub mod </span>entitlement;
+<a href=#8 id=8 data-nosnippet>8</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
+<a href=#9 id=9 data-nosnippet>9</a></span><span class="kw">pub mod </span>idempotency;
+<a href=#10 id=10 data-nosnippet>10</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
+<a href=#11 id=11 data-nosnippet>11</a></span><span class="kw">pub mod </span>ip_hash;
+<a href=#12 id=12 data-nosnippet>12</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
+<a href=#13 id=13 data-nosnippet>13</a></span><span class="kw">pub mod </span>net;
+<a href=#14 id=14 data-nosnippet>14</a><span class="comment">// Hạng thử nghiệm: bên ngoài kernel chỉ thấy qua `unstable::security`; tắt feature thì phần chỉ module dùng thành
+<a href=#15 id=15 data-nosnippet>15</a>// "không ai gọi".
+<a href=#16 id=16 data-nosnippet>16</a></span><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
+<a href=#17 id=17 data-nosnippet>17</a></span><span class="kw">pub mod </span>keys;
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">mod </span>seal;
+<a href=#19 id=19 data-nosnippet>19</a><span class="kw">pub mod </span>secret;
+<a href=#20 id=20 data-nosnippet>20</a><span class="kw">pub mod </span>throttle;
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">pub mod </span>tls;
+<a href=#22 id=22 data-nosnippet>22</a><span class="attr">#[cfg_attr(not(feature = <span class="string">"unstable"</span>), allow(dead_code, unused_imports))]
+<a href=#23 id=23 data-nosnippet>23</a></span><span class="kw">pub mod </span>tokens;
 </code></pre></div></section></main></body></html>

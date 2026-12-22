@@ -1,0 +1,83 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/data/tenancy/request_domain.rs`."><title>request_domain.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/data/tenancy/</div>request_domain.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-2"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! The tenant's own domain a request came through ([`RequestDomain`]), for modules whose public pages differ per
+<a href=#2 id=2 data-nosnippet>2</a>//! branch (one site per store).
+<a href=#3 id=3 data-nosnippet>3</a>
+<a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">use </span>axum::extract::FromRequestParts;
+<a href=#5 id=5 data-nosnippet>5</a><span class="kw">use </span>axum::http::request::Parts;
+<a href=#6 id=6 data-nosnippet>6</a>
+<a href=#7 id=7 data-nosnippet>7</a><span class="kw">use super</span>::{DatabaseRegistry, OrgId, TenantHint};
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span><span class="kw">crate</span>::error::Error;
+<a href=#9 id=9 data-nosnippet>9</a>
+<a href=#10 id=10 data-nosnippet>10</a><span class="doccomment">/// The verified domain of the request's tenant that the request came through, and the organization unit the domain
+<a href=#11 id=11 data-nosnippet>11</a>/// is attached to (`PATCH /api/v1/kernel/domains/{id}`). A handler gets it by declaring `domain: RequestDomain`,
+<a href=#12 id=12 data-nosnippet>12</a>/// next to `tenant: TenantContext`; it works on `public` routes.
+<a href=#13 id=13 data-nosnippet>13</a>///
+<a href=#14 id=14 data-nosnippet>14</a>/// Empty (both methods answer `None`) when the request came through the server's common address, through a domain of
+<a href=#15 id=15 data-nosnippet>15</a>/// another tenant (the `Autoxide-Tenant` header or a platform operator chose this one), or when the server runs in
+<a href=#16 id=16 data-nosnippet>16</a>/// `single` tenancy mode, where own domains have no effect. The domain is the one of the address the request was
+<a href=#17 id=17 data-nosnippet>17</a>/// sent to (`Host`, or what a trusted proxy forwards), never the page it was sent from (`Origin`).
+<a href=#18 id=18 data-nosnippet>18</a>///
+<a href=#19 id=19 data-nosnippet>19</a>/// Fails like [`TenantContext`](super::TenantContext) when the tenant of the request cannot be told
+<a href=#20 id=20 data-nosnippet>20</a>/// (`tenant_required`, a bad credential…).
+<a href=#21 id=21 data-nosnippet>21</a>///
+<a href=#22 id=22 data-nosnippet>22</a>/// It says which site the caller is looking at, **not** what they may do: anyone can send any `Host`. Use it to
+<a href=#23 id=23 data-nosnippet>23</a>/// choose which public data to show; keep checking permissions with
+<a href=#24 id=24 data-nosnippet>24</a>/// [`Principal`](crate::access::Principal). A change to a domain reaches every server within
+<a href=#25 id=25 data-nosnippet>25</a>/// `AUTOXIDE_TENANCY_CACHE_SECONDS`.
+<a href=#26 id=26 data-nosnippet>26</a>///
+<a href=#27 id=27 data-nosnippet>27</a>/// ```
+<a href=#28 id=28 data-nosnippet>28</a>/// use autoxide_kernel::error::Error;
+<a href=#29 id=29 data-nosnippet>29</a>/// use autoxide_kernel::http::NoContent;
+<a href=#30 id=30 data-nosnippet>30</a>/// use autoxide_kernel::tenancy::{RequestDomain, TenantContext};
+<a href=#31 id=31 data-nosnippet>31</a>///
+<a href=#32 id=32 data-nosnippet>32</a>/// async fn storefront(tenant: TenantContext, domain: RequestDomain) -&gt; Result&lt;NoContent, Error&gt; {
+<a href=#33 id=33 data-nosnippet>33</a>///     match domain.org() {
+<a href=#34 id=34 data-nosnippet>34</a>///         Some(store) =&gt; tracing::debug!(tenant = %tenant.id(), %store, "the site of one store"),
+<a href=#35 id=35 data-nosnippet>35</a>///         None =&gt; tracing::debug!(tenant = %tenant.id(), "the site of the whole tenant"),
+<a href=#36 id=36 data-nosnippet>36</a>///     }
+<a href=#37 id=37 data-nosnippet>37</a>///     Ok(NoContent)
+<a href=#38 id=38 data-nosnippet>38</a>/// }
+<a href=#39 id=39 data-nosnippet>39</a>/// ```
+<a href=#40 id=40 data-nosnippet>40</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq, Eq)]
+<a href=#41 id=41 data-nosnippet>41</a></span><span class="kw">pub struct </span>RequestDomain(<span class="prelude-ty">Option</span>&lt;Own&gt;);
+<a href=#42 id=42 data-nosnippet>42</a>
+<a href=#43 id=43 data-nosnippet>43</a><span class="attr">#[derive(Debug, Clone, PartialEq, Eq)]
+<a href=#44 id=44 data-nosnippet>44</a></span><span class="kw">struct </span>Own {
+<a href=#45 id=45 data-nosnippet>45</a>    name: String,
+<a href=#46 id=46 data-nosnippet>46</a>    org: <span class="prelude-ty">Option</span>&lt;OrgId&gt;,
+<a href=#47 id=47 data-nosnippet>47</a>}
+<a href=#48 id=48 data-nosnippet>48</a>
+<a href=#49 id=49 data-nosnippet>49</a><span class="kw">impl </span>RequestDomain {
+<a href=#50 id=50 data-nosnippet>50</a>    <span class="doccomment">/// The domain, in lower case without port (`shop.example`); `None`: the request did not come through a domain of
+<a href=#51 id=51 data-nosnippet>51</a>    /// its tenant.
+<a href=#52 id=52 data-nosnippet>52</a>    </span><span class="kw">pub fn </span>name(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt; {
+<a href=#53 id=53 data-nosnippet>53</a>        <span class="self">self</span>.<span class="number">0</span>.as_ref().map(|own| own.name.as_str())
+<a href=#54 id=54 data-nosnippet>54</a>    }
+<a href=#55 id=55 data-nosnippet>55</a>
+<a href=#56 id=56 data-nosnippet>56</a>    <span class="doccomment">/// The organization unit the domain is attached to; `None`: it belongs to the tenant as a whole, or there is no
+<a href=#57 id=57 data-nosnippet>57</a>    /// domain ([`name`](Self::name) tells which). It may be the root unit (all of the tenant),
+<a href=#58 id=58 data-nosnippet>58</a>    /// and may have been suspended or archived since.
+<a href=#59 id=59 data-nosnippet>59</a>    </span><span class="kw">pub fn </span>org(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;OrgId&gt; {
+<a href=#60 id=60 data-nosnippet>60</a>        <span class="self">self</span>.<span class="number">0</span>.as_ref().and_then(|own| own.org)
+<a href=#61 id=61 data-nosnippet>61</a>    }
+<a href=#62 id=62 data-nosnippet>62</a>}
+<a href=#63 id=63 data-nosnippet>63</a>
+<a href=#64 id=64 data-nosnippet>64</a><span class="kw">impl</span>&lt;S: Send + Sync&gt; FromRequestParts&lt;S&gt; <span class="kw">for </span>RequestDomain {
+<a href=#65 id=65 data-nosnippet>65</a>    <span class="kw">type </span>Rejection = Error;
+<a href=#66 id=66 data-nosnippet>66</a>
+<a href=#67 id=67 data-nosnippet>67</a>    <span class="kw">async fn </span>from_request_parts(parts: <span class="kw-2">&amp;mut </span>Parts, _state: <span class="kw-2">&amp;</span>S) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>, <span class="self">Self</span>::Rejection&gt; {
+<a href=#68 id=68 data-nosnippet>68</a>        <span class="comment">// Giải khách trước (đã giải thì lấy lại, không truy vấn): tên miền chỉ có nghĩa khi thuộc đúng khách đó.
+<a href=#69 id=69 data-nosnippet>69</a>        </span><span class="kw">let </span>tenant = Box::pin(<span class="kw">super</span>::request::tenant(parts)).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#70 id=70 data-nosnippet>70</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(registry) = parts.extensions.get::&lt;DatabaseRegistry&gt;() <span class="kw">else </span>{
+<a href=#71 id=71 data-nosnippet>71</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(RequestDomain::default());
+<a href=#72 id=72 data-nosnippet>72</a>        };
+<a href=#73 id=73 data-nosnippet>73</a>        <span class="kw">let </span>hint = TenantHint::of_request(<span class="kw-2">&amp;</span>parts.headers, <span class="kw-2">&amp;</span>parts.extensions);
+<a href=#74 id=74 data-nosnippet>74</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(host) = hint.host() <span class="kw">else </span>{
+<a href=#75 id=75 data-nosnippet>75</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(RequestDomain::default());
+<a href=#76 id=76 data-nosnippet>76</a>        };
+<a href=#77 id=77 data-nosnippet>77</a>        <span class="comment">// Chủ và nút đọc từ CÙNG một dòng của ảnh chụp, rồi so với khách của request: khách chọn bằng header, hay tên
+<a href=#78 id=78 data-nosnippet>78</a>        // miền vừa đổi chủ giữa hai lần tra, không bao giờ nhận nút của khách khác.
+<a href=#79 id=79 data-nosnippet>79</a>        </span><span class="kw">let </span>own = registry.domain_owner(host).<span class="kw">await</span><span class="question-mark">?</span>.filter(|owner| owner.tenant == tenant.id());
+<a href=#80 id=80 data-nosnippet>80</a>        <span class="prelude-val">Ok</span>(RequestDomain(own.map(|owner| Own { name: host.to_owned(), org: owner.org })))
+<a href=#81 id=81 data-nosnippet>81</a>    }
+<a href=#82 id=82 data-nosnippet>82</a>}
+</code></pre></div></section></main></body></html>

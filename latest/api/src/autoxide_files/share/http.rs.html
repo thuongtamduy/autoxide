@@ -13,10 +13,10 @@
 <a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 <a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>autoxide_kernel::response::{Created, Data, Problem};
 <a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span>autoxide_kernel::routes;
-<a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span>autoxide_kernel::tenancy::TenantContext;
-<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>autoxide_kernel::time::Timestamp;
-<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>autoxide_kernel::unstable::http::{IsHead, StreamedDownload};
-<a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>autoxide_kernel::unstable::tenancy::OptionalTenant;
+<a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span>autoxide_kernel::tenancy::OptionalTenant;
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>autoxide_kernel::tenancy::TenantContext;
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>autoxide_kernel::time::Timestamp;
+<a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>autoxide_kernel::unstable::http::{IsHead, StreamedDownload};
 <a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span>serde::{Deserialize, Serialize};
 <a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span>uuid::Uuid;
 <a href=#22 id=22 data-nosnippet>22</a>
@@ -250,124 +250,121 @@
 <a href=#250 id=250 data-nosnippet>250</a>    <span class="kw">let </span>resolved =
 <a href=#251 id=251 data-nosnippet>251</a>        public.tenants.resolve_link_token(<span class="kw-2">&amp;</span>SHARE_LINK_REASON, request.as_ref(), <span class="kw-2">&amp;</span>token).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#252 id=252 data-nosnippet>252</a>    <span class="kw">let </span>(tenant, raw) = resolved.ok_or_else(share_link_not_found)<span class="question-mark">?</span>;
-<a href=#253 id=253 data-nosnippet>253</a>    <span class="comment">// Mỗi lượt tải ghi vào database của khách (đếm lượt, audit): khách chỉ đọc thì không phục vụ.
-<a href=#254 id=254 data-nosnippet>254</a>    </span>autoxide_kernel::unstable::tenancy::ensure_writable_from_token(
-<a href=#255 id=255 data-nosnippet>255</a>        <span class="kw-2">&amp;</span>tenant,
-<a href=#256 id=256 data-nosnippet>256</a>        <span class="kw-2">&amp;</span>public.service.entitlements,
-<a href=#257 id=257 data-nosnippet>257</a>    )
-<a href=#258 id=258 data-nosnippet>258</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#259 id=259 data-nosnippet>259</a>    <span class="kw">let </span>range = RangeRequest::from_headers(<span class="kw-2">&amp;</span>request_headers, head);
-<a href=#260 id=260 data-nosnippet>260</a>    <span class="kw">let </span><span class="kw-2">mut </span>matched = <span class="prelude-val">None</span>;
-<a href=#261 id=261 data-nosnippet>261</a>    <span class="kw">let </span>unchanged = <span class="kw">crate</span>::http::none_match(<span class="kw-2">&amp;</span>request_headers, <span class="kw-2">&amp;mut </span>matched);
-<a href=#262 id=262 data-nosnippet>262</a>    <span class="kw">let </span>shared = public.service.download_shared(<span class="kw-2">&amp;</span>tenant, raw, <span class="kw-2">&amp;</span>range, unchanged).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#263 id=263 data-nosnippet>263</a>    <span class="comment">// Người nhận link không đăng nhập: cache dùng chung (proxy) không được giữ (lượt tải phải tới máy chủ để được đếm).
-<a href=#264 id=264 data-nosnippet>264</a>    </span><span class="kw">crate</span>::http::reply(shared.download, matched, <span class="string">"private, no-store"</span>, shared.ranges)
-<a href=#265 id=265 data-nosnippet>265</a>}
-<a href=#266 id=266 data-nosnippet>266</a>
-<a href=#267 id=267 data-nosnippet>267</a><span class="doccomment">/// The file whose share links to list.
-<a href=#268 id=268 data-nosnippet>268</a></span><span class="attr">#[derive(Debug, Deserialize, Validate, Schema)]
-<a href=#269 id=269 data-nosnippet>269</a>#[serde(deny_unknown_fields)]
-<a href=#270 id=270 data-nosnippet>270</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>ShareLinksInput {
-<a href=#271 id=271 data-nosnippet>271</a>    <span class="doccomment">/// Id of the file.
-<a href=#272 id=272 data-nosnippet>272</a>    </span>id: Uuid,
-<a href=#273 id=273 data-nosnippet>273</a>    <span class="doccomment">/// Maximum number of items to return, 1 to 200. Defaults to 50.
-<a href=#274 id=274 data-nosnippet>274</a>    </span>limit: <span class="prelude-ty">Option</span>&lt;u32&gt;,
-<a href=#275 id=275 data-nosnippet>275</a>    <span class="doccomment">/// The `next_cursor` of the previous page.
-<a href=#276 id=276 data-nosnippet>276</a>    </span>cursor: <span class="prelude-ty">Option</span>&lt;String&gt;,
-<a href=#277 id=277 data-nosnippet>277</a>    <span class="doccomment">/// `desc` (newest first, the default) or `asc`.
-<a href=#278 id=278 data-nosnippet>278</a>    </span>order: <span class="prelude-ty">Option</span>&lt;String&gt;,
-<a href=#279 id=279 data-nosnippet>279</a>    <span class="doccomment">/// `true` to also get `pagination.total` on the first page.
-<a href=#280 id=280 data-nosnippet>280</a>    </span>count: <span class="prelude-ty">Option</span>&lt;bool&gt;,
-<a href=#281 id=281 data-nosnippet>281</a>}
-<a href=#282 id=282 data-nosnippet>282</a>
-<a href=#283 id=283 data-nosnippet>283</a><span class="doccomment">/// A share link to create through MCP.
-<a href=#284 id=284 data-nosnippet>284</a></span><span class="attr">#[derive(Debug, Deserialize, Validate, Schema)]
-<a href=#285 id=285 data-nosnippet>285</a>#[serde(deny_unknown_fields)]
-<a href=#286 id=286 data-nosnippet>286</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>CreateShareLinkInput {
-<a href=#287 id=287 data-nosnippet>287</a>    <span class="doccomment">/// Id of the file.
-<a href=#288 id=288 data-nosnippet>288</a>    </span>id: Uuid,
-<a href=#289 id=289 data-nosnippet>289</a>    <span class="doccomment">/// When the link stops working (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days from now). Required unless
-<a href=#290 id=290 data-nosnippet>290</a>    /// `permanent` is true.
-<a href=#291 id=291 data-nosnippet>291</a>    </span>expires_at: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;,
-<a href=#292 id=292 data-nosnippet>292</a>    <span class="doccomment">/// `true` for a link with no end date, working until revoked; needs `files.share_permanent`.
-<a href=#293 id=293 data-nosnippet>293</a>    </span>permanent: <span class="prelude-ty">Option</span>&lt;bool&gt;,
-<a href=#294 id=294 data-nosnippet>294</a>    <span class="doccomment">/// How many downloads the link allows; absent: no limit.
-<a href=#295 id=295 data-nosnippet>295</a>    </span>max_downloads: <span class="prelude-ty">Option</span>&lt;u64&gt;,
-<a href=#296 id=296 data-nosnippet>296</a>}
-<a href=#297 id=297 data-nosnippet>297</a>
-<a href=#298 id=298 data-nosnippet>298</a><span class="doccomment">/// A share link to revoke.
-<a href=#299 id=299 data-nosnippet>299</a></span><span class="attr">#[derive(Debug, Deserialize, Validate, Schema)]
-<a href=#300 id=300 data-nosnippet>300</a>#[serde(deny_unknown_fields)]
-<a href=#301 id=301 data-nosnippet>301</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>ShareLinkId {
-<a href=#302 id=302 data-nosnippet>302</a>    <span class="doccomment">/// Id of the file.
-<a href=#303 id=303 data-nosnippet>303</a>    </span>id: Uuid,
-<a href=#304 id=304 data-nosnippet>304</a>    <span class="doccomment">/// Id of the link.
-<a href=#305 id=305 data-nosnippet>305</a>    </span>link_id: Uuid,
-<a href=#306 id=306 data-nosnippet>306</a>}
-<a href=#307 id=307 data-nosnippet>307</a>
-<a href=#308 id=308 data-nosnippet>308</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tools(service: <span class="kw-2">&amp;</span>Arc&lt;FileService&gt;) -&gt; Vec&lt;Tool&gt; {
-<a href=#309 id=309 data-nosnippet>309</a>    <span class="kw">let </span>(create, list, revoke) = (service.clone(), service.clone(), service.clone());
-<a href=#310 id=310 data-nosnippet>310</a>    <span class="macro">vec!</span>[
-<a href=#311 id=311 data-nosnippet>311</a>        Tool::new(
-<a href=#312 id=312 data-nosnippet>312</a>            <span class="string">"create_share_link"</span>,
-<a href=#313 id=313 data-nosnippet>313</a>            <span class="string">"Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for \
-<a href=#314 id=314 data-nosnippet>314</a>             at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, \
-<a href=#315 id=315 data-nosnippet>315</a>             which also needs `files.share_permanent`. The answer holds the `url` once. Needs `files.share` and \
-<a href=#316 id=316 data-nosnippet>316</a>             seeing the file (`files.upload` for your own, `files.manage` for anyone's)."</span>,
-<a href=#317 id=317 data-nosnippet>317</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: CreateShareLinkInput| {
-<a href=#318 id=318 data-nosnippet>318</a>                <span class="kw">let </span>service = create.clone();
-<a href=#319 id=319 data-nosnippet>319</a>                <span class="kw">async move </span>{
-<a href=#320 id=320 data-nosnippet>320</a>                    <span class="kw">let </span>new = NewShareLink {
-<a href=#321 id=321 data-nosnippet>321</a>                        expires_at: input.expires_at,
-<a href=#322 id=322 data-nosnippet>322</a>                        permanent: input.permanent.unwrap_or(<span class="bool-val">false</span>),
-<a href=#323 id=323 data-nosnippet>323</a>                        max_downloads: input.max_downloads,
-<a href=#324 id=324 data-nosnippet>324</a>                    };
-<a href=#325 id=325 data-nosnippet>325</a>                    <span class="kw">let </span>created =
-<a href=#326 id=326 data-nosnippet>326</a>                        service.create_share_link(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id, new).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#327 id=327 data-nosnippet>327</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(ShareLinkResponse::of(created.link, <span class="prelude-val">Some</span>(created.url)))
-<a href=#328 id=328 data-nosnippet>328</a>                }
-<a href=#329 id=329 data-nosnippet>329</a>            },
-<a href=#330 id=330 data-nosnippet>330</a>        )
-<a href=#331 id=331 data-nosnippet>331</a>        .requires(FILES_SHARE)
-<a href=#332 id=332 data-nosnippet>332</a>        <span class="comment">// Kết quả mang token thô: không lưu ở lớp idempotency, không cache.
-<a href=#333 id=333 data-nosnippet>333</a>        </span>.returns_secret(),
-<a href=#334 id=334 data-nosnippet>334</a>        Tool::new(
-<a href=#335 id=335 data-nosnippet>335</a>            <span class="string">"list_share_links"</span>,
-<a href=#336 id=336 data-nosnippet>336</a>            <span class="string">"List the share links of a file (dead ones too), newest first, with their status and download \
-<a href=#337 id=337 data-nosnippet>337</a>             count; follow `pagination.next_cursor` for more. Same access as `get_file`."</span>,
-<a href=#338 id=338 data-nosnippet>338</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: ShareLinksInput| {
-<a href=#339 id=339 data-nosnippet>339</a>                <span class="kw">let </span>service = list.clone();
-<a href=#340 id=340 data-nosnippet>340</a>                <span class="kw">async move </span>{
-<a href=#341 id=341 data-nosnippet>341</a>                    <span class="kw">let </span>page = PageRequest::try_from(
-<a href=#342 id=342 data-nosnippet>342</a>                        PageQuery::new(
-<a href=#343 id=343 data-nosnippet>343</a>                            input.limit.map(|limit| limit.to_string()),
-<a href=#344 id=344 data-nosnippet>344</a>                            input.cursor,
-<a href=#345 id=345 data-nosnippet>345</a>                            input.order,
-<a href=#346 id=346 data-nosnippet>346</a>                        )
-<a href=#347 id=347 data-nosnippet>347</a>                        .with_count(input.count.unwrap_or(<span class="bool-val">false</span>)),
-<a href=#348 id=348 data-nosnippet>348</a>                    )<span class="question-mark">?</span>;
-<a href=#349 id=349 data-nosnippet>349</a>                    <span class="kw">let </span>links = service.list_share_links(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id, <span class="kw-2">&amp;</span>page).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#350 id=350 data-nosnippet>350</a>                    <span class="prelude-val">Ok</span>::&lt;Page&lt;ShareLinkResponse&gt;, Error&gt;(links.map(ShareLinkResponse::from))
-<a href=#351 id=351 data-nosnippet>351</a>                }
-<a href=#352 id=352 data-nosnippet>352</a>            },
-<a href=#353 id=353 data-nosnippet>353</a>        )
-<a href=#354 id=354 data-nosnippet>354</a>        .requires(FILES_UPLOAD)
-<a href=#355 id=355 data-nosnippet>355</a>        .or_requires(FILES_MANAGE)
-<a href=#356 id=356 data-nosnippet>356</a>        .read_only(),
-<a href=#357 id=357 data-nosnippet>357</a>        Tool::new(
-<a href=#358 id=358 data-nosnippet>358</a>            <span class="string">"revoke_share_link"</span>,
-<a href=#359 id=359 data-nosnippet>359</a>            <span class="string">"Revoke a share link of a file: it stops working at once. Same access as `get_file`."</span>,
-<a href=#360 id=360 data-nosnippet>360</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: ShareLinkId| {
-<a href=#361 id=361 data-nosnippet>361</a>                <span class="kw">let </span>service = revoke.clone();
-<a href=#362 id=362 data-nosnippet>362</a>                <span class="kw">async move </span>{
-<a href=#363 id=363 data-nosnippet>363</a>                    service.revoke_share_link(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id, input.link_id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#364 id=364 data-nosnippet>364</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(autoxide_kernel::mcp::Deleted::new(input.link_id))
-<a href=#365 id=365 data-nosnippet>365</a>                }
-<a href=#366 id=366 data-nosnippet>366</a>            },
-<a href=#367 id=367 data-nosnippet>367</a>        )
-<a href=#368 id=368 data-nosnippet>368</a>        .idempotent()
-<a href=#369 id=369 data-nosnippet>369</a>        .requires(FILES_UPLOAD)
-<a href=#370 id=370 data-nosnippet>370</a>        .or_requires(FILES_MANAGE),
-<a href=#371 id=371 data-nosnippet>371</a>    ]
-<a href=#372 id=372 data-nosnippet>372</a>}
+<a href=#253 id=253 data-nosnippet>253</a>    <span class="kw">let </span>link = public.service.shared_link(<span class="kw-2">&amp;</span>tenant, raw).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#254 id=254 data-nosnippet>254</a>    <span class="comment">// Mỗi lượt tải ghi vào database của khách (đếm lượt, audit): khách chỉ đọc thì không phục vụ. Sau khi token đã đúng.
+<a href=#255 id=255 data-nosnippet>255</a>    </span>public.tenants.ensure_writable(<span class="kw-2">&amp;</span>tenant).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#256 id=256 data-nosnippet>256</a>    <span class="kw">let </span>range = RangeRequest::from_headers(<span class="kw-2">&amp;</span>request_headers, head);
+<a href=#257 id=257 data-nosnippet>257</a>    <span class="kw">let </span><span class="kw-2">mut </span>matched = <span class="prelude-val">None</span>;
+<a href=#258 id=258 data-nosnippet>258</a>    <span class="kw">let </span>unchanged = <span class="kw">crate</span>::http::none_match(<span class="kw-2">&amp;</span>request_headers, <span class="kw-2">&amp;mut </span>matched);
+<a href=#259 id=259 data-nosnippet>259</a>    <span class="kw">let </span>shared = public.service.download_shared(<span class="kw-2">&amp;</span>tenant, link, <span class="kw-2">&amp;</span>range, unchanged).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#260 id=260 data-nosnippet>260</a>    <span class="comment">// Người nhận link không đăng nhập: cache dùng chung (proxy) không được giữ (lượt tải phải tới máy chủ để được đếm).
+<a href=#261 id=261 data-nosnippet>261</a>    </span><span class="kw">crate</span>::http::reply(shared.download, matched, <span class="string">"private, no-store"</span>, shared.ranges)
+<a href=#262 id=262 data-nosnippet>262</a>}
+<a href=#263 id=263 data-nosnippet>263</a>
+<a href=#264 id=264 data-nosnippet>264</a><span class="doccomment">/// The file whose share links to list.
+<a href=#265 id=265 data-nosnippet>265</a></span><span class="attr">#[derive(Debug, Deserialize, Validate, Schema)]
+<a href=#266 id=266 data-nosnippet>266</a>#[serde(deny_unknown_fields)]
+<a href=#267 id=267 data-nosnippet>267</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>ShareLinksInput {
+<a href=#268 id=268 data-nosnippet>268</a>    <span class="doccomment">/// Id of the file.
+<a href=#269 id=269 data-nosnippet>269</a>    </span>id: Uuid,
+<a href=#270 id=270 data-nosnippet>270</a>    <span class="doccomment">/// Maximum number of items to return, 1 to 200. Defaults to 50.
+<a href=#271 id=271 data-nosnippet>271</a>    </span>limit: <span class="prelude-ty">Option</span>&lt;u32&gt;,
+<a href=#272 id=272 data-nosnippet>272</a>    <span class="doccomment">/// The `next_cursor` of the previous page.
+<a href=#273 id=273 data-nosnippet>273</a>    </span>cursor: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#274 id=274 data-nosnippet>274</a>    <span class="doccomment">/// `desc` (newest first, the default) or `asc`.
+<a href=#275 id=275 data-nosnippet>275</a>    </span>order: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#276 id=276 data-nosnippet>276</a>    <span class="doccomment">/// `true` to also get `pagination.total` on the first page.
+<a href=#277 id=277 data-nosnippet>277</a>    </span>count: <span class="prelude-ty">Option</span>&lt;bool&gt;,
+<a href=#278 id=278 data-nosnippet>278</a>}
+<a href=#279 id=279 data-nosnippet>279</a>
+<a href=#280 id=280 data-nosnippet>280</a><span class="doccomment">/// A share link to create through MCP.
+<a href=#281 id=281 data-nosnippet>281</a></span><span class="attr">#[derive(Debug, Deserialize, Validate, Schema)]
+<a href=#282 id=282 data-nosnippet>282</a>#[serde(deny_unknown_fields)]
+<a href=#283 id=283 data-nosnippet>283</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>CreateShareLinkInput {
+<a href=#284 id=284 data-nosnippet>284</a>    <span class="doccomment">/// Id of the file.
+<a href=#285 id=285 data-nosnippet>285</a>    </span>id: Uuid,
+<a href=#286 id=286 data-nosnippet>286</a>    <span class="doccomment">/// When the link stops working (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days from now). Required unless
+<a href=#287 id=287 data-nosnippet>287</a>    /// `permanent` is true.
+<a href=#288 id=288 data-nosnippet>288</a>    </span>expires_at: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;,
+<a href=#289 id=289 data-nosnippet>289</a>    <span class="doccomment">/// `true` for a link with no end date, working until revoked; needs `files.share_permanent`.
+<a href=#290 id=290 data-nosnippet>290</a>    </span>permanent: <span class="prelude-ty">Option</span>&lt;bool&gt;,
+<a href=#291 id=291 data-nosnippet>291</a>    <span class="doccomment">/// How many downloads the link allows; absent: no limit.
+<a href=#292 id=292 data-nosnippet>292</a>    </span>max_downloads: <span class="prelude-ty">Option</span>&lt;u64&gt;,
+<a href=#293 id=293 data-nosnippet>293</a>}
+<a href=#294 id=294 data-nosnippet>294</a>
+<a href=#295 id=295 data-nosnippet>295</a><span class="doccomment">/// A share link to revoke.
+<a href=#296 id=296 data-nosnippet>296</a></span><span class="attr">#[derive(Debug, Deserialize, Validate, Schema)]
+<a href=#297 id=297 data-nosnippet>297</a>#[serde(deny_unknown_fields)]
+<a href=#298 id=298 data-nosnippet>298</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>ShareLinkId {
+<a href=#299 id=299 data-nosnippet>299</a>    <span class="doccomment">/// Id of the file.
+<a href=#300 id=300 data-nosnippet>300</a>    </span>id: Uuid,
+<a href=#301 id=301 data-nosnippet>301</a>    <span class="doccomment">/// Id of the link.
+<a href=#302 id=302 data-nosnippet>302</a>    </span>link_id: Uuid,
+<a href=#303 id=303 data-nosnippet>303</a>}
+<a href=#304 id=304 data-nosnippet>304</a>
+<a href=#305 id=305 data-nosnippet>305</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tools(service: <span class="kw-2">&amp;</span>Arc&lt;FileService&gt;) -&gt; Vec&lt;Tool&gt; {
+<a href=#306 id=306 data-nosnippet>306</a>    <span class="kw">let </span>(create, list, revoke) = (service.clone(), service.clone(), service.clone());
+<a href=#307 id=307 data-nosnippet>307</a>    <span class="macro">vec!</span>[
+<a href=#308 id=308 data-nosnippet>308</a>        Tool::new(
+<a href=#309 id=309 data-nosnippet>309</a>            <span class="string">"create_share_link"</span>,
+<a href=#310 id=310 data-nosnippet>310</a>            <span class="string">"Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for \
+<a href=#311 id=311 data-nosnippet>311</a>             at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, \
+<a href=#312 id=312 data-nosnippet>312</a>             which also needs `files.share_permanent`. The answer holds the `url` once. Needs `files.share` and \
+<a href=#313 id=313 data-nosnippet>313</a>             seeing the file (`files.upload` for your own, `files.manage` for anyone's)."</span>,
+<a href=#314 id=314 data-nosnippet>314</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: CreateShareLinkInput| {
+<a href=#315 id=315 data-nosnippet>315</a>                <span class="kw">let </span>service = create.clone();
+<a href=#316 id=316 data-nosnippet>316</a>                <span class="kw">async move </span>{
+<a href=#317 id=317 data-nosnippet>317</a>                    <span class="kw">let </span>new = NewShareLink {
+<a href=#318 id=318 data-nosnippet>318</a>                        expires_at: input.expires_at,
+<a href=#319 id=319 data-nosnippet>319</a>                        permanent: input.permanent.unwrap_or(<span class="bool-val">false</span>),
+<a href=#320 id=320 data-nosnippet>320</a>                        max_downloads: input.max_downloads,
+<a href=#321 id=321 data-nosnippet>321</a>                    };
+<a href=#322 id=322 data-nosnippet>322</a>                    <span class="kw">let </span>created =
+<a href=#323 id=323 data-nosnippet>323</a>                        service.create_share_link(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id, new).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#324 id=324 data-nosnippet>324</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(ShareLinkResponse::of(created.link, <span class="prelude-val">Some</span>(created.url)))
+<a href=#325 id=325 data-nosnippet>325</a>                }
+<a href=#326 id=326 data-nosnippet>326</a>            },
+<a href=#327 id=327 data-nosnippet>327</a>        )
+<a href=#328 id=328 data-nosnippet>328</a>        .requires(FILES_SHARE)
+<a href=#329 id=329 data-nosnippet>329</a>        <span class="comment">// Kết quả mang token thô: không lưu ở lớp idempotency, không cache.
+<a href=#330 id=330 data-nosnippet>330</a>        </span>.returns_secret(),
+<a href=#331 id=331 data-nosnippet>331</a>        Tool::new(
+<a href=#332 id=332 data-nosnippet>332</a>            <span class="string">"list_share_links"</span>,
+<a href=#333 id=333 data-nosnippet>333</a>            <span class="string">"List the share links of a file (dead ones too), newest first, with their status and download \
+<a href=#334 id=334 data-nosnippet>334</a>             count; follow `pagination.next_cursor` for more. Same access as `get_file`."</span>,
+<a href=#335 id=335 data-nosnippet>335</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: ShareLinksInput| {
+<a href=#336 id=336 data-nosnippet>336</a>                <span class="kw">let </span>service = list.clone();
+<a href=#337 id=337 data-nosnippet>337</a>                <span class="kw">async move </span>{
+<a href=#338 id=338 data-nosnippet>338</a>                    <span class="kw">let </span>page = PageRequest::try_from(
+<a href=#339 id=339 data-nosnippet>339</a>                        PageQuery::new(
+<a href=#340 id=340 data-nosnippet>340</a>                            input.limit.map(|limit| limit.to_string()),
+<a href=#341 id=341 data-nosnippet>341</a>                            input.cursor,
+<a href=#342 id=342 data-nosnippet>342</a>                            input.order,
+<a href=#343 id=343 data-nosnippet>343</a>                        )
+<a href=#344 id=344 data-nosnippet>344</a>                        .with_count(input.count.unwrap_or(<span class="bool-val">false</span>)),
+<a href=#345 id=345 data-nosnippet>345</a>                    )<span class="question-mark">?</span>;
+<a href=#346 id=346 data-nosnippet>346</a>                    <span class="kw">let </span>links = service.list_share_links(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id, <span class="kw-2">&amp;</span>page).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#347 id=347 data-nosnippet>347</a>                    <span class="prelude-val">Ok</span>::&lt;Page&lt;ShareLinkResponse&gt;, Error&gt;(links.map(ShareLinkResponse::from))
+<a href=#348 id=348 data-nosnippet>348</a>                }
+<a href=#349 id=349 data-nosnippet>349</a>            },
+<a href=#350 id=350 data-nosnippet>350</a>        )
+<a href=#351 id=351 data-nosnippet>351</a>        .requires(FILES_UPLOAD)
+<a href=#352 id=352 data-nosnippet>352</a>        .or_requires(FILES_MANAGE)
+<a href=#353 id=353 data-nosnippet>353</a>        .read_only(),
+<a href=#354 id=354 data-nosnippet>354</a>        Tool::new(
+<a href=#355 id=355 data-nosnippet>355</a>            <span class="string">"revoke_share_link"</span>,
+<a href=#356 id=356 data-nosnippet>356</a>            <span class="string">"Revoke a share link of a file: it stops working at once. Same access as `get_file`."</span>,
+<a href=#357 id=357 data-nosnippet>357</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: ShareLinkId| {
+<a href=#358 id=358 data-nosnippet>358</a>                <span class="kw">let </span>service = revoke.clone();
+<a href=#359 id=359 data-nosnippet>359</a>                <span class="kw">async move </span>{
+<a href=#360 id=360 data-nosnippet>360</a>                    service.revoke_share_link(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id, input.link_id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#361 id=361 data-nosnippet>361</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(autoxide_kernel::mcp::Deleted::new(input.link_id))
+<a href=#362 id=362 data-nosnippet>362</a>                }
+<a href=#363 id=363 data-nosnippet>363</a>            },
+<a href=#364 id=364 data-nosnippet>364</a>        )
+<a href=#365 id=365 data-nosnippet>365</a>        .idempotent()
+<a href=#366 id=366 data-nosnippet>366</a>        .requires(FILES_UPLOAD)
+<a href=#367 id=367 data-nosnippet>367</a>        .or_requires(FILES_MANAGE),
+<a href=#368 id=368 data-nosnippet>368</a>    ]
+<a href=#369 id=369 data-nosnippet>369</a>}
 </code></pre></div></section></main></body></html>

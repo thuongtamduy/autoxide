@@ -190,7 +190,7 @@
 <a href=#190 id=190 data-nosnippet>190</a>    };
 <a href=#191 id=191 data-nosnippet>191</a>    <span class="kw">let </span>(tools, resources, prompts) = mcp;
 <a href=#192 id=192 data-nosnippet>192</a>    <span class="kw">let </span>public_url = modules
-<a href=#193 id=193 data-nosnippet>193</a>        .api::&lt;autoxide_kernel::unstable::public_url::PublicUrl&gt;()
+<a href=#193 id=193 data-nosnippet>193</a>        .api::&lt;autoxide_kernel::public_url::PublicUrl&gt;()
 <a href=#194 id=194 data-nosnippet>194</a>        .and_then(|url| url.base().ok().map(str::to_owned));
 <a href=#195 id=195 data-nosnippet>195</a>    <span class="kw">let </span><span class="kw-2">mut </span>extras = autoxide_kernel::unstable::http::Extras::default()
 <a href=#196 id=196 data-nosnippet>196</a>        .authenticator(authenticator)
@@ -202,80 +202,79 @@
 <a href=#202 id=202 data-nosnippet>202</a>        .permissions(modules.permissions().clone())
 <a href=#203 id=203 data-nosnippet>203</a>        .deprecations(modules.deprecations())
 <a href=#204 id=204 data-nosnippet>204</a>        .experimental(modules.experimental())
-<a href=#205 id=205 data-nosnippet>205</a>        .body_limits(modules.body_limits())
-<a href=#206 id=206 data-nosnippet>206</a>        .entitlements(modules.entitlements())
-<a href=#207 id=207 data-nosnippet>207</a>        .sync(modules.sync_resources())
-<a href=#208 id=208 data-nosnippet>208</a>        .graphql(modules.graphql())
-<a href=#209 id=209 data-nosnippet>209</a>        .tools(tools)
-<a href=#210 id=210 data-nosnippet>210</a>        .resources(resources)
-<a href=#211 id=211 data-nosnippet>211</a>        .prompts(prompts)
-<a href=#212 id=212 data-nosnippet>212</a>        .modules(modules.descriptions())
-<a href=#213 id=213 data-nosnippet>213</a>        .public_url(public_url);
-<a href=#214 id=214 data-nosnippet>214</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(registry) = modules.tenancy() {
-<a href=#215 id=215 data-nosnippet>215</a>        extras = extras.tenancy(registry);
-<a href=#216 id=216 data-nosnippet>216</a>    }
-<a href=#217 id=217 data-nosnippet>217</a>    <span class="kw">let </span>api = autoxide_kernel::unstable::http::build(<span class="kw-2">&amp;</span>config.http, root, routes, extras);
-<a href=#218 id=218 data-nosnippet>218</a>    <span class="prelude-val">Ok</span>(Runtime {
-<a href=#219 id=219 data-nosnippet>219</a>        config,
-<a href=#220 id=220 data-nosnippet>220</a>        database,
-<a href=#221 id=221 data-nosnippet>221</a>        modules,
-<a href=#222 id=222 data-nosnippet>222</a>        api,
-<a href=#223 id=223 data-nosnippet>223</a>        dispatcher,
-<a href=#224 id=224 data-nosnippet>224</a>        worker,
-<a href=#225 id=225 data-nosnippet>225</a>        draining,
-<a href=#226 id=226 data-nosnippet>226</a>        metrics: metrics_router,
-<a href=#227 id=227 data-nosnippet>227</a>    })
-<a href=#228 id=228 data-nosnippet>228</a>}
-<a href=#229 id=229 data-nosnippet>229</a>
-<a href=#230 id=230 data-nosnippet>230</a><span class="doccomment">/// Lỗi nếu database còn migration chưa áp dụng; thông báo nêu số lượng, vài tên đầu và
-<a href=#231 id=231 data-nosnippet>231</a>/// lệnh cần chạy (`kernel.migrations_pending`).
-<a href=#232 id=232 data-nosnippet>232</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>require_applied(modules: <span class="kw-2">&amp;</span>Modules, database: <span class="kw-2">&amp;</span>Database) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
-<a href=#233 id=233 data-nosnippet>233</a>    <span class="kw">let </span>migrator = modules.migrator().map_err(|error| error.to_string())<span class="question-mark">?</span>;
-<a href=#234 id=234 data-nosnippet>234</a>    <span class="comment">// Database mới hơn binary: báo lỗi `kernel.database_newer` (cách sửa), không phải lỗi migration chung.
-<a href=#235 id=235 data-nosnippet>235</a>    </span><span class="kw">let </span>pending =
-<a href=#236 id=236 data-nosnippet>236</a>        migrator.pending(database).<span class="kw">await</span>.map_err(|error| <span class="kw">match </span>error.database_newer() {
-<a href=#237 id=237 data-nosnippet>237</a>            <span class="prelude-val">Some</span>(newer) =&gt; newer.error().message(),
-<a href=#238 id=238 data-nosnippet>238</a>            <span class="prelude-val">None </span>=&gt; error.to_string(),
-<a href=#239 id=239 data-nosnippet>239</a>        })<span class="question-mark">?</span>;
-<a href=#240 id=240 data-nosnippet>240</a>    <span class="kw">if </span>pending.is_empty() {
-<a href=#241 id=241 data-nosnippet>241</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#242 id=242 data-nosnippet>242</a>    }
-<a href=#243 id=243 data-nosnippet>243</a>    <span class="prelude-val">Err</span>(autoxide_host::migration::pending_error(<span class="kw-2">&amp;</span>pending).message())
-<a href=#244 id=244 data-nosnippet>244</a>}
-<a href=#245 id=245 data-nosnippet>245</a>
-<a href=#246 id=246 data-nosnippet>246</a><span class="attr">#[cfg(test)]
-<a href=#247 id=247 data-nosnippet>247</a></span><span class="kw">mod </span>tests {
-<a href=#248 id=248 data-nosnippet>248</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#249 id=249 data-nosnippet>249</a>
-<a href=#250 id=250 data-nosnippet>250</a>    <span class="doccomment">/// Lỗi lúc đóng kết nối không thay kết quả đã có của lệnh.
-<a href=#251 id=251 data-nosnippet>251</a>    </span><span class="attr">#[test]
-<a href=#252 id=252 data-nosnippet>252</a>    </span><span class="kw">fn </span>loi_luc_dong_khong_che_ket_qua() {
-<a href=#253 id=253 data-nosnippet>253</a>        <span class="kw">let </span>done =
-<a href=#254 id=254 data-nosnippet>254</a>            outcome_after_close(<span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, String&gt;(<span class="string">"created"</span>), <span class="prelude-val">Err</span>(<span class="string">"database: busy"</span>.to_owned()));
-<a href=#255 id=255 data-nosnippet>255</a>        <span class="macro">assert_eq!</span>(done, <span class="prelude-val">Ok</span>(<span class="string">"created"</span>));
-<a href=#256 id=256 data-nosnippet>256</a>        <span class="kw">let </span>failed =
-<a href=#257 id=257 data-nosnippet>257</a>            outcome_after_close(<span class="prelude-val">Err</span>::&lt;(), <span class="kw">_</span>&gt;(<span class="string">"refused"</span>.to_owned()), <span class="prelude-val">Err</span>(<span class="string">"busy"</span>.to_owned()));
-<a href=#258 id=258 data-nosnippet>258</a>        <span class="macro">assert_eq!</span>(failed, <span class="prelude-val">Err</span>(<span class="string">"refused"</span>.to_owned()));
-<a href=#259 id=259 data-nosnippet>259</a>    }
-<a href=#260 id=260 data-nosnippet>260</a>
-<a href=#261 id=261 data-nosnippet>261</a>    <span class="doccomment">/// Chỉ `serve` và `doctor` hỏi `check_metrics_address`: bật `/metrics` mà thiếu port riêng thì lỗi, có port riêng
-<a href=#262 id=262 data-nosnippet>262</a>    /// hay tắt thì qua. Lệnh CLI khác (`backup`, `graphql-schema`…) không gọi nó nên không bị chặn.
-<a href=#263 id=263 data-nosnippet>263</a>    </span><span class="attr">#[test]
-<a href=#264 id=264 data-nosnippet>264</a>    </span><span class="kw">fn </span>bat_so_do_thieu_port_rieng_chi_bi_kiem_o_ham_kiem() {
-<a href=#265 id=265 data-nosnippet>265</a>        <span class="kw">use </span>autoxide_kernel::unstable::config::ConfigSource;
-<a href=#266 id=266 data-nosnippet>266</a>        <span class="kw">let </span>config = |pairs: <span class="kw-2">&amp;</span>[(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)]| {
-<a href=#267 id=267 data-nosnippet>267</a>            <span class="kw">let </span>source = ConfigSource::from_pairs(pairs.iter().copied());
-<a href=#268 id=268 data-nosnippet>268</a>            <span class="kw">crate</span>::settings::read(<span class="kw-2">&amp;</span>source).unwrap().config
-<a href=#269 id=269 data-nosnippet>269</a>        };
-<a href=#270 id=270 data-nosnippet>270</a>        <span class="kw">let </span>error =
-<a href=#271 id=271 data-nosnippet>271</a>            check_metrics_address(<span class="kw-2">&amp;</span>config(<span class="kw-2">&amp;</span>[(<span class="string">"AUTOXIDE_HTTP_METRICS"</span>, <span class="string">"true"</span>)])).unwrap_err();
-<a href=#272 id=272 data-nosnippet>272</a>        <span class="macro">assert!</span>(error.contains(<span class="string">"AUTOXIDE_HTTP_METRICS_ADDRESS"</span>), <span class="string">"{error}"</span>);
-<a href=#273 id=273 data-nosnippet>273</a>        <span class="macro">assert!</span>(check_metrics_address(<span class="kw-2">&amp;</span>config(<span class="kw-2">&amp;</span>[])).is_ok());
-<a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">let </span>own_port = [
-<a href=#275 id=275 data-nosnippet>275</a>            (<span class="string">"AUTOXIDE_HTTP_METRICS"</span>, <span class="string">"true"</span>),
-<a href=#276 id=276 data-nosnippet>276</a>            (<span class="string">"AUTOXIDE_HTTP_METRICS_ADDRESS"</span>, <span class="string">"127.0.0.1:9100"</span>),
-<a href=#277 id=277 data-nosnippet>277</a>        ];
-<a href=#278 id=278 data-nosnippet>278</a>        <span class="macro">assert!</span>(check_metrics_address(<span class="kw-2">&amp;</span>config(<span class="kw-2">&amp;</span>own_port)).is_ok());
-<a href=#279 id=279 data-nosnippet>279</a>    }
-<a href=#280 id=280 data-nosnippet>280</a>}
+<a href=#205 id=205 data-nosnippet>205</a>        .entitlements(modules.entitlements())
+<a href=#206 id=206 data-nosnippet>206</a>        .sync(modules.sync_resources())
+<a href=#207 id=207 data-nosnippet>207</a>        .graphql(modules.graphql())
+<a href=#208 id=208 data-nosnippet>208</a>        .tools(tools)
+<a href=#209 id=209 data-nosnippet>209</a>        .resources(resources)
+<a href=#210 id=210 data-nosnippet>210</a>        .prompts(prompts)
+<a href=#211 id=211 data-nosnippet>211</a>        .modules(modules.descriptions())
+<a href=#212 id=212 data-nosnippet>212</a>        .public_url(public_url);
+<a href=#213 id=213 data-nosnippet>213</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(registry) = modules.tenancy() {
+<a href=#214 id=214 data-nosnippet>214</a>        extras = extras.tenancy(registry);
+<a href=#215 id=215 data-nosnippet>215</a>    }
+<a href=#216 id=216 data-nosnippet>216</a>    <span class="kw">let </span>api = autoxide_kernel::unstable::http::build(<span class="kw-2">&amp;</span>config.http, root, routes, extras);
+<a href=#217 id=217 data-nosnippet>217</a>    <span class="prelude-val">Ok</span>(Runtime {
+<a href=#218 id=218 data-nosnippet>218</a>        config,
+<a href=#219 id=219 data-nosnippet>219</a>        database,
+<a href=#220 id=220 data-nosnippet>220</a>        modules,
+<a href=#221 id=221 data-nosnippet>221</a>        api,
+<a href=#222 id=222 data-nosnippet>222</a>        dispatcher,
+<a href=#223 id=223 data-nosnippet>223</a>        worker,
+<a href=#224 id=224 data-nosnippet>224</a>        draining,
+<a href=#225 id=225 data-nosnippet>225</a>        metrics: metrics_router,
+<a href=#226 id=226 data-nosnippet>226</a>    })
+<a href=#227 id=227 data-nosnippet>227</a>}
+<a href=#228 id=228 data-nosnippet>228</a>
+<a href=#229 id=229 data-nosnippet>229</a><span class="doccomment">/// Lỗi nếu database còn migration chưa áp dụng; thông báo nêu số lượng, vài tên đầu và
+<a href=#230 id=230 data-nosnippet>230</a>/// lệnh cần chạy (`kernel.migrations_pending`).
+<a href=#231 id=231 data-nosnippet>231</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>require_applied(modules: <span class="kw-2">&amp;</span>Modules, database: <span class="kw-2">&amp;</span>Database) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
+<a href=#232 id=232 data-nosnippet>232</a>    <span class="kw">let </span>migrator = modules.migrator().map_err(|error| error.to_string())<span class="question-mark">?</span>;
+<a href=#233 id=233 data-nosnippet>233</a>    <span class="comment">// Database mới hơn binary: báo lỗi `kernel.database_newer` (cách sửa), không phải lỗi migration chung.
+<a href=#234 id=234 data-nosnippet>234</a>    </span><span class="kw">let </span>pending =
+<a href=#235 id=235 data-nosnippet>235</a>        migrator.pending(database).<span class="kw">await</span>.map_err(|error| <span class="kw">match </span>error.database_newer() {
+<a href=#236 id=236 data-nosnippet>236</a>            <span class="prelude-val">Some</span>(newer) =&gt; newer.error().message(),
+<a href=#237 id=237 data-nosnippet>237</a>            <span class="prelude-val">None </span>=&gt; error.to_string(),
+<a href=#238 id=238 data-nosnippet>238</a>        })<span class="question-mark">?</span>;
+<a href=#239 id=239 data-nosnippet>239</a>    <span class="kw">if </span>pending.is_empty() {
+<a href=#240 id=240 data-nosnippet>240</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#241 id=241 data-nosnippet>241</a>    }
+<a href=#242 id=242 data-nosnippet>242</a>    <span class="prelude-val">Err</span>(autoxide_host::migration::pending_error(<span class="kw-2">&amp;</span>pending).message())
+<a href=#243 id=243 data-nosnippet>243</a>}
+<a href=#244 id=244 data-nosnippet>244</a>
+<a href=#245 id=245 data-nosnippet>245</a><span class="attr">#[cfg(test)]
+<a href=#246 id=246 data-nosnippet>246</a></span><span class="kw">mod </span>tests {
+<a href=#247 id=247 data-nosnippet>247</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#248 id=248 data-nosnippet>248</a>
+<a href=#249 id=249 data-nosnippet>249</a>    <span class="doccomment">/// Lỗi lúc đóng kết nối không thay kết quả đã có của lệnh.
+<a href=#250 id=250 data-nosnippet>250</a>    </span><span class="attr">#[test]
+<a href=#251 id=251 data-nosnippet>251</a>    </span><span class="kw">fn </span>loi_luc_dong_khong_che_ket_qua() {
+<a href=#252 id=252 data-nosnippet>252</a>        <span class="kw">let </span>done =
+<a href=#253 id=253 data-nosnippet>253</a>            outcome_after_close(<span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, String&gt;(<span class="string">"created"</span>), <span class="prelude-val">Err</span>(<span class="string">"database: busy"</span>.to_owned()));
+<a href=#254 id=254 data-nosnippet>254</a>        <span class="macro">assert_eq!</span>(done, <span class="prelude-val">Ok</span>(<span class="string">"created"</span>));
+<a href=#255 id=255 data-nosnippet>255</a>        <span class="kw">let </span>failed =
+<a href=#256 id=256 data-nosnippet>256</a>            outcome_after_close(<span class="prelude-val">Err</span>::&lt;(), <span class="kw">_</span>&gt;(<span class="string">"refused"</span>.to_owned()), <span class="prelude-val">Err</span>(<span class="string">"busy"</span>.to_owned()));
+<a href=#257 id=257 data-nosnippet>257</a>        <span class="macro">assert_eq!</span>(failed, <span class="prelude-val">Err</span>(<span class="string">"refused"</span>.to_owned()));
+<a href=#258 id=258 data-nosnippet>258</a>    }
+<a href=#259 id=259 data-nosnippet>259</a>
+<a href=#260 id=260 data-nosnippet>260</a>    <span class="doccomment">/// Chỉ `serve` và `doctor` hỏi `check_metrics_address`: bật `/metrics` mà thiếu port riêng thì lỗi, có port riêng
+<a href=#261 id=261 data-nosnippet>261</a>    /// hay tắt thì qua. Lệnh CLI khác (`backup`, `graphql-schema`…) không gọi nó nên không bị chặn.
+<a href=#262 id=262 data-nosnippet>262</a>    </span><span class="attr">#[test]
+<a href=#263 id=263 data-nosnippet>263</a>    </span><span class="kw">fn </span>bat_so_do_thieu_port_rieng_chi_bi_kiem_o_ham_kiem() {
+<a href=#264 id=264 data-nosnippet>264</a>        <span class="kw">use </span>autoxide_kernel::unstable::config::ConfigSource;
+<a href=#265 id=265 data-nosnippet>265</a>        <span class="kw">let </span>config = |pairs: <span class="kw-2">&amp;</span>[(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)]| {
+<a href=#266 id=266 data-nosnippet>266</a>            <span class="kw">let </span>source = ConfigSource::from_pairs(pairs.iter().copied());
+<a href=#267 id=267 data-nosnippet>267</a>            <span class="kw">crate</span>::settings::read(<span class="kw-2">&amp;</span>source).unwrap().config
+<a href=#268 id=268 data-nosnippet>268</a>        };
+<a href=#269 id=269 data-nosnippet>269</a>        <span class="kw">let </span>error =
+<a href=#270 id=270 data-nosnippet>270</a>            check_metrics_address(<span class="kw-2">&amp;</span>config(<span class="kw-2">&amp;</span>[(<span class="string">"AUTOXIDE_HTTP_METRICS"</span>, <span class="string">"true"</span>)])).unwrap_err();
+<a href=#271 id=271 data-nosnippet>271</a>        <span class="macro">assert!</span>(error.contains(<span class="string">"AUTOXIDE_HTTP_METRICS_ADDRESS"</span>), <span class="string">"{error}"</span>);
+<a href=#272 id=272 data-nosnippet>272</a>        <span class="macro">assert!</span>(check_metrics_address(<span class="kw-2">&amp;</span>config(<span class="kw-2">&amp;</span>[])).is_ok());
+<a href=#273 id=273 data-nosnippet>273</a>        <span class="kw">let </span>own_port = [
+<a href=#274 id=274 data-nosnippet>274</a>            (<span class="string">"AUTOXIDE_HTTP_METRICS"</span>, <span class="string">"true"</span>),
+<a href=#275 id=275 data-nosnippet>275</a>            (<span class="string">"AUTOXIDE_HTTP_METRICS_ADDRESS"</span>, <span class="string">"127.0.0.1:9100"</span>),
+<a href=#276 id=276 data-nosnippet>276</a>        ];
+<a href=#277 id=277 data-nosnippet>277</a>        <span class="macro">assert!</span>(check_metrics_address(<span class="kw-2">&amp;</span>config(<span class="kw-2">&amp;</span>own_port)).is_ok());
+<a href=#278 id=278 data-nosnippet>278</a>    }
+<a href=#279 id=279 data-nosnippet>279</a>}
 </code></pre></div></section></main></body></html>

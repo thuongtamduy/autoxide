@@ -272,7 +272,7 @@
 <a href=#272 id=272 data-nosnippet>272</a>            <span class="kw">return </span>left_over(database, table, worker, <span class="kw-2">&amp;</span>job, tenant.placement()).<span class="kw">await</span>;
 <a href=#273 id=273 data-nosnippet>273</a>        }
 <a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">let </span>module = <span class="kw">crate</span>::job::module_of(<span class="kw-2">&amp;</span>job.kind).unwrap_or_default();
-<a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">if </span>gate.blocks(module, tenant).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">if </span>gate.blocks(module, <span class="kw-2">&amp;</span>job.kind, tenant).<span class="kw">await</span><span class="question-mark">? </span>{
 <a href=#276 id=276 data-nosnippet>276</a>            <span class="macro">metrics::counter!</span>(<span class="string">"entitlement_denials_total"</span>, <span class="string">"kind" </span>=&gt; <span class="string">"job"</span>).increment(<span class="number">1</span>);
 <a href=#277 id=277 data-nosnippet>277</a>            <span class="kw">let </span>delay = gate.delay.unwrap_or(BLOCKED_DELAY);
 <a href=#278 id=278 data-nosnippet>278</a>            <span class="kw">return </span>put_back_after(database, table, worker, <span class="kw-2">&amp;</span>job, delay).<span class="kw">await</span>;
