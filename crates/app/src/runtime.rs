@@ -202,7 +202,6 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         .permissions(modules.permissions().clone())
         .deprecations(modules.deprecations())
         .experimental(modules.experimental())
-        .body_limits(modules.body_limits())
         .entitlements(modules.entitlements())
         .sync(modules.sync_resources())
         .graphql(modules.graphql())

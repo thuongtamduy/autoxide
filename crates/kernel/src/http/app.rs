@@ -394,7 +394,8 @@ pub fn build(
     }));
 
     // `None` khi rate limiting bị tắt; lớp vẫn có mặt và cho mọi request đi qua.
-    let body_limits = Arc::new(body_limit::BodyLimits::new(config.body_limit, &extras.body_limits));
+    let marked = Arc::new(marked);
+    let body_limits = Arc::new(body_limit::BodyLimits::new(config.body_limit, marked.clone()));
     let detached = DetachedTasks::limited(config.max_connections);
     let idempotency = extras.idempotency.map(|store| {
         Arc::new(idempotency::Settings {
@@ -540,7 +541,6 @@ pub fn build(
         .layer(SetRequestIdLayer::new(request_id::REQUEST_ID, request_id::MakeUuidV7))
         .layer(middleware::from_fn(request_id::drop_untrusted));
     // Ngoài cùng: response của lớp nào phía trong trả (gate, giới hạn, idempotency) cũng mang header của route.
-    let marked = Arc::new(marked);
     let router = router.layer(middleware::from_fn(move |request: Request, next: Next| {
         route_marks::apply(marked.clone(), request, next)
     }));

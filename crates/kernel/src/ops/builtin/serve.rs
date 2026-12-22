@@ -9,7 +9,9 @@ impl KernelModule {
     /// Tenant export (routes, tools, jobs) needs a file storage, known only after every module has started: it is
     /// added then (`StartContext::when_storage_known`), at the same place in the lists as the other parts.
     pub(super) fn register(&self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.routes(crate::http::Routes::from_router(self.routes()))?;
+        // File nhập hàng loạt nằm thẳng trong thân request: route đó có trần thân riêng.
+        let routes = crate::http::Routes::from_router(self.routes());
+        context.routes(routes.merge(self.imports.upload_routes()))?;
         let (tools, tools_at) = self.tools();
         context.tools(tools)?;
         let (jobs, jobs_at) = self.jobs();

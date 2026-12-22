@@ -377,7 +377,6 @@ impl<'a> TestAppBuilder<'a> {
             .idempotency(modules.api::<dyn IdempotencyStore>())
             .deprecations(modules.deprecations())
             .experimental(modules.experimental())
-            .body_limits(modules.body_limits())
             .tools(modules.tools().map_err(|e| fail("tools", e))?)
             .resources(modules.mcp_resources().map_err(|e| fail("resources", e))?)
             .prompts(modules.prompts().map_err(|e| fail("prompts", e))?)

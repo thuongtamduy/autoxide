@@ -15,10 +15,10 @@ use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
-use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 
@@ -30,10 +30,18 @@ impl Module for Demo {
             vec![autoxide_testkit::migration(
                 "m0001_create_throttle",
                 |plan| {
-                    autoxide_kernel::unstable::throttle::create_table(plan, "demo");
+                    autoxide_kernel::migration::helper_tables(
+                        plan,
+                        "demo",
+                        &[autoxide_kernel::migration::HelperTable::Throttle],
+                    );
                 },
                 |plan| {
-                    autoxide_kernel::unstable::throttle::drop_table(plan, "demo");
+                    autoxide_kernel::migration::drop_helper_tables(
+                        plan,
+                        "demo",
+                        &[autoxide_kernel::migration::HelperTable::Throttle],
+                    );
                 },
             )]
         })

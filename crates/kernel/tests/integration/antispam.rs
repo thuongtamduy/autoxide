@@ -8,24 +8,25 @@
 
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
-use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::antispam::{Claim, Limits, SpamGuard, Submission, Verdict};
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::http::ClientInfo;
+use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 use autoxide_kernel::module::Module;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::antispam::{
-    AntispamConfig, Claim, Limits, SpamGuard, Submission, Verdict, content_hash,
-};
+use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::antispam::{AntispamConfig, content_hash};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
-use autoxide_kernel::unstable::throttle::Throttle;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
+
+const HELPERS: &[HelperTable] = &[HelperTable::Throttle, HelperTable::AntispamNonces];
 
 struct Demo;
 
@@ -35,12 +36,10 @@ impl Module for Demo {
             vec![autoxide_testkit::migration(
                 "m0001_create_throttle",
                 |plan| {
-                    autoxide_kernel::unstable::throttle::create_table(plan, "demo");
-                    autoxide_kernel::unstable::antispam::create_table(plan, "demo");
+                    helper_tables(plan, "demo", HELPERS);
                 },
                 |plan| {
-                    autoxide_kernel::unstable::antispam::drop_table(plan, "demo");
-                    autoxide_kernel::unstable::throttle::drop_table(plan, "demo");
+                    drop_helper_tables(plan, "demo", HELPERS);
                 },
             )]
         })
@@ -210,64 +209,56 @@ async fn nonce_la_idempotency_cho_nguoi_la() {
     TestDatabase::run(async |test| {
         let (database, _) = setup(test).await;
         let tenant = TenantContext::default_on(database.clone());
-        let guard = Arc::new(make_guard(&database, quick()));
+        let guard = make_guard(&database, quick());
         let visitor = client("203.0.113.9");
         let token = guard.issue(&tenant, "demo:contact").await.unwrap().token;
         let first = guard
             .check(&tenant, &submission(&visitor, Some(&token)), &Limits::default())
             .await
             .unwrap();
-        let transaction = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
-        assert_eq!(
-            first.claim(&transaction, &tenant, "demo", Some("record-1")).await.unwrap(),
-            Claim::New
-        );
+        let transaction = tenant.db().begin_write().await.unwrap();
+        assert_eq!(first.claim(&transaction, Some("record-1")).await.unwrap(), Claim::New);
         transaction.commit().await.unwrap();
         let again = guard
             .check(&tenant, &submission(&visitor, Some(&token)), &Limits::default())
             .await
             .unwrap();
         let write_tx = tenant.db().begin_write().await.unwrap();
-        let replay = again.claim(&write_tx, &tenant, "demo", Some("record-2")).await.unwrap();
+        let replay = again.claim(&write_tx, Some("record-2")).await.unwrap();
         write_tx.commit().await.unwrap();
         assert_eq!(replay, Claim::Replay { result: Some("record-1".to_owned()) });
 
         let token = guard.issue(&tenant, "demo:contact").await.unwrap().token;
-        let tasks: Vec<_> = (0..10)
-            .map(|index| {
-                let (guard, database, token, visitor, tenant) = (
-                    guard.clone(),
-                    database.clone(),
-                    token.clone(),
-                    visitor.clone(),
-                    tenant.clone(),
-                );
+        // Mười lần gửi cùng một token đều đã qua pha một trước khi lần nào giữ nonce: chỉ pha hai quyết.
+        let mut checks = Vec::new();
+        for _ in 0..10 {
+            let sent = submission(&visitor, Some(&token));
+            checks.push(guard.check(&tenant, &sent, &Limits::default()).await.unwrap());
+        }
+        let tasks: Vec<_> = checks
+            .into_iter()
+            .enumerate()
+            .map(|(index, checked)| {
+                let tenant = tenant.clone();
                 tokio::spawn(async move {
-                    let checked = guard
-                        .check(&tenant, &submission(&visitor, Some(&token)), &Limits::default())
-                        .await
-                        .unwrap();
-                    let transaction =
-                        autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
-                    let claim = checked
-                        .claim(&transaction, &tenant, "demo", Some(&format!("r{index}")))
-                        .await
-                        .unwrap();
+                    let transaction = tenant.db().begin_write().await.unwrap();
+                    let claim =
+                        checked.claim(&transaction, Some(&format!("r{index}"))).await.unwrap();
                     transaction.commit().await.unwrap();
                     claim
                 })
             })
             .collect();
-        let mut new = 0;
+        let mut results = Vec::new();
         for task in tasks {
-            if task.await.unwrap() == Claim::New {
-                new += 1;
-            }
+            results.push(task.await.unwrap());
         }
-        assert_eq!(new, 1);
-        let write_tx = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
-        assert_eq!(guard.purge_nonces(&write_tx, "demo").await.unwrap(), 0, "nothing expired yet");
-        write_tx.commit().await.unwrap();
+        assert_eq!(results.iter().filter(|claim| **claim == Claim::New).count(), 1, "{results:?}");
+        // Mọi lần thua nhận cùng một kết quả: của lần thắng.
+        let mut replayed = results.iter().filter(|claim| **claim != Claim::New);
+        let first = replayed.next().unwrap();
+        assert!(matches!(first, Claim::Replay { result: Some(_) }), "{first:?}");
+        assert!(replayed.all(|claim| claim == first), "{results:?}");
     })
     .await
     .unwrap();
@@ -289,17 +280,14 @@ async fn gui_lai_token_da_dung_khong_dem_gioi_han() {
         sent.email = Some("victim@example.com");
         let first = guard.check(&tenant, &sent, &limits).await.unwrap();
         assert_eq!(first.verdict, Verdict::Accept);
-        let transaction = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
-        assert_eq!(
-            first.claim(&transaction, &tenant, "demo", Some("r1")).await.unwrap(),
-            Claim::New
-        );
+        let transaction = tenant.db().begin_write().await.unwrap();
+        assert_eq!(first.claim(&transaction, Some("r1")).await.unwrap(), Claim::New);
         transaction.commit().await.unwrap();
         for _ in 0..5 {
             let again = guard.check(&tenant, &sent, &limits).await.unwrap();
             assert_eq!(again.verdict, Verdict::Accept);
             let write_tx = tenant.db().begin_write().await.unwrap();
-            let replay = again.claim(&write_tx, &tenant, "demo", None).await.unwrap();
+            let replay = again.claim(&write_tx, None).await.unwrap();
             write_tx.commit().await.unwrap();
             assert_eq!(replay, Claim::Replay { result: Some("r1".to_owned()) });
         }
@@ -361,7 +349,7 @@ async fn endpoint_lay_token() {
 }
 
 /// Giải đề ALTCHA v2 như widget: dò bộ đếm từ 0 tới khi khoá khớp `keyPrefix`.
-fn solve(challenge: &serde_json::Value) -> String {
+pub(super) fn solve(challenge: &serde_json::Value) -> String {
     use base64::Engine as _;
     use sha2::{Digest, Sha256};
     let parameters = &challenge["parameters"];
@@ -455,6 +443,85 @@ async fn token_ky_bang_khoa_cu_van_nhan_khi_xoay() {
         let checked =
             rotated.check(&tenant, &submission(&visitor, Some(&token)), &limits).await.unwrap();
         assert_eq!(checked.verdict, Verdict::Accept);
+    })
+    .await
+    .unwrap();
+}
+
+/// Giữ nonce gắn đúng khách đã kiểm: transaction của khách khác bị từ chối (không thì token còn dùng lại được ở khách
+/// đúng); bài đã bị loại không giữ được gì; scope không nêu module là lỗi của code, không phải của người gửi.
+#[tokio::test]
+async fn giu_nonce_sai_cach_bi_tu_choi() {
+    use autoxide_kernel::error::ErrorKind;
+    use autoxide_kernel::tenancy::TenantId;
+    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    TestDatabase::run(async |test| {
+        let (database, _) = setup(test).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let other = TenantContext::new(
+            TenantId::from_uuid(Uuid::now_v7()),
+            "other",
+            "Other",
+            TenantStatus::Active,
+            MAIN_PLACEMENT,
+            database.clone(),
+        );
+        let guard = make_guard(&database, quick());
+        let visitor = client("203.0.113.9");
+        let limits = Limits::default();
+        let token = guard.issue(&tenant, "demo:contact").await.unwrap().token;
+        let sent = submission(&visitor, Some(&token));
+        let checked = guard.check(&tenant, &sent, &limits).await.unwrap();
+        // Token ký bằng khoá của khách này: ở khách khác là token sai.
+        let elsewhere = guard.check(&other, &sent, &limits).await.unwrap_err();
+        assert_eq!(elsewhere.code(), "antispam.token_invalid");
+        let foreign = other.db().begin_write().await.unwrap();
+        let refused = checked.claim(&foreign, None).await.unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::Internal);
+        foreign.rollback().await.unwrap();
+        let own = tenant.db().begin_write().await.unwrap();
+        assert_eq!(checked.claim(&own, None).await.unwrap(), Claim::New);
+
+        let trapped = guard.check(&tenant, &sent.honeypot(Some("x")), &limits).await;
+        // Kết nối ghi của SQLite đang do `own` giữ: `check` của bẫy không chạm database.
+        let refused = trapped.unwrap().claim(&own, None).await.unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::Internal);
+        own.commit().await.unwrap();
+
+        for scope in ["contact", ":contact", "demo:", "Demo:contact", "de-mo:contact", "de mo:x"] {
+            let error = guard.check(&tenant, &Submission::new(scope, &visitor), &limits).await;
+            assert_eq!(error.unwrap_err().kind(), ErrorKind::Internal, "{scope}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản sao đọc trễ chưa thấy nonce vừa giữ: gửi lại vẫn được nhận ra (đọc database chính), không đếm vào giới hạn.
+#[tokio::test]
+async fn gui_lai_duoc_nhan_ra_khi_ban_sao_doc_tre() {
+    TestDatabase::run(async |test| {
+        let (database, _) = setup(test).await;
+        test.freeze_reads(&database).await.unwrap();
+        let tenant = TenantContext::default_on(database.clone());
+        let guard = make_guard(&database, quick());
+        let once = Throttle::new("demo", 1, Duration::from_secs(3600)).unwrap();
+        let limits = Limits::default().email(Some(once));
+        let visitor = client("203.0.113.9");
+        let token = guard.issue(&tenant, "demo:contact").await.unwrap().token;
+        let sent = submission(&visitor, Some(&token)).email(Some("ada@example.com"));
+        let first = guard.check(&tenant, &sent, &limits).await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        assert_eq!(first.claim(&transaction, Some("r1")).await.unwrap(), Claim::New);
+        transaction.commit().await.unwrap();
+        for _ in 0..3 {
+            let again = guard.check(&tenant, &sent, &limits).await.unwrap();
+            assert_eq!(again.verdict, Verdict::Accept);
+            let transaction = tenant.db().begin_write().await.unwrap();
+            let replay = again.claim(&transaction, None).await.unwrap();
+            assert_eq!(replay, Claim::Replay { result: Some("r1".to_owned()) });
+            transaction.rollback().await.unwrap();
+        }
     })
     .await
     .unwrap();

@@ -224,7 +224,7 @@ pub struct Routes<S = ()> {
     // khai một tên): tài liệu chỉ giữ được một bản, nên kernel báo lỗi lúc khởi động (`webhook_collisions`). Builder
     // không trả `Result`, nên ghi lại ở đây thay vì báo ngay.
     repeated_webhooks: Vec<String>,
-    // Endpoint đã `no_store` / `no_index`, theo (path, method) của tài liệu. Lớp của `Routes` chỉ bọc route: response
+    // Endpoint đã `no_store` / `no_index` / `body_limit`, theo (path, method) của tài liệu. Lớp của `Routes` chỉ bọc route: response
     // bị từ chối trước route (gate, giới hạn request) hay idempotency phát lại không đi qua, nên kernel đọc bảng này để
     // gắn cùng header ở lớp ngoài cùng (`route_marks`).
     marks: RouteMarkTable,
@@ -331,7 +331,7 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
     /// after this call are not marked.
     #[must_use]
     pub fn no_store(self) -> Self {
-        self.mark(RouteMarks { no_store: true, no_index: false })
+        self.mark(RouteMarks { no_store: true, ..RouteMarks::default() })
     }
 
     /// Every response of the routes added so far — errors, including ones raised before the handler runs (missing
@@ -340,17 +340,42 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
     /// added after this call are not marked.
     #[must_use]
     pub fn no_index(self) -> Self {
-        self.mark(RouteMarks { no_store: false, no_index: true })
+        self.mark(RouteMarks { no_index: true, ..RouteMarks::default() })
+    }
+
+    /// Sets the largest request body, in bytes, the routes added so far accept, instead of the shared limit
+    /// (`AUTOXIDE_HTTP_BODY_LIMIT_BYTES`, 1 MiB by default): smaller for a public form, larger for a file upload. A
+    /// longer body gets 413 `payload_too_large`: before the handler runs when `Content-Length` says so, otherwise as
+    /// soon as reading passes the limit. The limit also applies to the GraphQL field of the same endpoint. The number
+    /// may come from the module's configuration. Calling it again replaces the limit; routes added after this call keep
+    /// the shared one, so give a route its own limit before merging it with the others:
+    ///
+    /// ```
+    /// # use autoxide_kernel::http::{Routes, endpoint};
+    /// # use autoxide_kernel::routes;
+    /// /// Send the contact form.
+    /// #[endpoint(post, path = "/contact", public, responses((status = 202, description = "Received.")))]
+    /// async fn contact() {}
+    ///
+    /// /// List the messages.
+    /// #[endpoint(get, path = "/", signed_in, responses((status = 200, description = "The messages.")))]
+    /// async fn list() {}
+    ///
+    /// let public: Routes = routes![contact];
+    /// let staff: Routes = routes![list];
+    /// let all = public.body_limit(64 * 1024).no_store().merge(staff);
+    /// # let _ = all;
+    /// ```
+    #[must_use]
+    pub fn body_limit(mut self, max_bytes: usize) -> Self {
+        self.record(RouteMarks { body_limit: Some(max_bytes), ..RouteMarks::default() });
+        self
     }
 
     // Gắn header ở ngay route (lệnh chạy trong tiến trình của GraphQL / đồng bộ không qua lớp ngoài, và lớp
     // idempotency đọc `no-store` từ đây để không lưu secret) và ghi lại cho lớp ngoài cùng.
     fn mark(mut self, mark: RouteMarks) -> Self {
-        for (path, item) in &self.router.get_openapi().paths.paths {
-            for method in documented_methods(item) {
-                self.marks.entry((path.clone(), method)).or_default().add(mark);
-            }
-        }
+        self.record(mark);
         let router = self.router.layer(axum::middleware::map_response(
             move |mut response: axum::response::Response| async move {
                 mark.apply(response.headers_mut());
@@ -358,6 +383,15 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
             },
         ));
         Routes { router, ..self }
+    }
+
+    // Ghi `mark` cho mọi endpoint đã thêm tới lúc này.
+    fn record(&mut self, mark: RouteMarks) {
+        for (path, item) in &self.router.get_openapi().paths.paths {
+            for method in documented_methods(item) {
+                self.marks.entry((path.clone(), method)).or_default().add(mark);
+            }
+        }
     }
 
     /// The OpenAPI description of these routes (a copy): their paths, the schemas they use, their webhooks.
@@ -486,7 +520,8 @@ impl Routes {
         problems
     }
 
-    /// The marked (path, method) pairs ([`Routes::no_store`], [`Routes::no_index`]).
+    /// The marked (path, method) pairs ([`Routes::no_store`], [`Routes::no_index`],
+    /// [`Routes::body_limit`]).
     pub(super) fn marks(&self) -> &RouteMarkTable {
         &self.marks
     }

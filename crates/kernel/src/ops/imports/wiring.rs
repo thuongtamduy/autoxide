@@ -110,11 +110,6 @@ impl Wiring {
         crate::time::Duration::from_days(i64::from(self.settings.retention_days))
     }
 
-    /// The upload route takes files up to `AUTOXIDE_IMPORT_MAX_BYTES`.
-    pub(crate) fn body_limits(&self) -> Vec<crate::http::BodyLimit> {
-        vec![crate::http::BodyLimit::post("/imports", self.settings.max_bytes)]
-    }
-
     /// Runs and their row errors (which may quote values of the file) are kept the retention days; the file itself
     /// only until the run ends.
     pub(crate) fn retention_policies(&self) -> Vec<RetentionPolicy> {
@@ -128,6 +123,15 @@ impl Wiring {
             )
             .setting(RETENTION_DAYS.name),
         ]
+    }
+
+    /// The upload route takes files up to `AUTOXIDE_IMPORT_MAX_BYTES`.
+    pub(crate) fn upload_routes(&self) -> crate::http::Routes {
+        let router = self
+            .service
+            .clone()
+            .map_or_else(utoipa_axum::router::OpenApiRouter::new, super::rest::upload_routes);
+        crate::http::Routes::from_router(router).body_limit(self.settings.max_bytes)
     }
 
     pub(crate) fn routes(&self) -> utoipa_axum::router::OpenApiRouter {

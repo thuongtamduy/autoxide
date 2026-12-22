@@ -26,14 +26,14 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::antispam::{Checked, Claim, Limits, SpamGuard, Submission, Verdict};
 use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::antispam::{Checked, Claim, Limits, SpamGuard, Submission, Verdict};
-use autoxide_kernel::unstable::throttle::Throttle;
+use autoxide_kernel::throttle::Throttle;
 
-/// Tên module của bảng nonce (`auth_antispam_nonces`).
+/// Tên module của bảng đếm (`auth_throttle`).
 const MODULE: &str = "auth";
 
 /// Form công khai của `auth`; `scope` là giá trị gửi cho `GET /api/v1/antispam/token?scope=…`.
@@ -168,7 +168,7 @@ impl PublicForms {
                 }
                 other => other,
             };
-            let key = autoxide_kernel::unstable::throttle::address_key(form.network_kind(), ip);
+            let key = autoxide_kernel::throttle::address_key(form.network_kind(), ip);
             refuse(form, throttle.hit(tenant, &key).await?)?;
         }
         let email = proof.email.map(autoxide_kernel::unstable::email::normalize);
@@ -182,10 +182,10 @@ impl PublicForms {
     }
 }
 
-fn refuse(form: Form, outcome: autoxide_kernel::unstable::throttle::Outcome) -> Result<(), Error> {
+fn refuse(form: Form, outcome: autoxide_kernel::throttle::Outcome) -> Result<(), Error> {
     match outcome {
-        autoxide_kernel::unstable::throttle::Outcome::Allowed => Ok(()),
-        autoxide_kernel::unstable::throttle::Outcome::Limited { retry_after } => {
+        autoxide_kernel::throttle::Outcome::Allowed => Ok(()),
+        autoxide_kernel::throttle::Outcome::Limited { retry_after } => {
             tracing::info!(
                 form = form.scope(),
                 seconds = retry_after,
@@ -203,16 +203,12 @@ pub(crate) struct Pass(Option<Checked>);
 impl Pass {
     /// Pha hai trong `transaction` của bên gọi: `true` là lần đầu, làm tiếp; `false` là token đã dùng (hay bài bị
     /// loại) — bên gọi không làm gì.
-    pub(crate) async fn claim_in(
-        &self,
-        transaction: &TenantTx,
-        tenant: &TenantContext,
-    ) -> Result<bool, Error> {
+    pub(crate) async fn claim_in(&self, transaction: &TenantTx) -> Result<bool, Error> {
         let Some(checked) = &self.0 else { return Ok(true) };
         if matches!(checked.verdict, Verdict::Discard { .. }) {
             return Ok(false);
         }
-        Ok(checked.claim(transaction, tenant, MODULE, None).await? == Claim::New)
+        Ok(checked.claim(transaction, None).await? == Claim::New)
     }
 
     /// Như [`claim_in`](Self::claim_in), trong một transaction ghi ngắn của riêng nó (tắt thì không ghi gì).
@@ -221,7 +217,7 @@ impl Pass {
             return Ok(true);
         }
         let transaction = tenant.db().begin_write().await?;
-        let fresh = self.claim_in(&transaction, tenant).await?;
+        let fresh = self.claim_in(&transaction).await?;
         transaction.commit().await?;
         Ok(fresh)
     }

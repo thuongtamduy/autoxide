@@ -126,7 +126,7 @@ impl EmailVerifications {
     ) {
         let sent = async {
             let cooldown = std::time::Duration::from_secs(COOLDOWN_SECONDS.unsigned_abs());
-            let throttle = autoxide_kernel::unstable::throttle::Throttle::new("auth", 1, cooldown)?;
+            let throttle = autoxide_kernel::throttle::Throttle::new("auth", 1, cooldown)?;
             let key = format!("registration-notice:{}", user.id);
             if !throttle.hit(tenant, &key).await?.is_allowed() {
                 return Ok(());
@@ -218,8 +218,8 @@ impl EmailVerifications {
         // Đếm theo người dùng (không theo địa chỉ): đổi sang nhiều địa chỉ khác nhau không lách được.
         let window = std::time::Duration::from_secs(CHANGE_WINDOW_SECONDS);
         let throttle =
-            autoxide_kernel::unstable::throttle::Throttle::new("auth", CHANGES_PER_WINDOW, window)?;
-        if let autoxide_kernel::unstable::throttle::Outcome::Limited { retry_after } =
+            autoxide_kernel::throttle::Throttle::new("auth", CHANGES_PER_WINDOW, window)?;
+        if let autoxide_kernel::throttle::Outcome::Limited { retry_after } =
             throttle.hit(tenant, &format!("email-change:{user_id}")).await?
         {
             return Err(Error::too_many_requests(
@@ -424,7 +424,7 @@ impl EmailVerifications {
         let mut notify = owner;
         if let Some(found) = owner {
             let cooldown = std::time::Duration::from_secs(COOLDOWN_SECONDS.unsigned_abs());
-            let throttle = autoxide_kernel::unstable::throttle::Throttle::new("auth", 1, cooldown)?;
+            let throttle = autoxide_kernel::throttle::Throttle::new("auth", 1, cooldown)?;
             let key = format!("email-change-notice:{}", found.id);
             if !throttle.hit(tenant, &key).await?.is_allowed() {
                 notify = None;

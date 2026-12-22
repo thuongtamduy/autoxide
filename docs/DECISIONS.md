@@ -185,6 +185,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kiểu thư viện bọc (`PublicCache::{new, revalidate, with_etag}`, `NoStore(T)` trường công khai, đóng theo bản chất).
   Đường `unstable::http::{PublicCache, NoStore}` đã gỡ. Phần còn lại của header trả lời (`Replayed`, tải file) vẫn ở
   `unstable::http`.
+- **Chống spam form công khai và giới hạn số lần lên ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo
+  riêng): `antispam::{SpamGuard, Submission, Limits, Checked, Verdict, Claim}`, `throttle::{Throttle, Outcome,
+  address_key}`, bảng phụ bằng `HelperTable::{Throttle, AntispamNonces}`. Scope của form là `<module>:<form>` và chỉ ra
+  bảng nonce, nên `Checked::claim(&transaction, result)` không nhận lại khách hay tên module (truyền lệch là token dùng
+  lại được). Kernel tự dọn cả hai bảng mỗi giờ. Phần dựng / thay `SpamGuard`, `Throttle::{check, record, take, purge}` ở
+  lại `unstable`: `check` rồi `record` cho nhiều lượt đồng thời lọt, module dùng `hit` rồi `refund`.
+- **Trần thân request riêng khai ở `Routes::body_limit(byte)`** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo
+  riêng), như `no_store`: nhỏ hay lớn hơn mức chung, lấy được từ cấu hình. Không khai bằng đường dẫn trong `Manifest`:
+  gõ sai đường dẫn thì route âm thầm giữ mức chung.
 - **`#[autoxide_macros::unstable_pub]`** trên phương thức của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm, vì Rust không
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
@@ -334,7 +343,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gộp migration trước bản phát hành đầu**: mỗi module một `m0001_create_<module>` (không có database cũ cần nâng); từ
   bản phát hành đầu, migration đã phát hành không sửa — thêm migration mới (chủ dự án, 09/12/2026). `audit` thêm
   `u0001_sign_chain_heads` vì ký đầu chuỗi cần khoá chương trình. Bảng phụ của kernel tạo bằng hàm ghi vào `Plan` ở dạng
-  cuối (`helper_tables`, `unstable::{throttle, tokens, antispam, sync}::create_table`).
+  cuối (`helper_tables` với `HelperTable`; `unstable::{tokens, sync}::create_table`).
 - **"Đã phát hành"** = có trong `crates/app/migration-releases.json` (nhúng binary; phát hành chạy
   `cargo xtask migration-releases record X.Y.Z`). Bản đang cài suy từ migration đã áp, không có cột phiên bản.
 - **Khoá migration** `MigrationLock` cho mọi đường migrate; placement có khoá riêng + một lượt `active` trong
@@ -1553,7 +1562,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: tầng khách chỉ đếm người đã xác thực, nên người ngoài không rút cạn hạn mức của khách; nhân sự nền tảng / quyền
   hỗ trợ không tính, để còn hỗ trợ khách đang chạm trần. Lô ghi `/kernel/sync/batch` và GraphQL tính từng lệnh / field
   ở cả ba tầng (mô hình mối đe doạ 04/12).
-- **Bộ đếm `Throttle`** (`unstable::throttle`, bảng `<module>_throttle`): một câu `INSERT … ON CONFLICT DO UPDATE …
+- **Bộ đếm `Throttle`** (`autoxide_kernel::throttle`, bảng `<module>_throttle`): một câu `INSERT … ON CONFLICT DO UPDATE …
   RETURNING count` (chủ dự án); đếm trước rồi xét; lượt bị chặn chỉ một `SELECT` không khoá dòng. Khoá đếm lưu HMAC
   theo khách (bản sao bảng không dò ngược IPv4 / số điện thoại); job worker tự dọn mọi bảng `*_throttle`.
 - **Khoá theo địa chỉ** chỉ dựng bằng `throttle::address_key` (một IPv4, khối /64 IPv6); nơi cần gom rộng hơn gom trước khi gọi (đăng nhập IPv6 /56, form công khai IPv4 /24); gate `address-key`, ngoại lệ

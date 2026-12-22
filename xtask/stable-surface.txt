@@ -259,6 +259,16 @@ autoxide_kernel::secret::sha256
 autoxide_kernel::secret::Sealer
 autoxide_kernel::secret::Plaintext
 autoxide_kernel::secret::is_sealed
+# Chống spam form công khai và giới hạn số lần (dựng `SpamGuard` bằng tay, thay đề, `Throttle::take`… ở `unstable`).
+autoxide_kernel::antispam::SpamGuard
+autoxide_kernel::antispam::Submission
+autoxide_kernel::antispam::Limits
+autoxide_kernel::antispam::Checked
+autoxide_kernel::antispam::Verdict
+autoxide_kernel::antispam::Claim
+autoxide_kernel::throttle::Throttle
+autoxide_kernel::throttle::Outcome
+autoxide_kernel::throttle::address_key
 # Kiểu của test: `TestDatabase::connect` trả nó, `all_tenants` / `control_plane` / `schema_snapshot` nhận nó. Ở bản dựng
 # mặc định chỉ còn `backend()`; mở database và các hàm của binary ở sau feature `host`.
 autoxide_kernel::database::Database

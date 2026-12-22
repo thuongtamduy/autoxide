@@ -52,12 +52,12 @@ pub(crate) use ops::work;
 pub(crate) use ops::{builtin, module_catalog, user_flags};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use ops::{doctor, task};
-pub use security::{access, secret};
+pub use security::{access, antispam, secret, throttle};
 // `tls`: cài provider của rustls trước khi dựng HTTP client — hạng thử nghiệm (`unstable::tls`).
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use security::tls;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use security::{antispam, entitlement, idempotency, ip_hash, net, throttle};
+pub(crate) use security::{entitlement, idempotency, ip_hash, net};
 pub use values::{currency, time};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use values::{email, public_url, template};

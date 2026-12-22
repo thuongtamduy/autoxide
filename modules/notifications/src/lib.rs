@@ -73,7 +73,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{Job as _, JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::unstable::throttle::Throttle;
+use autoxide_kernel::throttle::Throttle;
 
 use crate::config::NotificationsConfig;
 use crate::registry::Kinds;

@@ -230,7 +230,6 @@ impl Module for AuthModule {
             role::activation::sweep_schedule(),
             support::sweep::sweep_schedule(),
         ])
-        .body_limits(http::oauth::body_limits())
         .translation("vi", include_str!("../locales/vi.json"))
         .navigation(navigation::navigation())
         // Tách / gộp khách: chính sách ở `relocation.rs`; hook chép rào quyền đóng góp trong `start`.
@@ -379,7 +378,7 @@ impl Module for AuthModule {
         // kernel công bố (luôn đăng ký trước mọi module).
         let forms = antispam::PublicForms::new(
             if config.antispam {
-                Some(context.require::<autoxide_kernel::unstable::antispam::SpamGuard>()?)
+                Some(context.require::<autoxide_kernel::antispam::SpamGuard>()?)
             } else {
                 None
             },
@@ -635,7 +634,6 @@ impl AuthModule {
         // Endpoint của module (`#[endpoint]`), dưới `/api/v1/auth`. Clone trạng thái chỉ là clone vài `Arc`.
         context.routes(http::endpoints((*state).clone()))?;
         let cleanup = cleanup::Cleanup {
-            spam: context.require::<autoxide_kernel::unstable::antispam::SpamGuard>().ok(),
             signups: config.unverified_signup_days.map(|days| cleanup::Signups {
                 users: state.users.clone(),
                 tenants: administrator.tenants.clone(),

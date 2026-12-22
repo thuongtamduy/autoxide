@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
+use autoxide_kernel::throttle::{Outcome, Throttle};
 
 /// Trần lần sai của cả một email so với trần của một cặp email + mạng.
 const ACCOUNT_FACTOR: u32 = 10;
@@ -277,7 +277,7 @@ fn login_key(email: &str) -> String {
 /// IPv6 đúng hay /64: một khách hàng IPv6 thường được cấp cả /56 (256 khối /64), xoay khối trong đó không mở thêm lượt.
 fn pair_key(email: &str, ip: Option<IpAddr>) -> String {
     let block = match ip {
-        Some(ip) => autoxide_kernel::unstable::throttle::address_key("login-ip", network(ip)),
+        Some(ip) => autoxide_kernel::throttle::address_key("login-ip", network(ip)),
         None => "login-ip:-".to_owned(),
     };
     format!("{block}|{}", email.trim().to_lowercase())
