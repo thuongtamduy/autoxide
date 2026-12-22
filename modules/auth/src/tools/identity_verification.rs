@@ -1,0 +1,83 @@
+//! Tool MCP xem / gỡ xác thực danh tính: cùng service và permission với `/api/v1/auth/me/identity-verification` và
+//! `/api/v1/auth/users/{id}/identity-verification`.
+
+use std::sync::Arc;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
+use autoxide_kernel::mcp::{NoInput, Tool};
+use autoxide_kernel::tenancy::TenantContext;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::http::HttpState;
+use crate::http::identity_verification::{IdentityVerificationResponse, of_user, remove_of_user};
+use crate::permissions::{IDENTITY_VERIFICATIONS_MANAGE, IDENTITY_VERIFICATIONS_READ};
+
+/// A user.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UserIdentityVerificationInput {
+    /// Id of the user (staff or end user).
+    id: Uuid,
+}
+
+/// The identity verification was removed.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct IdentityVerificationRemoved {
+    /// Always `true`.
+    removed: bool,
+}
+
+pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
+    let (user_get, user_remove) = (state.clone(), state.clone());
+    vec![
+        Tool::new(
+            "get_identity_verification",
+            "Whether and how an identity provider verified who you are (level, provider, when); every field is null \
+             when it was not. Never an identification number or a name.",
+            |tenant: TenantContext, principal: Principal, _: NoInput| async move {
+                let identity =
+                    crate::identity_verification::current(&tenant, principal.user_id()).await?;
+                Ok::<_, Error>(IdentityVerificationResponse::from(identity))
+            },
+        )
+        .read_only()
+        .for_any_signed_in(),
+        Tool::new(
+            "get_user_identity_verification",
+            "Whether and how the identity of a user (staff or end user) was verified; every field is null when it was \
+             not.",
+            move |tenant: TenantContext,
+                  principal: Principal,
+                  input: UserIdentityVerificationInput| {
+                let state = user_get.clone();
+                async move {
+                    let identity = of_user(&state, &tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(IdentityVerificationResponse::from(identity))
+                }
+            },
+        )
+        .read_only()
+        .requires(IDENTITY_VERIFICATIONS_READ),
+        Tool::new(
+            "remove_user_identity_verification",
+            "Remove a user's identity verification: the account counts as not verified at once; the provider is not \
+             told. You need every permission the user has.",
+            move |tenant: TenantContext,
+                  principal: Principal,
+                  input: UserIdentityVerificationInput| {
+                let state = user_remove.clone();
+                async move {
+                    remove_of_user(&state, &tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(IdentityVerificationRemoved { removed: true })
+                }
+            },
+        )
+        .idempotent()
+        .destructive()
+        .requires(IDENTITY_VERIFICATIONS_MANAGE)
+        .requires_approval_for_agent(),
+    ]
+}

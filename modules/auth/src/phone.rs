@@ -18,7 +18,7 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{AccountVerification, PhoneVerification};
+use autoxide_kernel::access::{AccountVerification, IdentityVerification, PhoneVerification};
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
@@ -608,6 +608,15 @@ impl AccountVerification for PhoneService {
             Some(BY_SMS) => PhoneVerification::by_owner(mobile),
             _ => PhoneVerification::by_administrator(mobile),
         }))
+    }
+
+    // Hợp đồng là một trait nên một service công bố; dữ liệu và luật của phần này ở `identity_verification`.
+    async fn identity(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<IdentityVerification>, Error> {
+        crate::identity_verification::current(tenant, user_id).await
     }
 }
 

@@ -19,10 +19,10 @@ use crate::role::entity::RoleRow;
 use crate::user::entity::{SERVICE, UserRow};
 
 /// Khách nhận (database chính) và khách bị gộp (database riêng: nguồn và đích của lượt gộp phải là hai database).
-const TARGET: &str = "alpha";
-const SOURCE: &str = "beta";
+pub(crate) const TARGET: &str = "alpha";
+pub(crate) const SOURCE: &str = "beta";
 
-async fn app(test: &TestDatabase) -> TestApp {
+pub(crate) async fn app(test: &TestDatabase) -> TestApp {
     let mailer: std::sync::Arc<dyn Mailer> = std::sync::Arc::new(FakeMailer::default());
     let app = TestApp::builder(test)
         .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
@@ -101,7 +101,7 @@ async fn service_accounts(tenant: &TenantContext) -> i64 {
 }
 
 /// Giao hết event, chạy hết job đến hạn: bước đóng băng chờ hàng đợi của khách rỗng.
-async fn settle(app: &TestApp) {
+pub(crate) async fn settle(app: &TestApp) {
     let dispatcher = app.modules().dispatcher().unwrap();
     let worker = app.modules().worker(2).unwrap();
     for _ in 0..20 {

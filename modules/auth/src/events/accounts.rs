@@ -447,6 +447,47 @@ pub(crate) struct PhoneRemoved {
 pub(crate) const PHONE_VERIFIED_HASHED: &[&str] = &["before.phone", "after.phone"];
 pub(crate) const PHONE_REMOVED_HASHED: &[&str] = &["before.phone"];
 
+// --- Xác thực danh tính ---
+
+/// How the identity of an account was verified; never who the person is.
+#[derive(Debug, PartialEq, Eq, Serialize, Schema)]
+pub(crate) struct IdentitySnapshot {
+    /// `electronic_1`, `electronic_2`, `electronic` or `other`; more values may come.
+    pub level: String,
+    /// `true`: the owner of the account confirmed it; `false`: someone recorded it for them.
+    pub by_owner: bool,
+    /// Name of the identity provider, as the module that connects it calls it.
+    pub provider: String,
+    /// When the provider verified it.
+    pub verified_at: Timestamp,
+}
+
+/// Payload of `auth.identity_verified`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct IdentityVerified {
+    /// The verification it replaced; absent when the account had none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<IdentitySnapshot>,
+    /// The verification now.
+    pub after: IdentitySnapshot,
+}
+
+/// Why an identity verification was removed.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct RemovedIdentity {
+    /// `provider`, `administrator` or `locked_out`.
+    pub reason: String,
+}
+
+/// Payload of `auth.identity_verification_removed`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct IdentityVerificationRemoved {
+    /// The verification that was removed.
+    pub before: IdentitySnapshot,
+    /// Why.
+    pub after: RemovedIdentity,
+}
+
 // --- Lời mời ---
 
 /// An invitation, as events tell it (never its link).

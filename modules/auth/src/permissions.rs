@@ -50,6 +50,20 @@ pub(crate) const PASSKEYS_MANAGE: Permission = Permission::new(
 )
 .with_risk(Risk::Destructive);
 
+pub(crate) const IDENTITY_VERIFICATIONS_READ: Permission = Permission::new(
+    "auth.identity_verifications.read",
+    "See whether and how the identity of other users (staff and end users) was verified: level, provider and time, \
+     never an identification number or a name.",
+)
+.with_risk(Risk::SensitiveData);
+
+pub(crate) const IDENTITY_VERIFICATIONS_MANAGE: Permission = Permission::new(
+    "auth.identity_verifications.manage",
+    "Remove the identity verification of other users (staff and end users): their account counts as not verified \
+     until they verify again.",
+)
+.with_risk(Risk::Destructive);
+
 pub(crate) const API_KEYS_MANAGE: Permission = Permission::new(
     "auth.api_keys.manage",
     "See the API keys of every user (never their secrets) and revoke any of them, e.g. when a \
@@ -210,6 +224,8 @@ pub(crate) fn all() -> Vec<Permission> {
         SERVICE_ACCOUNTS_MANAGE,
         PASSKEYS_READ,
         PASSKEYS_MANAGE,
+        IDENTITY_VERIFICATIONS_READ,
+        IDENTITY_VERIFICATIONS_MANAGE,
         API_KEYS_MANAGE,
         API_KEYS_APPROVE,
         GUARDRAILS_READ,

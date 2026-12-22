@@ -4,6 +4,7 @@
 
 mod activations;
 mod email;
+mod identity_verification;
 mod invitations;
 mod memberships;
 mod oauth_grants;
@@ -262,6 +263,7 @@ pub(crate) fn all(state: &Arc<HttpState>) -> Vec<Tool> {
     tools.extend(email::tools(state));
     tools.extend(oauth_grants::tools(state));
     tools.extend(phone::tools(state));
+    tools.extend(identity_verification::tools(state));
     tools
 }
 
@@ -587,7 +589,7 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
 #[cfg(test)]
 mod activation_tools_tests;
 #[cfg(test)]
-mod admin_tests;
+pub(crate) mod admin_tests;
 #[cfg(test)]
 mod read_tools_tests;
 #[cfg(test)]

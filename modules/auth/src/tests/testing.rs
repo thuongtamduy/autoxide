@@ -428,3 +428,13 @@ pub fn phone_service(
         tenant_per_hour: 200,
     }
 }
+
+/// Service xác thực danh tính trên database của `services`.
+pub fn identity_service(
+    services: &Services,
+) -> crate::identity_verification::IdentityVerificationService {
+    crate::identity_verification::IdentityVerificationService {
+        secrets: autoxide_kernel::secret::SecretKey::new(services.database.clone(), None),
+        outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+    }
+}

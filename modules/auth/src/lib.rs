@@ -62,6 +62,9 @@ mod holders;
 #[cfg(test)]
 mod holders_tests;
 mod http;
+mod identity_verification;
+#[cfg(test)]
+mod identity_verification_tests;
 mod invitation;
 mod links;
 #[cfg(test)]
@@ -306,6 +309,12 @@ impl Module for AuthModule {
         // Số điện thoại đã xác minh, cho module gửi SMS tới người dùng (`notifications`).
         context.provide::<dyn api::VerifiedPhones>(phones.clone())?;
         context.provide::<dyn autoxide_kernel::access::AccountVerification>(phones.clone())?;
+        // Chỗ cắm cho module nối nhà cung cấp định danh (repo riêng) ghi kết quả.
+        let identities = Arc::new(identity_verification::IdentityVerificationService {
+            secrets: secrets.as_ref().clone(),
+            outbox: outbox.clone(),
+        });
+        context.provide::<dyn autoxide_kernel::access::IdentityRecorder>(identities.clone())?;
 
         let mfa = Arc::new(
             MfaService::new(secrets.as_ref().clone(), config.totp_issuer.clone(), outbox.clone())
@@ -597,6 +606,7 @@ impl Module for AuthModule {
             verifications: verifications.clone(),
             passkeys,
             phones,
+            identities,
             self_registration: config.self_registration,
             forms,
             country_header: config.country_header.clone(),
@@ -769,6 +779,13 @@ impl AuthModule {
                 "auth.phones",
                 "Verified phone number of an account and the number waiting for its code (the code only hashed); \
                  kept until the owner removes it or the account is deleted.",
+                DataCategory::Basic,
+                Keep::UntilDeleted,
+            ),
+            RetentionPolicy::new(
+                "auth.identity_verifications",
+                "How the identity of an account was verified (level, provider, time, the provider's reference only \
+                 hashed), never who the person is; kept until it is removed or the account is deleted.",
                 DataCategory::Basic,
                 Keep::UntilDeleted,
             ),
