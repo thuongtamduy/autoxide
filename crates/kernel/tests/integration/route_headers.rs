@@ -8,13 +8,18 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Permission;
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Routes, endpoint};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::routes;
+use autoxide_kernel::unstable::config::{ConfigSource, HttpConfig};
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase, TestResponse};
+use axum::body::Body;
+use axum::http::Request;
+use tower::ServiceExt;
 
 const VAULT_READ: Permission = Permission::new("vault.read", "Read the vault.");
 
@@ -176,4 +181,79 @@ async fn bi_gioi_han_request_van_mang_header() {
     })
     .await
     .unwrap();
+}
+
+/// The front page.
+#[endpoint(post, path = "/", public, responses((status = 200, description = "Ok.", body = String)))]
+async fn front() -> &'static str {
+    "front"
+}
+
+/// Under a path of its own.
+#[endpoint(get, path = "/pages/{id}", public, params(("id" = String, Path)), responses((status = 200, description = "Ok.", body = String)))]
+async fn page() -> &'static str {
+    "page"
+}
+
+/// Not marked.
+#[endpoint(get, path = "/open-page", public, responses((status = 200, description = "Ok.", body = String)))]
+async fn open_page() -> &'static str {
+    "open"
+}
+
+/// Route gốc (ngoài `/api/v1`, tham số `root` của `http::build`) mang mark ở lớp ngoài cùng như route module: cả
+/// response bị từ chối trước route. Không chạm database.
+#[tokio::test]
+async fn route_goc_bi_tu_choi_truoc_route_van_mang_header() {
+    let source = ConfigSource::from_pairs([
+        ("AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE", "1"),
+        ("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "X-Client-Ip"),
+    ]);
+    let mut reader = ConfigReader::new(&source);
+    let config = HttpConfig::read(&mut reader);
+    let config: HttpConfig = reader.finish(config).unwrap().0;
+    let root: Routes = routes![front, page];
+    let api = autoxide_kernel::unstable::http::build(
+        &config,
+        root.no_store().no_index().merge(routes![open_page]),
+        Vec::new(),
+        autoxide_kernel::unstable::http::Extras::default(),
+    );
+    let router = api.router.into_axum();
+    // Mỗi trường hợp một địa chỉ: không ăn vào giới hạn của nhau.
+    let send = async |method: &str, path: &str, length: Option<&str>, address: &str| {
+        let mut request =
+            Request::builder().method(method).uri(path).header("x-client-ip", address);
+        if let Some(length) = length {
+            request = request.header("content-length", length);
+        }
+        let request = request.body(Body::empty()).unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        let header = |name: &str| {
+            response.headers().get(name).map(|value| value.to_str().unwrap().to_owned())
+        };
+        (response.status().as_u16(), header("cache-control"), header("x-robots-tag"))
+    };
+    let marked = |status: u16| (status, Some("no-store".to_owned()), Some("noindex".to_owned()));
+
+    assert_eq!(send("GET", "/pages/7", None, "192.0.2.1").await, marked(200));
+    assert_eq!(send("HEAD", "/pages/7", None, "192.0.2.1").await, marked(200));
+    assert_eq!(send("GET", "/pages/%00", None, "192.0.2.2").await, marked(400));
+    assert_eq!(send("POST", "/", Some("99999999"), "192.0.2.3").await, marked(413));
+    let mut limited = None;
+    for _ in 0..200 {
+        let answer = send("GET", "/pages/7", None, "192.0.2.4").await;
+        if answer.0 == 429 {
+            limited = Some(answer);
+            break;
+        }
+    }
+    assert_eq!(limited.expect("không request nào bị giới hạn"), marked(429));
+
+    // Route không đánh dấu, và `GET /` của kernel (mark ở trên là của `POST /`).
+    for path in ["/open-page", "/"] {
+        let (status, cache, robots) = send("GET", path, None, "192.0.2.5").await;
+        assert_eq!((status, robots), (200, None), "{path}");
+        assert_ne!(cache.as_deref(), Some("no-store"), "{path}");
+    }
 }
