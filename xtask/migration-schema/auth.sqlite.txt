@@ -1027,3 +1027,18 @@
     UNIQUE index (auto) (user_id)
     index auth_user_phone_code_sweep_idx (code_expires_at)
     FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+
+## m0015_identity_verification
++ table auth_identity_verification
+    column tenant_id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column method text NOT NULL
+    column by_owner boolean NOT NULL
+    column provider text NOT NULL
+    column verified_at timestamp_with_timezone_text NOT NULL
+    column reference_hash text NULL
+    column document text NULL
+    column recorded_by uuid_text NULL
+    UNIQUE index (auto) (tenant_id, user_id, method)
+    index auth_identity_verification_recorder_idx (tenant_id, recorded_by)
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
