@@ -1552,6 +1552,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth.delete_end_user`, cùng permission `auth.end_users.manage` với đổi / khoá nhưng phải giữ ở nút gốc, đòi step-up, agent cần người duyệt, đi
   cùng đường với tự xoá (`UserService::delete`). Vì: người gửi yêu cầu xoá bằng giấy hay trực tiếp không tự đăng nhập xoá.
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá; do AI rà, nguồn ở mục "Căn cứ và phạm vi", chương Dữ liệu cá nhân).
+- **Xoá tài khoản dọn cả lời mời gửi tới email ĐÃ xác minh của người đó** (và lời mời họ đã nhận), mã đồng ý và phiên "xem
+  như" (22/12/2026, do AI chọn). Vì: email chưa xác minh chỉ là lời khai; xoá theo nó thì ai cũng huỷ được lời mời của
+  người khác bằng cách đăng ký rồi tự xoá. Giới hạn: tài khoản chưa xác minh thì lời mời còn chờ ở lại tới hạn dọn.
 - **Xoá tài khoản người khác và mở lại tài khoản bị vô hiệu đòi step-up.**
 - **Ngôn ngữ mail của tool MCP** = tham số `language` → locale người gọi → `en`, như REST.
 
