@@ -141,6 +141,7 @@ async fn tool_quan_tri_tu_choi_khi_thieu_permission() {
             ("auth.remove_user_passkeys", id.clone()),
             ("auth.list_end_users", json!({})),
             ("auth.update_end_user", id.clone()),
+            ("auth.delete_end_user", id.clone()),
             ("auth.list_all_api_keys", json!({})),
             ("auth.revoke_any_api_key", id.clone()),
             ("auth.delete_service_account", id.clone()),

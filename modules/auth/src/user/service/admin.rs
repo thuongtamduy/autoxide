@@ -1,5 +1,5 @@
 //! Việc quản trị viên làm trên tài khoản NGƯỜI KHÁC (đổi tên, khoá / mở, xoá, đặt mật khẩu đầu, đăng xuất mọi nơi; người
-//! dùng cuối: đổi tên, khoá / mở). Mọi chốt phân quyền của các việc này ở đây — permission, "không tác động lên người
+//! dùng cuối: đổi tên, khoá / mở, xoá). Mọi chốt phân quyền của các việc này ở đây — permission, "không tác động lên người
 //! quyền cao hơn" (`require_covers`), xác nhận lại (step-up) — để REST và tool MCP gọi cùng một hàm, không chép tay chốt ở
 //! hai nơi (luật kiến trúc 5 và 8).
 
@@ -123,10 +123,16 @@ impl<'a> UserAdmin<'a> {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&END_USERS_MANAGE)?;
+        // Người dùng cuối là của cả khách, không thuộc nút nào; xoá không hoàn tác được, nên quyền chỉ ở một nhánh không đủ.
+        principal.require_at_root(&END_USERS_MANAGE)?;
         self.require_end_user(tenant, id).await?;
         principal.require_fresh(&END_USERS_MANAGE)?;
-        self.users.delete(tenant, Actor::from(principal), id).await
+        let deleted = self.users.delete(tenant, Actor::from(principal), id).await;
+        // Vừa bị người khác (hay chính họ) xoá sau bước kiểm trên: cùng mã lỗi như không có từ đầu.
+        deleted.map_err(|error| match error.code() {
+            "auth.user_not_found" => end_user_not_found(id),
+            _ => error,
+        })
     }
 
     /// `auth.end_user_not_found` khi `id` không phải người dùng cuối của khách (nhân sự: quản lý ở `/users`).

@@ -184,6 +184,9 @@ async fn khach_chi_doc_moi_duong_dang_nhap_nhu_nhau() {
             asked.push(user.unwrap().id);
         }
         let path = format!("/api/v1/auth/end-users/{}", asked[0]);
+        let rename = app.request(Method::PATCH, &path).token(token).json(json!({"name": "X"}));
+        let answer = rename.send().await.unwrap();
+        assert_eq!(answer.json()["code"], "tenant_read_only", "{}", answer.text());
         let answer = app.request(Method::DELETE, &path).token(token).send().await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::NO_CONTENT, "{}", answer.text());
         let id = json!({"id": asked[1]});

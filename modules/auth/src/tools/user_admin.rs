@@ -282,7 +282,8 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             "delete_end_user",
             "Delete an end-user account and everything it owns, when the person asks to have their data deleted; data \
              other modules keep is deleted shortly after. This cannot be undone: to only stop them signing in, use \
-             `update_end_user` with `disabled: true`. Needs a recent sign-in when calling with a session.",
+             `update_end_user` with `disabled: true`. Needs the permission for the whole tenant and a recent sign-in, \
+             which an API key cannot confirm.",
             move |tenant: TenantContext, principal: Principal, input: IdInput| {
                 let state = end_delete.clone();
                 async move {

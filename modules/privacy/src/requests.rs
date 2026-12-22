@@ -2,7 +2,7 @@
 //! hồi và hạn thực hiện theo bảng `rules/vn.json` (dữ liệu có ngày hiệu lực), một lần gia hạn, người xử lý, đóng.
 //!
 //! "Xem" / "cung cấp" dùng đúng đường xuất dữ liệu có sẵn (`PersonalDataExport`, như `GET /auth/me/export`); "xoá"
-//! dùng đúng đường xoá tài khoản (`DELETE /auth/users/{id}`): khi tài khoản bị xoá, event `auth.user_deleted` đóng
+//! dùng đúng đường xoá tài khoản (`DELETE /auth/users/{id}`, `/auth/end-users/{id}`): khi tài khoản bị xoá, event `auth.user_deleted` đóng
 //! các yêu cầu còn mở của người đó — module này không tự xoá dữ liệu. Yêu cầu xoá luôn đóng kèm bằng chứng
 //! (`evidence`): ID event xoá tài khoản, hay — khi nhân sự đóng tay (xoá một phần dữ liệu ở module của nó) — người xác
 //! nhận và kết quả kiểm bản xuất dữ liệu lúc đó (module nào còn giữ bao nhiêu mục).

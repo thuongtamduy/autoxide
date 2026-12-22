@@ -1549,7 +1549,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   handler.
 - **Phân quyền quản trị người dùng chốt ở service `UserAdmin`**; REST và MCP gọi chung, không kiểm riêng ở handler.
 - **Nhân sự xoá được tài khoản người dùng cuối** (22/12/2026, do AI chọn): `DELETE /auth/end-users/{id}`, tool
-  `auth.delete_end_user`, cùng permission `auth.end_users.manage` với đổi / khoá, đòi step-up, agent cần người duyệt, đi
+  `auth.delete_end_user`, cùng permission `auth.end_users.manage` với đổi / khoá nhưng phải giữ ở nút gốc, đòi step-up, agent cần người duyệt, đi
   cùng đường với tự xoá (`UserService::delete`). Vì: người gửi yêu cầu xoá bằng giấy hay trực tiếp không tự đăng nhập xoá.
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá; do AI rà, nguồn ở mục "Căn cứ và phạm vi", chương Dữ liệu cá nhân).
 - **Xoá tài khoản người khác và mở lại tài khoản bị vô hiệu đòi step-up.**

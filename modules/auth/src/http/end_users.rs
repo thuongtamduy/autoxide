@@ -237,7 +237,7 @@ pub(crate) async fn update(
 /// Delete an end-user account and everything it owns.
 ///
 /// For a person who asks to have their data deleted; signed in, they do it themselves with `DELETE /api/v1/auth/me`.
-/// Requires `auth.end_users.manage` and a recent sign-in (step-up). Data kept by other modules is deleted shortly after.
+/// Requires `auth.end_users.manage` for the whole tenant and a recent sign-in (step-up). Data kept by other modules is deleted shortly after.
 /// This cannot be undone; to only stop someone from signing in, disable the account with
 /// `PATCH /api/v1/auth/end-users/{id}` instead. Also works while the tenant is read-only.
 ///
@@ -251,7 +251,7 @@ pub(crate) async fn update(
     responses(
         (status = 204, description = "The account was deleted."),
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `auth.end_users.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.end_users.manage` (`permission_denied`), held only below the root unit (`org_out_of_scope`), or the credential cannot confirm a recent sign-in, e.g. an API key (`step_up_not_delegable`).", body = Problem),
         (status = 404, description = "No end-user account has this id; code `auth.end_user_not_found`. A staff account is deleted with `DELETE /api/v1/auth/users/{id}`.", body = Problem),
     )
 )]
@@ -261,7 +261,7 @@ async fn delete_end_user(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&END_USERS_MANAGE)?;
+    principal.require_at_root(&END_USERS_MANAGE)?;
     super::users::user_admin(&state).delete_end_user(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
