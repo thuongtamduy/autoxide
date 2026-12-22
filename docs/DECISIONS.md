@@ -3052,21 +3052,20 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   HMAC-SHA256 với khoá dẫn xuất theo khách (`SecretKey::derive_for`, tra bằng `verification_keys_for`: sau khi đổi
   khoá gốc, chủ thể được đăng ký / tra lại (`resolve`) hay xin link bằng email thì băm lại theo khoá mới; chủ thể không
   quay lại trước khi gỡ khoá cũ thì mất — chủ thể không có hạn lưu nên giữ khoá cũ chừng nào họ còn có thể quay
-  lại, `docs/OPERATIONS.md`); không lưu, không trả bản thô. Module khác dùng trait mới `api::SubjectConsents` (trait riêng: thêm
-  hàm bắt buộc vào `Consents` làm hỏng bản giả của module khác; chữ ký cũ giữ nguyên). Rút không cần tài khoản: token
+  lại, `docs/OPERATIONS.md`); không lưu, không trả bản thô. Module khác hỏi / ghi đồng ý qua hợp đồng ổn định của kernel
+  `autoxide_kernel::privacy::SubjectConsents` (`privacy` cài; chủ dự án, 22/12/2026: cập nhật mục này theo hợp đồng
+  kernel của 0.3.0, vì module ở repo riêng chỉ dựa vào phần ổn định, không dựa `privacy::api`). Rút không cần tài khoản: token
   ký HMAC theo khách trong link thư, `POST /privacy/withdrawals` công khai, không hết hạn, chỉ rút được; không còn gì
   để rút thì không ghi (bấm lại không làm phình sổ, không bắn event). Xuất / xoá theo
-  chủ thể trong module (xoá bỏ mã băm, ngày sinh, trạng thái; sổ đồng ý giữ dưới ID trần; event `privacy.subject_erased`).
-  Không chạm kernel.
-  Giới hạn: bản xuất / xoá xuyên module (`PersonalData`) chỉ
-  theo người dùng — module khác tự nghe `privacy.subject_erased`; `privacy` không phụ thuộc `auth` nên không kiểm một ID
+  chủ thể (xoá bỏ mã băm, ngày sinh, trạng thái; sổ đồng ý giữ dưới ID trần; event `privacy.subject_erased`) gọi cả phần
+  của mọi module qua `autoxide_kernel::privacy::SubjectData` — mục ngay dưới.
+  Giới hạn: `privacy` không phụ thuộc `auth` nên không kiểm một ID
   `user` có là người dùng của khách không (chỉ ảnh hưởng chính khách đó); số điện thoại không bỏ số 0 sau mã nước
   (`+840912…` khác `+84912…`).
 - **Xuất / xoá người không có tài khoản ở mọi module** (22/12/2026, do AI chọn): module giữ dữ liệu theo email, số điện
   thoại hay bản ghi người góp `privacy::SubjectData` (`export`, `erase`), kể cả khi tắt (`DormantContext::subject_data`).
-  `privacy` gọi mọi module khi nhân sự xuất (`POST /subjects/{id}/export`) hay xoá (`POST /subjects/{id}/erase`); ở hai
-  việc này mục trên được thay: module ngoài dùng `kernel::privacy::SubjectConsents`, không nghe `privacy.subject_erased`
-  để xoá. Nhân sự nêu lại giá trị (`value`), service so với mã băm rồi mới chuyển cho module; không nêu thì dùng địa chỉ
+  `privacy` gọi mọi module khi nhân sự xuất (`POST /subjects/{id}/export`) hay xoá (`POST /subjects/{id}/erase`); module
+  ngoài không nghe `privacy.subject_erased` để xoá. Nhân sự nêu lại giá trị (`value`), service so với mã băm rồi mới chuyển cho module; không nêu thì dùng địa chỉ
   của chính người đó còn giữ trong yêu cầu của họ; không ai còn biết thì `skip_modules: true` (chỉ phần của `privacy`).
   Module xoá trước, dòng chủ thể sau cùng: module nào lỗi thì chủ thể còn nguyên, gọi lại đúng lệnh đó.
   Lỗi của module trả thành một lỗi tạm `503 kernel.subject_data_failed` chỉ nêu tên module (câu lỗi của module có thể lỡ
@@ -3097,7 +3096,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `object` (chỉ làm dừng xử lý: nhận cả khi trẻ tự gửi, hướng an toàn cho chủ thể, như link rút); người thành niên kèm
   `guardian` thì `409 privacy.not_a_child`. Áp cho cả ba đường. Tên người gửi thay không vào event (chỉ quan hệ); xoá
   cùng nội dung tự do. Xoá chủ thể không tài khoản đóng yêu cầu còn mở của họ như xoá tài khoản (xoá `completed`, bằng
-  chứng `{"subject_erased": {"by"}}`; còn lại `cancelled`; nội dung tự do xoá; `subject_deleted_at`).
+  chứng `{"subject_erased": {"by", "modules"}}`; còn lại `cancelled`; nội dung tự do xoá; `subject_deleted_at`).
   Căn cứ (do AI rà 15/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972
   (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf) Điều 2 (chủ thể là mọi
   người có dữ liệu được xử lý), Điều 4 khoản 1 (quyền), khoản 4 (không gây khó khăn, cản trở việc thực hiện quyền),
