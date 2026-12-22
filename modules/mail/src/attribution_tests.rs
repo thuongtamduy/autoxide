@@ -402,7 +402,7 @@ impl autoxide_kernel::unstable::entitlement::Entitlements for Plan {
 }
 
 #[tokio::test]
-async fn khach_chi_doc_khong_nhan_phan_hoi_qua_smtp_chung() {
+async fn khach_chi_doc_van_nhan_khieu_nai_qua_smtp_chung() {
     use std::sync::atomic::Ordering;
     TestDatabase::run(async |test| {
         let outbox = Outbox::new();
@@ -425,17 +425,14 @@ async fn khach_chi_doc_khong_nhan_phan_hoi_qua_smtp_chung() {
         let sent = send(&app, &outbox, &a, "ada@example.com").await;
         let report =
             || Feedback::new("ada@example.com", FeedbackKind::Complaint).message_id(sent.clone());
-        // Chỉ đọc: không ghi, như không gán được.
+        // Khách chỉ đọc: khiếu nại vẫn chặn địa chỉ ngay — người nhận từ chối được bất cứ lúc nào.
         plan.locked.store(true, Ordering::SeqCst);
-        assert_eq!(feedback.record_for_message(report()).await.unwrap(), None);
-        assert_eq!(
-            seen(&app, "connector-a", "ada@example.com").await,
-            (vec!["sent".to_owned()], false)
-        );
-        // Ghi được lại: phản hồi gán đúng thư.
-        plan.locked.store(false, Ordering::SeqCst);
         assert!(
             feedback.record_for_message(report()).await.unwrap().expect("attributed").suppressed
+        );
+        assert_eq!(
+            seen(&app, "connector-a", "ada@example.com").await,
+            (vec!["complained".to_owned()], true)
         );
         // Hoa / thường của token không đổi kết quả.
         let upper = sent.to_ascii_uppercase();

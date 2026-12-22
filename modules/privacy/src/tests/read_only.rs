@@ -1,20 +1,27 @@
 //! Khách chỉ đọc (người vận hành đặt, hay gói ở mức chỉ đọc): chủ thể vẫn rút đồng ý và gửi yêu cầu về dữ liệu của mình
-//! được; CHO đồng ý và việc của nhân sự thì bị chặn như thường — trên database gate đang chọn.
+//! được, nhân sự ghi thay, xử lý, đóng yêu cầu và xoá dữ liệu được; CHO đồng ý và việc khác thì bị chặn như thường —
+//! trên database gate đang chọn.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
+use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::accounts::ACCESS_REVOKED;
 use autoxide_kernel::unstable::entitlement::{
     Entitlements, Limit, TenantAccess, TenantEntitlements,
 };
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::{ADA, ALL, DPO, events, purpose, rest};
-use crate::api::{Subject, SubjectConsents};
+use crate::api::{Consents, ContactConfirmations, Subject, SubjectConsents};
 
 const EMAIL: &str = "walk.in@example.com";
 
@@ -57,9 +64,42 @@ async fn public(app: &TestApp, path: &str, body: Value) -> (StatusCode, Value) {
     (answer.status_code(), body)
 }
 
+#[derive(serde::Serialize)]
+struct Revoked {
+    after: Value,
+}
+
+impl Event for Revoked {
+    const NAME: &'static str = ACCESS_REVOKED;
+}
+
+/// Phát `auth.access_revoked` như module tài khoản.
+struct Accounts(Arc<Mutex<Option<Outbox>>>);
+
+impl Module for Accounts {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("auth", "")
+            .always_enabled()
+            .migrations(|| {
+                vec![autoxide_testkit::migration(
+                    "m0001_create_events",
+                    |plan| helper_tables(plan, "auth", &[HelperTable::Events]),
+                    |plan| drop_helper_tables(plan, "auth", &[HelperTable::Events]),
+                )]
+            })
+            .events([EventInfo::new(ACCESS_REVOKED, "Every way into an account was cut.")])
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        *self.0.lock().unwrap() = Some(context.kernel()?);
+        Ok(())
+    }
+}
+
 async fn check(by_plan: bool) {
     TestDatabase::run(async |test| {
         let plan = Arc::new(Plan::default());
+        let outbox = Arc::new(Mutex::new(None));
         let entitlements: Arc<dyn Entitlements> = plan.clone();
         let app = TestApp::builder(test)
             .tenant("acme")
@@ -67,6 +107,7 @@ async fn check(by_plan: bool) {
             .user_in("acme", "ada", ADA, &[])
             .user_in("acme", "dpo", DPO, &ALL)
             .provide::<dyn Entitlements>(entitlements)
+            .module(Accounts(outbox.clone()))
             .module(crate::module())
             .build()
             .await
@@ -88,6 +129,24 @@ async fn check(by_plan: bool) {
         let (_, request) = rest(&app, "GET", &path, "dpo", None).await;
         let request = request["data"]["token"].as_str().unwrap().to_owned();
 
+        // Người giám hộ của một trẻ không tài khoản, địa chỉ chưa xác nhận.
+        let kid = Subject::Contact(Uuid::from_u128(0xc41a));
+        let kid = consents.subject_id(&tenant, &kid).await.unwrap();
+        let born = (Timestamp::now() - Duration::from_hours(24 * 365 * 5)).format("%Y-%m-%d");
+        let path = format!("/subjects/{kid}/birth-date");
+        let (status, body) =
+            rest(&app, "PUT", &path, "dpo", Some(json!({"birth_date": born}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let body = json!({
+            "user_id": kid, "kind": "access", "channel": "paper", "contact_email": EMAIL,
+            "guardian": {"relation": "parent", "name": "A Parent"},
+        });
+        let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let guarded = body["data"]["id"].as_str().unwrap().parse().unwrap();
+        let mails = app.api::<dyn ContactConfirmations>().unwrap();
+        let contact = mails.contact_confirmation(&tenant, guarded).await.unwrap().unwrap().token;
+
         if by_plan {
             plan.0.store(true, Ordering::SeqCst);
         } else {
@@ -96,6 +155,18 @@ async fn check(by_plan: bool) {
             let answer = app.patch(&path).token("platform").json(body).send().await.unwrap();
             assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         }
+
+        // Tài khoản bị khoá vì người lạ có thể đã giữ: đồng ý ghi trước đó vẫn bị vô hiệu.
+        let users = app.api::<dyn Consents>().unwrap();
+        let ada = Uuid::from_u128(ADA);
+        assert!(users.has_consent(&tenant, ada, "newsletter").await.unwrap());
+        let sender = outbox.lock().unwrap().clone().unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let event = Revoked { after: json!({"user_id": ada, "reason": "locked_out"}) };
+        sender.record(&transaction, &tenant, Actor::system(), None, &event).await.unwrap();
+        transaction.commit().await.unwrap();
+        app.modules().dispatcher().unwrap().run_once().await.unwrap();
+        assert!(!users.has_consent(&tenant, ada, "newsletter").await.unwrap());
 
         // Rút đồng ý được, cho đồng ý thì không — cùng một route.
         let read_only = (StatusCode::FORBIDDEN, Some("tenant_read_only"));
@@ -111,9 +182,16 @@ async fn check(by_plan: bool) {
         let ask = json!({"kind": "delete"});
         let (status, body) = rest(&app, "POST", "/me/requests", "ada", Some(ask)).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
+        let asked = body["data"]["id"].as_str().unwrap().to_owned();
         let ask = json!({"token": request, "kind": "delete"});
         let (status, body) = public(&app, "/subject-requests", ask).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
+        let (status, body) =
+            public(&app, "/subject-requests/status", json!({"token": request})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) =
+            public(&app, "/request-contacts/confirm", json!({"token": contact})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
         let (status, body) = public(&app, "/subject-requests/links", json!({"email": EMAIL})).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{body}");
         while app.run_jobs().await.unwrap() > 0 {}
@@ -126,7 +204,34 @@ async fn check(by_plan: bool) {
             (status, body["code"].as_str()),
             (StatusCode::BAD_REQUEST, Some("privacy.invalid_withdrawal_token"))
         );
-        // Việc của nhân sự: vẫn chặn.
+        // Nhân sự: ghi thay lời rút (không ghi thay lời cho), đóng yêu cầu, xoá chủ thể.
+        let purpose_id = created["id"].as_str().unwrap();
+        for path in [
+            format!("/users/{ada}/consents/{purpose_id}"),
+            format!("/subjects/{id}/consents/{purpose_id}"),
+        ] {
+            let answer =
+                |granted: bool| json!({"granted": granted, "notice_version": 1, "channel": "call"});
+            let (status, refused) = rest(&app, "PUT", &path, "dpo", Some(answer(true))).await;
+            assert_eq!((status, refused["code"].as_str()), read_only, "{path}");
+            let (status, body) = rest(&app, "PUT", &path, "dpo", Some(answer(false))).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        }
+        let extend = json!({"days": 1, "reason": "Another system holds a copy."});
+        let path = format!("/requests/{asked}/extend");
+        let (status, body) = rest(&app, "POST", &path, "dpo", Some(extend)).await;
+        assert_ne!(body["code"], "tenant_read_only", "{status} {body}");
+        let (status, body) = rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        // Dấu không thay cho permission.
+        let path = format!("/subjects/{}", Uuid::now_v7());
+        let (status, body) = rest(&app, "DELETE", &path, "ada", None).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("permission_denied"))
+        );
+
+        // Việc khác của module: vẫn chặn.
         let body = json!({"key": "other", "name": "x", "notice": "y"});
         let (status, refused) = rest(&app, "POST", "/purposes", "dpo", Some(body)).await;
         assert_eq!((status, refused["code"].as_str()), read_only);

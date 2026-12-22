@@ -19,7 +19,9 @@ use crate::api_key::Reauth;
 use crate::reauth::Proof;
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
-    routes![reauthenticate]
+    // Chỉ chứng minh lại danh tính, không đổi dữ liệu của khách: người không có mật khẩu cần nó để xoá tài khoản của mình
+    // cả khi khách chỉ đọc.
+    routes![reauthenticate].allowed_while_read_only()
 }
 
 /// How you prove it is you.

@@ -17768,7 +17768,6 @@ export interface paths {
       responses: {
         204: void;
         400: Problem;
-        403: Problem;
         429: Problem;
         default: Problem;
       };

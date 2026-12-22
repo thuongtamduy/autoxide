@@ -68,16 +68,6 @@ fn answerable(challenge: &str) -> bool {
         || challenge.contains("insufficient_scope")
 }
 
-/// `error` as a response; marked [`RetryLater`] when it [`is_retryable`] but its status alone does not say so.
-pub(super) fn passing_refusal(error: Error) -> Response {
-    let retryable = is_retryable(&error);
-    let mut response = error.into_response();
-    if retryable {
-        response.extensions_mut().insert(RetryLater);
-    }
-    response
-}
-
 /// A response larger than this is not stored (replaced by an explanation): the idempotency store does not
 /// bloat from large responses (file reads over MCP...).
 const MAX_STORED_BODY: usize = 256 * 1024;
@@ -419,7 +409,10 @@ async fn settle(
     }
     // Lệnh chờ người duyệt: không giữ 202, để agent gửi lại cùng key khi được duyệt.
     let pending = response.extensions().get::<crate::ops::approvals::Pending>().is_some();
+    // Mọi lỗi mang chính `Error` trong extensions: lời từ chối vì trạng thái sẽ qua (`tenant_read_only`…) không giữ, dù
+    // lớp gói trả hay handler tự kiểm (`TenantDirectory::ensure_writable`) trả.
     let retry_later = response.extensions().get::<RetryLater>().is_some()
+        || response.extensions().get::<Arc<Error>>().is_some_and(|error| is_retryable(error))
         || response
             .headers()
             .get_all(header::WWW_AUTHENTICATE)

@@ -120,8 +120,8 @@ credential, a header naming no tenant answers `404` with code `tenant_not_found`
 one tenant ignores both.
 - **Tenant state**: any endpoint of a tenant may answer `403` with code `tenant_suspended` (the \
 tenant is suspended: nothing works, reads included), `403` with code `tenant_read_only` (the \
-tenant can only read for now: `GET` works, as do sign-in, exports and links from mails; other \
-changes are refused; MCP tools that are not read-only too) or `503` with code \
+tenant can only read for now: `GET` works, as do sign-in, exports, links from mails, refusing mail, \
+withdrawing consent and requests about personal data; other changes are refused; MCP tools that are not read-only too) or `503` with code \
 `tenant_maintenance` and a `Retry-After` header.
 - **Webhooks**: events sent to your webhook endpoints are described under `webhooks`: a signed \
 `POST` (Standard Webhooks) that you acknowledge with any `2xx`.

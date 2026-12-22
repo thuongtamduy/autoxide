@@ -611,13 +611,16 @@ anyway because a person is entitled to it at any time. One mark, `allowed_while_
 | `JobRegistration::allowed_while_read_only` | the tenant's jobs wait until the plan is active again |
 | `Subscription::allowed_while_read_only` | the event is skipped for good, not delivered later |
 
-- Use it only for: withdrawing consent or unsubscribing, erasing or taking down on request (and the job or handler that
-  finishes it), a link in a mail that confirms an address. Never for the module's ordinary work, nor because a customer
+- Use it only for: withdrawing consent or unsubscribing, erasing or taking down on request (and the staff route, job or
+  handler that finishes it), a link in a mail that confirms an address. Never for the module's ordinary work, nor because a customer
   asks to keep writing: read-only is how a tenant stops changing data. Say in a comment which duty it serves.
 - Mark only the routes that do that and nothing else (`routes![take_down].allowed_while_read_only().merge(…)`). A route
   that also does ordinary work (give **or** withdraw) calls `TenantDirectory::ensure_writable` for the rest.
 - A route that takes the tenant from a token does not call `ensure_writable`; still mark it, because the request may name
   the tenant too.
+- Mark the subscriptions through which another module tells yours to stop or erase: `privacy.consent_recorded`,
+  `privacy.processing_restricted`, `privacy.subject_erased` ([PRIVACY.md](PRIVACY.md)). A plan without your module still
+  skips them.
 - No mark needed: `privacy::USER_DELETED` (always delivered, even when the plan does not include the module), and cleanup
   schedules (jobs of the whole database, which no plan holds back).
 - It lifts read-only alone: sign-in, permissions, limits, a suspended tenant and a module outside the plan still refuse.

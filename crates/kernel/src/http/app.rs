@@ -112,6 +112,7 @@ pub fn build(
     let root_marks = root.marks().clone();
     // Bên trong dùng thẳng router của thư viện sinh OpenAPI; chữ ký chỉ nhắc `Routes` của kernel.
     let root = root.into_router();
+    // Dấu "chạy khi khách chỉ đọc" không có nghĩa ở route gốc (health, OAuth, tài liệu): không route nào chạm khách.
     marked.add("/", &root.get_openapi().paths, &root_marks);
     let mut marks = std::collections::HashMap::new();
     let modules: Vec<(&'static str, OpenApiRouter)> = modules

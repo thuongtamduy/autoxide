@@ -414,7 +414,8 @@ pub(super) async fn list_subject_consent_history(
 /// Record a consent or withdrawal of a data subject, or of a child's parent or guardian.
 ///
 /// For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a
-/// child. A withdrawal by anyone ends both the person's and the guardian's consent. Requires `privacy.consents.record`
+/// child. A withdrawal by anyone ends both the person's and the guardian's consent, and can be recorded while the tenant
+/// is read-only. Requires `privacy.consents.record`
 /// for the whole tenant.
 #[endpoint(
     put,
@@ -424,21 +425,23 @@ pub(super) async fn list_subject_consent_history(
     request_body = SubjectConsentRequest,
     responses(
         (status = 200, description = "The subject's consent to the purpose now.", body = Data<ConsentStateResponse>),
-        (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). Or consent was given while the tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No purpose with this id (`privacy.purpose_not_found`), or no subject with this id — never registered or erased (`privacy.subject_not_found`).", body = Problem),
         (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
 pub(super) async fn record_subject_consent(
-    State(service): State<Arc<PrivacyService>>,
+    State(answers): State<super::consent::Answers>,
     tenant: TenantContext,
     principal: Principal,
     Path((id, purpose_id)): Path<(Uuid, Uuid)>,
     ValidJson(input): ValidJson<SubjectConsentRequest>,
 ) -> Result<Data<ConsentStateResponse>, Error> {
     principal.require(&CONSENTS_RECORD)?;
-    let state = service
+    answers.allow(&tenant, input.granted).await?;
+    let state = answers
+        .service
         .record_subject_consent_for(&tenant, &principal, id, input.input(purpose_id))
         .await?;
     Ok(Data { data: state.into() })

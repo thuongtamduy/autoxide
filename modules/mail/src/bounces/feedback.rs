@@ -128,14 +128,8 @@ impl Bounces {
         else {
             return Ok(None);
         };
-        // Khách chỉ đọc (trạng thái hay gói): mọi lần ghi bị chặn, kể cả sổ dội — như không gán được. Khách lấy từ token
-        // nên không qua bước kiểm của request.
-        if let Err(error) = directory.ensure_writable(&tenant).await {
-            if error.code() == "tenant_read_only" {
-                return Ok(None);
-            }
-            return Err(error);
-        }
+        // Khách chỉ đọc vẫn ghi: khiếu nại là lời từ chối phải chặn ngay (NĐ 91/2020/NĐ-CP Điều 13 khoản 4), và thư của
+        // khách đó vẫn đang được gửi.
         // Dòng nhật ký đã dọn (không kiểm được địa chỉ thuộc thư đó): bỏ qua, như không gán được.
         let Ok(message) = Uuid::try_parse(part) else { return Ok(None) };
         let Some(copy) = self.copy_of(&tenant, message, &address).await? else {

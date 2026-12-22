@@ -286,7 +286,7 @@ async fn fixture_extra(
         builder = builder.provide::<dyn autoxide_privacy::api::Consents>(consents);
     }
     if other_tenant {
-        builder = builder.tenant("other");
+        builder = builder.tenant("other").user_in("other", "carol", 0xca401, &[]);
     }
     if let Some(site) = site {
         builder = builder.setting("AUTOXIDE_HTTP_PUBLIC_URL", site);

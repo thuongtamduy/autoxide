@@ -164,6 +164,9 @@ impl NotificationsService {
         if locked {
             return Err(preference_locked());
         }
+        if changes.iter().any(|change| change.enabled) {
+            self.directory.ensure_writable(tenant).await?;
+        }
         self.store_preferences(tenant, principal.user_id(), Actor::from(principal), &changes)
             .await?;
         // Trả số lựa chọn đã lưu, không đọc lại danh sách: bản đọc có thể trễ, và danh sách đầy đủ có trang riêng

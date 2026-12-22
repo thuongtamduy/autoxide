@@ -76815,7 +76815,7 @@
     },
     "/api/v1/notifications/public/unsubscribe/{token}": {
       "post": {
-        "description": "The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry\n`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the\nmailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that\nrecipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs\nno sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link\nscanner that GETs the address unsubscribes nobody.",
+        "description": "The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry\n`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the\nmailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that\nrecipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs\nno sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the\ntenant is read-only: a person may refuse mail at any time. Only POST: a link\nscanner that GETs the address unsubscribes nobody.",
         "operationId": "notifications_unsubscribe_from_email",
         "parameters": [
           {
@@ -76853,16 +76853,6 @@
               }
             },
             "description": "The token is wrong, or names a tenant or a kind that no longer exists; code `notifications.unsubscribe_invalid`."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The tenant is read-only; code `tenant_read_only`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -83824,7 +83814,7 @@
     },
     "/api/v1/privacy/me/consents/{purpose_id}": {
       "put": {
-        "description": "`granted: true` consents to the notice version you read, which must be the one in use; `granted: false`\nrefuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done\nbefore. Any signed-in user, for themselves.",
+        "description": "`granted: true` consents to the notice version you read, which must be the one in use; `granted: false`\nrefuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done\nbefore. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves.",
         "operationId": "privacy_set_my_consent",
         "parameters": [
           {
@@ -83902,7 +83892,7 @@
                 }
               }
             },
-            "description": "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. Or consent was given while the tenant is read-only; code `tenant_read_only`. The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -84159,7 +84149,7 @@
                 }
               }
             },
-            "description": "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -85339,7 +85329,7 @@
                 }
               }
             },
-            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "422": {
             "content": {
@@ -86858,7 +86848,7 @@
                 }
               }
             },
-            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -86962,7 +86952,7 @@
                 }
               }
             },
-            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "422": {
             "content": {
@@ -88958,7 +88948,7 @@
                 }
               }
             },
-            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {

@@ -249,6 +249,13 @@ async fn khach_chi_doc_van_huy_nhan_duoc() {
                 }
                 request.send().await.unwrap().status_code()
             };
+            // Cài đặt của chính mình: tắt được, bật lại thì không.
+            for (enabled, expected) in [(false, StatusCode::OK), (true, StatusCode::FORBIDDEN)] {
+                let item = json!({"target": "category:transactional", "channel": "web_push", "enabled": enabled});
+                let request = fx.app.put("/api/v1/notifications/me/preferences").token("carol");
+                let answer = request.json(json!({"items": [item]})).send().await.unwrap();
+                assert_eq!(answer.status_code(), expected, "{label}: {}", answer.text());
+            }
             let forged = format!("{path}0");
             assert_eq!(send(&forged).await, StatusCode::BAD_REQUEST, "{label}");
             assert_eq!(send(&path).await, StatusCode::NO_CONTENT, "{label}");

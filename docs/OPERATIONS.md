@@ -532,8 +532,9 @@ Tenant settings replace server settings for one tenant:
 - **Suspended**: `autoxide tenant suspend|resume <tenant>` or `PATCH /api/v1/kernel/tenants/{id}` `{"status":
   "suspended"}` — every request `403 tenant_suspended`, no new certificates.
 - **Read-only**: `autoxide tenant read-only|writable <tenant>` or `{"read_only": true}` — reads, sign-in, password
-  reset, data export, mail links, unsubscribing, withdrawing consent and a person's requests on their own data work; other
-  changes and non-read-only MCP tools get `403 tenant_read_only`.
+  reset, data export and mail links work, and so does what the law grants at any time: unsubscribing, withdrawing consent,
+  deleting one's account, suppressing an address, requests on personal data and handling them. Other changes and
+  non-read-only MCP tools get `403 tenant_read_only`.
 - Both keep jobs, events and retention deletions running. The platform tenant can be neither.
 - `GET /api/v1/kernel/tenants` filters: `status`, `read_only`, `placement_kind`, `schema_state`, `near_limit` (≥ 80% of a
   plan limit), `subscription_status`; `expand=placement,subscription,usage`.

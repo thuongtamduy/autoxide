@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
-use autoxide_testkit::http::StatusCode;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
@@ -118,6 +118,23 @@ async fn khach_chi_doc_moi_duong_dang_nhap_nhu_nhau() {
         let fresh =
             services.users.find_by_email(&tenant, "fresh@alpha.example").await.unwrap().unwrap();
         assert!(fresh.email_verified_at.is_none(), "không nhận tài khoản khi khách chỉ đọc");
+
+        // Xoá tài khoản của chính mình là quyền của người đó: vẫn được.
+        let user = NewUser {
+            email: "leaver@alpha.example".to_owned(),
+            name: "Leaver".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        services.users.create(&tenant, Actor::system(), user).await.unwrap();
+        let login = json!({"email": "leaver@alpha.example", "password": PASSWORD});
+        let (status, body) = post(&app, "/api/v1/auth/login", login, true).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let token = body["data"]["access_token"].as_str().unwrap();
+        let request = app
+            .request(Method::DELETE, "/api/v1/auth/me")
+            .header("authorization", &format!("Bearer {token}"));
+        let answer = request.json(json!({"current_password": PASSWORD})).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::NO_CONTENT, "{}", answer.text());
 
         set_read_only(&app, false).await;
         let confirm = "/api/v1/auth/login/link/confirm";

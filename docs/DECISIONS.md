@@ -2218,15 +2218,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chỉ nhân sự khách nền tảng quản lý khách và gói** (`require_platform`), vì admin khách nào cũng có mọi permission.
   `contribute::<dyn TenantSeed>` phải idempotent (tạo khách chạy lại được).
 - **Module bị gói tắt**: route 403, job hoãn không tính lượt thử, event bỏ qua. Module nền không nên để gói tắt.
-  Ngoại lệ: `auth.user_deleted` luôn tới module, kể cả gói không có module đó hay gói chỉ đọc. Vì: event bị bỏ qua không
-  giao lại, nên dữ liệu của người đã xoá tài khoản sẽ nằm lại mãi. Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá).
+  Ngoại lệ: `auth.user_deleted` luôn tới module đăng ký đúng tên đó, kể cả gói không có module hay gói chỉ đọc. Vì: event
+  bị bỏ qua không giao lại, nên dữ liệu của người đã xoá tài khoản sẽ nằm lại mãi.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá; do AI rà, nguồn ở mục "Căn cứ và phạm vi", chương Dữ liệu cá nhân).
+  Giới hạn: `privacy.subject_erased` (chủ thể không tài khoản) vẫn bị bỏ qua khi gói không có module nhận.
 - **Việc luật bắt buộc vẫn chạy khi khách chỉ đọc** (22/12/2026, do AI chọn): một dấu `allowed_while_read_only()` trên
   `Routes`, `JobRegistration`, `Subscription` gỡ cả chỉ đọc do người vận hành lẫn chỉ đọc do gói; module nào cũng khai
-  cùng cách. Chỉ cho việc người ta có quyền làm bất cứ lúc nào: rút đồng ý, huỷ nhận, xoá / gỡ theo yêu cầu, link xác
-  nhận trong thư. Chỉ gỡ "chỉ đọc": đăng nhập, permission, khách tạm khoá, module ngoài gói vẫn chặn.
+  cùng cách. Chỉ cho việc người ta có quyền làm bất cứ lúc nào và việc làm nốt quyền đó: rút đồng ý, huỷ nhận, xoá / gỡ
+  theo yêu cầu, link xác nhận trong thư. Chỉ gỡ "chỉ đọc": đăng nhập, permission, khách tạm khoá, module ngoài gói vẫn
+  chặn. Đang đánh dấu: `auth` tự xoá tài khoản (và xác minh lại để xoá); `notifications` huỷ nhận, tắt loại tin; `mail`
+  chặn địa chỉ, ghi khiếu nại / dội; `privacy` rút đồng ý, yêu cầu của chủ thể, nhân sự xử lý yêu cầu và xoá chủ thể.
+  Route nhận cả hai chiều (cho / rút, bật / tắt) tự gọi `TenantDirectory::ensure_writable` cho chiều cho / bật.
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền);
-  NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi).
-  Giới hạn: tool MCP ghi vẫn bị chặn; ở `privacy` chỉ phần của chủ thể chạy, nhân sự xử lý yêu cầu thì chưa.
+  NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi). Do AI rà, nguồn ở mục "Căn cứ và phạm vi" (chương
+  Dữ liệu cá nhân) và "Căn cứ chống thư rác" (`mail`).
+  Giới hạn: tool MCP ghi vẫn bị chặn (dùng REST); sổ sự cố và hồ sơ của `privacy`, admin xoá tài khoản người khác vẫn chặn.
 - **Tạm khoá tách khỏi chỉ đọc**: khách chỉ đọc vẫn cho đăng nhập, đặt lại mật khẩu, link trong thư, rút đồng ý.
 - **Thứ tự từ chối như nhau ở REST và MCP**, lỗi không tự hết trước `quota_exhausted`, vì 429 + `Retry-After` hứa "chờ
   là được".
@@ -2422,8 +2428,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   áp vào khách nào (REST / `record`: `404 mail.message_not_found`; `record_for_message`: `None`). Riêng REST / `record`
   khi token đúng là khách gọi mà nhật ký không còn bản đã gửi tới địa chỉ đó (đã dọn theo hạn giữ, thư xếp hàng trước
   bản này): ghi theo địa chỉ như phản hồi không nêu thư, vì khiếu nại là lời từ chối phải chặn ngay (NĐ 91/2020 Điều 13 khoản 4) và chỉ chạm
-  sổ của chính khách gọi; `record_for_message` thì bỏ (không kiểm được địa chỉ thuộc thư). `record_for_message` không ghi vào
-  khách chỉ đọc (`TenantDirectory::ensure_writable`, như không gán được) và chỉ dành cho bộ nối của SMTP chung của server;
+  sổ của chính khách gọi; `record_for_message` thì bỏ (không kiểm được địa chỉ thuộc thư). Khách chỉ đọc vẫn nhận phản hồi (REST lẫn
+  `record_for_message`): lời từ chối phải chặn ngay, và thư của khách đó vẫn đang được gửi. `record_for_message` chỉ
+  dành cho bộ nối của SMTP chung của server;
   bộ nối của nhà cung cấp thuộc một khách gọi `record(khách)`. Bộ nối SMTP chung (không
   biết khách) gọi `MailFeedback::record_for_message` trong process, khách lấy qua `TenantDirectory::resolve_link_token`
   (lý do `mail.feedback_routing`). Vì: `Message-ID` là header nhà cung cấp và thư báo dội (RFC 3464) đều trả lại, không

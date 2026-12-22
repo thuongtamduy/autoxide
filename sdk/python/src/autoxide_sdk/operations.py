@@ -6560,7 +6560,8 @@ class Operations:
         `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
         mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
         recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+        tenant is read-only: a person may refuse mail at any time. Only POST: a link
         scanner that GETs the address unsubscribes nobody.
         """
         return cast(
@@ -7896,7 +7897,7 @@ class Operations:
 
         `granted: true` consents to the notice version you read, which must be the one in use; `granted: false`
         refuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done
-        before. Any signed-in user, for themselves.
+        before. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves.
         """
         return cast(
             'ConsentStateResponse',

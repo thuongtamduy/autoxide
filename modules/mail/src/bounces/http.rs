@@ -20,15 +20,16 @@ use super::{Bounce, BounceFilter, BounceStats, Bounces};
 use crate::api::{Feedback, FeedbackKind, FeedbackOutcome};
 
 pub(crate) fn routes(service: Arc<Bounces>) -> Routes {
+    // Người nhận từ chối thư (khiếu nại, xin chặn): ghi được cả khi khách chỉ đọc.
+    let refusals = routes![suppress_mail_address, record_mail_feedback].allowed_while_read_only();
     routes![
         list_mail_bounces,
         get_mail_bounce_stats,
         get_mail_bounce,
         delete_mail_bounce,
         release_mail_bounce,
-        suppress_mail_address,
-        record_mail_feedback
     ]
+    .merge(refusals)
     .with_state(service)
 }
 

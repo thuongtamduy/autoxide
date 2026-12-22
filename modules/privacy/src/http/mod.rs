@@ -35,19 +35,34 @@ pub(crate) use subject_requests::RequestTokenResponse;
 pub(crate) use subjects::{GuardianInput, SubjectExport, SubjectResponse, WithdrawalTokenResponse};
 
 pub(crate) fn routes(service: Arc<PrivacyService>, tenants: TenantDirectory) -> Routes {
-    // Quyền của chủ thể dữ liệu: rút đồng ý, gửi yêu cầu về dữ liệu của mình. Dùng được cả khi khách chỉ đọc (Luật
-    // 91/2025/QH15 Điều 4 khoản 1); phần nhân sự xử lý yêu cầu thì không. `set_my_consent` tự chặn phần CHO đồng ý.
-    let own_consent = routes![consent::set_my_consent]
-        .with_state(consent::OwnConsent { service: service.clone(), tenants });
+    // Quyền của chủ thể dữ liệu dùng được cả khi khách chỉ đọc (Luật 91/2025/QH15 Điều 4 khoản 1, 4): họ rút đồng ý, gửi
+    // yêu cầu về dữ liệu của mình; nhân sự ghi thay (giấy, điện thoại), xử lý và đóng yêu cầu trong hạn luật, xoá dữ liệu.
+    // Việc khác của module (khai mục đích, hồ sơ, sổ sự cố, gỡ hạn chế để xử lý tiếp) vẫn bị chặn.
+    // Ba route trả lời đồng ý nhận cả "cho" lẫn "rút": phần CHO tự kiểm `ensure_writable`.
+    let answers = routes![
+        consent::set_my_consent,
+        consent::record_user_consent,
+        subjects::record_subject_consent
+    ]
+    .with_state(consent::Answers { service: service.clone(), tenants });
     let rights = routes![
         requests::submit_my_request,
+        requests::record_privacy_request,
+        requests::update_privacy_request,
+        requests::extend_privacy_request,
+        requests::close_privacy_request,
+        requests::confirm_privacy_request_contact,
+        requests::export_privacy_request_data,
+        subjects::resolve_subject,
+        subjects::erase_subject,
         subjects::withdraw_consent_by_link,
         subject_requests::submit_subject_request,
+        subject_requests::get_subject_request_status,
         subject_requests::request_subject_request_link,
         subject_requests::confirm_request_contact
     ]
     .with_state(service.clone())
-    .merge(own_consent)
+    .merge(answers)
     .allowed_while_read_only();
     routes![
         consent::list_privacy_rules,
@@ -63,18 +78,11 @@ pub(crate) fn routes(service: Arc<PrivacyService>, tenants: TenantDirectory) -> 
         consent::list_my_consent_history,
         consent::list_user_consents,
         consent::list_user_consent_history,
-        consent::record_user_consent,
         requests::list_my_requests,
         requests::get_my_request,
-        requests::record_privacy_request,
         requests::list_privacy_requests,
         requests::get_privacy_request,
-        requests::update_privacy_request,
-        requests::extend_privacy_request,
-        requests::close_privacy_request,
         requests::lift_privacy_request,
-        requests::confirm_privacy_request_contact,
-        requests::export_privacy_request_data,
         breaches::record_breach,
         breaches::list_breaches,
         breaches::get_breach,
@@ -91,19 +99,15 @@ pub(crate) fn routes(service: Arc<PrivacyService>, tenants: TenantDirectory) -> 
         dossiers::delete_dossier,
         controller::get_controller,
         controller::set_controller,
-        subjects::resolve_subject,
         subjects::get_subject,
         subjects::set_subject_birth_date,
         subjects::set_subject_representative,
         subjects::list_subject_consents,
         subjects::list_subject_consent_history,
-        subjects::record_subject_consent,
         subjects::get_subject_withdrawal_token,
         subjects::export_subject,
-        subjects::erase_subject,
         subjects::set_own_birth_date,
-        subject_requests::get_subject_request_token,
-        subject_requests::get_subject_request_status
+        subject_requests::get_subject_request_token
     ]
     .with_state(service)
     .merge(rights)

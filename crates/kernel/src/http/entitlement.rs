@@ -61,13 +61,13 @@ pub(crate) async fn gate(
         if !snapshot.has_module(module) {
             metrics::counter!("entitlement_denials_total", "kind" => "module").increment(1);
             // Trạng thái gói sẽ qua: lớp idempotency không giữ lời từ chối, gửi lại cùng key sau khi gói đổi thì chạy.
-            return super::idempotency::passing_refusal(module_not_enabled(module));
+            return module_not_enabled(module).into_response();
         }
         let writes = !matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS)
             && parts.extensions.get::<crate::tenancy::AllowedWhileReadOnly>().is_none();
         if writes && snapshot.access == TenantAccess::ReadOnly {
             metrics::counter!("entitlement_denials_total", "kind" => "read_only").increment(1);
-            return super::idempotency::passing_refusal(crate::tenancy::errors::tenant_read_only());
+            return crate::tenancy::errors::tenant_read_only().into_response();
         }
     }
     // Hết lượng request của kỳ (gói đặt mức tối đa): chặn mọi module, kể cả module nền; chỉ module của chính kernel

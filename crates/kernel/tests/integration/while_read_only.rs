@@ -8,23 +8,24 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::access::Principal;
+use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{
     Actor, Delivered, Event, EventHandler, EventInfo, Outbox, Subscription,
 };
-use autoxide_kernel::http::{NoContent, State, endpoint};
+use autoxide_kernel::http::{NoContent, Params, Path, Query, State, endpoint};
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
 use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::USER_DELETED;
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantDirectory, TenantId};
 use autoxide_kernel::unstable::entitlement::{
     Entitlements, Limit, TenantAccess, TenantEntitlements,
 };
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
+use autoxide_kernel::unstable::sync::SyncResource;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase};
 use serde::{Deserialize, Serialize};
@@ -58,6 +59,69 @@ async fn take_down(State(ran): State<Ran>, _: TenantContext, _: Principal) -> No
 async fn write(State(ran): State<Ran>, _: TenantContext, _: Principal) -> NoContent {
     ran.add("write");
     NoContent
+}
+
+/// Give (`?give=true`) or withdraw: the route is marked, giving checks the tenant itself.
+#[endpoint(
+    put,
+    path = "/{id}/answer",
+    signed_in,
+    params(("id" = u32, Path, description = "Any number."), AnswerQuery),
+    responses((status = 204, description = "Recorded."))
+)]
+async fn answer(
+    State((ran, tenants)): State<(Ran, TenantDirectory)>,
+    tenant: TenantContext,
+    _: Principal,
+    Path(_id): Path<u32>,
+    Query(query): Query<AnswerQuery>,
+) -> Result<NoContent, Error> {
+    if query.give {
+        tenants.ensure_writable(&tenant).await?;
+    }
+    ran.add("answer");
+    Ok(NoContent)
+}
+
+/// The query of `answer`.
+#[derive(Debug, Deserialize, Params)]
+struct AnswerQuery {
+    /// Give instead of withdraw.
+    #[serde(default)]
+    give: bool,
+}
+
+/// Same path as `answer`, another method: not marked.
+#[endpoint(
+    post,
+    path = "/{id}/answer",
+    signed_in,
+    params(("id" = u32, Path, description = "Any number.")),
+    responses((status = 204, description = "Written."))
+)]
+async fn ask(
+    State(ran): State<Ran>,
+    _: TenantContext,
+    _: Principal,
+    Path(_id): Path<u32>,
+) -> NoContent {
+    ran.add("ask");
+    NoContent
+}
+
+const REMOVE: Permission = Permission::new("comments.remove", "Remove comments.");
+
+/// Remove a comment on request: marked, needs a permission.
+#[endpoint(post, path = "/remove", permission = "comments.remove",
+    responses((status = 204, description = "Removed.")))]
+async fn remove(
+    State(ran): State<Ran>,
+    _: TenantContext,
+    principal: Principal,
+) -> Result<NoContent, Error> {
+    principal.require(&REMOVE)?;
+    ran.add("remove");
+    Ok(NoContent)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -115,23 +179,39 @@ struct Comments {
 
 impl Module for Comments {
     fn manifest(&self) -> Manifest {
-        Manifest::new("comments", "").migrations(|| {
-            vec![autoxide_testkit::migration(
-                "m0001_create_jobs",
-                |plan| helper_tables(plan, "comments", &[HelperTable::Jobs]),
-                |plan| drop_helper_tables(plan, "comments", &[HelperTable::Jobs]),
-            )]
-        })
+        Manifest::new("comments", "")
+            .permissions([REMOVE])
+            .unstable(|unstable| {
+                unstable.sync_resources([SyncResource::new(
+                    "questions",
+                    "/questions",
+                    REMOVE,
+                    "Questions.",
+                )])
+            })
+            .migrations(|| {
+                vec![autoxide_testkit::migration(
+                    "m0001_create_jobs",
+                    |plan| helper_tables(plan, "comments", &[HelperTable::Jobs]),
+                    |plan| drop_helper_tables(plan, "comments", &[HelperTable::Jobs]),
+                )]
+            })
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         *self.queue.lock().unwrap() = Some(context.kernel()?);
         let ran = &self.ran;
+        // `nest` và `merge` mang dấu theo từng (path, method).
+        let answers = autoxide_kernel::routes![answer]
+            .with_state((ran.clone(), context.kernel()?))
+            .allowed_while_read_only();
+        let nested = answers.merge(autoxide_kernel::routes![ask].with_state(ran.clone()));
         context.routes(
-            autoxide_kernel::routes![take_down]
+            autoxide_kernel::routes![take_down, remove]
                 .allowed_while_read_only()
                 .merge(autoxide_kernel::routes![write])
-                .with_state(ran.clone()),
+                .with_state(ran.clone())
+                .nest("/questions", nested),
         )?;
         let erase = JobRegistration::new(Erase::KIND, Arc::new(ran.clone()));
         context.job(erase.allowed_while_read_only())?;
@@ -274,6 +354,22 @@ impl Setup {
         body["errors"][0]["extensions"]["code"].as_str().map(str::to_owned)
     }
 
+    /// Lô ghi đồng bộ gọi `questions/1/answer` bằng từng method; trả kết quả từng lệnh.
+    async fn batch(&self, methods: &[&str]) -> Value {
+        let path = "/api/v1/comments/questions/1/answer";
+        let operations: Vec<Value> = methods
+            .iter()
+            .map(|method| {
+                json!({"id": method, "method": method, "path": path,
+                       "idempotency_key": uuid::Uuid::now_v7().to_string()})
+            })
+            .collect();
+        let request = self.app.post("/api/v1/kernel/sync/batch").token("clerk");
+        let answer = request.json(json!({"operations": operations})).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        answer.json()["data"].clone()
+    }
+
     /// Xếp một job mỗi loại và phát một event mỗi loại, chạy hết; trả những gì đã chạy.
     async fn background(&self) -> Vec<String> {
         self.ran.take();
@@ -319,6 +415,12 @@ async fn route_danh_dau_qua_ca_hai_lop_chi_doc() {
                 "{label}"
             );
             assert_eq!(setup.ran.take(), ["take-down", "take-down"], "{label}");
+            // Lô ghi đồng bộ: từng lệnh như gọi thẳng (cùng path, `PUT` đánh dấu, `POST` không).
+            let results = setup.batch(&["PUT", "POST"]).await;
+            assert_eq!(results[0]["status"], 204, "{label}: {results}");
+            assert_eq!(results[1]["status"], 403, "{label}: {results}");
+            assert!(results[1].to_string().contains("tenant_read_only"), "{label}: {results}");
+            assert_eq!(setup.ran.take(), ["answer"], "{label}");
 
             // Gửi lại cùng `Idempotency-Key`: lệnh đã chạy thật thì không chạy lần hai.
             for _ in 0..2 {
@@ -359,6 +461,48 @@ async fn job_va_event_danh_dau_chay_khi_goi_chi_doc() {
         // Gói không có module: chỉ còn xoá tài khoản — dữ liệu của người đó trong bảng của module vẫn phải xoá.
         setup.plan.missing.store(true, Ordering::SeqCst);
         assert_eq!(setup.background().await, ["user-deleted"]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Route làm cả hai việc: phần bị chặn từ chối trong handler, và lời từ chối đó không bị giữ theo `Idempotency-Key` —
+/// khách ghi lại được thì cùng key chạy thật. Dấu chỉ của đúng method, và không thay cho permission.
+#[tokio::test]
+async fn phan_viec_thuong_cua_route_danh_dau_van_bi_chan() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        for by_plan in [true, false] {
+            let lock = async |on: bool| {
+                if by_plan {
+                    setup.plan.locked.store(on, Ordering::SeqCst);
+                } else {
+                    setup.change_tenant(json!({"read_only": on})).await;
+                }
+            };
+            let key = uuid::Uuid::now_v7().to_string();
+            let answer = async |give: bool, key: &str| {
+                let path = format!("/api/v1/comments/questions/1/answer?give={give}");
+                let request = setup.app.put(&path).token("clerk").header("Idempotency-Key", key);
+                let answer = request.send().await.unwrap();
+                let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
+                (answer.status_code(), body["code"].as_str().map(str::to_owned))
+            };
+            setup.ran.take();
+            lock(true).await;
+            assert_eq!(answer(true, &key).await, refused("tenant_read_only"), "{by_plan}");
+            let other = uuid::Uuid::now_v7().to_string();
+            assert_eq!(answer(false, &other).await.0, StatusCode::NO_CONTENT, "{by_plan}");
+            let asked = setup.post("questions/1/answer", None).await;
+            assert_eq!(asked, refused("tenant_read_only"), "{by_plan}");
+            let removed = setup.post("remove", None).await;
+            assert_eq!(removed, refused("permission_denied"), "{by_plan}");
+            assert_eq!(setup.ran.take(), ["answer"], "{by_plan}");
+
+            lock(false).await;
+            assert_eq!(answer(true, &key).await.0, StatusCode::NO_CONTENT, "{by_plan}");
+            assert_eq!(setup.ran.take(), ["answer"], "{by_plan}");
+        }
     })
     .await
     .unwrap();
