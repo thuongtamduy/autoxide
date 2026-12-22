@@ -236,7 +236,12 @@ pub fn build(
         if name != crate::user_flags::ME {
             let always = extras.entitlements.catalog().is_always_enabled(name);
             if !always {
-                openapi::document_plan_gate(routes.get_openapi_mut());
+                let marks = marks.get(name);
+                openapi::document_plan_gate(routes.get_openapi_mut(), |path, method| {
+                    marks
+                        .and_then(|marks| marks.get(&(path.to_owned(), method.clone())))
+                        .is_some_and(|mark| mark.while_read_only)
+                });
             }
             let handle = extras.entitlements.clone();
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
@@ -282,12 +287,22 @@ pub fn build(
                 tenant_rate_limit::limit(limiter.clone(), request, next)
             }));
         }
-        if sync_state.resources.iter().any(|(module, _)| *module == name) {
-            sync_routes.push((name, routes.clone()));
-        }
         if let Some(marks) = marks.get(name) {
             let prefix = format!("{API_PREFIX}/{name}");
             marked.add(&prefix, &routes.get_openapi().paths, marks);
+            // Route chạy cả khi khách chỉ đọc: gắn dấu lên request TRƯỚC mọi lớp hỏi khách (thêm sau cùng = chạy trước),
+            // vì lớp gói và chỗ giải khách của request đều đọc nó. Trước `clone` cho GraphQL và đồng bộ.
+            let mut own = route_marks::Marked::default();
+            own.add(&prefix, &routes.get_openapi().paths, marks);
+            if own.any_while_read_only() {
+                let own = Arc::new(own);
+                routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
+                    route_marks::allow_while_read_only(own.clone(), request, next)
+                }));
+            }
+        }
+        if sync_state.resources.iter().any(|(module, _)| *module == name) {
+            sync_routes.push((name, routes.clone()));
         }
         graphql_routes.push((name, routes.clone()));
         api = api.nest(&format!("/{name}"), routes);

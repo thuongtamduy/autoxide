@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::http::{Routes, Schema};
 use autoxide_kernel::routes;
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -33,7 +34,21 @@ pub(crate) use requests::SubjectDataResponse;
 pub(crate) use subject_requests::RequestTokenResponse;
 pub(crate) use subjects::{GuardianInput, SubjectExport, SubjectResponse, WithdrawalTokenResponse};
 
-pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
+pub(crate) fn routes(service: Arc<PrivacyService>, tenants: TenantDirectory) -> Routes {
+    // Quyền của chủ thể dữ liệu: rút đồng ý, gửi yêu cầu về dữ liệu của mình. Dùng được cả khi khách chỉ đọc (Luật
+    // 91/2025/QH15 Điều 4 khoản 1); phần nhân sự xử lý yêu cầu thì không. `set_my_consent` tự chặn phần CHO đồng ý.
+    let own_consent = routes![consent::set_my_consent]
+        .with_state(consent::OwnConsent { service: service.clone(), tenants });
+    let rights = routes![
+        requests::submit_my_request,
+        subjects::withdraw_consent_by_link,
+        subject_requests::submit_subject_request,
+        subject_requests::request_subject_request_link,
+        subject_requests::confirm_request_contact
+    ]
+    .with_state(service.clone())
+    .merge(own_consent)
+    .allowed_while_read_only();
     routes![
         consent::list_privacy_rules,
         consent::list_purposes,
@@ -46,11 +61,9 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         consent::get_public_notice,
         consent::list_my_consents,
         consent::list_my_consent_history,
-        consent::set_my_consent,
         consent::list_user_consents,
         consent::list_user_consent_history,
         consent::record_user_consent,
-        requests::submit_my_request,
         requests::list_my_requests,
         requests::get_my_request,
         requests::record_privacy_request,
@@ -88,15 +101,12 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         subjects::get_subject_withdrawal_token,
         subjects::export_subject,
         subjects::erase_subject,
-        subjects::withdraw_consent_by_link,
         subjects::set_own_birth_date,
         subject_requests::get_subject_request_token,
-        subject_requests::submit_subject_request,
-        subject_requests::get_subject_request_status,
-        subject_requests::request_subject_request_link,
-        subject_requests::confirm_request_contact
+        subject_requests::get_subject_request_status
     ]
     .with_state(service)
+    .merge(rights)
 }
 
 /// One version of the notice of a purpose: what the person reads before consenting.

@@ -4,7 +4,8 @@
 //!
 //! - The tenant's plan lacks the module: 403 `module_not_enabled`;
 //! - the tenant is read-only due to its subscription (suspended / cancelled): write requests (`POST`,
-//!   `PUT`, `PATCH`, `DELETE`) get 403 `tenant_read_only`; reads still pass;
+//!   `PUT`, `PATCH`, `DELETE`) get 403 `tenant_read_only`; reads still pass, and so do routes marked with
+//!   `Routes::allowed_while_read_only` (what the law requires at any time);
 //! - the tenant's `kernel.api_requests` quota is used up: 429 `quota_exhausted`.
 //!
 //! In this order, the same as MCP: refusals that do not go away by waiting come before the 429.
@@ -62,7 +63,8 @@ pub(crate) async fn gate(
             // Trạng thái gói sẽ qua: lớp idempotency không giữ lời từ chối, gửi lại cùng key sau khi gói đổi thì chạy.
             return super::idempotency::passing_refusal(module_not_enabled(module));
         }
-        let writes = !matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS);
+        let writes = !matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS)
+            && parts.extensions.get::<crate::tenancy::AllowedWhileReadOnly>().is_none();
         if writes && snapshot.access == TenantAccess::ReadOnly {
             metrics::counter!("entitlement_denials_total", "kind" => "read_only").increment(1);
             return super::idempotency::passing_refusal(crate::tenancy::errors::tenant_read_only());

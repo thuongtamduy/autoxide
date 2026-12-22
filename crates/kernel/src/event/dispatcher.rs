@@ -80,6 +80,15 @@ pub struct Dispatcher {
     recipient_events: std::collections::HashSet<&'static str>,
 }
 
+/// What a tenant's plan lets one module receive.
+#[derive(Clone, Copy)]
+enum Admission {
+    Everything,
+    /// Only subscriptions marked with `Subscription::allowed_while_read_only`.
+    ReadOnly,
+    NotInPlan,
+}
+
 impl Dispatcher {
     pub(crate) fn new(
         databases: DatabaseRegistry,
@@ -135,22 +144,24 @@ impl Dispatcher {
             || (subscription.event == Subscription::ALL && !self.recipient_events.contains(name))
     }
 
-    /// Whether a subscriber in module `subscriber` may receive an event of tenant `tenant`: the module is
-    /// `always_enabled`, or the tenant's plan includes the module and the tenant is not read-only due to
-    /// subscription.
-    async fn admits(
+    /// What the plan of tenant `tenant` lets module `subscriber` receive: everything when the module is
+    /// `always_enabled`, or the plan includes it and is not read-only.
+    async fn admission(
         &self,
         subscriber: &str,
         tenant: &crate::tenancy::TenantContext,
-    ) -> Result<bool, Error> {
+    ) -> Result<Admission, Error> {
         if !self.entitlements.is_enforced()
             || self.entitlements.catalog().is_always_enabled(subscriber)
         {
-            return Ok(true);
+            return Ok(Admission::Everything);
         }
         let snapshot = self.entitlements.snapshot(tenant.id()).await?;
-        Ok(snapshot.has_module(subscriber)
-            && snapshot.access == crate::entitlement::TenantAccess::Full)
+        Ok(match (snapshot.has_module(subscriber), snapshot.access) {
+            (false, _) => Admission::NotInPlan,
+            (true, crate::entitlement::TenantAccess::ReadOnly) => Admission::ReadOnly,
+            (true, crate::entitlement::TenantAccess::Full) => Admission::Everything,
+        })
     }
 
     /// Delivers one pass of every pending event and every due per-subscriber retry; returns the number of
@@ -466,13 +477,22 @@ impl Dispatcher {
     /// Delivers `event` to the subscriptions of module `subscriber` that match it, in order; stops at the
     /// first failing one (the module is retried as a whole; it tolerates receiving the event again).
     async fn deliver_to(&self, subscriber: &'static str, event: &Delivered) -> Result<(), Error> {
-        // Gói của khách không có module nhận: bỏ qua (coi như đã giao), không thử lại.
-        if !self.admits(subscriber, &event.tenant).await? {
-            metrics::counter!("entitlement_denials_total", "kind" => "event").increment(1);
-            return Ok(());
-        }
+        // Gói của khách không cho nhận: bỏ qua (coi như đã giao), không thử lại.
+        let admission = self.admission(subscriber, &event.tenant).await?;
         for (module, subscription) in &self.subscriptions {
             if *module != subscriber || !self.receives(subscription, &event.name) {
+                continue;
+            }
+            // Xoá tài khoản: không gói nào chặn được. Dữ liệu của người đó trong bảng của module vẫn phải xoá, như khi
+            // module tắt (`Module::dormant`); event bị bỏ qua không giao lại, tức là không bao giờ xoá.
+            let erases = subscription.event == crate::privacy::USER_DELETED;
+            let admitted = match admission {
+                Admission::Everything => true,
+                Admission::ReadOnly => erases || subscription.while_read_only,
+                Admission::NotInPlan => erases,
+            };
+            if !admitted {
+                metrics::counter!("entitlement_denials_total", "kind" => "event").increment(1);
                 continue;
             }
             let handled = AssertUnwindSafe(subscription.handler.handle(event)).catch_unwind();

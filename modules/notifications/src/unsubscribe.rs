@@ -122,8 +122,8 @@ impl NotificationsService {
         if users.find(&tenant, user).await?.is_none() {
             return Ok(());
         }
-        // Khách lấy từ token: không qua chốt "khách chỉ đọc" của kernel lúc lấy khách của request.
-        self.directory.ensure_writable(&tenant).await?;
+        // Khách chỉ đọc vẫn ghi: từ chối nhận thư phải làm được bất cứ lúc nào (route đánh dấu `allowed_while_read_only`),
+        // nên không gọi `ensure_writable`.
         let change = PreferenceChange {
             target: format!("kind:{}", kind.key()),
             channel: Channel::Email.as_str().to_owned(),
@@ -143,7 +143,7 @@ fn invalid() -> Error {
 }
 
 pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
-    routes![unsubscribe].with_state(service)
+    routes![unsubscribe].with_state(service).allowed_while_read_only()
 }
 
 /// Turn off one kind of notification email from the mail itself.
@@ -152,7 +152,8 @@ pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
 /// `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
 /// mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
 /// recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-/// no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+/// no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+/// tenant is read-only: a person may refuse mail at any time. Only POST: a link
 /// scanner that GETs the address unsubscribes nobody.
 #[endpoint(
     post,
@@ -163,7 +164,6 @@ pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
     responses(
         (status = 204, description = "That kind of email is turned off for the recipient."),
         (status = 400, description = "The token is wrong, or names a tenant or a kind that no longer exists; code `notifications.unsubscribe_invalid`.", body = Problem),
-        (status = 403, description = "The tenant is read-only; code `tenant_read_only`.", body = Problem),
     )
 )]
 async fn unsubscribe(

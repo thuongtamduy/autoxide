@@ -178,10 +178,16 @@ pub(super) fn label_module(module: &str, openapi: &mut OpenApi) {
 
 /// Records on every operation of a plan-governed module that it may return 403 because of the
 /// plan: appends a sentence to an existing 403 response, or adds a new 403 response.
-pub(super) fn document_plan_gate(openapi: &mut OpenApi) {
-    for item in openapi.paths.paths.values_mut() {
+pub(super) fn document_plan_gate(
+    openapi: &mut OpenApi,
+    while_read_only: impl Fn(&str, &axum::http::Method) -> bool,
+) {
+    for (path, item) in &mut openapi.paths.paths {
         for (method, operation) in operations_mut(item) {
-            let writes = matches!(method, "post" | "put" | "patch" | "delete");
+            // Route chạy cả khi khách chỉ đọc (`Routes::allowed_while_read_only`): không hứa lỗi mà nó không trả.
+            let marked = axum::http::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
+                .is_ok_and(|method| while_read_only(path, &method));
+            let writes = matches!(method, "post" | "put" | "patch" | "delete") && !marked;
             let sentence = if writes {
                 "The tenant's plan does not include this module (`module_not_enabled`), or the \
                  subscription is suspended or canceled and data can only be read \

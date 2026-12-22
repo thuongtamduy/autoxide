@@ -2218,6 +2218,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chỉ nhân sự khách nền tảng quản lý khách và gói** (`require_platform`), vì admin khách nào cũng có mọi permission.
   `contribute::<dyn TenantSeed>` phải idempotent (tạo khách chạy lại được).
 - **Module bị gói tắt**: route 403, job hoãn không tính lượt thử, event bỏ qua. Module nền không nên để gói tắt.
+  Ngoại lệ: `auth.user_deleted` luôn tới module, kể cả gói không có module đó hay gói chỉ đọc. Vì: event bị bỏ qua không
+  giao lại, nên dữ liệu của người đã xoá tài khoản sẽ nằm lại mãi. Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá).
+- **Việc luật bắt buộc vẫn chạy khi khách chỉ đọc** (22/12/2026, do AI chọn): một dấu `allowed_while_read_only()` trên
+  `Routes`, `JobRegistration`, `Subscription` gỡ cả chỉ đọc do người vận hành lẫn chỉ đọc do gói; module nào cũng khai
+  cùng cách. Chỉ cho việc người ta có quyền làm bất cứ lúc nào: rút đồng ý, huỷ nhận, xoá / gỡ theo yêu cầu, link xác
+  nhận trong thư. Chỉ gỡ "chỉ đọc": đăng nhập, permission, khách tạm khoá, module ngoài gói vẫn chặn.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền);
+  NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi).
+  Giới hạn: tool MCP ghi vẫn bị chặn; ở `privacy` chỉ phần của chủ thể chạy, nhân sự xử lý yêu cầu thì chưa.
 - **Tạm khoá tách khỏi chỉ đọc**: khách chỉ đọc vẫn cho đăng nhập, đặt lại mật khẩu, link trong thư, rút đồng ý.
 - **Thứ tự từ chối như nhau ở REST và MCP**, lỗi không tự hết trước `quota_exhausted`, vì 429 + `Retry-After` hứa "chờ
   là được".
@@ -2904,8 +2913,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `PUT /me/preferences`, actor hệ thống). Token = `link_token` của kernel (khách lấy từ token, lý do xuyên khách
   `notifications.unsubscribe`) + ID người dùng, 8 hex băm khoá loại tin, 32 hex HMAC-SHA256 (khoá `derive_for(khách,
   "notifications.unsubscribe")`, nhận cả khoá cũ sau đổi khoá gốc); không hạn dùng (thư cũ vẫn huỷ được, token chỉ tắt
-  đúng một loại email của một người); chỉ `POST` (trình quét link GET không huỷ); khách chỉ đọc → 403
-  (`TenantDirectory::ensure_writable`); tài khoản đã xoá → trả như thành công, không ghi (không tạo lại dữ liệu gắn ID người đã
+  đúng một loại email của một người); chỉ `POST` (trình quét link GET không huỷ); khách chỉ đọc vẫn
+  huỷ được (`allowed_while_read_only`; người nhận từ chối bất cứ lúc nào, NĐ 91/2020/NĐ-CP Điều 13 khoản 4); tài khoản đã xoá → trả như thành công, không ghi (không tạo lại dữ liệu gắn ID người đã
   xoá). Không có link: tin bảo mật, tin tới địa chỉ thô, mail tổng hợp, `AUTOXIDE_HTTP_PUBLIC_URL` chưa đặt hay không
   `https` (RFC 8058). Link dùng địa chỉ máy chủ, không `kernel.public_url` của khách (đó là giao diện).
   Giới hạn: ai có thư (người nhận chuyển tiếp thư) tắt được email loại đó của người nhận — chỉ một kênh, bật lại được.

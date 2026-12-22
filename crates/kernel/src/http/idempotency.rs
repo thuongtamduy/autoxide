@@ -187,7 +187,8 @@ async fn run(
     // không lưu câu trả lời đó, để gửi lại cùng key sau khi khách mở lại thì lệnh được làm thật.
     // Người gọi chỉ đọc ("xem như", lần cấp hỗ trợ `read`): lệnh ghi luôn bị từ chối ở extractor; không đọc,
     // không lưu gì vào phạm vi key của người bị xem.
-    if tenant.read_only()
+    // Route đánh dấu chạy cả khi khách chỉ đọc thì lệnh chạy thật: gửi lại cùng key không được làm hai lần.
+    if (tenant.read_only() && !settings.body_limits.runs_while_read_only(&request))
         || principal.is_read_only()
         || crate::tenancy::ensure_serving(&tenant).is_err()
     {

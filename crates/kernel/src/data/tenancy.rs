@@ -443,16 +443,12 @@ pub(crate) fn test_tenant() -> TenantContext {
     TenantContext::default_on(Database::detached())
 }
 
-/// Marks a route that can still write when the tenant is read-only: login, refresh / end session, password
-/// reset, links in email (confirm, unsubscribe: withdrawing consent must always work), data export. A module
-/// attaches it with `Routes::allowed_while_read_only` on the routes that hold exactly those endpoints.
+/// On a request that can still write when the tenant is read-only: login, refresh / end session, password
+/// reset, links in email (confirm, unsubscribe: withdrawing consent must always work), data export. A module marks the
+/// routes that hold exactly those endpoints with `Routes::allowed_while_read_only`; the kernel puts this on their
+/// requests (`http::route_marks`).
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct AllowedWhileReadOnly;
-
-/// Layer that attaches [`AllowedWhileReadOnly`] to the routes added to the router before it.
-pub(crate) fn allowed_while_read_only() -> axum::Extension<AllowedWhileReadOnly> {
-    axum::Extension(AllowedWhileReadOnly)
-}
 
 /// Checks whether a request (`method`, `extensions`) is allowed for `tenant`: a read-only tenant accepts
 /// only `GET`, `HEAD`, `OPTIONS`, and routes marked [`AllowedWhileReadOnly`]; anything else gets
