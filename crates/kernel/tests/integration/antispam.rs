@@ -493,7 +493,7 @@ async fn giu_nonce_sai_cach_bi_tu_choi() {
         assert_eq!(checked.claim(&own, Some(&"đ".repeat(255))).await.unwrap(), Claim::New);
 
         let trapped = guard.check(&tenant, &sent.honeypot(Some("x")), &limits).await;
-        // Kết nối ghi của SQLite đang do `own` giữ: `check` của bẫy không chạm database.
+        // `own` đang giữ kết nối ghi của SQLite: `check` tới bước bẫy chỉ đọc, nên không chờ nó.
         let refused = trapped.unwrap().claim(&own, None).await.unwrap_err();
         assert_eq!(refused.kind(), ErrorKind::Internal);
         own.commit().await.unwrap();

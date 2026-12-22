@@ -229,6 +229,9 @@ impl SpamGuard {
     }
 
     /// Replaces the content classifier.
+    ///
+    /// With `AUTOXIDE_ANTISPAM_FAIL_MODE=reject` a classifier that cannot be reached answers 503, which submissions already
+    /// discarded or recognized as a resend never get: while it is down, a sender can tell those apart.
     #[autoxide_macros::unstable_pub]
     pub fn with_classifier(mut self, classifier: Arc<dyn ContentClassifier>) -> Self {
         self.classifier = classifier;
