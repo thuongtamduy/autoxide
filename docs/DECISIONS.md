@@ -105,7 +105,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: vòng đời khách của kernel gọi `transfer` / `Migrator`, backup theo lịch dùng hàng đợi và sổ `kernel_backups`;
   tách sang crate host buộc mở rộng hợp đồng kernel. Dời code sau này không đổi đường `autoxide_host::…`.
 - **Kernel một crate,** chia nhóm riêng tư (`contracts/ data/ security/ ops/ values/`), đường công khai không mang tên
-  nhóm; không tách nhiều crate theo lớp, vì lợi < 20% và vướng orphan rule.
+  nhóm; chưa tách nhiều crate theo lớp (chủ dự án, 22/12/2026).
+  Vì: ≈90% kernel phụ thuộc vòng; ước lợi 11–25% thời gian dựng, tốn 5–12 phiên, lại vướng orphan rule. Vòng sửa-build
+  giảm bằng incremental (mục "Gate trên máy").
 
 ### Trait `Module` và `StartContext`
 - **`Module` chỉ có** `manifest` (bắt buộc), `configure`, `start`, `dormant`. `Manifest::migrations` / `upgrades` nhận
@@ -3681,6 +3683,14 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   bộ feature khác (lượt workspace sau đó thêm 150 s) và có thể sót lỗi chỉ lộ khi gộp feature.
 - **Chỉ sửa mô tả PR** thì sửa qua API, không push (chủ dự án).
 - **Tài nguyên:** gate chạy `renice -n 10`, `CARGO_INCREMENTAL=0`; `target/` vượt `GATE_TARGET_MAX_GB` (40) thì dọn.
+  Vì 40: bản của gate và bản incremental cùng tồn tại đo 25 GB sau một vòng (tới ~31 GB); nâng cao hơn thì phần gate
+  dựng thêm sau lúc kiểm trần có thể làm đầy đĩa máy cloud (~55 GB trống).
+- **Incremental cho lệnh gõ tay ở phiên cloud** (chủ dự án, 22/12/2026): `scripts/cloud-setup.sh` đặt
+  `CARGO_INCREMENTAL=1` qua `CLAUDE_ENV_FILE`; `gate.sh` và CI giữ `0`.
+  Vì (máy 4 nhân, commit 5581566e), đổi thân một hàm kernel: dựng test cả workspace 449–584 → 110 giây; test một module
+  162–191 → 40 giây; check kernel 155 → 29 giây.
+  Giới hạn: `target/` thêm ~20 GB (tới ~31 GB); lần dựng đầu chậm hơn (701 so với 514 giây); thêm hàm `pub` vào kiểu cả
+  repo dùng (vd `Error`) thì không nhanh hơn; không dùng chung với gate (gate vẫn dựng lại một lần, ~8 phút).
 - **Cây mã sạch:** gate chặn file mới chưa theo dõi (không gitignore) sinh ra lúc chạy — test không ghi vào cây mã nguồn.
 - **gitleaks** quét lịch sử tới HEAD, thay đổi chưa commit và file untracked; image ghim digest ở `.github/gitleaks/Dockerfile`
   (gate và CI đọc cùng dòng).

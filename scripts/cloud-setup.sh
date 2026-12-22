@@ -180,27 +180,33 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && command -v pg_lsclusters >/dev/null 2
   fi
 fi
 
-# --- 7. CARGO_INCREMENTAL=0 và đĩa (chỉ máy cloud) ----------------------------------------------------------
-# `./gate.sh` đặt CARGO_INCREMENTAL=0 (như CI), nhưng lệnh cargo gõ tay thì không: cache incremental thêm ~11 GB
-# (đo: target/ 12 GB → 23 GB sau một lần `cargo test` mặc định) và không dùng chung được với bản build của gate;
-# máy cloud có đĩa hạn chế. Hook SessionStart được nền tảng cho `CLAUDE_ENV_FILE`:
-# ghi biến vào đó thì mọi lệnh Bash sau đó có nó. Chưa kiểm chứng trên nền tảng thật (ở phiên viết script biến này
-# không đặt ngoài hook); không có thì chỉ nhắc.
+# --- 7. CARGO_INCREMENTAL=1 cho lệnh gõ tay, và đĩa (chỉ máy cloud) ----------------------------------------
+# Lệnh cargo gõ tay (vòng `cargo check` / `cargo test` khi sửa code) bật incremental: sửa thân một hàm kernel thì dựng
+# lại nhanh hơn nhiều, đổi lại `target/` to thêm (docs/DECISIONS.md, mục "Gate trên máy"). `./gate.sh`, CI và các bước
+# dựng trước của script này (8, 9) vẫn tự đặt 0: chúng dựng đúng thứ gate dùng.
+# Hook SessionStart được nền tảng cho `CLAUDE_ENV_FILE`: ghi biến vào đó thì mọi lệnh Bash sau đó có nó, kể cả đè giá trị
+# môi trường đã đặt sẵn. Không có biến (chạy ngoài hook) thì chỉ nhắc.
 if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then
   if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
-    if grep -qs 'CARGO_INCREMENTAL' "$CLAUDE_ENV_FILE" 2>/dev/null; then
-      log "CARGO_INCREMENTAL=0: CLAUDE_ENV_FILE đã có"
-    elif echo 'export CARGO_INCREMENTAL=0' >>"$CLAUDE_ENV_FILE" 2>/dev/null; then
-      log "CARGO_INCREMENTAL=0: đã ghi vào CLAUDE_ENV_FILE cho các lệnh sau"
+    # Dòng gán CUỐI cùng mới có hiệu lực: file của phiên resume còn dòng cũ thì ghi nối đè lên.
+    if [ "$(grep -s 'CARGO_INCREMENTAL' "$CLAUDE_ENV_FILE" | tail -n 1)" = 'export CARGO_INCREMENTAL=1' ]; then
+      log "CARGO_INCREMENTAL=1: CLAUDE_ENV_FILE đã có"
+    elif echo 'export CARGO_INCREMENTAL=1' >>"$CLAUDE_ENV_FILE" 2>/dev/null; then
+      log "CARGO_INCREMENTAL=1: đã ghi vào CLAUDE_ENV_FILE cho các lệnh cargo gõ tay (gate vẫn dùng 0)"
     else
-      log "không ghi được CLAUDE_ENV_FILE: tự đặt 'export CARGO_INCREMENTAL=0' trước khi gõ cargo"
+      log "không ghi được CLAUDE_ENV_FILE: tự đặt 'export CARGO_INCREMENTAL=1' trước khi gõ cargo"
     fi
   else
-    log "nhắc: chạy cargo tay thì đặt 'export CARGO_INCREMENTAL=0' (cache incremental thêm ~11 GB đĩa, xem .claude/CLOUD-SESSIONS.md)"
+    log "nhắc: chạy cargo tay thì đặt 'export CARGO_INCREMENTAL=1' (gate tự đặt 0; xem .claude/CLOUD-SESSIONS.md)"
   fi
+  # Một phiên sửa code giữ cùng lúc bản của gate và bản incremental: đo 25 GB sau một vòng, tới ~31 GB khi sửa nhiều.
+  # Tính cả phần `target/` đã có (chỉ đo khi đĩa trống đã xuống thấp, vì `du` trên target/ lớn mất vài giây).
   disk_free_gb="$(df -Pk . 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}' || true)"
-  if [ -n "$disk_free_gb" ] && [ "$disk_free_gb" -lt 20 ]; then
-    log "CẢNH BÁO: đĩa trống chỉ ${disk_free_gb} GB (< 20 GB); bản build đầy đủ cần ~12 GB, thêm incremental ~11 GB. Dọn target/ trước khi build (rm -rf target/debug/incremental)."
+  if [ -n "$disk_free_gb" ] && [ "$disk_free_gb" -lt 35 ]; then
+    target_gb="$(du -sk target 2>/dev/null | awk '{print int($1 / 1048576)}' || true)"
+    if [ $((disk_free_gb + ${target_gb:-0})) -lt 35 ]; then
+      log "CẢNH BÁO: đĩa trống ${disk_free_gb} GB, target/ ${target_gb:-0} GB (tổng < 35 GB): không đủ cho bản incremental cạnh bản của gate. Đặt 'export CARGO_INCREMENTAL=0' cho phiên này; thiếu chỗ thì 'rm -rf target/*/incremental'."
+    fi
   fi
 fi
 

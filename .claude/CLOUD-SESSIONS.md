@@ -34,7 +34,7 @@ database trống, tự tạo và xoá):
 
 ```bash
 export TEST_DATABASE_URL=postgres://postgres:autoxide@127.0.0.1:5432/postgres
-CARGO_INCREMENTAL=0 cargo test -p autoxide-<crate> --locked      # chạy riêng bài vừa viết trên Postgres
+cargo test -p autoxide-<crate> --locked                          # chạy riêng bài vừa viết trên Postgres
 ```
 
 Chưa bật (vd script chưa chạy): `pg_ctlcluster 16 main start`, rồi
@@ -62,11 +62,29 @@ CI đã dựng sẵn moto ở job test (`gate.yml`, service `s3`) nên job `api 
 Lần biên dịch đầu của một máy lạnh là phần tốn nhất của gate nhanh. Đo trên máy 4 CPU, `CARGO_INCREMENTAL=0` như gate
 : `cargo test --workspace --no-run` mất **13 phút 28 giây** và chiếm **~12 GB** `target/`;
 `cargo clippy --workspace --all-targets` thêm 5 phút 41 giây (gate nhanh bỏ clippy). Có `target/` nóng thì dựng lại không đổi gì
-mất **4,6 giây**. `--prebuild` build sẵn phần test (bỏ qua khi đĩa trống dưới 25 GB). Đừng build với `CARGO_INCREMENTAL` bật rồi
-chạy gate: cache incremental thêm ~11 GB (đo: `target/` 12 GB → 23 GB sau một lần `cargo test` mặc định) và không dùng chung được
-với gate. Hook SessionStart ghi `export CARGO_INCREMENTAL=0` vào `CLAUDE_ENV_FILE` nếu nền tảng đặt biến đó (chưa kiểm chứng); không thì
-tự đặt trước khi gõ cargo, và script in cảnh báo khi đĩa trống dưới 20 GB. Không đặt `build.incremental = false` trong
-`.cargo/config.toml`: nó chậm lại vòng sửa-build của người dùng máy thường.
+mất **4,6 giây**. `--prebuild` build sẵn phần test (bỏ qua khi đĩa trống dưới 25 GB).
+
+### Incremental cho lệnh gõ tay
+
+Hook SessionStart ghi `export CARGO_INCREMENTAL=1` vào `CLAUDE_ENV_FILE` (nền tảng có đặt biến này, lệnh Bash sau đó nhận
+được); `gate.sh`, CI và các bước dựng trước của script tự đặt `0`. Vì sao và số đo tốc độ: `docs/DECISIONS.md`, mục "Gate
+trên máy". Cần biết khi làm:
+
+- Bản incremental và bản của gate nằm cạnh nhau, không đè nhau (đo: clippy `=0` sau `cargo check` `=1` mất 1 giây, không
+  dựng lại), nhưng cũng không dùng chung crate của workspace: lần gate sau khi sửa code vẫn dựng lại một lần.
+- Khi sửa kernel, chọn một lệnh rồi lặp lại; đổi qua lại giữa `-p …` và `--workspace` giữ thêm một bản kernel mỗi kiểu.
+- Đĩa, đo trên máy 4 CPU (commit 2e9c37e8), cộng dồn theo thứ tự:
+
+  | Sau bước                                                 | `target/` | trong đó incremental |
+  | -------------------------------------------------------- | --------- | -------------------- |
+  | biên dịch nền (clippy + binary, `=0`)                     | 3,0 GB    | 0,1 GB               |
+  | `cargo check --workspace --all-targets` (`=1`, 199 giây)  | 5,6 GB    | 2,7 GB               |
+  | `cargo test --workspace --no-run` (`=1`, 598 giây)        | 18,2 GB   | 10,2 GB              |
+  | `cargo test --workspace --no-run` (`=0`, như gate)        | 23,4 GB   | 10,2 GB              |
+  | `./gate.sh --quick` đủ bước Rust (`GATE_LOCAL=off`)       | 25 GB     | 10,2 GB              |
+
+  Sửa nhiều thì lên tới ~31 GB. Gate dọn `target/` khi vượt `GATE_TARGET_MAX_GB` (40; cache incremental trước). Script
+  cảnh báo khi đĩa trống cộng `target/` dưới 35 GB.
 
 **Không đặt `--prebuild` trong setup script của môi trường.** Mục dưới nói setup script chỉ được snapshot nếu xong trong khoảng 5 phút;
 con số đó **chưa kiểm chứng** — tài liệu môi trường của nền tảng (topic `environment.setup_script`) chỉ nói script lỗi thì báo
@@ -121,5 +139,5 @@ Nâng công cụ ở CI thì nâng cả ba dòng (phiên bản, URL, SHA-256) c�
 
 ## Giới hạn của máy cloud (theo tài liệu Claude Code)
 
-4 vCPU, 16 GB RAM, 30 GB đĩa; lệnh foreground tối đa 10 phút (lệnh dài hơn chuyển sang nền, tối đa thêm 30 phút).
+4 vCPU, 16 GB RAM, 30 GB đĩa (máy đo ngày 22/12/2026 còn trống ~55 GB sau khi cài công cụ; xem `df -h .`); lệnh foreground tối đa 10 phút (lệnh dài hơn chuyển sang nền, tối đa thêm 30 phút).
 `./gate.sh` đầy đủ nên chạy nền và đọc log.
