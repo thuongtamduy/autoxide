@@ -19118,7 +19118,7 @@
                 "type": "string"
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {
@@ -19274,7 +19274,7 @@
                 "type": "boolean"
               },
               "read_only": {
-                "description": "Read-only: data can be read but every change is refused with `403 tenant_read_only`.\nAlways present.",
+                "description": "Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at\nany time (withdraw consent, refuse mail, have their data deleted).\nAlways present.",
                 "type": "boolean"
               },
               "sandbox_expires_at": {
@@ -22883,7 +22883,7 @@
                 "type": "string"
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {
@@ -28714,7 +28714,7 @@
                 "type": "string"
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {
@@ -33335,7 +33335,7 @@
                 "type": "string"
               },
               "read_only": {
-                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
               },
               "slug": {

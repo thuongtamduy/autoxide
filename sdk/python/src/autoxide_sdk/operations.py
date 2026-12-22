@@ -7056,8 +7056,9 @@ class Operations:
         """`POST /api/v1/privacy/requests/{id}/close`: Close a request as completed or rejected.
 
         Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
-        `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
-        closes the person's open requests by itself. A closed request cannot be reopened. Requires
+        `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request
+        of a user is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`, refused while an operator keeps
+        the tenant read-only), which closes the person's open requests by itself. A closed request cannot be reopened. Requires
         `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
         """
         return cast(
@@ -7790,7 +7791,8 @@ class Operations:
         """`PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`: Record a consent or withdrawal of a data subject, or of a child's parent or guardian.
 
         For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a
-        child. A withdrawal by anyone ends both the person's and the guardian's consent. Requires `privacy.consents.record`
+        child. A withdrawal by anyone ends both the person's and the guardian's consent, and can be recorded while the tenant
+        is read-only. Requires `privacy.consents.record`
         for the whole tenant.
         """
         return cast(
@@ -7809,6 +7811,7 @@ class Operations:
         """`PUT /api/v1/privacy/users/{user_id}/consents/{purpose_id}`: Record a consent or withdrawal a person gave on another channel.
 
         For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.
+        Recording a withdrawal also works while the tenant is read-only.
         Requires `privacy.consents.record` for the whole tenant.
         """
         return cast(

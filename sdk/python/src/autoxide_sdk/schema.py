@@ -1756,7 +1756,8 @@ class CurrentTenant(TypedDict):
     #: Whether this is the platform tenant (the operator's own).
     platform: bool
 
-    #: Read-only: data can be read but every change is refused with `403 tenant_read_only`.
+    #: Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at
+    #: any time (withdraw consent, refuse mail, have their data deleted).
     #: Always present.
     read_only: bool
 
@@ -8496,8 +8497,8 @@ class Tenant(TypedDict):
     #: Name of the placement (database) that keeps its data.
     placement: str
 
-    #: Read-only: its data can be read (and its users can sign in and export), but every change
-    #: is refused with `403 tenant_read_only`. Independent of `status`. Always present.
+    #: Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
+    #: deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
     read_only: bool
 
     #: Short name: lower-case letters, digits and `-`; unique on the platform.
@@ -8517,8 +8518,8 @@ class TenantChanges(TypedDict):
 
     name: NotRequired[str | None]
 
-    #: `true`: the tenant can only read (its users still sign in and export their data), every
-    #: change is refused with `403 tenant_read_only`; `false`: writable again. Independent of
+    #: `true`: the tenant can only read (its users still sign in, export their data, withdraw consent and have their
+    #: data deleted), other changes are refused with `403 tenant_read_only`; `false`: writable again. Independent of
     #: `status`. The platform tenant cannot be made read-only.
     read_only: NotRequired[bool | None]
 
