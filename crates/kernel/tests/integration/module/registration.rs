@@ -249,7 +249,7 @@ impl Module for Sweeper {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        use autoxide_kernel::unstable::tenancy::TenantDirectory;
+        use autoxide_kernel::tenancy::TenantDirectory;
         let directory = context.kernel::<TenantDirectory>()?;
         let mut seen = self.0.lock().unwrap();
         for reason in [SWEEP, UNDECLARED, FOREIGN] {

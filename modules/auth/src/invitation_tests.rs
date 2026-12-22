@@ -634,7 +634,7 @@ async fn thu_moi_di_ngan_sach_thu_thuong() {
         deliver(&services, &invitations).await;
         let sent = services.mails.sent();
         let mail = sent.last().unwrap();
-        assert_eq!(mail.priority, autoxide_kernel::unstable::mail::MailPriority::Normal);
+        assert_eq!(mail.priority, autoxide_kernel::mail::MailPriority::Normal);
     })
     .await
     .unwrap();

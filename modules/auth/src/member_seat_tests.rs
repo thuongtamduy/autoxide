@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
-use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;

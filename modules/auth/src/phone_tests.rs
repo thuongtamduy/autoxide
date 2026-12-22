@@ -353,9 +353,9 @@ async fn rest_so_cua_toi_va_quyen_cua_quan_tri() {
         let services = crate::testing::services(test).await;
         let sms = Arc::new(FakeSmsSender::new());
         let sender: Arc<dyn SmsSender> = sms.clone();
-        let mailer: Arc<dyn autoxide_kernel::unstable::mail::Mailer> = services.mails.clone();
+        let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
         let app = TestApp::builder(test)
-            .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
+            .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
             .provide::<dyn SmsSender>(sender)
             .module(crate::module())
             .build()

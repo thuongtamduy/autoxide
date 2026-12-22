@@ -21,11 +21,11 @@ use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
+use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::module::Later;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::mail::MailTemplate;
 use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsSender};
 use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
@@ -119,7 +119,7 @@ pub(crate) struct PhoneService {
     /// Mã nước gọi cho số viết dạng trong nước (`AUTOXIDE_AUTH_PHONE_COUNTRY_CODE`); `None`: chỉ số quốc tế.
     pub country: Option<String>,
     /// Mở khách nền tảng, nơi đếm hạn mức chung toàn máy chủ.
-    pub tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
+    pub tenants: autoxide_kernel::tenancy::TenantDirectory,
     /// Số mã gửi tới một số mỗi giờ trên toàn máy chủ (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`).
     pub server_per_number: u32,
     /// Số mã một khách gửi mỗi giờ tới mọi số (`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`).

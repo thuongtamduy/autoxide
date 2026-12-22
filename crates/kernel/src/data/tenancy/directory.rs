@@ -170,13 +170,19 @@ impl DeclaredReasons {
     }
 }
 
-/// The door to other tenants of one module (see the module docs): `context.kernel::<TenantDirectory>()` at start,
-/// `DormantContext::tenants()` for a turned-off module. Cheap to clone.
+/// The door to other tenants of one module: `context.kernel::<TenantDirectory>()` at start. Cheap to clone.
+///
+/// Stable: finding the tenant of a link's token ([`resolve_link_token`](Self::resolve_link_token)) and checking that it
+/// accepts writes ([`ensure_writable`](Self::ensure_writable)). In power, the first opens a tenant by ID: whoever writes
+/// the token picks the tenant, so it is safe only when the module then proves the raw part there. The other doors
+/// (another tenant by a trusted ID, every tenant, every database, the file stores) need the kernel feature `unstable`.
 #[derive(Clone)]
 pub struct TenantDirectory {
     registry: DatabaseRegistry,
     module: &'static str,
     reasons: DeclaredReasons,
+    /// Plans, for [`TenantDirectory::ensure_writable`].
+    entitlements: crate::entitlement::EntitlementsHandle,
 }
 
 impl std::fmt::Debug for TenantDirectory {
@@ -191,8 +197,9 @@ impl TenantDirectory {
         registry: DatabaseRegistry,
         module: &'static str,
         reasons: impl IntoIterator<Item = CrossTenant>,
+        entitlements: crate::entitlement::EntitlementsHandle,
     ) -> Self {
-        TenantDirectory { registry, module, reasons: DeclaredReasons::of(reasons) }
+        TenantDirectory { registry, module, reasons: DeclaredReasons::of(reasons), entitlements }
     }
 
     // Sổ của module `manifest` cho test dựng service bằng tay (`host::testing::tenant_directory`): chỉ nhận lý do
@@ -201,12 +208,14 @@ impl TenantDirectory {
     pub(crate) fn declared_by(
         registry: DatabaseRegistry,
         manifest: &crate::module::Manifest,
+        entitlements: crate::entitlement::EntitlementsHandle,
     ) -> Self {
         let module = manifest.name;
         TenantDirectory {
             registry,
             module,
             reasons: DeclaredReasons::of_manifest(module, manifest),
+            entitlements,
         }
     }
 
@@ -222,9 +231,14 @@ impl TenantDirectory {
         &self.registry
     }
 
+    pub(crate) fn entitlements(&self) -> &crate::entitlement::EntitlementsHandle {
+        &self.entitlements
+    }
+
     /// The context of tenant `id`, which is not the tenant the caller was handed: a job that found rows of several
     /// tenants, a support or parent–child feature that checked its own permission first. Missing:
     /// `tenant_not_found`. Uses the registry's cache: no extra query on the hot path.
+    #[autoxide_macros::unstable_pub]
     pub async fn open_other_tenant(
         &self,
         id: TenantId,
@@ -235,6 +249,7 @@ impl TenantDirectory {
     }
 
     /// The context of the tenant with short name `slug` (an operator command naming a tenant).
+    #[autoxide_macros::unstable_pub]
     pub async fn open_tenant_by_slug(
         &self,
         slug: &str,
@@ -246,6 +261,7 @@ impl TenantDirectory {
 
     /// The platform tenant (where the operator's staff live): system mail, platform-wide rule packs, notices to the
     /// operator.
+    #[autoxide_macros::unstable_pub]
     pub fn platform_tenant(&self, reason: &CrossTenant) -> Result<TenantContext, Error> {
         self.admit(reason, Kind::Platform)?;
         Ok(self.registry.default_tenant())
@@ -253,6 +269,7 @@ impl TenantDirectory {
 
     /// Every tenant that still has data (`single` mode: the default tenant). A tenant that cannot be opened is
     /// skipped, with a log entry.
+    #[autoxide_macros::unstable_pub]
     pub async fn every_tenant(&self, reason: &CrossTenant) -> Result<Vec<TenantContext>, Error> {
         self.admit(reason, Kind::EveryTenant)?;
         self.registry.all_tenants().await
@@ -260,6 +277,7 @@ impl TenantDirectory {
 
     /// Every database this server runs jobs for (`single` mode: the control database), each as a
     /// [`DatabaseSweep`]: for a check that must look at the data of every tenant on every database.
+    #[autoxide_macros::unstable_pub]
     pub async fn every_database(&self, reason: &CrossTenant) -> Result<Vec<DatabaseSweep>, Error> {
         self.admit(reason, Kind::EveryDatabase)?;
         Ok(self
@@ -281,6 +299,7 @@ impl TenantDirectory {
     /// must change rows of several tenants on that one database in one transaction (moving a tenant's report
     /// figures between two root tenants' stores that share a database). Counted like
     /// [`ControlPlane::sweep_all_tenants`](crate::db::ControlPlane::sweep_all_tenants).
+    #[autoxide_macros::unstable_pub]
     pub fn sweep_database_of<'t>(
         &self,
         tenant: &'t TenantContext,
@@ -292,6 +311,7 @@ impl TenantDirectory {
 
     /// The shared file store (of the `files` module), holding the files of every tenant that has no store of its
     /// own; `None` when no module publishes one.
+    #[autoxide_macros::unstable_pub]
     pub fn shared_file_store(
         &self,
         reason: &CrossTenant,
@@ -301,6 +321,7 @@ impl TenantDirectory {
     }
 
     /// Every file store: `shared`, then each placement's own store (the orphan-file cleanup scans each one).
+    #[autoxide_macros::unstable_pub]
     pub async fn every_file_store(
         &self,
         shared: Arc<dyn Storage>,
@@ -311,17 +332,20 @@ impl TenantDirectory {
     }
 
     /// Whether the installation runs one tenant or many.
+    #[autoxide_macros::unstable_pub]
     pub fn tenancy_mode(&self) -> TenancyMode {
         self.registry.mode()
     }
 
     /// The ancestor tenants of tenant `id`, parent first (IDs only, no data).
+    #[autoxide_macros::unstable_pub]
     pub async fn tenant_ancestors(&self, id: TenantId) -> Result<Vec<TenantId>, Error> {
         self.registry.tenant_ancestors(id).await
     }
 
     /// One page of the descendant tenants of tenant `id` (IDs and names only, no data), in tree order: each tenant
     /// right after its parent, the children of one parent by tenant id.
+    #[autoxide_macros::unstable_pub]
     pub async fn tenant_descendants_page(
         &self,
         id: TenantId,
@@ -393,7 +417,7 @@ mod tests {
     #[tokio::test]
     async fn ly_do_chua_khai_bi_tu_choi_truoc_khi_cham_so() {
         let registry = DatabaseRegistry::single(Database::detached());
-        let directory = TenantDirectory::new(registry, "notes", [GOOD]);
+        let directory = TenantDirectory::new(registry, "notes", [GOOD], Default::default());
         let other = CrossTenant::new("notes.other", "Not declared.");
         let refused = directory.platform_tenant(&other).unwrap_err();
         // Lỗi nội bộ: câu trả cho client là câu chung, chi tiết (để sửa) nằm trong lỗi.
@@ -419,12 +443,17 @@ mod tests {
     fn so_dung_tu_manifest_chi_nhan_ly_do_da_khai() {
         let registry = DatabaseRegistry::single(Database::detached());
         let manifest = crate::module::Manifest::new("notes", "").cross_tenant([GOOD]);
-        let directory = TenantDirectory::declared_by(registry.clone(), &manifest);
+        let directory =
+            TenantDirectory::declared_by(registry.clone(), &manifest, Default::default());
         assert!(directory.platform_tenant(&GOOD).is_ok());
         let other = CrossTenant::new("notes.other", "Not declared.");
         assert!(directory.platform_tenant(&other).is_err());
         let broken = crate::module::Manifest::new("notes", "").cross_tenant([GOOD, GOOD]);
-        assert!(TenantDirectory::declared_by(registry, &broken).platform_tenant(&GOOD).is_err());
+        assert!(
+            TenantDirectory::declared_by(registry, &broken, Default::default())
+                .platform_tenant(&GOOD)
+                .is_err()
+        );
     }
 
     // Cửa đi qua sổ thật ở cả hai chế độ, trên cả hai database: mọi database là database điều khiển (`main`) khi chưa
@@ -454,7 +483,7 @@ mod tests {
                     config.database.clone(),
                     tenancy,
                 );
-                let directory = TenantDirectory::new(registry, "notes", [GOOD]);
+                let directory = TenantDirectory::new(registry, "notes", [GOOD], Default::default());
                 assert_eq!(directory.tenancy_mode(), mode);
                 let sweeps = directory.every_database(&GOOD).await.unwrap();
                 let names: Vec<&str> = sweeps.iter().map(DatabaseSweep::name).collect();

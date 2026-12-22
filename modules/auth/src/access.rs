@@ -16,9 +16,10 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind};
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::access::Authenticator;
-use autoxide_kernel::unstable::tenancy::{TenantDirectory, TenantHint, ensure_serving};
+use autoxide_kernel::unstable::tenancy::{TenantHint, ensure_serving};
 
 use crate::api_key::{self, ApiKeyService};
 use crate::role::RoleService;

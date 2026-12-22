@@ -22,7 +22,7 @@ use std::sync::{Arc, OnceLock};
 
 use serde_json::json;
 
-use super::mailbox::{HeldChannel, HeldMessage, HeldReason, hold_back};
+use super::mailbox::{HeldChannel, HeldMessage, HeldReason, hold_back, hold_back_in};
 use crate::error::Error;
 use crate::mail::{Mail, Mailer};
 use crate::push::{
@@ -275,16 +275,7 @@ impl Mailer for GuardedMailer {
         if !sandbox {
             return self.inner.send(tenant, mail).await;
         }
-        // Thư chỉ ra ngoài khi MỌI người nhận (to, cc, bcc) đều được phép: một người nhận lạ là giữ cả thư — gửi riêng
-        // phần được phép thì người nhận thật thấy thư thiếu người, còn bỏ lặng lẽ người lạ thì người thử không biết.
-        let mut allowed = true;
-        for recipient in mail.recipients() {
-            if !self.guard.mail_allowed(tenant, recipient).await? {
-                allowed = false;
-                break;
-            }
-        }
-        if allowed {
+        if self.all_allowed(tenant, &mail).await? {
             return self.inner.send(tenant, mail).await;
         }
         // Người nhận riêng tư (`Mail::private_recipient`): người đọc hộp thư giả (`kernel.sandboxes.read`) không được biết
@@ -311,20 +302,65 @@ impl Mailer for GuardedMailer {
             tracing::info!(tenant_id = %tenant.id(), "sandbox mail with a private recipient dropped");
             return Ok(());
         }
-        // Hộp thư giả ghi `to` và `cc` (người nhận đều thấy) nhưng chỉ ĐẾM `bcc`: địa chỉ bcc không lộ cho ai đọc hộp
-        // thư giả, như nó không lộ trong thư thật.
-        let message = HeldMessage::new(HeldChannel::Mail, "mail", HeldReason::RecipientNotAllowed)
-            .recipient(mail.to.clone())
-            .subject(mail.subject.clone())
-            .body(json!({
-                "text": mail.text,
-                "html": mail.html.is_some(),
-                "cc": mail.cc,
-                "bcc_count": mail.bcc.len(),
-                "attachments": mail.attachments,
-            }));
-        hold_back(tenant, message).await
+        hold_back(tenant, held_mail(mail)).await
     }
+
+    async fn send_in(
+        &self,
+        transaction: &crate::db::TenantTx,
+        tenant: &TenantContext,
+        mail: Mail,
+    ) -> Result<(), Error> {
+        // Transaction của khách A mà nêu khách B: thư của B nằm ở database hay hàng đợi của A. Lỗi lập trình của module,
+        // chặn ở đây cho mọi bản cài `Mailer`.
+        if transaction.tenant() != tenant.id() {
+            return Err(Error::internal(
+                "`Mailer::send_in` was given a transaction of another tenant than the mail's",
+            ));
+        }
+        // Từ chối ở mọi khách như nhau, trước khi hỏi gì: nội dung thư riêng tư không được nằm chờ trong hàng đợi job.
+        if mail.private_recipient {
+            return Err(Error::internal(
+                "a mail with a private recipient cannot wait in a transaction: send it with `Mailer::send`",
+            ));
+        }
+        // Khác `send`: không tra sổ khách khi ngữ cảnh nói "không phải sandbox" — bên gọi đang giữ transaction ghi, mà
+        // hỏi database điều khiển lúc đó là giữ hai kết nối. Transaction chỉ mở được trên khách có thật (ngữ cảnh do sổ
+        // khách trao, loại khách không đổi), và job gửi thư chỉ chạy khi khách còn trong sổ. Sandbox thì vẫn phải đọc khách
+        // gốc (ai vào được sandbox) trong lúc giữ transaction: đọc qua kết nối đọc, không chờ bên ghi; ít thư nên chấp nhận.
+        if !tenant.is_sandbox() || self.all_allowed(tenant, &mail).await? {
+            return self.inner.send_in(transaction, tenant, mail).await;
+        }
+        hold_back_in(transaction, tenant, held_mail(mail)).await
+    }
+}
+
+impl GuardedMailer {
+    // Thư chỉ ra ngoài khi MỌI người nhận (to, cc, bcc) đều được phép: một người nhận lạ là giữ cả thư — gửi riêng phần
+    // được phép thì người nhận thật thấy thư thiếu người, còn bỏ lặng lẽ người lạ thì người thử không biết.
+    async fn all_allowed(&self, sandbox: &TenantContext, mail: &Mail) -> Result<bool, Error> {
+        for recipient in mail.recipients() {
+            if !self.guard.mail_allowed(sandbox, recipient).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+// Hộp thư giả ghi `to` và `cc` (người nhận đều thấy) nhưng chỉ ĐẾM `bcc`: địa chỉ bcc không lộ cho ai đọc hộp thư giả,
+// như nó không lộ trong thư thật.
+fn held_mail(mail: Mail) -> HeldMessage {
+    HeldMessage::new(HeldChannel::Mail, "mail", HeldReason::RecipientNotAllowed)
+        .recipient(mail.to)
+        .subject(mail.subject)
+        .body(json!({
+            "text": mail.text,
+            "html": mail.html.is_some(),
+            "cc": mail.cc,
+            "bcc_count": mail.bcc.len(),
+            "attachments": mail.attachments,
+        }))
 }
 
 #[cfg(test)]

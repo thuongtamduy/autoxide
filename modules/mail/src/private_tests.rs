@@ -6,9 +6,9 @@
 
 use std::path::PathBuf;
 
+use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, all_tenants, tool};
 use serde_json::{Value, json};

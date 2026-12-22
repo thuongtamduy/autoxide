@@ -1,9 +1,10 @@
 //! Module `mail`: gửi mail cho mọi module.
 //!
-//! Module khác gọi `dyn Mailer` (`autoxide_kernel::unstable::mail`); mail vào job queue của module
+//! Module khác gọi `dyn Mailer` (`autoxide_kernel::mail`); mail vào job queue của module
 //! này và được gửi nền, lỗi thì thử lại. Có `AUTOXIDE_MAIL_SMTP_URL` thì gửi qua SMTP;
 //! không có thì ghi file `.eml` vào `AUTOXIDE_MAIL_FILE_DIR` (cho dev và test).
 
+mod accept;
 pub mod api;
 mod attachments;
 #[cfg(any(test, feature = "bench-seed"))]
@@ -55,6 +56,8 @@ mod private_tests;
 mod rate_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transaction_tests;
 
 use std::sync::Arc;
 
@@ -63,10 +66,10 @@ use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::EventInfo;
 use autoxide_kernel::job::{JobRegistration, Schedule};
+use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
 use autoxide_kernel::unstable::connections::ConnectionProbe;
-use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::config::MailConfig;
@@ -265,7 +268,7 @@ impl Module for MailModule {
         #[cfg(feature = "bench-seed")]
         {
             let seed = bench_seed::task(
-                context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
+                context.kernel::<autoxide_kernel::tenancy::TenantDirectory>()?,
                 messages.clone(),
                 context.later::<dyn autoxide_auth::api::Users>(),
             );
@@ -291,7 +294,6 @@ impl Module for MailModule {
             outbox: context.kernel()?,
             messages: Some(messages.clone()),
             directory: Some(Arc::new(context.kernel()?)),
-            entitlements: Some(context.kernel()?),
         });
         context.job(JobRegistration::new(
             bounces::CLEANUP,
@@ -333,6 +335,10 @@ impl Module for MailModule {
             config.limits,
         );
         let service = Arc::new(service);
+        // Thư xếp trong transaction của module khác (`Mailer::send_in`).
+        let users = context.later::<dyn autoxide_auth::api::Users>();
+        let accept = accept::Accept { service: service.clone(), users };
+        context.job(JobRegistration::new(accept::ACCEPT, Arc::new(accept)))?;
         context.provide::<dyn Mailer>(service.clone())?;
         // Kiểm trước một thư (cùng luật với `send`) cho module khác báo lỗi ngay lúc nhận yêu cầu.
         context.provide::<dyn api::MailCheck>(service)?;

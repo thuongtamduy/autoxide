@@ -22,10 +22,11 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use autoxide_kernel::privacy::USER_DELETED;
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_kernel::unstable::security::{DataKey, DataKeys, DataKeysOn};
-use autoxide_kernel::unstable::tenancy::{TenantDirectory, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 
 use crate::chain::{self, ChainKeys, HEAD, Pruned, Verdict, Walker};
 use crate::entity::{ChainHead, ChainedEntry};

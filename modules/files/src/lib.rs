@@ -47,9 +47,10 @@ use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::http::BodyLimit;
 use autoxide_kernel::unstable::storage::Storage;
-use autoxide_kernel::unstable::tenancy::{Relocation, TenantDirectory};
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::config::{Backend, FilesConfig};
 use crate::service::FileService;
@@ -207,8 +208,7 @@ impl Module for FilesModule {
         service.uploads = config.uploads;
         service.links = uploads::Links {
             secrets: Some(context.require::<autoxide_kernel::secret::SecretKey>()?),
-            public_url: (*context.require::<autoxide_kernel::unstable::public_url::PublicUrl>()?)
-                .clone(),
+            public_url: (*context.require::<autoxide_kernel::public_url::PublicUrl>()?).clone(),
         };
         service.jobs = context.kernel()?;
         service.link_limits = config.links;
@@ -378,7 +378,7 @@ pub(crate) mod testing {
     use crate::store::ObjectStorage;
 
     /// Cửa sang khách khác của module trên database của test (một khách), chỉ nhận lý do module khai.
-    pub fn tenants(database: &Database) -> autoxide_kernel::unstable::tenancy::TenantDirectory {
+    pub fn tenants(database: &Database) -> autoxide_kernel::tenancy::TenantDirectory {
         use autoxide_kernel::module::Module as _;
         autoxide_testkit::tenant_directory(database, &crate::FilesModule::default().manifest())
     }
@@ -386,7 +386,7 @@ pub(crate) mod testing {
     /// Cửa sang khách khác của module trong app test (sổ nhiều khách của app).
     pub fn app_tenants(
         app: &autoxide_testkit::TestApp,
-    ) -> autoxide_kernel::unstable::tenancy::TenantDirectory {
+    ) -> autoxide_kernel::tenancy::TenantDirectory {
         use autoxide_kernel::module::Module as _;
         app.tenant_directory(&crate::FilesModule::default().manifest())
     }
@@ -450,13 +450,26 @@ pub(crate) mod testing {
     /// Phần `raw` của token trong link tải về máy chủ `url` (khách mặc định: không tiền tố).
     pub fn link_raw(url: &str) -> String {
         let token = url.split_once("?token=").map(|(_, token)| token).unwrap_or_default();
-        autoxide_kernel::unstable::tenancy::split_link_token(token)
+        autoxide_kernel::tenancy::split_link_token(token)
             .map(|(_, raw)| raw.to_owned())
             .unwrap_or_default()
     }
 
+    /// Gửi một phần bằng link như endpoint: kiểm token, rồi nhận nội dung.
+    pub async fn send_part(
+        files: &FileService,
+        tenant: &TenantContext,
+        id: Uuid,
+        number: u64,
+        raw: &str,
+        content: autoxide_kernel::stream::ByteStream,
+    ) -> Result<crate::entity::PartRow, autoxide_kernel::error::Error> {
+        let upload = files.linked_upload(tenant, id, number, raw).await?;
+        files.receive_part(tenant, upload, number, content).await
+    }
+
     /// Gửi `content` cho mọi phần của lượt `id` (đích lấy như client: `part_targets`): link về máy chủ thì gọi
-    /// `receive_part`, link giả của `MemoryStorage` thì `put_presigned` (nơi lưu `memory`).
+    /// [`send_part`], link giả của `MemoryStorage` thì `put_presigned` (nơi lưu `memory`).
     pub async fn send_parts(
         files: &FileService,
         tenant: &TenantContext,
@@ -478,8 +491,7 @@ pub(crate) mod testing {
                     let raw = link_raw(&part.target.url);
                     let stream =
                         futures_util::stream::iter([Ok(bytes::Bytes::from(bytes.to_vec()))]);
-                    files
-                        .receive_part(tenant, id, part.number, &raw, Box::pin(stream))
+                    send_part(files, tenant, id, part.number, &raw, Box::pin(stream))
                         .await
                         .unwrap();
                 }

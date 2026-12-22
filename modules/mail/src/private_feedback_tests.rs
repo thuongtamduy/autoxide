@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
 use serde_json::json;

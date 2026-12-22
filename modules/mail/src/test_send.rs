@@ -10,8 +10,8 @@ use std::sync::Arc;
 use autoxide_kernel::access::{Permission, Principal, Risk};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::i18n::{Language, Translations};
+use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
 use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use uuid::Uuid;
 

@@ -98,11 +98,11 @@ async fn setup(test: &TestDatabase) -> Setup {
     let services = crate::testing::services(test).await;
     let plan = Arc::new(Plan { api_keys: AtomicBool::new(true) });
     let provider: Arc<dyn Entitlements> = plan.clone();
-    let mailer: Arc<dyn autoxide_kernel::unstable::mail::Mailer> = services.mails.clone();
+    let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
     let app = TestApp::builder(test)
         .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
         .tenant(TENANT)
-        .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
+        .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
         .provide::<dyn Entitlements>(provider)
         .module(crate::module())
         .build()

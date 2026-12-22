@@ -74,7 +74,7 @@ impl Module for IdempotencyModule {
         context.job(JobRegistration::new(store::CLEANUP, Arc::new(store::Cleanup)))?;
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
-            context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
+            context.kernel::<autoxide_kernel::tenancy::TenantDirectory>()?,
         ))?;
         context.provide::<dyn IdempotencyStore>(Arc::new(store::Store::default()))
     }

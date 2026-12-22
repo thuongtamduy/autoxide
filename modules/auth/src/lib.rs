@@ -169,9 +169,9 @@ use std::sync::Arc;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::JobRegistration;
+use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::unstable::access::Authenticator;
-use autoxide_kernel::unstable::mail::Mailer;
 
 use crate::access::RequestAuthenticator;
 use crate::api_key::ApiKeyService;
@@ -260,7 +260,7 @@ impl Module for AuthModule {
             .ok_or_else(|| Error::internal("module `auth` started before it was configured"))?;
         // Service không giữ database: mỗi hàm nhận khách của request.
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
-        let tenants: autoxide_kernel::unstable::tenancy::TenantDirectory = context.kernel()?;
+        let tenants: autoxide_kernel::tenancy::TenantDirectory = context.kernel()?;
         let outbox: autoxide_kernel::event::Outbox = context.kernel()?;
         let jobs: autoxide_kernel::job::JobQueue = context.kernel()?;
         let entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle =
@@ -326,7 +326,7 @@ impl Module for AuthModule {
         // Link trong thư theo khách: `kernel.public_url` và trang riêng `auth.link.*` (kernel kiểm host); cũng đọc
         // RP ID passkey theo khách (`auth.passkey_rp_id`, tên miền đã xác minh của khách).
         let links = context
-            .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
+            .require::<autoxide_kernel::tenancy::SiteLinks>()
             .map(|links| (*links).clone())
             .unwrap_or_default();
         let passkeys = Arc::new(
@@ -420,7 +420,7 @@ impl Module for AuthModule {
         // Máy chủ uỷ quyền OAuth cho client MCP: bật khi có public URL và trang
         // consent; kernel phục vụ tài liệu khám phá từ metadata nó công bố.
         let public_url = context
-            .require::<autoxide_kernel::unstable::public_url::PublicUrl>()
+            .require::<autoxide_kernel::public_url::PublicUrl>()
             .ok()
             .and_then(|url| url.base().ok().map(str::to_owned));
         let oauth_config = config.oauth_consent_url.clone().map(|consent_url| oauth::OAuthConfig {
@@ -523,7 +523,6 @@ impl Module for AuthModule {
             minutes: config.login_link_minutes,
             tenants: tenants.clone(),
             forms: forms.clone(),
-            entitlements: entitlements.clone(),
         });
         let oidc = Arc::new(oidc::OidcService {
             enabled: config.oidc,

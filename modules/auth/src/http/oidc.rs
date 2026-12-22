@@ -12,9 +12,9 @@ use autoxide_kernel::http::{
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::routes;
+use autoxide_kernel::tenancy::OptionalTenant;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::response::WithStatus;
-use autoxide_kernel::unstable::tenancy::OptionalTenant;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

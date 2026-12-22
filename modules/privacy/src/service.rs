@@ -39,7 +39,7 @@ pub(crate) struct PrivacyService {
     /// Hàng job của module (gửi link yêu cầu ngoài đường phản hồi).
     pub(crate) jobs: autoxide_kernel::job::JobQueue,
     /// Link trong thư theo khách.
-    pub(crate) links: autoxide_kernel::unstable::tenancy::SiteLinks,
+    pub(crate) links: autoxide_kernel::tenancy::SiteLinks,
 }
 
 /// Công cụ kernel service cần (sổ bên xử lý, hạn lưu, bản xuất dữ liệu cá nhân).
@@ -49,7 +49,7 @@ pub(crate) struct KernelParts {
     pub retention: RetentionCatalog,
     pub secrets: Arc<SecretKey>,
     pub jobs: autoxide_kernel::job::JobQueue,
-    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
+    pub links: autoxide_kernel::tenancy::SiteLinks,
 }
 
 impl PrivacyService {

@@ -39,7 +39,7 @@ async fn issue(tenant: &TenantContext, purpose: &str, user: Uuid) -> String {
         .await
         .unwrap();
     transaction.commit().await.unwrap();
-    autoxide_kernel::unstable::tenancy::link_token(tenant, &issued.token)
+    autoxide_kernel::tenancy::link_token(tenant, &issued.token)
 }
 
 /// Token `purpose` còn dùng được không (không tiêu nó).

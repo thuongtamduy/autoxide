@@ -31,7 +31,6 @@ fn links(services: &Services, enabled: bool) -> LoginLinks {
             &crate::testing::manifest(),
         ),
         forms: Default::default(),
-        entitlements: Default::default(),
     }
 }
 

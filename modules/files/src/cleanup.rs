@@ -23,8 +23,9 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use uuid::Uuid;
 
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::TenantId;
-use autoxide_kernel::unstable::tenancy::{FileStore, TenantDirectory};
+use autoxide_kernel::unstable::tenancy::FileStore;
 
 use crate::entity::{FileRow, UPLOAD_COMPLETING, UPLOAD_PENDING, UploadRow};
 use crate::service::FileService;

@@ -519,6 +519,13 @@ async fn khach_chi_doc_get_va_head_nhu_nhau() {
         let get = app.get(&url).send().await.unwrap();
         assert_eq!(head.status_code(), get.status_code(), "HEAD như GET");
         assert_eq!(code(&get), (StatusCode::FORBIDDEN, Some("tenant_read_only".to_owned())));
+        // Token bịa nêu đúng khách đó: như mọi token sai, không lộ khách đang chỉ đọc.
+        let made_up = format!("{}.made-up", url.split_once('.').unwrap().0);
+        let answer = app.get(&made_up).send().await.unwrap();
+        assert_eq!(
+            code(&answer),
+            (StatusCode::NOT_FOUND, Some("files.share_link_not_found".to_owned()))
+        );
 
         plan.locked.store(false, std::sync::atomic::Ordering::SeqCst);
         let head = app.request(autoxide_testkit::http::Method::HEAD, &url).send().await.unwrap();

@@ -13,10 +13,10 @@ use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OptionalTenant, TenantDirectory};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::http::{Upload, UploadFailure};
 use autoxide_kernel::unstable::response::WithStatus;
-use autoxide_kernel::unstable::tenancy::{OptionalTenant, TenantDirectory};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -357,7 +357,10 @@ async fn put_upload_part(
             "The upload was cut off before the whole part arrived. Send it again.",
         ),
     });
-    let part = http.service.receive_part(&tenant, id, number, raw, content).await?;
+    let linked = http.service.linked_upload(&tenant, id, number, raw).await?;
+    // Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, sau chữ ký, trước khi ghi.
+    http.tenants.ensure_writable(&tenant).await?;
+    let part = http.service.receive_part(&tenant, linked, number, content).await?;
     Ok(Data { data: part.into() })
 }
 

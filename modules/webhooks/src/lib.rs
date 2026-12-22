@@ -196,7 +196,7 @@ impl Module for WebhooksModule {
         ))?;
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
-            context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
+            context.kernel::<autoxide_kernel::tenancy::TenantDirectory>()?,
             secrets.as_ref().clone(),
         ))?;
         context.tools(http::tools(service.clone()))?;

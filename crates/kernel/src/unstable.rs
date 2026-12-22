@@ -18,13 +18,13 @@
 // Hợp đồng của bộ nối nhà cung cấp.
 pub use crate::contracts::{provider, push, sms};
 // Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng.
-pub use crate::contracts::{accounts, mail, resource, storage};
+pub use crate::contracts::{accounts, resource, storage};
 pub use crate::data::search;
 pub use crate::ops::{doctor, task};
 pub use crate::security::{
     antispam, entitlement, idempotency, ip_hash, net, throttle, tls, tokens,
 };
-pub use crate::values::{email, phone, public_url, template};
+pub use crate::values::{email, phone, template};
 // Tính năng chưa chín.
 pub use crate::data::sync;
 pub use crate::ops::{connections, find, work};
@@ -239,7 +239,7 @@ pub mod mcp {
 }
 
 /// The experimental part of multi-tenancy: tenant administration, statuses and placements, the database registry,
-/// moving / splitting / merging tenants, sandboxes, custom domains, link tokens and organization-tree
+/// moving / splitting / merging tenants, sandboxes, custom domains and organization-tree
 /// settings. The stable part stays in [`crate::tenancy`].
 pub mod tenancy {
     pub use crate::data::tenancy::admin::view::{
@@ -248,17 +248,13 @@ pub mod tenancy {
     pub use crate::data::tenancy::admin::{TenantAdmin, require_platform};
     pub use crate::data::tenancy::config::TenancyConfig;
     pub use crate::data::tenancy::country::parse_country;
-    pub use crate::data::tenancy::directory::{DatabaseSweep, TenantDirectory};
+    pub use crate::data::tenancy::directory::DatabaseSweep;
     pub use crate::data::tenancy::domains::{
         CHALLENGE_PREFIX, CHALLENGE_VALUE_PREFIX, DOMAINS_MANAGE, DnsTxtLookup, DomainRecord,
         TenantDomain, TenantDomains, normalize_domain,
     };
     pub use crate::data::tenancy::erasure::BeforeTenantErased;
     pub use crate::data::tenancy::exports::TenantExports;
-    pub use crate::data::tenancy::link_token::{
-        OptionalTenant, ensure_writable_from_token, link_token, resolve_link_token,
-        split_link_token,
-    };
     pub use crate::data::tenancy::moves::{
         TENANTS_MOVE, TenantMove, TenantMoveBlocker, TenantMovePlan, TenantMoves,
     };
@@ -280,7 +276,6 @@ pub mod tenancy {
         NewSandbox, SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantKind,
         TenantSandboxes,
     };
-    pub use crate::data::tenancy::settings::links::SiteLinks;
     pub use crate::data::tenancy::settings::system::{
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,
     };

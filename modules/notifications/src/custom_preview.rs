@@ -4,9 +4,9 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::mail::Mail;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::mail::Mail;
 use serde_json::Value;
 use uuid::Uuid;
 

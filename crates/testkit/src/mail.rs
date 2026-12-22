@@ -1,31 +1,55 @@
 //! Fake mail sender for tests: keeps mail in memory instead of sending it.
 //!
 //! Behaves like the real `mail` module in the way other modules rely on: once mail with a given `dedupe_key`
-//! has been accepted, later mail with the same key is ignored. `reject_reply_to` simulates a mail server
+//! has been accepted, later mail of the tenant with the same key is ignored. `reject_reply_to` simulates a mail server
 //! rejecting the `reply_to` address (`validation_failed`, field `reply_to`).
 //!
-//! ```text
-//! let mailer = Arc::new(FakeMailer::new());
-//! let app = TestApp::builder(test).provide::<dyn Mailer>(mailer.clone())…;
-//! assert_eq!(mailer.to("ada@example.com").len(), 1);
-//! ```
+//! It cannot see the end of a transaction: mail given to `send_in` counts as sent at once, even when the transaction
+//! rolls back later.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::mail::{Mail, Mailer};
+use autoxide_kernel::mail::{Mail, Mailer};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 
 #[derive(Default)]
 struct State {
     /// Mail accepted (mail with a duplicate `dedupe_key` is not added).
-    sent: Vec<Mail>,
-    /// Number of `send` calls, including mail dropped as a duplicate key and mail rejected.
+    sent: Vec<(TenantId, Mail)>,
+    /// Number of `send` / `send_in` calls, including mail dropped as a duplicate key and mail rejected.
     calls: usize,
 }
 
-/// Fake mail sender. Publish it into the app with `TestApp::builder(…).provide::<dyn Mailer>(mailer.clone())`.
+/// Fake mail sender: keeps every mail in memory instead of sending it.
+///
+/// ```no_run
+/// use std::sync::Arc;
+///
+/// use autoxide_kernel::mail::Mailer;
+/// use autoxide_testkit::{FakeMailer, TestApp, TestDatabase};
+///
+/// # async fn example() {
+/// TestDatabase::run(async |test| {
+///     let mails = Arc::new(FakeMailer::new());
+///     let app = TestApp::builder(test)
+///         .provide::<dyn Mailer>(mails.clone())
+///         // .module(your module, which sends mail)
+///         .build()
+///         .await
+///         .unwrap();
+///     // …call the app…
+///     assert_eq!(mails.to("ada@example.com").len(), 1);
+/// })
+/// .await
+/// .unwrap();
+/// # }
+/// ```
+///
+/// Mail whose `dedupe_key` the same tenant already used is dropped, as the `mail` module does. Mail given to
+/// [`Mailer::send_in`] counts as sent at once: the fake cannot see whether the transaction commits.
 #[derive(Default)]
 pub struct FakeMailer {
     state: Mutex<State>,
@@ -38,26 +62,29 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl FakeMailer {
+    /// A sender that has received nothing yet.
     pub fn new() -> Self {
         FakeMailer::default()
     }
 
     /// Mail accepted, in order.
     pub fn sent(&self) -> Vec<Mail> {
-        lock(&self.state).sent.clone()
+        lock(&self.state).sent.iter().map(|(_, mail)| mail.clone()).collect()
     }
 
     /// Mail sent to exactly the address `address`.
     pub fn to(&self, address: &str) -> Vec<Mail> {
-        lock(&self.state).sent.iter().filter(|mail| mail.to == address).cloned().collect()
+        let mut mails = self.sent();
+        mails.retain(|mail| mail.to == address);
+        mails
     }
 
     /// The last mail sent, if any.
     pub fn last(&self) -> Option<Mail> {
-        lock(&self.state).sent.last().cloned()
+        lock(&self.state).sent.last().map(|(_, mail)| mail.clone())
     }
 
-    /// Number of `send` calls (including mail dropped as a duplicate key and mail rejected).
+    /// Number of `send` and `send_in` calls (including mail dropped as a duplicate key and mail rejected).
     pub fn calls(&self) -> usize {
         lock(&self.state).calls
     }
@@ -77,7 +104,17 @@ impl FakeMailer {
 
 #[async_trait::async_trait]
 impl Mailer for FakeMailer {
-    async fn send(&self, _: &TenantContext, mail: Mail) -> Result<(), Error> {
+    async fn send(&self, tenant: &TenantContext, mail: Mail) -> Result<(), Error> {
+        self.accept(tenant.id(), mail)
+    }
+
+    async fn send_in(&self, _: &TenantTx, tenant: &TenantContext, mail: Mail) -> Result<(), Error> {
+        self.accept(tenant.id(), mail)
+    }
+}
+
+impl FakeMailer {
+    fn accept(&self, tenant: TenantId, mail: Mail) -> Result<(), Error> {
         let mut state = lock(&self.state);
         state.calls += 1;
         if mail.reply_to.is_some() && self.reject_reply_to.load(Ordering::SeqCst) {
@@ -88,9 +125,12 @@ impl Mailer for FakeMailer {
             )]));
         }
         let duplicate = mail.dedupe_key.is_some()
-            && state.sent.iter().any(|sent| sent.dedupe_key == mail.dedupe_key);
+            && state
+                .sent
+                .iter()
+                .any(|(owner, sent)| *owner == tenant && sent.dedupe_key == mail.dedupe_key);
         if !duplicate {
-            state.sent.push(mail);
+            state.sent.push((tenant, mail));
         }
         Ok(())
     }

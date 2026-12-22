@@ -9,11 +9,11 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::entitlement::EntitlementsHandle;
 use autoxide_kernel::unstable::storage::{Storage as _, TenantStorage};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

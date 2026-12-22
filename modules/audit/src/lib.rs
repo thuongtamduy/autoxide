@@ -53,11 +53,11 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
+use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::TenantSeed;
 use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
 use autoxide_kernel::unstable::resource::RecordHistory;
 use autoxide_kernel::unstable::security::DataKeys;
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 use crate::recorder::Recorder;
 use crate::service::AuditService;
@@ -195,7 +195,7 @@ impl Module for AuditModule {
         // Lệnh gieo dữ liệu đo: chỉ có khi bật feature `bench-seed` (bản phát hành không có).
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
-            context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
+            context.kernel::<autoxide_kernel::tenancy::TenantDirectory>()?,
             keys.clone(),
         ))?;
         let tenants: TenantDirectory = context.kernel()?;

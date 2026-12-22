@@ -214,6 +214,22 @@ autoxide_kernel::tenancy::TenantSetting
 autoxide_kernel::tenancy::TenantSettings
 autoxide_kernel::tenancy::SettingValue
 autoxide_kernel::tenancy::parsed_setting
+# Link trong thư: token mang khách, tìm khách từ token (`TenantDirectory` ở bản dựng mặc định chỉ có
+# `resolve_link_token` và `ensure_writable`; các cửa rộng hơn sau feature `unstable`), link theo tên miền của khách.
+autoxide_kernel::tenancy::link_token
+autoxide_kernel::tenancy::split_link_token
+autoxide_kernel::tenancy::OptionalTenant
+autoxide_kernel::tenancy::TenantDirectory
+autoxide_kernel::tenancy::SiteLinks
+
+# ---- gửi thư, địa chỉ công khai của API ----
+autoxide_kernel::mail::Mailer
+autoxide_kernel::mail::Mail
+autoxide_kernel::mail::MailPriority
+autoxide_kernel::mail::MailTemplate
+autoxide_kernel::mail::Rendered
+autoxide_kernel::mail::DELIVERY_FAILED
+autoxide_kernel::public_url::PublicUrl
 
 # ---- dữ liệu cá nhân, phiên bản (ETag), thời gian, tiền, secret ----
 autoxide_kernel::privacy::PersonalData
@@ -295,8 +311,9 @@ autoxide_testkit::schema_ownership_violations
 autoxide_testkit::schema_tenancy_violations
 autoxide_testkit::module_openapi
 autoxide_testkit::check_openapi_snapshot
-# Đồ giả của hợp đồng ổn định `tenancy::TenantSettings`.
+# Đồ giả của hợp đồng ổn định `tenancy::TenantSettings`, `mail::Mailer`.
 autoxide_testkit::FakeTenantSettings
+autoxide_testkit::FakeMailer
 # Client MCP của `TestApp::mcp` và kiểu vào / ra của nó.
 autoxide_testkit::mcp::McpClient
 autoxide_testkit::mcp::McpClientError

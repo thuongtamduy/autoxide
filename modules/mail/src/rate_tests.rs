@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration as SignedDuration, Timestamp};
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, all_tenants};

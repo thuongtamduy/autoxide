@@ -15,9 +15,9 @@
 
 use autoxide_kernel::access::{Permission, Principal, Risk};
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::tenancy::link_token;
 use uuid::Uuid;
 
 use super::{Bounces, address_of};
@@ -88,7 +88,7 @@ impl Bounces {
             None => None,
             Some(raw) => {
                 let Some(local) = local_part(raw) else { return Err(bad_message_id()) };
-                let message = autoxide_kernel::unstable::tenancy::split_link_token(&local)
+                let message = autoxide_kernel::tenancy::split_link_token(&local)
                     .and_then(|(_, part)| {
                         let id = Uuid::try_parse(part).ok()?;
                         (link_token(tenant, part) == local).then_some(id)
@@ -130,13 +130,7 @@ impl Bounces {
         };
         // Khách chỉ đọc (trạng thái hay gói): mọi lần ghi bị chặn, kể cả sổ dội — như không gán được. Khách lấy từ token
         // nên không qua bước kiểm của request.
-        if let Some(entitlements) = &self.entitlements
-            && let Err(error) = autoxide_kernel::unstable::tenancy::ensure_writable_from_token(
-                &tenant,
-                entitlements,
-            )
-            .await
-        {
+        if let Err(error) = directory.ensure_writable(&tenant).await {
             if error.code() == "tenant_read_only" {
                 return Ok(None);
             }

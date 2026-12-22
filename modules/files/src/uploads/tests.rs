@@ -19,7 +19,9 @@ use uuid::Uuid;
 use super::*;
 use crate::config::Limits;
 use crate::service::FileService;
-use crate::testing::{link_raw, no_limits, other_tenant, send_parts, service, service_on};
+use crate::testing::{
+    link_raw, no_limits, other_tenant, send_part, send_parts, service, service_on,
+};
 
 fn uploader() -> Principal {
     Principal::new(Uuid::now_v7(), ["files.upload".to_owned()])
@@ -87,9 +89,9 @@ async fn mot_phan_qua_may_chu() {
         let missing = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
         assert_eq!(missing.code(), "files.upload_incomplete");
         let raw = link_raw(&target.url);
-        files.receive_part(&tenant, id, 1, &raw, body(content)).await.unwrap();
+        send_part(&files, &tenant, id, 1, &raw, body(content)).await.unwrap();
         // Gửi lại thay phần cũ.
-        files.receive_part(&tenant, id, 1, &raw, body(content)).await.unwrap();
+        send_part(&files, &tenant, id, 1, &raw, body(content)).await.unwrap();
         assert_eq!(rows(&database, "files_upload_parts").await, 1);
 
         let done = files.complete_upload(&tenant, &ada, id).await.unwrap();
@@ -105,7 +107,7 @@ async fn mot_phan_qua_may_chu() {
         let again = files.complete_upload(&tenant, &ada, id).await.unwrap();
         assert_eq!(again.file.unwrap(), file);
         // Lượt đã xong không nhận nội dung nữa (link còn hạn).
-        let closed = files.receive_part(&tenant, id, 1, &raw, body(content)).await.unwrap_err();
+        let closed = send_part(&files, &tenant, id, 1, &raw, body(content)).await.unwrap_err();
         assert_eq!(closed.code(), "files.upload_completed");
         assert_eq!(rows(&database, "files_upload_parts").await, 0);
     })
@@ -133,12 +135,12 @@ async fn nhieu_phan_qua_may_chu() {
         assert_eq!(sizes, [(1, 4, false), (2, 4, false), (3, 2, false)]);
         // Phần 3 rồi phần 1; phần 2 còn thiếu.
         let raw = |number: usize| link_raw(&parts.data[number - 1].target.url);
-        files.receive_part(&tenant, id, 3, &raw(3), body(b"89")).await.unwrap();
-        files.receive_part(&tenant, id, 1, &raw(1), body(b"0123")).await.unwrap();
+        send_part(&files, &tenant, id, 3, &raw(3), body(b"89")).await.unwrap();
+        send_part(&files, &tenant, id, 1, &raw(1), body(b"0123")).await.unwrap();
         let missing = files.complete_upload(&tenant, &ada, id).await.unwrap_err();
         assert_eq!(missing.code(), "files.upload_incomplete");
         assert!(missing.message().contains("starting with part 2"), "{}", missing.message());
-        files.receive_part(&tenant, id, 2, &raw(2), body(b"4567")).await.unwrap();
+        send_part(&files, &tenant, id, 2, &raw(2), body(b"4567")).await.unwrap();
         let received = files.part_targets(&tenant, &ada, id, &first_page()).await.unwrap();
         assert!(received.data.iter().all(|part| part.received));
 
@@ -146,7 +148,7 @@ async fn nhieu_phan_qua_may_chu() {
         assert_eq!(state.upload.status, "completing");
         assert!(state.file.is_none());
         // Đang hoàn tất: không nhận phần, không huỷ được.
-        let late = files.receive_part(&tenant, id, 2, &raw(2), body(b"4567")).await.unwrap_err();
+        let late = send_part(&files, &tenant, id, 2, &raw(2), body(b"4567")).await.unwrap_err();
         assert_eq!(late.code(), "files.upload_completing");
         let cancel = files.cancel_upload(&tenant, &ada, id).await.unwrap_err();
         assert_eq!(cancel.code(), "files.upload_completing");
@@ -183,8 +185,7 @@ async fn token_va_co_phan_sai_bi_tu_choi() {
         let one = link_raw(&parts.data[0].target.url);
         let two = link_raw(&parts.data[1].target.url);
         let code = async |id: Uuid, number: u64, raw: &str, bytes: &[u8]| {
-            files
-                .receive_part(&tenant, id, number, raw, body(bytes))
+            send_part(&files, &tenant, id, number, raw, body(bytes))
                 .await
                 .unwrap_err()
                 .code()
@@ -206,7 +207,7 @@ async fn token_va_co_phan_sai_bi_tu_choi() {
         assert_eq!(code(id, 1, "x", b"0123").await, "files.upload_link_invalid");
         // Khách khác (cùng database): khoá ký riêng của khách — token của khách mặc định không mở được.
         let other = other_tenant(&database);
-        let foreign = files.receive_part(&other, id, 1, &one, body(b"0123")).await.unwrap_err();
+        let foreign = send_part(&files, &other, id, 1, &one, body(b"0123")).await.unwrap_err();
         assert_eq!(foreign.code(), "files.upload_link_invalid");
         // Khoá ký riêng từng khách: cùng lượt (cùng id) chép sang khách khác, token của khách mặc định vẫn không mở được.
         let mut copy = files.visible_upload(&tenant, &ada, id).await.unwrap();
@@ -214,7 +215,7 @@ async fn token_va_co_phan_sai_bi_tu_choi() {
         let transaction = other.db().begin_write().await.unwrap();
         transaction.insert(copy).exec().await.unwrap();
         transaction.commit().await.unwrap();
-        let foreign = files.receive_part(&other, id, 1, &one, body(b"0123")).await.unwrap_err();
+        let foreign = send_part(&files, &other, id, 1, &one, body(b"0123")).await.unwrap_err();
         assert_eq!(foreign.code(), "files.upload_link_invalid");
         // Thân vượt cỡ: dừng đọc ngay khi vượt (đoạn sau không bao giờ được đọc), không giữ gì.
         let read_on = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -225,7 +226,7 @@ async fn token_va_co_phan_sai_bi_tu_choi() {
                 Ok(Bytes::from_static(b"more"))
             }))
             .boxed();
-        let stopped = files.receive_part(&tenant, id, 1, &one, endless).await.unwrap_err();
+        let stopped = send_part(&files, &tenant, id, 1, &one, endless).await.unwrap_err();
         assert_eq!(stopped.code(), "files.part_mismatch");
         assert!(!read_on.load(std::sync::atomic::Ordering::SeqCst), "read past the part size");
         // Thân thừa / thiếu byte: không giữ.
@@ -236,7 +237,7 @@ async fn token_va_co_phan_sai_bi_tu_choi() {
         let leftovers = files.store(&tenant).keys_with_prefix("files-parts/").await.unwrap();
         assert!(leftovers.is_empty(), "{leftovers:?}");
         // Link đúng thì nhận.
-        files.receive_part(&tenant, id, 1, &one, body(b"0123")).await.unwrap();
+        send_part(&files, &tenant, id, 1, &one, body(b"0123")).await.unwrap();
     })
     .await
     .unwrap();
@@ -258,7 +259,7 @@ async fn link_het_han() {
         let upload = files.visible_upload(&tenant, &ada, id).await.unwrap();
         let expires = autoxide_kernel::time::Timestamp::now().as_unix_seconds() - 1;
         let raw = files.signed_raw(&tenant, &upload, 1, expires).await.unwrap();
-        let expired = files.receive_part(&tenant, id, 1, &raw, body(b"abc")).await.unwrap_err();
+        let expired = send_part(&files, &tenant, id, 1, &raw, body(b"abc")).await.unwrap_err();
         assert_eq!(expired.code(), "files.upload_link_expired");
         assert_eq!(expired.kind(), ErrorKind::Forbidden);
     })
@@ -293,10 +294,10 @@ async fn link_cap_truoc_khi_doi_khoa_goc_van_dung_duoc() {
         let raw = files.signed_raw(&tenant, &upload, 1, expires).await.unwrap();
         let mut files = files;
         rekeyed(&mut files, &database, Vec::new());
-        let error = files.receive_part(&tenant, id, 1, &raw, body(b"abc")).await.unwrap_err();
+        let error = send_part(&files, &tenant, id, 1, &raw, body(b"abc")).await.unwrap_err();
         assert_eq!(error.code(), "files.upload_link_invalid");
         rekeyed(&mut files, &database, vec![vec![7; 32]]);
-        files.receive_part(&tenant, id, 1, &raw, body(b"abc")).await.unwrap();
+        send_part(&files, &tenant, id, 1, &raw, body(b"abc")).await.unwrap();
     })
     .await
     .unwrap();

@@ -210,8 +210,12 @@ impl TestApp {
     pub fn tenant_directory(
         &self,
         manifest: &autoxide_kernel::module::Manifest,
-    ) -> autoxide_kernel::unstable::tenancy::TenantDirectory {
-        crate::host_bridge::tenant_directory(self.registry.clone(), manifest)
+    ) -> autoxide_kernel::tenancy::TenantDirectory {
+        crate::host_bridge::tenant_directory(
+            self.registry.clone(),
+            manifest,
+            self.modules.entitlements(),
+        )
     }
 
     /// The default tenant (the platform tenant) on the app's database.

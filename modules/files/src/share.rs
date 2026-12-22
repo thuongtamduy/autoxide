@@ -23,9 +23,9 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::secret::{random_token, sha256};
+use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::tenancy::link_token;
 use uuid::Uuid;
 
 use crate::downloads::Download;
@@ -250,24 +250,28 @@ impl FileService {
         Ok(())
     }
 
-    /// Tải bằng link chia sẻ: `raw` là phần thô của token (đã bỏ tiền tố khách) ở khách `tenant`. `range.head`:
-    /// request `HEAD` — chỉ header, không tính lượt, không mở nội dung.
-    pub(crate) async fn download_shared(
+    /// Link chia sẻ có token với phần thô `raw` (đã bỏ tiền tố khách) ở khách `tenant`, còn dùng được hay không. Bên gọi
+    /// kiểm "khách chỉ đọc" SAU bước này: token bịa không dò được khách nào đang chỉ đọc.
+    pub(crate) async fn shared_link(
         &self,
         tenant: &TenantContext,
         raw: &str,
+    ) -> Result<ShareLinkRow, Error> {
+        let read = tenant.db().read_latest();
+        let found =
+            read.find::<ShareLinkRow>().filter(ShareLinkRow::TOKEN_HASH.eq(sha256(raw))).one();
+        found.await?.ok_or_else(share_link_not_found)
+    }
+
+    /// Tải bằng link chia sẻ `link` ([`shared_link`](Self::shared_link)). `range.head`: request `HEAD` — chỉ header,
+    /// không tính lượt, không mở nội dung.
+    pub(crate) async fn download_shared(
+        &self,
+        tenant: &TenantContext,
+        link: ShareLinkRow,
         range: &RangeRequest,
         unchanged: impl FnOnce(&str) -> bool,
     ) -> Result<SharedDownload, Error> {
-        let hash = sha256(raw);
-        let link = tenant
-            .db()
-            .read_latest()
-            .find::<ShareLinkRow>()
-            .filter(ShareLinkRow::TOKEN_HASH.eq(hash))
-            .one()
-            .await?
-            .ok_or_else(share_link_not_found)?;
         let at = Timestamp::now();
         usable(&link, at)?;
         // File còn sống (không trong thùng rác) và tải được: kiểm lại dù việc xoá / cách ly đã thu hồi link.

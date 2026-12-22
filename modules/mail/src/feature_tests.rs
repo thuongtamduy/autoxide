@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
@@ -290,7 +290,6 @@ fn service() -> std::sync::Arc<crate::bounces::Bounces> {
         ),
         messages: None,
         directory: None,
-        entitlements: None,
     })
 }
 

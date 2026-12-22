@@ -210,9 +210,7 @@ pub(crate) struct Bounces {
     /// Nhật ký thư: phản hồi của nhà cung cấp đổi trạng thái thư đã gửi (`None`: test chỉ dùng sổ dội).
     pub messages: Option<Arc<crate::messages::MessageLog>>,
     /// Sổ khách của kernel: phản hồi của SMTP chung tìm khách theo `Message-ID` (`None`: test chỉ dùng sổ dội).
-    pub directory: Option<Arc<autoxide_kernel::unstable::tenancy::TenantDirectory>>,
-    /// Gói / trạng thái khách: khách lấy từ `Message-ID` đang chỉ đọc thì không ghi (`None`: test chỉ dùng sổ dội).
-    pub entitlements: Option<autoxide_kernel::unstable::entitlement::EntitlementsHandle>,
+    pub directory: Option<Arc<autoxide_kernel::tenancy::TenantDirectory>>,
 }
 
 fn not_found(id: Uuid) -> Error {

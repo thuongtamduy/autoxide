@@ -48,7 +48,7 @@ async fn job_quet_moi_khach_ghi_dung_khach_va_khong_ket_vi_khach_ngoai_so() {
         let app = TestApp::builder(test)
             .tenant("one")
             .tenant("two")
-            .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(services.mails.clone())
+            .provide::<dyn autoxide_kernel::mail::Mailer>(services.mails.clone())
             .module(crate::module())
             .build()
             .await
