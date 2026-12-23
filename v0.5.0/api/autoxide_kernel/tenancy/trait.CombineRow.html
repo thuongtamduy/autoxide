@@ -1,0 +1,61 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Folds the merged tenant’s row of a table with one row per tenant into the receiving tenant’s row (`Relocation::one_per_tenant_combined`): add up counters, keep the higher last number…"><title>CombineRow in autoxide_kernel::tenancy - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc trait"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">CombineRow</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../autoxide_kernel/index.html">autoxide_<wbr>kernel</a><span class="version">0.5.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Combine<wbr>Row</a></h2><h3><a href="#required-methods">Required Methods</a></h3><ul class="block"><li><a href="#tymethod.combine" title="combine">combine</a></li></ul><h3><a href="#implementors">Implementors</a></h3></section><div id="rustdoc-modnav"><h2><a href="index.html">In autoxide_<wbr>kernel::<wbr>tenancy</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">autoxide_kernel</a>::<wbr><a href="index.html">tenancy</a></div><h1>Trait <span class="trait">Combine<wbr>Row</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/autoxide_kernel/data/tenancy/relocate/declaration.rs.html#172-174">Source</a> </span></div><pre class="rust item-decl"><code>pub trait CombineRow: <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Sync.html" title="trait core::marker::Sync">Sync</a> {
+    // Required method
+    fn <a href="#tymethod.combine" class="fn">combine</a>&lt;'life0, 'life1, 'life2, 'life3, 'async_trait&gt;(
+        &amp;'life0 self,
+        merged: &amp;'life1 <a class="type" href="../db/type.TenantLatest.html" title="type autoxide_kernel::db::TenantLatest">TenantLatest</a>&lt;'life2&gt;,
+        receiving: &amp;'life3 <a class="type" href="../db/type.TenantTx.html" title="type autoxide_kernel::db::TenantTx">TenantTx</a>,
+    ) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, <a class="struct" href="../error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;
+       <span class="where">where Self: 'async_trait,
+             'life0: 'async_trait,
+             'life1: 'async_trait,
+             'life2: 'async_trait,
+             'life3: 'async_trait</span>;
+}</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Folds the merged tenant’s row of a table with one row per tenant into the receiving tenant’s row
+(<a href="struct.Relocation.html#method.one_per_tenant_combined" title="method autoxide_kernel::tenancy::Relocation::one_per_tenant_combined"><code>Relocation::one_per_tenant_combined</code></a>): add up counters, keep the higher last number…</p>
+<p>Asked on a merge only, and only when both tenants had their row when the run froze them. Neither tenant takes
+writes from then on. Read the merged tenant’s row through <code>merged</code>, change the receiving tenant’s row through
+<code>receiving</code> (never commit it: what is written commits or rolls back with every other row the merge copies). The
+merged tenant’s rows of the other tables are already in <code>receiving</code>. <strong>What it writes is applied exactly once</strong>: a run
+resumed after a stop does not ask again once those writes are committed.</p>
+<p>The rows that <a href="struct.Relocation.html#method.follow" title="method autoxide_kernel::tenancy::Relocation::follow"><code>follow</code></a> the merged tenant’s row are there too and still point to it: point them to
+the receiving tenant’s row, delete duplicates. The kernel does not touch or compare any row again after this.</p>
+<p>Any error refuses the merge: nothing is copied, the run ends as <code>failed</code> with that error and both tenants are served
+again (use a code of the module, <code>Error::conflict("shop.…", …)</code>, when the operator can act on it). Asked for a module
+that is turned off too: use only what the manifest gave the value, nothing built in <code>Module::start</code>.</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>autoxide_kernel::db::{Queries <span class="kw">as _</span>, Record, TenantKey, TenantLatest, TenantTx};
+<span class="kw">use </span>autoxide_kernel::error::Error;
+<span class="kw">use </span>autoxide_kernel::tenancy::CombineRow;
+
+<span class="attr">#[derive(Record)]
+#[record(table = <span class="string">"kernel_doc_totals"</span>, scope = tenant)]
+</span><span class="kw">struct </span>Totals {
+    <span class="attr">#[record(primary_key)]
+    </span>tenant_id: TenantKey,
+    published: i64,
+}
+
+<span class="kw">struct </span>AddTotals;
+
+<span class="attr">#[autoxide_kernel::async_trait]
+</span><span class="kw">impl </span>CombineRow <span class="kw">for </span>AddTotals {
+    <span class="kw">async fn </span>combine(<span class="kw-2">&amp;</span><span class="self">self</span>, merged: <span class="kw-2">&amp;</span>TenantLatest&lt;<span class="lifetime">'_</span>&gt;, receiving: <span class="kw-2">&amp;</span>TenantTx) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+        <span class="kw">let </span><span class="prelude-val">Some</span>(from) = merged.find::&lt;Totals&gt;().one().<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(()) };
+        <span class="kw">let </span><span class="prelude-val">Some</span>(into) = receiving.find::&lt;Totals&gt;().one().<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(()) };
+        receiving
+            .update::&lt;Totals&gt;()
+            .set(Totals::PUBLISHED, into.published + from.published)
+            .exec()
+            .<span class="kw">await</span><span class="question-mark">?</span>;
+        <span class="prelude-val">Ok</span>(())
+    }
+}</code></pre></div></div></details><h2 id="required-methods" class="section-header">Required Methods<a href="#required-methods" class="anchor">§</a></h2><div class="methods"><section id="tymethod.combine" class="method"><a class="src rightside" href="../../src/autoxide_kernel/data/tenancy/relocate/declaration.rs.html#173">Source</a><h4 class="code-header">fn <a href="#tymethod.combine" class="fn">combine</a>&lt;'life0, 'life1, 'life2, 'life3, 'async_trait&gt;(
+    &amp;'life0 self,
+    merged: &amp;'life1 <a class="type" href="../db/type.TenantLatest.html" title="type autoxide_kernel::db::TenantLatest">TenantLatest</a>&lt;'life2&gt;,
+    receiving: &amp;'life3 <a class="type" href="../db/type.TenantTx.html" title="type autoxide_kernel::db::TenantTx">TenantTx</a>,
+) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, <a class="struct" href="../error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;<div class="where">where
+    Self: 'async_trait,
+    'life0: 'async_trait,
+    'life1: 'async_trait,
+    'life2: 'async_trait,
+    'life3: 'async_trait,</div></h4></section></div><h2 id="dyn-compatibility" class="section-header">Dyn Compatibility<a href="#dyn-compatibility" class="anchor">§</a></h2><div class="dyn-compatibility-info"><p>This trait <b>is</b> <a href="https://doc.rust-lang.org/1.100.1/reference/items/traits.html#dyn-compatibility">dyn compatible</a>.</p><p><i>In older versions of Rust, dyn compatibility was called "object safety".</i></p></div><h2 id="implementors" class="section-header">Implementors<a href="#implementors" class="anchor">§</a></h2><div id="implementors-list"></div><script src="../../trait.impl/autoxide_kernel/data/tenancy/relocate/declaration/trait.CombineRow.js" async></script></section></div></main></body></html>

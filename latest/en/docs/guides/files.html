@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Uploading files - Autoxide documentation v0.4.0</title>
+        <title>Uploading files - Autoxide documentation v0.5.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-ad77d4e8.js";
+            window.path_to_searchindex_js = "../../searchindex-6e455604.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-45bb1520.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.4.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -303,6 +303,8 @@
 <li><code>GET /api/v1/files/{id}/share-links</code> lists links with <code>status</code> and <code>downloads</code>; <code>DELETE …/share-links/{link_id}</code> revokes at once. Trashing the file or a virus found revokes all its links (restore does not bring them back). Create, revoke and each download are audited.</li>
 <li>Dead link → <code>410</code> (<code>files.share_link_revoked</code> / <code>_expired</code> / <code>_used_up</code>); unknown → <code>404 files.share_link_not_found</code>.</li>
 </ul>
+<h2 id="withheld-files"><a class="header" href="#withheld-files">Withheld files</a></h2>
+<p><code>withheld_at</code> set on a file: a record it is attached to is hidden (for example after a complaint). Its public address and share links answer <code>404</code>, and <code>PUT /api/v1/files/{id}/public</code> or a new share link answers <code>409 files.file_withheld</code>, until the module that owns the record shows it again. You still see and download your own file. When a record is deleted for good, a file no other record holds stops being public and its share links are revoked, also when you made it public yourself before it was attached; <code>files.file_unpublished</code> in the audit log says why (<code>reason</code>). If you still may, make it public again: the address stays the same.</p>
 <h2 id="thumbnails"><a class="header" href="#thumbnails">Thumbnails</a></h2>
 <p>Made in the background for downloadable JPEG, PNG, WebP and still GIF images, sizes from <code>AUTOXIDE_FILES_THUMBNAIL_SIZES</code> (<code>off</code> disables); never larger than the image; JPEG, or WebP with transparency. <code>GET /api/v1/files/{id}/variants</code> lists them; <code>content?variant=256</code> / <code>download-url?variant=256</code> fetch one (<code>404 files.variant_not_found</code> if absent). Unreadable, animated or over <code>AUTOXIDE_FILES_THUMBNAIL_MAX_PIXELS</code> images get none. Thumbnails count against the quota (none when it is full) and go with the file.</p>
 <h2 id="errors"><a class="header" href="#errors">Errors</a></h2>
@@ -314,6 +316,7 @@
 <tbody>
 <tr><td>403</td><td><code>files.upload_link_invalid</code>, <code>files.upload_link_expired</code></td><td>Fresh addresses: <code>GET /api/v1/files/uploads/{id}/parts</code></td></tr>
 <tr><td>403</td><td><code>files.download_link_invalid</code>, <code>files.download_link_expired</code></td><td>Fresh address: <code>GET /api/v1/files/{id}/download-url</code></td></tr>
+<tr><td>409</td><td><code>files.file_withheld</code></td><td>Wait until the record holding the file is shown again</td></tr>
 <tr><td>409</td><td><code>files.upload_incomplete</code></td><td>Send the missing part(s), complete again</td></tr>
 <tr><td>409</td><td><code>files.upload_expired</code>, <code>files.upload_failed</code></td><td>Start a new upload</td></tr>
 <tr><td>409</td><td><code>files.upload_completing</code>, <code>files.upload_completed</code></td><td>Poll the upload, or use its file</td></tr>

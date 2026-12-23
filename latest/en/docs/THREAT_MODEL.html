@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Threat model of the core - Autoxide documentation v0.4.0</title>
+        <title>Threat model of the core - Autoxide documentation v0.5.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-ad77d4e8.js";
+            window.path_to_searchindex_js = "../searchindex-6e455604.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-45bb1520.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.4.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                         <h1 id="threat-model-of-the-core"><a class="header" href="#threat-model-of-the-core">Threat model of the core</a></h1>
 <p>Maintainers’ model of what an attacker could target in an Autoxide server, today’s controls and what is open. Written
 with AI assistance from the code as input for outside penetration testing. <strong>Not an audit</strong>; no claim that Autoxide is
-free of vulnerabilities. Report problems via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+free of vulnerabilities. Report problems via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <ul>
 <li><strong>Date:</strong> 2026-12-09. The core holds no business modules or provider connectors and calls no AI provider (B8).</li>
 <li><strong>Builds on:</strong> the maintainers’ code review and black-box tests of the core on both databases.</li>
@@ -190,7 +190,7 @@ boundary (Spoofing, Tampering, Repudiation, Information disclosure, Denial of se
 <h2 id="how-to-read-this-document"><a class="header" href="#how-to-read-this-document">How to read this document</a></h2>
 <p>Per boundary: <strong>assets</strong>, <strong>entry points</strong>, <strong>trust assumptions</strong> (a test that breaks one is a finding) and a STRIDE
 table: threat → control → residual risk → level. Controls name a code path (<code>kernel/…</code> = <code>crates/kernel/src/…</code>), a
-topic of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> or a <code>cargo xtask check</code> rule. <strong>(to verify)</strong>: described by design or
+topic of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> or a <code>cargo xtask check</code> rule. <strong>(to verify)</strong>: described by design or
 docs, not traced end to end in code (<a href="#controls-to-verify">list</a>).</p>
 <p><strong>Level</strong> = residual risk with today’s controls:</p>
 <div class="table-wrapper">
@@ -261,7 +261,7 @@ serves many tenants from one process: most boundaries, the mode to test.</p>
 <tr><td>Anonymous visitor</td><td>none</td><td>one tenant’s public routes (sign-up, sign-in, public reads, your modules’ public routes)</td></tr>
 <tr><td>End user</td><td>end-user access token</td><td>own records; never staff data</td></tr>
 <tr><td>Tenant staff</td><td>access token, optional TOTP / passkey; role permissions, possibly scoped to an organization unit and conditions (IP range, time window)</td><td>what the permissions allow, inside their tenant and branch</td></tr>
-<tr><td>Tenant administrator</td><td>as staff, with admin-equivalent permissions</td><td>all of their tenant; <strong>not</strong> other tenants (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a>)</td></tr>
+<tr><td>Tenant administrator</td><td>as staff, with admin-equivalent permissions</td><td>all of their tenant; <strong>not</strong> other tenants (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a>)</td></tr>
 <tr><td>Machine / AI agent</td><td>API key <code>axk1_…</code> (scope ∩ owner’s current rights, optional IP fence and record list)</td><td>the key’s scope; never more than the owner</td></tr>
 <tr><td>MCP client (OAuth)</td><td>access token <code>axo1_…</code> from the built-in authorization server</td><td>grant ∩ the user’s current rights, for one resource (<code>/mcp</code>, <code>/mcp/&lt;module&gt;</code>, <code>/api/v1</code>)</td></tr>
 <tr><td>SCIM client</td><td>SCIM token bound to its creator’s current rights; refused once the creator cannot manage SCIM</td><td>provisioning within its creator’s reach</td></tr>
@@ -448,6 +448,7 @@ tenant through support access cannot.</li>
 <tr><td>I</td><td>A branch-scoped person gets every branch’s events via an outbound webhook</td><td><code>webhooks.manage</code> is scoped and an endpoint belongs to a unit (<code>org_id</code>): creating or changing one needs <code>webhooks.manage</code> and each event’s stream permission at that unit (whole tenant for a whole-tenant endpoint). A unit endpoint has an owner with a rights snapshot; per event the fan-out delivers only events naming a unit inside the branch while the owner (current rights within the snapshot) holds <code>webhooks.manage</code> and the stream permission there; a lost account, permission or revoked credential pauses it (event <code>webhooks.endpoint_paused</code>). For a whole-tenant endpoint, changing address or events or re-enabling also needs the stream permission of every event it receives, and revoking the API key / OAuth grant that created or pointed it pauses it. Lists and deliveries filtered by scope (<code>modules/webhooks/src/scope.rs</code>, <code>delivery.rs</code>, <code>service.rs</code>)</td><td>Whole-tenant endpoints have no owner and keep receiving every branch’s events after their (session) creator leaves (tenant configuration, by design); endpoints made before this release became whole-tenant endpoints — administrators should review them (upgrade notes); an event with no stream permission needs only <code>webhooks.manage</code> at that unit; a delivery queued before the owner lost access is still sent during its retries (13 attempts over ~2 hours; sends to one endpoint are capped at <code>AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY</code> at once, default 2, with per-endpoint backoff of 5 seconds doubling to 5 minutes after repeated failures, so a delivery may wait longer inside that window)</td><td>Low</td></tr>
 <tr><td>S</td><td>A tenant administrator triggers a move or relocation</td><td><code>require_platform</code> + <code>kernel.tenants.move</code> / <code>relocate</code> (<code>kernel/data/tenancy/moves/http.rs</code>, <code>relocate/http.rs</code>)</td><td>None known</td><td>Low</td></tr>
 <tr><td>T</td><td>Data lost or duplicated in a move</td><td>Dry run by default; preflight (schema version, running moves); copy as a job through state phases; tables copied by <code>tenant_id</code> with typed columns (<code>kernel/data/tenancy/moves/</code>, <code>kernel/data/transfer/</code>)</td><td>Moves under load and dedicated-database placements not covered by the 2026-11 test</td><td>Low</td></tr>
+<tr><td>I</td><td>A split or merge shows one tenant’s data to the other, or lifts a restriction</td><td>Only rows that go, that a row which goes uses, or that bind the branch are copied (<code>relocate/resolver.rs</code>); a file both sides use gets its own content per tenant and stays hidden or private as it was (<code>modules/files/src/relocation.rs</code>); old links follow the data only where a module opts in, and never for sign-in links (<code>moved_links.rs</code>)</td><td>A module that declares <code>used_by</code> or a job’s record wrongly; the plan counts what is copied</td><td>Low</td></tr>
 <tr><td>T</td><td>A split or merge breaks references</td><td>Per-table relocation policy per module (<code>Manifest::relocation</code>, <code>kernel/data/tenancy/relocate/policy.rs</code>); a run is blocked while any installed module leaves a table undeclared (<code>relocate/declared.rs</code>)</td><td>A module that declares a table wrongly; the test kit (<code>relocation_violations</code>, <code>split_tenant</code>, <code>merge_tenant</code>) helps it find out</td><td>Low</td></tr>
 <tr><td>I</td><td>Placement credentials disclosed</td><td>Connection URLs and own-storage settings sealed, bound to the placement id (<code>kernel/data/tenancy/registry.rs</code>, <code>registry/storage.rs</code>)</td><td>None known</td><td>Low</td></tr>
 <tr><td>I</td><td>A sandbox copies personal data</td><td>Copies configuration and, if asked, up to <code>AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS</code> products (≤ 1,000); stays on the source’s placement and expires (<code>kernel/data/tenancy/sandbox.rs</code>, <code>sandbox/service.rs</code>)</td><td>“Configuration and products only” per module <strong>(to verify)</strong></td><td>Low</td></tr>
@@ -505,7 +506,7 @@ feature runs on SQLite and PostgreSQL.</p>
 </thead>
 <tbody>
 <tr><td>T</td><td>A request writes through the read connection</td><td>Read handles read-only on both databases (SQLite <code>read_only</code>, PostgreSQL <code>BEGIN READ ONLY</code>); the <code>db.sql</code> guard refuses statements changing the session, transaction or temporary tables (<code>kernel/data/db/sql/session.rs</code>)</td><td>The guard reads text; the real boundary would be a read-only PostgreSQL role (an operator step today); SQLite <code>mode=ro</code> can still write the temp schema</td><td>Low</td></tr>
-<tr><td>T</td><td>SQL injection in hand-written statements</td><td><code>db.sql</code> with named bound parameters (<code>kernel/data/db/sql.rs</code>); raw SQL only where measured, reason in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>; <code>cargo xtask check</code> counts uses</td><td>The renderer also replaces <code>:name</code> inside string literals (wrong query, not injection)</td><td>Low</td></tr>
+<tr><td>T</td><td>SQL injection in hand-written statements</td><td><code>db.sql</code> with named bound parameters (<code>kernel/data/db/sql.rs</code>); raw SQL only where measured, reason in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>; <code>cargo xtask check</code> counts uses</td><td>The renderer also replaces <code>:name</code> inside string literals (wrong query, not injection)</td><td>Low</td></tr>
 <tr><td>T</td><td>Two processes migrate at once</td><td>Migration lock: PostgreSQL advisory lock, OS file lock for SQLite (<code>kernel/data/migration/lock.rs</code>); released migrations never edited</td><td>None known</td><td>Low</td></tr>
 <tr><td>T</td><td>Undetected edits to audit rows</td><td>Hash chain; each new row and chain head is an HMAC under a per-tenant chain key in <code>kernel_data_keys</code>, wrapped with the installation key from <code>AUTOXIDE_SECRET_KEY</code> (<code>modules/audit/src/chain.rs</code>, <code>kernel/security/keys/</code>); signed Ed25519 checkpoints every 15 minutes outside the database when <code>AUTOXIDE_AUDIT_ANCHOR_DIR</code> is set (<code>modules/audit/src/anchor.rs</code>); compared by <code>autoxide doctor</code> and <code>autoxide task audit.verify_anchors</code></td><td>Without checkpoints (off by default) a database writer can restore an older signed head and drop later entries, or restore an older consistent copy. With them: <strong>the <code>audit.anchor</code> schedule is in the same database, so a writer can block the job, cut the chain back to the last checkpoint and unblock it without a trace</strong> if the block lasts under the 45 minutes after which <code>doctor</code> reports entries without a checkpoint (24 hours while a tenant moves; no signed heartbeat yet); the public key is inside the checkpoint, so outsiders cannot pin it; with <code>AUTOXIDE_SECRET_KEY</code> unset (development only; required in production) whoever reads the database can compute the chain key (<code>doctor</code> warns)</td><td>Medium</td></tr>
 <tr><td>T</td><td>A sealed secret swapped in the database</td><td>AES-256-GCM bound to purpose, tenant and row (<code>kernel/security/seal.rs</code>)</td><td>Values without the <code>sealed:</code> prefix are refused, but placement URLs (<code>kernel/data/tenancy/registry.rs</code>) still accept a plaintext URL written by hand into the control-plane table</td><td>Low</td></tr>
@@ -589,7 +590,7 @@ drafts.</p>
 <h2 id="out-of-scope"><a class="header" href="#out-of-scope">Out of scope</a></h2>
 <ul>
 <li>The operator (shell, environment, database, file store, backups); misconfigurations listed in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a> (CORS <code>*</code>, public <code>/metrics</code>, rate limits at
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a> (CORS <code>*</code>, public <code>/metrics</code>, rate limits at
 <code>0</code>, client-address header without a proxy, unset secrets).</li>
 <li>Volumetric DoS (cheap single-request amplification <strong>is</strong> in scope).</li>
 <li>Administrators doing what administrators may do in their own tenant.</li>
@@ -628,7 +629,7 @@ runtime, DNS of tenants’ domains.</li>
 </div>
 <h2 id="residual-risks-without-a-full-control"><a class="header" href="#residual-risks-without-a-full-control">Residual risks without a full control</a></h2>
 <p>The <strong>Medium</strong> rows; none High at the time of writing. Maintainers track every item; only classes are named here,
-details of open issues are shared privately via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+details of open issues are shared privately via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -666,7 +667,7 @@ tokens, jobs).</li>
 <li><strong>Each control in <a href="#controls-to-verify">Controls to verify</a>.</strong></li>
 </ol>
 <p><strong>Reporting.</strong> Severity by <a href="https://www.first.org/cvss/v4-0/">CVSS v4.0</a> (Critical, High, Medium, Low), private
-channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/.github/SECURITY.md"><code>SECURITY.md</code></a>; name the boundary (B1–B9) and STRIDE category.</p>
+channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/.github/SECURITY.md"><code>SECURITY.md</code></a>; name the boundary (B1–B9) and STRIDE category.</p>
 <h2 id="controls-to-verify"><a class="header" href="#controls-to-verify">Controls to verify</a></h2>
 <p>Described by design or documentation, not traced end to end in code:</p>
 <ol>

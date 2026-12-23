@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CorsOrigins","Origin","RateLimitStore"],"struct":["Config","ConfigError","ConfigErrors","ConfigSource","DatabaseConfig","DatabaseUrl","HttpConfig","IpRange","SettingValue"]};

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["ScanError","ScanVerdict"],"struct":["FileInfo","OpenedFile","RecordKey"],"trait":["Attachments","Files","Scanner"]};
+window.SIDEBAR_ITEMS = {"enum":["ScanError","ScanVerdict","Which"],"struct":["FileInfo","OpenedFile","PublicFile","PublicThumbnail","RecordFiles","RecordKey","Shown","Stopped"],"trait":["Attachments","Files","Scanner"]};

@@ -1,0 +1,76 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Spam protection for data submitted by strangers: contact requests, sign-ups, any public form of a module."><title>autoxide_kernel::antispam - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module antispam</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../autoxide_kernel/index.html">autoxide_<wbr>kernel</a><span class="version">0.5.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module antispam</a></h2><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#enums" title="Enums">Enums</a></li></ul></section><div id="rustdoc-modnav"><h2 class="in-crate"><a href="../index.html">In crate autoxide_<wbr>kernel</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">autoxide_kernel</a></div><h1>Module <span>antispam</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/autoxide_kernel/security/antispam/mod.rs.html#1-451">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Spam protection for data submitted by strangers: contact requests, sign-ups, any public form of a module.</p>
+<p>The website gets a form token when it SHOWS the form (<code>GET /api/v1/antispam/token?scope=&lt;module&gt;:&lt;form&gt;</code>, never put
+in cached HTML) and sends it with the form, together with the solution of the challenge that came with it, if any
+(<code>AUTOXIDE_ANTISPAM_CHALLENGE=altcha</code>: a proof-of-work the ALTCHA widget solves). The module takes the
+<a href="struct.SpamGuard.html" title="struct autoxide_kernel::antispam::SpamGuard"><code>SpamGuard</code></a> in <code>Module::start</code> (<code>context.require::&lt;SpamGuard&gt;()</code>) and calls it in <strong>two phases</strong>:</p>
+<ol>
+<li><strong>Before</strong> the write transaction, <a href="struct.SpamGuard.html#method.check" title="method autoxide_kernel::antispam::SpamGuard::check"><code>SpamGuard::check</code></a>: signed form token (right form, right tenant, not expired,
+not sent too fast), challenge, honeypot field, limits per address block, per email and per signed-in user
+(<a href="struct.Limits.html" title="struct autoxide_kernel::antispam::Limits"><code>Limits</code></a>). Do nothing costly between this and phase two: a used token gets through phase one.</li>
+<li><strong>Inside</strong> the write transaction, <a href="struct.Checked.html#method.claim" title="method autoxide_kernel::antispam::Checked::claim"><code>Checked::claim</code></a> stores the token’s nonce with the record.
+<a href="enum.Claim.html#variant.Replay" title="variant autoxide_kernel::antispam::Claim::Replay"><code>Claim::Replay</code></a> means this token was already used (a double click, a resend): roll back and answer with the
+result of the first time. Of two requests with one token at the same moment, exactly one gets <a href="enum.Claim.html#variant.New" title="variant autoxide_kernel::antispam::Claim::New"><code>Claim::New</code></a>.</li>
+</ol>
+<p>A bot never learns the <a href="enum.Verdict.html" title="enum autoxide_kernel::antispam::Verdict"><code>Verdict</code></a>: honeypot filled or too many attempts is <code>Discard</code> (answer as if received, store
+nothing); too fast or a duplicate is <code>Quarantine</code> (store it, hold it for review, answer as usual). Only what a real
+person can act on is an error: a missing, wrong or expired token (<code>400 antispam.token_…</code>, reload the form) and a
+missing or wrong challenge (<code>400 antispam.challenge_…</code>).</p>
+<p>A caller with a <code>Principal</code> (the website’s server calling with an API key) skips honeypot, token and challenge; it
+is limited per user (<code>429 antispam.rate_limited</code>) and uses <code>Idempotency-Key</code> instead of the nonce.</p>
+<p>The module’s migration creates <code>&lt;module&gt;_antispam_nonces</code> and, for the limits, <code>&lt;module&gt;_throttle</code>:
+<a href="../migration/fn.helper_tables.html" title="fn autoxide_kernel::migration::helper_tables"><code>helper_tables</code></a> with <code>HelperTable::AntispamNonces</code> and <code>HelperTable::Throttle</code>.
+The kernel deletes old rows of both by itself.</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>std::sync::Arc;
+
+<span class="kw">use </span>autoxide_kernel::access::Principal;
+<span class="kw">use </span>autoxide_kernel::antispam::{Claim, Limits, SpamGuard, Submission, Verdict};
+<span class="kw">use </span>autoxide_kernel::error::Error;
+<span class="kw">use </span>autoxide_kernel::http::ClientInfo;
+<span class="kw">use </span>autoxide_kernel::tenancy::TenantContext;
+
+<span class="kw">struct </span>Contact {
+    email: String,
+    message: String,
+    website: <span class="prelude-ty">Option</span>&lt;String&gt;, <span class="comment">// the honeypot: hidden from people
+    </span>form_token: <span class="prelude-ty">Option</span>&lt;String&gt;,
+    challenge: <span class="prelude-ty">Option</span>&lt;String&gt;,
+}
+
+<span class="kw">struct </span>Contacts {
+    guard: Arc&lt;SpamGuard&gt;,
+    limits: Limits,
+}
+
+<span class="kw">impl </span>Contacts {
+    <span class="kw">async fn </span>receive(
+        <span class="kw-2">&amp;</span><span class="self">self</span>,
+        tenant: <span class="kw-2">&amp;</span>TenantContext,
+        principal: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Principal&gt;,
+        client: <span class="kw-2">&amp;</span>ClientInfo,
+        input: <span class="kw-2">&amp;</span>Contact,
+    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+        <span class="kw">let </span>submission = Submission::new(<span class="string">"forms:contact"</span>, client)
+            .principal(principal)
+            .honeypot(input.website.as_deref())
+            .form_token(input.form_token.as_deref())
+            .challenge(input.challenge.as_deref())
+            .email(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>input.email))
+            .content(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>input.message));
+        <span class="kw">let </span>checked = <span class="self">self</span>.guard.check(tenant, <span class="kw-2">&amp;</span>submission, <span class="kw-2">&amp;</span><span class="self">self</span>.limits).<span class="kw">await</span><span class="question-mark">?</span>;
+        <span class="kw">let </span>held = <span class="kw">match </span><span class="kw-2">&amp;</span>checked.verdict {
+            Verdict::Accept =&gt; <span class="bool-val">false</span>,
+            Verdict::Quarantine { .. } =&gt; <span class="bool-val">true</span>,
+            Verdict::Discard { .. } =&gt; <span class="kw">return </span><span class="prelude-val">Ok</span>(()), <span class="comment">// answered as if received
+        </span>};
+        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+        <span class="comment">// … insert the message, `held` for review or not …
+        </span><span class="kw">match </span>checked.claim(<span class="kw-2">&amp;</span>transaction, <span class="prelude-val">None</span>).<span class="kw">await</span><span class="question-mark">? </span>{
+            Claim::New =&gt; transaction.commit().<span class="kw">await</span>,
+            Claim::Replay { .. } =&gt; transaction.rollback().<span class="kw">await</span>, <span class="comment">// already received
+        </span>}
+    }
+}</code></pre></div></div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.Checked.html" title="struct autoxide_kernel::antispam::Checked">Checked</a></dt><dd>Result of phase one (<a href="struct.SpamGuard.html#method.check" title="method autoxide_kernel::antispam::SpamGuard::check"><code>SpamGuard::check</code></a>): the verdict, and what phase two (<a href="struct.Checked.html#method.claim" title="method autoxide_kernel::antispam::Checked::claim"><code>claim</code></a>) stores.</dd><dt><a class="struct" href="struct.Limits.html" title="struct autoxide_kernel::antispam::Limits">Limits</a></dt><dd>Rate limits of a public form, counted in the module’s table <code>&lt;module&gt;_throttle</code>. A limit that is not set does not
+apply. Built with <code>Limits::default()</code> and the setters.</dd><dt><a class="struct" href="struct.SpamGuard.html" title="struct autoxide_kernel::antispam::SpamGuard">Spam<wbr>Guard</a></dt><dd>The spam protection shared by every public form (<code>context.require::&lt;SpamGuard&gt;()</code> in <code>Module::start</code>), configured by
+the installation (<code>AUTOXIDE_ANTISPAM_…</code>). Cheap to clone. How to use it: the top of <a href="index.html" title="mod autoxide_kernel::antispam">this module</a>.</dd><dt><a class="struct" href="struct.Submission.html" title="struct autoxide_kernel::antispam::Submission">Submission</a></dt><dd>One submission of a public form, to evaluate with <a href="struct.SpamGuard.html#method.check" title="method autoxide_kernel::antispam::SpamGuard::check"><code>SpamGuard::check</code></a>. Built with
+<a href="struct.Submission.html#method.new" title="associated function autoxide_kernel::antispam::Submission::new"><code>Submission::new</code></a> and the setters.</dd></dl><h2 id="enums" class="section-header">Enums<a href="#enums" class="anchor">§</a></h2><dl class="item-table"><dt><a class="enum" href="enum.Claim.html" title="enum autoxide_kernel::antispam::Claim">Claim</a></dt><dd>Result of <a href="struct.Checked.html#method.claim" title="method autoxide_kernel::antispam::Checked::claim"><code>Checked::claim</code></a>.</dd><dt><a class="enum" href="enum.Verdict.html" title="enum autoxide_kernel::antispam::Verdict">Verdict</a></dt><dd>The conclusion on a submission. Never tell the sender which one it was.</dd></dl></section></div></main></body></html>

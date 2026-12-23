@@ -1,0 +1,575 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/module/manifest.rs`."><title>manifest.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/module/</div>manifest.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! [`Manifest`]: everything a module declares that is known before it starts.
+<a href=#2 id=2 data-nosnippet>2</a>//!
+<a href=#3 id=3 data-nosnippet>3</a>//! The rule in one sentence: what the core needs to know without starting the module (migrations, permissions,
+<a href=#4 id=4 data-nosnippet>4</a>//! events, settings, translations, quotas, dependencies, tier…) goes into the manifest; what needs the module's
+<a href=#5 id=5 data-nosnippet>5</a>//! services (routes, MCP tools, subscriptions, jobs…) is registered on [`StartContext`](super::StartContext) in
+<a href=#6 id=6 data-nosnippet>6</a>//! [`Module::start`](super::Module::start).
+<a href=#7 id=7 data-nosnippet>7</a>
+<a href=#8 id=8 data-nosnippet>8</a></span><span class="kw">use </span><span class="kw">crate</span>::access::Permission;
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span><span class="kw">crate</span>::event::EventInfo;
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span><span class="kw">crate</span>::migration::{DataUpgrade, Migration};
+<a href=#11 id=11 data-nosnippet>11</a>
+<a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span><span class="kw">super</span>::Stability;
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span><span class="kw">super</span>::navigation::Navigation;
+<a href=#14 id=14 data-nosnippet>14</a>
+<a href=#15 id=15 data-nosnippet>15</a><span class="comment">// `Arc&lt;dyn Fn…&gt;`: manifest được dựng lại mỗi lần kernel hỏi, nên migration chỉ dựng khi cần (hàm chứ không phải
+<a href=#16 id=16 data-nosnippet>16</a>// danh sách). Closure (không chỉ con trỏ hàm) để module chọn migration theo cấu hình của chính nó; `Arc` để
+<a href=#17 id=17 data-nosnippet>17</a>// `Manifest` vẫn `Clone`.
+<a href=#18 id=18 data-nosnippet>18</a></span><span class="doccomment">/// Builds the module's migrations.
+<a href=#19 id=19 data-nosnippet>19</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">type </span>MigrationsFn = std::sync::Arc&lt;<span class="kw">dyn </span>Fn() -&gt; Vec&lt;Box&lt;<span class="kw">dyn </span>Migration&gt;&gt; + Send + Sync&gt;;
+<a href=#20 id=20 data-nosnippet>20</a><span class="doccomment">/// Builds the module's data upgrades.
+<a href=#21 id=21 data-nosnippet>21</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">type </span>UpgradesFn = std::sync::Arc&lt;<span class="kw">dyn </span>Fn() -&gt; Vec&lt;Box&lt;<span class="kw">dyn </span>DataUpgrade&gt;&gt; + Send + Sync&gt;;
+<a href=#22 id=22 data-nosnippet>22</a>
+<a href=#23 id=23 data-nosnippet>23</a><span class="doccomment">/// What a module declares to the core before it starts: returned by
+<a href=#24 id=24 data-nosnippet>24</a>/// [`Module::manifest`](super::Module::manifest).
+<a href=#25 id=25 data-nosnippet>25</a>///
+<a href=#26 id=26 data-nosnippet>26</a>/// Built with one function per concept; every list function adds to what is already there, so a manifest can
+<a href=#27 id=27 data-nosnippet>27</a>/// be built in steps:
+<a href=#28 id=28 data-nosnippet>28</a>///
+<a href=#29 id=29 data-nosnippet>29</a>/// ```
+<a href=#30 id=30 data-nosnippet>30</a>/// use autoxide_kernel::module::{Manifest, Stability};
+<a href=#31 id=31 data-nosnippet>31</a>///
+<a href=#32 id=32 data-nosnippet>32</a>/// let manifest = Manifest::new("notes", "Personal notes.")
+<a href=#33 id=33 data-nosnippet>33</a>///     .stability(Stability::Experimental)
+<a href=#34 id=34 data-nosnippet>34</a>///     .depends_on(["mail"])
+<a href=#35 id=35 data-nosnippet>35</a>///     .translation("vi", r#"{"notes.not_found": "Note not found."}"#);
+<a href=#36 id=36 data-nosnippet>36</a>/// assert_eq!(manifest.name(), "notes");
+<a href=#37 id=37 data-nosnippet>37</a>/// ```
+<a href=#38 id=38 data-nosnippet>38</a>///
+<a href=#39 id=39 data-nosnippet>39</a>/// New concepts arrive as new builder functions, so a module written today keeps compiling. Concepts whose
+<a href=#40 id=40 data-nosnippet>40</a>/// shape may still change are declared through [`unstable`](Self::unstable).
+<a href=#41 id=41 data-nosnippet>41</a></span><span class="comment">//
+<a href=#42 id=42 data-nosnippet>42</a>// Trường `pub(crate)`: registry của kernel (`module/started.rs`, `registry/`) đọc thẳng; người ngoài crate
+<a href=#43 id=43 data-nosnippet>43</a>// chỉ thấy builder. `#[non_exhaustive]` không cần vì không có trường công khai — thêm trường không phá vỡ.
+<a href=#44 id=44 data-nosnippet>44</a></span><span class="attr">#[derive(Clone)]
+<a href=#45 id=45 data-nosnippet>45</a></span><span class="kw">pub struct </span>Manifest {
+<a href=#46 id=46 data-nosnippet>46</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) name: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#47 id=47 data-nosnippet>47</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) description: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#48 id=48 data-nosnippet>48</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) stability: Stability,
+<a href=#49 id=49 data-nosnippet>49</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) essential: bool,
+<a href=#50 id=50 data-nosnippet>50</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) always_enabled: bool,
+<a href=#51 id=51 data-nosnippet>51</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) depends_on: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#52 id=52 data-nosnippet>52</a>    <span class="doccomment">/// Traits this module publishes that others may use "if present" (`Manifest::provides`).
+<a href=#53 id=53 data-nosnippet>53</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) provides: Vec&lt;<span class="kw">super</span>::apis::Contract&gt;,
+<a href=#54 id=54 data-nosnippet>54</a>    <span class="doccomment">/// Traits this module uses if some module publishes them (`Manifest::optional`).
+<a href=#55 id=55 data-nosnippet>55</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) optional: Vec&lt;<span class="kw">super</span>::apis::Contract&gt;,
+<a href=#56 id=56 data-nosnippet>56</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) migrations: <span class="prelude-ty">Option</span>&lt;MigrationsFn&gt;,
+<a href=#57 id=57 data-nosnippet>57</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) upgrades: <span class="prelude-ty">Option</span>&lt;UpgradesFn&gt;,
+<a href=#58 id=58 data-nosnippet>58</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) records: Vec&lt;<span class="kw">crate</span>::db::RecordInfo&gt;,
+<a href=#59 id=59 data-nosnippet>59</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) tenant_settings: Vec&lt;<span class="kw">crate</span>::tenancy::TenantSetting&gt;,
+<a href=#60 id=60 data-nosnippet>60</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) org_settings: Vec&lt;<span class="kw">crate</span>::tenancy::OrgSetting&gt;,
+<a href=#61 id=61 data-nosnippet>61</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) retained_tables: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#62 id=62 data-nosnippet>62</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) retained_keys: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#63 id=63 data-nosnippet>63</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) secret_columns: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)&gt;,
+<a href=#64 id=64 data-nosnippet>64</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) unexported_tables: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#65 id=65 data-nosnippet>65</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) retention: Vec&lt;<span class="kw">crate</span>::privacy::RetentionPolicy&gt;,
+<a href=#66 id=66 data-nosnippet>66</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) control_plane_tables: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#67 id=67 data-nosnippet>67</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) cross_tenant: Vec&lt;<span class="kw">crate</span>::tenancy::CrossTenant&gt;,
+<a href=#68 id=68 data-nosnippet>68</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) features: Vec&lt;<span class="kw">crate</span>::entitlement::Feature&gt;,
+<a href=#69 id=69 data-nosnippet>69</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) limits: Vec&lt;<span class="kw">crate</span>::entitlement::Limit&gt;,
+<a href=#70 id=70 data-nosnippet>70</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) flags: Vec&lt;<span class="kw">crate</span>::ops::flags::Flag&gt;,
+<a href=#71 id=71 data-nosnippet>71</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) importers: Vec&lt;<span class="kw">crate</span>::ops::imports::Importer&gt;,
+<a href=#72 id=72 data-nosnippet>72</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) permissions: Vec&lt;Permission&gt;,
+<a href=#73 id=73 data-nosnippet>73</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) conflicts: Vec&lt;<span class="kw">crate</span>::access::PermissionConflict&gt;,
+<a href=#74 id=74 data-nosnippet>74</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) events: Vec&lt;EventInfo&gt;,
+<a href=#75 id=75 data-nosnippet>75</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) resource_events: Vec&lt;<span class="kw">crate</span>::resource::ResourceEvent&gt;,
+<a href=#76 id=76 data-nosnippet>76</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) schedules: Vec&lt;<span class="kw">crate</span>::job::Schedule&gt;,
+<a href=#77 id=77 data-nosnippet>77</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) deprecations: Vec&lt;<span class="kw">crate</span>::http::Deprecation&gt;,
+<a href=#78 id=78 data-nosnippet>78</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) graphql: Vec&lt;<span class="kw">crate</span>::graphql::Relation&gt;,
+<a href=#79 id=79 data-nosnippet>79</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) translations: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)&gt;,
+<a href=#80 id=80 data-nosnippet>80</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) error_docs: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#81 id=81 data-nosnippet>81</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) navigation: Navigation,
+<a href=#82 id=82 data-nosnippet>82</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) relocation: <span class="kw">crate</span>::tenancy::Relocation,
+<a href=#83 id=83 data-nosnippet>83</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) unstable: UnstableManifest,
+<a href=#84 id=84 data-nosnippet>84</a>}
+<a href=#85 id=85 data-nosnippet>85</a>
+<a href=#86 id=86 data-nosnippet>86</a><span class="kw">impl </span>Manifest {
+<a href=#87 id=87 data-nosnippet>87</a>    <span class="doccomment">/// A manifest for the module `name` (lowercase letters, digits and `_`, starting with a letter; also the prefix
+<a href=#88 id=88 data-nosnippet>88</a>    /// of every table and configuration variable of the module), with one English sentence saying what the module
+<a href=#89 id=89 data-nosnippet>89</a>    /// does (for `/llms.txt` and the module registry).
+<a href=#90 id=90 data-nosnippet>90</a>    </span><span class="kw">pub fn </span>new(name: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, description: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str) -&gt; <span class="self">Self </span>{
+<a href=#91 id=91 data-nosnippet>91</a>        Manifest {
+<a href=#92 id=92 data-nosnippet>92</a>            name,
+<a href=#93 id=93 data-nosnippet>93</a>            description,
+<a href=#94 id=94 data-nosnippet>94</a>            stability: Stability::Official,
+<a href=#95 id=95 data-nosnippet>95</a>            essential: <span class="bool-val">false</span>,
+<a href=#96 id=96 data-nosnippet>96</a>            always_enabled: <span class="bool-val">false</span>,
+<a href=#97 id=97 data-nosnippet>97</a>            depends_on: Vec::new(),
+<a href=#98 id=98 data-nosnippet>98</a>            provides: Vec::new(),
+<a href=#99 id=99 data-nosnippet>99</a>            optional: Vec::new(),
+<a href=#100 id=100 data-nosnippet>100</a>            migrations: <span class="prelude-val">None</span>,
+<a href=#101 id=101 data-nosnippet>101</a>            upgrades: <span class="prelude-val">None</span>,
+<a href=#102 id=102 data-nosnippet>102</a>            records: Vec::new(),
+<a href=#103 id=103 data-nosnippet>103</a>            tenant_settings: Vec::new(),
+<a href=#104 id=104 data-nosnippet>104</a>            org_settings: Vec::new(),
+<a href=#105 id=105 data-nosnippet>105</a>            retained_tables: Vec::new(),
+<a href=#106 id=106 data-nosnippet>106</a>            retained_keys: Vec::new(),
+<a href=#107 id=107 data-nosnippet>107</a>            secret_columns: Vec::new(),
+<a href=#108 id=108 data-nosnippet>108</a>            unexported_tables: Vec::new(),
+<a href=#109 id=109 data-nosnippet>109</a>            retention: Vec::new(),
+<a href=#110 id=110 data-nosnippet>110</a>            control_plane_tables: Vec::new(),
+<a href=#111 id=111 data-nosnippet>111</a>            cross_tenant: Vec::new(),
+<a href=#112 id=112 data-nosnippet>112</a>            features: Vec::new(),
+<a href=#113 id=113 data-nosnippet>113</a>            limits: Vec::new(),
+<a href=#114 id=114 data-nosnippet>114</a>            flags: Vec::new(),
+<a href=#115 id=115 data-nosnippet>115</a>            importers: Vec::new(),
+<a href=#116 id=116 data-nosnippet>116</a>            permissions: Vec::new(),
+<a href=#117 id=117 data-nosnippet>117</a>            conflicts: Vec::new(),
+<a href=#118 id=118 data-nosnippet>118</a>            events: Vec::new(),
+<a href=#119 id=119 data-nosnippet>119</a>            resource_events: Vec::new(),
+<a href=#120 id=120 data-nosnippet>120</a>            schedules: Vec::new(),
+<a href=#121 id=121 data-nosnippet>121</a>            deprecations: Vec::new(),
+<a href=#122 id=122 data-nosnippet>122</a>            graphql: Vec::new(),
+<a href=#123 id=123 data-nosnippet>123</a>            translations: Vec::new(),
+<a href=#124 id=124 data-nosnippet>124</a>            error_docs: <span class="prelude-val">None</span>,
+<a href=#125 id=125 data-nosnippet>125</a>            navigation: Navigation::default(),
+<a href=#126 id=126 data-nosnippet>126</a>            relocation: <span class="kw">crate</span>::tenancy::Relocation::new(),
+<a href=#127 id=127 data-nosnippet>127</a>            unstable: UnstableManifest::default(),
+<a href=#128 id=128 data-nosnippet>128</a>        }
+<a href=#129 id=129 data-nosnippet>129</a>    }
+<a href=#130 id=130 data-nosnippet>130</a>
+<a href=#131 id=131 data-nosnippet>131</a>    <span class="doccomment">/// The module name.
+<a href=#132 id=132 data-nosnippet>132</a>    </span><span class="kw">pub fn </span>name(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str {
+<a href=#133 id=133 data-nosnippet>133</a>        <span class="self">self</span>.name
+<a href=#134 id=134 data-nosnippet>134</a>    }
+<a href=#135 id=135 data-nosnippet>135</a>
+<a href=#136 id=136 data-nosnippet>136</a>    <span class="doccomment">/// The one-sentence description.
+<a href=#137 id=137 data-nosnippet>137</a>    </span><span class="kw">pub fn </span>description(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str {
+<a href=#138 id=138 data-nosnippet>138</a>        <span class="self">self</span>.description
+<a href=#139 id=139 data-nosnippet>139</a>    }
+<a href=#140 id=140 data-nosnippet>140</a>
+<a href=#141 id=141 data-nosnippet>141</a>    <span class="comment">// Đọc lại thứ đã khai (cho lệnh `autoxide modules`, test): tên `declared_…` vì tên trơn đã là hàm builder.
+<a href=#142 id=142 data-nosnippet>142</a>
+<a href=#143 id=143 data-nosnippet>143</a>    </span><span class="doccomment">/// The declared tier.
+<a href=#144 id=144 data-nosnippet>144</a>    </span><span class="kw">pub fn </span>declared_stability(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Stability {
+<a href=#145 id=145 data-nosnippet>145</a>        <span class="self">self</span>.stability
+<a href=#146 id=146 data-nosnippet>146</a>    }
+<a href=#147 id=147 data-nosnippet>147</a>
+<a href=#148 id=148 data-nosnippet>148</a>    <span class="doccomment">/// Whether the module is declared [`essential`](Self::essential).
+<a href=#149 id=149 data-nosnippet>149</a>    </span><span class="kw">pub fn </span>declared_essential(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="self">self</span>.essential
+<a href=#151 id=151 data-nosnippet>151</a>    }
+<a href=#152 id=152 data-nosnippet>152</a>
+<a href=#153 id=153 data-nosnippet>153</a>    <span class="doccomment">/// The declared dependencies, in declaration order.
+<a href=#154 id=154 data-nosnippet>154</a>    </span><span class="kw">pub fn </span>declared_depends_on(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str] {
+<a href=#155 id=155 data-nosnippet>155</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.depends_on
+<a href=#156 id=156 data-nosnippet>156</a>    }
+<a href=#157 id=157 data-nosnippet>157</a>
+<a href=#158 id=158 data-nosnippet>158</a>    <span class="doccomment">/// Whether the module declares migrations.
+<a href=#159 id=159 data-nosnippet>159</a>    </span><span class="kw">pub fn </span>has_migrations(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#160 id=160 data-nosnippet>160</a>        <span class="self">self</span>.migrations.as_ref().is_some_and(|build| !build().is_empty())
+<a href=#161 id=161 data-nosnippet>161</a>    }
+<a href=#162 id=162 data-nosnippet>162</a>
+<a href=#163 id=163 data-nosnippet>163</a>    <span class="doccomment">/// The declared permissions.
+<a href=#164 id=164 data-nosnippet>164</a>    </span><span class="kw">pub fn </span>declared_permissions(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[Permission] {
+<a href=#165 id=165 data-nosnippet>165</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.permissions
+<a href=#166 id=166 data-nosnippet>166</a>    }
+<a href=#167 id=167 data-nosnippet>167</a>
+<a href=#168 id=168 data-nosnippet>168</a>    <span class="doccomment">/// The declared events.
+<a href=#169 id=169 data-nosnippet>169</a>    </span><span class="kw">pub fn </span>declared_events(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[EventInfo] {
+<a href=#170 id=170 data-nosnippet>170</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.events
+<a href=#171 id=171 data-nosnippet>171</a>    }
+<a href=#172 id=172 data-nosnippet>172</a>
+<a href=#173 id=173 data-nosnippet>173</a>    <span class="doccomment">/// The declared lifecycle events of the module's object kinds.
+<a href=#174 id=174 data-nosnippet>174</a>    </span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
+<a href=#175 id=175 data-nosnippet>175</a>    </span><span class="kw">pub fn </span>declared_resource_events(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[<span class="kw">crate</span>::resource::ResourceEvent] {
+<a href=#176 id=176 data-nosnippet>176</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.resource_events
+<a href=#177 id=177 data-nosnippet>177</a>    }
+<a href=#178 id=178 data-nosnippet>178</a>
+<a href=#179 id=179 data-nosnippet>179</a>    <span class="doccomment">/// The declared per-tenant settings.
+<a href=#180 id=180 data-nosnippet>180</a>    </span><span class="kw">pub fn </span>declared_tenant_settings(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[<span class="kw">crate</span>::tenancy::TenantSetting] {
+<a href=#181 id=181 data-nosnippet>181</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.tenant_settings
+<a href=#182 id=182 data-nosnippet>182</a>    }
+<a href=#183 id=183 data-nosnippet>183</a>
+<a href=#184 id=184 data-nosnippet>184</a>    <span class="doccomment">/// The declared organization-tree settings.
+<a href=#185 id=185 data-nosnippet>185</a>    </span><span class="attr">#[autoxide_macros::unstable_pub]
+<a href=#186 id=186 data-nosnippet>186</a>    </span><span class="kw">pub fn </span>declared_org_settings(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[<span class="kw">crate</span>::tenancy::OrgSetting] {
+<a href=#187 id=187 data-nosnippet>187</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.org_settings
+<a href=#188 id=188 data-nosnippet>188</a>    }
+<a href=#189 id=189 data-nosnippet>189</a>
+<a href=#190 id=190 data-nosnippet>190</a>    <span class="doccomment">/// The declared translations: `(language, JSON content)`.
+<a href=#191 id=191 data-nosnippet>191</a>    </span><span class="kw">pub fn </span>declared_translations(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)] {
+<a href=#192 id=192 data-nosnippet>192</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.translations
+<a href=#193 id=193 data-nosnippet>193</a>    }
+<a href=#194 id=194 data-nosnippet>194</a>
+<a href=#195 id=195 data-nosnippet>195</a>    <span class="doccomment">/// The module's tier: `Official` (default) runs when the installer chooses nothing;
+<a href=#196 id=196 data-nosnippet>196</a>    /// `Experimental` - API and tables may still change - runs only when explicitly enabled in `AUTOXIDE_MODULES`.
+<a href=#197 id=197 data-nosnippet>197</a>    /// An official module may depend only on official modules.
+<a href=#198 id=198 data-nosnippet>198</a>    </span><span class="kw">pub fn </span>stability(<span class="kw-2">mut </span><span class="self">self</span>, stability: Stability) -&gt; <span class="self">Self </span>{
+<a href=#199 id=199 data-nosnippet>199</a>        <span class="self">self</span>.stability = stability;
+<a href=#200 id=200 data-nosnippet>200</a>        <span class="self">self
+<a href=#201 id=201 data-nosnippet>201</a>    </span>}
+<a href=#202 id=202 data-nosnippet>202</a>
+<a href=#203 id=203 data-nosnippet>203</a>    <span class="doccomment">/// The core cannot run without this module (login, idempotency...): always enabled, `-name` in
+<a href=#204 id=204 data-nosnippet>204</a>    /// `AUTOXIDE_MODULES` is rejected, and so are the modules it depends on. About the whole installation, unlike
+<a href=#205 id=205 data-nosnippet>205</a>    /// [`always_enabled`](Self::always_enabled).
+<a href=#206 id=206 data-nosnippet>206</a>    </span><span class="kw">pub fn </span>essential(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; <span class="self">Self </span>{
+<a href=#207 id=207 data-nosnippet>207</a>        <span class="self">self</span>.essential = <span class="bool-val">true</span>;
+<a href=#208 id=208 data-nosnippet>208</a>        <span class="self">self
+<a href=#209 id=209 data-nosnippet>209</a>    </span>}
+<a href=#210 id=210 data-nosnippet>210</a>
+<a href=#211 id=211 data-nosnippet>211</a>    <span class="doccomment">/// A foundation module that a tenant's plan never blocks (login, files, audit...). Without it the module is
+<a href=#212 id=212 data-nosnippet>212</a>    /// governed by plans: while not enabled for a tenant, its routes, MCP tools, jobs and events are blocked.
+<a href=#213 id=213 data-nosnippet>213</a>    </span><span class="kw">pub fn </span>always_enabled(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; <span class="self">Self </span>{
+<a href=#214 id=214 data-nosnippet>214</a>        <span class="self">self</span>.always_enabled = <span class="bool-val">true</span>;
+<a href=#215 id=215 data-nosnippet>215</a>        <span class="self">self
+<a href=#216 id=216 data-nosnippet>216</a>    </span>}
+<a href=#217 id=217 data-nosnippet>217</a>
+<a href=#218 id=218 data-nosnippet>218</a>    <span class="doccomment">/// Modules this module MUST have: every `context.require::&lt;…&gt;()?` to a trait of another module (and every
+<a href=#219 id=219 data-nosnippet>219</a>    /// event of another module that it listens to) names a module here. Enabling this module enables them.
+<a href=#220 id=220 data-nosnippet>220</a>    /// Things used "if present" (`.require::&lt;…&gt;().ok()`) are not declared here.
+<a href=#221 id=221 data-nosnippet>221</a>    </span><span class="kw">pub fn </span>depends_on(<span class="kw-2">mut </span><span class="self">self</span>, modules: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;) -&gt; <span class="self">Self </span>{
+<a href=#222 id=222 data-nosnippet>222</a>        <span class="self">self</span>.depends_on.extend(modules);
+<a href=#223 id=223 data-nosnippet>223</a>        <span class="self">self
+<a href=#224 id=224 data-nosnippet>224</a>    </span>}
+<a href=#225 id=225 data-nosnippet>225</a>
+<a href=#226 id=226 data-nosnippet>226</a>    <span class="doccomment">/// Declares that this module publishes trait `T` in `start` (`context.provide::&lt;T&gt;(…)`), so modules that use
+<a href=#227 id=227 data-nosnippet>227</a>    /// `T` "if present" ([`optional`](Self::optional)) start after it, whatever the registration order.
+<a href=#228 id=228 data-nosnippet>228</a>    /// Starting without publishing a declared trait is an error. Not needed for traits only reached through
+<a href=#229 id=229 data-nosnippet>229</a>    /// [`StartContext::require`](crate::module::StartContext::require) or [`StartContext::later`](crate::module::StartContext::later).
+<a href=#230 id=230 data-nosnippet>230</a>    ///
+<a href=#231 id=231 data-nosnippet>231</a>    /// ```
+<a href=#232 id=232 data-nosnippet>232</a>    /// # use autoxide_kernel::module::Manifest;
+<a href=#233 id=233 data-nosnippet>233</a>    /// # trait Scanner: Send + Sync {}
+<a href=#234 id=234 data-nosnippet>234</a>    /// let manifest = Manifest::new("clamav", "Virus scanning with ClamAV.").provides::&lt;dyn Scanner&gt;();
+<a href=#235 id=235 data-nosnippet>235</a>    /// ```
+<a href=#236 id=236 data-nosnippet>236</a>    </span><span class="comment">//
+<a href=#237 id=237 data-nosnippet>237</a>    // Hàm generic không tham số: gọi bằng `.provides::&lt;dyn Trait&gt;()`. Kernel chỉ giữ "danh tính" của kiểu (`TypeId`).
+<a href=#238 id=238 data-nosnippet>238</a>    </span><span class="kw">pub fn </span>provides&lt;T&gt;(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; <span class="self">Self
+<a href=#239 id=239 data-nosnippet>239</a>    </span><span class="kw">where
+<a href=#240 id=240 data-nosnippet>240</a>        </span>T: <span class="question-mark">?</span>Sized + Send + Sync + <span class="lifetime">'static</span>,
+<a href=#241 id=241 data-nosnippet>241</a>    {
+<a href=#242 id=242 data-nosnippet>242</a>        <span class="self">self</span>.provides.push(<span class="kw">super</span>::apis::Contract::of::&lt;T&gt;());
+<a href=#243 id=243 data-nosnippet>243</a>        <span class="self">self
+<a href=#244 id=244 data-nosnippet>244</a>    </span>}
+<a href=#245 id=245 data-nosnippet>245</a>
+<a href=#246 id=246 data-nosnippet>246</a>    <span class="doccomment">/// Declares that this module uses trait `T` if an enabled module publishes it, and runs without it otherwise:
+<a href=#247 id=247 data-nosnippet>247</a>    /// read it in `start` with [`StartContext::optional`](crate::module::StartContext::optional). The kernel starts every module that declares
+<a href=#248 id=248 data-nosnippet>248</a>    /// [`provides::&lt;T&gt;`](Self::provides) before this one; the provider is neither enabled with this module nor named
+<a href=#249 id=249 data-nosnippet>249</a>    /// in [`depends_on`](Self::depends_on).
+<a href=#250 id=250 data-nosnippet>250</a>    ///
+<a href=#251 id=251 data-nosnippet>251</a>    /// ```
+<a href=#252 id=252 data-nosnippet>252</a>    /// # use autoxide_kernel::module::Manifest;
+<a href=#253 id=253 data-nosnippet>253</a>    /// # trait Scanner: Send + Sync {}
+<a href=#254 id=254 data-nosnippet>254</a>    /// let manifest = Manifest::new("files", "File storage.").optional::&lt;dyn Scanner&gt;();
+<a href=#255 id=255 data-nosnippet>255</a>    /// ```
+<a href=#256 id=256 data-nosnippet>256</a>    </span><span class="kw">pub fn </span>optional&lt;T&gt;(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; <span class="self">Self
+<a href=#257 id=257 data-nosnippet>257</a>    </span><span class="kw">where
+<a href=#258 id=258 data-nosnippet>258</a>        </span>T: <span class="question-mark">?</span>Sized + Send + Sync + <span class="lifetime">'static</span>,
+<a href=#259 id=259 data-nosnippet>259</a>    {
+<a href=#260 id=260 data-nosnippet>260</a>        <span class="self">self</span>.optional.push(<span class="kw">super</span>::apis::Contract::of::&lt;T&gt;());
+<a href=#261 id=261 data-nosnippet>261</a>        <span class="self">self
+<a href=#262 id=262 data-nosnippet>262</a>    </span>}
+<a href=#263 id=263 data-nosnippet>263</a>
+<a href=#264 id=264 data-nosnippet>264</a>    <span class="doccomment">/// The function that builds the module's migrations (usually the module's own `migration::all`), in the
+<a href=#265 id=265 data-nosnippet>265</a>    /// order they are applied. Once committed a migration is never edited - add a new one at the end.
+<a href=#266 id=266 data-nosnippet>266</a>    </span><span class="kw">pub fn </span>migrations(
+<a href=#267 id=267 data-nosnippet>267</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#268 id=268 data-nosnippet>268</a>        migrations: <span class="kw">impl </span>Fn() -&gt; Vec&lt;Box&lt;<span class="kw">dyn </span>Migration&gt;&gt; + Send + Sync + <span class="lifetime">'static</span>,
+<a href=#269 id=269 data-nosnippet>269</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="self">self</span>.migrations = <span class="prelude-val">Some</span>(std::sync::Arc::new(migrations));
+<a href=#271 id=271 data-nosnippet>271</a>        <span class="self">self
+<a href=#272 id=272 data-nosnippet>272</a>    </span>}
+<a href=#273 id=273 data-nosnippet>273</a>
+<a href=#274 id=274 data-nosnippet>274</a>    <span class="doccomment">/// The function that builds the module's data upgrades (usually the module's own `migration::upgrades`):
+<a href=#275 id=275 data-nosnippet>275</a>    /// upgrades that need the program's configuration, such as re-encrypting old secrets.
+<a href=#276 id=276 data-nosnippet>276</a>    </span><span class="kw">pub fn </span>upgrades(
+<a href=#277 id=277 data-nosnippet>277</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#278 id=278 data-nosnippet>278</a>        upgrades: <span class="kw">impl </span>Fn() -&gt; Vec&lt;Box&lt;<span class="kw">dyn </span>DataUpgrade&gt;&gt; + Send + Sync + <span class="lifetime">'static</span>,
+<a href=#279 id=279 data-nosnippet>279</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#280 id=280 data-nosnippet>280</a>        <span class="self">self</span>.upgrades = <span class="prelude-val">Some</span>(std::sync::Arc::new(upgrades));
+<a href=#281 id=281 data-nosnippet>281</a>        <span class="self">self
+<a href=#282 id=282 data-nosnippet>282</a>    </span>}
+<a href=#283 id=283 data-nosnippet>283</a>
+<a href=#284 id=284 data-nosnippet>284</a>    <span class="doccomment">/// The module's records (`#[derive(Record)]`), as `RecordInfo::of::&lt;Note&gt;()`: at startup the kernel checks each
+<a href=#285 id=285 data-nosnippet>285</a>    /// against the live schema and refuses to start on a mismatch.
+<a href=#286 id=286 data-nosnippet>286</a>    </span><span class="kw">pub fn </span>records(<span class="kw-2">mut </span><span class="self">self</span>, records: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::db::RecordInfo&gt;) -&gt; <span class="self">Self </span>{
+<a href=#287 id=287 data-nosnippet>287</a>        <span class="self">self</span>.records.extend(records);
+<a href=#288 id=288 data-nosnippet>288</a>        <span class="self">self
+<a href=#289 id=289 data-nosnippet>289</a>    </span>}
+<a href=#290 id=290 data-nosnippet>290</a>
+<a href=#291 id=291 data-nosnippet>291</a>    <span class="doccomment">/// Configuration the module accepts per tenant, named `&lt;module&gt;.&lt;key&gt;`; a tenant that has not set one
+<a href=#292 id=292 data-nosnippet>292</a>    /// falls back to the shared configuration.
+<a href=#293 id=293 data-nosnippet>293</a>    </span><span class="kw">pub fn </span>tenant_settings(
+<a href=#294 id=294 data-nosnippet>294</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#295 id=295 data-nosnippet>295</a>        settings: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::tenancy::TenantSetting&gt;,
+<a href=#296 id=296 data-nosnippet>296</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#297 id=297 data-nosnippet>297</a>        <span class="self">self</span>.tenant_settings.extend(settings);
+<a href=#298 id=298 data-nosnippet>298</a>        <span class="self">self
+<a href=#299 id=299 data-nosnippet>299</a>    </span>}
+<a href=#300 id=300 data-nosnippet>300</a>
+<a href=#301 id=301 data-nosnippet>301</a>    <span class="doccomment">/// Settings inherited down the organization tree, named `&lt;module&gt;.&lt;name&gt;`.
+<a href=#302 id=302 data-nosnippet>302</a>    </span><span class="attr">#[autoxide_macros::unstable_pub]
+<a href=#303 id=303 data-nosnippet>303</a>    </span><span class="kw">pub fn </span>org_settings(
+<a href=#304 id=304 data-nosnippet>304</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#305 id=305 data-nosnippet>305</a>        settings: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::tenancy::OrgSetting&gt;,
+<a href=#306 id=306 data-nosnippet>306</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#307 id=307 data-nosnippet>307</a>        <span class="self">self</span>.org_settings.extend(settings);
+<a href=#308 id=308 data-nosnippet>308</a>        <span class="self">self
+<a href=#309 id=309 data-nosnippet>309</a>    </span>}
+<a href=#310 id=310 data-nosnippet>310</a>
+<a href=#311 id=311 data-nosnippet>311</a>    <span class="doccomment">/// Tenant-level tables that must be KEPT when a tenant is permanently deleted, such as accounting
+<a href=#312 id=312 data-nosnippet>312</a>    /// records kept for the period the law requires.
+<a href=#313 id=313 data-nosnippet>313</a>    </span><span class="kw">pub fn </span>retained_tables(<span class="kw-2">mut </span><span class="self">self</span>, tables: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;) -&gt; <span class="self">Self </span>{
+<a href=#314 id=314 data-nosnippet>314</a>        <span class="self">self</span>.retained_tables.extend(tables);
+<a href=#315 id=315 data-nosnippet>315</a>        <span class="self">self
+<a href=#316 id=316 data-nosnippet>316</a>    </span>}
+<a href=#317 id=317 data-nosnippet>317</a>
+<a href=#318 id=318 data-nosnippet>318</a>    <span class="doccomment">/// Purposes of the data keys (`kernel_data_keys`, every kind) that protect values in the
+<a href=#319 id=319 data-nosnippet>319</a>    /// [`retained_tables`](Self::retained_tables): when a tenant is erased, their keys are kept and wrapped again
+<a href=#320 id=320 data-nosnippet>320</a>    /// with the installation key before the tenant key is destroyed, so the kept rows stay readable. Every other key
+<a href=#321 id=321 data-nosnippet>321</a>    /// of the tenant is deleted and the tenant key destroyed (crypto-shredding). A module that declares keys must
+<a href=#322 id=322 data-nosnippet>322</a>    /// declare at least one retained table, and only its own purposes (`&lt;module&gt;.…`); it discards the keys itself once the kept rows are gone
+<a href=#323 id=323 data-nosnippet>323</a>    /// (`DataKeysOn::discard`).
+<a href=#324 id=324 data-nosnippet>324</a>    </span><span class="attr">#[autoxide_macros::unstable_pub]
+<a href=#325 id=325 data-nosnippet>325</a>    </span><span class="kw">pub fn </span>retained_keys(<span class="kw-2">mut </span><span class="self">self</span>, purposes: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;) -&gt; <span class="self">Self </span>{
+<a href=#326 id=326 data-nosnippet>326</a>        <span class="self">self</span>.retained_keys.extend(purposes);
+<a href=#327 id=327 data-nosnippet>327</a>        <span class="self">self
+<a href=#328 id=328 data-nosnippet>328</a>    </span>}
+<a href=#329 id=329 data-nosnippet>329</a>
+<a href=#330 id=330 data-nosnippet>330</a>    <span class="doccomment">/// Columns (`(table, column)`) holding secrets that are not marked as such by their name or by sealing (a
+<a href=#331 id=331 data-nosnippet>331</a>    /// pick-up code, a sign-in ceremony state): left out of a tenant's data export. Tables are the module's own.
+<a href=#332 id=332 data-nosnippet>332</a>    </span><span class="kw">pub fn </span>secret_columns(
+<a href=#333 id=333 data-nosnippet>333</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#334 id=334 data-nosnippet>334</a>        columns: <span class="kw">impl </span>IntoIterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)&gt;,
+<a href=#335 id=335 data-nosnippet>335</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#336 id=336 data-nosnippet>336</a>        <span class="self">self</span>.secret_columns.extend(columns);
+<a href=#337 id=337 data-nosnippet>337</a>        <span class="self">self
+<a href=#338 id=338 data-nosnippet>338</a>    </span>}
+<a href=#339 id=339 data-nosnippet>339</a>
+<a href=#340 id=340 data-nosnippet>340</a>    <span class="doccomment">/// Tables left out of a tenant's data export entirely (no rows, no row count): data the tenant's own
+<a href=#341 id=341 data-nosnippet>341</a>    /// administrators must not read, such as mail whose sender hid the recipient from them. Each table must be one
+<a href=#342 id=342 data-nosnippet>342</a>    /// the module's own [`relocation`](Self::relocation) policy declares, or the modules do not start. Splitting and
+<a href=#343 id=343 data-nosnippet>343</a>    /// merging tenants still follow that policy; the plan platform staff see lists every table with its row count,
+<a href=#344 id=344 data-nosnippet>344</a>    /// while the tenant's own view of its request leaves these tables out (no row count, conflict or warning). A
+<a href=#345 id=345 data-nosnippet>345</a>    /// table that `follow`s or is `handled_by` one of them (at any depth) is left out of the export and of that view
+<a href=#346 id=346 data-nosnippet>346</a>    /// without being listed here; a table `referenced` by one of them is left out of that view only (it is data of its
+<a href=#347 id=347 data-nosnippet>347</a>    /// own, such as accounts, and stays in the export). The other way round is not followed: an unexported table that
+<a href=#348 id=348 data-nosnippet>348</a>    /// is `handled_by` a table handled by the module itself (`custom`) leaves that table's own counts as they are.
+<a href=#349 id=349 data-nosnippet>349</a>    </span><span class="kw">pub fn </span>unexported_tables(<span class="kw-2">mut </span><span class="self">self</span>, tables: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;) -&gt; <span class="self">Self </span>{
+<a href=#350 id=350 data-nosnippet>350</a>        <span class="self">self</span>.unexported_tables.extend(tables);
+<a href=#351 id=351 data-nosnippet>351</a>        <span class="self">self
+<a href=#352 id=352 data-nosnippet>352</a>    </span>}
+<a href=#353 id=353 data-nosnippet>353</a>
+<a href=#354 id=354 data-nosnippet>354</a>    <span class="doccomment">/// The kinds of personal data the module holds and how long each is kept. The manifest is
+<a href=#355 id=355 data-nosnippet>355</a>    /// read again after `configure`, so periods may come from the module's configuration.
+<a href=#356 id=356 data-nosnippet>356</a>    </span><span class="kw">pub fn </span>retention(
+<a href=#357 id=357 data-nosnippet>357</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#358 id=358 data-nosnippet>358</a>        policies: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::privacy::RetentionPolicy&gt;,
+<a href=#359 id=359 data-nosnippet>359</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#360 id=360 data-nosnippet>360</a>        <span class="self">self</span>.retention.extend(policies);
+<a href=#361 id=361 data-nosnippet>361</a>        <span class="self">self
+<a href=#362 id=362 data-nosnippet>362</a>    </span>}
+<a href=#363 id=363 data-nosnippet>363</a>
+<a href=#364 id=364 data-nosnippet>364</a>    <span class="doccomment">/// Control-plane tables: shared across the platform, living only in the control database.
+<a href=#365 id=365 data-nosnippet>365</a>    /// Every other table of the module is tenant-level and must have `tenant_id`.
+<a href=#366 id=366 data-nosnippet>366</a>    </span><span class="kw">pub fn </span>control_plane_tables(<span class="kw-2">mut </span><span class="self">self</span>, tables: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;) -&gt; <span class="self">Self </span>{
+<a href=#367 id=367 data-nosnippet>367</a>        <span class="self">self</span>.control_plane_tables.extend(tables);
+<a href=#368 id=368 data-nosnippet>368</a>        <span class="self">self
+<a href=#369 id=369 data-nosnippet>369</a>    </span>}
+<a href=#370 id=370 data-nosnippet>370</a>
+<a href=#371 id=371 data-nosnippet>371</a>    <span class="doccomment">/// Why the module reaches data of tenants other than the one it is handed (`&lt;module&gt;.&lt;reason&gt;`): every
+<a href=#372 id=372 data-nosnippet>372</a>    /// cross-tenant call (`TenantDirectory::open_other_tenant`, `every_database`…) names one of these, and a reason
+<a href=#373 id=373 data-nosnippet>373</a>    /// not declared here is refused when the call runs. The list is the module's whole cross-tenant surface, in one
+<a href=#374 id=374 data-nosnippet>374</a>    /// place for review.
+<a href=#375 id=375 data-nosnippet>375</a>    </span><span class="kw">pub fn </span>cross_tenant(
+<a href=#376 id=376 data-nosnippet>376</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#377 id=377 data-nosnippet>377</a>        reasons: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::tenancy::CrossTenant&gt;,
+<a href=#378 id=378 data-nosnippet>378</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#379 id=379 data-nosnippet>379</a>        <span class="self">self</span>.cross_tenant.extend(reasons);
+<a href=#380 id=380 data-nosnippet>380</a>        <span class="self">self
+<a href=#381 id=381 data-nosnippet>381</a>    </span>}
+<a href=#382 id=382 data-nosnippet>382</a>
+<a href=#383 id=383 data-nosnippet>383</a>    <span class="doccomment">/// Plan-based on / off features (`&lt;module&gt;.&lt;name&gt;`).
+<a href=#384 id=384 data-nosnippet>384</a>    </span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
+<a href=#385 id=385 data-nosnippet>385</a>    </span><span class="kw">pub fn </span>features(
+<a href=#386 id=386 data-nosnippet>386</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#387 id=387 data-nosnippet>387</a>        features: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::entitlement::Feature&gt;,
+<a href=#388 id=388 data-nosnippet>388</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#389 id=389 data-nosnippet>389</a>        <span class="self">self</span>.features.extend(features);
+<a href=#390 id=390 data-nosnippet>390</a>        <span class="self">self
+<a href=#391 id=391 data-nosnippet>391</a>    </span>}
+<a href=#392 id=392 data-nosnippet>392</a>
+<a href=#393 id=393 data-nosnippet>393</a>    <span class="doccomment">/// Plan-based quotas (`&lt;module&gt;.&lt;name&gt;`). A real counter for a quota is registered at start with
+<a href=#394 id=394 data-nosnippet>394</a>    /// [`StartContext::usage_counter`](super::StartContext::usage_counter).
+<a href=#395 id=395 data-nosnippet>395</a>    </span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
+<a href=#396 id=396 data-nosnippet>396</a>    </span><span class="kw">pub fn </span>limits(<span class="kw-2">mut </span><span class="self">self</span>, limits: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::entitlement::Limit&gt;) -&gt; <span class="self">Self </span>{
+<a href=#397 id=397 data-nosnippet>397</a>        <span class="self">self</span>.limits.extend(limits);
+<a href=#398 id=398 data-nosnippet>398</a>        <span class="self">self
+<a href=#399 id=399 data-nosnippet>399</a>    </span>}
+<a href=#400 id=400 data-nosnippet>400</a>    <span class="attr">#[cfg(not(feature = <span class="string">"unstable"</span>))]
+<a href=#401 id=401 data-nosnippet>401</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>limits(
+<a href=#402 id=402 data-nosnippet>402</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#403 id=403 data-nosnippet>403</a>        limits: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::entitlement::Limit&gt;,
+<a href=#404 id=404 data-nosnippet>404</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#405 id=405 data-nosnippet>405</a>        <span class="self">self</span>.limits.extend(limits);
+<a href=#406 id=406 data-nosnippet>406</a>        <span class="self">self
+<a href=#407 id=407 data-nosnippet>407</a>    </span>}
+<a href=#408 id=408 data-nosnippet>408</a>
+<a href=#409 id=409 data-nosnippet>409</a>    <span class="doccomment">/// The module's permissions, named `&lt;module&gt;.&lt;action&gt;`. A released permission is a contract: renaming it makes
+<a href=#410 id=410 data-nosnippet>410</a>    /// roles that hold the old name lose access.
+<a href=#411 id=411 data-nosnippet>411</a>    </span><span class="kw">pub fn </span>permissions(<span class="kw-2">mut </span><span class="self">self</span>, permissions: <span class="kw">impl </span>IntoIterator&lt;Item = Permission&gt;) -&gt; <span class="self">Self </span>{
+<a href=#412 id=412 data-nosnippet>412</a>        <span class="self">self</span>.permissions.extend(permissions);
+<a href=#413 id=413 data-nosnippet>413</a>        <span class="self">self
+<a href=#414 id=414 data-nosnippet>414</a>    </span>}
+<a href=#415 id=415 data-nosnippet>415</a>
+<a href=#416 id=416 data-nosnippet>416</a>    <span class="doccomment">/// Feature flags (`&lt;module&gt;.&lt;name&gt;`): a new feature turned on for a few tenants or a share of users first, then
+<a href=#417 id=417 data-nosnippet>417</a>    /// widened (`FeatureFlags::enabled`). Asking about a flag no module declares is an error. Not a plan feature:
+<a href=#418 id=418 data-nosnippet>418</a>    /// what a tenant buys is [`features`](Self::features).
+<a href=#419 id=419 data-nosnippet>419</a>    </span><span class="attr">#[autoxide_macros::unstable_pub]
+<a href=#420 id=420 data-nosnippet>420</a>    </span><span class="kw">pub fn </span>flags(<span class="kw-2">mut </span><span class="self">self</span>, flags: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::ops::flags::Flag&gt;) -&gt; <span class="self">Self </span>{
+<a href=#421 id=421 data-nosnippet>421</a>        <span class="self">self</span>.flags.extend(flags);
+<a href=#422 id=422 data-nosnippet>422</a>        <span class="self">self
+<a href=#423 id=423 data-nosnippet>423</a>    </span>}
+<a href=#424 id=424 data-nosnippet>424</a>
+<a href=#425 id=425 data-nosnippet>425</a>    <span class="doccomment">/// Importers (`&lt;module&gt;.&lt;kind&gt;`): the module takes rows from CSV / Excel files through the kernel's bulk import
+<a href=#426 id=426 data-nosnippet>426</a>    /// (`POST /api/v1/kernel/imports`). Each needs a handler registered at start (`StartContext::import_handler`).
+<a href=#427 id=427 data-nosnippet>427</a>    </span><span class="attr">#[autoxide_macros::unstable_pub]
+<a href=#428 id=428 data-nosnippet>428</a>    </span><span class="kw">pub fn </span>importers(
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#430 id=430 data-nosnippet>430</a>        importers: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::ops::imports::Importer&gt;,
+<a href=#431 id=431 data-nosnippet>431</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#432 id=432 data-nosnippet>432</a>        <span class="self">self</span>.importers.extend(importers);
+<a href=#433 id=433 data-nosnippet>433</a>        <span class="self">self
+<a href=#434 id=434 data-nosnippet>434</a>    </span>}
+<a href=#435 id=435 data-nosnippet>435</a>
+<a href=#436 id=436 data-nosnippet>436</a>    <span class="doccomment">/// Pairs of permissions one person should not hold together (separation of duties). Every permission
+<a href=#437 id=437 data-nosnippet>437</a>    /// named must exist (of any module). Saving a role that holds both is allowed but warned about.
+<a href=#438 id=438 data-nosnippet>438</a>    </span><span class="attr">#[autoxide_macros::unstable_pub]
+<a href=#439 id=439 data-nosnippet>439</a>    </span><span class="kw">pub fn </span>conflicts(
+<a href=#440 id=440 data-nosnippet>440</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#441 id=441 data-nosnippet>441</a>        conflicts: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::access::PermissionConflict&gt;,
+<a href=#442 id=442 data-nosnippet>442</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#443 id=443 data-nosnippet>443</a>        <span class="self">self</span>.conflicts.extend(conflicts);
+<a href=#444 id=444 data-nosnippet>444</a>        <span class="self">self
+<a href=#445 id=445 data-nosnippet>445</a>    </span>}
+<a href=#446 id=446 data-nosnippet>446</a>
+<a href=#447 id=447 data-nosnippet>447</a>    <span class="doccomment">/// The events the module emits. A module with events creates its `&lt;module&gt;_events` table (`migration::helper_tables`) and
+<a href=#448 id=448 data-nosnippet>448</a>    /// records events with the `Outbox` from [`StartContext::kernel`](super::StartContext::kernel).
+<a href=#449 id=449 data-nosnippet>449</a>    </span><span class="kw">pub fn </span>events(<span class="kw-2">mut </span><span class="self">self</span>, events: <span class="kw">impl </span>IntoIterator&lt;Item = EventInfo&gt;) -&gt; <span class="self">Self </span>{
+<a href=#450 id=450 data-nosnippet>450</a>        <span class="self">self</span>.events.extend(events);
+<a href=#451 id=451 data-nosnippet>451</a>        <span class="self">self
+<a href=#452 id=452 data-nosnippet>452</a>    </span>}
+<a href=#453 id=453 data-nosnippet>453</a>
+<a href=#454 id=454 data-nosnippet>454</a>    <span class="doccomment">/// Lifecycle events of the object kinds the module owns; each event must be one of the module's own
+<a href=#455 id=455 data-nosnippet>455</a>    /// [`events`](Self::events).
+<a href=#456 id=456 data-nosnippet>456</a>    </span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
+<a href=#457 id=457 data-nosnippet>457</a>    </span><span class="kw">pub fn </span>resource_events(
+<a href=#458 id=458 data-nosnippet>458</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#459 id=459 data-nosnippet>459</a>        events: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::resource::ResourceEvent&gt;,
+<a href=#460 id=460 data-nosnippet>460</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#461 id=461 data-nosnippet>461</a>        <span class="self">self</span>.resource_events.extend(events);
+<a href=#462 id=462 data-nosnippet>462</a>        <span class="self">self
+<a href=#463 id=463 data-nosnippet>463</a>    </span>}
+<a href=#464 id=464 data-nosnippet>464</a>
+<a href=#465 id=465 data-nosnippet>465</a>    <span class="doccomment">/// Periodic schedules: each puts a job of a kind the module runs (registered at start with
+<a href=#466 id=466 data-nosnippet>466</a>    /// [`StartContext::job`](super::StartContext::job)) on the queue after every interval.
+<a href=#467 id=467 data-nosnippet>467</a>    </span><span class="kw">pub fn </span>schedules(<span class="kw-2">mut </span><span class="self">self</span>, schedules: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::job::Schedule&gt;) -&gt; <span class="self">Self </span>{
+<a href=#468 id=468 data-nosnippet>468</a>        <span class="self">self</span>.schedules.extend(schedules);
+<a href=#469 id=469 data-nosnippet>469</a>        <span class="self">self
+<a href=#470 id=470 data-nosnippet>470</a>    </span>}
+<a href=#471 id=471 data-nosnippet>471</a>
+<a href=#472 id=472 data-nosnippet>472</a>    <span class="doccomment">/// Deprecated endpoints and tools: marked in OpenAPI, answered with `Deprecation` / `Sunset` /
+<a href=#473 id=473 data-nosnippet>473</a>    /// `Link` headers.
+<a href=#474 id=474 data-nosnippet>474</a>    </span><span class="kw">pub fn </span>deprecations(
+<a href=#475 id=475 data-nosnippet>475</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#476 id=476 data-nosnippet>476</a>        deprecations: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::http::Deprecation&gt;,
+<a href=#477 id=477 data-nosnippet>477</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#478 id=478 data-nosnippet>478</a>        <span class="self">self</span>.deprecations.extend(deprecations);
+<a href=#479 id=479 data-nosnippet>479</a>        <span class="self">self
+<a href=#480 id=480 data-nosnippet>480</a>    </span>}
+<a href=#481 id=481 data-nosnippet>481</a>
+<a href=#482 id=482 data-nosnippet>482</a>    <span class="doccomment">/// GraphQL relations: fields added to the types projected from the module's OpenAPI schemas that
+<a href=#483 id=483 data-nosnippet>483</a>    /// follow an id to records of a list operation, loaded in batches. Optional: every REST operation is in the
+<a href=#484 id=484 data-nosnippet>484</a>    /// GraphQL schema without declaring anything.
+<a href=#485 id=485 data-nosnippet>485</a>    </span><span class="kw">pub fn </span>graphql(
+<a href=#486 id=486 data-nosnippet>486</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#487 id=487 data-nosnippet>487</a>        relations: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::graphql::Relation&gt;,
+<a href=#488 id=488 data-nosnippet>488</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#489 id=489 data-nosnippet>489</a>        <span class="self">self</span>.graphql.extend(relations);
+<a href=#490 id=490 data-nosnippet>490</a>        <span class="self">self
+<a href=#491 id=491 data-nosnippet>491</a>    </span>}
+<a href=#492 id=492 data-nosnippet>492</a>
+<a href=#493 id=493 data-nosnippet>493</a>    <span class="doccomment">/// Translations of the module's error codes and texts for `language`, as JSON, usually
+<a href=#494 id=494 data-nosnippet>494</a>    /// `.translation("vi", include_str!("../locales/vi.json"))`. Every error `code` of the module must have one
+<a href=#495 id=495 data-nosnippet>495</a>    /// (`cargo xtask check` verifies this).
+<a href=#496 id=496 data-nosnippet>496</a>    </span><span class="kw">pub fn </span>translation(<span class="kw-2">mut </span><span class="self">self</span>, language: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, json: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str) -&gt; <span class="self">Self </span>{
+<a href=#497 id=497 data-nosnippet>497</a>        <span class="self">self</span>.translations.push((language, json));
+<a href=#498 id=498 data-nosnippet>498</a>        <span class="self">self
+<a href=#499 id=499 data-nosnippet>499</a>    </span>}
+<a href=#500 id=500 data-nosnippet>500</a>
+<a href=#501 id=501 data-nosnippet>501</a>    <span class="doccomment">/// The page that documents the module's error codes, an absolute `http(s)` URL without `#`, e.g.
+<a href=#502 id=502 data-nosnippet>502</a>    /// `https://example.com/docs/errors`. The `type` of a problem whose `code` is the module's (`&lt;module&gt;.…`) becomes
+<a href=#503 id=503 data-nosnippet>503</a>    /// `&lt;url&gt;#&lt;code&gt;`, so the page needs an anchor per code. Without it, `type` points at Autoxide's error catalog,
+<a href=#504 id=504 data-nosnippet>504</a>    /// which only lists the codes of the modules in Autoxide's repository. A malformed URL is a startup error.
+<a href=#505 id=505 data-nosnippet>505</a>    </span><span class="kw">pub fn </span>error_docs(<span class="kw-2">mut </span><span class="self">self</span>, url: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str) -&gt; <span class="self">Self </span>{
+<a href=#506 id=506 data-nosnippet>506</a>        <span class="self">self</span>.error_docs = <span class="prelude-val">Some</span>(url);
+<a href=#507 id=507 data-nosnippet>507</a>        <span class="self">self
+<a href=#508 id=508 data-nosnippet>508</a>    </span>}
+<a href=#509 id=509 data-nosnippet>509</a>
+<a href=#510 id=510 data-nosnippet>510</a>    <span class="doccomment">/// The declared error page ([`error_docs`](Self::error_docs)).
+<a href=#511 id=511 data-nosnippet>511</a>    </span><span class="kw">pub fn </span>declared_error_docs(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
+<a href=#512 id=512 data-nosnippet>512</a>        <span class="self">self</span>.error_docs
+<a href=#513 id=513 data-nosnippet>513</a>    }
+<a href=#514 id=514 data-nosnippet>514</a>
+<a href=#515 id=515 data-nosnippet>515</a>    <span class="doccomment">/// Sub-area groups and menu items for the UI.
+<a href=#516 id=516 data-nosnippet>516</a>    </span><span class="attr">#[autoxide_macros::unstable_pub]
+<a href=#517 id=517 data-nosnippet>517</a>    </span><span class="kw">pub fn </span>navigation(<span class="kw-2">mut </span><span class="self">self</span>, navigation: Navigation) -&gt; <span class="self">Self </span>{
+<a href=#518 id=518 data-nosnippet>518</a>        <span class="self">self</span>.navigation = navigation;
+<a href=#519 id=519 data-nosnippet>519</a>        <span class="self">self
+<a href=#520 id=520 data-nosnippet>520</a>    </span>}
+<a href=#521 id=521 data-nosnippet>521</a>
+<a href=#522 id=522 data-nosnippet>522</a>    <span class="doccomment">/// How each tenant-level table travels when a branch is split off into a tenant of its own or two tenants are
+<a href=#523 id=523 data-nosnippet>523</a>    /// merged: every table with a `tenant_id`, once. A split or merge is blocked
+<a href=#524 id=524 data-nosnippet>524</a>    /// (`tenancy.relocation_table_undeclared`) while a module has a table that is neither declared nor known to the
+<a href=#525 id=525 data-nosnippet>525</a>    /// kernel for certain; see [`Relocation`](crate::tenancy::Relocation).
+<a href=#526 id=526 data-nosnippet>526</a>    </span><span class="kw">pub fn </span>relocation(<span class="kw-2">mut </span><span class="self">self</span>, relocation: <span class="kw">crate</span>::tenancy::Relocation) -&gt; <span class="self">Self </span>{
+<a href=#527 id=527 data-nosnippet>527</a>        <span class="self">self</span>.relocation = relocation;
+<a href=#528 id=528 data-nosnippet>528</a>        <span class="self">self
+<a href=#529 id=529 data-nosnippet>529</a>    </span>}
+<a href=#530 id=530 data-nosnippet>530</a>
+<a href=#531 id=531 data-nosnippet>531</a>    <span class="doccomment">/// Declarations of the experimental tier: their shape may change in a minor
+<a href=#532 id=532 data-nosnippet>532</a>    /// release. Needs the feature `unstable`.
+<a href=#533 id=533 data-nosnippet>533</a>    </span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
+<a href=#534 id=534 data-nosnippet>534</a>    </span><span class="kw">pub fn </span>unstable(<span class="kw-2">mut </span><span class="self">self</span>, build: <span class="kw">impl </span>FnOnce(UnstableManifest) -&gt; UnstableManifest) -&gt; <span class="self">Self </span>{
+<a href=#535 id=535 data-nosnippet>535</a>        <span class="self">self</span>.unstable = build(<span class="self">self</span>.unstable);
+<a href=#536 id=536 data-nosnippet>536</a>        <span class="self">self
+<a href=#537 id=537 data-nosnippet>537</a>    </span>}
+<a href=#538 id=538 data-nosnippet>538</a>}
+<a href=#539 id=539 data-nosnippet>539</a>
+<a href=#540 id=540 data-nosnippet>540</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>Manifest {
+<a href=#541 id=541 data-nosnippet>541</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
+<a href=#542 id=542 data-nosnippet>542</a>        formatter
+<a href=#543 id=543 data-nosnippet>543</a>            .debug_struct(<span class="string">"Manifest"</span>)
+<a href=#544 id=544 data-nosnippet>544</a>            .field(<span class="string">"name"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.name)
+<a href=#545 id=545 data-nosnippet>545</a>            .field(<span class="string">"stability"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.stability)
+<a href=#546 id=546 data-nosnippet>546</a>            .finish_non_exhaustive()
+<a href=#547 id=547 data-nosnippet>547</a>    }
+<a href=#548 id=548 data-nosnippet>548</a>}
+<a href=#549 id=549 data-nosnippet>549</a>
+<a href=#550 id=550 data-nosnippet>550</a><span class="doccomment">/// The experimental part of a [`Manifest`]: concepts whose shape may still change in a minor release.
+<a href=#551 id=551 data-nosnippet>551</a></span><span class="attr">#[derive(Clone, Default)]
+<a href=#552 id=552 data-nosnippet>552</a></span><span class="kw">pub struct </span>UnstableManifest {
+<a href=#553 id=553 data-nosnippet>553</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) sync_resources: Vec&lt;<span class="kw">crate</span>::sync::SyncResource&gt;,
+<a href=#554 id=554 data-nosnippet>554</a>}
+<a href=#555 id=555 data-nosnippet>555</a>
+<a href=#556 id=556 data-nosnippet>556</a><span class="comment">// Chỉ có khi bật `unstable`: tắt feature thì module không khai được gì ở đây, kernel vẫn đọc các trường (rỗng).
+<a href=#557 id=557 data-nosnippet>557</a></span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
+<a href=#558 id=558 data-nosnippet>558</a></span><span class="kw">impl </span>UnstableManifest {
+<a href=#559 id=559 data-nosnippet>559</a>    <span class="doccomment">/// Record kinds an offline app can sync: the module creates its `&lt;module&gt;_changes` table
+<a href=#560 id=560 data-nosnippet>560</a>    /// (`sync::create_table`, `sync::create_record_index`) in its migration and records changes with the `SyncLog` in the write transaction.
+<a href=#561 id=561 data-nosnippet>561</a>    </span><span class="kw">pub fn </span>sync_resources(
+<a href=#562 id=562 data-nosnippet>562</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#563 id=563 data-nosnippet>563</a>        resources: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::sync::SyncResource&gt;,
+<a href=#564 id=564 data-nosnippet>564</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#565 id=565 data-nosnippet>565</a>        <span class="self">self</span>.sync_resources.extend(resources);
+<a href=#566 id=566 data-nosnippet>566</a>        <span class="self">self
+<a href=#567 id=567 data-nosnippet>567</a>    </span>}
+<a href=#568 id=568 data-nosnippet>568</a>}
+<a href=#569 id=569 data-nosnippet>569</a>
+<a href=#570 id=570 data-nosnippet>570</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>UnstableManifest {
+<a href=#571 id=571 data-nosnippet>571</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
+<a href=#572 id=572 data-nosnippet>572</a>        formatter.debug_struct(<span class="string">"UnstableManifest"</span>).finish_non_exhaustive()
+<a href=#573 id=573 data-nosnippet>573</a>    }
+<a href=#574 id=574 data-nosnippet>574</a>}
+</code></pre></div></section></main></body></html>

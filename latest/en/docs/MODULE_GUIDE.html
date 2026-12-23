@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.4.0</title>
+        <title>Writing a module - Autoxide documentation v0.5.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-ad77d4e8.js";
+            window.path_to_searchindex_js = "../searchindex-6e455604.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-45bb1520.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.4.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.4.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.4.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.5.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.5.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
 </tbody>
 </table>
 </div>
@@ -477,6 +477,61 @@ travel; their rows stay under the old tenant’s id.</p>
 <span class="boring">}</span></code></pre>
 <p>Rows keep their primary keys; only <code>tenant_id</code> changes. A child row holds its parent’s id with or without a foreign key;
 the migrations create the child table after its parent.</p>
+<p><strong>What the branch uses but does not hold.</strong> <code>by_org</code> and <code>follow</code> move what is inside the branch. Three more cases, all
+about a split (on a merge every row goes):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>The rows</th><th>Declare</th><th>On a split</th></tr>
+</thead>
+<tbody>
+<tr><td>A catalog, author profiles… kept at a unit above and used below</td><td><code>.shared_tree_from_above("shop_category", "parent_id", &amp;[("shop_product", "category_id")])</code>, or <code>shared_from_above</code> for a flat table</td><td>The rows above the branch that a row which goes points to are copied, with the rows above them in the tree. Nothing else comes</td></tr>
+<tr><td>A block list, limits… set at a unit above and binding below</td><td><code>.binding_below(&amp;["shop_block"])</code></td><td>Every row above the branch is copied: the split lifts no restriction</td></tr>
+<tr><td>Rows about a record of any module (<code>record</code>: <code>blog.post:&lt;uuid&gt;</code>, or <code>user_id</code>)</td><td><code>.by_record("shop_comment", "record")</code></td><td>They go with the record, and are copied when it is</td></tr>
+<tr><td>Things several rows use (media)</td><td><code>.held_by("shop_media", "shop_media_use", "media_id")</code></td><td>A thing goes with the last row using it. While a row that stays uses it, it is copied. One nothing that goes uses stays</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>A copy keeps its primary key; its <code>org_id</code> becomes the root unit of the new tenant (<code>NULL</code> stays <code>NULL</code>). The source’s
+row does not change. Rows that <code>follow</code> a copied row are copied. The plan counts copies as <code>kept</code>.</li>
+<li>Use <code>(tenant_id, id)</code> as the primary key of such tables. With <code>id</code> alone, two branches that share a row cannot be split
+into the same database (plan conflict <code>taken</code>).</li>
+<li>Two rows that would hold one unique key at the new root (<code>(tenant_id, org_id, slug)</code>) are a <code>unique</code> conflict: the
+operator renames or deletes one.</li>
+<li>A row of another branch is never copied: the plan warns <code>relocation_shared_elsewhere</code>.</li>
+<li>A record key without a UUID (<code>blog.page:home</code>) tells nothing: its rows stay (<code>relocation_records_unknown</code>).</li>
+</ul>
+<p><strong>Files.</strong> Attach a file to the record that shows it (<code>autoxide_files::api::Attachments</code>), even when the record also has
+a <code>file_id</code> column: <code>files</code> moves and copies by attachment, and a file nobody attached stays with the source tenant. The
+file id does not change, so the column stays right. Do not store a public address: ask <code>Files::public_files</code> (an address
+given out before the split still works).</p>
+<p><strong>Jobs that wait</strong> (<code>EnqueueOptions::run_at</code>, retries). Due jobs run before anything is copied; the others go nowhere by
+themselves. Declare every kind the module queues for a tenant, those meant to run at once too (a failed attempt waits):</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>.follow_jobs("blog.publish", "post_id", "blog_post") // the payload's `post_id` is `blog_post.id`: runs where the post is
+// Only prepares the tenant's own copy of the row (scan, thumbnail): a copied row takes a copy of the job along.
+.copy_jobs("blog.draw_cover", "post_id", "blog_post")
+.stay_jobs(&amp;["blog.refresh_report"])                 // work of the whole tenant: stays on a split, goes on a merge
+.ephemeral_jobs(&amp;["blog.expire_draft"])              // about data that goes nowhere: never runs after a merge (`relocation_jobs_left_out`)
+<span class="boring">}</span></code></pre>
+<p>Each runs once, at its time, never while the split or merge is under way. When the record is only copied, the job stays
+with the source tenant (<code>copy_jobs</code> aside). On a merge a job whose
+<code>unique_key</code> a waiting job of the receiving tenant holds is dropped as the same work. A kind nobody declares stays on a
+split and never runs after a merge; the plan warns (<code>relocation_jobs_undeclared</code>) and <code>relocation_violations</code> names it.
+The handler finds its record under the tenant of the job (<code>JobContext::tenant</code>), never under a tenant id in the payload.</p>
+<p><strong>Links in mails already sent.</strong> The token names the tenant that issued it. For a link that must keep working (unsubscribe,
+withdraw a consent, a shared download) look in every tenant of <code>TenantDirectory::link_tenants</code>:</p>
+<ul>
+<li>a token whose hash is stored: the row moved or was copied with its table; the first tenant that has the hash is the one;</li>
+<li>a signed token: verify it once with the keys of <code>link.issued_by()</code>, then look for the record it names. Sign the time of
+issue too and pass it to <code>issued_at</code>, so a token issued after a split never reaches the new tenant.</li>
+</ul>
+<p>After a merge the answer is exact. After a split a row that was <em>copied</em> is found at the source tenant first; a refusal
+that must bind both sides goes through all the tenants instead of stopping, then
+calls <code>ensure_complete</code>, which fails while one of them does not serve (the sender tries again). Keep <code>resolve_link_token</code> for links that sign
+someone in, reset a password or accept an invitation: they end with the tenant that issued them.</p>
 <p><strong>One row per tenant</strong> (a state, a lock row, totals; unique key: <code>tenant_id</code> alone): on a split <code>OnSplit::Copy</code> or
 <code>OnSplit::Stay</code>. On a merge the row moves when the receiving tenant has none. When both have one:</p>
 <div class="table-wrapper">
@@ -517,12 +572,15 @@ unit the merged tenant becomes) or brings it turned off, <code>leave_out</code> 
 coming, <code>warn</code> tells the operator in the plan. When leaving a row behind does harm (a ban would be lifted), refuse the
 merge in <code>refusals</code> and say what to do first. <code>webhooks</code> and <code>auth</code> do this. <code>ephemeral</code> tables need nothing. The hook is
 asked for the plan, at the end of the freeze step and by the copy, and must depend on the rows of the two tenants alone;
-an answer that does not fit the tables ends the run with nothing copied.</p>
+an answer that does not fit the tables ends the run with nothing copied. When the receiving tenant’s own row must change
+because of what arrived (a file both have, hidden by a record of the merged tenant), do it in <code>complete_merge</code>, in the
+transaction of the copy; never widen anything there. <code>files</code> does this.</p>
 <p><strong>A split must not lift a restriction.</strong> Rows travel by unit, so one that binds the people of the branch from outside it
-(a ban held at a unit above) stays behind. Write it for the new tenant in <code>RelocationCheck::complete_split</code>: it gets the
-new tenant’s handle in the transaction of the copy, once the rows of the branch are there, and
-<code>RelocationContext::moved</code> tells which units and rows go. The other way round, <code>keep_on_split</code> keeps at the old tenant a
-restriction held in the branch, before the clean step deletes the branch’s rows. <code>split_warnings</code> tells the operator in the
+stays behind. When it is a row of a unit above the branch, declare the table <code>binding_below</code>. For the rest (a ban that
+comes from a role held elsewhere), write it for the new tenant in <code>RelocationCheck::complete_split</code>: it gets the new
+tenant’s handle in the transaction of the copy, once the rows of the branch are there, and <code>RelocationContext::moved</code>
+tells which units and rows go, <code>leaves</code> which of them the source keeps no row of. The other way round, <code>keep_on_split</code>
+keeps at the old tenant a restriction held in the branch, before the clean step deletes the branch’s rows. <code>split_warnings</code> tells the operator in the
 plan. <code>auth</code> does all three.</p>
 <p>Two tenants that grew apart can hold the same built-in row under a unique name (an <code>admin</code> role): a merge would stop on a
 <code>unique</code> conflict. Declare <code>.merge_remap("x_roles", &amp;[("x_members", "role_id")], hook)</code>: on a merge, the <code>MergeRemap</code>
@@ -718,7 +776,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
 <p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
@@ -788,6 +846,46 @@ do without: if a module publishes it after you asked and found nothing, the star
 <p><strong>Records others attach things to</strong> (<code>autoxide_kernel::unstable::resource</code>): <code>context.resource_type("shop.item", resolver)</code> (exists, public, title, path, <code>Resource::image</code>; <code>resolve_many</code>, <code>has_children</code>, <code>children</code> have defaults);
 <code>Manifest::resource_events</code> maps your events to <code>ResourceChange::Closed</code> / <code>Removed</code>;
 <code>context.badge_source(kind, &amp;["seller"], resolver)</code> gives author badges (stable codes).</p>
+<p><strong>Files on your records</strong> (<code>autoxide_files::api</code>, stable). <code>Attachments</code> links uploaded files to a record
+(<code>&lt;module&gt;.&lt;kind&gt;:&lt;id&gt;</code>). <code>Files::public_files</code> gives the addresses of public ones, up to 200 per call; for an image also
+its width and height and the thumbnails that exist, narrowest first, enough for a <code>srcset</code> (do not guess <code>?variant=</code>
+addresses: a small or animated image has none). When the record goes, or its content
+must come down, detaching is not enough: a public file stays open at its address. Keep a <code>RecordFiles</code> in the service
+(<code>RecordFiles::new(context)</code> in <code>start</code>, <code>RecordFiles::dormant(context)</code> in <code>dormant</code>):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>When</th><th>Call</th></tr>
+</thead>
+<tbody>
+<tr><td>The record is deleted for good; a person asks for their data to be erased</td><td><code>withdraw(&amp;tenant, actor, &amp;record, Which::All)</code>, or <code>Which::Only(&amp;[portrait])</code></td></tr>
+<tr><td>A complaint or an authority’s order, the record stays</td><td><code>hide(…)</code>, then <code>show(…)</code> to undo it</td></tr>
+<tr><td>The record goes to the trash; it is restored</td><td><code>hide(…)</code>; <code>show(…)</code>, unless something else still hides the record. Its files come back as they were</td></tr>
+<tr><td>The order covers a file another record also shows</td><td><code>hide(…, Which::Only(&amp;result.still_public))</code></td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>It needs no permission on the files and works on your module’s own records only: check the caller’s right to the record
+first. In a job or event receiver the actor is <code>Actor::system()</code>.</li>
+<li>It has its own transaction (never call it inside yours), so your change can commit and the call still fail. Queue a job in
+the SAME transaction as the change; it is retried until it succeeds. The job carries the record’s id, not the call: its
+handler reads the record as it is now, then calls <code>withdraw</code> (deleted for good), <code>hide</code> (hidden for any reason, or in the
+trash) or <code>show</code>, and after <code>show</code> reads it once more and calls <code>hide</code> if it was hidden meanwhile. A late job then never
+reopens a record hidden since. Make the call right after the commit too if the files must close at once.</li>
+<li>For a deletion, a <code>Removed</code> event (<code>Manifest::resource_events</code>) does the same with no job: <code>files</code> withdraws the record
+when the event arrives. Emit it when the record is deleted for good, not when it goes to the trash.</li>
+<li>After <code>attach</code>, read the record again: if it was deleted or hidden meanwhile, <code>withdraw</code> or <code>hide</code>.</li>
+<li>A file its uploader made public on their own, even before attaching it, comes down with the record. The audit log says
+why, and someone who still may can make a withdrawn file public again.</li>
+<li>A record whose id is a user’s own id is withdrawn by <code>files</code> when the account is deleted: leave it out of your
+account-deletion handler.</li>
+<li>Attach every file a record shows: a record that only stores a file’s id does not keep it public.</li>
+<li>Mark the route or job that takes content down <code>allowed_while_read_only()</code> (<a href="#work-that-must-run-while-a-tenant-is-read-only">below</a>),
+not the one that shows it again.</li>
+<li>This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
+the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
+</ul>
 <p><strong>Only verified accounts may do it</strong> (publish a post, a comment). Ask the account module through the kernel, right
 before the write; the phone number itself is never given:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
@@ -1090,10 +1188,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.4.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.5.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
 <a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a>).</p>

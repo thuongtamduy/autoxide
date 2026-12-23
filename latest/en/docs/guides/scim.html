@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Syncing staff from your identity provider (SCIM 2.0) - Autoxide documentation v0.4.0</title>
+        <title>Syncing staff from your identity provider (SCIM 2.0) - Autoxide documentation v0.5.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-ad77d4e8.js";
+            window.path_to_searchindex_js = "../../searchindex-6e455604.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-45bb1520.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.4.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -289,8 +289,8 @@ must be able to give every role the group’s rules give). If you become the vou
 first (password, sessions, API keys, passkeys, two-step setup, sign-in links); a changed email answers
 <code>409 auth.scim_member_email_changed</code>. Being voucher counts for all the account’s groups.</li>
 <li>An email sent with an administrator’s token makes that token’s creator the voucher at once.</li>
-<li>Email or link changing mid-sync: the sync restarts; persistently <code>409 auth.scim_link_changed</code>, and the provider
-retries.</li>
+<li>Email, link, groups or roles changing mid-sync: the sync restarts; persistently
+<code>409 auth.scim_link_changed</code>, and the provider retries.</li>
 </ul>
 <h2 id="5-supported"><a class="header" href="#5-supported">5. Supported</a></h2>
 <ul>

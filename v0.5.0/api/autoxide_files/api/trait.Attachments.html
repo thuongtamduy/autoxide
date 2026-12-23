@@ -1,0 +1,126 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Files attached to records of other modules. The `files` module publishes `dyn Attachments`; a module that owns records (orders, cases…) uses it so its records carry files without each module inventing its own way."><title>Attachments in autoxide_files::api - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="autoxide_files" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc trait"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Attachments</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../autoxide_files/index.html">autoxide_<wbr>files</a><span class="version">0.5.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Attachments</a></h2><h3><a href="#required-methods">Required Methods</a></h3><ul class="block"><li><a href="#tymethod.attach" title="attach">attach</a></li><li><a href="#tymethod.detach" title="detach">detach</a></li><li><a href="#tymethod.list" title="list">list</a></li><li><a href="#tymethod.open" title="open">open</a></li></ul><h3><a href="#implementors">Implementors</a></h3></section><div id="rustdoc-modnav"><h2><a href="index.html">In autoxide_<wbr>files::<wbr>api</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">autoxide_files</a>::<wbr><a href="index.html">api</a></div><h1>Trait <span class="trait">Attachments</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/autoxide_files/api.rs.html#329-368">Source</a> </span></div><pre class="rust item-decl"><code>pub trait Attachments: <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Sync.html" title="trait core::marker::Sync">Sync</a> {
+    // Required methods
+    fn <a href="#tymethod.attach" class="fn">attach</a>&lt;'life0, 'life1, 'life2, 'life3, 'async_trait&gt;(
+        &amp;'life0 self,
+        tenant: &amp;'life1 <a class="struct" href="../../autoxide_kernel/data/tenancy/struct.TenantContext.html" title="struct autoxide_kernel::data::tenancy::TenantContext">TenantContext</a>,
+        principal: &amp;'life2 <a class="struct" href="../../autoxide_kernel/security/access/struct.Principal.html" title="struct autoxide_kernel::security::access::Principal">Principal</a>,
+        record: &amp;'life3 <a class="struct" href="struct.RecordKey.html" title="struct autoxide_files::api::RecordKey">RecordKey</a>,
+        file_id: Uuid,
+    ) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="struct.FileInfo.html" title="struct autoxide_files::api::FileInfo">FileInfo</a>, <a class="struct" href="../../autoxide_kernel/error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;
+       <span class="where">where Self: 'async_trait,
+             'life0: 'async_trait,
+             'life1: 'async_trait,
+             'life2: 'async_trait,
+             'life3: 'async_trait</span>;
+<span class="item-spacer"></span>    fn <a href="#tymethod.detach" class="fn">detach</a>&lt;'life0, 'life1, 'life2, 'life3, 'async_trait&gt;(
+        &amp;'life0 self,
+        tenant: &amp;'life1 <a class="struct" href="../../autoxide_kernel/data/tenancy/struct.TenantContext.html" title="struct autoxide_kernel::data::tenancy::TenantContext">TenantContext</a>,
+        principal: &amp;'life2 <a class="struct" href="../../autoxide_kernel/security/access/struct.Principal.html" title="struct autoxide_kernel::security::access::Principal">Principal</a>,
+        record: &amp;'life3 <a class="struct" href="struct.RecordKey.html" title="struct autoxide_files::api::RecordKey">RecordKey</a>,
+        file_id: Uuid,
+    ) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, <a class="struct" href="../../autoxide_kernel/error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;
+       <span class="where">where Self: 'async_trait,
+             'life0: 'async_trait,
+             'life1: 'async_trait,
+             'life2: 'async_trait,
+             'life3: 'async_trait</span>;
+<span class="item-spacer"></span>    fn <a href="#tymethod.list" class="fn">list</a>&lt;'life0, 'life1, 'life2, 'life3, 'async_trait&gt;(
+        &amp;'life0 self,
+        tenant: &amp;'life1 <a class="struct" href="../../autoxide_kernel/data/tenancy/struct.TenantContext.html" title="struct autoxide_kernel::data::tenancy::TenantContext">TenantContext</a>,
+        record: &amp;'life2 <a class="struct" href="struct.RecordKey.html" title="struct autoxide_files::api::RecordKey">RecordKey</a>,
+        page: &amp;'life3 <a class="struct" href="../../autoxide_kernel/data/pagination/struct.PageRequest.html" title="struct autoxide_kernel::data::pagination::PageRequest">PageRequest</a>,
+    ) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="../../autoxide_kernel/data/pagination/struct.Page.html" title="struct autoxide_kernel::data::pagination::Page">Page</a>&lt;<a class="struct" href="struct.FileInfo.html" title="struct autoxide_files::api::FileInfo">FileInfo</a>&gt;, <a class="struct" href="../../autoxide_kernel/error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;
+       <span class="where">where Self: 'async_trait,
+             'life0: 'async_trait,
+             'life1: 'async_trait,
+             'life2: 'async_trait,
+             'life3: 'async_trait</span>;
+<span class="item-spacer"></span>    fn <a href="#tymethod.open" class="fn">open</a>&lt;'life0, 'life1, 'life2, 'async_trait&gt;(
+        &amp;'life0 self,
+        tenant: &amp;'life1 <a class="struct" href="../../autoxide_kernel/data/tenancy/struct.TenantContext.html" title="struct autoxide_kernel::data::tenancy::TenantContext">TenantContext</a>,
+        record: &amp;'life2 <a class="struct" href="struct.RecordKey.html" title="struct autoxide_files::api::RecordKey">RecordKey</a>,
+        file_id: Uuid,
+    ) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="struct.OpenedFile.html" title="struct autoxide_files::api::OpenedFile">OpenedFile</a>, <a class="struct" href="../../autoxide_kernel/error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;
+       <span class="where">where Self: 'async_trait,
+             'life0: 'async_trait,
+             'life1: 'async_trait,
+             'life2: 'async_trait</span>;
+}</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Files attached to records of other modules. The <code>files</code> module publishes <code>dyn Attachments</code>; a module that
+owns records (orders, cases…) uses it so its records carry files without each module inventing its own way.</p>
+<p>Who may see what:</p>
+<ul>
+<li><strong>The owning module decides access to its record.</strong> Before <a href="trait.Attachments.html#tymethod.list" title="method autoxide_files::api::Attachments::list"><code>list</code></a> or <a href="trait.Attachments.html#tymethod.open" title="method autoxide_files::api::Attachments::open"><code>open</code></a>,
+check that the caller may view the record; before <a href="trait.Attachments.html#tymethod.attach" title="method autoxide_files::api::Attachments::attach"><code>attach</code></a> or <a href="trait.Attachments.html#tymethod.detach" title="method autoxide_files::api::Attachments::detach"><code>detach</code></a>, that
+they may change it. <code>files</code> trusts that check: these calls read files of other uploaders.</li>
+<li><a href="trait.Attachments.html#tymethod.attach" title="method autoxide_files::api::Attachments::attach"><code>attach</code></a> also requires that <code>principal</code> may view the file under the rule of <code>files</code> (its
+uploader with <code>files.upload</code>, or <code>files.manage</code>), so nobody can reach someone else’s file by attaching it.</li>
+<li>The routes of <code>files</code> keep their own rule: <code>GET /api/v1/files?attached_to=…</code> lists only the files the caller
+could see anyway. Knowing a record key never grants access to a file.</li>
+</ul>
+<p>Lifecycle:</p>
+<ul>
+<li>A file moved to the trash disappears from <a href="trait.Attachments.html#tymethod.list" title="method autoxide_files::api::Attachments::list"><code>list</code></a> / <a href="trait.Attachments.html#tymethod.open" title="method autoxide_files::api::Attachments::open"><code>open</code></a> and comes back when
+restored; a file deleted for good loses its links.</li>
+<li>When the record is deleted for good, call <a href="struct.RecordFiles.html#method.withdraw" title="method autoxide_files::api::RecordFiles::withdraw"><code>RecordFiles::withdraw</code></a> (the owning module’s duty: otherwise its files stay attached, and public if they were). A
+module that declares a <a href="../../autoxide_kernel/contracts/resource/enum.ResourceChange.html" title="enum autoxide_kernel::contracts::resource::ResourceChange"><code>ResourceChange::Removed</code></a>
+lifecycle event for its kind gets this done by <code>files</code> when the event is delivered. The files stay with their
+uploaders; a file whose uploader’s account was deleted and that no record holds any more goes to the trash
+(and cannot be restored: <code>files.file_unowned</code>).</li>
+<li>Do not attach files to a record of a deleted user (a key whose id is that user’s id): <code>files</code> removes such links
+while it erases the account, but cannot stop one made after.</li>
+<li>A file attached to a record is kept when its uploader’s account is deleted: it belongs to the record’s
+owner. Its <code>owner_id</code> is cleared (the file no longer points to the deleted person). Links to any record whose
+id is the deleted user’s id (<code>auth.user:&lt;id&gt;</code>, <code>hr.employee:&lt;id&gt;</code>) are removed first: a file held only there is
+personal data and is deleted. Keep an organization’s documents about a person on a record with its own id.</li>
+</ul>
+</div></details><h2 id="required-methods" class="section-header">Required Methods<a href="#required-methods" class="anchor">§</a></h2><div class="methods"><details class="toggle method-toggle" open><summary><section id="tymethod.attach" class="method"><a class="src rightside" href="../../src/autoxide_files/api.rs.html#332-338">Source</a><h4 class="code-header">fn <a href="#tymethod.attach" class="fn">attach</a>&lt;'life0, 'life1, 'life2, 'life3, 'async_trait&gt;(
+    &amp;'life0 self,
+    tenant: &amp;'life1 <a class="struct" href="../../autoxide_kernel/data/tenancy/struct.TenantContext.html" title="struct autoxide_kernel::data::tenancy::TenantContext">TenantContext</a>,
+    principal: &amp;'life2 <a class="struct" href="../../autoxide_kernel/security/access/struct.Principal.html" title="struct autoxide_kernel::security::access::Principal">Principal</a>,
+    record: &amp;'life3 <a class="struct" href="struct.RecordKey.html" title="struct autoxide_files::api::RecordKey">RecordKey</a>,
+    file_id: Uuid,
+) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="struct.FileInfo.html" title="struct autoxide_files::api::FileInfo">FileInfo</a>, <a class="struct" href="../../autoxide_kernel/error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;<div class="where">where
+    Self: 'async_trait,
+    'life0: 'async_trait,
+    'life1: 'async_trait,
+    'life2: 'async_trait,
+    'life3: 'async_trait,</div></h4></section></summary><div class="docblock"><p>Attaches file <code>file_id</code> to <code>record</code>, if <code>principal</code> may view the file (see above). Attaching twice is not an
+error. Missing or not viewable: <code>files.file_not_found</code>.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="tymethod.detach" class="method"><a class="src rightside" href="../../src/autoxide_files/api.rs.html#343-349">Source</a><h4 class="code-header">fn <a href="#tymethod.detach" class="fn">detach</a>&lt;'life0, 'life1, 'life2, 'life3, 'async_trait&gt;(
+    &amp;'life0 self,
+    tenant: &amp;'life1 <a class="struct" href="../../autoxide_kernel/data/tenancy/struct.TenantContext.html" title="struct autoxide_kernel::data::tenancy::TenantContext">TenantContext</a>,
+    principal: &amp;'life2 <a class="struct" href="../../autoxide_kernel/security/access/struct.Principal.html" title="struct autoxide_kernel::security::access::Principal">Principal</a>,
+    record: &amp;'life3 <a class="struct" href="struct.RecordKey.html" title="struct autoxide_files::api::RecordKey">RecordKey</a>,
+    file_id: Uuid,
+) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, <a class="struct" href="../../autoxide_kernel/error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;<div class="where">where
+    Self: 'async_trait,
+    'life0: 'async_trait,
+    'life1: 'async_trait,
+    'life2: 'async_trait,
+    'life3: 'async_trait,</div></h4></section></summary><div class="docblock"><p>Removes the link between <code>record</code> and file <code>file_id</code>, as an ordinary edit of the record; <code>principal</code> is recorded
+as who did it. Not linked: not an error. A public file stays public: to stop that too, use
+<a href="struct.RecordFiles.html#method.withdraw" title="method autoxide_files::api::RecordFiles::withdraw"><code>RecordFiles::withdraw</code></a>.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="tymethod.list" class="method"><a class="src rightside" href="../../src/autoxide_files/api.rs.html#352-357">Source</a><h4 class="code-header">fn <a href="#tymethod.list" class="fn">list</a>&lt;'life0, 'life1, 'life2, 'life3, 'async_trait&gt;(
+    &amp;'life0 self,
+    tenant: &amp;'life1 <a class="struct" href="../../autoxide_kernel/data/tenancy/struct.TenantContext.html" title="struct autoxide_kernel::data::tenancy::TenantContext">TenantContext</a>,
+    record: &amp;'life2 <a class="struct" href="struct.RecordKey.html" title="struct autoxide_files::api::RecordKey">RecordKey</a>,
+    page: &amp;'life3 <a class="struct" href="../../autoxide_kernel/data/pagination/struct.PageRequest.html" title="struct autoxide_kernel::data::pagination::PageRequest">PageRequest</a>,
+) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="../../autoxide_kernel/data/pagination/struct.Page.html" title="struct autoxide_kernel::data::pagination::Page">Page</a>&lt;<a class="struct" href="struct.FileInfo.html" title="struct autoxide_files::api::FileInfo">FileInfo</a>&gt;, <a class="struct" href="../../autoxide_kernel/error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;<div class="where">where
+    Self: 'async_trait,
+    'life0: 'async_trait,
+    'life1: 'async_trait,
+    'life2: 'async_trait,
+    'life3: 'async_trait,</div></h4></section></summary><div class="docblock"><p>One page of the files attached to <code>record</code> (not in the trash), by file id (<code>desc</code>: newest first).</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="tymethod.open" class="method"><a class="src rightside" href="../../src/autoxide_files/api.rs.html#362-367">Source</a><h4 class="code-header">fn <a href="#tymethod.open" class="fn">open</a>&lt;'life0, 'life1, 'life2, 'async_trait&gt;(
+    &amp;'life0 self,
+    tenant: &amp;'life1 <a class="struct" href="../../autoxide_kernel/data/tenancy/struct.TenantContext.html" title="struct autoxide_kernel::data::tenancy::TenantContext">TenantContext</a>,
+    record: &amp;'life2 <a class="struct" href="struct.RecordKey.html" title="struct autoxide_files::api::RecordKey">RecordKey</a>,
+    file_id: Uuid,
+) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="struct.OpenedFile.html" title="struct autoxide_files::api::OpenedFile">OpenedFile</a>, <a class="struct" href="../../autoxide_kernel/error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;<div class="where">where
+    Self: 'async_trait,
+    'life0: 'async_trait,
+    'life1: 'async_trait,
+    'life2: 'async_trait,</div></h4></section></summary><div class="docblock"><p>File <code>file_id</code> with its content, if it is attached to <code>record</code>. Not attached, in the trash or missing:
+<code>files.file_not_found</code>. Not yet cleared by the virus scanner: <code>files.scan_pending</code>, <code>files.infected</code> or
+<code>files.scan_failed</code>.</p>
+</div></details></div><h2 id="dyn-compatibility" class="section-header">Dyn Compatibility<a href="#dyn-compatibility" class="anchor">§</a></h2><div class="dyn-compatibility-info"><p>This trait <b>is</b> <a href="https://doc.rust-lang.org/1.100.1/reference/items/traits.html#dyn-compatibility">dyn compatible</a>.</p><p><i>In older versions of Rust, dyn compatibility was called "object safety".</i></p></div><h2 id="implementors" class="section-header">Implementors<a href="#implementors" class="anchor">§</a></h2><div id="implementors-list"></div><script src="../../trait.impl/autoxide_files/api/trait.Attachments.js" async></script></section></div></main></body></html>

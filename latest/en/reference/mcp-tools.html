@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.4.0</title>
+        <title>MCP tools - Autoxide documentation v0.5.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-ad77d4e8.js";
+            window.path_to_searchindex_js = "../searchindex-6e455604.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-45bb1520.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.4.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -279,7 +279,7 @@
 <li><strong><code>auth.whoami</code></strong> (read-only): Get the calling user (id, email, name) and the permissions they hold. Start here to learn what you may do.</li>
 <li><strong><code>files.cancel_upload</code></strong> (destructive): Cancel an upload that is not completed; what was sent is removed. Same access as <code>files.get_upload</code>.</li>
 <li><strong><code>files.complete_upload</code></strong> (changes data): Complete an upload once its bytes were sent: the server checks the size, the SHA-256 (if declared) and the real type read from the content, then creates the file. A one-part upload answers with <code>status</code> <code>completed</code> and the <code>file</code>; a larger one with <code>completing</code> — call <code>files.get_upload</code> until it is <code>completed</code> or <code>failed</code>. Calling it again does not do it twice. Same access as <code>files.get_upload</code>.</li>
-<li><strong><code>files.create_share_link</code></strong> (changes data): Share a file with a public link (no sign-in needed to download) until <code>expires_at</code>, optionally for at most <code>max_downloads</code> downloads; <code>permanent: true</code> (no <code>expires_at</code>) makes a link with no end date, which also needs <code>files.share_permanent</code>. The answer holds the <code>url</code> once. Needs <code>files.share</code> and seeing the file (<code>files.upload</code> for your own, <code>files.manage</code> for anyone’s).</li>
+<li><strong><code>files.create_share_link</code></strong> (changes data): Share a file with a public link (no sign-in needed to download) until <code>expires_at</code>, optionally for at most <code>max_downloads</code> downloads; <code>permanent: true</code> (no <code>expires_at</code>) makes a link with no end date, which also needs <code>files.share_permanent</code>. The answer holds the <code>url</code> once. Needs <code>files.share</code> and seeing the file (<code>files.upload</code> for your own, <code>files.manage</code> for anyone’s); refused while the file is hidden with a record it is attached to (<code>files.file_withheld</code>).</li>
 <li><strong><code>files.delete_file</code></strong> (changes data): Move a file to the trash; restore it with <code>restore_file</code> until the daily purge deletes it for good (30 days by default). Same access as <code>get_file</code>.</li>
 <li><strong><code>files.get_download_url</code></strong> (read-only): Get an address to download a file (or, with <code>variant</code>, one of its thumbnails) without signing in, valid for a few minutes: for files of any size, and straight from S3-compatible storage when files are kept there. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.get_file</code></strong> (read-only): Get the details of a file (name, type, size, SHA-256). Your own files need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
@@ -290,7 +290,7 @@
 <li><strong><code>files.list_share_links</code></strong> (read-only): List the share links of a file (dead ones too), newest first, with their status and download count; follow <code>pagination.next_cursor</code> for more. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.list_trashed_files</code></strong> (read-only): List the files in the trash you may see, with when each is deleted for good; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>files.list_upload_parts</code></strong> (read-only): List the parts of an upload in part order, each with a fresh address to send it to (method, URL, headers) and whether it has arrived. Follow <code>pagination.next_cursor</code> for more. Same access as <code>files.get_upload</code>.</li>
-<li><strong><code>files.publish_file</code></strong> (changes data): Make a file public: anyone may download it at the returned <code>url</code> without signing in (for images on a website). The address stays the same when made public again. Needs <code>files.share</code>, <code>files.share_permanent</code> and seeing the file (<code>files.upload</code> for your own, <code>files.manage</code> for anyone’s); the file must be cleared by the virus scan.</li>
+<li><strong><code>files.publish_file</code></strong> (changes data): Make a file public: anyone may download it at the returned <code>url</code> without signing in (for images on a website). The address stays the same when made public again. Needs <code>files.share</code>, <code>files.share_permanent</code> and seeing the file (<code>files.upload</code> for your own, <code>files.manage</code> for anyone’s); the file must be cleared by the virus scan and not hidden with a record it is attached to (<code>files.file_withheld</code>).</li>
 <li><strong><code>files.purge_file</code></strong> (destructive): Delete a file in the trash for good, with its content; it cannot be restored. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.read_file</code></strong> (read-only): Get a file with its content as base64, for files up to 1 MiB; download larger ones with <code>GET /api/v1/files/{id}/content</code>. Same access as <code>get_file</code>. A file not cleared by the virus scan answers <code>files.scan_pending</code>, <code>files.infected</code> or <code>files.scan_failed</code>.</li>
 <li><strong><code>files.rename_file</code></strong> (changes data): Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in <code>Content-Disposition</code> on download. Always overwrites the current name (there is no <code>If-Match</code>; use <code>PATCH /api/v1/files/{id}</code> to guard against a rename made meanwhile). Same access as <code>get_file</code>.</li>

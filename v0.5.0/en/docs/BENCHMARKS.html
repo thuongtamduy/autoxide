@@ -1,0 +1,611 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Benchmarks - Autoxide documentation v0.5.0</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../searchindex-6e455604.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-45bb1520.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/thuongtamduy/autoxide" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="benchmarks"><a class="header" href="#benchmarks">Benchmarks</a></h1>
+<p>All numbers: release build, <strong>shared 4-vCPU cloud machine</strong>, load generator and PostgreSQL 16 (untuned) on the same
+machine. Use them to compare before / after a change on one machine, never across machines. Older numbers: git history
+of this file.</p>
+<h2 id="tools"><a class="header" href="#tools">Tools</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Tool</th><th>Measures</th><th>Command</th></tr>
+</thead>
+<tbody>
+<tr><td>Core benchmark</td><td>One in-process request through every kernel HTTP layer → handler → service → database (module <code>notes</code>)</td><td><code>cargo bench -p autoxide-notes</code> (+ <code>TEST_DATABASE_URL=postgres://…</code>)</td></tr>
+<tr><td>Load test</td><td>Real server: release binary, TCP, real sign-in (token, API key), workers running, <code>oha</code></td><td><code>scripts/loadtest.sh</code> · PostgreSQL: <code>LOADTEST_DATABASE_URL=postgres://…/empty_db</code></td></tr>
+<tr><td>SQL statements per request</td><td>Statements per hot path from <code>pg_stat_statements</code>; lists at 5 and 50 rows (N+1)</td><td><code>LOADTEST_ONLY=queries</code> + <code>LOADTEST_DATABASE_URL</code></td></tr>
+<tr><td>Weekly CI load test</td><td>p95 of every module’s hot paths on the <code>large</code> dataset at 10% vs <code>docs/quality/load-baseline.json</code></td><td><code>.github/workflows/load.yml</code> (<code>LOADTEST_ONLY=modules</code>)</td></tr>
+<tr><td>Large dataset</td><td>Millions of rows in every module’s big tables, several tenants</td><td><code>scripts/bench-seed.sh large</code> (see <a href="#datasets">Datasets</a>)</td></tr>
+<tr><td>Query plans of the main lists</td><td><code>EXPLAIN</code> on PostgreSQL, the same statements on SQLite; flags a full scan of the list’s table</td><td><code>LOADTEST_ONLY=plans</code> + <code>LOADTEST_DATASET</code>, then <code>scripts/load-plans.py sqlite &lt;file&gt; &lt;statements.json&gt;</code></td></tr>
+<tr><td>Kernel micro benchmarks</td><td>Currency codes, permission checks, cursors, email checks, UUIDv7 (divan)</td><td><code>cargo bench -p autoxide-kernel --bench hot_paths</code></td></tr>
+<tr><td>Event delivery, real server</td><td>Time for <code>audit</code> to record every event of 10 s of <code>PATCH /auth/users/{id}</code></td><td><code>LOADTEST_ONLY=events scripts/loadtest.sh</code></td></tr>
+<tr><td>Event dispatcher, job queue</td><td>Kernel delivery / job loop with no-op handlers (<code>#[ignore]</code>)</td><td><code>cargo test --release -p autoxide-kernel --test integration do_toc_do_ -- --ignored --nocapture</code></td></tr>
+<tr><td>List full-text search</td><td>50,000 rows, page of 20, median of 5</td><td><code>cargo test --release -p autoxide-kernel --test integration do_tim_toan_van_50k -- --ignored --nocapture</code></td></tr>
+</tbody>
+</table>
+</div>
+<p><code>scripts/loadtest.sh</code> needs <code>oha</code> (<code>cargo install oha --locked</code>), <code>curl</code>, <code>python3</code>; keyed writes go through
+<code>scripts/load-write.py</code> (one <code>Idempotency-Key</code> per request). Other <code>LOADTEST_*</code> modes:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Variable</th><th>Effect</th></tr>
+</thead>
+<tbody>
+<tr><td><code>LOADTEST_ONLY=hot</code></td><td>The CI set</td></tr>
+<tr><td><code>LOADTEST_ONLY=idempotency</code></td><td>Same write with and without <code>Idempotency-Key</code></td></tr>
+<tr><td><code>LOADTEST_ONLY=api_key</code> + <code>LOADTEST_RATE_LIMIT_STORE</code></td><td>Rate limit store cost</td></tr>
+<tr><td><code>LOADTEST_ONLY=queries</code></td><td>Needs <code>shared_preload_libraries = 'pg_stat_statements'</code>; restarts the server with <code>AUTOXIDE_PROCESS_ROLE=api</code></td></tr>
+<tr><td><code>LOADTEST_SOAK=15m</code></td><td>Mixed load; memory / open files / connections every 30 s, leak verdict</td></tr>
+<tr><td><code>LOADTEST_TENANCY=multi</code></td><td>100 shared + 10 dedicated tenants</td></tr>
+<tr><td><code>LOADTEST_DATASET=small|full|large</code></td><td>Realistic data from <code>scripts/bench-seed.sh</code> (<code>large</code> runs multi-tenant, with neighbour tenants)</td></tr>
+<tr><td><code>LOADTEST_ONLY=modules</code></td><td>Hot paths of every module (needs <code>LOADTEST_DATASET</code>)</td></tr>
+<tr><td><code>LOADTEST_SEEDED=&lt;dir&gt;</code></td><td>Measure again on a database seeded before (its work directory; same <code>LOADTEST_DATABASE_URL</code> and <code>AUTOXIDE_SECRET_KEY</code>)</td></tr>
+<tr><td><code>LOADTEST_BINARY=&lt;path&gt;</code></td><td>Measure an existing binary</td></tr>
+<tr><td><code>LOADTEST_RAMP=64</code></td><td>Connections</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Comparing two versions:</strong> run both binaries alternately, ≥ 2 rounds each, a new empty database each round (one round
+drifts up to ~15%). <strong>Run again</strong> before / after changing a hot path (HTTP layers, authentication, <code>Find::page</code>, outbox,
+job queue, idempotency, connection / transaction opening); &gt; ~20% slower in p50 or throughput over several rounds: find
+out why before committing.</p>
+<h2 id="datasets"><a class="header" href="#datasets">Datasets</a></h2>
+<p><code>scripts/bench-seed.sh &lt;size&gt;</code> runs <code>autoxide task &lt;module&gt;.bench_seed</code> (binary built with <code>--features bench-seed</code>) for
+every module, each writing its own tables in batches (1 000 rows per transaction), the same way on both databases. Rows
+of the tenant measured (<code>default</code>) at size <code>large</code>; <code>full</code> is 1/10–1/20 of it, <code>small</code> ~1/1000. <code>BENCH_SCALE=&lt;percent&gt;</code>
+scales every count. <code>large</code> also makes 3 neighbour tenants (<code>BENCH_NEIGHBOURS</code>) with ¼ of the rows each, so every list
+must filter by tenant in shared tables.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Module</th><th>Rows (<code>large</code>, tenant measured)</th></tr>
+</thead>
+<tbody>
+<tr><td><code>auth</code></td><td>100 000 users, 100 000 role memberships</td></tr>
+<tr><td><code>organizations</code></td><td>10 000 units (4 levels), 1 000 groups, 100 000 group members</td></tr>
+<tr><td><code>audit</code></td><td>2 000 000 entries on a valid hash chain</td></tr>
+<tr><td><code>notifications</code></td><td>1 000 000 inbox items (20 000 for the administrator)</td></tr>
+<tr><td><code>webhooks</code></td><td>200 endpoints (disabled: no live sending), 1 000 000 deliveries, ~741 000 attempts</td></tr>
+<tr><td><code>idempotency</code></td><td>1 000 000 stored keys (expire 23–24 h after seeding: measure within that)</td></tr>
+<tr><td><code>files</code></td><td>500 000 files (metadata only: content downloads fail), ~5 000 share links</td></tr>
+<tr><td><code>mail</code></td><td>1 000 000 log rows, 10 000 bounce records</td></tr>
+<tr><td><code>privacy</code></td><td>1 000 000 consent records, 50 000 subject requests, 100 breaches</td></tr>
+<tr><td><code>address</code></td><td>30 lists of administrative units (~100 000 units, shared by all tenants)</td></tr>
+<tr><td><code>notes</code> (sample module, not in the binary)</td><td><code>BENCH_NOTES_ROWS=&lt;n&gt; cargo bench -p autoxide-notes</code> seeds <code>n</code> notes first</td></tr>
+</tbody>
+</table>
+</div>
+<p>Seeding <code>large</code> (with neighbours, ~15 million rows), 4-vCPU cloud machine, commit <code>cc465c7</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th style="text-align: right">Time</th><th style="text-align: right">Database size</th><th>Slowest module (tenant measured)</th></tr>
+</thead>
+<tbody>
+<tr><td>SQLite</td><td style="text-align: right">2 207 s</td><td style="text-align: right">11 GB</td><td>webhooks 334 s, audit 301 s</td></tr>
+<tr><td>PostgreSQL 16</td><td style="text-align: right">759 s</td><td style="text-align: right">12 GB</td><td>audit 116 s, webhooks 111 s</td></tr>
+<tr><td>CI runner, <code>BENCH_SCALE=10</code> (runs 49220659719, 49224381071)</td><td style="text-align: right">SQLite 201 / 172 s · PostgreSQL 80 / 74 s</td><td style="text-align: right"></td><td></td></tr>
+</tbody>
+</table>
+</div>
+<p>Whole CI job (<code>load.yml</code>, per database): ~22 min — build 9–15 min, seed 1–3 min, 47 paths × 10 s ≈ 8 min. The baseline
+(<code>docs/quality/load-baseline.json</code>) is the worse p95 of those two runs.</p>
+<h2 id="large-dataset-14122026"><a class="header" href="#large-dataset-14122026">Large dataset (14/12/2026)</a></h2>
+<p><code>LOADTEST_ONLY=modules</code> on the <code>large</code> dataset above (after <code>ANALYZE</code> on PostgreSQL), 64 connections, 10 s per path,
+1 round each, commit <code>cc465c7</code>, same 4-vCPU machine as below. Compare with the empty-database table below for the
+paths both have.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Path</th><th style="text-align: right">SQLite req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th><th style="text-align: right">PostgreSQL req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th></tr>
+</thead>
+<tbody>
+<tr><td>login</td><td style="text-align: right">10</td><td style="text-align: right">783 / 951</td><td style="text-align: right">402.89</td><td style="text-align: right">20</td><td style="text-align: right">37.6 / 71.5</td><td style="text-align: right">79.45</td></tr>
+<tr><td>read (auth/me)</td><td style="text-align: right">430</td><td style="text-align: right">147 / 180</td><td style="text-align: right">9.02</td><td style="text-align: right">2 276</td><td style="text-align: right">27.4 / 35.8</td><td style="text-align: right">0.95</td></tr>
+<tr><td>list (page of 50)</td><td style="text-align: right">1 172</td><td style="text-align: right">54.2 / 63.3</td><td style="text-align: right">2.97</td><td style="text-align: right">1 588</td><td style="text-align: right">40.0 / 49.0</td><td style="text-align: right">1.39</td></tr>
+<tr><td>auth: users next page</td><td style="text-align: right">1 219</td><td style="text-align: right">52.5 / 59.1</td><td style="text-align: right">2.89</td><td style="text-align: right">1 769</td><td style="text-align: right">35.8 / 44.5</td><td style="text-align: right">1.33</td></tr>
+<tr><td>auth: users search=garden</td><td style="text-align: right">not measured</td><td style="text-align: right"></td><td style="text-align: right"></td><td style="text-align: right">1 048</td><td style="text-align: right">60.7 / 73.8</td><td style="text-align: right">1.59</td></tr>
+<tr><td>auth: user by id</td><td style="text-align: right">4 329</td><td style="text-align: right">14.4 / 21.5</td><td style="text-align: right">0.81</td><td style="text-align: right">3 023</td><td style="text-align: right">20.9 / 27.1</td><td style="text-align: right">0.78</td></tr>
+<tr><td>start upload (4 KiB)</td><td style="text-align: right">1 167</td><td style="text-align: right">53.3 / 71.4</td><td style="text-align: right">1.96</td><td style="text-align: right">1 944</td><td style="text-align: right">31.0 / 56.9</td><td style="text-align: right">1.03</td></tr>
+<tr><td>mcp tools/call</td><td style="text-align: right">195</td><td style="text-align: right">320 / 416</td><td style="text-align: right">19.79</td><td style="text-align: right">2 411</td><td style="text-align: right">26.3 / 32.6</td><td style="text-align: right">0.96</td></tr>
+<tr><td>mcp: auth.list_users (50)</td><td style="text-align: right">780</td><td style="text-align: right">82.2 / 91.3</td><td style="text-align: right">4.63</td><td style="text-align: right">1 473</td><td style="text-align: right">43.0 / 52.7</td><td style="text-align: right">1.63</td></tr>
+<tr><td>graphql: auth_list_users (50)</td><td style="text-align: right">659</td><td style="text-align: right">97.3 / 112</td><td style="text-align: right">5.52</td><td style="text-align: right">1 141</td><td style="text-align: right">55.8 / 66.2</td><td style="text-align: right">2.15</td></tr>
+<tr><td>auth: PATCH user (write + event)</td><td style="text-align: right">631</td><td style="text-align: right">98.0 / 139</td><td style="text-align: right">4.17</td><td style="text-align: right">394</td><td style="text-align: right">157 / 247</td><td style="text-align: right">3.99</td></tr>
+<tr><td>organizations: units</td><td style="text-align: right">1 453</td><td style="text-align: right">43.9 / 51.5</td><td style="text-align: right">2.45</td><td style="text-align: right">2 343</td><td style="text-align: right">26.9 / 35.1</td><td style="text-align: right">1.02</td></tr>
+<tr><td>organizations: units next page</td><td style="text-align: right">1 393</td><td style="text-align: right">45.6 / 54.5</td><td style="text-align: right">2.52</td><td style="text-align: right">2 337</td><td style="text-align: right">27.1 / 34.3</td><td style="text-align: right">1.04</td></tr>
+<tr><td>organizations: units of a region</td><td style="text-align: right">3 163</td><td style="text-align: right">20.1 / 25.5</td><td style="text-align: right">1.12</td><td style="text-align: right">3 138</td><td style="text-align: right">20.2 / 26.3</td><td style="text-align: right">0.77</td></tr>
+<tr><td>organizations: units type=store</td><td style="text-align: right">1 489</td><td style="text-align: right">42.7 / 50.3</td><td style="text-align: right">2.38</td><td style="text-align: right">2 406</td><td style="text-align: right">26.2 / 33.7</td><td style="text-align: right">1.02</td></tr>
+<tr><td>organizations: group members</td><td style="text-align: right">2 352</td><td style="text-align: right">27.1 / 32.8</td><td style="text-align: right">1.51</td><td style="text-align: right">2 775</td><td style="text-align: right">22.8 / 29.4</td><td style="text-align: right">0.88</td></tr>
+<tr><td>organizations: create unit (key)</td><td style="text-align: right">496</td><td style="text-align: right">126 / 146</td><td style="text-align: right">4.44</td><td style="text-align: right">415</td><td style="text-align: right">144 / 229</td><td style="text-align: right">3.79</td></tr>
+<tr><td>audit: entries</td><td style="text-align: right">1 442</td><td style="text-align: right">44.2 / 51.4</td><td style="text-align: right">2.47</td><td style="text-align: right">2 107</td><td style="text-align: right">30.1 / 38.3</td><td style="text-align: right">1.18</td></tr>
+<tr><td>audit: entries next page</td><td style="text-align: right">1 429</td><td style="text-align: right">44.5 / 52.1</td><td style="text-align: right">2.47</td><td style="text-align: right">2 081</td><td style="text-align: right">30.4 / 38.0</td><td style="text-align: right">1.18</td></tr>
+<tr><td>audit: action filter</td><td style="text-align: right">1 211</td><td style="text-align: right">52.5 / 61.7</td><td style="text-align: right">2.93</td><td style="text-align: right">2 075</td><td style="text-align: right">30.3 / 38.9</td><td style="text-align: right">1.20</td></tr>
+<tr><td>audit: actor = admin</td><td style="text-align: right">1 439</td><td style="text-align: right">44.2 / 52.4</td><td style="text-align: right">2.47</td><td style="text-align: right">2 336</td><td style="text-align: right">27.1 / 34.7</td><td style="text-align: right">1.12</td></tr>
+<tr><td>audit: entry by id</td><td style="text-align: right">3 755</td><td style="text-align: right">17.1 / 23.9</td><td style="text-align: right">0.92</td><td style="text-align: right">3 509</td><td style="text-align: right">18.0 / 23.6</td><td style="text-align: right">0.68</td></tr>
+<tr><td>mcp: audit.list_entries (50)</td><td style="text-align: right">1 142</td><td style="text-align: right">56.0 / 64.5</td><td style="text-align: right">3.15</td><td style="text-align: right">1 733</td><td style="text-align: right">36.4 / 46.0</td><td style="text-align: right">1.57</td></tr>
+<tr><td>notifications: inbox</td><td style="text-align: right">1 170</td><td style="text-align: right">54.1 / 66.3</td><td style="text-align: right">3.05</td><td style="text-align: right">2 340</td><td style="text-align: right">27.0 / 34.2</td><td style="text-align: right">1.10</td></tr>
+<tr><td>notifications: inbox unread</td><td style="text-align: right">963</td><td style="text-align: right">65.1 / 85.5</td><td style="text-align: right">3.66</td><td style="text-align: right">2 269</td><td style="text-align: right">27.9 / 35.3</td><td style="text-align: right">1.12</td></tr>
+<tr><td>notifications: inbox next page</td><td style="text-align: right">1 172</td><td style="text-align: right">54.5 / 66.1</td><td style="text-align: right">3.03</td><td style="text-align: right">2 302</td><td style="text-align: right">27.5 / 34.8</td><td style="text-align: right">1.11</td></tr>
+<tr><td>notifications: unread count</td><td style="text-align: right">65</td><td style="text-align: right">1064 / 1362</td><td style="text-align: right">66.26</td><td style="text-align: right">428</td><td style="text-align: right">151 / 174</td><td style="text-align: right">1.44</td></tr>
+<tr><td>webhooks: endpoints</td><td style="text-align: right">243</td><td style="text-align: right">264 / 313</td><td style="text-align: right">14.95</td><td style="text-align: right">446</td><td style="text-align: right">142 / 173</td><td style="text-align: right">3.57</td></tr>
+<tr><td>webhooks: deliveries of endpoint</td><td style="text-align: right">861</td><td style="text-align: right">73.8 / 92.9</td><td style="text-align: right">4.15</td><td style="text-align: right">1 923</td><td style="text-align: right">33.0 / 40.2</td><td style="text-align: right">1.24</td></tr>
+<tr><td>webhooks: deliveries next page</td><td style="text-align: right">863</td><td style="text-align: right">73.3 / 93.0</td><td style="text-align: right">4.12</td><td style="text-align: right">2 085</td><td style="text-align: right">30.5 / 37.7</td><td style="text-align: right">1.19</td></tr>
+<tr><td>webhooks: all deliveries</td><td style="text-align: right">672</td><td style="text-align: right">95.9 / 114</td><td style="text-align: right">5.20</td><td style="text-align: right">1 596</td><td style="text-align: right">39.8 / 48.1</td><td style="text-align: right">1.37</td></tr>
+<tr><td>webhooks: failed deliveries</td><td style="text-align: right">672</td><td style="text-align: right">96.0 / 113</td><td style="text-align: right">5.25</td><td style="text-align: right">1 639</td><td style="text-align: right">38.9 / 46.5</td><td style="text-align: right">1.35</td></tr>
+<tr><td>files: list</td><td style="text-align: right">1 475</td><td style="text-align: right">43.2 / 50.5</td><td style="text-align: right">2.43</td><td style="text-align: right">2 278</td><td style="text-align: right">27.8 / 34.7</td><td style="text-align: right">1.10</td></tr>
+<tr><td>files: list next page</td><td style="text-align: right">1 511</td><td style="text-align: right">42.2 / 50.0</td><td style="text-align: right">2.35</td><td style="text-align: right">2 210</td><td style="text-align: right">28.6 / 36.2</td><td style="text-align: right">1.11</td></tr>
+<tr><td>files: content_type=image/</td><td style="text-align: right">1 378</td><td style="text-align: right">46.4 / 53.6</td><td style="text-align: right">2.62</td><td style="text-align: right">2 249</td><td style="text-align: right">28.1 / 35.2</td><td style="text-align: right">1.09</td></tr>
+<tr><td>files: file by id</td><td style="text-align: right">3 814</td><td style="text-align: right">17.0 / 23.2</td><td style="text-align: right">0.93</td><td style="text-align: right">3 772</td><td style="text-align: right">16.8 / 22.0</td><td style="text-align: right">0.64</td></tr>
+<tr><td>mail: messages</td><td style="text-align: right">1 082</td><td style="text-align: right">58.5 / 74.3</td><td style="text-align: right">3.27</td><td style="text-align: right">2 547</td><td style="text-align: right">24.9 / 31.5</td><td style="text-align: right">0.95</td></tr>
+<tr><td>mail: messages next page</td><td style="text-align: right">1 044</td><td style="text-align: right">60.8 / 75.6</td><td style="text-align: right">3.44</td><td style="text-align: right">2 495</td><td style="text-align: right">25.4 / 32.3</td><td style="text-align: right">0.97</td></tr>
+<tr><td>mail: messages status=bounced</td><td style="text-align: right">1 080</td><td style="text-align: right">58.9 / 73.6</td><td style="text-align: right">3.34</td><td style="text-align: right">2 469</td><td style="text-align: right">25.7 / 32.4</td><td style="text-align: right">0.98</td></tr>
+<tr><td>mail: bounces</td><td style="text-align: right">1 176</td><td style="text-align: right">54.3 / 65.3</td><td style="text-align: right">3.03</td><td style="text-align: right">2 385</td><td style="text-align: right">26.4 / 34.0</td><td style="text-align: right">1.05</td></tr>
+<tr><td>privacy: requests</td><td style="text-align: right">881</td><td style="text-align: right">72.2 / 86.3</td><td style="text-align: right">4.08</td><td style="text-align: right">2 086</td><td style="text-align: right">30.3 / 38.4</td><td style="text-align: right">1.25</td></tr>
+<tr><td>privacy: requests status=completed</td><td style="text-align: right">836</td><td style="text-align: right">76.6 / 90.5</td><td style="text-align: right">4.30</td><td style="text-align: right">2 035</td><td style="text-align: right">31.0 / 39.9</td><td style="text-align: right">1.28</td></tr>
+<tr><td>privacy: request by id</td><td style="text-align: right">3 715</td><td style="text-align: right">17.2 / 24.3</td><td style="text-align: right">0.94</td><td style="text-align: right">3 584</td><td style="text-align: right">17.6 / 23.5</td><td style="text-align: right">0.66</td></tr>
+<tr><td>privacy: consent history of a user</td><td style="text-align: right">1 400</td><td style="text-align: right">45.7 / 55.4</td><td style="text-align: right">2.57</td><td style="text-align: right">2 735</td><td style="text-align: right">23.2 / 29.5</td><td style="text-align: right">0.92</td></tr>
+<tr><td>privacy: consents of a user</td><td style="text-align: right">81</td><td style="text-align: right">842 / 935</td><td style="text-align: right">51.20</td><td style="text-align: right">1 033</td><td style="text-align: right">61.8 / 73.2</td><td style="text-align: right">2.02</td></tr>
+<tr><td>address: communes of a province</td><td style="text-align: right">684</td><td style="text-align: right">92.5 / 113</td><td style="text-align: right">5.28</td><td style="text-align: right">1 473</td><td style="text-align: right">43.3 / 51.8</td><td style="text-align: right">1.23</td></tr>
+<tr><td>address: search units</td><td style="text-align: right">25</td><td style="text-align: right">3227 / 3480</td><td style="text-align: right">208.62</td><td style="text-align: right">103</td><td style="text-align: right">676 / 769</td><td style="text-align: right">3.57</td></tr>
+</tbody>
+</table>
+</div>
+<p>Statements per request were counted with <code>pg_stat_statements</code> for each slow path (10 sequential requests); query plans
+of 24 main lists (<code>LOADTEST_ONLY=plans</code>): <strong>no list reads its whole table</strong> on either database (every plan is an index
+range or lookup; two statements could not be replayed on SQLite: the <code>webhooks</code> latest-delivery <code>UNION ALL</code> and the
+<code>address</code> search with an escaped <code>LIKE</code>). Lists, page 2 and reads by id cost about the same as on an empty database
+(PostgreSQL 0.6–1.4 ms CPU, SQLite 0.8–3.3 ms).</p>
+<h3 id="slow-paths-found"><a class="header" href="#slow-paths-found">Slow paths found</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Path</th><th>Measured</th><th>Cause</th><th>Status</th></tr>
+</thead>
+<tbody>
+<tr><td>SQLite <code>GET /auth/me</code>, MCP <code>auth.whoami</code>, <code>POST /auth/login</code></td><td>430 req/s, 9.0 ms CPU (empty database: 4 838, 0.75 ms); login 403 ms CPU</td><td>The “role requires MFA” column of the caller’s row is <code>id IN (SELECT user_id FROM auth_user_role WHERE tenant_id = ? AND role_id IN (…))</code>: SQLite builds the list of <strong>every</strong> membership of the tenant (100 000) on each request — 8.3 ms; the same check as a correlated <code>EXISTS</code> on the caller takes 0.39 ms. PostgreSQL is not affected (2 276 req/s, 0.95 ms)</td><td><strong>Fixed in 1257ba6</strong> (the sub-select also filters on the caller): that statement alone, 100 000 users and memberships — SQLite 10.1–11.9 → 0.007–0.010 ms, PostgreSQL 2.94 → 0.018 ms (statement time, not a load test; req/s not measured again)</td></tr>
+<tr><td><code>GET /notifications/me/inbox/unread-count</code></td><td>SQLite 65 req/s (66 ms CPU); PostgreSQL 428 req/s, 3.0 ms per count</td><td>Index <code>(tenant_id, user_id, read_at)</code>, then <code>done</code> checked row by row over every unread item (~6 000 for the administrator)</td><td>Fixed in d72538f: index <code>(tenant_id, user_id, read_at, done, id)</code> (migration <code>m0005_unread_count_index</code>). The query alone (not HTTP req/s), 1 M inbox rows, a recipient with 5 946 unread: SQLite 11.4 → 0.17 ms per count (covering index); PostgreSQL 0.99 → 0.54 ms (index-only scan)</td></tr>
+<tr><td><code>GET /address/units?q=ha noi</code></td><td>SQLite 25 req/s (209 ms CPU); PostgreSQL 103 req/s, 13.9 ms per query</td><td><code>name_folded LIKE '%…%'</code> cannot use an index: the page walks <code>(country, code, id)</code> through every unit of all 30 lists (current and history) to find a rare name. One real list (3 355 units) is ~30× smaller</td><td>Left: a text index (<code>search::TextSearch</code>) would page by id instead of code (an API change)</td></tr>
+<tr><td><code>GET /webhooks?limit=50</code></td><td>SQLite 243 req/s (15 ms CPU); PostgreSQL 446 req/s, 1.0 ms per page</td><td>Latest delivery of the 50 endpoints (<code>Find::newest_per</code>, 50 index seeks in one <code>UNION ALL</code>): cheap in the database, the cost is building / decoding 50 sub-selects</td><td>Fixed in 3f363f4: <code>Find::newest_per</code> selects only the primary key in each branch, then reads the rows in one outer query. In process (not HTTP req/s), debug build, 50 endpoints: SQLite 4.5 → 2.3 ms per call; PostgreSQL 4.3 → 2.0 ms</td></tr>
+<tr><td><code>GET /privacy/users/{id}/consents</code></td><td>SQLite 81 req/s (51 ms CPU); PostgreSQL 1 033 req/s, 18 ms per query</td><td>The administrator has 1 000 subject requests in the seed (2% of all): the restriction lookup filters <code>kind</code> / <code>status</code> row by row after <code>(tenant_id, user_id, id)</code>. A real person has a handful</td><td>Seed artefact; not changed</td></tr>
+<tr><td>PostgreSQL <code>GET /files?content_type=image/</code> at <code>BENCH_SCALE=10</code> on the CI runner</td><td>165–192 req/s, p95 394–465 ms (other file lists ~2 000 req/s, p95 ~35 ms); at full size on the cloud machine 2 249 req/s</td><td>Not found: same with and without <code>ANALYZE</code> after seeding; not reproduced at full size</td><td>Open</td></tr>
+<tr><td>Writes with an event (<code>PATCH /auth/users/{id}</code>, <code>POST /organizations/units</code>)</td><td>PostgreSQL 394 / 415 req/s (empty: 1 120 / 778)</td><td>The scheduled backup (<code>AUTOXIDE_BACKUP_INTERVAL_HOURS</code>, default 24) runs at the first start, when no backup exists yet, and copies every table during the burst. <code>PATCH</code> at <code>BENCH_SCALE=10</code>, 64 connections, 10 s, 3 rounds on the cloud machine: PostgreSQL backup on 424–553 req/s (3.0–4.0 ms CPU) vs off 645–875 (1.5–2.0 ms); SQLite on ~825 (3.2 ms) vs off ~1 090 (1.8 ms). The webhook fan-out is not the cause: removing all 200 seeded endpoints changes nothing measurable on PostgreSQL and ~5% on SQLite. The same-row <code>PATCH</code> also waits on the row lock (<code>SELECT … FOR UPDATE</code> 12–18 ms mean)</td><td><code>scripts/loadtest.sh</code> turns scheduled backups off. Fan-out reads only endpoints on or turned off within <code>AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS</code> (SQLite 1 033 → 1 085 req/s, PostgreSQL unchanged within noise). A lighter first backup is in progress on branch <code>claude/backup-dau-nhe</code></td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="current-numbers-13122026"><a class="header" href="#current-numbers-13122026">Current numbers (13/12/2026)</a></h2>
+<h3 id="load-test-64-connections-10-s"><a class="header" href="#load-test-64-connections-10-s">Load test, 64 connections, 10 s</a></h3>
+<p><code>develop</code> at <code>bee0ad3</code> plus the latest-delivery fix below. Mean of 2 rounds, empty database each round; round-to-round
+spread ≤ 5% (most paths) and ≤ 12% on PostgreSQL writes and <code>GET /files/{id}/content</code>. Data: 120 users, 60 units, 60
+webhook endpoints (subscribed to <code>*</code>, ~7 600 deliveries by the time the lists are read), 60 inbox notifications, their
+audit log. CPU = server user + system time per request. SQLite is one file on the same disk; PostgreSQL 16 untuned.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Path</th><th style="text-align: right">SQLite req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th><th style="text-align: right">PostgreSQL req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th></tr>
+</thead>
+<tbody>
+<tr><td><code>GET /health/ready</code></td><td style="text-align: right">19 174</td><td style="text-align: right">3.4 / 5.0</td><td style="text-align: right">0.15</td><td style="text-align: right">24 332</td><td style="text-align: right">2.5 / 5.1</td><td style="text-align: right">0.09</td></tr>
+<tr><td><code>GET /auth/me</code> (access token)</td><td style="text-align: right">4 838</td><td style="text-align: right">13.3 / 18.2</td><td style="text-align: right">0.75</td><td style="text-align: right">4 368</td><td style="text-align: right">14.5 / 18.8</td><td style="text-align: right">0.48</td></tr>
+<tr><td><code>GET /auth/me</code> (API key)</td><td style="text-align: right">4 364</td><td style="text-align: right">14.6 / 18.9</td><td style="text-align: right">0.82</td><td style="text-align: right">3 908</td><td style="text-align: right">16.1 / 20.9</td><td style="text-align: right">0.54</td></tr>
+<tr><td><code>GET /auth/users?limit=50</code></td><td style="text-align: right">1 830</td><td style="text-align: right">34.6 / 39.9</td><td style="text-align: right">1.90</td><td style="text-align: right">2 984</td><td style="text-align: right">21.1 / 26.7</td><td style="text-align: right">0.73</td></tr>
+<tr><td><code>GET /audit?limit=50</code></td><td style="text-align: right">2 099</td><td style="text-align: right">30.2 / 35.2</td><td style="text-align: right">1.71</td><td style="text-align: right">3 413</td><td style="text-align: right">18.6 / 23.7</td><td style="text-align: right">0.71</td></tr>
+<tr><td><code>GET /organizations/units?limit=50</code></td><td style="text-align: right">2 767</td><td style="text-align: right">22.9 / 27.1</td><td style="text-align: right">1.28</td><td style="text-align: right">4 156</td><td style="text-align: right">15.2 / 20.0</td><td style="text-align: right">0.55</td></tr>
+<tr><td><code>GET /webhooks?limit=50</code></td><td style="text-align: right">847</td><td style="text-align: right">75.2 / 84.2</td><td style="text-align: right">4.19</td><td style="text-align: right">1 524</td><td style="text-align: right">41.2 / 52.7</td><td style="text-align: right">1.33</td></tr>
+<tr><td><code>GET /notifications/me/inbox?limit=50</code></td><td style="text-align: right">2 766</td><td style="text-align: right">22.8 / 27.3</td><td style="text-align: right">1.28</td><td style="text-align: right">4 277</td><td style="text-align: right">14.7 / 19.8</td><td style="text-align: right">0.53</td></tr>
+<tr><td>GraphQL <code>auth_list_users(first: 50)</code></td><td style="text-align: right">1 565</td><td style="text-align: right">40.4 / 46.7</td><td style="text-align: right">2.31</td><td style="text-align: right">1 769</td><td style="text-align: right">35.7 / 44.2</td><td style="text-align: right">1.30</td></tr>
+<tr><td><code>GET /files/{id}/content</code> (16 KiB)</td><td style="text-align: right">6 524</td><td style="text-align: right">9.7 / 13.7</td><td style="text-align: right">0.53</td><td style="text-align: right">3 730</td><td style="text-align: right">17.1 / 22.3</td><td style="text-align: right">0.54</td></tr>
+<tr><td>MCP <code>tools/call auth.whoami</code></td><td style="text-align: right">5 328</td><td style="text-align: right">11.8 / 15.7</td><td style="text-align: right">0.67</td><td style="text-align: right">3 910</td><td style="text-align: right">16.1 / 21.2</td><td style="text-align: right">0.54</td></tr>
+<tr><td><code>PATCH /auth/users/{id}</code> (write + event)</td><td style="text-align: right">1 308</td><td style="text-align: right">48.4 / 55.4</td><td style="text-align: right">1.39</td><td style="text-align: right">1 120</td><td style="text-align: right">53.6 / 81.5</td><td style="text-align: right">1.15</td></tr>
+<tr><td><code>POST /organizations/units</code> (key, write + event)</td><td style="text-align: right">642</td><td style="text-align: right">98.9 / 123</td><td style="text-align: right">1.79</td><td style="text-align: right">778</td><td style="text-align: right">80.0 / 101</td><td style="text-align: right">1.18</td></tr>
+<tr><td><code>POST /files/uploads</code> (4 KiB, key)</td><td style="text-align: right">1 514</td><td style="text-align: right">42.5 / 48.5</td><td style="text-align: right">0.95</td><td style="text-align: right">2 380</td><td style="text-align: right">25.7 / 44.6</td><td style="text-align: right">0.57</td></tr>
+<tr><td><code>POST /auth/login</code> (Argon2id, 16 conn.)</td><td style="text-align: right">137</td><td style="text-align: right">121 / 157</td><td style="text-align: right">26.9</td><td style="text-align: right">103</td><td style="text-align: right">164 / 197</td><td style="text-align: right">25.0</td></tr>
+</tbody>
+</table>
+</div>
+<p>Login: ~5% (SQLite) answered 429 by login throttling (one email hammered) — expected. No other failure, no <code>ERROR</code>
+log line. Against 09/12 (a different load of the shared machine): no hot path slower by more than the spread, except
+the SQLite inbox (4 996 → 2 766 req/s, 0.71 → 1.28 ms). <strong>That is not a code regression:</strong> the code of 11/12
+(<code>23c437a8</code>, the commit that added the 09/12 table; <code>6493c494</code> is no longer in the history) built and run the same
+day, the same way, on this machine gives the same inbox as today’s (SQLite, SQLite, mean of 2 interleaved rounds):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Build</th><th style="text-align: right"><code>GET /notifications/me/inbox</code> req/s</th><th style="text-align: right"><code>GET /webhooks</code> req/s</th><th style="text-align: right"><code>POST /organizations/units</code> req/s</th></tr>
+</thead>
+<tbody>
+<tr><td><code>23c437a8</code> (11/12)</td><td style="text-align: right">3 140</td><td style="text-align: right">850</td><td style="text-align: right">659</td></tr>
+<tr><td><code>bee0ad3</code> (<code>develop</code> before the fix)</td><td style="text-align: right">2 998</td><td style="text-align: right">629</td><td style="text-align: right">676</td></tr>
+<tr><td><code>bee0ad3</code> + fix</td><td style="text-align: right">2 836</td><td style="text-align: right">811</td><td style="text-align: right">676</td></tr>
+</tbody>
+</table>
+</div>
+<p>So the 09/12 inbox figure (4 996) is not reproducible here; why the machine or the data gave it then is unknown (the
+script waited for a full inbox only from 12/12, which would make the old figure come from a smaller response, but that
+is a guess, not measured).</p>
+<p><strong>Why <code>GET /webhooks</code> was the slowest list.</strong> The page shows each endpoint’s latest delivery. The old query was
+<code>MAX(created_at) … GROUP BY endpoint_id</code> over the endpoints of the page: the index read is covering but it still reads
+<em>every</em> delivery of those endpoints, so the cost grew with the delivery history (7 600 rows ≈ 1.6 ms; a production
+tenant has millions) — and the second query read full delivery rows. Now <code>Find::newest_per</code> (kernel) runs one <code>UNION ALL</code> with <code>ORDER BY created_at DESC LIMIT 1</code> per endpoint (each branch selects only the delivery id, one index seek each) and
+fetches those rows by primary key: the page costs 2
+statements and its cost follows the page, not the history. Same machine, interleaved: 629 → 811 req/s (+29%; SQLite
+CPU 5.5 → 4.6 ms; PostgreSQL ~1 140 → 1 524 req/s). <code>develop</code> had also become ~25% slower than <code>23c437a8</code> on this path;
+the fix brings it back to about that level, and the remaining gap (~0.4 ms: it reads 7 600 deliveries seeded instead of
+6 600, plus changes between the two commits) is not pinned down. The SQLite request is still ~4.5 ms against 1.3 ms for the units
+list; that difference is not explained either (endpoint rows are wider, the response is 24 KB against 13 KB).</p>
+<p><strong>Why <code>POST /organizations/units</code> is slower than other writes.</strong> Not a bug. Idempotency key: −22% (SQLite) / −7%
+(PostgreSQL) on <code>PATCH</code> (987 vs 1 263 / 1 027 vs 1 107 req/s). The rest is by design: a create takes the tenant-wide
+exclusive tree lock (<code>OrgTree::lock</code>) for the whole write transaction (permission check, type check, tree insert,
+unit insert, event), so concurrent creates in one tenant run one at a time: ~1.6 ms of exclusive time per create on both
+databases, and the quota hold / confirm are two extra write transactions around it. Shortening the locked section would
+touch the permission-versus-tree-move race the lock exists for, so it is left alone.</p>
+<h3 id="sql-statements-per-request-postgresql"><a class="header" href="#sql-statements-per-request-postgresql">SQL statements per request (PostgreSQL)</a></h3>
+<p>20 sequential requests per path; <code>BEGIN</code> / <code>COMMIT</code> not counted; “Log” = request-log row, written later in batches.
+Lists run the same count at 5 and 50 rows: <strong>no N+1</strong>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Path</th><th style="text-align: right">Statements</th><th style="text-align: right">Log</th></tr>
+</thead>
+<tbody>
+<tr><td><code>POST /auth/login</code></td><td style="text-align: right">15</td><td style="text-align: right">0</td></tr>
+<tr><td><code>POST /auth/refresh</code></td><td style="text-align: right">5</td><td style="text-align: right">0</td></tr>
+<tr><td><code>GET /auth/me</code> (access token)</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
+<tr><td><code>GET /auth/me</code> (API key)</td><td style="text-align: right">4</td><td style="text-align: right">1</td></tr>
+<tr><td><code>GET /auth/users</code>, <code>/organizations/units</code></td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
+<tr><td><code>GET /webhooks</code></td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
+<tr><td><code>GET /notifications/me/inbox</code>, <code>/audit</code></td><td style="text-align: right">2</td><td style="text-align: right">1</td></tr>
+<tr><td><code>POST /organizations/units</code> with <code>Idempotency-Key</code></td><td style="text-align: right">16</td><td style="text-align: right">1</td></tr>
+<tr><td>same key replayed</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
+<tr><td><code>PATCH /auth/users/{id}</code> (write + event)</td><td style="text-align: right">8</td><td style="text-align: right">1</td></tr>
+<tr><td>MCP <code>tools/call</code> (<code>auth.whoami</code>, <code>auth.list_users</code> 50 rows)</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
+<tr><td>GraphQL <code>auth_list_users</code></td><td style="text-align: right">4</td><td style="text-align: right">1</td></tr>
+</tbody>
+</table>
+</div>
+<h3 id="core-benchmark-cargo-bench--p-autoxide-notes-2-000-operations"><a class="header" href="#core-benchmark-cargo-bench--p-autoxide-notes-2-000-operations">Core benchmark (<code>cargo bench -p autoxide-notes</code>), 2 000 operations</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Operation</th><th style="text-align: right">SQLite ops/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">PostgreSQL ops/s</th><th style="text-align: right">p50 / p95 ms</th></tr>
+</thead>
+<tbody>
+<tr><td>write (note + event)</td><td style="text-align: right">1 077</td><td style="text-align: right">0.77 / 1.16</td><td style="text-align: right">838</td><td style="text-align: right">1.13 / 1.60</td></tr>
+<tr><td>read by id</td><td style="text-align: right">5 016</td><td style="text-align: right">0.19 / 0.23</td><td style="text-align: right">2 316</td><td style="text-align: right">0.42 / 0.58</td></tr>
+<tr><td>list (page of 50)</td><td style="text-align: right">489</td><td style="text-align: right">1.91 / 2.83</td><td style="text-align: right">563</td><td style="text-align: right">1.62 / 2.59</td></tr>
+<tr><td>concurrent write (16 tasks)</td><td style="text-align: right">1 035</td><td style="text-align: right">14.0 / 21.6</td><td style="text-align: right">1 939</td><td style="text-align: right">7.8 / 11.9</td></tr>
+</tbody>
+</table>
+</div>
+<p>SQLite has one writer, so concurrent writes queue; PostgreSQL writes concurrently ~2× faster (why many writers need
+PostgreSQL, <code>docs/STACK.md</code>). The list was measured before the shareable-list fix below (~3× faster after).</p>
+<h3 id="background-work"><a class="header" href="#background-work">Background work</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>What</th><th style="text-align: right">SQLite</th><th style="text-align: right">PostgreSQL</th></tr>
+</thead>
+<tbody>
+<tr><td>Event dispatcher alone (2 no-op subscribers)</td><td style="text-align: right">4 925 events/s</td><td style="text-align: right">2 037 events/s</td></tr>
+<tr><td>Job queue alone (no-op, 4 at a time)</td><td style="text-align: right">3 037 jobs/s</td><td style="text-align: right">1 946 jobs/s</td></tr>
+<tr><td>Real server, events delivered after 10 s of <code>PATCH /auth/users</code></td><td style="text-align: right">~380 events/s</td><td style="text-align: right">~390 events/s</td></tr>
+<tr><td>Idle server</td><td style="text-align: right">2 statements/s</td><td style="text-align: right">2 statements/s, ~0.15% of one core</td></tr>
+</tbody>
+</table>
+</div>
+<p>During a write burst (1 225 events/s SQLite, 826 PostgreSQL) almost nothing is delivered; the backlog drains in
+20–32 s afterwards. The cost is in subscribers, not the dispatcher (see known limit 2).</p>
+<h3 id="list-full-text-search-searchtextsearch"><a class="header" href="#list-full-text-search-searchtextsearch">List full-text search (<code>search::TextSearch</code>)</a></h3>
+<p>50,000 rows in one tenant. Baseline = same “has the words” condition without tiers.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Query</th><th style="text-align: right">SQLite <code>TextSearch</code></th><th style="text-align: right">SQLite baseline (scan)</th><th style="text-align: right">Postgres <code>TextSearch</code></th><th style="text-align: right">Postgres baseline</th></tr>
+</thead>
+<tbody>
+<tr><td><code>xylanh</code> (1 match)</td><td style="text-align: right">1.1 ms</td><td style="text-align: right">12.9 ms</td><td style="text-align: right">0.36 ms</td><td style="text-align: right">0.16 ms</td></tr>
+<tr><td><code>user33333</code> (absent)</td><td style="text-align: right">1.4 ms</td><td style="text-align: right">12.5 ms</td><td style="text-align: right">1.7 ms</td><td style="text-align: right">0.86 ms</td></tr>
+<tr><td><code>zzzqqq</code> (no match)</td><td style="text-align: right">0.7 ms</td><td style="text-align: right">12.2 ms</td><td style="text-align: right">0.22 ms</td><td style="text-align: right">0.11 ms</td></tr>
+<tr><td><code>nguyen an</code> (common, 2 words)</td><td style="text-align: right">1.5 ms</td><td style="text-align: right">0.66 ms</td><td style="text-align: right">0.75 ms</td><td style="text-align: right">1.5 ms</td></tr>
+<tr><td><code>linh</code> (common, 1 word)</td><td style="text-align: right">0.51 ms</td><td style="text-align: right">0.24 ms</td><td style="text-align: right">0.14 ms</td><td style="text-align: right">0.14 ms</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>SQLite: rare / absent words ~10× faster (FTS5 instead of scanning the tenant); common words pay ~0.5 ms for the
+path-choosing sample and tiers, still &lt; 2 ms.</li>
+<li>Postgres: planner picks GIN or the primary key on the short word-key column. Dropped: <code>(column || '')</code> (lost
+statistics, 8–15 ms) and AND-ing each word into the phrase tier (7 ms).</li>
+</ul>
+<h2 id="fixes-of-0910122026-before--after"><a class="header" href="#fixes-of-0910122026-before--after">Fixes of 09–10/12/2026 (before → after)</a></h2>
+<p>Old and new binary alternated on the same machine, new database each round; results unchanged (tests on both databases).</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Change</th><th>Measure</th><th style="text-align: right">SQLite</th><th style="text-align: right">PostgreSQL</th></tr>
+</thead>
+<tbody>
+<tr><td><code>audit</code>: insert <code>ON CONFLICT DO NOTHING</code> instead of a lookup; “account deleted?” as <code>exists()</code> on new index <code>(tenant_id, subject, action)</code></td><td>events/s, <code>LOADTEST_ONLY=events</code></td><td style="text-align: right">282–310 → 501–554</td><td style="text-align: right">212–224 → 233–242</td></tr>
+<tr><td><code>webhooks</code>: index <code>(tenant_id, endpoint_id, created_at)</code> for each endpoint’s latest delivery</td><td><code>GET /webhooks?limit=50</code>: req/s · CPU ms</td><td style="text-align: right">341–411 → 609–743 · 9.5–8.0 → 4.8–5.6</td><td style="text-align: right">1 423–1 501 → 1 591 · 1.03–1.09 → 1.07 (1 round)</td></tr>
+<tr><td><code>webhooks</code>: <code>Find::newest_per</code> branches select only the primary key; one outer fetch by primary key (SQL for 50 endpoints 65 KB → 13 KB)</td><td><code>last_deliveries</code> for 50 endpoints, 2 000 deliveries, debug build, in-process, ms/call (not HTTP; req/s not re-measured)</td><td style="text-align: right">4.5 → 2.3</td><td style="text-align: right">4.3 → 2.0</td></tr>
+<tr><td>Shareable list (<code>scope_on</code>): own records by index + shared by primary key, merged (<code>Cond::either</code>, <code>db/split.rs</code>)</td><td>notes list, ~2 000 notes: ops/s · p50</td><td style="text-align: right">346–352 → 996–1 056 · 2.7 → 0.9 ms</td><td style="text-align: right">433–883 → 970–1 172 · 1.1–2.2 → 0.8–1.0 ms</td></tr>
+<tr><td><code>OrgTree::insert</code> locks root and reads parent in one statement</td><td><code>POST /organizations/units</code> statements</td><td style="text-align: right">—</td><td style="text-align: right">16.1 → 15.1</td></tr>
+<tr><td><code>require_write_at_unlocked</code> after <code>OrgTree::lock</code> (no shared re-lock)</td><td>same, <code>modules/organizations/src/tests/statements.rs</code></td><td style="text-align: right">11 → 10</td><td style="text-align: right">11 → 10</td></tr>
+<tr><td>API key and its permissions in one <code>LEFT JOIN</code></td><td><code>GET /auth/me</code> (API key) statements, <code>modules/auth/src/me_statements_tests.rs</code></td><td style="text-align: right">5 → 4</td><td style="text-align: right">5 → 4</td></tr>
+<tr><td><code>idempotency</code> group commit: a tenant’s concurrent claims / saves share a transaction, ≤ 4 batches in flight (<code>modules/idempotency/src/batch.rs</code>)</td><td><code>PATCH /auth/users/{id}</code> with key: req/s · CPU ms</td><td style="text-align: right">802–839 → 1 007–1 099 · 1.76–1.86 → 1.37–1.50</td><td style="text-align: right">828–998 → 982–1 121 · 1.28–1.52 → 1.05–1.19</td></tr>
+<tr><td>(same)</td><td><code>POST /organizations/units</code> (key)</td><td style="text-align: right">452–473 → 549–588 · 2.56–2.67 → 2.01–2.14</td><td style="text-align: right">477–504 → 442–605 · 1.79–2.14 → 1.27–1.43</td></tr>
+</tbody>
+</table>
+</div>
+<p>Plans checked with <code>EXPLAIN</code> on both databases: deletion lookup uses <code>audit_entry_subject_action_idx</code>; latest delivery
+reads only <code>webhooks_delivery_endpoint_created_idx</code> (PostgreSQL index-only scan, 2.0 → 1.1 ms at 4 000 deliveries);
+the shareable-notes page never reads every visible note (asserted on SQLite by <code>modules/notes/src/share_plan_tests.rs</code>).</p>
+<h2 id="known-limits-by-impact"><a class="header" href="#known-limits-by-impact">Known limits (by impact)</a></h2>
+<ol>
+<li><strong><code>Idempotency-Key</code> costs ~¼ of write throughput on SQLite</strong> (without key: 1 290–1 430 req/s): two extra
+statements (claim, save) on the single writer.</li>
+<li><strong>Event delivery lags writes on PostgreSQL</strong> (233–242 events/s vs 870–1 000 produced; SQLite 501–554 vs ~1 100).
+9.4 s of ~12 s database time during the drain is the dispatcher’s one-event-at-a-time claim
+<code>UPDATE &lt;module&gt;_events SET claimed_until …</code> (1.2 ms).</li>
+<li><strong><code>GET /webhooks</code> reads index entries of every delivery of the page’s endpoints</strong> (30 days kept).</li>
+<li>Minor: GraphQL +0.9 ms CPU vs REST on PostgreSQL (inner call authenticates again, by design); login runs 15
+statements, 6 for throttle counters (negligible next to Argon2id).</li>
+</ol>
+<p>Checked and fine: no N+1; list queries indexed (small test tables may get sequential scans on PostgreSQL); idle polling
+2 statements/s; dispatcher and job queue are not the bottleneck.</p>
+<h2 id="earlier-findings-still-in-force"><a class="header" href="#earlier-findings-still-in-force">Earlier findings still in force</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Date</th><th>Finding</th><th>Effect</th></tr>
+</thead>
+<tbody>
+<tr><td>11/11/2026</td><td><code>TCP_NODELAY</code> (Nagle + delayed ACK added ~40 ms)</td><td>file download 1 419 → 5 455 req/s</td></tr>
+<tr><td>11–16/11/2026</td><td>One query for the caller’s permissions</td><td><code>GET /auth/me</code> 7 → 3 statements</td></tr>
+<tr><td>02/12/2026</td><td>jemalloc in the <code>autoxide</code> binary (glibc allocator contends between tokio threads)</td><td><code>auth/me</code> SQLite 2 175 → 4 519, PostgreSQL 1 983 → 3 698 req/s; idle RSS 246 → 171 MB with <code>background_threads</code></td></tr>
+<tr><td>02/12/2026</td><td>Ping a pooled connection only after 30 s idle</td><td>+23% on a PostgreSQL list</td></tr>
+<tr><td>02/12/2026</td><td><code>AUTOXIDE_REQUEST_LOG_READS=auto</code>: reads not logged on SQLite</td><td><code>auth/me</code> 4 298 → 4 798 req/s</td></tr>
+<tr><td>12/11/2026</td><td>15 min soak, mixed load</td><td>no memory / file / connection leak, 100% success, both databases</td></tr>
+<tr><td>18/11/2026</td><td>Rate limit store <code>database</code> vs <code>memory</code></td><td>−1–11% req/s, up to +22% p95 on a bursting key; <code>memory</code> stays default</td></tr>
+<tr><td>19/11/2026</td><td>Compression level 1</td><td>JSON 4–5× smaller, no measurable cost; <code>openapi.json</code> (3 MB) 9–11 ms per request, behind <code>Cache-Control: max-age=300</code></td></tr>
+<tr><td>20/11/2026</td><td>Release profile <code>strip</code> + <code>lto = "thin"</code> + <code>codegen-units = 1</code></td><td>binary 377 → 198 MB, 1–16% faster</td></tr>
+<tr><td>21/11/2026</td><td>sccache for the CI test build</td><td>37% faster warm; not used for clippy (slower)</td></tr>
+</tbody>
+</table>
+</div>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../docs/AUDIT.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../docs/CAPACITY.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../docs/AUDIT.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../docs/CAPACITY.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../version-switcher-aa4af6ac.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

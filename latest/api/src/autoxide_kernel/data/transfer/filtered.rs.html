@@ -305,7 +305,7 @@
 <a href=#305 id=305 data-nosnippet>305</a>    Condition::all().add(Expr::col(Alias::new(TENANT_COLUMN)).eq(tenant.as_uuid()))
 <a href=#306 id=306 data-nosnippet>306</a>}
 <a href=#307 id=307 data-nosnippet>307</a>
-<a href=#308 id=308 data-nosnippet>308</a><span class="doccomment">/// A single-column foreign key: `table.column` points at `parent.parent_column`.
+<a href=#308 id=308 data-nosnippet>308</a><span class="doccomment">/// A foreign key on one column (`tenant_id` aside): `table.column` points at `parent.parent_column`.
 <a href=#309 id=309 data-nosnippet>309</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq)]
 <a href=#310 id=310 data-nosnippet>310</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>ForeignKey {
 <a href=#311 id=311 data-nosnippet>311</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) column: String,
@@ -464,48 +464,55 @@
 <a href=#464 id=464 data-nosnippet>464</a>    plain.eq_ignore_ascii_case(<span class="string">"deleted_atisnull"</span>)
 <a href=#465 id=465 data-nosnippet>465</a>}
 <a href=#466 id=466 data-nosnippet>466</a>
-<a href=#467 id=467 data-nosnippet>467</a><span class="doccomment">/// A single-column foreign key of `table`.
-<a href=#468 id=468 data-nosnippet>468</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>foreign_keys&lt;C: ConnectionTrait&gt;(
-<a href=#469 id=469 data-nosnippet>469</a>    connection: <span class="kw-2">&amp;</span>C,
-<a href=#470 id=470 data-nosnippet>470</a>    table: <span class="kw-2">&amp;</span>str,
-<a href=#471 id=471 data-nosnippet>471</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;ForeignKey&gt;, TransferError&gt; {
-<a href=#472 id=472 data-nosnippet>472</a>    <span class="kw">let </span>backend = connection.get_database_backend();
-<a href=#473 id=473 data-nosnippet>473</a>    <span class="kw">let </span>statement = <span class="kw">match </span>backend {
-<a href=#474 id=474 data-nosnippet>474</a>        DatabaseBackend::Sqlite =&gt; <span class="kw">crate</span>::database::statement(
-<a href=#475 id=475 data-nosnippet>475</a>            backend,
-<a href=#476 id=476 data-nosnippet>476</a>            <span class="string">"SELECT id, \"from\" AS col, \"table\" AS parent, \"to\" AS parent_col, \
-<a href=#477 id=477 data-nosnippet>477</a>             (SELECT COUNT(*) FROM pragma_foreign_key_list(?1) f2 WHERE f2.id = f.id) AS width \
-<a href=#478 id=478 data-nosnippet>478</a>             FROM pragma_foreign_key_list(?1) f"</span>,
+<a href=#467 id=467 data-nosnippet>467</a><span class="doccomment">/// The foreign keys of `table` on one column, `tenant_id` aside: a key on (`tenant_id`, `parent_id`) to (`tenant_id`, `id`)
+<a href=#468 id=468 data-nosnippet>468</a>/// counts as `parent_id` to `id`. Wider keys are left out.
+<a href=#469 id=469 data-nosnippet>469</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>foreign_keys&lt;C: ConnectionTrait&gt;(
+<a href=#470 id=470 data-nosnippet>470</a>    connection: <span class="kw-2">&amp;</span>C,
+<a href=#471 id=471 data-nosnippet>471</a>    table: <span class="kw-2">&amp;</span>str,
+<a href=#472 id=472 data-nosnippet>472</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;ForeignKey&gt;, TransferError&gt; {
+<a href=#473 id=473 data-nosnippet>473</a>    <span class="kw">let </span>backend = connection.get_database_backend();
+<a href=#474 id=474 data-nosnippet>474</a>    <span class="kw">let </span>statement = <span class="kw">match </span>backend {
+<a href=#475 id=475 data-nosnippet>475</a>        DatabaseBackend::Sqlite =&gt; <span class="kw">crate</span>::database::statement(
+<a href=#476 id=476 data-nosnippet>476</a>            backend,
+<a href=#477 id=477 data-nosnippet>477</a>            <span class="string">"SELECT id, seq, \"from\" AS col, \"table\" AS parent, \"to\" AS parent_col \
+<a href=#478 id=478 data-nosnippet>478</a>             FROM pragma_foreign_key_list(?1) ORDER BY id, seq"</span>,
 <a href=#479 id=479 data-nosnippet>479</a>            [table.into()],
 <a href=#480 id=480 data-nosnippet>480</a>        ),
 <a href=#481 id=481 data-nosnippet>481</a>        DatabaseBackend::Postgres =&gt; <span class="kw">crate</span>::database::statement(
 <a href=#482 id=482 data-nosnippet>482</a>            backend,
-<a href=#483 id=483 data-nosnippet>483</a>            <span class="string">"SELECT 0 AS id, a.attname::text AS col, cf.relname::text AS parent, \
-<a href=#484 id=484 data-nosnippet>484</a>             af.attname::text AS parent_col, array_length(con.conkey, 1)::bigint AS width \
+<a href=#483 id=483 data-nosnippet>483</a>            <span class="string">"SELECT con.oid::bigint AS id, k.seq - 1 AS seq, a.attname::text AS col, \
+<a href=#484 id=484 data-nosnippet>484</a>             cf.relname::text AS parent, af.attname::text AS parent_col \
 <a href=#485 id=485 data-nosnippet>485</a>             FROM pg_constraint con \
-<a href=#486 id=486 data-nosnippet>486</a>             JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1] \
-<a href=#487 id=487 data-nosnippet>487</a>             JOIN pg_class cf ON cf.oid = con.confrelid \
-<a href=#488 id=488 data-nosnippet>488</a>             JOIN pg_attribute af ON af.attrelid = con.confrelid AND af.attnum = con.confkey[1] \
-<a href=#489 id=489 data-nosnippet>489</a>             WHERE con.contype = 'f' AND con.conrelid = to_regclass($1)"</span>,
-<a href=#490 id=490 data-nosnippet>490</a>            [table.into()],
-<a href=#491 id=491 data-nosnippet>491</a>        ),
-<a href=#492 id=492 data-nosnippet>492</a>        other =&gt; <span class="kw">return </span><span class="prelude-val">Err</span>(TransferError(<span class="macro">format!</span>(<span class="string">"unsupported database {other:?}"</span>))),
-<a href=#493 id=493 data-nosnippet>493</a>    };
-<a href=#494 id=494 data-nosnippet>494</a>    <span class="kw">let </span>rows = connection.query_all_raw(statement).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#495 id=495 data-nosnippet>495</a>    <span class="kw">let </span><span class="kw-2">mut </span>keys = Vec::new();
-<a href=#496 id=496 data-nosnippet>496</a>    <span class="kw">for </span>row <span class="kw">in </span>rows {
-<a href=#497 id=497 data-nosnippet>497</a>        <span class="kw">let </span>width: i64 = row.try_get(<span class="string">""</span>, <span class="string">"width"</span>)<span class="question-mark">?</span>;
-<a href=#498 id=498 data-nosnippet>498</a>        <span class="kw">if </span>width != <span class="number">1 </span>{
-<a href=#499 id=499 data-nosnippet>499</a>            <span class="kw">continue</span>;
-<a href=#500 id=500 data-nosnippet>500</a>        }
-<a href=#501 id=501 data-nosnippet>501</a>        <span class="kw">let </span>parent: String = row.try_get(<span class="string">""</span>, <span class="string">"parent"</span>)<span class="question-mark">?</span>;
-<a href=#502 id=502 data-nosnippet>502</a>        <span class="comment">// SQLite để trống cột đích khi foreign key trỏ khoá chính của bảng cha.
-<a href=#503 id=503 data-nosnippet>503</a>        </span><span class="kw">let </span>parent_column = <span class="kw">match </span>row.try_get::&lt;<span class="prelude-ty">Option</span>&lt;String&gt;&gt;(<span class="string">""</span>, <span class="string">"parent_col"</span>)<span class="question-mark">? </span>{
-<a href=#504 id=504 data-nosnippet>504</a>            <span class="prelude-val">Some</span>(column) =&gt; column,
-<a href=#505 id=505 data-nosnippet>505</a>            <span class="prelude-val">None </span>=&gt; primary_key(connection, <span class="kw-2">&amp;</span>parent).<span class="kw">await</span><span class="question-mark">?</span>.into_iter().next().unwrap_or_default(),
+<a href=#486 id=486 data-nosnippet>486</a>             CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(child, parent, seq) \
+<a href=#487 id=487 data-nosnippet>487</a>             JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.child \
+<a href=#488 id=488 data-nosnippet>488</a>             JOIN pg_class cf ON cf.oid = con.confrelid \
+<a href=#489 id=489 data-nosnippet>489</a>             JOIN pg_attribute af ON af.attrelid = con.confrelid AND af.attnum = k.parent \
+<a href=#490 id=490 data-nosnippet>490</a>             WHERE con.contype = 'f' AND con.conrelid = to_regclass($1) ORDER BY con.oid, k.seq"</span>,
+<a href=#491 id=491 data-nosnippet>491</a>            [table.into()],
+<a href=#492 id=492 data-nosnippet>492</a>        ),
+<a href=#493 id=493 data-nosnippet>493</a>        other =&gt; <span class="kw">return </span><span class="prelude-val">Err</span>(TransferError(<span class="macro">format!</span>(<span class="string">"unsupported database {other:?}"</span>))),
+<a href=#494 id=494 data-nosnippet>494</a>    };
+<a href=#495 id=495 data-nosnippet>495</a>    <span class="kw">let </span><span class="kw-2">mut </span>keys: std::collections::BTreeMap&lt;i64, Vec&lt;ForeignKey&gt;&gt; =
+<a href=#496 id=496 data-nosnippet>496</a>        std::collections::BTreeMap::new();
+<a href=#497 id=497 data-nosnippet>497</a>    <span class="kw">for </span>row <span class="kw">in </span>connection.query_all_raw(statement).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#498 id=498 data-nosnippet>498</a>        <span class="kw">let </span>parent: String = row.try_get(<span class="string">""</span>, <span class="string">"parent"</span>)<span class="question-mark">?</span>;
+<a href=#499 id=499 data-nosnippet>499</a>        <span class="comment">// SQLite để trống cột đích khi foreign key trỏ khoá chính của bảng cha: theo đúng thứ tự cột của khoá chính.
+<a href=#500 id=500 data-nosnippet>500</a>        </span><span class="kw">let </span>parent_column = <span class="kw">match </span>row.try_get::&lt;<span class="prelude-ty">Option</span>&lt;String&gt;&gt;(<span class="string">""</span>, <span class="string">"parent_col"</span>)<span class="question-mark">? </span>{
+<a href=#501 id=501 data-nosnippet>501</a>            <span class="prelude-val">Some</span>(column) =&gt; column,
+<a href=#502 id=502 data-nosnippet>502</a>            <span class="prelude-val">None </span>=&gt; {
+<a href=#503 id=503 data-nosnippet>503</a>                <span class="kw">let </span>at = usize::try_from(row.try_get::&lt;i64&gt;(<span class="string">""</span>, <span class="string">"seq"</span>)<span class="question-mark">?</span>).unwrap_or_default();
+<a href=#504 id=504 data-nosnippet>504</a>                primary_key(connection, <span class="kw-2">&amp;</span>parent).<span class="kw">await</span><span class="question-mark">?</span>.into_iter().nth(at).unwrap_or_default()
+<a href=#505 id=505 data-nosnippet>505</a>            }
 <a href=#506 id=506 data-nosnippet>506</a>        };
-<a href=#507 id=507 data-nosnippet>507</a>        keys.push(ForeignKey { column: row.try_get(<span class="string">""</span>, <span class="string">"col"</span>)<span class="question-mark">?</span>, parent, parent_column });
-<a href=#508 id=508 data-nosnippet>508</a>    }
-<a href=#509 id=509 data-nosnippet>509</a>    <span class="prelude-val">Ok</span>(keys)
-<a href=#510 id=510 data-nosnippet>510</a>}
+<a href=#507 id=507 data-nosnippet>507</a>        <span class="kw">let </span>column = ForeignKey { column: row.try_get(<span class="string">""</span>, <span class="string">"col"</span>)<span class="question-mark">?</span>, parent, parent_column };
+<a href=#508 id=508 data-nosnippet>508</a>        keys.entry(row.try_get(<span class="string">""</span>, <span class="string">"id"</span>)<span class="question-mark">?</span>).or_default().push(column);
+<a href=#509 id=509 data-nosnippet>509</a>    }
+<a href=#510 id=510 data-nosnippet>510</a>    <span class="kw">let </span>one = |<span class="kw-2">mut </span>columns: Vec&lt;ForeignKey&gt;| {
+<a href=#511 id=511 data-nosnippet>511</a>        <span class="kw">if </span>columns.len() &gt; <span class="number">1 </span>{
+<a href=#512 id=512 data-nosnippet>512</a>            columns.retain(|key| key.column != TENANT_COLUMN || key.parent_column != TENANT_COLUMN);
+<a href=#513 id=513 data-nosnippet>513</a>        }
+<a href=#514 id=514 data-nosnippet>514</a>        columns.pop().filter(|<span class="kw">_</span>| columns.is_empty())
+<a href=#515 id=515 data-nosnippet>515</a>    };
+<a href=#516 id=516 data-nosnippet>516</a>    <span class="prelude-val">Ok</span>(keys.into_values().filter_map(one).collect())
+<a href=#517 id=517 data-nosnippet>517</a>}
 </code></pre></div></section></main></body></html>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.4.0</title>
+        <title>Error codes - Autoxide documentation v0.5.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-ad77d4e8.js";
+            window.path_to_searchindex_js = "../searchindex-6e455604.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-45bb1520.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.4.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -397,6 +397,7 @@
 <tr><td><a id="tenancy.relocation_count_mismatch"></a><code>tenancy.relocation_count_mismatch</code></td><td><a href="#status-409">409</a></td><td>Table <code>{table}</code>: {source} rows should be in the target, {target} are. Run the split or merge again to copy again.</td></tr>
 <tr><td><a id="tenancy.relocation_cycle"></a><code>tenancy.relocation_cycle</code></td><td><a href="#status-409">409</a></td><td>Tenant <code>{tenant}</code> is below the tenant being merged; merge in the other direction.</td></tr>
 <tr><td><a id="tenancy.relocation_drain_timeout"></a><code>tenancy.relocation_drain_timeout</code></td><td><a href="#status-409">409</a></td><td>{rows} queued events or due jobs of the tenant did not run in time; the tenant works again. Try later, or raise AUTOXIDE_RELOCATION_DRAIN_SECONDS.</td></tr>
+<tr><td><a id="tenancy.relocation_files_missing"></a><code>tenancy.relocation_files_missing</code></td><td><a href="#status-409">409</a></td><td>{files} file(s) that go are not in the target’s file storage. Run the split or merge again to copy again.</td></tr>
 <tr><td><a id="tenancy.relocation_in_progress"></a><code>tenancy.relocation_in_progress</code></td><td><a href="#status-409">409</a></td><td>This tenant has a split or merge that is not finished (<code>{id}</code>). Resume it with <code>--resume</code> or wait until it is done.</td></tr>
 <tr><td><a id="tenancy.relocation_not_active"></a><code>tenancy.relocation_not_active</code></td><td><a href="#status-409">409</a></td><td>Tenant <code>{tenant}</code> is <code>{status}</code>; only an active tenant can be split or merged.</td></tr>
 <tr><td><a id="tenancy.relocation_not_found"></a><code>tenancy.relocation_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no split or merge <code>{id}</code>.</td></tr>
@@ -417,7 +418,7 @@
 <tr><td><a id="tenancy.relocation_remap_too_many"></a><code>tenancy.relocation_remap_too_many</code></td><td><a href="#status-409">409</a></td><td>The merge remap of <code>{table}</code> maps {pairs} rows, more than {max}. Fix the module’s mapping.</td></tr>
 <tr><td><a id="tenancy.relocation_remap_unknown_rows"></a><code>tenancy.relocation_remap_unknown_rows</code></td><td><a href="#status-409">409</a></td><td>The merge remap of <code>{table}</code> maps rows the merged tenant does not have. Fix the module’s mapping.</td></tr>
 <tr><td><a id="tenancy.relocation_retained_follower"></a><code>tenancy.relocation_retained_follower</code></td><td><a href="#status-409">409</a></td><td>Table <code>{table}</code> is retained by law, but its rows follow <code>{parent}</code>, whose row a merge can drop with them. Declare <code>{parent}</code> with <code>Relocation::one_per_tenant_combined</code>, or <code>{table}</code> another way.</td></tr>
-<tr><td><a id="tenancy.relocation_rows_refused"></a><code>tenancy.relocation_rows_refused</code></td><td><a href="#status-409">409</a></td><td>Table <code>{table}</code>: {rows} rows cannot be written at the target, because another tenant of that database holds their key or unique value. The run fails and the tenants serve again; change those rows on one side (a dry run lists them), then start a new run.</td></tr>
+<tr><td><a id="tenancy.relocation_rows_refused"></a><code>tenancy.relocation_rows_refused</code></td><td><a href="#status-409">409</a></td><td>Table <code>{table}</code>: {rows} rows cannot be written at the target, because another row there already has their key or unique value, or two of them would share one. The run fails and the tenants serve again; change those rows on one side (a dry run lists them), then start a new run.</td></tr>
 <tr><td><a id="tenancy.relocation_same_database"></a><code>tenancy.relocation_same_database</code></td><td><a href="#status-409">409</a></td><td>The target placement <code>{placement}</code> is the database of the source tenant. Split into another database, or move one tenant first with <code>{program} tenant move</code>.</td></tr>
 <tr><td><a id="tenancy.relocation_schema_differs"></a><code>tenancy.relocation_schema_differs</code></td><td><a href="#status-409">409</a></td><td>The database of placement <code>{placement}</code> misses {pending} migrations. Run <code>{program} migrate up --all</code> first.</td></tr>
 <tr><td><a id="tenancy.relocation_table_undeclared"></a><code>tenancy.relocation_table_undeclared</code></td><td><a href="#status-409">409</a></td><td>Module <code>{module}</code> does not say how these tables travel when a tenant is split or merged, so their rows could be left behind or lost: {tables}. Declare each of them in the module’s <code>Manifest::relocation</code> (<code>follow</code>, <code>stay</code>, <code>one_per_tenant</code>, <code>ephemeral</code>…), deploy that version, then try again.</td></tr>
@@ -635,7 +636,7 @@
 <tr><td><a id="auth.role_not_found"></a><code>auth.role_not_found</code></td><td><a href="#status-404">404</a></td><td>Role <code>{id}</code> does not exist.</td></tr>
 <tr><td><a id="auth.role_requires_mfa"></a><code>auth.role_requires_mfa</code></td><td><a href="#status-403">403</a></td><td>This role requires two-step sign-in and your account has none: turn it on with <code>POST /api/v1/auth/me/mfa/totp</code> or add a passkey with <code>POST /api/v1/auth/me/passkeys/registration</code>, then activate the role again.</td></tr>
 <tr><td><a id="auth.scim_group_not_found"></a><code>auth.scim_group_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no SCIM group with id <code>{id}</code>.</td></tr>
-<tr><td><a id="auth.scim_link_changed"></a><code>auth.scim_link_changed</code></td><td><a href="#status-409">409</a></td><td>The account’s email or SCIM link changed while its roles were being synced; send the request again.</td></tr>
+<tr><td><a id="auth.scim_link_changed"></a><code>auth.scim_link_changed</code></td><td><a href="#status-409">409</a></td><td>The account’s email, SCIM link, groups or roles changed while its roles were being synced; send the request again.</td></tr>
 <tr><td><a id="auth.scim_mapping_not_found"></a><code>auth.scim_mapping_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no SCIM group mapping with id <code>{id}</code>.</td></tr>
 <tr><td><a id="auth.scim_mapping_taken"></a><code>auth.scim_mapping_taken</code></td><td><a href="#status-409">409</a></td><td>This group already gives this role at this unit.</td></tr>
 <tr><td><a id="auth.scim_member_email_changed"></a><code>auth.scim_member_email_changed</code></td><td><a href="#status-409">409</a></td><td>The email of user <code>{user_id}</code> is not the one you approved: it changed. Look at the account again and approve with its current email if you vouch for it.</td></tr>
@@ -689,6 +690,7 @@
 <tr><td><a id="files.download_link_invalid"></a><code>files.download_link_invalid</code></td><td><a href="#status-403">403</a></td><td>This download address is not valid. Get a fresh one with <code>GET /api/v1/files/{id}/download-url</code>.</td></tr>
 <tr><td><a id="files.file_not_found"></a><code>files.file_not_found</code></td><td><a href="#status-404">404</a></td><td>File <code>{id}</code> does not exist.</td></tr>
 <tr><td><a id="files.file_unowned"></a><code>files.file_unowned</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be restored: its uploader’s account was deleted and no record holds it any more. It stays in the trash until it is deleted for good.</td></tr>
+<tr><td><a id="files.file_withheld"></a><code>files.file_withheld</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be made public or shared by link now: a record it is attached to is hidden (for example after a complaint). It can be again once that record is shown.</td></tr>
 <tr><td><a id="files.infected"></a><code>files.infected</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> contains a virus and is quarantined: it cannot be downloaded.</td></tr>
 <tr><td><a id="files.part_mismatch"></a><code>files.part_mismatch</code></td><td><a href="#status-422">422</a></td><td>Part {number} does not match: {detail}. Send it again to the same address.</td></tr>
 <tr><td><a id="files.part_too_large"></a><code>files.part_too_large</code></td><td><a href="#status-413">413</a></td><td>The part is larger than {max} bytes, the largest part this server accepts.</td></tr>
