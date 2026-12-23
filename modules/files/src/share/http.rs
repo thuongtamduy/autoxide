@@ -247,10 +247,17 @@ async fn download_shared(
     IsHead(head): IsHead,
     request_headers: Headers,
 ) -> Result<StreamedDownload, Error> {
-    let resolved =
-        public.tenants.resolve_link_token(&SHARE_LINK_REASON, request.as_ref(), &token).await?;
-    let (tenant, raw) = resolved.ok_or_else(share_link_not_found)?;
-    let link = public.service.shared_link(&tenant, raw).await?;
+    // Link còn mở được sau khi file sang khách khác (tách / gộp): dòng link đi cùng file, tìm bằng băm của token.
+    let mut tenants = public
+        .tenants
+        .link_tenants(&SHARE_LINK_REASON, request.as_ref(), &token)?
+        .ok_or_else(share_link_not_found)?;
+    let (tenant, link) = loop {
+        let tenant = tenants.next().await?.ok_or_else(share_link_not_found)?;
+        if let Some(link) = public.service.shared_link(&tenant, tenants.raw()).await? {
+            break (tenant, link);
+        }
+    };
     // Mỗi lượt tải ghi vào database của khách (đếm lượt, audit): khách chỉ đọc thì không phục vụ. Sau khi token đã đúng.
     public.tenants.ensure_writable(&tenant).await?;
     let range = RangeRequest::from_headers(&request_headers, head);

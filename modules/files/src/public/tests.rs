@@ -474,7 +474,7 @@ async fn tai_cong_khai_doc_ban_moi_nhat() {
         test.freeze_reads(&database).await.unwrap();
         files.unpublish(&tenant, &ada, file.id).await.unwrap();
         let whole = RangeRequest::default();
-        let refused = files.download_public(&tenant, file.id, None, &whole, |_| false).await;
+        let refused = files.download_public_id(&tenant, file.id, None, &whole, |_| false).await;
         assert_eq!(
             refused.err().map(|error| error.code().to_owned()).as_deref(),
             Some("files.public_file_not_found")
@@ -495,18 +495,22 @@ async fn anh_thu_nho_cong_khai() {
         files.make_variants(&tenant, image.id).await.unwrap();
         files.publish(&tenant, &ada, image.id).await.unwrap();
         let whole = RangeRequest::default();
-        let download =
-            files.download_public(&tenant, image.id, Some(256), &whole, |_| false).await.unwrap();
+        let download = files
+            .download_public_id(&tenant, image.id, Some(256), &whole, |_| false)
+            .await
+            .unwrap();
         let served = download.unwrap().served;
         assert!(served.content_type.starts_with("image/"), "{}", served.content_type);
-        let missing = files.download_public(&tenant, image.id, Some(17), &whole, |_| false).await;
+        let missing =
+            files.download_public_id(&tenant, image.id, Some(17), &whole, |_| false).await;
         assert_eq!(
             missing.err().map(|error| error.code().to_owned()).as_deref(),
             Some("files.variant_not_found")
         );
         files.unpublish(&tenant, &ada, image.id).await.unwrap();
         for size in [Some(256), Some(17)] {
-            let refused = files.download_public(&tenant, image.id, size, &whole, |_| false).await;
+            let refused =
+                files.download_public_id(&tenant, image.id, size, &whole, |_| false).await;
             assert_eq!(
                 refused.err().map(|error| error.code().to_owned()).as_deref(),
                 Some("files.public_file_not_found")
@@ -541,12 +545,12 @@ async fn xoa_tai_khoan_nguoi_tai_len() {
         );
         files.handle(&deleted).await.unwrap();
         let whole = RangeRequest::default();
-        let gone = files.download_public(&tenant, own.id, None, &whole, |_| false).await;
+        let gone = files.download_public_id(&tenant, own.id, None, &whole, |_| false).await;
         assert_eq!(
             gone.err().map(|error| error.code().to_owned()).as_deref(),
             Some("files.public_file_not_found")
         );
-        let kept = files.download_public(&tenant, product.id, None, &whole, |_| false).await;
+        let kept = files.download_public_id(&tenant, product.id, None, &whole, |_| false).await;
         assert!(kept.unwrap().is_some());
     })
     .await

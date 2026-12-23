@@ -15,6 +15,7 @@ use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, Tenant
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 
 mod access;
+mod files;
 mod one_row;
 mod people;
 mod settings;
@@ -39,6 +40,17 @@ async fn app_at(test: &TestDatabase, dir: &std::path::Path) -> TestApp {
 
 /// Như [`app_at`], các database `placements` nhận khách mới.
 async fn app_placed(test: &TestDatabase, dir: &std::path::Path, placements: &[&str]) -> TestApp {
+    let app = with_modules(builder_at(test, dir, placements)).build().await.unwrap();
+    app.skip_relocation_wait().unwrap();
+    app
+}
+
+/// Cấu hình của [`app_placed`], chưa có module nào.
+fn builder_at<'t>(
+    test: &'t TestDatabase,
+    dir: &std::path::Path,
+    placements: &[&str],
+) -> TestAppBuilder<'t> {
     let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
@@ -58,10 +70,7 @@ async fn app_placed(test: &TestDatabase, dir: &std::path::Path, placements: &[&s
     for placement in placements {
         builder = builder.placement(placement);
     }
-    builder = with_modules(builder);
-    let app = builder.build().await.unwrap();
-    app.skip_relocation_wait().unwrap();
-    app
+    builder
 }
 
 /// Mọi module của binary, cùng module mẫu `notes` (không đăng ký sẵn trong binary, nhưng người ta chép theo nó: chính

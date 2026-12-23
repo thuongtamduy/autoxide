@@ -226,3 +226,30 @@ async fn cot_an_file_len_xuong_duoc() {
     .await
     .unwrap();
 }
+
+/// Migration `m0008`: file có sẵn không là bản chép của ai; `down` gỡ cột, `up` lại chạy được (cả hai database).
+#[tokio::test]
+async fn file_co_san_khong_la_ban_chep() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        migrator(7).up(&database).await.unwrap();
+        let file = insert(&database, "a.txt", false).await;
+        let copied = async || {
+            let read = autoxide_testkit::all_tenants(&database);
+            let rows: Vec<(Uuid, Option<String>)> = read
+                .read_latest()
+                .sql("SELECT id, copied_from FROM files_file")
+                .all()
+                .await
+                .unwrap();
+            rows
+        };
+        migrator(8).up(&database).await.unwrap();
+        assert_eq!(copied().await, [(file, None)]);
+        migrator(8).down(&database, "files", 1).await.unwrap();
+        migrator(8).up(&database).await.unwrap();
+        assert_eq!(copied().await, [(file, None)]);
+    })
+    .await
+    .unwrap();
+}

@@ -1,6 +1,7 @@
 //! Bảng `files_file` (lớp `db` của kernel).
 
 use autoxide_kernel::db::{Record, TenantKey};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
@@ -45,9 +46,22 @@ pub(crate) struct FileRow {
     /// giữ nó đang bị ẩn (`takedown.rs`). `None`: không bị giữ lại. Tính sẵn từ liên kết, dưới khoá dòng file, nên tải
     /// công khai không phải hỏi thêm bảng liên kết.
     pub withheld_at: Option<Timestamp>,
+    /// Các khách (ID, cách nhau bằng dấu phẩy) vẫn giữ bản của mình khi lượt tách chép file này sang (`relocation.rs`): địa
+    /// chỉ công khai khách đó cấp là của bản đó, không bao giờ mở bản này. `None`: không phải bản chép.
+    pub copied_from: Option<String>,
 }
 
 impl FileRow {
+    /// Dòng này là bản chép, trong khi khách `tenant` giữ bản của mình.
+    pub(crate) fn copy_of(&self, tenant: TenantId) -> bool {
+        self.copied_from().any(|from| from == tenant.as_uuid())
+    }
+
+    /// Các khách trong [`copied_from`](Self::copied_from).
+    pub(crate) fn copied_from(&self) -> impl Iterator<Item = Uuid> {
+        self.copied_from.iter().flat_map(|ids| ids.split(',')).filter_map(|id| id.parse().ok())
+    }
+
     /// Khoá của nội dung ở nơi lưu.
     pub(crate) fn storage_key(&self) -> String {
         storage_key(self.id)

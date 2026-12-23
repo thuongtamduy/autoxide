@@ -256,17 +256,16 @@ impl FileService {
         Ok(())
     }
 
-    /// Link chia sẻ có token với phần thô `raw` (đã bỏ tiền tố khách) ở khách `tenant`, còn dùng được hay không. Bên gọi
+    /// Link chia sẻ có token với phần thô `raw` (đã bỏ tiền tố khách) ở khách `tenant`, còn dùng được hay không; `None`:
+    /// khách này không có link đó. Bên gọi
     /// kiểm "khách chỉ đọc" SAU bước này: token bịa không dò được khách nào đang chỉ đọc.
     pub(crate) async fn shared_link(
         &self,
         tenant: &TenantContext,
         raw: &str,
-    ) -> Result<ShareLinkRow, Error> {
+    ) -> Result<Option<ShareLinkRow>, Error> {
         let read = tenant.db().read_latest();
-        let found =
-            read.find::<ShareLinkRow>().filter(ShareLinkRow::TOKEN_HASH.eq(sha256(raw))).one();
-        found.await?.ok_or_else(share_link_not_found)
+        read.find::<ShareLinkRow>().filter(ShareLinkRow::TOKEN_HASH.eq(sha256(raw))).one().await
     }
 
     /// Tải bằng link chia sẻ `link` ([`shared_link`](Self::shared_link)). `range.head`: request `HEAD` — chỉ header,

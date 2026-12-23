@@ -92,7 +92,8 @@ impl Fixture {
     /// Người không đăng nhập mở được file ở địa chỉ công khai không; `Files::public_urls` phải nói cùng điều đó.
     pub async fn open(&self, file: Uuid) -> bool {
         let whole = RangeRequest::default();
-        let answer = self.files.download_public(&self.tenant, file, None, &whole, |_| false).await;
+        let answer =
+            self.files.download_public_id(&self.tenant, file, None, &whole, |_| false).await;
         let open = match answer {
             Ok(_) => true,
             Err(error) => {
@@ -127,7 +128,7 @@ impl Fixture {
 
     /// Mã lỗi khi mở link chia sẻ; `None`: mở được.
     pub async fn shared(&self, raw: &str) -> Option<String> {
-        let link = self.files.shared_link(&self.tenant, raw).await.unwrap();
+        let link = self.files.shared_link(&self.tenant, raw).await.unwrap().unwrap();
         let whole = RangeRequest::default();
         let answer = self.files.download_shared(&self.tenant, link, &whole, |_| false).await;
         answer.err().map(|error| error.code().to_owned())
@@ -702,7 +703,8 @@ async fn co_hieu_luc_ngay_khi_ban_sao_doc_tre() {
         assert_eq!(fx.hide(&hidden, Which::All).await, stopped(&[second]));
         let whole = RangeRequest::default();
         for file in [first, second] {
-            let answer = fx.files.download_public(&fx.tenant, file, None, &whole, |_| true).await;
+            let answer =
+                fx.files.download_public_id(&fx.tenant, file, None, &whole, |_| true).await;
             assert_eq!(answer.err().unwrap().code(), "files.public_file_not_found");
         }
     })

@@ -12,13 +12,12 @@ use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::http::{IsHead, StreamedDownload};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{PUBLIC_FILE_REASON, Publication, public_file_not_found};
+use super::{PUBLIC_FILE_REASON, Publication, address_token, public_file_not_found};
 use crate::http::{ContentQuery, Public, none_match, reply};
 use crate::permissions::{FILES_MANAGE, FILES_SHARE, FILES_SHARE_PERMANENT, FILES_UPLOAD};
 use crate::range::RangeRequest;
@@ -164,20 +163,31 @@ async fn serve_public(
     // Khách CHỈ lấy từ token, không từ request (tên miền, header `Autoxide-Tenant`, credential, `Origin`): câu trả lời
     // chỉ phụ thuộc URL, nên cache dùng chung (CDN, khoá theo URL) không bao giờ trả bản của khách này cho request kia.
     // Token không tiền tố là khách mặc định. Token sai dạng, nêu khách không có / không phục vụ: như không công khai.
-    let resolved = public.tenants.resolve_link_token(&PUBLIC_FILE_REASON, None, token).await?;
-    let (tenant, raw) = resolved.ok_or_else(public_file_not_found)?;
-    let id = Uuid::try_parse(raw).map_err(|_| public_file_not_found())?;
-    // Mỗi file đúng một địa chỉ (dạng UUID chuẩn; khách mặc định không tiền tố), như `public_url_of` cấp: không có bản
-    // sao dưới địa chỉ khác mà thôi công khai / xoá cache CDN bỏ sót.
-    if link_token(&tenant, &id.hyphenated().to_string()) != token {
+    let mut tenants = public
+        .tenants
+        .link_tenants(&PUBLIC_FILE_REASON, None, token)?
+        .ok_or_else(public_file_not_found)?;
+    let id = Uuid::try_parse(tenants.raw()).map_err(|_| public_file_not_found())?;
+    // Mỗi khách cấp cho một file đúng một địa chỉ (dạng UUID chuẩn; khách mặc định không tiền tố), như `public_url_of`:
+    // không có bản sao dưới cách viết khác mà thôi công khai / xoá cache CDN bỏ sót.
+    if address_token(tenants.issued_by(), id) != token {
         return Err(public_file_not_found());
     }
+    // Khách đầu tiên có dòng của file quyết định, kể cả khi file ở đó không (còn) công khai: file đã sang khách khác
+    // (tách / gộp) thì khách cấp địa chỉ không còn dòng nào.
+    let (tenant, file) = loop {
+        let tenant = tenants.next().await?.ok_or_else(public_file_not_found)?;
+        if let Some(file) = public.service.addressed(&tenant, tenants.issued_by(), id).await? {
+            break (tenant, file);
+        }
+    };
     // Không nhận `Range`: câu trả lời luôn là cả file (200 / 304), không có 206 / 416 mang `Cache-Control: public` mà
     // cache dùng chung giữ nhầm cho mọi người xem.
     let range = RangeRequest { head, ..RangeRequest::default() };
     let mut matched = None;
     let unchanged = none_match(request_headers, &mut matched);
-    let download = public.service.download_public(&tenant, id, variant, &range, unchanged).await?;
+    let download =
+        public.service.download_public(&tenant, file, variant, &range, unchanged).await?;
     let inline =
         download.as_ref().is_some_and(|download| shown_inline(&download.served.content_type));
     let reply = reply(download, matched, "public, no-cache", false)?;

@@ -316,33 +316,18 @@ pub(crate) async fn settle(
     let (mut withheld, mut released) = (Vec::new(), Vec::new());
     for file in &rows {
         let links = holders.get(&file.id).map(Vec::as_slice).unwrap_or_default();
-        let used = links.iter().any(|link| link.hidden.is_none());
-        let hiding: Vec<&AttachmentRow> =
-            links.iter().filter(|link| link.hidden.is_some()).collect();
         let open = open_to_all(file, &shared);
-        let close = match file.withheld_at {
-            Some(since) => {
-                let mut lifted =
-                    lost.iter().filter(|link| link.file_id == file.id && link.hidden.is_some());
-                let lifted_by_name = lifted.clone().any(by_name);
-                if hiding.is_empty() {
-                    released.push(file.id);
-                }
-                // Lệnh ẩn mất cùng liên kết: xem luật 3.
-                hiding.is_empty()
-                    || (lifted.next().is_some()
-                        && (lifted_by_name || hiding.iter().all(|link| link.created_at >= since)))
-            }
-            None => {
-                // Bản ghi để hiện cuối cùng vừa mất, chỉ còn bản ghi đang ẩn: giữ lại tới khi nó mở.
-                if let Some(link) = hiding.first().filter(|_| !used) {
-                    withheld.push(file.id);
-                    let event = events::FileHidden(hidden_snapshot(file.id, &link.record, true));
-                    writing.record(file.id, &event).await?;
-                }
-                links.is_empty() && close_unheld
-            }
-        };
+        let after = after_loss(file, links, lost);
+        if after.release {
+            released.push(file.id);
+        }
+        if let Some(link) = after.withhold {
+            withheld.push(file.id);
+            let event = events::FileHidden(hidden_snapshot(file.id, &link.record, true));
+            writing.record(file.id, &event).await?;
+        }
+        let unheld = file.withheld_at.is_none() && links.is_empty();
+        let close = after.close || (unheld && close_unheld);
         if close {
             close_file(writing, file, cause, shared.contains(&file.id)).await?;
         }
@@ -355,6 +340,43 @@ pub(crate) async fn settle(
     set_withheld(writing.transaction, &released, None).await?;
     set_withheld(writing.transaction, &withheld, Some(hold_from(&holders))).await?;
     Ok(stopped)
+}
+
+/// Việc phải làm với một file sau khi mất vài liên kết (luật 3 ở đầu file).
+#[derive(Debug, Default)]
+pub(crate) struct After<'a> {
+    /// Giữ file lại: chỉ còn bản ghi đang ẩn nó, liên kết này là một trong số đó.
+    pub(crate) withhold: Option<&'a AttachmentRow>,
+    /// Thôi giữ lại: không còn liên kết nào ẩn nó.
+    pub(crate) release: bool,
+    /// Đóng hẳn mọi đường công khai.
+    pub(crate) close: bool,
+}
+
+/// Luật 3 cho `file` khi còn liên kết `links` và vừa mất `lost` (có thể gồm liên kết của file khác).
+pub(crate) fn after_loss<'a>(
+    file: &FileRow,
+    links: &'a [AttachmentRow],
+    lost: &[AttachmentRow],
+) -> After<'a> {
+    let used = links.iter().any(|link| link.hidden.is_none());
+    let hiding: Vec<&AttachmentRow> = links.iter().filter(|link| link.hidden.is_some()).collect();
+    let Some(since) = file.withheld_at else {
+        // Bản ghi để hiện cuối cùng vừa mất, chỉ còn bản ghi đang ẩn: giữ lại tới khi nó mở.
+        let withhold = hiding.first().filter(|_| !used).copied();
+        return After { withhold, ..After::default() };
+    };
+    let mut lifted = lost.iter().filter(|link| link.file_id == file.id && link.hidden.is_some());
+    let lifted_by_name = lifted.clone().any(by_name);
+    After {
+        withhold: None,
+        release: hiding.is_empty(),
+        // Lệnh ẩn mất cùng liên kết: không ai còn mở lại được, nên file thôi công khai — trừ khi một bản ghi ẩn còn lại đã
+        // giữ file từ trước.
+        close: hiding.is_empty()
+            || (lifted.next().is_some()
+                && (lifted_by_name || hiding.iter().all(|link| link.created_at >= since))),
+    }
 }
 
 /// Đóng hẳn: thu hồi link chia sẻ, bỏ dấu công khai; một event nếu file vừa mất đường mở.
@@ -378,7 +400,7 @@ async fn close_file(
     Ok(())
 }
 
-fn by_name(link: &AttachmentRow) -> bool {
+pub(crate) fn by_name(link: &AttachmentRow) -> bool {
     link.hidden.as_deref() == Some(HIDDEN_BY_NAME)
 }
 
@@ -404,13 +426,13 @@ async fn set_mark(
 
 /// Mốc bắt đầu giữ lại: bây giờ, nhưng luôn SAU mọi liên kết đang có, để "gắn trước hay sau lúc ẩn" không sai khi đồng hồ
 /// hai máy chủ lệch nhau (`attach_file` giữ chiều còn lại).
-fn hold_from(holders: &HashMap<Uuid, Vec<AttachmentRow>>) -> Timestamp {
+pub(crate) fn hold_from(holders: &HashMap<Uuid, Vec<AttachmentRow>>) -> Timestamp {
     let latest = holders.values().flatten().map(|link| link.created_at).max();
     let now = Timestamp::now();
     latest.map_or(now, |latest| now.max(latest + Duration::from_micros(1)))
 }
 
-async fn set_withheld(
+pub(crate) async fn set_withheld(
     transaction: &TenantTx,
     ids: &[Uuid],
     at: Option<Timestamp>,

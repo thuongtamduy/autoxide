@@ -510,10 +510,10 @@ async fn quet_sach_moi_dung_anh_nhiem_thi_thu_hoi_link() {
         let created = files.create_share_link(&tenant, &ada, file.id, input).await.unwrap();
         let raw = created.url.rsplit('/').next().unwrap().to_owned();
         let whole = crate::range::RangeRequest::default();
-        let shared = files.shared_link(&tenant, &raw).await.unwrap();
+        let shared = files.shared_link(&tenant, &raw).await.unwrap().unwrap();
         assert!(files.download_shared(&tenant, shared, &whole, |_| false).await.is_ok());
         files.publish(&tenant, &ada, file.id).await.unwrap();
-        assert!(files.download_public(&tenant, file.id, None, &whole, |_| false).await.is_ok());
+        assert!(files.download_public_id(&tenant, file.id, None, &whole, |_| false).await.is_ok());
 
         files.rescan(&tenant, &manager(), file.id).await.unwrap();
         fake.set(Mode::Infected);
@@ -521,12 +521,15 @@ async fn quet_sach_moi_dung_anh_nhiem_thi_thu_hoi_link() {
         let read = tenant.db().read_latest();
         let link = read.find::<crate::entity::ShareLinkRow>().one().await.unwrap().unwrap();
         assert!(link.revoked_at.is_some() && link.revoked_by.is_none(), "{link:?}");
-        let shared = files.shared_link(&tenant, &raw).await.unwrap();
+        let shared = files.shared_link(&tenant, &raw).await.unwrap().unwrap();
         let error = files.download_shared(&tenant, shared, &whole, |_| false).await.err().unwrap();
         assert_eq!(error.code(), "files.share_link_revoked");
         // Cách ly cũng thôi công khai: địa chỉ công khai 404, dấu công khai bị xoá (quét sạch lại không công khai lại).
-        let error =
-            files.download_public(&tenant, file.id, None, &whole, |_| false).await.err().unwrap();
+        let error = files
+            .download_public_id(&tenant, file.id, None, &whole, |_| false)
+            .await
+            .err()
+            .unwrap();
         assert_eq!(error.code(), "files.public_file_not_found");
         assert!(status(&files, &tenant, file.id).await.published_at.is_none());
         // Cũng không tạo link mới được cho file nhiễm.
