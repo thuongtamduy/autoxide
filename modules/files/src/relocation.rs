@@ -324,6 +324,17 @@ impl RelocationCheck for FilesFollowRecords {
                         .exec()
                         .await?;
                 }
+                // Nội dung như nhau: bên kia đã biết kích thước ảnh thì bên này cũng biết.
+                if file.width.is_none() && came.width.is_some() {
+                    receiving
+                        .update::<FileRow>()
+                        .with_deleted()
+                        .set(FileRow::WIDTH, came.width)
+                        .set(FileRow::HEIGHT, came.height)
+                        .filter(FileRow::ID.eq(file.id))
+                        .exec()
+                        .await?;
+                }
                 // Khách nhận đã bỏ bản của mình, bản ghi vừa sang còn dùng file: không để nó bị dọn khỏi thùng rác. Mọi
                 // đường công khai đã đóng lúc nó vào thùng rác.
                 if file.deleted_at.is_some() && came.deleted_at.is_none() && !links.is_empty() {

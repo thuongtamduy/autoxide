@@ -367,6 +367,10 @@ async fn files_go_with_the_records_that_hold_them() {
         for (tenant, id) in [(&north, own), (&north, both), (&a, both)] {
             let file = api.public_files(tenant, &[id]).await.unwrap().remove(&id).unwrap();
             assert_eq!((file.width, file.height), (Some(640), Some(480)), "{id}");
+            // Địa chỉ của chính khách trả lời, ảnh thu nhỏ của bản nó giữ.
+            assert!(file.url.contains(&tenant.id().as_uuid().simple().to_string()), "{}", file.url);
+            assert_eq!(file.thumbnails.len(), 1, "{id}");
+            assert_eq!(site.open(&file.thumbnails[0].url).await, Ok("jpg".to_owned()), "{id}");
         }
         // Địa chỉ và link cấp trước lúc tách.
         assert_eq!(site.open(&public[0]).await, Ok("own".to_owned()));
@@ -443,6 +447,15 @@ async fn merging_back_keeps_restrictions_and_files_in_use() {
             urls.public_files(&north, &[own]).await.unwrap()[&own].url.clone()
         };
 
+        // Chỉ khách bị gộp biết kích thước ảnh của file chung.
+        let sized = Query::update()
+            .table(Alias::new("files_file"))
+            .value(Alias::new("width"), 640i64)
+            .value(Alias::new("height"), 480i64)
+            .and_where(Expr::col(Alias::new("id")).eq(hidden))
+            .to_owned();
+        north.database().write().execute(&sized).await.unwrap();
+
         site.merge().await;
         let everything = contents(&["binned", "hidden", "own", "private"]);
         assert_eq!(site.held("a", going).await, everything);
@@ -462,6 +475,9 @@ async fn merging_back_keeps_restrictions_and_files_in_use() {
         // Bản ghi của nhánh thôi ẩn: chỉ lúc đó file mở lại.
         files.show(&a, Actor::system(), going, Which::All).await.unwrap();
         assert!(site.public_at("a", hidden).await);
+        let api = site.app.api::<dyn autoxide_files::api::Files>().unwrap();
+        let shown = api.public_files(&a, &[hidden]).await.unwrap().remove(&hidden).unwrap();
+        assert_eq!((shown.width, shown.height), (Some(640), Some(480)));
         assert_eq!(site.stored(site.north).await, BTreeSet::new());
     })
     .await
