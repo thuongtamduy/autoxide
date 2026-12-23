@@ -115,7 +115,7 @@ pub(super) async fn pair_in(app: TestApp, people: &[&str]) -> (Pair, Vec<Uuid>, 
     }
     note(&app, root, "Head office plan").await;
     note(&app, north.as_uuid(), "North plan").await;
-    let moved = app.split_tenant("a", north, "a-north", "spare").await.unwrap();
+    let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
     let (spare, n) = (moved.database().clone(), moved.id().as_uuid());
     (Pair { app, main, root, spare, n }, ids, auditor)
 }
@@ -137,7 +137,7 @@ impl Pair {
     }
 
     pub(super) async fn merge(&self) {
-        self.app.merge_tenant("a-north", "a", OrgId::from_uuid(self.root)).await.unwrap();
+        quiet_merge(&self.app, "a-north", "a", OrgId::from_uuid(self.root)).await;
     }
 
     /// Người `name` đăng nhập vào `a` bằng mật khẩu.

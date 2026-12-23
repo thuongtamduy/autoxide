@@ -101,6 +101,13 @@ pub(crate) fn kernel_relocation() -> Relocation {
             crate::tenancy::exports::EXPORT_TENANT,
             crate::tenancy::migration_runs::MIGRATE_PLACEMENTS,
             super::RELOCATE,
+            // Job theo lịch của cả database. Kernel chỉ khai lịch khi cần (nhiều khách, có nơi lưu file) còn handler vẫn đăng
+            // ký ở chế độ một khách, nên khai ở đây: không thì `relocation_violations` coi là loại chưa khai.
+            crate::tenancy::domains::VERIFY_DOMAINS,
+            crate::tenancy::exports::CLEAN_EXPORTS,
+            crate::tenancy::dormant_seeds::SEED_DORMANT,
+            crate::tenancy::sandbox::EXPIRE_SANDBOXES,
+            crate::entitlement::plans::PLAN_UPKEEP,
         ])
 }
 

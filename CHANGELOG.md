@@ -18,7 +18,7 @@ release may contain breaking changes, which are always listed under **Changed** 
   (declare both in `Manifest::relocation`):
   - Every job kind the module queues for a tenant: `follow_jobs`, `copy_jobs`, `stay_jobs` or `ephemeral_jobs`.
     Otherwise waiting jobs stay with the source tenant on a split and never run after a merge; the plan warns, and the
-    test kit's `relocation_violations` lists the kinds.
+    test kit's `relocation_violations` lists the kinds your modules leave undeclared, with one tenant or many.
   - Rows kept at a unit above a branch and used in it: `shared_from_above`, `shared_tree_from_above` or, for rules that
     bind the units below, `binding_below`. Otherwise a split does not copy them to the new tenant.
 - Module `files`: the width and height of images uploaded before this release are not filled in; `Files::public_files`

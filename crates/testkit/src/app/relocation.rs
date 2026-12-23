@@ -17,6 +17,10 @@ impl TestApp {
     /// new tenant (its id is the id of the unit). Events are delivered and due jobs run first, and once more right
     /// before the run, as a split waits for them.
     ///
+    /// No worker runs during the run itself. A job or retry scheduled for a time that comes while the run is prepared or
+    /// drains its queues is never picked up, and the run fails with `tenancy.relocation_drain_timeout`. Make such jobs
+    /// run before calling this (set their `run_at` to now, or advance the test clock past it).
+    ///
     /// A plan that is not ready is an error that lists what blocks it and every conflict.
     ///
     /// ```no_run
@@ -51,7 +55,8 @@ impl TestApp {
     }
 
     /// Merges tenant `tenant` (slug) into tenant `into` under its unit `under` and returns the receiving tenant, like
-    /// [`split_tenant`](Self::split_tenant). The two tenants must be on different databases.
+    /// [`split_tenant`](Self::split_tenant), with the same limit on scheduled jobs. The two tenants must be on different
+    /// databases.
     pub async fn merge_tenant(
         &self,
         tenant: &str,

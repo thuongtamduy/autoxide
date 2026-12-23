@@ -59,7 +59,7 @@ async fn merge_keeps_the_settings_of_the_receiving_tenant() {
         let (main, root) = (a.database().clone(), a.id().as_uuid());
         set(&main, root, "auth.step_up_permissions", "notes.write").await;
 
-        let moved = app.split_tenant("a", north, "a-north", "spare").await.unwrap();
+        let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
         let (spare, n) = (moved.database().clone(), moved.id().as_uuid());
         assert_eq!(count(&spare, "kernel_tenant_settings", ("tenant_id", n)).await, 0);
         assert_eq!(seen(&app, "auth.step_up_permissions").await.as_deref(), Some("notes.write"));
@@ -82,7 +82,7 @@ async fn merge_keeps_the_settings_of_the_receiving_tenant() {
             .filter(|warning| warning.code == "relocation_settings_left_out")
             .map(|warning| warning.message.as_str())
             .collect();
-        app.merge_tenant("a-north", "a", OrgId::from_uuid(root)).await.unwrap();
+        quiet_merge(&app, "a-north", "a", OrgId::from_uuid(root)).await;
         assert_eq!(seen(&app, "auth.step_up").await, None);
         assert_eq!(seen(&app, "auth.step_up_permissions").await.as_deref(), Some("notes.write"));
         assert_eq!(count(&spare, "kernel_tenant_settings", ("tenant_id", n)).await, 0);
@@ -119,12 +119,12 @@ async fn merge_brings_no_emergency_account() {
             user
         };
         let own = mark(&main, root).await;
-        let moved = app.split_tenant("a", north, "a-north", "spare").await.unwrap();
+        let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
         let spare = moved.database().clone();
         let n = moved.id().as_uuid();
         assert_eq!(count(&spare, "auth_emergency_accounts", ("tenant_id", n)).await, 0);
         mark(&spare, n).await;
-        app.merge_tenant("a-north", "a", OrgId::from_uuid(root)).await.unwrap();
+        quiet_merge(&app, "a-north", "a", OrgId::from_uuid(root)).await;
         assert_eq!(values::<Uuid>(&main, "auth_emergency_accounts", "user_id", root).await, [own]);
         assert_eq!(count(&spare, "auth_emergency_accounts", ("tenant_id", n)).await, 0);
     })

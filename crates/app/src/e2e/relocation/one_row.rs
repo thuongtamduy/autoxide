@@ -74,7 +74,7 @@ async fn one_row_tables_of_core_modules_after_split_and_merge() {
             }
 
             let org = OrgId::from_uuid(north);
-            let moved = app.split_tenant("a", org, "a-north", "spare").await.unwrap();
+            let moved = quiet_split(&app, "a", org, "a-north", "spare").await;
             let spare = moved.database().clone();
             assert_eq!(
                 values::<String>(&spare, "notifications_branding", "brand_name", north).await,
@@ -90,7 +90,7 @@ async fn one_row_tables_of_core_modules_after_split_and_merge() {
             spare.write().execute(&rename).await.unwrap();
             support_mode(&spare, north, "standing").await;
 
-            app.merge_tenant("a-north", "a", OrgId::from_uuid(root)).await.unwrap();
+            quiet_merge(&app, "a-north", "a", OrgId::from_uuid(root)).await;
             assert_eq!(
                 values::<String>(&main, "notifications_branding", "brand_name", root).await,
                 ["A"]

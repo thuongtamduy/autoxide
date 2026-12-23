@@ -151,13 +151,13 @@ async fn a_ban_held_in_the_branch_still_binds_at_the_old_tenant() {
             }
         };
         blocked("before").await;
-        app.split_tenant("a", north, "a-north", "spare").await.unwrap();
+        quiet_split(&app, "a", north, "a-north", "spare").await;
         blocked("after the first split").await;
-        app.split_tenant("a", OrgId::from_uuid(west), "a-west", "west").await.unwrap();
+        quiet_split(&app, "a", OrgId::from_uuid(west), "a-west", "west").await;
         blocked("after the second split").await;
         let to = OrgId::from_uuid(root);
         for slug in ["a-north", "a-west"] {
-            app.merge_tenant(slug, "a", to).await.unwrap();
+            quiet_merge(&app, slug, "a", to).await;
             blocked(slug).await;
         }
         let held = values::<Uuid>(&main, "auth_user_role", "role_id", root).await;
@@ -208,7 +208,7 @@ async fn a_ban_held_outside_the_branch_still_binds_after_a_split() {
         let said = message(&warnings, "auth.split_bans_carried");
         assert!(said.starts_with("3 ") && said.contains("`no-writing`"), "{said}");
         assert!(said.contains("`desk`"), "{said}");
-        let moved = app.split_tenant("a", north, "a-north", "spare").await.unwrap();
+        let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
         let (spare, n) = (moved.database().clone(), moved.id().as_uuid());
         assert_eq!(count(&spare, "auth_user", ("id", away)).await, 0);
         for (name, status) in [("lan", 403), ("minh", 403), ("hoa", 403), ("free", 201)] {
@@ -267,7 +267,7 @@ async fn a_split_names_every_sign_in_provider_the_new_tenant_gets() {
             assert!(said.contains(&format!("`login-{index:02}`")), "{said}");
         }
         assert!(!said.contains("retired"), "{said}");
-        let moved = app.split_tenant("a", north, "a-north", "spare").await.unwrap();
+        let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
         let on = values::<bool>(moved.database(), "auth_oidc_provider", "enabled", north.as_uuid());
         assert_eq!(on.await.into_iter().filter(|on| *on).count(), 25);
     })

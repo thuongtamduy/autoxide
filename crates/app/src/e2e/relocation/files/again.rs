@@ -70,6 +70,7 @@ async fn an_address_follows_its_tenant_into_the_one_with_the_copy() {
         // Khách mới đứng riêng, không nằm dưới khách cũ: gộp chiều nào cũng được.
         let service = site.app.api::<TenantRelocations>().unwrap();
         let apart = site.splitting().keep_parent(false);
+        quiet(&site.app, &["a"]).await;
         let started = service.start(Actor::system(), &apart, None, false).await.unwrap();
         settle(&site.app).await;
         assert_eq!(service.run(started.id, "test").await.unwrap().state, "done");
@@ -77,7 +78,7 @@ async fn an_address_follows_its_tenant_into_the_one_with_the_copy() {
         assert_eq!(site.send(request).await.status_code(), 204);
         settle(&site.app).await;
         let root = site.tenant("a").await.id();
-        site.app.merge_tenant("a", "a-north", OrgId::from_uuid(site.north)).await.unwrap();
+        quiet_merge(&site.app, "a", "a-north", OrgId::from_uuid(site.north)).await;
         site.app.registry().invalidate(root);
         for (id, address, answer) in
             [(open, &open_at, Ok("open".to_owned())), (closed, &closed_at, Err(404))]
@@ -149,6 +150,7 @@ async fn the_source_is_cleaned_only_when_every_file_arrived() {
         let own = site.file("own", &[&site.going]).await;
         settle(&site.app).await;
         let service = site.app.api::<TenantRelocations>().unwrap();
+        quiet(&site.app, &["a"]).await;
         let started = service.start(Actor::system(), &site.splitting(), None, false).await.unwrap();
         settle(&site.app).await;
         while service.step(started.id, "first").await.unwrap().state != "copied" {}
