@@ -62,7 +62,9 @@ pub use custom::{RelocateTable, RelocationCheck, RelocationContext, TableReport}
 pub use declaration::{CombineRow, OnMerge, OnSplit, Relocation, SealedColumn, TablePolicy};
 pub(crate) use http::{RelocationRequestsWork, routes, tools};
 pub(crate) use kernel_tables::kernel_relocation;
-pub use narrow::{Narrowed, NarrowedValue};
+pub use narrow::Narrowed;
+#[cfg(feature = "unstable")]
+pub use narrow::NarrowedValue;
 pub(crate) use policy::Policies;
 #[cfg(feature = "unstable")]
 pub use remap::MergeRemap;
