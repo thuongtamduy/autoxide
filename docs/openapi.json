@@ -38684,7 +38684,7 @@
     },
     "/api/v1/auth/email-verification/confirm": {
       "post": {
-        "description": "Send it signed in to the account (its access token in `Authorization`) when you can: the token proves the mail\nwas received, the sign-in proves it reached the person who set up the account.\n\n- A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email\n  becomes that address (sign in with it from now on).\n- The first confirmation of an account created with `POST /api/v1/auth/registrations` works without it, but then\n  the mailbox owner takes the account over: its password, sessions, two-step sign-in, passkeys, API keys and\n  linked providers are removed (`has_password` is `false` in the answer), and a mail to choose a password goes to\n  the address (in the language of `Accept-Language`).\n\nEvery other verification token of the account stops working. Needs no tenant header: the token names its tenant.",
+        "description": "Send it signed in to the account (its access token in `Authorization`) when you can: the token proves the mail\nwas received, the sign-in proves it reached the person who set up the account.\n\n- A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email\n  becomes that address (sign in with it from now on).\n- The first confirmation of an account works without it, but then the mailbox owner takes the account over: the\n  password, sessions, passkeys, API keys, linked providers, approved apps, SCIM tokens, phone number and identity\n  check set up before are removed, and active temporary roles end (`has_password` is `false` in the answer). A\n  mail to choose a password goes to the address (in the language of `Accept-Language`). Two-step sign-in with TOTP\n  stays, except on an account created with `POST /api/v1/auth/registrations`. The sign-in is needed when a passkey\n  is the only second step of a role requiring two-step sign-in, and when the tenant signs its staff in only\n  through its sign-in providers (`auth.sso_only`) and the account is linked to one.\n\nEvery other verification token of the account stops working. Needs no tenant header: the token names its tenant.",
         "operationId": "auth_confirm_email_verification",
         "parameters": [
           {
@@ -38749,7 +38749,7 @@
                 }
               }
             },
-            "description": "The token is for a new address of an account and the call is not signed in to that account; code `auth.verification_sign_in_required`. Sign in, then send the same token again: it still works."
+            "description": "The call is not signed in to the account, and the token is for a new address of it, or confirming it would remove the account's only way in (a required passkey, or the linked provider under `auth.sso_only`); code `auth.verification_sign_in_required`. Sign in, then send the same token again: it still works."
           },
           "409": {
             "content": {

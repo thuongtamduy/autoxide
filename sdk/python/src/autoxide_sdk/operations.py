@@ -525,10 +525,13 @@ class Operations:
 
         - A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email
           becomes that address (sign in with it from now on).
-        - The first confirmation of an account created with `POST /api/v1/auth/registrations` works without it, but then
-          the mailbox owner takes the account over: its password, sessions, two-step sign-in, passkeys, API keys and
-          linked providers are removed (`has_password` is `false` in the answer), and a mail to choose a password goes to
-          the address (in the language of `Accept-Language`).
+        - The first confirmation of an account works without it, but then the mailbox owner takes the account over: the
+          password, sessions, passkeys, API keys, linked providers, approved apps, SCIM tokens, phone number and identity
+          check set up before are removed, and active temporary roles end (`has_password` is `false` in the answer). A
+          mail to choose a password goes to the address (in the language of `Accept-Language`). Two-step sign-in with TOTP
+          stays, except on an account created with `POST /api/v1/auth/registrations`. The sign-in is needed when a passkey
+          is the only second step of a role requiring two-step sign-in, and when the tenant signs its staff in only
+          through its sign-in providers (`auth.sso_only`) and the account is linked to one.
 
         Every other verification token of the account stops working. Needs no tenant header: the token names its tenant.
         """
