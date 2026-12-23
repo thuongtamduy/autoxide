@@ -6,12 +6,13 @@ use super::one_row::{insert, values};
 use super::*;
 use autoxide_kernel::tenancy::OrgId;
 
+/// Cài đặt ghi thẳng; giá trị `sealed:…` là secret như kernel lưu.
 async fn set(database: &Database, tenant: Uuid, name: &str, value: &str) {
     let row = vec![
         ("tenant_id", tenant.into()),
         ("name", name.into()),
         ("value", value.into()),
-        ("secret", false.into()),
+        ("secret", value.starts_with("sealed:").into()),
         ("updated_at", Timestamp::now().into()),
     ];
     insert(database, "kernel_tenant_settings", row).await;
@@ -67,6 +68,7 @@ async fn merge_keeps_the_settings_of_the_receiving_tenant() {
         assert_eq!(seen(&app, "auth.step_up").await, None);
         set(&spare, n, "auth.step_up", "false").await;
         set(&spare, n, "auth.step_up_permissions", "files.delete").await;
+        set(&spare, n, "mail.connection.smtp.url", "sealed:v1:k:c2VjcmV0").await;
 
         let merge = RelocationInput::new(RelocationKind::Merge, "a-north", "Comes back.")
             .into(Some("a".to_owned()))
@@ -86,8 +88,12 @@ async fn merge_keeps_the_settings_of_the_receiving_tenant() {
         assert_eq!(count(&spare, "kernel_tenant_settings", ("tenant_id", n)).await, 0);
         // Tên, không bao giờ giá trị.
         assert_eq!(warned.len(), 1, "{:?}", plan.warnings);
-        assert!(warned[0].ends_with(": auth.step_up, auth.step_up_permissions."), "{warned:?}");
-        assert!(!format!("{plan:?}").contains("files.delete"), "{plan:?}");
+        let names = ": auth.step_up, auth.step_up_permissions, mail.connection.smtp.url.";
+        assert!(warned[0].ends_with(names), "{warned:?}");
+        for value in ["files.delete", "sealed:"] {
+            assert!(!format!("{plan:?}").contains(value), "{plan:?}");
+        }
+        assert_eq!(count(&main, "kernel_tenant_settings", ("tenant_id", root)).await, 1);
     })
     .await
     .unwrap();
