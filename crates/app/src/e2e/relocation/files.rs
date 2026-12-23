@@ -219,9 +219,9 @@ impl Site {
     async fn public_at(&self, slug: &str, id: Uuid) -> bool {
         let tenant = self.tenant(slug).await;
         let files = self.app.api::<dyn autoxide_files::api::Files>().unwrap();
-        let urls = files.public_urls(&tenant, &[id]).await.unwrap();
+        let urls = files.public_files(&tenant, &[id]).await.unwrap();
         match urls.get(&id) {
-            Some(url) => self.open(url).await.is_ok(),
+            Some(file) => self.open(&file.url).await.is_ok(),
             None => false,
         }
     }
@@ -309,6 +309,15 @@ async fn files_go_with_the_records_that_hold_them() {
         let answer = site.send(site.app.delete(&format!("/api/v1/files/{binned}"))).await;
         assert_eq!(answer.status_code(), 204, "{}", answer.text());
 
+        // Kích thước ảnh nằm trên dòng file: đi theo cả file rời hẳn lẫn file được chép.
+        let sized = Query::update()
+            .table(Alias::new("files_file"))
+            .value(Alias::new("width"), 640i64)
+            .value(Alias::new("height"), 480i64)
+            .and_where(Expr::col(Alias::new("id")).is_in([own, both]))
+            .to_owned();
+        a.database().write().execute(&sized).await.unwrap();
+
         let plan = site.plan(&site.splitting()).await;
         assert_eq!(plan["ready"], json!(true), "{plan}");
         let row = |name: &str| {
@@ -353,6 +362,11 @@ async fn files_go_with_the_records_that_hold_them() {
         ] {
             assert_eq!(site.public_at("a-north", id).await, at_north, "{id} at the new tenant");
             assert_eq!(site.public_at("a", id).await, at_source, "{id} at the source");
+        }
+        let api = site.app.api::<dyn autoxide_files::api::Files>().unwrap();
+        for (tenant, id) in [(&north, own), (&north, both), (&a, both)] {
+            let file = api.public_files(tenant, &[id]).await.unwrap().remove(&id).unwrap();
+            assert_eq!((file.width, file.height), (Some(640), Some(480)), "{id}");
         }
         // Địa chỉ và link cấp trước lúc tách.
         assert_eq!(site.open(&public[0]).await, Ok("own".to_owned()));
@@ -426,7 +440,7 @@ async fn merging_back_keeps_restrictions_and_files_in_use() {
         );
         let moved_public = {
             let urls = site.app.api::<dyn autoxide_files::api::Files>().unwrap();
-            urls.public_urls(&north, &[own]).await.unwrap()[&own].clone()
+            urls.public_files(&north, &[own]).await.unwrap()[&own].url.clone()
         };
 
         site.merge().await;

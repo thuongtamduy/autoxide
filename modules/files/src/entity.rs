@@ -49,6 +49,11 @@ pub(crate) struct FileRow {
     /// Các khách (ID, cách nhau bằng dấu phẩy) vẫn giữ bản của mình khi lượt tách chép file này sang (`relocation.rs`): địa
     /// chỉ công khai khách đó cấp là của bản đó, không bao giờ mở bản này. `None`: không phải bản chép.
     pub copied_from: Option<String>,
+    /// Rộng / cao của ảnh theo pixel, đã xoay theo EXIF (đúng chiều người xem thấy). Job dựng ảnh thu nhỏ ghi
+    /// (`variants.rs`), cùng lúc cả hai; `None`: không phải ảnh, hay chưa biết (ảnh lưu trước khi có cột, ảnh hỏng, tắt
+    /// ảnh thu nhỏ). Không trả ở API của file nên ghi cột này không đổi `updated_at`.
+    pub width: Option<i64>,
+    pub height: Option<i64>,
 }
 
 impl FileRow {

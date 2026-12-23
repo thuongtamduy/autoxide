@@ -241,6 +241,8 @@ impl Plan {
             published_at: None,
             withheld_at: None,
             copied_from: None,
+            width: None,
+            height: None,
         }
     }
 }

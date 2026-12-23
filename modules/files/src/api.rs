@@ -5,8 +5,8 @@
 //! - the [`Files`] trait: reads a file a user uploaded through `/api/v1/files`, under exactly the viewing
 //!   rule of `files` (the file owner or `files.manage`). Other modules use it to receive a file a user
 //!   uploaded (e.g. `catalog` copies the file of a digital good into its own place) without reading the
-//!   `files_file` table. It also gives the public addresses of files made public, which needs no permission on them
-//!   ([`Files::public_urls`]);
+//!   `files_file` table. It also gives the public addresses of files made public, with the sizes an image
+//!   comes in, which needs no permission on them ([`Files::public_files`]);
 //! - the [`Attachments`] trait: links a file to a record of another module ([`RecordKey`], e.g.
 //!   `orders.order:0190…`), lists and opens the files of one record. The owning module checks the caller's access to
 //!   its record; `files` never grants access from a record key alone;
@@ -103,26 +103,101 @@ pub trait Files: Send + Sync {
         id: Uuid,
     ) -> Result<OpenedFile, Error>;
 
-    /// The public addresses of those of the files `ids` that tenant `tenant` serves publicly now: made public with
-    /// `PUT /api/v1/files/{id}/public`, not in the trash, cleared by the virus scan. Any other id (missing, of another
-    /// tenant, not public, …) is simply absent from the answer, with no reason given.
+    /// Those of the files `ids` that tenant `tenant` serves publicly now, with their public addresses: made public with
+    /// `PUT /api/v1/files/{id}/public`, not in the trash, not hidden with a record, cleared by the virus scan. Any other
+    /// id (missing, of another tenant, not public, …) is simply absent from the answer, with no reason given.
+    ///
+    /// An image also tells its width and height and the thumbnails it has, enough to write a `srcset`: see
+    /// [`PublicFile`]. Any other type of file has its address only.
     ///
     /// Needs no permission on the files, because the address is public: a module may call it for a reviewer who only
-    /// holds that module's permissions, or from a public endpoint. One query for the whole batch; at most 200 different
-    /// ids, more is a validation error on field `ids`.
+    /// holds that module's permissions, or from a public endpoint. At most two queries for the whole batch, whatever its
+    /// size; at most 200 different ids, more is a validation error on field `ids`.
     ///
-    /// Anyone downloads the file at its address without signing in (`GET /api/v1/files/public/{token}`; add
-    /// `?variant=<size>` for an image thumbnail). The address depends only on the tenant and the file id: it stays the
-    /// same when the file is made public again, so a module may store it with its record (an article's cover image,
-    /// a product photo). It is absolute when the server has a public URL (`AUTOXIDE_HTTP_PUBLIC_URL`), otherwise
-    /// relative to the API (it starts with `/api/v1/`). The answer may lag a moment behind a change made just before;
-    /// the public address itself always follows the latest state. The status of the tenant is not looked at: while
-    /// a tenant is not served (suspended, in maintenance), its addresses answer `404`.
-    async fn public_urls(
+    /// Anyone downloads the file, and its thumbnails, without signing in (`GET /api/v1/files/public/{token}`). The
+    /// address of a file depends only on the tenant and the file id: it stays the same when the file is made public
+    /// again, and it follows a file that goes to another tenant in a split or merge. Still ask again when you answer
+    /// instead of storing it with the record: after a split that copies the file, a stored address names the copy of the
+    /// other tenant. Do not store the thumbnails either: they are made in the background, moments after the upload. Addresses
+    /// are absolute when the server has a public URL (`AUTOXIDE_HTTP_PUBLIC_URL`), otherwise relative to the API (they
+    /// start with `/api/v1/`). The answer may lag a moment behind a change made just before; the public addresses
+    /// themselves always follow the latest state. The status of the tenant is not looked at: while a tenant is not
+    /// served (suspended, in maintenance), its addresses answer `404`.
+    async fn public_files(
         &self,
         tenant: &TenantContext,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, Error>;
+    ) -> Result<HashMap<Uuid, PublicFile>, Error>;
+}
+
+/// A file anyone may download, from [`Files::public_files`].
+///
+/// ```
+/// use autoxide_files::api::PublicFile;
+///
+/// /// `srcset` of an image; `None` when only its `src` can be given.
+/// fn srcset(image: &PublicFile) -> Option<String> {
+///     let original = Some(format!("{} {}w", image.url, image.width?));
+///     let smaller = image.thumbnails.iter().map(|one| format!("{} {}w", one.url, one.width));
+///     Some(smaller.chain(original).collect::<Vec<_>>().join(", "))
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PublicFile {
+    /// The public address of the file itself.
+    pub url: String,
+    /// Width of the image in pixels, as shown (after the rotation its EXIF data asks for). `None`, always together with
+    /// `height`: not an image, or not known: not processed yet, stored before the server kept it, unreadable, a type
+    /// that gets no thumbnails, larger than 64 MiB, or thumbnails are turned off.
+    pub width: Option<u32>,
+    /// Height of the image in pixels, as shown. See `width`.
+    pub height: Option<u32>,
+    /// The thumbnails that exist now, narrowest first, all smaller than the image. Empty for a small or animated image,
+    /// when the storage quota was full, and for a file that is not an image.
+    pub thumbnails: Vec<PublicThumbnail>,
+}
+
+impl PublicFile {
+    /// A public file with its address only (for fakes in other modules' tests).
+    pub fn new(url: impl Into<String>) -> Self {
+        PublicFile { url: url.into(), width: None, height: None, thumbnails: Vec::new() }
+    }
+
+    /// Sets the width and height of the image.
+    #[must_use]
+    pub fn with_dimensions(mut self, width: u32, height: u32) -> Self {
+        (self.width, self.height) = (Some(width), Some(height));
+        self
+    }
+
+    /// Sets the thumbnails, in any order: they are kept narrowest first.
+    #[must_use]
+    pub fn with_thumbnails(mut self, mut thumbnails: Vec<PublicThumbnail>) -> Self {
+        // Ảnh rất hẹp: hai cỡ có thể cùng chiều rộng sau khi làm tròn, xếp tiếp theo chiều cao.
+        thumbnails.sort_by_key(|one| (one.width, one.height));
+        self.thumbnails = thumbnails;
+        self
+    }
+}
+
+/// A smaller version of a public image, see [`PublicFile::thumbnails`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PublicThumbnail {
+    /// Its public address: opens and closes together with the image's own.
+    pub url: String,
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+}
+
+impl PublicThumbnail {
+    /// A thumbnail (for fakes in other modules' tests).
+    pub fn new(url: impl Into<String>, width: u32, height: u32) -> Self {
+        PublicThumbnail { url: url.into(), width, height }
+    }
 }
 
 /// Longest record key, in characters.
@@ -398,8 +473,8 @@ pub struct Shown {
 ///
 /// - From this server at once, thumbnails included: `404`. Browsers ask again before showing their copy.
 /// - A CDN in front may serve its copy for up to `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS`, plus 5 minutes while it
-///   revalidates. For a faster end purge it at the CDN: take the addresses from [`Files::public_urls`] before the call
-///   (and each `?variant=` in use).
+///   revalidates. For a faster end purge it at the CDN: take the addresses, thumbnails included, from
+///   [`Files::public_files`] before the call.
 /// - Signed download addresses given to people who may see the file keep working until they expire
 ///   (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default).
 /// - The uploader and `files.manage` still see the file. To delete its content, delete the file.

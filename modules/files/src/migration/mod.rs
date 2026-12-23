@@ -2,7 +2,8 @@
 //! the tenant-wide file list; `m0003_file_rename_and_filters` adds renaming and the filters of the file list;
 //! `m0004_tenant_trash_index` adds the index of the tenant-wide trash list; `m0005_attachments` links files to
 //! records of other modules; `m0006_public_files` marks files as public; `m0007_withheld_files` hides the files of a
-//! record; `m0008_copied_files` marks the copies a split makes.
+//! record; `m0008_copied_files` marks the copies a split makes; `m0009_image_dimensions` keeps the width and height of
+//! images.
 
 mod m0001_create_files;
 mod m0002_tenant_list_index;
@@ -12,6 +13,7 @@ mod m0005_attachments;
 mod m0006_public_files;
 mod m0007_withheld_files;
 mod m0008_copied_files;
+mod m0009_image_dimensions;
 
 use autoxide_kernel::migration::Migration;
 
@@ -25,5 +27,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0006_public_files::Migration),
         Box::new(m0007_withheld_files::Migration),
         Box::new(m0008_copied_files::Migration),
+        Box::new(m0009_image_dimensions::Migration),
     ]
 }

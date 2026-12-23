@@ -2804,8 +2804,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`/files/public/<link_token(khách, ID)>`, khách chỉ lấy từ URL); không công khai / thùng rác / chưa quét sạch / khách
   khác / token sai đều 404 `files.public_file_not_found`; thùng rác, cách ly virus, xoá tài khoản xoá dấu công khai cùng
   transaction; cache công khai `no-cache` + ETag; chỉ ảnh raster hiển thị inline, còn lại tải về. Module khác hỏi bằng
-  `Files::public_urls`. Vì: link chia sẻ không hạn chỉ trả token một lần, không tra lại được từ ID file, nên website chỉ
+  `Files::public_files`. Vì: link chia sẻ không hạn chỉ trả token một lần, không tra lại được từ ID file, nên website chỉ
   giữ ID ảnh thì không dựng được địa chỉ (thay quyết định 14/12/2026 "không có file công khai riêng").
+- **Một hàm hỏi file công khai, `Files::public_files`** (23/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng; hợp
+  đồng ổn định): theo lô, trả địa chỉ, rộng / cao ảnh gốc và các ảnh thu nhỏ đang có. Không có hàm
+  riêng chỉ trả địa chỉ: cùng câu hỏi, cùng luật ai được trả, mà bỏ được đúng một câu SQL theo index cho cả lô, nên sẽ
+  là hai đường cho một việc. Rộng / cao lưu ở `files_file` (đã xoay theo EXIF), job ảnh thu nhỏ ghi từ header ảnh; không đổi `updated_at`
+  vì API của file không trả hai số này. Giới hạn: ảnh lưu trước đó, ảnh trên 64 MiB và khi tắt ảnh thu nhỏ thì để trống,
+  không giải mã ảnh lúc trả lời hay lúc nâng cấp.
 - **Module chủ bản ghi làm file thôi công khai qua `api::RecordFiles`** (23/12/2026, do AI chọn, theo yêu cầu của
   module ở repo riêng; hợp đồng ổn định): `withdraw` bỏ hẳn, `hide` / `show` ẩn rồi mở lại. Kiểu cụ thể dựng từ
   `StartContext` / `DormantContext`, không phải thêm hàm vào trait `Attachments`: context nêu tên module nên khoá bản

@@ -58,11 +58,11 @@ impl Files for FakeFiles {
         Err(file_not_found())
     }
 
-    async fn public_urls(
+    async fn public_files(
         &self,
         _tenant: &TenantContext,
         _ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, Error> {
+    ) -> Result<HashMap<Uuid, autoxide_files::api::PublicFile>, Error> {
         Ok(HashMap::new())
     }
 }

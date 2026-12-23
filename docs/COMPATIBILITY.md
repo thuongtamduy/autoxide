@@ -224,7 +224,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::{database, graphql}` | `Database` (the handle a test gets from `TestDatabase::connect`; opening one is internal); `Relation` (`Manifest::graphql`) |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fake users (`FakeUsers`), the fakes of stable contracts (`FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `relocation_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
 | `autoxide` | `Autoxide` |
-| `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_urls`), `FileInfo`, `OpenedFile`, `Attachments` (`attach`, `detach`, `list`, `open`), `RecordKey`, `RecordFiles` (`new`, `dormant`, `withdraw`, `hide`, `show`) with `Which`, `Stopped`, `Shown`, `Scanner`, `ScanVerdict`, `ScanError` |
+| `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_files`), `FileInfo`, `OpenedFile`, `PublicFile`, `PublicThumbnail`, `Attachments` (`attach`, `detach`, `list`, `open`), `RecordKey`, `RecordFiles` (`new`, `dormant`, `withdraw`, `hide`, `show`) with `Which`, `Stopped`, `Shown`, `Scanner`, `ScanVerdict`, `ScanError` |
 
 The table is the promise, whatever path an item has today. Everything else public in `autoxide-kernel` and
 `autoxide-testkit` is **unstable** (see [Contract tiers](#contract-tiers-of-the-rust-api)). The Rust `api` of a module

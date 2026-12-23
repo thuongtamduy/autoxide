@@ -20,7 +20,7 @@ async fn an_address_never_opens_a_copy_of_a_copy() {
         let north = {
             let files = site.app.api::<dyn autoxide_files::api::Files>().unwrap();
             let north = site.tenant("a-north").await;
-            files.public_urls(&north, &[file]).await.unwrap()[&file].clone()
+            files.public_files(&north, &[file]).await.unwrap()[&file].url.clone()
         };
         site.split_off("a-north", unit, "a-shop", "third").await;
         for slug in ["a", "a-north", "a-shop"] {

@@ -292,7 +292,7 @@ about a split (on a merge every row goes):
 
 **Files.** Attach a file to the record that shows it (`autoxide_files::api::Attachments`), even when the record also has
 a `file_id` column: `files` moves and copies by attachment, and a file nobody attached stays with the source tenant. The
-file id does not change, so the column stays right. Do not store a public address: ask `Files::public_urls` (an address
+file id does not change, so the column stays right. Do not store a public address: ask `Files::public_files` (an address
 given out before the split still works).
 
 **Jobs that wait** (`EnqueueOptions::run_at`, retries). Due jobs run before anything is copied; the others go nowhere by
@@ -644,7 +644,9 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 `context.badge_source(kind, &["seller"], resolver)` gives author badges (stable codes).
 
 **Files on your records** (`autoxide_files::api`, stable). `Attachments` links uploaded files to a record
-(`<module>.<kind>:<id>`), `Files::public_urls` gives the addresses of public ones. When the record goes, or its content
+(`<module>.<kind>:<id>`). `Files::public_files` gives the addresses of public ones, up to 200 per call; for an image also
+its width and height and the thumbnails that exist, narrowest first, enough for a `srcset` (do not guess `?variant=`
+addresses: a small or animated image has none). When the record goes, or its content
 must come down, detaching is not enough: a public file stays open at its address. Keep a `RecordFiles` in the service
 (`RecordFiles::new(context)` in `start`, `RecordFiles::dormant(context)` in `dormant`):
 
