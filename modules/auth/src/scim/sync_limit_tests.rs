@@ -21,6 +21,9 @@ use crate::http::test_support::{PASSWORD, call_with};
 use crate::testing::Services;
 use crate::user::NewUser;
 
+mod cost;
+mod stale_batch;
+
 const GROUP_SCHEMA: &str = "urn:ietf:params:scim:schemas:core:2.0:Group";
 const TENANT: &str = "alpha";
 

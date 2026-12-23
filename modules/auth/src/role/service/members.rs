@@ -549,8 +549,18 @@ pub(super) async fn memberships_of<H: Handle<Access = InTenant>>(
             to_role(row, granted)
         })
         .collect();
+    Ok(group_memberships(user_id, root, &rows, &roles))
+}
+
+/// Gom các dòng membership `rows` của người `user_id` theo nút; `roles`: các role của chúng, theo thứ tự tên.
+pub(super) fn group_memberships(
+    user_id: Uuid,
+    root: Uuid,
+    rows: &[UserRoleRow],
+    roles: &[Role],
+) -> Vec<Membership> {
     let mut by_org: std::collections::BTreeMap<Uuid, Vec<Role>> = std::collections::BTreeMap::new();
-    for role in &roles {
+    for role in roles {
         for row in rows.iter().filter(|row| row.role_id == role.id) {
             by_org.entry(row.org_id.unwrap_or(root)).or_default().push(role.clone());
         }
@@ -561,7 +571,7 @@ pub(super) async fn memberships_of<H: Handle<Access = InTenant>>(
             .find(|row| row.org_id.unwrap_or(root) == org)
             .and_then(|row| Conditions::from_stored(row.conditions.as_deref()))
     };
-    Ok(by_org
+    by_org
         .into_iter()
         .map(|(org_id, roles)| Membership {
             user_id,
@@ -574,7 +584,7 @@ pub(super) async fn memberships_of<H: Handle<Access = InTenant>>(
                 .map(|row| row.role_id)
                 .collect(),
         })
-        .collect())
+        .collect()
 }
 
 /// Membership cho audit: nút → tên role.

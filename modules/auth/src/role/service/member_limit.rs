@@ -34,6 +34,21 @@ impl RoleService {
         if service {
             return change.await.map(|(value, _)| value);
         }
+        self.with_person_limit(tenant, user_id, will_hold, change).await
+    }
+
+    /// Như [`with_member_limit`](Self::with_member_limit) khi bên gọi đã biết `user_id` không phải tài khoản dịch vụ
+    /// (đồng bộ SCIM đọc loại tài khoản theo lô).
+    pub(super) async fn with_person_limit<T, F>(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        will_hold: bool,
+        change: F,
+    ) -> Result<T, Error>
+    where
+        F: std::future::Future<Output = Result<(T, bool), Error>>,
+    {
         let held = has_membership(tenant, user_id).await?;
         let reference = member_reference(user_id);
         let joining = !held && will_hold;

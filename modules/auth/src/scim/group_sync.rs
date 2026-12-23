@@ -11,12 +11,16 @@ use uuid::Uuid;
 
 use super::entity::{ScimMappingRow, ScimMemberRow};
 use super::error::ScimError;
-use super::owners::Owners;
+use super::owners::{Owners, SyncBatch};
 use super::{ScimCaller, ScimService};
 
 /// Nhiều thành viên "chờ" nhất được đồng bộ lại sau một lần ghi nhóm: nhóm có hàng nghìn người chờ
 /// (vd gói hết chỗ) không làm mỗi request chậm theo số người đó.
 const PENDING_MAX: usize = 100;
+
+/// Số người đọc trước trong một lô khi đồng bộ ([`SyncBatch`]). Lô càng lớn thì ảnh chụp càng cũ khi tới người cuối (cũ
+/// thì xét lại, không sai); 50 đã đưa phần đọc chung về vài phần mười câu cho mỗi người.
+const SYNC_BATCH: usize = 50;
 
 /// Số lần xét lại một người khi liên kết SCIM / email của họ đổi giữa lúc xét và lúc cấp role.
 const LINK_TRIES: u32 = 3;
@@ -106,15 +110,36 @@ impl ScimService {
         let mut report = SyncReport::default();
         // Một handle database cho cả lần đồng bộ (đọc qua kết nối ghi: ngay sau commit, replica có thể trễ).
         let mut owners = Owners::new(self, tenant);
-        for user_id in users {
-            let owners = &mut owners;
+        let users: Vec<Uuid> = users.iter().copied().collect();
+        // Đọc trước theo lô; đọc lô hỏng thì mỗi người tự đọc phần của mình, để lỗi vẫn là lỗi của từng người.
+        let mut batch: Option<SyncBatch> = None;
+        for (index, user_id) in users.iter().enumerate() {
+            if index % SYNC_BATCH == 0 {
+                let end = users.len().min(index + SYNC_BATCH);
+                batch = match self.sync_batch(tenant, &users[index..end]).await {
+                    Ok(batch) => Some(batch),
+                    Err(error) => {
+                        tracing::warn!(code = error.code(), %error, "SCIM sync could not read a batch; reading user by user");
+                        None
+                    }
+                };
+            }
+            let (owners, batch) = (&mut owners, &mut batch);
             let synced = async {
-                // Liên kết / email đổi giữa lúc xét và lúc cấp (`auth.scim_link_changed`): xét lại từ đầu, vài
-                // lần; vẫn đổi thì trả lỗi để hệ thống danh tính gửi lại.
+                // Liên kết / email / thành viên nhóm đổi giữa lúc xét và lúc ghi (`auth.scim_link_changed`): đọc lại
+                // người này và xét từ đầu, vài lần; vẫn đổi thì trả lỗi để hệ thống danh tính gửi lại.
                 let mut attempt = 0;
+                let mut fresh;
                 loop {
                     attempt += 1;
-                    let wanted = self.wanted_grants(owners, tenant, *user_id).await?;
+                    let batch = match batch.as_mut() {
+                        Some(batch) if attempt == 1 => batch,
+                        _ => {
+                            fresh = self.sync_batch(tenant, &[*user_id]).await?;
+                            &mut fresh
+                        }
+                    };
+                    let wanted = batch.wanted(owners, *user_id).await?;
                     let target = crate::role::ScimTarget {
                         wanted: wanted.give.clone(),
                         waiting: &wanted.waiting,
@@ -122,9 +147,14 @@ impl ScimService {
                         link: wanted.link.as_ref(),
                     };
                     // `Box::pin`: future đồng bộ lớn, đặt trên heap (xem `sync_scim_grants`).
-                    let result = Box::pin(
-                        self.roles.sync_scim_grants(tenant, actor, authority, *user_id, target),
-                    )
+                    let result = Box::pin(self.roles.sync_scim_grants(
+                        tenant,
+                        actor,
+                        authority,
+                        &mut batch.held,
+                        *user_id,
+                        target,
+                    ))
                     .await;
                     match result {
                         Ok(_) => break Ok::<_, autoxide_kernel::error::Error>(wanted.waiting),
