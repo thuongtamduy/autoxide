@@ -35,6 +35,7 @@ mod tools;
 mod trash;
 mod travel;
 mod undeclared;
+mod worker;
 use shop::{Gate, Shop};
 
 const PLATFORM: [&str; 2] = ["kernel.tenants.relocate", "kernel.tenants.read"];

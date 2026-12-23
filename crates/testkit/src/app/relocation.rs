@@ -1,6 +1,9 @@
 //! Splitting and merging tenants in a test, the way the server does it, so that a module checks what its
 //! `Manifest::relocation` does to its own rows.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
@@ -8,14 +11,17 @@ use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, Tenant
 
 use super::{TestApp, TestAppError, fail};
 
+/// Pause between two rounds of work while a run waits for the queues of its tenants.
+const PAUSE: Duration = Duration::from_millis(50);
+
 /// Rounds of delivering events and running due jobs before a run: more means work that keeps creating work.
 const ROUNDS: usize = 50;
 
 impl TestApp {
     /// Splits the branch of unit `org` off tenant `tenant` (slug) into a new tenant `slug` on `placement` (declared with
     /// [`TestAppBuilder::placement`](super::TestAppBuilder::placement)), from the plan to the clean-up, and returns the
-    /// new tenant (its id is the id of the unit). Events are delivered and due jobs run first, as a split waits for
-    /// them.
+    /// new tenant (its id is the id of the unit). Events are delivered and due jobs run first, and again while the
+    /// split waits for them, as the workers of a server do.
     ///
     /// A plan that is not ready is an error that lists what blocks it and every conflict.
     ///
@@ -46,7 +52,7 @@ impl TestApp {
             .slug(Some(slug.to_owned()))
             .name(Some(slug.to_owned()))
             .placement(Some(placement.to_owned()));
-        self.relocate("split_tenant", &input).await?;
+        self.relocate("split_tenant", &input, &[tenant]).await?;
         self.reread(slug).await
     }
 
@@ -61,11 +67,17 @@ impl TestApp {
         let input = RelocationInput::new(RelocationKind::Merge, tenant, "A test merges a tenant.")
             .into(Some(into.to_owned()))
             .under_org(Some(under.as_uuid()));
-        self.relocate("merge_tenant", &input).await?;
+        self.relocate("merge_tenant", &input, &[tenant, into]).await?;
         self.reread(into).await
     }
 
-    async fn relocate(&self, step: &str, input: &RelocationInput) -> Result<(), TestAppError> {
+    // `tenants`: các khách lượt này đóng băng (slug).
+    async fn relocate(
+        &self,
+        step: &str,
+        input: &RelocationInput,
+        tenants: &[&str],
+    ) -> Result<(), TestAppError> {
         self.skip_relocation_wait()?;
         let service = self
             .api::<TenantRelocations>()
@@ -83,12 +95,48 @@ impl TestApp {
         }
         let started =
             service.start(Actor::system(), input, None, false).await.map_err(|e| fail(step, e))?;
+        // Bước đầu (đóng băng) chờ hàng đợi rỗng: việc tới hạn trong lúc đó phải có người chạy, như worker của máy chủ.
+        // Vòng chỉ sống cùng bước này: các bước sau khách đang `moving` / `provisioning`, worker chỉ lùi giờ job của
+        // chúng và lượt `settle` cuối sẽ bỏ sót.
+        let frozen = AtomicBool::new(false);
+        let freeze = async {
+            let result = service.step(started.id, "testkit").await;
+            frozen.store(true, Ordering::Release);
+            result
+        };
+        let (frozen_step, served) =
+            futures_util::future::join(freeze, self.serve_until(step, tenants, &frozen)).await;
+        served?;
+        frozen_step.map_err(|e| fail(step, e))?;
         let done = service.run(started.id, "testkit").await.map_err(|e| fail(step, e))?;
         if done.state != "done" {
             let why = done.error.unwrap_or_default();
             return Err(fail(step, format!("the run ended as `{}`: {why}", done.state)));
         }
         self.settle(step).await
+    }
+
+    // Làm việc của worker tới khi `done`, trừ lúc một khách của lượt đang `moving`: nhận job lúc đó chỉ làm nó bị lùi
+    // giờ.
+    async fn serve_until(
+        &self,
+        step: &str,
+        tenants: &[&str],
+        done: &AtomicBool,
+    ) -> Result<(), TestAppError> {
+        let dispatcher = self.modules.dispatcher().map_err(|e| fail(step, e))?;
+        while !done.load(Ordering::Acquire) {
+            let mut moving = false;
+            for slug in tenants {
+                moving |= self.reread(slug).await?.status().as_str() == "moving";
+            }
+            if !moving {
+                dispatcher.run_once().await.map_err(|e| fail(step, e))?;
+                self.run_jobs().await.map_err(|e| fail(step, e))?;
+            }
+            tokio::time::sleep(PAUSE).await;
+        }
+        Ok(())
     }
 
     // Giao event và chạy job đến hạn tới khi không còn gì: lượt tách / gộp chờ hàng đợi rỗng, mà app của test không có
