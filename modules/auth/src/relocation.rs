@@ -43,8 +43,8 @@ pub(crate) fn relocation() -> Relocation {
         .follow("auth_identity_verification", "user_id", "auth_user")
         // Uỷ quyền cấp cho khách con là của khách nguồn.
         .stay(&["auth_delegation"])
-        // Tài khoản khẩn cấp do admin của khách nguồn chỉ định: khách mới tự chỉ định lại, không thừa hưởng.
-        .stay(&["auth_emergency_accounts"])
+        // Tài khoản khẩn cấp do admin của từng khách chỉ định: khách mới và khách nhận không thừa hưởng, tự chỉ định.
+        .ephemeral(&["auth_emergency_accounts"])
         // Chế độ vào hỗ trợ do chủ khách nguồn chọn: khách mới bắt đầu ở mặc định chặt `per_request` và tự chọn lại;
         // gộp giữ chế độ của khách nhận — kể cả khi khách nhận chưa chọn: chế độ nới của khách bị gộp không mở cửa vào
         // khách nhận.

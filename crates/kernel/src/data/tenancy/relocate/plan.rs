@@ -163,7 +163,22 @@ pub(crate) async fn report(
                 report.conflicts.extend(keys.blocking(name));
                 report.conflicts.extend(keys.both_have_the_row(name));
                 let action = if *mode == Mode::Move { "move" } else { "copy" };
-                (action, rows, keys.existing())
+                let existing = keys.existing();
+                // Khoá tự nhiên (tên, mã): cùng khoá không có nghĩa cùng một dòng, giá trị hai bên có thể khác.
+                let natural = !keys.keyed_by_tenant_only
+                    && !keys.pk.iter().any(|column| tables.is_uuid_column(name, column));
+                if natural && existing > 0 {
+                    report.warnings.push(RelocationWarning {
+                        table: name.to_owned(),
+                        code: "relocation_rows_existing".to_owned(),
+                        message: format!(
+                            "The receiving tenant already has {existing} of the rows of `{name}` by key ({}): its \
+                             values stay, those of the merged tenant are dropped.",
+                            keys.pk.join(", ")
+                        ),
+                    });
+                }
+                (action, rows, existing)
             }
             Treatment::Leave => {
                 let rows = tables
@@ -423,9 +438,18 @@ async fn reference_conflicts(
             }
         }
         // Dòng ở lại (còn sau bước dọn: `outlives`) mà cha bị xoá ở nguồn.
+        // Bước dọn của lượt gộp xoá mọi dòng của bảng cha không được giữ, kể cả dòng không sang.
+        let parent_gone = match &parent.treatment {
+            Treatment::Select { mode: Mode::Move, condition } => Some(condition.clone()),
+            Treatment::Leave | Treatment::Drop | Treatment::Combine(_)
+                if !outlives(&key.parent) =>
+            {
+                Some(mine.clone())
+            }
+            _ => None,
+        };
         if outlives(name)
-            && let Treatment::Select { mode: Mode::Move, condition: parent_condition } =
-                &parent.treatment
+            && let Some(parent_condition) = &parent_gone
         {
             // Cha "bị xoá ở nguồn" gồm cả dòng `merge_remap` bỏ (không chép mà bước dọn vẫn xoá).
             let gone = |table: &str, condition: &Condition| {
@@ -494,6 +518,8 @@ type UniqueKeys = (
 /// The keys of the rows going at the source and of the receiving tenant at the target, to count existing rows
 /// and find duplicate uniques.
 struct Keys {
+    /// Columns of the primary key, without `tenant_id`.
+    pk: Vec<String>,
     /// Primary key (without `tenant_id`) of the row going.
     moving: HashSet<Vec<Option<String>>>,
     /// Primary key of the row already at the target.
@@ -612,7 +638,7 @@ impl Keys {
             Vec::new()
         };
         let keyed_by_tenant_only = pk.is_empty();
-        Ok(Keys { moving, existing, unique, taken, keyed_by_tenant_only })
+        Ok(Keys { pk, moving, existing, unique, taken, keyed_by_tenant_only })
     }
 
     /// Rows going whose primary key already exists at the target.

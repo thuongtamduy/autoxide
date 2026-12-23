@@ -2146,7 +2146,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `merged` không còn dòng nào ngoài `retained_tables`, hàng đợi (việc dở thành dead-letter) và khoá.
   Vì: đoán theo cột để dòng con không có `org_id` ở lại khách cũ mà lượt vẫn báo xong. Chắc chắn chỉ gồm: hàng đợi,
   bảng phụ của kernel (`_throttle`, `_antispam_nonces`), bảng có `org_id` kiểu UUID (kèm cảnh báo). Không suy từ khoá
-  ngoại: bảng nối có hai cha, và module hay giữ ID không khoá ngoại.
+  ngoại: bảng nối có hai cha, và module hay giữ ID không khoá ngoại. Hàng đợi nhận theo tên `<module>_events` / `_jobs`
+  lẫn cột (chỉ cột thì nhật ký giao hàng của module bị coi là việc phải rút). Khai cột không có thật cũng chặn
+  (`tenancy.relocation_columns_invalid`): SQLite đọc tên lạ trong `"…"` thành chuỗi nên điều kiện khớp 0 dòng, không lỗi.
+  Giới hạn: bảng control-plane có `tenant_id` không đi theo, không cảnh báo.
 - **Hợp đồng khai bảng khi tách / gộp là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
   `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}` với `by_org`, `follow` (mọi tầng, cả bảng nối),
   `referenced`, `copy_on_split`, `stay`, `ephemeral`, `one_per_tenant`, `one_per_tenant_combined`, `access_scoped`,
@@ -2158,9 +2161,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thì giữ dòng khách nhận và bỏ dòng khách bị gộp cùng dòng con (kế hoạch báo `drop`, cảnh báo
   `relocation_rows_dropped`), hoặc module gộp bằng hook `CombineRow`. Bên nào đã có dòng ghi ở cuối bước đóng băng
   (`options.occupied`), các bước sau dùng bản đó: chính bước chép ghi dòng vào bảng ấy. Kernel gọi hook đúng một lần mỗi
-  lượt nhờ dấu trong `kernel_relocation_merges`, ghi cùng transaction chép, xoá khi lượt xong. Hook lỗi có mã riêng thì
-  rollback, lượt `failed`, hai khách phục vụ lại. Khai như bảng thường mà hai bên cùng có dòng: xung đột
+  lượt nhờ dấu trong `kernel_relocation_merges`, ghi cùng transaction chép, xoá khi lượt xong; có dấu thì bước chép và
+  bước kiểm không đụng lại phần của kernel (hook sửa, xoá dòng con: khoá ở nguồn không còn nói đúng đích; mọi bảng đã so
+  trong transaction chép). Hook lỗi gì cũng rollback, lượt `failed`, hai khách phục vụ lại. Khai như bảng thường mà hai bên cùng có dòng: xung đột
   `one_per_tenant` của kế hoạch. Không có khoá unique chỉ gồm `tenant_id`: chặn (`tenancy.relocation_not_one_per_tenant`).
+  Bảng luật bắt giữ không được đi theo bảng giữ dòng khách nhận (`tenancy.relocation_retained_follower`).
   Vì: khách nhận tiếp tục hoạt động nên trạng thái của nó đúng; cộng dồn chạy lại sau khi đã commit thì sai số mà không
   ai biết. Không có luật cộng dồn dựng sẵn trong kernel: hook viết được mọi luật.
 - **Module từ chối cả lượt tách / gộp bằng `RelocationCheck`** (đóng góp trong `start`; module đang tắt đăng ký cùng

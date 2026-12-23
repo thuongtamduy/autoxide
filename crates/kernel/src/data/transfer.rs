@@ -29,10 +29,14 @@ use crate::database::Database;
 use crate::tenancy::TenantId;
 
 mod filtered;
+mod kind;
 mod pace;
 mod unowned;
 
 pub(crate) use filtered::{Row, canonical, foreign_keys, primary_key, tenant_is, unique_indexes};
+pub use kind::TableKind;
+use kind::after_prefix;
+pub(crate) use kind::owner_of;
 pub use pace::Pace;
 use pace::Pacer;
 pub use unowned::unowned_tables;
@@ -192,17 +196,6 @@ pub(crate) async fn module_tables<C: ConnectionTrait>(
             .any(|module| after_prefix(name, module).is_some_and(|rest| rest != "migrations"))
     });
     Ok(tables)
-}
-
-/// The part of `table` after `<module>_`, when the name says `module` owns it.
-fn after_prefix<'a>(table: &'a str, module: &str) -> Option<&'a str> {
-    table.strip_prefix(module)?.strip_prefix('_')
-}
-
-/// The module of `modules` that owns `table`: of nested names (`shop`, `shop_extra`), the longest.
-pub(crate) fn owner_of<'a>(table: &str, modules: &[&'a str]) -> Option<&'a str> {
-    let owners = modules.iter().copied().filter(|module| after_prefix(table, module).is_some());
-    owners.max_by_key(|module| module.len())
 }
 
 /// Every table a copy could take, in creation order: of any module or of none.
@@ -442,33 +435,9 @@ const TENANT_COLUMN: &str = "tenant_id";
 #[derive(Debug, Clone)]
 struct TablePlan {
     name: String,
+    kind: TableKind,
     from: Vec<Column>,
     to: Vec<Column>,
-}
-
-/// The kind of a tenant-level table, recognized by its columns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum TableKind {
-    /// Module data.
-    Data,
-    /// The job queue `<module>_jobs` (has `run_at`, `claimed_until`, `completed_at`).
-    Jobs,
-    /// The outbox `<module>_events` (has `next_attempt_at`, `claimed_until`, `delivered_at`).
-    Events,
-}
-
-impl TablePlan {
-    fn kind(&self) -> TableKind {
-        let has = |name: &str| self.from.iter().any(|column| column.name == name);
-        if has("claimed_until") && has("run_at") && has("completed_at") {
-            TableKind::Jobs
-        } else if has("claimed_until") && has("next_attempt_at") && has("delivered_at") {
-            TableKind::Events
-        } else {
-            TableKind::Data
-        }
-    }
 }
 
 /// The tenant-level tables of the modules in two databases of the same schema, in creation order at the target,
@@ -522,7 +491,8 @@ impl TenantTables {
                      `Manifest::control_plane_tables`"
                 )));
             }
-            tables.push(TablePlan { name, from, to });
+            let kind = kind::of(&name, &from, modules);
+            tables.push(TablePlan { name, kind, from, to });
         }
         Ok(TenantTables { tables })
     }
@@ -534,14 +504,17 @@ impl TenantTables {
 
     /// The kind of table `name` (a table not in the list: [`TableKind::Data`]).
     pub fn kind(&self, name: &str) -> TableKind {
-        self.tables.iter().find(|table| table.name == name).map_or(TableKind::Data, TablePlan::kind)
+        self.tables
+            .iter()
+            .find(|table| table.name == name)
+            .map_or(TableKind::Data, |table| table.kind)
     }
 
     /// The job queues and outboxes among the tables, with their kinds.
     pub fn queues(&self) -> Vec<(&str, TableKind)> {
         self.tables
             .iter()
-            .map(|table| (table.name.as_str(), table.kind()))
+            .map(|table| (table.name.as_str(), table.kind))
             .filter(|(_, kind)| *kind != TableKind::Data)
             .collect()
     }
@@ -651,7 +624,7 @@ impl TenantTables {
             || TransferError("the export was stopped while it was being written".to_owned());
         let mut counted = Vec::new();
         let exported = |table: &&TablePlan| {
-            table.kind() == TableKind::Data && !unexported.contains(&table.name.as_str())
+            table.kind == TableKind::Data && !unexported.contains(&table.name.as_str())
         };
         for table in self.tables.iter().filter(exported) {
             let columns: Vec<&Column> = table

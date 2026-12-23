@@ -65,6 +65,7 @@ impl autoxide_kernel::migration::Migration for CreateDocs {
         plan.create_table(
             Table::new("docs_totals")
                 .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("id"))
                 .column(schema::big_integer("published"))
                 .primary_key(["tenant_id"]),
         );
@@ -85,6 +86,14 @@ impl autoxide_kernel::migration::Migration for CreateDocs {
                     .column(schema::string_len("name", 100)),
             );
         }
+        // Con của bảng được gộp, khoá chính chứa id cha (không khoá ngoại): module trỏ lại dòng thì khoá của nó đổi.
+        plan.create_table(
+            Table::new("docs_totals_part")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("totals_id"))
+                .column(schema::string_len("name", 100))
+                .primary_key(["tenant_id", "totals_id", "name"]),
+        );
         plan.create_table(
             Table::new("docs_draft")
                 .column(schema::pk_uuid("id"))
@@ -98,6 +107,7 @@ impl autoxide_kernel::migration::Migration for CreateDocs {
         autoxide_kernel::migration::drop_helper_tables(plan, "docs", HELPERS);
         for table in [
             "docs_draft",
+            "docs_totals_part",
             "docs_home_item",
             "docs_home_block",
             "docs_home",
@@ -116,7 +126,7 @@ impl autoxide_kernel::migration::Migration for CreateDocs {
 
 /// Các bảng mà kernel không thể chắc đi theo thế nào.
 const UNSURE: &str = "docs_revision, docs_comment, docs_tag, docs_page_tag, docs_state, docs_totals, docs_home, \
-                      docs_home_block, docs_home_item, docs_draft";
+                      docs_home_block, docs_home_item, docs_totals_part, docs_draft";
 
 type Declare = fn(Arc<AddTotals>) -> Relocation;
 
@@ -149,6 +159,7 @@ fn declared(totals: Arc<AddTotals>) -> Relocation {
         .referenced("docs_tag", "docs_page_tag", "tag_id")
         .one_per_tenant(&["docs_state"], OnSplit::Copy)
         .one_per_tenant_combined("docs_totals", OnSplit::Stay, totals)
+        .follow("docs_totals_part", "totals_id", "docs_totals")
         .one_per_tenant(&["docs_home"], OnSplit::Stay)
         .follow("docs_home_block", "parent_id", "docs_home")
         .follow("docs_home_item", "parent_id", "docs_home_block")
@@ -157,9 +168,10 @@ fn declared(totals: Arc<AddTotals>) -> Relocation {
 
 // Test của kernel không khai được record cho bảng của module khác `kernel`: SQL viết tay thay cho `find::<Totals>()`.
 // Handle của khách tự điền `:tenant`.
-const TOTALS: &str = "SELECT published FROM docs_totals WHERE tenant_id = :tenant";
+const TOTALS: &str = "SELECT id, published FROM docs_totals WHERE tenant_id = :tenant";
 
-/// Cộng dồn tổng của khách bị gộp vào khách nhận; đếm số lần được gọi; lỗi theo `fail` (1: từ chối, 2: lỗi máy chủ).
+/// Cộng dồn tổng của khách bị gộp vào khách nhận, trỏ phần của nó sang dòng của khách nhận (phần trùng tên thì xoá);
+/// đếm số lần được gọi; lỗi theo `fail` (1: từ chối, 2: lỗi máy chủ).
 #[derive(Default)]
 struct AddTotals {
     calls: AtomicUsize,
@@ -171,14 +183,31 @@ impl CombineRow for AddTotals {
     async fn combine(&self, merged: &TenantLatest<'_>, receiving: &TenantTx) -> Result<(), Error> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         // Handle của khách nào chỉ thấy dòng của khách đó, dù mỗi database có dòng của nhiều khách.
-        let from = merged.sql(TOTALS).all::<(i64,)>().await?;
-        let into = receiving.sql(TOTALS).all::<(i64,)>().await?;
-        let ([(from,)], [(into,)]) = (from.as_slice(), into.as_slice()) else {
+        let from = merged.sql(TOTALS).all::<(Uuid, i64)>().await?;
+        let into = receiving.sql(TOTALS).all::<(Uuid, i64)>().await?;
+        let ([(from_id, from)], [(into_id, into)]) = (from.as_slice(), into.as_slice()) else {
             return Err(Error::internal(format!("one row each: {from:?} {into:?}")));
         };
         receiving
             .sql("UPDATE docs_totals SET published = :sum WHERE tenant_id = :tenant")
             .bind("sum", from + into)
+            .execute()
+            .await?;
+        receiving
+            .sql(
+                "DELETE FROM docs_totals_part WHERE tenant_id = :tenant AND totals_id = :from AND name IN \
+                 (SELECT name FROM docs_totals_part WHERE tenant_id = :tenant AND totals_id = :into)",
+            )
+            .bind("from", *from_id)
+            .bind("into", *into_id)
+            .execute()
+            .await?;
+        receiving
+            .sql(
+                "UPDATE docs_totals_part SET totals_id = :into WHERE tenant_id = :tenant AND totals_id = :from",
+            )
+            .bind("from", *from_id)
+            .bind("into", *into_id)
             .execute()
             .await?;
         match self.fail.load(Ordering::SeqCst) {
@@ -223,9 +252,33 @@ async fn page(database: &Database, tenant: Uuid, org: OrgId, name: &str, tag: Uu
     insert(database, "docs_page_tag", &["tenant_id", "page_id", "tag_id"], link).await;
 }
 
+/// Tổng của khách, gồm phần chung tên `shared` và một phần riêng mang số của nó.
 async fn totals(database: &Database, tenant: Uuid, published: i64) {
-    let row = vec![tenant.into(), published.into()];
-    insert(database, "docs_totals", &["tenant_id", "published"], row).await;
+    let id = Uuid::now_v7();
+    let row = vec![tenant.into(), id.into(), published.into()];
+    insert(database, "docs_totals", &["tenant_id", "id", "published"], row).await;
+    for name in ["shared".to_owned(), format!("part-{published}")] {
+        let row = vec![tenant.into(), id.into(), name.into()];
+        insert(database, "docs_totals_part", &["tenant_id", "totals_id", "name"], row).await;
+    }
+}
+
+/// Các phần của tổng của khách, kèm số phần không trỏ dòng tổng nào của khách đó.
+async fn parts(database: &Database, tenant: TenantId) -> (Vec<String>, usize) {
+    let column = |table: &str, column: &str| {
+        Query::select()
+            .column(Alias::new(column))
+            .from(Alias::new(table))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
+            .to_owned()
+    };
+    let ids = database.write().query_all(&column("docs_totals", "id")).await.unwrap();
+    let ids: Vec<Uuid> = ids.iter().map(|row| row.try_get("", "id").unwrap()).collect();
+    let parents = column("docs_totals_part", "totals_id");
+    let parents = database.write().query_all(&parents).await.unwrap();
+    let parents = parents.iter().map(|row| row.try_get::<Uuid>("", "totals_id").unwrap());
+    let orphans = parents.filter(|parent| !ids.contains(parent)).count();
+    (names(database, "docs_totals_part", tenant).await, orphans)
 }
 
 async fn state(database: &Database, tenant: Uuid, name: &str) {
@@ -460,6 +513,8 @@ async fn declared_tables_travel_whole_and_come_back() {
         assert_eq!(count(&main, "docs_page_tag", a_id).await, 3);
         assert_eq!(names(&main, "docs_state", a_id).await, ["a-state"]);
         assert_eq!(published(&main, a_id).await, [107]);
+        let kept = ["part-100", "part-7", "shared"].map(str::to_owned).to_vec();
+        assert_eq!(parts(&main, a_id).await, (kept, 0));
         assert_eq!(names(&main, "docs_home", a_id).await, ["a-home"]);
         assert_eq!(names(&main, "docs_home_block", a_id).await, ["a-block", "north-free"]);
         assert_eq!(names(&main, "docs_home_item", a_id).await, ["north-free-item"]);
@@ -510,8 +565,9 @@ async fn row_moves_when_the_receiving_tenant_has_none() {
     .unwrap();
 }
 
-/// Hai bên cùng có tổng. Lỗi máy chủ trong hook: không gì được ghi, lượt chạy lại được. Bước chép đã commit mà chạy lại:
-/// không cộng lần hai, số dòng báo lại như cũ.
+/// Hai bên cùng có tổng. Lỗi máy chủ trong hook: không gì được ghi, lượt `failed`, hai khách phục vụ lại chứ không chờ
+/// module được sửa. Bước chép đã commit mà chạy lại, kể cả từ sau bước kiểm: không cộng lần hai, không chép lại phần
+/// module đã trỏ đi hay xoá, số dòng báo lại như cũ.
 #[tokio::test]
 async fn totals_are_combined_exactly_once() {
     TestDatabase::run(async |test| {
@@ -530,12 +586,18 @@ async fn totals_are_combined_exactly_once() {
         let run = merge_until(&app, "frozen").await;
 
         hook.fail.store(2, Ordering::SeqCst);
-        assert_eq!(service.step(run, "test").await.unwrap_err().code(), "internal_error");
-        assert_eq!(service.get(run).await.unwrap().state, "frozen");
+        let failed = service.step(run, "test").await.unwrap();
+        assert_eq!(failed.state, "failed");
+        assert!(failed.error.unwrap().contains("the database went away"));
         assert_eq!(published(&main, a_id).await, [100]);
+        assert_eq!(count(&main, "docs_totals_part", a_id).await, 2);
         assert_eq!(count(&main, "kernel_relocation_merges", a_id).await, 0);
+        for slug in ["a", "a-north"] {
+            assert_eq!(tenant(&app, slug).await.status().as_str(), "active", "{slug}");
+        }
 
         hook.fail.store(0, Ordering::SeqCst);
+        let run = merge_until(&app, "frozen").await;
         let copied = service.step(run, "test").await.unwrap();
         assert_eq!(copied.state, "copied");
         assert_eq!(published(&main, a_id).await, [107]);
@@ -544,9 +606,13 @@ async fn totals_are_combined_exactly_once() {
         rewind(&app, run, "frozen").await;
         let again = service.step(run, "other").await.unwrap();
         assert_eq!(again.tables, copied.tables);
+        assert_eq!(service.step(run, "other").await.unwrap().state, "verified");
+        rewind(&app, run, "frozen").await;
         assert_eq!(service.run(run, "other").await.unwrap().state, "done");
         assert_eq!(published(&main, a_id).await, [107]);
         assert_eq!(hook.calls.load(Ordering::SeqCst), 2, "not asked again");
+        let kept = ["part-100", "part-7", "shared"].map(str::to_owned).to_vec();
+        assert_eq!(parts(&main, a_id).await, (kept, 0));
         assert_eq!(count(&main, "kernel_relocation_merges", a_id).await, 0);
     })
     .await
@@ -596,7 +662,7 @@ async fn one_row_table_declared_as_rows_is_a_conflict() {
                 .follow("docs_page_tag", "page_id", "docs_page")
                 .copy_on_split(&["docs_tag"])
                 .stay(&["docs_state", "docs_totals", "docs_home"])
-                .stay(&["docs_home_block", "docs_home_item"])
+                .stay(&["docs_home_block", "docs_home_item", "docs_totals_part"])
                 .ephemeral(&["docs_draft"])
         };
         let app = docs_app(test, Docs::new(declare)).await;
@@ -658,6 +724,7 @@ async fn wrong_declarations_are_reported() {
                 .follow("docs_page_tag", "page_id", "docs_page")
                 .one_per_tenant(&["docs_tag"], OnSplit::Copy)
                 .one_per_tenant_combined("docs_totals", OnSplit::Stay, totals)
+                .follow("docs_totals_part", "totals_id", "docs_totals")
                 .one_per_tenant(&["docs_state", "docs_home"], OnSplit::Stay)
                 .follow("docs_home_block", "parent_id", "docs_home")
                 .follow("docs_home_item", "parent_id", "docs_home_block")
@@ -674,4 +741,126 @@ async fn wrong_declarations_are_reported() {
     })
     .await
     .unwrap();
+}
+
+/// Cột hay bảng cha khai sai: chặn lượt, nêu hết trong một lần, giống nhau trên cả hai database (SQLite đọc tên cột lạ
+/// thành chuỗi: không chặn thì điều kiện khớp 0 dòng, cha đi mà con ở lại im lặng).
+#[tokio::test]
+async fn declarations_naming_what_does_not_exist_block_the_run() {
+    TestDatabase::run(async |test| {
+        let declare: Declare = |_| {
+            Relocation::new()
+                .by_org(&["docs_page", "docs_tag"])
+                .follow("docs_revision", "page_idd", "docs_page")
+                .follow("docs_comment", "parent_id", "docs_revisions")
+                .follow("docs_page_tag", "page_id", "docs_page")
+                // Bảng cha được tạo sau bảng con; và hai bảng đi theo nhau.
+                .follow("docs_state", "tenant_id", "docs_home")
+                .follow("docs_home_block", "parent_id", "docs_home_item")
+                .follow("docs_home_item", "parent_id", "docs_home_block")
+                .stay(&["docs_totals", "docs_home", "docs_totals_part"])
+                .ephemeral(&["docs_draft"])
+                .sealed("docs_draft", "secret", "docs.secret", "id")
+        };
+        let app = docs_app(test, Docs::new(declare)).await;
+        let seeded = seed(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let plan = service.plan(&split(seeded.north), Language::En).await.unwrap();
+        let blocking: Vec<(&str, &str)> =
+            plan.blocking.iter().map(|why| (why.code.as_str(), why.message.as_str())).collect();
+        let (code, message) = blocking[0];
+        assert_eq!(code, "tenancy.relocation_columns_invalid", "{blocking:?}");
+        let columns =
+            "docs_draft.secret, docs_revision.page_idd, docs_revisions.id, docs_tag.org_id. ";
+        assert!(message.contains(columns), "{message}");
+        let led: Vec<&str> = blocking[1..]
+            .iter()
+            .map(|(code, message)| {
+                assert_eq!(*code, "tenancy.relocation_parent_invalid");
+                message.split('`').nth(1).unwrap()
+            })
+            .collect();
+        assert_eq!(led, ["docs_home_block", "docs_home_item", "docs_state"]);
+        assert!(plan.tables.is_empty(), "nothing is counted from wrong declarations");
+        let violations = relocation_violations(&app).await.unwrap();
+        for (_, message) in &blocking {
+            assert!(violations.iter().any(|violation| violation == message), "{violations:?}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// `docs` mà luật bắt giữ các khối của trang chủ; trang chủ khai giữ dòng khách nhận.
+struct Retained;
+
+impl Module for Retained {
+    fn manifest(&self) -> Manifest {
+        Docs::new(declared).manifest().retained_tables(["docs_home_item"])
+    }
+}
+
+#[tokio::test]
+async fn retained_rows_never_follow_a_row_a_merge_can_drop() {
+    TestDatabase::run(async |test| {
+        let app = app_built(TestApp::builder(test).module(Retained), Shop::default()).await;
+        let violations = relocation_violations(&app).await.unwrap();
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].starts_with("Table `docs_home_item` is retained"), "{violations:?}");
+        let seeded = seed(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let refused = service.start(Actor::system(), &split(seeded.north), None, false).await;
+        assert_eq!(refused.unwrap_err().code(), "tenancy.relocation_retained_follower");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượt gộp đóng băng bởi bản cũ (chưa ghi khách nhận đã có dòng ở bảng một dòng nào): dừng trước khi chép, không bỏ im
+/// lặng dòng của khách bị gộp; không vướng thì chạy tiếp.
+#[tokio::test]
+async fn merge_frozen_by_an_older_version_is_checked_before_copying() {
+    for both in [true, false] {
+        TestDatabase::run(async |test| {
+            let app = docs_app(test, Docs::new(declared)).await;
+            let seeded = seed(&app).await;
+            let north = app.split_tenant("a", seeded.north, "a-north", "spare").await.unwrap();
+            let a = tenant(&app, "a").await;
+            totals(north.database(), north.id().as_uuid(), 7).await;
+            if both {
+                totals(a.database(), a.id().as_uuid(), 100).await;
+            }
+            let run = merge_until(&app, "frozen").await;
+            let select = Query::select()
+                .column(Alias::new("options"))
+                .from(Alias::new("kernel_relocations"))
+                .and_where(Expr::col(Alias::new("id")).eq(run))
+                .to_owned();
+            let row = app.database().write().query_one(&select).await.unwrap().unwrap();
+            let mut options: Value =
+                serde_json::from_str(&row.try_get::<String>("", "options").unwrap()).unwrap();
+            assert!(options.as_object_mut().unwrap().remove("occupied").is_some());
+            let update = Query::update()
+                .table(Alias::new("kernel_relocations"))
+                .value(Alias::new("options"), options.to_string())
+                .and_where(Expr::col(Alias::new("id")).eq(run))
+                .to_owned();
+            app.database().write().execute(&update).await.unwrap();
+
+            let service = app.api::<TenantRelocations>().unwrap();
+            let run = service.run(run, "newer").await.unwrap();
+            if both {
+                assert_eq!(run.state, "failed");
+                let error = run.error.unwrap();
+                assert!(error.starts_with("tenancy.relocation_frozen_by_older_version"), "{error}");
+                assert_eq!(published(a.database(), a.id()).await, [100]);
+                assert_eq!(published(north.database(), north.id()).await, [7]);
+            } else {
+                assert_eq!(run.state, "done");
+                assert_eq!(published(a.database(), a.id()).await, [7]);
+            }
+        })
+        .await
+        .unwrap();
+    }
 }

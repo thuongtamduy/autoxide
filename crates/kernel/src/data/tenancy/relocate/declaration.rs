@@ -108,9 +108,12 @@ pub struct SealedColumn {
 /// merged tenant's rows of the other tables are already in `receiving`. **What it writes is applied exactly once**: a run
 /// resumed after a stop does not ask again once those writes are committed.
 ///
-/// An error with a code of its own (`Error::conflict("shop.…", …)`) refuses the merge: nothing is copied, the run ends
-/// as `failed` with that error and both tenants are served again. A database error or [`Error::internal`] stops the run
-/// where it is, to be resumed; both tenants stay in maintenance until then.
+/// The rows that [`follow`](Relocation::follow) the merged tenant's row are there too and still point to it: point them to
+/// the receiving tenant's row, delete duplicates. The kernel does not touch or compare any row again after this.
+///
+/// Any error refuses the merge: nothing is copied, the run ends as `failed` with that error and both tenants are served
+/// again (use a code of the module, `Error::conflict("shop.…", …)`, when the operator can act on it). Asked for a module
+/// that is turned off too: use only what the manifest gave the value, nothing built in `Module::start`.
 ///
 /// ```
 /// use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantLatest, TenantTx};
@@ -151,8 +154,11 @@ pub trait CombineRow: Send + Sync {
 /// How each tenant-level table of a module travels when a branch is split off into a tenant of its own, and when two
 /// tenants are merged ([`Manifest::relocation`](crate::module::Manifest::relocation)).
 ///
-/// Declare **every** table with a `tenant_id`, each once. Nothing is lost silently: a run is blocked
-/// (`tenancy.relocation_table_undeclared`) while a module has a table that is neither declared nor known for certain.
+/// Declare **every** tenant-level table, each once. Nothing is lost silently: a run is blocked
+/// (`tenancy.relocation_table_undeclared`) while a module has a table that is neither declared nor known for certain, and
+/// (`tenancy.relocation_columns_invalid`, `…_parent_invalid`) while a declaration names what does not exist.
+/// Tables of the control database (`Manifest::control_plane_tables`) do not travel, those with a `tenant_id` included:
+/// their rows stay under the old tenant's id, without a warning.
 /// Known without a declaration: the kernel's helper tables (`<module>_events`, `<module>_jobs`, `<module>_throttle`,
 /// `<module>_antispam_nonces`) and a table with a UUID column `org_id` ([`by_org`](Self::by_org)).
 ///
@@ -167,9 +173,10 @@ pub trait CombineRow: Send + Sync {
 /// | temporary data (tokens, sessions, caches) | [`ephemeral`](Self::ephemeral) | stay | dropped |
 ///
 /// "Go" keeps the primary key and changes only `tenant_id`. On a merge a row whose primary key (without `tenant_id`) the
-/// receiving tenant already has is skipped as the same row (the copy made by an earlier split; for a key such as
-/// `(tenant_id, name)`, the receiving tenant's value stays; the plan counts them as `existing`), and a value the
-/// receiving tenant holds under another unique key blocks the run as a conflict.
+/// receiving tenant already has is skipped as the same row, the copy made by an earlier split (the plan counts them as
+/// `existing`). For a key without a UUID, such as `(tenant_id, name)`, the receiving tenant's value stays and the merged
+/// tenant's is dropped (warning `relocation_rows_existing`). A value the receiving tenant holds under another unique key
+/// blocks the run as a conflict.
 ///
 /// ```
 /// use autoxide_kernel::module::Manifest;
@@ -269,8 +276,8 @@ impl Relocation {
     }
 
     /// Like [`one_per_tenant`](Self::one_per_tenant), but when both tenants have a row, `combine` folds the merged
-    /// tenant's into the receiving tenant's. The rows that follow it move (point them to the receiving tenant's row in
-    /// `combine`; with a foreign key between them the plan reports a `reference` conflict instead).
+    /// tenant's into the receiving tenant's. The rows that follow it move; `combine` points them to the receiving
+    /// tenant's row (with a foreign key between them the plan reports a `reference` conflict instead).
     pub fn one_per_tenant_combined(
         self,
         table: &'static str,

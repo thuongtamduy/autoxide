@@ -245,8 +245,8 @@ pub struct RelocationTable {
     pub action: String,
     /// Rows concerned.
     pub rows: u64,
-    /// Merge: rows whose key the target already has (the copy made when the tenant was split);
-    /// they are skipped as the same rows.
+    /// Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not
+    /// copied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.
     pub existing: u64,
 }
 
@@ -333,6 +333,51 @@ pub(crate) mod errors {
              (`follow`, `stay`, `one_per_tenant`, `ephemeral`…), deploy that version, then try again.",
         )
         .with_param("module", module)
+        .with_param("tables", tables.join(", "))
+    }
+
+    /// Columns a declaration names that its tables do not have: SQLite reads such a name as a text constant, so the
+    /// condition would silently match no row.
+    pub fn columns_invalid(module: &str, columns: &[String]) -> Error {
+        Error::conflict(
+            "tenancy.relocation_columns_invalid",
+            "The `Manifest::relocation` of module `{module}` names columns its tables do not have, or an `org_id` that \
+             is not a UUID: {columns}. Fix the module's declaration, deploy that version, then try again.",
+        )
+        .with_param("module", module)
+        .with_param("columns", columns.join(", "))
+    }
+
+    /// A table that travels with the rows of another one that cannot lead it.
+    pub fn parent_invalid(table: &str, parent: &str) -> Error {
+        Error::conflict(
+            "tenancy.relocation_parent_invalid",
+            "Table `{table}` is declared to travel with `{parent}`, which cannot lead it: `{parent}` must be created \
+             before `{table}`, must not travel with it in turn, and must hold rows the kernel copies. Fix the \
+             module's `Manifest::relocation`.",
+        )
+        .with_param("table", table)
+        .with_param("parent", parent)
+    }
+
+    /// A table retained by law whose rows a merge would drop together with the row they follow.
+    pub fn retained_follower(table: &str, parent: &str) -> Error {
+        Error::conflict(
+            "tenancy.relocation_retained_follower",
+            "Table `{table}` is retained by law, but its rows follow `{parent}`, whose row a merge can drop with them. \
+             Declare `{parent}` with `Relocation::one_per_tenant_combined`, or `{table}` another way.",
+        )
+        .with_param("table", table)
+        .with_param("parent", parent)
+    }
+
+    /// A merge frozen by an older version, which did not look at the tables with one row per tenant.
+    pub fn frozen_by_older_version(tables: &[String]) -> Error {
+        Error::conflict(
+            "tenancy.relocation_frozen_by_older_version",
+            "The merge was frozen by an older version of the program, and both tenants have their row of: {tables}. \
+             Nothing was copied and both tenants serve again; ask for a dry run, then start the merge again.",
+        )
         .with_param("tables", tables.join(", "))
     }
 

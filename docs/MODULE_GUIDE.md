@@ -249,7 +249,9 @@ Staff can split a branch into its own tenant or merge tenants
 table travels in `Manifest::relocation` (stable tier: `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}`).
 **No run starts while a module leaves a table out** (`tenancy.relocation_table_undeclared` names the module and the
 tables), except the tables the kernel knows for certain: its helper tables (`<module>_events`, `_jobs`, `_throttle`,
-`_antispam_nonces`) and tables with a UUID `org_id`, which go with the unit (declare them anyway: the plan warns).
+`_antispam_nonces`) and tables with a UUID `org_id`, which go with the unit (declare them anyway: the plan warns). A
+declaration that names a missing column or a parent that cannot lead blocks runs too. Limit: control-plane tables do not
+travel; their rows stay under the old tenant's id.
 
 ```rust
 .relocation(
@@ -275,8 +277,11 @@ the migrations create the child table after its parent.
 | Declaration | Result |
 | --- | --- |
 | `one_per_tenant(&[…], …)` | the receiving tenant's row stays; the merged tenant's is dropped with the rows that `follow` it (plan: action `drop`, warning `relocation_rows_dropped`) |
-| `one_per_tenant_combined(table, …, hook)` | the `CombineRow` hook folds the merged tenant's row into the receiving tenant's, exactly once per run, in the transaction of the copy (plan: action `combine`). An error with a code of the module refuses the merge |
+| `one_per_tenant_combined(table, …, hook)` | the `CombineRow` hook folds the merged tenant's row into the receiving tenant's, exactly once per run, in the transaction of the copy (plan: action `combine`), and points the rows that `follow` it to the receiving tenant's row. An error refuses the merge |
 | `stay`, `copy_on_split` | conflict `one_per_tenant` in the plan: the merge does not start |
+
+A key without a UUID (`(tenant_id, name)`) means the same on both sides only by name: when both tenants have it, a merge
+keeps the receiving tenant's value and warns `relocation_rows_existing`.
 
 **Test it** with the test kit, on both databases:
 

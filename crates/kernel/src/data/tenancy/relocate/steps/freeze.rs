@@ -30,7 +30,7 @@ impl TenantRelocations {
         }
         let prepared = self.prepare(&spec, Some(row)).await?;
         let (source, _) = databases(&prepared)?;
-        let (tables, _) = self.resolve(&prepared, &source, &source, true, None).await?;
+        let tables = self.tables(&source, &source, true).await?;
         let started = options.frozen_at.unwrap_or_else(Timestamp::now);
         let policies = self.setup.policies()?;
         // Module vừa đổi (bản mới triển khai giữa kế hoạch và bước này) thêm bảng mà không khai: dừng trước khi chép gì.
@@ -98,7 +98,7 @@ impl TenantRelocations {
             if merge {
                 // Việc của khách nhận đã nhận trước lúc `moving` (worker còn giữ) có thể ghi sau lần kiểm xung đột dưới
                 // đây: chờ nó xong, như việc của khách nguồn ở trên.
-                let (at_target, _) = self.resolve(&prepared, &target, &target, false, None).await?;
+                let at_target = self.tables(&target, &target, false).await?;
                 let receiving = TenantId::from_uuid(prepared.target_id);
                 let wait = self.claim_wait();
                 crate::tenancy::moves::wait_claims(&target, &at_target, receiving, wait).await?;
@@ -134,6 +134,8 @@ impl TenantRelocations {
                 options.remaps = Some(context.remaps().answers());
             }
         }
+        // Có giá trị (dù rỗng, lượt tách) là "bước này của bản biết kiểm bảng một dòng và khai báo đã chạy" (xem `copy`).
+        options.occupied.get_or_insert_default();
         // Việc của module tắt không bao giờ chạy (job cũ, event chưa giao): đánh dấu thất bại kèm lý do
         // (dead-letter queue) thay vì để nó chạy sau này dưới khách nguồn, khi dữ liệu của nó đã đi. Làm SAU kiểm của
         // module: lượt bị từ chối thì không để lại gì, việc đó vẫn chờ module bật lại. Lý do ghi ID lượt: tiến trình chết

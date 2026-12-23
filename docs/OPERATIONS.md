@@ -674,7 +674,10 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
 - **Dry run** lists rows per table (move, copy, stay, must run first), blockers and **conflicts** (rows pointing across
   the boundary, unique values the receiver already has). Fix, then run without `--dry-run`.
 - Blocker `tenancy.relocation_table_undeclared`: an installed module (turned off included) does not say how the tables it
-  names travel, so rows could be lost. Only a new version of that module fixes it (`Manifest::relocation`).
+  names travel, so rows could be lost. Only a new version of that module fixes it (`Manifest::relocation`); so do
+  `…_columns_invalid`, `…_parent_invalid`, `…_not_one_per_tenant` and `…_retained_follower`. Such a plan counts no table.
+- Warning `relocation_rows_existing`: the receiving tenant already has rows with the same natural key (a name, a code);
+  its values stay, the merged tenant's are dropped.
 - On a merge a table with one row per tenant (a policy, a state) keeps the receiving tenant's row: action `drop`, warning
   `relocation_rows_dropped`; `combine` means the module folds the two rows into one.
 - A split's dry run counts the source tenant's audit entries per distinct subject in the database and adds up the

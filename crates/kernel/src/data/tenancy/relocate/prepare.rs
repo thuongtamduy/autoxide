@@ -313,6 +313,25 @@ impl TenantRelocations {
         })
     }
 
+    /// The tenant-level tables of both databases.
+    pub(super) async fn tables(
+        &self,
+        source: &Database,
+        target: &Database,
+        run: bool,
+    ) -> Result<TenantTables, Error> {
+        // Module đang tắt cũng đi theo nhánh (chế độ "nghỉ"). Lượt chạy thật đưa bảng của nó ở hai
+        // đầu về cùng migration; kế hoạch (dry run) không đổi schema, chỉ đọc module tắt có bảng ở cả hai đầu.
+        let (modules, control_plane) = if run {
+            self.setup.prepare_dormant(source, target).await?;
+            self.setup.tenant_tables()?
+        } else {
+            let (_, control_plane) = self.setup.tenant_tables()?;
+            (self.setup.dry_run_modules(source, target).await?.0, control_plane)
+        };
+        TenantTables::read(source, target, &modules, &control_plane).await.map_err(transfer)
+    }
+
     /// The tables of both databases and what each table does. `occupied`: the one-row-per-tenant tables where the
     /// receiving tenant of a merge has its own row, kept since the freeze step; `None` looks at `target` now.
     pub(super) async fn resolve(
@@ -323,17 +342,7 @@ impl TenantRelocations {
         run: bool,
         occupied: Option<&BTreeSet<String>>,
     ) -> Result<(TenantTables, Vec<Resolved>), Error> {
-        // Module đang tắt cũng đi theo nhánh (chế độ "nghỉ"). Lượt chạy thật đưa bảng của nó ở hai
-        // đầu về cùng migration; kế hoạch (dry run) không đổi schema, chỉ đọc module tắt có bảng ở cả hai đầu.
-        let (modules, control_plane) = if run {
-            self.setup.prepare_dormant(source, target).await?;
-            self.setup.tenant_tables()?
-        } else {
-            let (_, control_plane) = self.setup.tenant_tables()?;
-            (self.setup.dry_run_modules(source, target).await?.0, control_plane)
-        };
-        let tables =
-            TenantTables::read(source, target, &modules, &control_plane).await.map_err(transfer)?;
+        let tables = self.tables(source, target, run).await?;
         let policies = self.setup.policies()?;
         let occupied = match occupied {
             Some(occupied) => occupied.clone(),
@@ -386,10 +395,28 @@ impl TenantRelocations {
     /// The plan of the tables (when both databases are usable).
     pub(super) async fn report(&self, prepared: &Prepared) -> Result<Option<Report>, Error> {
         let Some((source, target)) = &prepared.databases else { return Ok(None) };
+        // Khai báo thiếu hay sai của module: chỉ báo lý do chặn, không đếm gì — điều kiện dựng từ khai báo sai (cột không
+        // có thật) là câu SQL hỏng ở Postgres và con số bịa ở SQLite.
+        let policies = self.setup.policies()?;
+        let (_, source_only) = self.setup.dry_run_modules(source, target).await?;
+        let (_, control_plane) = self.setup.tenant_tables()?;
+        let only = TenantTables::read(source, source, &source_only, &control_plane)
+            .await
+            .map_err(transfer)?;
+        let tables = self.tables(source, target, false).await?;
+        let mut undeclared = self.declaration_refusals(&policies, &tables, source).await?;
+        undeclared.extend(self.declaration_refusals(&policies, &only, source).await?);
+        if !undeclared.is_empty() {
+            return Ok(Some(Report {
+                tables: Vec::new(),
+                conflicts: Vec::new(),
+                warnings: Vec::new(),
+                refusals: undeclared,
+            }));
+        }
         let (tables, mut resolved) = self.resolve(prepared, source, target, false, None).await?;
         let mut context =
             self.context(Uuid::nil(), prepared, source, target, &tables, &resolved).await?;
-        let policies = self.setup.policies()?;
         // Ánh xạ của lượt gộp bị từ chối (dòng đích không có, sai hợp đồng) là lý do chặn, kế hoạch vẫn báo phần còn
         // lại; không hỏi được (database…) là lỗi.
         let retained = self.setup.retained()?;
@@ -408,8 +435,7 @@ impl TenantRelocations {
             }
         };
         let mut report = plan::report(&policies, &tables, &resolved, &context, &retained).await?;
-        report.refusals = self.declaration_refusals(&policies, &tables, source).await?;
-        report.refusals.extend(policies.refusals(&context).await?);
+        report.refusals = policies.refusals(&context).await?;
         if let Some(error) = refused {
             report.refusals.insert(0, error);
         }
@@ -426,15 +452,8 @@ impl TenantRelocations {
             });
         }
         // Module tắt chỉ có bảng ở nguồn (chế độ "nghỉ"): kế hoạch không tạo bảng ở đích, chỉ đếm dòng ở nguồn.
-        let (_, source_only) = self.setup.dry_run_modules(source, target).await?;
         if !source_only.is_empty() {
-            let (_, control_plane) = self.setup.tenant_tables()?;
-            let only = TenantTables::read(source, source, &source_only, &control_plane)
-                .await
-                .map_err(transfer)?;
             let tenant = TenantId::from_uuid(prepared.source.id);
-            let undeclared = self.declaration_refusals(&policies, &only, source).await?;
-            report.refusals.extend(undeclared);
             // Đích chưa có bảng nào của module này: không dòng nào ở khách nhận.
             let none = BTreeSet::new();
             let resolved = policies.resolve(&only, prepared.kind, tenant, prepared.org, &none)?;
