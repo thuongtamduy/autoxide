@@ -15,6 +15,7 @@ use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, Tenant
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 
 mod access;
+mod declarations;
 mod files;
 mod old_links;
 mod one_row;
