@@ -493,11 +493,15 @@ async fn cap_khi_can_cu_doi_giua_luc_xet_va_luc_cap_thi_khong_cap() {
                 link: Some(&seen),
             };
             let mut batch = services.roles.scim_batch(tenant, &[x_id]).await.unwrap();
-            services
+            let result = services
                 .roles
                 .sync_scim_grants(tenant, Actor::system(), &authority, &mut batch, x_id, target)
-                .await
-                .unwrap();
+                .await;
+            // Căn cứ đã đổi: không cấp, báo bên gọi xét lại từ đầu.
+            match case {
+                "unchanged" => assert!(result.unwrap()),
+                _ => assert_eq!(result.unwrap_err().code(), "auth.scim_link_changed", "{case}"),
+            }
             assert_eq!(is_admin(&services, &x).await, case == "unchanged", "{case}");
         }
     })

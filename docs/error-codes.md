@@ -440,7 +440,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.role_not_found"></a>`auth.role_not_found` | [404](#status-404) | Role `{id}` does not exist. |
 | <a id="auth.role_requires_mfa"></a>`auth.role_requires_mfa` | [403](#status-403) | This role requires two-step sign-in and your account has none: turn it on with `POST /api/v1/auth/me/mfa/totp` or add a passkey with `POST /api/v1/auth/me/passkeys/registration`, then activate the role again. |
 | <a id="auth.scim_group_not_found"></a>`auth.scim_group_not_found` | [404](#status-404) | There is no SCIM group with id `{id}`. |
-| <a id="auth.scim_link_changed"></a>`auth.scim_link_changed` | [409](#status-409) | The account's email or SCIM link changed while its roles were being synced; send the request again. |
+| <a id="auth.scim_link_changed"></a>`auth.scim_link_changed` | [409](#status-409) | The account's email, SCIM link, groups or roles changed while its roles were being synced; send the request again. |
 | <a id="auth.scim_mapping_not_found"></a>`auth.scim_mapping_not_found` | [404](#status-404) | There is no SCIM group mapping with id `{id}`. |
 | <a id="auth.scim_mapping_taken"></a>`auth.scim_mapping_taken` | [409](#status-409) | This group already gives this role at this unit. |
 | <a id="auth.scim_member_email_changed"></a>`auth.scim_member_email_changed` | [409](#status-409) | The email of user `{user_id}` is not the one you approved: it changed. Look at the account again and approve with its current email if you vouch for it. |

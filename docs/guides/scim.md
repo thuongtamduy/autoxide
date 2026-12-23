@@ -122,8 +122,8 @@ account's **voucher** can give it; otherwise the person waits.
   first (password, sessions, API keys, passkeys, two-step setup, sign-in links); a changed email answers
   `409 auth.scim_member_email_changed`. Being voucher counts for all the account's groups.
 - An email sent with an administrator's token makes that token's creator the voucher at once.
-- Email or link changing mid-sync: the sync restarts; persistently `409 auth.scim_link_changed`, and the provider
-  retries.
+- Email, link, groups or roles changing mid-sync: the sync restarts; persistently
+  `409 auth.scim_link_changed`, and the provider retries.
 
 ## 5. Supported
 

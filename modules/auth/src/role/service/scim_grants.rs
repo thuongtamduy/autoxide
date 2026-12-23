@@ -26,12 +26,12 @@ pub(crate) struct ScimTarget<'a> {
     pub link: Option<&'a ScimLink>,
 }
 
-/// Liên kết SCIM hay email của tài khoản đổi trong lúc đồng bộ role (bên gọi thử lại từ đầu).
+/// Liên kết SCIM, email, nhóm (hay luật của nhóm) hoặc role của tài khoản đổi trong lúc đồng bộ role (bên gọi thử lại từ đầu).
 pub(crate) fn scim_link_changed() -> Error {
     Error::conflict(
         "auth.scim_link_changed",
-        "The account's email or SCIM link changed while its roles were being synced; send the \
-         request again.",
+        "The account's email, SCIM link, groups or roles changed while its roles were being synced; \
+         send the request again.",
     )
 }
 
@@ -141,16 +141,23 @@ impl RoleService {
             .account(user_id)
             .is_some_and(|account| account.kind == crate::user::entity::SERVICE);
         let will_hold = self.will_hold_after(tenant, batch, authority, user_id, &target).await?;
+        let batch = &*batch;
         // `Box::pin`: future của phần ghi lớn (nhiều câu trong một transaction); giữ nó trên heap để chuỗi gọi từ
         // request SCIM (middleware → nhóm → đồng bộ → ghi) không chép nguyên khối lên stack của thread (bản test
         // build thư viện ngoài không tối ưu thì frame còn lớn hơn).
-        let write =
-            Box::pin(self.write_scim_grants(tenant, actor, authority, user_id, target, will_hold));
+        let write = |reserved: bool| {
+            Box::pin(
+                self.write_scim_grants(tenant, actor, authority, batch, user_id, target, reserved),
+            )
+        };
         // Tài khoản dịch vụ không chiếm ghế của gói (như `with_member_limit`; loại tài khoản không bao giờ đổi).
         if service {
-            return write.await;
+            return write(true).await;
         }
-        let change = async { write.await.map(|changed| (changed, changed)) };
+        let change = |reserved| {
+            let write = write(reserved);
+            async move { write.await.map(|changed| (changed, changed)) }
+        };
         self.with_person_limit(tenant, user_id, will_hold, change).await
     }
 
@@ -198,13 +205,15 @@ impl RoleService {
         Ok(false)
     }
 
-    /// Phần ghi của [`Self::sync_scim_grants`], một transaction cho một người. `reserved`: bên gọi đã tính người này sẽ
-    /// giữ role (nên đã giữ chỗ hạn mức nếu cần).
+    /// Phần ghi của [`Self::sync_scim_grants`], một transaction cho một người. `reserved`: lượt này đã giữ chỗ hạn mức
+    /// (hay không cần: tài khoản dịch vụ); `false`: chưa, vì lúc xét người đó đang giữ role hay không sắp có role nào.
+    #[allow(clippy::too_many_arguments)]
     async fn write_scim_grants(
         &self,
         tenant: &TenantContext,
         actor: Actor,
         authority: &Principal,
+        batch: &ScimBatch,
         user_id: Uuid,
         target: ScimTarget<'_>,
         reserved: bool,
@@ -222,6 +231,10 @@ impl RoleService {
             .await?;
         let Some(account) = locked else {
             transaction.rollback().await?;
+            // Tài khoản còn trong ảnh chụp mà vừa bị xoá: xét lại, để chỗ hạn mức vừa giữ được trả ngay.
+            if reserved && batch.account(user_id).is_some_and(|row| row.realm == "staff") {
+                return Err(scim_link_changed());
+            }
             return Ok(false);
         };
         // Rồi role toàn quyền TRƯỚC khi đọc role (thứ tự khoá chung): lần sửa / xoá role chạy song song nối đuôi lần đồng
@@ -283,16 +296,21 @@ impl RoleService {
         } else {
             // `wanted` tính NGOÀI khoá dòng người dùng, có thể từ vài giây trước (đọc theo lô): đọc lại nhóm và luật.
             let current = LiveBasis::read(&transaction, user_id).await?;
-            let add = self
-                .addable(&transaction, tenant, authority, user_id, add, basis, &current)
-                .await?;
+            let Some(add) = self
+                .addable(&transaction, tenant, authority, batch, user_id, add, basis, &current)
+                .await?
+            else {
+                transaction.rollback().await?;
+                tracing::warn!(%user_id, "SCIM groups or roles changed during a role sync; not applied");
+                return Err(scim_link_changed());
+            };
             let remove = self.removable(&transaction, tenant, authority, user_id, remove).await?;
             // Cặp sắp gỡ mà nay có nhóm cấp: người đó vừa được thêm lại vào nhóm, hay luật vừa đặt lại (lúc xét, mọi
             // cặp nhóm cấp đều nằm trong `wanted` hay `waiting`). Gỡ theo ảnh chụp cũ là lấy mất role của lần đổi mới
             // hơn: không ghi gì, xét lại từ đầu.
             let regained = remove.iter().any(|row| current.gives((row.org_id, row.role_id)));
-            // Người chưa giữ role nào sắp có role mà chỗ hạn mức chưa được giữ (lúc xét, `authority` chưa cấp được cặp
-            // nào): xét lại để giữ chỗ trước, không vượt gói.
+            // Người không giữ role nào sắp có role mà lượt này chưa giữ chỗ hạn mức (lúc xét họ còn role, hay `authority`
+            // chưa cấp được cặp nào): xét lại để giữ chỗ trước, không vượt gói.
             let unreserved = !add.is_empty() && rows.is_empty() && !reserved;
             if regained || unreserved {
                 transaction.rollback().await?;
@@ -392,17 +410,22 @@ impl RoleService {
     /// nguyên (không bao giờ cấp vượt quyền). Request SCIM đổi thứ vượt quyền đã bị 403 ở bước
     /// kiểm trước khi ghi nhóm; ở đây chỉ còn trạng thái do người khác đặt (luật mới đặt đồng
     /// thời, lần đồng bộ trước lỗi) — để cho lần đồng bộ của người có quyền đó.
+    ///
+    /// `None`: ảnh chụp lúc xét đã cũ (căn cứ của một cặp không còn, hay `authority` vừa hết cấp được cặp mà `batch` nói
+    /// cấp được) — phải xét lại, không chỉ bỏ cặp: chỗ hạn mức đã giữ theo ảnh cũ sẽ kẹt tới khi hết hạn. Cặp bị bỏ vì
+    /// luật tự cấp / quyền lâu dài là trạng thái bền: không xét lại.
     #[allow(clippy::too_many_arguments)]
     async fn addable(
         &self,
         transaction: &TenantTx,
         tenant: &TenantContext,
         authority: &Principal,
+        batch: &ScimBatch,
         user_id: Uuid,
         add: Vec<(Uuid, Uuid)>,
         basis: &std::collections::BTreeMap<(Uuid, Uuid), Vec<Uuid>>,
         current: &LiveBasis,
-    ) -> Result<Vec<(Uuid, Uuid)>, Error> {
+    ) -> Result<Option<Vec<(Uuid, Uuid)>>, Error> {
         let own = authority.user_id() == user_id;
         // Người có membership có điều kiện không tự cấp role cho mình qua SCIM: đường vòng qua điều kiện.
         if own
@@ -410,7 +433,7 @@ impl RoleService {
             && crate::role::conditions::holds_conditions(transaction, user_id).await?
         {
             tracing::warn!(%user_id, "SCIM sync left roles its own conditioned account may not give itself");
-            return Ok(Vec::new());
+            return Ok(Some(Vec::new()));
         }
         let ids = |pair: &(Uuid, Uuid)| basis.get(pair).map(Vec::as_slice).unwrap_or_default();
         // Role tới CHÍNH người có quyền (người tạo token tự vào nhóm), hay tới người mà mọi dòng thành viên làm căn cứ do
@@ -431,20 +454,24 @@ impl RoleService {
                 }
                 _ => true,
             };
-            if !lasting_allows
-                || !grantable(transaction, tenant, &self.catalog, authority, pair, true).await?
-            {
+            let allowed = lasting_allows
+                && grantable(transaction, tenant, &self.catalog, authority, pair, true).await?;
+            if !allowed {
+                if lasting_allows && batch.grantable.get(&(pair, true)) == Some(&true) {
+                    return Ok(None);
+                }
                 tracing::warn!(%user_id, role_id = %pair.1, "SCIM sync left a role it may not give");
                 continue;
             }
             // Người đó có thể vừa bị gỡ khỏi nhóm (lần đồng bộ của lần gỡ đã chạy xong, không còn gì để gỡ), hay bị gỡ
             // rồi được token khác thêm lại (dòng mới, chưa được duyệt). Chỉ thêm cặp còn ít nhất một dòng thành viên làm
             // căn cứ, nguyên như lúc xét, VÀ nhóm của dòng đó còn luật cấp cặp này — người quản trị có thể vừa bỏ luật.
-            if current.backs(pair, ids(&pair)) {
-                kept.push(pair);
+            if !current.backs(pair, ids(&pair)) {
+                return Ok(None);
             }
+            kept.push(pair);
         }
-        Ok(kept)
+        Ok(Some(kept))
     }
 
     /// Phần của `remove` mà `authority` gỡ được (cùng luật với [`Self::addable`]); còn lại để nguyên.
