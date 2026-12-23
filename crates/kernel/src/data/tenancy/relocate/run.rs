@@ -23,7 +23,7 @@ use crate::module::StartContext;
 use crate::secret::SecretKey;
 use crate::tenancy::admin::Seeds;
 use crate::tenancy::moves::MoveSetup;
-use crate::tenancy::{DatabaseRegistry, TenantContext};
+use crate::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 
 /// A party holds a run for at most this long without extending; while running it extends every third of that.
 pub(super) const LEASE: Duration = Duration::from_secs(120);
@@ -640,6 +640,45 @@ impl TenantRelocations {
             options,
         })
     }
+}
+
+/// The tenants that received rows of `tenant` in a split or merge, those they went on to included, nearest first and
+/// newest run first, at most `limit`. `after`: a split finished before that moment is not followed.
+pub(crate) async fn received_from(
+    control: &Database,
+    tenant: TenantId,
+    after: Option<Timestamp>,
+    limit: usize,
+) -> Result<Vec<TenantId>, Error> {
+    use sea_orm::QueryOrder as _;
+    let mut found: Vec<TenantId> = Vec::new();
+    let mut from = std::collections::VecDeque::from([tenant]);
+    while let Some(current) = from.pop_front() {
+        let runs = Entity::find()
+            .filter(Column::SourceTenantId.eq(current.as_uuid()))
+            .filter(Column::State.is_in([store::SWITCHED, store::CLEANED, store::DONE]))
+            .order_by_desc(Column::CreatedAt)
+            .all(control.fresh_connection())
+            .await?;
+        for run in runs {
+            let Some(to) = run.target_tenant_id.map(TenantId::from_uuid) else { continue };
+            let split = run.kind == RelocationKind::Split.as_str();
+            // Token cấp sau khi nhánh đã rời đi thì không nói về thứ đã rời.
+            let left_before = split
+                && matches!((run.finished_at, after), (Some(done), Some(after)) if done < after);
+            // Tách rồi gộp ngược: quay lại khách đã xét.
+            if left_before || to == tenant || found.contains(&to) {
+                continue;
+            }
+            if found.len() == limit {
+                tracing::warn!(tenant_id = %tenant, limit, "a link names a tenant whose rows went to more tenants than are followed");
+                return Ok(found);
+            }
+            found.push(to);
+            from.push_back(to);
+        }
+    }
+    Ok(found)
 }
 
 /// Job that runs run `relocation_id` to completion.

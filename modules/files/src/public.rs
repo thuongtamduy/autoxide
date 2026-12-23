@@ -13,15 +13,20 @@
 //!   phạm vi của khách đó, nên ID file của khách A ghép với tiền tố khách B chỉ tìm ở B, không thấy gì. Địa chỉ không
 //!   đổi khi đánh dấu lại (không có token ngẫu nhiên). Không có danh sách file công khai; đoán ID không khả thi (UUIDv7:
 //!   74 bit ngẫu nhiên, ít nhất 32 bit kể cả với file tạo cùng mili giây).
+//! - Tách / gộp khách: địa chỉ cũ vẫn mở file ở khách đang giữ nó (`TenantDirectory::link_tenants`,
+//!   [`addressed`](FileService::addressed)).
 //! - Không phục vụ (404 `files.public_file_not_found`, cùng một câu trả lời — không lộ file có tồn tại không): không
-//!   công khai, trong thùng rác, đã xoá, khách khác, chưa quét sạch (đang chờ, nhiễm, quét hỏng). Vào thùng rác hay bị
-//!   cách ly thì dấu công khai bị xoá luôn (`share::close_public_access`): khôi phục không công khai lại.
+//!   công khai, bị giữ lại vì bản ghi đang ẩn (`takedown.rs`), trong thùng rác, đã xoá, khách khác, chưa quét sạch
+//!   (đang chờ, nhiễm, quét hỏng). Vào thùng rác hay bị cách ly thì dấu công khai bị xoá luôn (`share::close_public_access`): khôi phục không công khai lại.
 //! - Đọc `read_latest()`: thôi công khai có hiệu lực ngay ở máy chủ (cache CDN giữ tối đa
 //!   `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` cộng 5 phút `stale-while-revalidate`).
 //! - Không ghi gì mỗi lượt tải (không đếm, không event): ảnh trên trang công khai được tải liên tục; khách chỉ đọc vẫn
 //!   phục vụ. Không nhận `Range` (luôn cả file): 206 / 416 mang `Cache-Control: public` thì cache dùng chung giữ nhầm.
+//! - Module chủ của bản ghi giữ file cũng đóng được, hẳn hay tạm (`api::RecordFiles`, `takedown.rs`), không cần quyền trên
+//!   file.
 //! - Xoá tài khoản người tải lên: file bị xoá thì thôi công khai cùng lúc vào thùng rác; file được giữ vì gắn vào bản
-//!   ghi của module khác (ảnh sản phẩm) vẫn công khai — nó thuộc chủ bản ghi, người có `files.manage` thôi được.
+//!   ghi của module khác (ảnh sản phẩm) vẫn công khai — nó thuộc chủ bản ghi, người có `files.manage` hay module
+//!   chủ thôi được.
 //! - File đang chờ quét lại / quét hỏng giữ dấu công khai (`published_at`) nhưng không được phục vụ; quét sạch thì phục
 //!   vụ lại.
 
@@ -31,13 +36,14 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::link_token;
-use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
+use autoxide_kernel::tenancy::{CrossTenant, TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use uuid::Uuid;
 
+use crate::api::{PublicFile, PublicThumbnail};
 use crate::downloads::Download;
-use crate::entity::FileRow;
+use crate::entity::{FileRow, VariantRow};
 use crate::events;
 use crate::permissions::{FILES_SHARE, FILES_SHARE_PERMANENT};
 use crate::range::RangeRequest;
@@ -55,8 +61,8 @@ pub(crate) const PUBLIC_FILE_REASON: CrossTenant = CrossTenant::new(
 /// Đường dẫn (dưới gốc API) của địa chỉ công khai.
 const PUBLIC_PATH: &str = "/api/v1/files/public/";
 
-/// Số file (khác nhau) nhiều nhất một lần hỏi địa chỉ công khai; con số nêu trong hợp đồng `api::Files::public_urls`.
-const PUBLIC_URLS_MAX: usize = 200;
+/// Số file (khác nhau) nhiều nhất một lần hỏi; con số nêu trong hợp đồng `api::Files::public_files`.
+const PUBLIC_FILES_MAX: usize = 200;
 
 /// Trạng thái công khai của một file.
 pub(crate) struct Publication {
@@ -81,8 +87,11 @@ impl FileService {
         // lại dấu công khai trên file đã xoá / bị cách ly; hai lệnh đánh dấu cùng lúc chỉ ghi một event.
         let locked =
             transaction.find::<FileRow>().for_update().filter(FileRow::ID.eq(id)).one().await?;
-        let checked = visible(principal, locked, id)
-            .and_then(|file| crate::scan::ensure_downloadable(&file).map(|()| file));
+        let checked = visible(principal, locked, id).and_then(|file| {
+            crate::scan::ensure_downloadable(&file)?;
+            crate::takedown::ensure_not_withheld(&file)?;
+            Ok(file)
+        });
         let file = match checked {
             Ok(file) => file,
             Err(error) => {
@@ -149,54 +158,101 @@ impl FileService {
             .into_iter()
             .next()
             .ok_or_else(|| Error::internal("locked file row vanished"))?;
-        let event = events::FileUnpublished(snapshot(&file));
+        let event = events::FileUnpublished {
+            file_id: file.id,
+            file: details(&file),
+            reason: events::UnpublishReason::ByHand,
+            record: None,
+        };
         self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(file_id = %id, "file no longer public");
         Ok(file)
     }
 
-    /// Địa chỉ công khai của những file trong `ids` mà khách `tenant` đang phục vụ công khai; ID khác vắng mặt, không
-    /// nêu lý do. Không cần người gọi: ai có địa chỉ cũng tải được. Một truy vấn cho cả lô.
-    pub(crate) async fn public_urls(
+    /// Những file trong `ids` mà khách `tenant` đang phục vụ công khai: địa chỉ, kích thước, các ảnh thu nhỏ đang có; ID
+    /// khác vắng mặt, không nêu lý do. Không cần người gọi: ai có địa chỉ cũng tải được. Nhiều nhất hai truy vấn cho cả
+    /// lô (file, rồi ảnh thu nhỏ của những file được trả).
+    pub(crate) async fn public_files(
         &self,
         tenant: &TenantContext,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, Error> {
+    ) -> Result<HashMap<Uuid, PublicFile>, Error> {
         // Nhiều bài dùng chung một ảnh là thường: bỏ ID trùng trước khi tính giới hạn.
         let ids: HashSet<Uuid> = ids.iter().copied().collect();
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        if ids.len() > PUBLIC_URLS_MAX {
+        if ids.len() > PUBLIC_FILES_MAX {
             return Err(Error::validation(vec![
                 FieldError::new("ids", "too_many", "must list at most {max} files")
-                    .with_param("max", PUBLIC_URLS_MAX),
+                    .with_param("max", PUBLIC_FILES_MAX),
             ]));
         }
         // `read()`: chỉ để trả về; địa chỉ tự kiểm bản mới nhất lúc tải (`download_public`).
-        let files =
-            tenant.db().read().find::<FileRow>().filter(FileRow::ID.is_in(ids)).all().await?;
-        Ok(files
-            .iter()
-            .filter(|file| served_publicly(file))
-            .map(|file| (file.id, self.public_url_of(tenant, file.id)))
-            .collect())
+        let read = tenant.db().read();
+        let mut files = read.find::<FileRow>().filter(FileRow::ID.is_in(ids)).all().await?;
+        files.retain(served_publicly);
+        if files.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut thumbnails: HashMap<Uuid, Vec<PublicThumbnail>> = HashMap::new();
+        let made: Vec<(Uuid, i64, i64, i64)> = read
+            .find::<VariantRow>()
+            .filter(VariantRow::FILE_ID.is_in(files.iter().map(|file| file.id)))
+            .select((VariantRow::FILE_ID, VariantRow::SIZE, VariantRow::WIDTH, VariantRow::HEIGHT))
+            .all()
+            .await?;
+        for (file, size, width, height) in made {
+            // Cùng cửa tải với ảnh gốc (`download_public`): mở và đóng cùng lúc với nó.
+            let url = format!("{}?variant={size}", self.public_url_of(tenant, file));
+            thumbnails.entry(file).or_default().push(PublicThumbnail::new(
+                url,
+                pixels(width)?,
+                pixels(height)?,
+            ));
+        }
+        let mut answer = HashMap::with_capacity(files.len());
+        for file in files {
+            let mut public = PublicFile::new(self.public_url_of(tenant, file.id));
+            if let (Some(width), Some(height)) = (file.width, file.height) {
+                public = public.with_dimensions(pixels(width)?, pixels(height)?);
+            }
+            let thumbnails = thumbnails.remove(&file.id).unwrap_or_default();
+            answer.insert(file.id, public.with_thumbnails(thumbnails));
+        }
+        Ok(answer)
     }
 
     /// Địa chỉ công khai của file `id` ở khách `tenant`: tuyệt đối khi máy chủ có địa chỉ công khai
     /// (`AUTOXIDE_HTTP_PUBLIC_URL`), không thì tương đối với API (bắt đầu bằng `/api/v1/`).
     pub(crate) fn public_url_of(&self, tenant: &TenantContext, id: Uuid) -> String {
-        let path = format!("{PUBLIC_PATH}{}", link_token(tenant, &id.hyphenated().to_string()));
+        let path = format!("{PUBLIC_PATH}{}", address_token(tenant.id(), id));
         match self.links.public_url.base() {
             Ok(base) => format!("{base}{path}"),
             Err(_) => path,
         }
     }
 
-    /// Tải file công khai `id` (hay ảnh thu nhỏ cỡ `variant`) ở khách `tenant`, không người gọi. File không được phục
-    /// vụ công khai vì bất cứ lý do gì: [`public_file_not_found`].
-    pub(crate) async fn download_public(
+    /// Dòng file `id` ở khách `tenant` (cả trong thùng rác, cả không công khai) nếu khách đó trả lời cho địa chỉ công khai
+    /// mà khách `issuer` đã cấp. `None`: khách này không có file, hay dòng ở đây là bản chép trong khi `issuer` giữ bản của
+    /// mình — `issuer` xoá bản đó rồi thì địa chỉ của nó hết hiệu lực, không mở nhờ bản của khách khác. Một câu đọc, dùng
+    /// luôn cho lần tải.
+    pub(crate) async fn addressed(
+        &self,
+        tenant: &TenantContext,
+        issuer: TenantId,
+        id: Uuid,
+    ) -> Result<Option<FileRecord>, Error> {
+        // Bản MỚI NHẤT: thôi công khai, vào thùng rác, quét lại ra nhiễm có hiệu lực ngay (bản sao đọc trễ thì không).
+        let read = tenant.db().read_latest();
+        let found = read.find::<FileRow>().with_deleted().filter(FileRow::ID.eq(id)).one().await?;
+        Ok(found.filter(|file| tenant.id() == issuer || !file.copy_of(issuer)))
+    }
+
+    /// Test: tải file `id` như qua địa chỉ mà chính `tenant` cấp.
+    #[cfg(test)]
+    pub(crate) async fn download_public_id(
         &self,
         tenant: &TenantContext,
         id: Uuid,
@@ -204,17 +260,51 @@ impl FileService {
         range: &RangeRequest,
         unchanged: impl FnOnce(&str) -> bool,
     ) -> Result<Option<Download>, Error> {
-        // Bản MỚI NHẤT: thôi công khai, vào thùng rác, quét lại ra nhiễm có hiệu lực ngay (bản sao đọc trễ thì không).
-        let file =
-            tenant.db().read_latest().find::<FileRow>().filter(FileRow::ID.eq(id)).one().await?;
-        let file = file.filter(served_publicly).ok_or_else(public_file_not_found)?;
+        let file = self.addressed(tenant, tenant.id(), id).await?;
+        let file = file.ok_or_else(public_file_not_found)?;
+        self.download_public(tenant, file, variant, range, unchanged).await
+    }
+
+    /// Tải `file` ([`addressed`](Self::addressed)) hay ảnh thu nhỏ cỡ `variant` của nó ở khách `tenant`, không người gọi. File không được phục
+    /// vụ công khai vì bất cứ lý do gì: [`public_file_not_found`].
+    pub(crate) async fn download_public(
+        &self,
+        tenant: &TenantContext,
+        file: FileRecord,
+        variant: Option<u32>,
+        range: &RangeRequest,
+        unchanged: impl FnOnce(&str) -> bool,
+    ) -> Result<Option<Download>, Error> {
+        if !served_publicly(&file) {
+            return Err(public_file_not_found());
+        }
         self.serve(tenant, file, variant, range, unchanged).await
     }
 }
 
-/// File `file` (còn sống) có đang được phục vụ ở địa chỉ công khai không: đã đánh dấu và tải được.
+/// Phần cuối của địa chỉ công khai mà khách `tenant` cấp cho file `id`: token của link (`link_token`), khách mặc định thì
+/// chỉ có ID file.
+pub(crate) fn address_token(tenant: TenantId, id: Uuid) -> String {
+    let id = id.hyphenated();
+    if tenant == DEFAULT_TENANT {
+        id.to_string()
+    } else {
+        format!("t{}.{id}", tenant.as_uuid().simple())
+    }
+}
+
+/// File `file` có đang được phục vụ ở địa chỉ công khai không: đã đánh dấu, không trong thùng rác, không bị giữ lại vì bản ghi đang
+/// ẩn (`takedown.rs`), và tải được.
 fn served_publicly(file: &FileRecord) -> bool {
-    file.published_at.is_some() && crate::scan::ensure_downloadable(file).is_ok()
+    file.published_at.is_some()
+        && file.deleted_at.is_none()
+        && file.withheld_at.is_none()
+        && crate::scan::ensure_downloadable(file).is_ok()
+}
+
+/// Số pixel đã lưu, ở kiểu của hợp đồng.
+fn pixels(stored: i64) -> Result<u32, Error> {
+    u32::try_from(stored).map_err(Error::internal)
 }
 
 fn snapshot(file: &FileRecord) -> events::PublicationSnapshot {

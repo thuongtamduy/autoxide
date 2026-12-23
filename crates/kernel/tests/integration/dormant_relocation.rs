@@ -639,7 +639,24 @@ impl autoxide_kernel::unstable::tenancy::RelocationCheck for LeaveNotesOf {
             [self.0],
         ))
     }
+
+    // Dòng đã sang, trong transaction chép: đổi chủ của mọi ghi chú vừa tới.
+    async fn complete_merge(
+        &self,
+        _context: &autoxide_kernel::unstable::tenancy::RelocationContext,
+        receiving: &autoxide_kernel::db::TenantTx,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        use autoxide_kernel::unstable::db::SqlQueries as _;
+        receiving
+            .sql("UPDATE legacy_notes SET user_id = :user WHERE tenant_id = :tenant")
+            .bind("user", COMPLETED)
+            .execute()
+            .await?;
+        Ok(())
+    }
 }
+
+const COMPLETED: Uuid = Uuid::from_u128(77);
 
 /// Module tắt vẫn thu hẹp dòng của mình khi gộp, kể cả khi database của khách nhận chưa từng có bảng của nó.
 #[tokio::test]
@@ -661,6 +678,7 @@ async fn module_nghi_van_thu_hep_dong_cua_minh_khi_gop() {
         let a = app.tenant("a").await.unwrap();
         assert_eq!(count(app.database(), a.id(), None).await, 1);
         assert_eq!(count(app.database(), a.id(), Some(left)).await, 0);
+        assert_eq!(count(app.database(), a.id(), Some(COMPLETED)).await, 1);
     })
     .await
     .unwrap();

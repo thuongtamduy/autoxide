@@ -21,8 +21,7 @@ use uuid::Uuid;
 
 use super::ScimService;
 use super::entity::{ScimMappingRow, ScimMemberRow, ScimUserRow};
-use crate::role::ScimLink;
-use crate::user::entity::UserRow;
+use crate::role::{ScimBatch, ScimLink};
 
 /// (Nút, role).
 pub(super) type Pair = (Uuid, Uuid);
@@ -86,41 +85,70 @@ pub(super) struct Wanted {
     pub link: Option<ScimLink>,
 }
 
+/// Dữ liệu đọc trước cho một lô người của một lần đồng bộ: số câu cố định cho cả lô, không vài câu mỗi người. Là ảnh
+/// chụp, có thể cũ khi tới lượt người cuối: chỉ để tính [`Wanted`] và giữ chỗ hạn mức; mọi quyết định cấp / gỡ được kiểm
+/// lại dưới khoá dòng người dùng (`RoleService::sync_scim_grants`), lệch thì đọc lại đúng người đó.
+pub(super) struct SyncBatch {
+    members: HashMap<Uuid, Vec<ScimMemberRow>>,
+    rules: Vec<ScimMappingRow>,
+    links: HashMap<Uuid, ScimUserRow>,
+    /// Membership, dấu "do SCIM cấp" và tài khoản của từng người.
+    pub held: ScimBatch,
+}
+
 impl ScimService {
-    /// [`Wanted`] của người `user_id`. Kết nối GHI: đọc ngay sau commit nhóm / luật, read replica có thể trễ — thấy
-    /// người đã bị gỡ khỏi nhóm vẫn còn thì không gỡ role.
-    pub(super) async fn wanted_grants(
+    /// Đọc [`SyncBatch`] của những người `users`. Kết nối GHI: đọc ngay sau commit nhóm / luật, read replica có thể trễ
+    /// — thấy người đã bị gỡ khỏi nhóm vẫn còn thì không gỡ role.
+    pub(super) async fn sync_batch(
         &self,
-        owners: &mut Owners<'_>,
         tenant: &TenantContext,
-        user_id: Uuid,
-    ) -> Result<Wanted, Error> {
-        // Đọc trong một transaction ngắn, rồi mới hỏi `owners` (nó tự mở transaction của nó).
+        users: &[Uuid],
+    ) -> Result<SyncBatch, Error> {
         let transaction = tenant.db().begin_write().await?;
-        let rows = transaction
+        let mut members: HashMap<Uuid, Vec<ScimMemberRow>> = HashMap::new();
+        for row in transaction
             .find::<ScimMemberRow>()
-            .filter(ScimMemberRow::USER_ID.eq(user_id))
+            .filter(ScimMemberRow::USER_ID.is_in(users.iter().copied()))
             .all()
-            .await?;
-        if rows.is_empty() {
-            transaction.commit().await?;
-            return Ok(Wanted::default());
+            .await?
+        {
+            members.entry(row.user_id).or_default().push(row);
         }
+        let groups: BTreeSet<Uuid> = members.values().flatten().map(|row| row.group_id).collect();
         let rules = transaction
             .find::<ScimMappingRow>()
-            .filter(ScimMappingRow::GROUP_ID.is_in(rows.iter().map(|row| row.group_id)))
+            .filter(ScimMappingRow::GROUP_ID.is_in(groups))
             .all()
             .await?;
-        let mut wanted = Wanted::default();
-        let link =
-            transaction.find::<ScimUserRow>().filter(ScimUserRow::ID.eq(user_id)).one().await?;
-        let account = transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id)).one().await?;
+        let links = transaction
+            .find::<ScimUserRow>()
+            .filter(ScimUserRow::ID.is_in(users.iter().copied()))
+            .all()
+            .await?
+            .into_iter()
+            .map(|row| (row.id, row))
+            .collect();
         transaction.commit().await?;
-        let voucher = link.as_ref().and_then(|link| link.created_by);
-        if let (Some(_), Some(account)) = (&link, account) {
-            wanted.link = Some(ScimLink { created_by: voucher, email: account.email });
+        let held = self.roles.scim_batch(tenant, users).await?;
+        Ok(SyncBatch { members, rules, links, held })
+    }
+}
+
+impl SyncBatch {
+    /// [`Wanted`] của người `user_id` (một người của lô).
+    pub(super) async fn wanted(
+        &self,
+        owners: &mut Owners<'_>,
+        user_id: Uuid,
+    ) -> Result<Wanted, Error> {
+        let mut wanted = Wanted::default();
+        let Some(rows) = self.members.get(&user_id) else { return Ok(wanted) };
+        let link = self.links.get(&user_id);
+        let voucher = link.and_then(|link| link.created_by);
+        if let (Some(_), Some(account)) = (link, self.held.account(user_id)) {
+            wanted.link = Some(ScimLink { created_by: voucher, email: account.email.clone() });
         }
-        for rule in rules {
+        for rule in &self.rules {
             let pair = (rule.org_id, rule.role_id);
             for row in rows.iter().filter(|row| row.group_id == rule.group_id) {
                 // Người đưa vào nhóm VÀ người bảo lãnh tài khoản (cùng email của nó) đều phải cấp được cặp này: token

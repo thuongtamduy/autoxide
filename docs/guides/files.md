@@ -154,6 +154,10 @@ curl -sS "$API/api/v1/files/$FILE/share-links" -H "Authorization: Bearer $TOKEN"
 - `GET /api/v1/files/{id}/share-links` lists links with `status` and `downloads`; `DELETE …/share-links/{link_id}` revokes at once. Trashing the file or a virus found revokes all its links (restore does not bring them back). Create, revoke and each download are audited.
 - Dead link → `410` (`files.share_link_revoked` / `_expired` / `_used_up`); unknown → `404 files.share_link_not_found`.
 
+## Withheld files
+
+`withheld_at` set on a file: a record it is attached to is hidden (for example after a complaint). Its public address and share links answer `404`, and `PUT /api/v1/files/{id}/public` or a new share link answers `409 files.file_withheld`, until the module that owns the record shows it again. You still see and download your own file. When a record is deleted for good, a file no other record holds stops being public and its share links are revoked, also when you made it public yourself before it was attached; `files.file_unpublished` in the audit log says why (`reason`). If you still may, make it public again: the address stays the same.
+
 ## Thumbnails
 
 Made in the background for downloadable JPEG, PNG, WebP and still GIF images, sizes from `AUTOXIDE_FILES_THUMBNAIL_SIZES` (`off` disables); never larger than the image; JPEG, or WebP with transparency. `GET /api/v1/files/{id}/variants` lists them; `content?variant=256` / `download-url?variant=256` fetch one (`404 files.variant_not_found` if absent). Unreadable, animated or over `AUTOXIDE_FILES_THUMBNAIL_MAX_PIXELS` images get none. Thumbnails count against the quota (none when it is full) and go with the file.
@@ -164,6 +168,7 @@ Made in the background for downloadable JPEG, PNG, WebP and still GIF images, si
 | --- | --- | --- |
 | 403 | `files.upload_link_invalid`, `files.upload_link_expired` | Fresh addresses: `GET /api/v1/files/uploads/{id}/parts` |
 | 403 | `files.download_link_invalid`, `files.download_link_expired` | Fresh address: `GET /api/v1/files/{id}/download-url` |
+| 409 | `files.file_withheld` | Wait until the record holding the file is shown again |
 | 409 | `files.upload_incomplete` | Send the missing part(s), complete again |
 | 409 | `files.upload_expired`, `files.upload_failed` | Start a new upload |
 | 409 | `files.upload_completing`, `files.upload_completed` | Poll the upload, or use its file |

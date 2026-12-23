@@ -1,6 +1,7 @@
 //! Bảng `files_file` (lớp `db` của kernel).
 
 use autoxide_kernel::db::{Record, TenantKey};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
@@ -41,9 +42,31 @@ pub(crate) struct FileRow {
     /// Lúc file được đánh dấu công khai (`public.rs`): ai cũng tải được ở địa chỉ công khai ổn định. `None`: không
     /// công khai. Xoá về `None` khi file vào thùng rác hay bị cách ly (cùng lúc với thu hồi link chia sẻ).
     pub published_at: Option<Timestamp>,
+    /// Từ lúc nào file bị giữ lại, không mở cho người chưa đăng nhập dù còn dấu công khai hay link chia sẻ, vì bản ghi
+    /// giữ nó đang bị ẩn (`takedown.rs`). `None`: không bị giữ lại. Tính sẵn từ liên kết, dưới khoá dòng file, nên tải
+    /// công khai không phải hỏi thêm bảng liên kết.
+    pub withheld_at: Option<Timestamp>,
+    /// Các khách (ID, cách nhau bằng dấu phẩy) vẫn giữ bản của mình khi lượt tách chép file này sang (`relocation.rs`): địa
+    /// chỉ công khai khách đó cấp là của bản đó, không bao giờ mở bản này. `None`: không phải bản chép.
+    pub copied_from: Option<String>,
+    /// Rộng / cao của ảnh theo pixel, đã xoay theo EXIF (đúng chiều người xem thấy). Job dựng ảnh thu nhỏ ghi
+    /// (`variants.rs`), cùng lúc cả hai; `None`: không phải ảnh, hay chưa biết (ảnh lưu trước khi có cột, ảnh hỏng, tắt
+    /// ảnh thu nhỏ). Không trả ở API của file nên ghi cột này không đổi `updated_at`.
+    pub width: Option<i64>,
+    pub height: Option<i64>,
 }
 
 impl FileRow {
+    /// Dòng này là bản chép, trong khi khách `tenant` giữ bản của mình.
+    pub(crate) fn copy_of(&self, tenant: TenantId) -> bool {
+        self.copied_from().any(|from| from == tenant.as_uuid())
+    }
+
+    /// Các khách trong [`copied_from`](Self::copied_from).
+    pub(crate) fn copied_from(&self) -> impl Iterator<Item = Uuid> {
+        self.copied_from.iter().flat_map(|ids| ids.split(',')).filter_map(|id| id.parse().ok())
+    }
+
     /// Khoá của nội dung ở nơi lưu.
     pub(crate) fn storage_key(&self) -> String {
         storage_key(self.id)
@@ -215,7 +238,15 @@ pub(crate) struct AttachmentRow {
     pub record: String,
     pub file_id: Uuid,
     pub created_at: Timestamp,
+    /// Module chủ đang ẩn file này ở bản ghi (`takedown.rs`): [`HIDDEN_WITH_RECORD`] hay [`HIDDEN_BY_NAME`]; `None`:
+    /// không ẩn.
+    pub hidden: Option<String>,
 }
+
+/// Ẩn cùng cả bản ghi: bản ghi khác đang dùng file thì file vẫn mở.
+pub(crate) const HIDDEN_WITH_RECORD: &str = "record";
+/// Module chủ nêu đích danh file phải ẩn: không mở, dù bản ghi khác đang dùng.
+pub(crate) const HIDDEN_BY_NAME: &str = "file";
 
 /// `owner_id` của file mà tài khoản người tải lên đã bị xoá nhưng file được giữ vì gắn vào bản ghi
 /// (`attachments.rs`). Không bao giờ là ID của người dùng thật (UUIDv7 không bao giờ bằng 0), và không ai "là chủ" của

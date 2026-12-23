@@ -21,6 +21,10 @@ use crate::http::test_support::{PASSWORD, call_with};
 use crate::testing::Services;
 use crate::user::NewUser;
 
+mod concurrent;
+mod cost;
+mod stale_batch;
+
 const GROUP_SCHEMA: &str = "urn:ietf:params:scim:schemas:core:2.0:Group";
 const TENANT: &str = "alpha";
 
@@ -35,7 +39,12 @@ struct Members {
     fail_confirm: Mutex<bool>,
     /// Gói đã bỏ tính năng `auth.scim`.
     no_scim: Mutex<bool>,
+    /// Lần `reserve` kế tiếp dừng sau khi đã giữ chỗ: báo đã tới, rồi chờ được cho đi tiếp.
+    pause_reserve: Mutex<Option<Pause>>,
 }
+
+/// Chỗ dừng giữa lúc giữ chỗ và lúc ghi role: (báo đã tới, chờ đi tiếp).
+type Pause = (tokio::sync::oneshot::Sender<()>, tokio::sync::oneshot::Receiver<()>);
 
 impl Members {
     fn used(&self) -> BTreeSet<String> {
@@ -66,15 +75,21 @@ impl Entitlements for Members {
         if limit.key() != "auth.members" {
             return Ok(());
         }
-        let max = *self.max.lock().unwrap();
-        let mut used = self.used.lock().unwrap();
-        if used.contains(reference) {
-            return Ok(());
+        {
+            let max = *self.max.lock().unwrap();
+            let mut used = self.used.lock().unwrap();
+            if !used.contains(reference) {
+                if used.len() >= max {
+                    return Err(limit_exceeded("auth.members", used.len() as i64, max as i64));
+                }
+                used.insert(reference.to_owned());
+            }
         }
-        if used.len() >= max {
-            return Err(limit_exceeded("auth.members", used.len() as i64, max as i64));
+        let pause = self.pause_reserve.lock().unwrap().take();
+        if let Some((reached, resume)) = pause {
+            reached.send(()).unwrap();
+            resume.await.unwrap();
         }
-        used.insert(reference.to_owned());
         Ok(())
     }
 
@@ -131,6 +146,7 @@ async fn setup(test: &TestDatabase) -> Setup {
         drop_before_confirm: Mutex::new(false),
         fail_confirm: Mutex::new(false),
         no_scim: Mutex::new(false),
+        pause_reserve: Mutex::new(None),
     });
     let provider: Arc<dyn Entitlements> = plan.clone();
     let app = TestApp::builder(test)

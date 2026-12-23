@@ -248,9 +248,10 @@ async fn doi_email_xen_giua_luc_xet_thu_hoi_va_luc_cap_thi_khong_cap() {
             basis: &basis,
             link: Some(&seen),
         };
+        let mut batch = services.roles.scim_batch(tenant, &[x_id]).await.unwrap();
         let error = services
             .roles
-            .sync_scim_grants(tenant, Actor::system(), &authority, x_id, target)
+            .sync_scim_grants(tenant, Actor::system(), &authority, &mut batch, x_id, target)
             .await
             .unwrap_err();
         assert_eq!(error.code(), "auth.scim_link_changed", "{error:?}");
@@ -491,11 +492,16 @@ async fn cap_khi_can_cu_doi_giua_luc_xet_va_luc_cap_thi_khong_cap() {
                 basis: &basis,
                 link: Some(&seen),
             };
-            services
+            let mut batch = services.roles.scim_batch(tenant, &[x_id]).await.unwrap();
+            let result = services
                 .roles
-                .sync_scim_grants(tenant, Actor::system(), &authority, x_id, target)
-                .await
-                .unwrap();
+                .sync_scim_grants(tenant, Actor::system(), &authority, &mut batch, x_id, target)
+                .await;
+            // Căn cứ đã đổi: không cấp, báo bên gọi xét lại từ đầu.
+            match case {
+                "unchanged" => assert!(result.unwrap()),
+                _ => assert_eq!(result.unwrap_err().code(), "auth.scim_link_changed", "{case}"),
+            }
             assert_eq!(is_admin(&services, &x).await, case == "unchanged", "{case}");
         }
     })

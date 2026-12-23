@@ -36,7 +36,7 @@ use crate::privacy::PersonalDataExport;
 
 mod apis;
 mod contribute;
-mod dormant;
+pub(crate) mod dormant;
 mod later;
 mod manifest;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
@@ -178,6 +178,11 @@ pub struct StartContext<'a> {
 }
 
 impl StartContext<'_> {
+    /// The name of the module being started.
+    pub fn module(&self) -> &'static str {
+        self.module
+    }
+
     /// The control-plane handles of this module (`crate::db`): global records only; sweeping every tenant
     /// is `sweep_all_tenants(&REASON)?`, under a declared reason. Tenant data goes through `tenant.db()`.
     pub(crate) fn control_plane(&self) -> crate::db::ControlPlane {

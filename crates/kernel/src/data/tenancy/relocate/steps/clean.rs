@@ -14,6 +14,15 @@ impl TenantRelocations {
     ) -> Result<(), Error> {
         let (prepared, tables, resolved, context) = self.reopen(row).await?;
         let merge = prepared.kind == RelocationKind::Merge;
+        // Việc hẹn giờ đã sang cùng bản ghi: xoá ở nguồn, cùng transaction với bản ghi, trước khi khách nào chạy lại được.
+        // Gộp: đúng những job có ở khách nhận (job trùng việc khách nhận đang chờ, job của bản ghi bị bỏ lại thì không sang).
+        let mut moved =
+            self.setup.policies()?.waiting_jobs(&tables, &resolved, &context, false).await?;
+        if merge {
+            for waiting in &mut moved {
+                waiting.going = super::super::jobs::arrived(&tables, waiting, &context).await?;
+            }
+        }
         let mut source = RelocationContext::begin_on(context.source()).await?;
         if !merge {
             // Trước khi xoá: module giữ lại thứ còn phải áp ở khách nguồn (lệnh cấm giữ ở nhánh), cùng transaction.
@@ -29,10 +38,8 @@ impl TenantRelocations {
             let condition =
                 if merge && !super::super::plan::kept_on_merge(&tables, &retained, &table.table) {
                     Some(tenant_is(context.source_tenant()))
-                } else if let Treatment::Select { mode: Mode::Move, condition } = &table.treatment {
-                    Some(condition.clone())
                 } else {
-                    None
+                    table.treatment.leaving().cloned()
                 };
             if let Some(condition) = condition {
                 deleted += tables
@@ -40,6 +47,12 @@ impl TenantRelocations {
                     .await
                     .map_err(transfer)?;
             }
+        }
+        for waiting in moved.iter().filter(|waiting| !waiting.going.is_empty()) {
+            deleted += tables
+                .delete_matching(transaction, &waiting.queue, waiting.leaving(&context))
+                .await
+                .map_err(transfer)?;
         }
         // Gộp: khách nguồn thôi tồn tại (`merged`, trạng thái cuối) — phần không đi theo (bảng `ephemeral`, `stay`,
         // hàng đợi) không ai dùng nữa, dọn như xoá hẳn khách, trừ bảng luật bắt giữ (`retained_tables`) và khoá của
@@ -86,10 +99,7 @@ impl TenantRelocations {
                 let update = Query::update()
                     .table(Alias::new(table))
                     .value(Alias::new("failed_at"), Timestamp::now())
-                    .value(
-                        Alias::new("last_error"),
-                        "the tenant was merged into another tenant; this work never ran",
-                    )
+                    .value(Alias::new("last_error"), crate::job::MERGED)
                     .cond_where(
                         tenant_is(context.source_tenant())
                             .add(Expr::col(Alias::new("failed_at")).is_null())
@@ -128,6 +138,7 @@ impl TenantRelocations {
         }
         deleted += self
             .clean_blobs(
+                (&tables, &resolved),
                 &context,
                 prepared.source.placement_id,
                 prepared_target_placement(&prepared),

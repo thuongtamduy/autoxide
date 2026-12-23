@@ -8,6 +8,88 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+### Upgrade notes
+
+- Before upgrading, finish every split or merge of tenants in progress (`autoxide tenant relocation-status <id>` says
+  `done` or `failed`): a run started by an older version would go on under the new rules.
+- Modules in their own repository must say what a split or merge does with these, or the data is not carried over in full
+  (declare both in `Manifest::relocation`):
+  - Every job kind the module queues for a tenant: `follow_jobs`, `copy_jobs`, `stay_jobs` or `ephemeral_jobs`.
+    Otherwise waiting jobs stay with the source tenant on a split and never run after a merge; the plan warns, and the
+    test kit's `relocation_violations` lists the kinds.
+  - Rows kept at a unit above a branch and used in it: `shared_from_above`, `shared_tree_from_above` or, for rules that
+    bind the units below, `binding_below`. Otherwise a split does not copy them to the new tenant.
+- Module `files`: the width and height of images uploaded before this release are not filled in; `Files::public_files`
+  answers `None` for them.
+
+### Breaking (Rust)
+
+- `autoxide_files::api::Files::public_urls` is replaced by `public_files`. Replace
+  `files.public_urls(&tenant, &ids).await?[&id]` with `files.public_files(&tenant, &ids).await?[&id].url`. A fake `Files`
+  in tests implements `public_files` and answers `PublicFile::new(url)`.
+- `autoxide_files::api::Attachments::detach_record` is removed. Keep `RecordFiles::new(context)` (in `start`) in the
+  service and replace `attachments.detach_record(&tenant, &principal, &record)` with
+  `files.withdraw(&tenant, Actor::from(&principal), &record, Which::All)`. It works on the module's own records only, also
+  stops files no other record holds from being public, and answers `Stopped` instead of the number of links.
+
+### Added
+
+- Rust contract: `autoxide_files::api::Files::public_files` (stable) answers, for up to 200 files in at most two queries,
+  the address of each public file and, for an image, its width, height and thumbnails: enough to write a `srcset`.
+- Rust contract: `autoxide_files::api::RecordFiles` (stable). The module that owns a record stops the files attached to
+  it from being public without holding any permission on them: `withdraw` for good (a deleted record, a person's
+  request), `hide` and `show` until further notice (a complaint, an authority's order). It works from a job, while the
+  tenant is read-only, and while the module, or `files` itself, is turned off.
+- Module `files`: a file hidden with its record shows `withheld_at`; its public address and share links answer `404`, and
+  making it public or sharing it by link answers `409 files.file_withheld`. Events `files.file_hidden` and
+  `files.file_shown`.
+- Rust contract: `StartContext::module` (the name of the module being started).
+- Kernel (stable): new `Relocation` functions say what goes with the data of a split or merge: `follow_jobs`,
+  `copy_jobs`, `stay_jobs` and `ephemeral_jobs` for jobs waiting for a later time; `shared_from_above`,
+  `shared_tree_from_above` and `binding_below` for rows above the branch; `by_record` for rows about a record of any
+  module; `held_by` for things several records use.
+- Kernel (stable): `TenantDirectory::link_tenants` keeps the link in an old mail working after its data went to another
+  tenant. A module opts in link by link (`LinkTenants::ensure_complete` tells when a tenant could not be reached).
+  `resolve_link_token` stays strict, so links that sign someone in or reset a password do not follow.
+- The plan of a split or merge has `kept` (rows the source keeps too) and `scheduled` (waiting jobs that go) for each
+  table, and warns about waiting jobs nobody declares (`relocation_jobs_undeclared`, `relocation_jobs_unnamed`), records
+  it cannot tell the fate of (`relocation_records_unknown`) and references to another branch
+  (`relocation_shared_elsewhere`).
+
+### Changed
+
+- Module `files`: when a record is deleted for good (its module's `Removed` event), or the account a record is about is
+  deleted, the files no other record holds stop being public and their share links are revoked, including files their
+  uploader made public before attaching them. Before, they stayed public. Someone who still may can make them public
+  again at the same address.
+- Event `files.file_unpublished` says why the file stopped being public: `reason` (`by_hand`, `record`,
+  `account_deleted`) and `record`.
+- Module `files`: on a split, files go with the records they are attached to. A file that only leaving records use moves
+  with its content, thumbnails and share links; a file both sides use is copied, each tenant with its own content; other
+  files stay. Addresses and share links given out before keep working, and a split or merge never makes a file public.
+  A file whose uploader's account does not go has no owner at the new tenant; the audit trail of a copied file stays with
+  the source.
+- Jobs of a tenant being provisioned wait until it serves, and jobs of a merged tenant are never run.
+- Module `notifications`: what a person turned off comes with their account on a split, and the unsubscribe link of a
+  mail sent before a split or merge still works, at every tenant that has the account. On a merge, a kind of mail turned
+  off at the merged tenant stays off unless the person chose again later at the receiving tenant.
+- Module `auth`: syncing the roles of a large SCIM group runs less than half the database statements per person, so a
+  write that adds hundreds of members finishes sooner.
+
+### Fixed
+
+- Splitting a tenant no longer deletes at the source the stored files of rows that were only copied (an account with a
+  role on both sides, for example). Nothing is deleted at the source before every file is at the target, a clean-up run
+  again after a crash removes the files that left, and the daily removal of orphaned content skips a tenant being split,
+  merged or moved.
+- Module `auth`: two SCIM writes that add the same person to two groups at the same time no longer remove the role the
+  other one just gave.
+- Test kit: `TestApp::split_tenant` and `merge_tenant` deliver events and run due jobs once more right before the run.
+  Before, work falling due while the run was planned (a delayed job on a slow machine) made it fail with
+  `tenancy.relocation_drain_timeout`.
+
 ## [0.4.0] - 2026-12-23
 
 ### Upgrade notes
@@ -2319,7 +2401,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/thuongtamduy/autoxide/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/thuongtamduy/autoxide/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/thuongtamduy/autoxide/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/thuongtamduy/autoxide/compare/v0.1.0...v0.2.0

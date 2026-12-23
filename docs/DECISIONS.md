@@ -183,8 +183,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `FakeUsers::authenticator` ở lại `unstable` vì trả trait thử nghiệm của kernel.
 - **Gửi thư và link trong thư là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
   `mail::{Mailer, Mail, MailPriority, MailTemplate, Rendered, DELIVERY_FAILED}`, `public_url::PublicUrl`,
-  `tenancy::{link_token, split_link_token, OptionalTenant, TenantDirectory, SiteLinks}`, `FakeMailer` của testkit; đường
-  `unstable::` cũ đã gỡ. `TenantDirectory` ổn định chỉ có `resolve_link_token` và `ensure_writable`, `SiteLinks` chỉ có
+  `tenancy::{link_token, split_link_token, OptionalTenant, TenantDirectory, LinkTenants, SiteLinks}`, `FakeMailer` của
+  testkit; đường `unstable::` cũ đã gỡ. `TenantDirectory` ổn định chỉ có `resolve_link_token`, `link_tenants` và
+  `ensure_writable`, `SiteLinks` chỉ có
   `link`; hàm khác của hai kiểu sau feature `unstable`.
   Vì: module nào gửi thư có link xác nhận / huỷ nhận cũng cần, mà link mở ở địa chỉ chung không nêu khách.
   `ensure_writable` là hàm của `TenantDirectory` (sổ tự giữ gói của khách) để chữ ký không lộ `EntitlementsHandle`;
@@ -2160,11 +2161,37 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: bảng control-plane có `tenant_id` không đi theo, không cảnh báo.
 - **Hợp đồng khai bảng khi tách / gộp là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
   `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}` với `by_org`, `follow` (mọi tầng, cả bảng nối),
-  `referenced`, `copy_on_split`, `stay`, `ephemeral`, `one_per_tenant`, `one_per_tenant_combined`, `access_scoped`,
-  `sealed`, `sealed_when`; testkit `relocation_violations`, `TestApp::{split_tenant, merge_tenant}`. Còn thử nghiệm:
-  `table` / `TablePolicy`, `custom`, `handled_by`, `merge_remap`, `RelocationCheck` (cả `narrow`, `complete_split`, `keep_on_split`), `SwitchHook` (lộ database hay ngữ
+  `referenced`, `shared_from_above`, `shared_tree_from_above`, `binding_below`, `by_record`, `held_by`, `copy_on_split`,
+  `stay`, `ephemeral`, `one_per_tenant`, `one_per_tenant_combined`, `access_scoped`, `sealed`, `sealed_when`,
+  `follow_jobs`, `copy_jobs`, `stay_jobs`, `ephemeral_jobs`; testkit `relocation_violations`, `TestApp::{split_tenant, merge_tenant}`. Còn thử nghiệm:
+  `table` / `TablePolicy`, `custom`, `handled_by`, `merge_remap`, `RelocationCheck` (cả `narrow`, `complete_split`,
+  `keep_on_split`, `complete_merge`), `SwitchHook` (lộ database hay ngữ
   cảnh của lượt, hình dạng còn đổi).
   Giới hạn: `follow` một cha và theo `id`; bảng `referenced` từ nhiều bảng thì khai `copy_on_split`.
+- **Dòng nhánh dùng mà không giữ thì chép đúng dòng đó** (23/12/2026, do AI chọn): danh mục, hồ sơ đặt ở nút trên khai
+  `shared_from_above` / `shared_tree_from_above` (dòng được dòng đi trỏ tới, và cha của nó trong cây), lệnh chặn khai
+  `binding_below` (mọi dòng ở nút trên). Bản chép giữ khoá chính, đứng ở nút gốc mới; bản ở khách nguồn không đổi.
+  Hai dòng trùng khoá khi cùng về nút gốc mới: xung đột của kế hoạch, người vận hành sửa. Vì: tự bỏ một dòng thì có thể
+  bỏ lệnh chặn dài hạn hơn, hay dòng đang được trỏ tới. Dòng của nhánh khác không bao giờ chép (dữ liệu nhánh đó), chỉ
+  cảnh báo. Chọn mở rộng `Relocation` thay vì đưa `complete_split` lên ổn định: khai báo thì kế hoạch, bước kiểm, testkit
+  tự biết; hàm viết tay thì không.
+- **Dòng nêu bản ghi của module khác đi theo bản ghi đó** (23/12/2026, do AI chọn): `by_record` (khoá
+  `<module>.<loại>:<UUID>` hay UUID trần), `held_by` (thứ nhiều dòng dùng chung: đi khi dòng dùng cuối cùng đi, chép khi
+  còn dòng ở lại dùng). Kernel tính tập bản ghi đi trong bộ nhớ (tập ID đã có sẵn cho audit và file), không suy từ tên bảng.
+  Khoá không mang UUID: dòng ở lại, kế hoạch đếm.
+- **Job hẹn giờ đi theo bản ghi của nó** (23/12/2026, do AI chọn): module khai loại job và trường của payload chứa ID
+  (`follow_jobs`); job chép cùng transaction với bản ghi, xoá ở nguồn cùng transaction với bản ghi, nên chạy đúng một
+  lần: worker trả job về hàng đợi khi khách còn `moving` / `provisioning` (bước chép làm lại từ đầu được), và không chạy
+  job của khách đã `merged`. Bản ghi chỉ được chép: job ở lại khách nguồn, trừ job chỉ chuẩn bị bản riêng của mỗi khách
+  (`copy_jobs`: quét virus, ảnh thu nhỏ). Loại chưa khai: cảnh báo ở kế hoạch và `relocation_violations`,
+  KHÔNG chặn lượt. Vì: job mất thì báo được trước, còn chặn thì mọi module cũ không tách / gộp được. Không chọn "module
+  tự xếp lại khi nghe event kết thúc": bên nghe hỏng hay chạy hai lần thì mất hay lặp việc.
+- **Link trong thư cũ: module tự chọn đi theo dữ liệu** (23/12/2026, do AI chọn): `TenantDirectory::link_tenants` trả
+  khách cấp token, rồi (chỉ khi hỏi tiếp) các khách nhận dữ liệu của nó theo sổ tách / gộp. `resolve_link_token` giữ
+  chặt: link đăng nhập, đặt lại mật khẩu, lời mời kết thúc cùng khách cấp. Token có chữ ký kiểm bằng khoá của khách CẤP;
+  token nên ký cả lúc cấp để token cấp sau lúc tách không với sang khách mới. Huỷ nhận thư áp cho mọi khách còn giữ tài
+  khoản đó; khách nào đang tạm không phục vụ thì trả lỗi để hộp thư gửi lại (`ensure_complete`). Vì: sau khi tách cả hai bên đều gửi tiếp loại tin đó; người nhận từ chối một lần là đủ.
+  Giới hạn: tách thì dòng được chép (hai bên cùng có) tìm thấy ở khách cấp trước; tối đa 32 khách mỗi token.
 - **Gộp khách không mang cài đặt khách** (23/12/2026, do AI chọn): không dòng `kernel_tenant_settings` nào của
   khách bị gộp sang, kể cả cài đặt khách nhận chưa đặt; kế hoạch nêu tên chúng (`relocation_settings_left_out`, không
   bao giờ nêu giá trị) để người vận hành đặt lại. Tách: cài đặt ở lại khách nguồn. Tài khoản khẩn cấp cũng không sang.
@@ -2435,7 +2462,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   xoá), nhân sự xoá tài khoản nhân sự khác hay người dùng cuối; `notifications` huỷ nhận, tắt loại tin; `mail` chặn địa
   chỉ, ghi khiếu nại / dội; `privacy` rút đồng ý, yêu cầu của chủ thể, nhân sự xử lý yêu cầu, xuất và xoá chủ thể, sổ sự cố.
   Tool MCP chỉ đánh dấu khi route cùng service, cùng permission đã đánh dấu: `auth.delete_user`, `auth.delete_end_user`,
-  ba tool ghi sổ sự cố.
+  ba tool ghi sổ sự cố. Bên nghe event `Removed` của `files` cũng đánh dấu (gỡ và thôi công khai file của bản ghi đã xoá).
   Route nhận cả hai chiều (cho / rút, bật / tắt) tự gọi `TenantDirectory::ensure_writable` cho chiều cho / bật.
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền),
   Điều 23 khoản 1, 3 (báo vi phạm trong 72 giờ); NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi). Do
@@ -2739,11 +2766,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì sao không để `files` gọi ngược "người này xem được bản ghi không": `contributions` chỉ thấy module đăng ký TRƯỚC
   (`files` đăng ký trước module nghiệp vụ), còn kiểm quyền bản ghi của kernel (`records`) chỉ xét `<module>.read` toàn
   khách — rộng hơn luật thật của bản ghi. Module chủ tự kiểm là cách đơn giản nhất không mở rộng quyền, không sửa kernel.
-  Giới hạn: `files` không biết module nào gọi, nên một module (cùng binary, mã tin cậy) gọi được với khoá của module khác.
+  Giới hạn: `Attachments` không biết module nào gọi, nên một module (cùng binary, mã tin cậy) gọi được với khoá của module
+  khác; `RecordFiles` (mục dưới) thì biết.
   Tách khách: liên kết ở lại khách nguồn như file (`stay`), nên bản ghi đi sang khách mới không mang file đính kèm theo.
   Module tắt ở chế độ nghỉ không nghe `Removed`: liên kết của bản ghi bị xoá lúc đó còn lại tới khi module chủ gỡ.
-- **Bản ghi bị xoá thì gỡ liên kết, không xoá file**: module chủ gọi `detach_record`, hay khai event vòng đời `Removed`
-  (`Manifest::resource_events`) và `files` tự gỡ. File vẫn thuộc người tải lên (có thể họ còn dùng); file vào thùng rác
+- **Bản ghi bị xoá thì gỡ liên kết và thôi công khai, không xoá file**: module chủ gọi `RecordFiles::withdraw`, hay khai
+  event vòng đời `Removed` (`Manifest::resource_events`) và `files` tự làm cùng việc đó. File vẫn thuộc người tải lên (có thể họ còn dùng); file vào thùng rác
   chỉ khi không còn chủ (tài khoản đã xoá, xem dưới) và không còn bản ghi nào giữ. File vào thùng rác thì biến khỏi bản
   ghi, khôi phục thì hiện lại; xoá vĩnh viễn thì xoá liên kết cùng transaction.
 - **Xoá tài khoản: file gắn bản ghi thì giữ, bỏ dấu người tải; file còn lại xoá như cũ.** File gắn vào bản ghi của module
@@ -2776,8 +2804,55 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`/files/public/<link_token(khách, ID)>`, khách chỉ lấy từ URL); không công khai / thùng rác / chưa quét sạch / khách
   khác / token sai đều 404 `files.public_file_not_found`; thùng rác, cách ly virus, xoá tài khoản xoá dấu công khai cùng
   transaction; cache công khai `no-cache` + ETag; chỉ ảnh raster hiển thị inline, còn lại tải về. Module khác hỏi bằng
-  `Files::public_urls`. Vì: link chia sẻ không hạn chỉ trả token một lần, không tra lại được từ ID file, nên website chỉ
+  `Files::public_files`. Vì: link chia sẻ không hạn chỉ trả token một lần, không tra lại được từ ID file, nên website chỉ
   giữ ID ảnh thì không dựng được địa chỉ (thay quyết định 14/12/2026 "không có file công khai riêng").
+- **Một hàm hỏi file công khai, `Files::public_files`** (23/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng; hợp
+  đồng ổn định): theo lô, trả địa chỉ, rộng / cao ảnh gốc và các ảnh thu nhỏ đang có. Không có hàm
+  riêng chỉ trả địa chỉ: cùng câu hỏi, cùng luật ai được trả, mà bỏ được đúng một câu SQL theo index cho cả lô, nên sẽ
+  là hai đường cho một việc. Rộng / cao lưu ở `files_file` (đã xoay theo EXIF), job ảnh thu nhỏ ghi từ header ảnh; không đổi `updated_at`
+  vì API của file không trả hai số này. Giới hạn: ảnh lưu trước đó, ảnh trên 64 MiB và khi tắt ảnh thu nhỏ thì để trống,
+  không giải mã ảnh lúc trả lời hay lúc nâng cấp.
+- **Module chủ bản ghi làm file thôi công khai qua `api::RecordFiles`** (23/12/2026, do AI chọn, theo yêu cầu của
+  module ở repo riêng; hợp đồng ổn định): `withdraw` bỏ hẳn, `hide` / `show` ẩn rồi mở lại. Kiểu cụ thể dựng từ
+  `StartContext` / `DormantContext`, không phải thêm hàm vào trait `Attachments`: context nêu tên module nên khoá bản
+  ghi của module khác bị từ chối. Outbox của `files` lấy qua `Later`, nên dựng được cả khi `files` tắt (đổi thẳng
+  bảng, không event). Nhận `Actor` thay `Principal`: người thao tác thường không có quyền trên file, job thì không có
+  người gọi; module chủ tự kiểm quyền trên bản ghi.
+  Mỗi lệnh một transaction của `files`; module xếp job (hay ghi event `Removed`) CÙNG transaction đổi bản ghi để lệnh
+  được gọi lại tới khi xong; job mang ID bản ghi và đọc trạng thái lúc chạy, không mang sẵn lệnh (job `show` chạy muộn sẽ
+  mở nhầm bản ghi vừa bị ẩn lại). Không nhận transaction của module: khoá dòng file xen khoá của module thì thứ tự khoá
+  không ai giữ. Gỡ `Attachments::detach_record` (trùng việc). `detach` một file là sửa bản ghi, không đổi trạng thái
+  công khai. "Công khai" gồm cả link chia sẻ: người lạ mở được bằng đường nào thì đóng đường đó.
+  - File còn bản ghi bất kỳ giữ thì `withdraw` không đóng. Ai công khai, trước hay sau khi gắn, không phân biệt: thứ
+    tự đó không nói được ý của họ, còn để sót là dữ liệu cá nhân vẫn mở. `files.file_unpublished` nêu `reason`; người
+    còn quyền công khai lại được.
+  - Event `Removed` và lượt xoá tài khoản (bản ghi mang ID người đó) theo cùng luật: `files` có thể gỡ liên kết trước
+    khi module chủ gọi `withdraw`, chỉ gỡ mà không đóng thì lệnh sau không thấy file nào.
+  - Ẩn cả bản ghi thì chừa file bản ghi khác đang để hiện; nêu đích danh (`Which::Only`) thì ẩn cả file dùng chung.
+    Trạng thái tính sẵn ở `files_file.withheld_at` (tải công khai không thêm câu đọc). Khi đang ẩn: công khai và tạo
+    link trả `409 files.file_withheld`; gắn thêm không mở; liên kết đang ẩn mất đi thì đóng hẳn, trừ khi bản ghi ẩn
+    khác vốn giữ file từ trước và lệnh vừa mất không nêu đích danh. Chỉ `show` mở lại. Audit: mỗi bản ghi đổi dấu ẩn
+    một event, nêu file có bị giữ lại không.
+  - Thùng rác của bản ghi là `hide` / `show`, không phải `Removed`: khôi phục thì file như cũ.
+  - Bên nghe `Removed` đánh dấu `allowed_while_read_only`: bản ghi đã xoá rồi, event bị bỏ qua thì không giao lại.
+  Giới hạn: event thôi công khai khi xoá tài khoản có tên file (như `files.file_deleted`). CDN giữ bản cũ tối đa
+  `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` + 5 phút (core không gọi API xoá cache của nhà cung cấp nào); link tải ký sẵn
+  chạy tới hết hạn (mặc định 300 giây), như nhau ở ổ đĩa và S3. `files` không biết bản ghi khác có đang công khai hay
+  không, nên hồ sơ khiếu nại giữ file cũng tính là "bản ghi khác": kết quả nêu `still_public` để module chủ ẩn đích
+  danh. File gắn thêm vào bản ghi đang ẩn thì module gọi `hide` lại.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá; do AI rà, nguồn ở mục "Căn cứ và phạm vi", chương Dữ liệu cá
+  nhân).
+  Tách / gộp khách (`relocation.rs`): file đi theo bản ghi giữ nó, không theo người tải lên. ID giữ nguyên (cột của module
+  khác không phải sửa), nội dung mỗi khách một bản riêng (dùng chung thì khách này xoá được file của khách kia). Mỗi bên
+  coi liên kết của bên kia như vừa bị gỡ, theo đúng luật ở trên: không bao giờ mở thêm. Link chia sẻ chỉ sang khi file đi
+  hẳn (một link chỉ sống ở một khách, thu hồi là hết). Người tải lên không sang: file ở khách mới không còn chủ. Lịch sử
+  (audit) của file và dòng dùng chung chỉ được chép thì ở lại: nó nói cả về bản ghi và người của nhánh khác. Gộp: dấu ẩn của
+  bên nào cũng còn hiệu lực. Bước dọn chỉ chạy khi mọi nội dung đã có ở đích; job dọn nội dung mồ côi bỏ qua khách đang tách,
+  gộp, dời. Cột `copied_from` (mọi khách từng giữ bản của mình) để địa chỉ của khách nguồn không sống lại nhờ bản chép sau khi khách đó xoá bản của mình.
+  Giới hạn: `files_file` có khoá chính chỉ gồm `id` (như `auth_user`): hai nhánh cùng dùng một file không tách sang cùng
+  một database được (`taken`). File chỉ nêu ở cột của module mà không gắn (`Attachments`) thì ở lại.
+  Gỡ theo lệnh cơ quan nhà nước hay khiếu nại: core chỉ cho công cụ, thời hạn và căn cứ do module nghiệp vụ ghi
+  (23/12/2026 chưa tải được bản gốc NĐ 147/2024/NĐ-CP và Luật 116/2025/QH15 để dẫn đúng điều khoản).
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức
   `files.storage_bytes`, vì chiếm nơi lưu thật — không tính thì hạn mức chỉ là con số mềm.

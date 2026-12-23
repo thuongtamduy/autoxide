@@ -182,3 +182,97 @@ async fn cot_cong_khai_len_xuong_duoc() {
     .await
     .unwrap();
 }
+
+/// Migration `m0007`: file công khai và liên kết có sẵn không bị giữ lại; `down` gỡ cột, `up` lại chạy được (cả hai
+/// database).
+#[tokio::test]
+async fn cot_an_file_len_xuong_duoc() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        migrator(6).up(&database).await.unwrap();
+        let file = insert(&database, "logo.png", false).await;
+        let all = autoxide_testkit::all_tenants(&database);
+        let transaction = all.begin_write().await.unwrap();
+        transaction
+            .sql(
+                "INSERT INTO files_attachments (tenant_id, record, file_id, created_at) \
+                 VALUES (:t, 'shop.order:1', :id, :at)",
+            )
+            .bind("t", Uuid::now_v7())
+            .bind("id", file)
+            .bind("at", Timestamp::now())
+            .execute()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+
+        let open = [
+            "SELECT COUNT(*) FROM files_file WHERE withheld_at IS NULL",
+            "SELECT COUNT(*) FROM files_attachments WHERE hidden IS NULL",
+        ];
+        migrator(7).up(&database).await.unwrap();
+        for sql in open {
+            assert_eq!(all.read().sql(sql).all::<(i64,)>().await.unwrap(), [(1,)], "{sql}");
+        }
+        migrator(7).down(&database, "files", 1).await.unwrap();
+        for sql in open {
+            assert!(all.read().sql(sql).all::<(i64,)>().await.is_err(), "{sql}");
+        }
+        migrator(7).up(&database).await.unwrap();
+        for sql in open {
+            assert_eq!(all.read().sql(sql).all::<(i64,)>().await.unwrap(), [(1,)], "{sql}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Migration `m0008`: file có sẵn không là bản chép của ai; `down` gỡ cột, `up` lại chạy được (cả hai database).
+#[tokio::test]
+async fn file_co_san_khong_la_ban_chep() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        migrator(7).up(&database).await.unwrap();
+        let file = insert(&database, "a.txt", false).await;
+        let copied = async || {
+            let read = autoxide_testkit::all_tenants(&database);
+            let rows: Vec<(Uuid, Option<String>)> = read
+                .read_latest()
+                .sql("SELECT id, copied_from FROM files_file")
+                .all()
+                .await
+                .unwrap();
+            rows
+        };
+        migrator(8).up(&database).await.unwrap();
+        assert_eq!(copied().await, [(file, None)]);
+        migrator(8).down(&database, "files", 1).await.unwrap();
+        migrator(8).up(&database).await.unwrap();
+        assert_eq!(copied().await, [(file, None)]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Migration `m0009`: ảnh có sẵn chưa biết kích thước; `down` gỡ hai cột, `up` lại chạy được (cả hai database). Vị trí
+/// tính theo tên: số thứ tự có thể bỏ trống.
+#[tokio::test]
+async fn cot_kich_thuoc_anh_len_xuong_duoc() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        let names = crate::migration::all();
+        let before = names.iter().position(|one| one.name() == "m0009_image_dimensions").unwrap();
+        migrator(before).up(&database).await.unwrap();
+        insert(&database, "logo.png", false).await;
+        let all = autoxide_testkit::all_tenants(&database);
+        let unknown = "SELECT COUNT(*) FROM files_file WHERE width IS NULL AND height IS NULL";
+        migrator(before + 1).up(&database).await.unwrap();
+        assert_eq!(all.read().sql(unknown).all::<(i64,)>().await.unwrap(), [(1,)]);
+        migrator(before + 1).down(&database, "files", 1).await.unwrap();
+        assert!(all.read().sql(unknown).all::<(i64,)>().await.is_err());
+        migrator(before + 1).up(&database).await.unwrap();
+        assert_eq!(all.read().sql(unknown).all::<(i64,)>().await.unwrap(), [(1,)]);
+    })
+    .await
+    .unwrap();
+}

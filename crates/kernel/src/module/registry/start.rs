@@ -280,6 +280,13 @@ impl Modules {
                 .filter(|module| !module.manifest().unstable.sync_resources.is_empty())
                 .map(|module| crate::sync::table_name(module.name())),
         );
+        // Loại job module bật đăng ký, trừ job của lịch (của cả database, không của khách nào): test nêu loại chưa khai.
+        for module in &self.modules {
+            let scheduled: Vec<&str> =
+                module.manifest().schedules.iter().map(|schedule| schedule.kind).collect();
+            let kinds = module.registered().jobs.iter().map(|job| job.kind());
+            policies.add_job_kinds(kinds.filter(|kind| !scheduled.contains(kind)));
+        }
         // Hàng đợi của module tắt: chỉ job dọn theo hạn còn chạy ở đó; bước rút hàng đợi chỉ chờ những job đó.
         for module in &self.dormant {
             let kinds = self
@@ -335,8 +342,15 @@ fn follow_hidden(
                 continue;
             }
             let follows = match policy {
-                TablePolicy::FollowParent { parent_table, .. } => hidden.contains(parent_table),
-                TablePolicy::Referenced { by_table, .. } => counted && hidden.contains(by_table),
+                TablePolicy::FollowParent { parent_table, .. }
+                | TablePolicy::FollowLeaving { parent_table, .. } => hidden.contains(parent_table),
+                TablePolicy::Referenced { by_table, .. } | TablePolicy::HeldBy { by_table, .. } => {
+                    counted && hidden.contains(by_table)
+                }
+                // Số dòng chép lên từ nút trên lộ số dòng ẩn trỏ tới chúng.
+                TablePolicy::SharedFromAbove { used_by, .. } => {
+                    counted && used_by.iter().any(|(table, _)| hidden.contains(table))
+                }
                 // Bảng dẫn xuất xử lý cùng bảng ẩn (đầu chuỗi băm, bộ đếm…): lộ số dòng của nó ở cả hai nơi.
                 TablePolicy::HandledBy { by } => hidden.contains(by),
                 _ => false,

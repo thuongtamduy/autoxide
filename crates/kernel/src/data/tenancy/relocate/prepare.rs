@@ -1,14 +1,15 @@
 //! Checks a split / merge run before it runs: the input, the state of the tenants, nodes, placements,
 //! databases (every blocking reason, not stopping at the first) and then plans the tables.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
 use super::plan::{self, Report};
-use super::policy::Resolved;
+use super::records::{NamedRecords, Resolution, Travel};
+use super::resolver::Asked;
 use super::run::TenantRelocations;
 use super::store::{self, Column, Entity, Model, Options};
 use super::{RelocationContext, RelocationKind, errors};
@@ -332,16 +333,17 @@ impl TenantRelocations {
         TenantTables::read(source, target, &modules, &control_plane).await.map_err(transfer)
     }
 
-    /// The tables of both databases and what each table does. `occupied`: the one-row-per-tenant tables where the
-    /// receiving tenant of a merge has its own row, kept since the freeze step; `None` looks at `target` now.
+    /// The tables of both databases, what each table does, and the context of the run. `occupied`: the one-row-per-tenant
+    /// tables where the receiving tenant of a merge has its own row, kept since the freeze step; `None` looks at `target`
+    /// now.
     pub(super) async fn resolve(
         &self,
+        id: Uuid,
         prepared: &Prepared,
-        source: &Database,
-        target: &Database,
+        (source, target): (&Database, &Database),
         run: bool,
         occupied: Option<&BTreeSet<String>>,
-    ) -> Result<(TenantTables, Vec<Resolved>), Error> {
+    ) -> Result<(TenantTables, Resolution, RelocationContext), Error> {
         let tables = self.tables(source, target, run).await?;
         let policies = self.setup.policies()?;
         let occupied = match occupied {
@@ -352,34 +354,45 @@ impl TenantRelocations {
             }
             None => BTreeSet::new(),
         };
-        let resolved = policies.resolve(
-            &tables,
-            prepared.kind,
-            TenantId::from_uuid(prepared.source.id),
-            prepared.org,
-            &occupied,
-        )?;
-        Ok((tables, resolved))
+        let resolution = self.resolve_in(prepared, source, &tables, &occupied, None).await?;
+        let context = Self::context(id, prepared, source, target, resolution.travel.clone());
+        Ok((tables, resolution, context))
     }
 
-    /// Context for a `Custom` table, with what goes along (split).
-    pub(super) async fn context(
+    /// What each of `tables` does. `known`: what travels in tables read apart from these.
+    async fn resolve_in(
         &self,
+        prepared: &Prepared,
+        source: &Database,
+        tables: &TenantTables,
+        occupied: &BTreeSet<String>,
+        known: Option<&Travel>,
+    ) -> Result<Resolution, Error> {
+        let tenant = TenantId::from_uuid(prepared.source.id);
+        let branch = match prepared.kind {
+            RelocationKind::Split => plan::branch(source, tenant, prepared.org).await?,
+            RelocationKind::Merge => Vec::new(),
+        };
+        let asked = Asked {
+            kind: prepared.kind,
+            source: tenant,
+            org: prepared.org,
+            database: source,
+            occupied,
+            named: &NamedRecords::default(),
+        };
+        self.setup.policies()?.resolve_all(tables, asked, &branch, known).await
+    }
+
+    /// The context of run `id`, with what travels (split).
+    fn context(
         id: Uuid,
         prepared: &Prepared,
         source: &Database,
         target: &Database,
-        tables: &TenantTables,
-        resolved: &[Resolved],
-    ) -> Result<RelocationContext, Error> {
+        travel: Travel,
+    ) -> RelocationContext {
         let source_tenant = TenantId::from_uuid(prepared.source.id);
-        let moved = match prepared.kind {
-            RelocationKind::Split => {
-                let branch = plan::branch(source, source_tenant, prepared.org).await?;
-                plan::moved_ids(tables, resolved, source, &branch).await?
-            }
-            RelocationKind::Merge => HashSet::new(),
-        };
         let receiving = TenantId::from_uuid(prepared.target_id);
         let context = RelocationContext::new(
             id,
@@ -389,20 +402,20 @@ impl TenantRelocations {
             source.clone(),
             target.clone(),
             prepared.org,
-            moved,
+            travel,
         );
         if prepared.kind == RelocationKind::Split {
-            return Ok(context);
+            return context;
         }
         let slug = prepared.target_slug.clone();
-        Ok(context.receiving(crate::tenancy::TenantContext::new(
+        context.receiving(crate::tenancy::TenantContext::new(
             receiving,
             slug.clone(),
             slug,
             TenantStatus::Active,
             crate::tenancy::PlacementId::from_uuid(prepared.placement.id),
             target.clone(),
-        )))
+        ))
     }
 
     /// The plan of the tables (when both databases are usable).
@@ -427,9 +440,28 @@ impl TenantRelocations {
                 refusals: undeclared,
             }));
         }
-        let (tables, mut resolved) = self.resolve(prepared, source, target, false, None).await?;
-        let mut context =
-            self.context(Uuid::nil(), prepared, source, target, &tables, &resolved).await?;
+        let (tables, mut resolution, mut context) =
+            self.resolve(Uuid::nil(), prepared, (source, target), false, None).await?;
+        // Module tắt chỉ có bảng ở nguồn: đọc riêng, nhưng bản ghi của nó cũng kéo theo thứ của module khác (file gắn vào
+        // nó) và ngược lại. Hỏi qua lại tới khi không thêm gì; tập chỉ lớn lên nên vòng lặp dừng.
+        let none = BTreeSet::new();
+        let mut apart = None;
+        while !source_only.is_empty() {
+            let found =
+                self.resolve_in(prepared, source, &only, &none, Some(&resolution.travel)).await?;
+            let settled = found.travel == resolution.travel;
+            if !settled {
+                resolution =
+                    self.resolve_in(prepared, source, &tables, &none, Some(&found.travel)).await?;
+                context =
+                    Self::context(Uuid::nil(), prepared, source, target, resolution.travel.clone());
+            }
+            apart = Some(found);
+            if settled {
+                break;
+            }
+        }
+        let Resolution { mut resolved, named, .. } = resolution;
         // Ánh xạ của lượt gộp bị từ chối (dòng đích không có, sai hợp đồng) là lý do chặn, kế hoạch vẫn báo phần còn
         // lại; không hỏi được (database…) là lỗi.
         let retained = self.setup.retained()?;
@@ -449,7 +481,8 @@ impl TenantRelocations {
         };
         let narrowed =
             policies.apply_narrowing(&tables, &mut resolved, &mut context, &retained).await?;
-        let mut report = plan::report(&policies, &tables, &resolved, &context, &retained).await?;
+        let mut report =
+            plan::report(&policies, &tables, &resolved, &context, &named, &retained).await?;
         report.refusals = policies.refusals(&context).await?;
         if let Some(error) = refused {
             report.refusals.insert(0, error);
@@ -471,12 +504,9 @@ impl TenantRelocations {
             });
         }
         // Module tắt chỉ có bảng ở nguồn (chế độ "nghỉ"): kế hoạch không tạo bảng ở đích, chỉ đếm dòng ở nguồn.
-        if !source_only.is_empty() {
-            let tenant = TenantId::from_uuid(prepared.source.id);
-            // Đích chưa có bảng nào của module này: không dòng nào ở khách nhận.
-            let none = BTreeSet::new();
-            let resolved = policies.resolve(&only, prepared.kind, tenant, prepared.org, &none)?;
-            plan::source_only(&policies, &only, &resolved, source, tenant, &mut report).await?;
+        // Đích chưa có bảng nào của module này: không dòng nào ở khách nhận.
+        if let Some(Resolution { resolved, named, .. }) = apart {
+            plan::source_only(&policies, &only, &resolved, &context, &named, &mut report).await?;
         }
         Ok(Some(report))
     }

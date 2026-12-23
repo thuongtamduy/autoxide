@@ -680,6 +680,13 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   its values stay, the merged tenant's are dropped.
 - A merge keeps the receiving tenant's settings: none of the merged tenant's travels, even one the receiving tenant never
   set. The plan names them (warning `relocation_settings_left_out`, never a value): set again what is needed.
+- `kept` of a table counts rows that go **and** stay: a file both sides use, a category of a unit above the branch. Each
+  tenant then has its own.
+- `scheduled` of a job queue counts jobs waiting for a later time that go with their record. Warnings
+  `relocation_jobs_undeclared` and `relocation_jobs_unnamed` name kinds whose module does not say what they are about: on
+  a split they run at the source tenant, on a merge never. Wait for their time, or ask for a newer version of the module.
+- Warning `relocation_shared_elsewhere`: rows that go point to rows of another branch, which stay. Fix those rows first if
+  the new tenant needs them. Warning `relocation_records_unknown`: rows about records without a UUID stay.
 - On a merge a table with one row per tenant (a policy, a state) keeps the receiving tenant's row: action `drop`, warning
   `relocation_rows_dropped`; `combine` means the module folds the two rows into one.
 - A split's dry run counts the source tenant's audit entries per distinct subject in the database and adds up the
@@ -738,6 +745,21 @@ The dry run lists the first two as warnings.
   `autoxide user create --tenant <slug> --email … --name … --admin`.
 - **Settings** of the old tenant, and those set at a unit above the branch, do not come. Set again the ones that restrict
   sign-in first (`auth.sso_only`, `auth.require_mfa`…).
+- **Files** go with the records they are attached to. A file only used by records that go leaves the old tenant; one both
+  sides use is copied, and each tenant changes or deletes its own; one attached to nothing that goes stays. Public addresses
+  and share links given out before keep working for files that left. `files.split_owners_left` counts files whose
+  uploader has no account at the new tenant: they have no owner there. `files.split_publications_ended` counts public files
+  a record of one side keeps hidden: on the other side they stop being public; publish them again if they may be.
+- The history (audit) of a file or shared row that is copied stays with the source: it also tells of the records and people
+  that stay.
+- `tenancy.relocation_files_missing`: the target's file storage lost files between the copy and the check. Nothing was
+  deleted at the source; run the split or merge again.
+- Work that comes due while the run is under way waits, and runs once within about 15 minutes after the tenant serves
+  again.
+- **Unsubscribe links** in mails sent before the split work at both tenants, and what people turned off comes with their
+  account.
+- Two branches that use the same file or account cannot be split into the same database: the plan of the second lists
+  `taken`. Use another placement.
 - API keys of the branch stop working (a key names its tenant), and webhooks, record shares, delegations and SCIM
   connections stay with the old tenant: set up again what the new one needs.
 
@@ -761,8 +783,11 @@ names all of it:
 | `auth.merge_accounts_locked` | Such an account turned off at the merged tenant comes without its roles there; one turned off at the receiving tenant stays off: turn it on if the person should work there |
 | `auth.merge_invitations_left_out` | Invite again |
 | `auth.merge_connections_left_out`, `relocation_shares_left_out` | Delegations, SCIM connections and record shares end: set up again what is still needed |
+| `files.merge_publications_left_out` | Files both tenants have (copied by an earlier split) that are public at the merged tenant only stay private: publish them at the receiving tenant if wanted. A file its record keeps hidden there, or a virus found there, counts here too |
 | `relocation_unit_shares_ended` | Shares of the receiving tenant with units that come back end: share again if wanted |
 | `notifications.merge_templates_left_out`, `…_branding_left_out` | Notification templates and branding do not come (they would apply to everyone of the receiving tenant): copy what is still needed before the merge, publish it again after |
+| `relocation_jobs_undeclared`, `relocation_jobs_unnamed`, `relocation_jobs_left_out` | The waiting jobs named (mail to try again, for example) never run: do their work before the merge, or ask for a newer version of the module |
+| (no warning) | A person with an account at both tenants keeps the notification choices of the receiving tenant, except what they turned off at the merged tenant later than that |
 | `notifications.merge_unsent_left_out` | Notifications waiting for a digest or for quiet hours to end are dropped |
 | `webhooks.merge_endpoints_narrowed` | Every endpoint of the merged tenant pauses at its next event; tenant-wide ones become endpoints of the unit. Someone of the receiving tenant who manages webhooks there turns each on again |
 

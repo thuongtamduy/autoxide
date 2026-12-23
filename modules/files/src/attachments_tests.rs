@@ -35,6 +35,16 @@ pub(super) fn order(id: &str) -> RecordKey {
     RecordKey::new("shop.order", id).unwrap()
 }
 
+/// Bản ghi bị xoá: bỏ hẳn mọi file của nó, như `RecordFiles::withdraw` của module chủ.
+pub(super) async fn withdraw(
+    files: &FileService,
+    tenant: &TenantContext,
+    record: &RecordKey,
+) -> Result<crate::api::Stopped, Error> {
+    let outbox = Some(&files.outbox);
+    crate::takedown::withdraw(tenant, outbox, Actor::system(), record, Which::All).await
+}
+
 pub(super) async fn read(opened: OpenedFile) -> Vec<u8> {
     let chunks: Vec<Bytes> = opened.content.try_collect().await.unwrap();
     chunks.concat()
@@ -191,7 +201,7 @@ async fn hai_khach_tach_biet() {
         let error = att(&files).attach(&b, &boss, &record, file.id).await.unwrap_err();
         assert_eq!(error.code(), "files.file_not_found");
         // Gỡ ở khách `b` không chạm liên kết của `a`.
-        assert_eq!(att(&files).detach_record(&b, &boss, &record).await.unwrap(), 0);
+        withdraw(&files, &b, &record).await.unwrap();
         assert_eq!(ids(&files, &a, &record).await, [file.id]);
     })
     .await
@@ -298,7 +308,7 @@ async fn go_ban_ghi_giu_file_cua_nguoi_tai_con_tai_khoan() {
         let file = upload(&files, &tenant, &ada, "a.txt", "text/plain", b"a").await;
         let record = order("3");
         att(&files).attach(&tenant, &ada, &record, file.id).await.unwrap();
-        assert_eq!(att(&files).detach_record(&tenant, &ada, &record).await.unwrap(), 1);
+        withdraw(&files, &tenant, &record).await.unwrap();
         assert!(ids(&files, &tenant, &record).await.is_empty());
         // File vẫn của Ada, không vào thùng rác.
         assert_eq!(files.get(&tenant, &ada, file.id).await.unwrap().owner_id, ada.user_id());
@@ -388,10 +398,11 @@ async fn ghi_dong_thoi_khong_de_lai_lien_ket_treo() {
             )
             .await;
             let (one, two) = tokio::join!(
-                att(&files).detach_record(&tenant, &boss, &record),
-                att(&files).detach_record(&tenant, &boss, &record),
+                withdraw(&files, &tenant, &record),
+                withdraw(&files, &tenant, &record),
             );
-            assert_eq!(one.unwrap() + two.unwrap(), 2);
+            one.unwrap();
+            two.unwrap();
             let after = count(
                 &database,
                 "SELECT COUNT(*) FROM files_events WHERE name = 'files.file_detached'",
@@ -452,7 +463,7 @@ async fn go_va_gan_lai_cung_cap_khong_khoa_cheo() {
             att(&files).attach(&tenant, &ada, &record, file.id).await.unwrap();
             files.handle(&user_deleted(&tenant, ada.user_id())).await.unwrap();
             let (detached, attached) = tokio::join!(
-                att(&files).detach_record(&tenant, &boss, &record),
+                withdraw(&files, &tenant, &record),
                 att(&files).attach(&tenant, &boss, &record, file.id),
             );
             detached.unwrap();
@@ -534,9 +545,9 @@ async fn dua_nhieu_duong_khoa() {
                 + autoxide_kernel::time::Duration::from_hours(1);
             let (erased, d1, d2, downed, a1, a2, purged) = tokio::join!(
                 files.handle(&deleted),
-                att(&files).detach_record(&tenant, &boss, &r1),
-                att(&files).detach_record(&tenant, &boss, &r2),
-                att(&files).detach_record(&tenant, &boss, &own),
+                withdraw(&files, &tenant, &r1),
+                withdraw(&files, &tenant, &r2),
+                withdraw(&files, &tenant, &own),
                 att(&files).attach(&tenant, &boss, &r2, ada_files[5]),
                 att(&files).attach(&tenant, &boss, &r1, o1.id),
                 autoxide_kernel::db::trash::Purge::purge(&*files, &tenant, &all_ids, later),
@@ -610,9 +621,9 @@ async fn khoi_phuc_dua_go_ban_ghi() {
             let (erased, ra, d1, rb, d2) = tokio::join!(
                 files.handle(&gone),
                 files.restore(&tenant, &boss, a.id),
-                att(&files).detach_record(&tenant, &boss, &r1),
+                withdraw(&files, &tenant, &r1),
                 files.restore(&tenant, &boss, b.id),
-                att(&files).detach_record(&tenant, &boss, &r2),
+                withdraw(&files, &tenant, &r2),
             );
             erased.unwrap();
             d1.unwrap();

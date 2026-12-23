@@ -3023,7 +3023,8 @@ type FileResponse {
 	owner_id: ID
 	"""
 	When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-	when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
+	when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and
+	`withheld_at` is `null`.
 	"""
 	published_at: String
 	"""
@@ -3053,6 +3054,12 @@ type FileResponse {
 	never). The `ETag` of the file is this version.
 	"""
 	updated_at: String
+	"""
+	Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
+	(for example after a complaint): its public address and share links answer `404` and no new ones can be made,
+	until that record is shown again. `null`: not withheld.
+	"""
+	withheld_at: String
 }
 
 """
@@ -7022,7 +7029,8 @@ type Mutation {
 	website (profile pictures, menu icons, product images). The address stays the same when the file is made public
 	again, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing
 	the file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be
-	made public. Moving the file to the trash or a virus found in it ends it. Making a public file public again
+	made public, and not one hidden with a record it is attached to (`withheld_at` of the file). Moving the file to the
+	trash or a virus found in it ends it, and so may the module whose record holds it (the record was deleted). Making a public file public again
 	changes nothing. Emits `files.file_published`.
 	
 	REST: `PUT /api/v1/files/{id}/public`. Permission: `files.share_permanent`.
@@ -8630,7 +8638,8 @@ type Mutation {
 	`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
 	mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
 	recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. After a split or a
+	merge of that tenant it applies at every tenant that has the account. Works while the
 	tenant is read-only: a person may refuse mail at any time. Only POST: a link
 	scanner that GETs the address unsubscribes nobody.
 	
@@ -17103,14 +17112,24 @@ type RelocationTable {
 	"""
 	existing: Int64
 	"""
+	Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two
+	records share, a category of a unit above the branch): copied, not moved.
+	"""
+	kept: Int64
+	"""
 	The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,
-	`tenant_wide`, `one_per_tenant`, `must_be_empty`, `handled_by` or `custom`.
+	`follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,
+	`handled_by` or `custom`.
 	"""
 	policy: String
 	"""
 	Rows concerned.
 	"""
 	rows: Int64
+	"""
+	Action `drain`: jobs waiting for a later time that go with their record and run at the target.
+	"""
+	scheduled: Int64
 	table: String
 }
 

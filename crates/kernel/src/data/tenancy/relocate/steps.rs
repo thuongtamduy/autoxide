@@ -10,7 +10,7 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::policy::{Mode, Resolved, Treatment};
+use super::policy::{Resolved, Treatment};
 use super::prepare::Prepared;
 use super::run::TenantRelocations;
 use super::store::{self, Column, Model, Options};
@@ -24,6 +24,7 @@ use crate::tenancy::admin::{MAX_TENANT_DEPTH, TenantRow, plane};
 use crate::tenancy::{PlacementId, TenantContext, TenantId, TenantStatus, TenantTableRows};
 use crate::transfer::{CopiedTable, Row, TenantTables, TransferError, primary_key, tenant_is};
 
+mod blobs;
 mod clean;
 mod freeze;
 mod rows;
@@ -156,10 +157,9 @@ impl TenantRelocations {
         // Bảng một dòng mỗi khách: khách nhận đã có dòng chưa thì theo điều ghi ở cuối bước đóng băng, không nhìn lại —
         // chính bước chép ghi dòng vào đó. Lượt đóng băng bởi bản cũ chưa ghi: như mọi bảng khác.
         let occupied = Options::parse(&row.options)?.occupied.unwrap_or_default();
-        let (tables, mut resolved) =
-            self.resolve(&prepared, &source, &target, true, Some(&occupied)).await?;
-        let mut context =
-            self.context(row.id, &prepared, &source, &target, &tables, &resolved).await?;
+        let (tables, resolution, mut context) =
+            self.resolve(row.id, &prepared, (&source, &target), true, Some(&occupied)).await?;
+        let mut resolved = resolution.resolved;
         // Lượt gộp: dòng module ánh xạ sang dòng sẵn có của khách nhận không chép, không kiểm — theo bản đồ lưu ở cuối
         // bước đóng băng (chép và kiểm cùng một bản đồ). Chỉ khi hai khách còn đóng băng (chép, kiểm): sau bước chuyển
         // bước dọn của lượt gộp xoá hết dòng của khách bị gộp, không cần bản đồ.
@@ -208,8 +208,7 @@ impl TenantRelocations {
         }
         for table in resolved.iter().filter(|_| committed.is_none()) {
             let Treatment::Select { condition, .. } = &table.treatment else { continue };
-            let refused =
-                super::plan::refused_rows(&tables, &table.table, condition, &context).await?;
+            let refused = super::plan::refused_rows(&tables, table, condition, &context).await?;
             if refused > 0 {
                 let error = errors::rows_refused(&table.table, refused);
                 return self
@@ -337,7 +336,7 @@ impl TenantRelocations {
 
     /// `copied` → `verified`: every row that goes / is copied (by primary key) already exists at the target.
     pub(super) async fn verify(&self, row: &Model, runner: &str) -> Result<(), Error> {
-        let (_, tables, resolved, context) = self.reopen(row).await?;
+        let (prepared, tables, resolved, context) = self.reopen(row).await?;
         // Lượt gộp: mọi bảng đã được so trong transaction chép, và dấu của transaction đó nói nó đã commit. Khoá ở nguồn
         // không còn nói đúng thứ phải có ở đích: module bỏ lại dòng (`narrow.rs`), gộp dòng và có thể sửa, xoá dòng con
         // vừa sang.
@@ -345,14 +344,36 @@ impl TenantRelocations {
         for table in resolved.iter().filter(|_| committed.is_none()) {
             let Treatment::Select { condition, .. } = &table.treatment else { continue };
             let (wanted, present) =
-                arrived(&tables, &context, &table.table, condition, context.target().write())
-                    .await?;
+                arrived(&tables, &context, table, condition, context.target().write()).await?;
             if present != wanted {
                 // Nguồn đổi sau khi chép (không được xảy ra khi khách `moving`): chép lại.
                 let _ =
                     self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await;
                 return Err(errors::count_mismatch(&table.table, wanted, present));
             }
+        }
+        // Việc hẹn giờ của lượt tách: job nào đi thì phải có ở khách mới trước khi bước dọn xoá nó ở nguồn.
+        if committed.is_none() {
+            let policies = self.setup.policies()?;
+            for waiting in policies.waiting_jobs(&tables, &resolved, &context, false).await? {
+                let (wanted, present) = (
+                    waiting.going.len() as u64,
+                    super::jobs::arrived(&tables, &waiting, &context).await?.len() as u64,
+                );
+                if present != wanted {
+                    let _ = self
+                        .set_state(self.control().write(), row, runner, store::FROZEN, Ok)
+                        .await;
+                    return Err(errors::count_mismatch(&waiting.queue, wanted, present));
+                }
+            }
+        }
+        // Nội dung của mọi file đi theo phải có ở đích trước khi bước dọn xoá dòng ở nguồn: thiếu (một việc dọn nơi lưu vừa
+        // xoá, đích hỏng giữa chừng) thì chép lại, không để dòng ở đích trỏ tới nội dung không còn ở đâu.
+        let missing = self.blobs_missing(&context, &prepared).await?;
+        if missing > 0 {
+            let _ = self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await;
+            return Err(errors::files_missing(missing));
         }
         self.set_state(self.control().write(), row, runner, store::VERIFIED, Ok).await
     }
@@ -442,84 +463,6 @@ impl TenantRelocations {
     }
 }
 
-impl TenantRelocations {
-    /// File storage of placement `placement`: its own storage, or the shared storage; `None` when the
-    /// installation has no file storage (no module provides one).
-    async fn store_of(
-        &self,
-        placement: Uuid,
-    ) -> Result<Option<std::sync::Arc<dyn crate::storage::Storage>>, Error> {
-        let own = self.registry.placement_storage(PlacementId::from_uuid(placement)).await?;
-        Ok(own.or_else(|| self.registry.shared_storage()))
-    }
-
-    /// Files of what travels: keys `tenants/<source>/<module>/<id>/…` where `<id>` is a row that goes
-    /// (split), or every file of the tenant (merge), together with the new key under `tenants/<target>/`.
-    async fn blobs(
-        &self,
-        context: &RelocationContext,
-        source_placement: Uuid,
-    ) -> Result<Vec<(String, String)>, Error> {
-        let Some(store) = self.store_of(source_placement).await? else { return Ok(Vec::new()) };
-        let from = format!("tenants/{}/", context.source_tenant());
-        let to = format!("tenants/{}/", context.target_tenant());
-        let mut found = Vec::new();
-        for key in store.keys_with_prefix(&from).await? {
-            let Some(rest) = key.strip_prefix(&from) else { continue };
-            let owner = rest.split('/').nth(1).and_then(|id| id.parse::<Uuid>().ok());
-            if owner.is_some_and(|id| context.moved(id)) {
-                found.push((key.clone(), format!("{to}{rest}")));
-            }
-        }
-        Ok(found)
-    }
-
-    /// Copies the files of what travels to the target's storage (overwriting files with the same key). Returns the file count.
-    async fn copy_blobs(
-        &self,
-        context: &RelocationContext,
-        source_placement: Uuid,
-        target_placement: Uuid,
-    ) -> Result<u64, Error> {
-        let blobs = self.blobs(context, source_placement).await?;
-        let (Some(from), Some(to)) =
-            (self.store_of(source_placement).await?, self.store_of(target_placement).await?)
-        else {
-            return Ok(0);
-        };
-        for (key, moved) in &blobs {
-            // File biến mất giữa lúc liệt kê và lúc đọc (khách không phục vụ, chỉ job dọn xoá):
-            // bỏ qua.
-            let Some(file) = from.get(key).await? else { continue };
-            to.put(moved, file.content).await?;
-        }
-        Ok(blobs.len() as u64)
-    }
-
-    /// Deletes at the source the files already copied to the target (only files the target already has).
-    async fn clean_blobs(
-        &self,
-        context: &RelocationContext,
-        source_placement: Uuid,
-        target_placement: Uuid,
-    ) -> Result<u64, Error> {
-        let blobs = self.blobs(context, source_placement).await?;
-        let (Some(from), Some(to)) =
-            (self.store_of(source_placement).await?, self.store_of(target_placement).await?)
-        else {
-            return Ok(0);
-        };
-        let mut deleted = 0;
-        for (key, moved) in &blobs {
-            if to.get(moved).await?.is_some() {
-                from.delete(key).await?;
-                deleted += 1;
-            }
-        }
-        Ok(deleted)
-    }
-}
-
 /// Placement of the receiving tenant (split: the chosen placement; merge: the receiving tenant's placement).
 fn prepared_target_placement(prepared: &Prepared) -> Uuid {
     prepared.placement.id
@@ -562,6 +505,12 @@ fn rewrite(
         }
     }
     super::narrow::write_into(row, context.remaps().written(&table.table));
+    // Dòng đặt trên nhánh được chép sang (danh mục dùng chung, lệnh chặn): đứng ở nút gốc của khách mới.
+    if let Some(unit) = table.rehomed
+        && let Some(root) = row.uuid(unit).and_then(|held| context.rehome(held))
+    {
+        row.set(unit, Value::Uuid(Some(root)));
+    }
     if let Some((id, parent)) = table.org_tree {
         match context.kind() {
             RelocationKind::Split if row.uuid(id) == Some(context.org().as_uuid()) => {
@@ -678,10 +627,11 @@ async fn adopt_children<A: crate::db::Access>(
 async fn arrived<C: sea_orm::ConnectionTrait>(
     tables: &TenantTables,
     context: &RelocationContext,
-    table: &str,
+    entry: &Resolved,
     condition: &Condition,
     target: &C,
 ) -> Result<(u64, u64), Error> {
+    let table = entry.table.as_str();
     // Nguồn đọc qua kết nối "mới nhất": mở được trong lúc transaction ghi của cùng database đang mở (gộp cùng
     // database trên SQLite chỉ có một kết nối ghi).
     let source = context.source().fresh_connection();
@@ -696,13 +646,13 @@ async fn arrived<C: sea_orm::ConnectionTrait>(
     if wanted.is_empty() {
         return Ok((0, 0));
     }
-    // Cột viết lại theo `merge_remap` nằm trong khoá chính (bảng nối): ở đích dòng mang khoá đã viết lại.
+    // Cột viết lại (`merge_remap`, đơn vị của dòng đặt trên nhánh) nằm trong khoá chính: ở đích dòng mang khoá đã viết lại.
     for key in &mut wanted {
-        context.remaps().rewrite_values(table, &pk, key);
+        entry.rewrite_key(context, &pk, key);
     }
     // Chỉ tra khoá đang đi (theo lô), không đọc mọi dòng của khách nhận: chạy trong transaction ghi của bước chép.
     let found =
-        super::plan::held(tables, target, table, &pk, &wanted, tenant_is(context.target_tenant()))
+        super::keys::held(tables, target, table, &pk, &wanted, tenant_is(context.target_tenant()))
             .await?;
     let present = wanted.iter().filter(|key| found.contains(*key)).count() as u64;
     Ok((wanted.len() as u64, present))

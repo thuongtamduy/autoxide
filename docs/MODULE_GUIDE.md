@@ -271,6 +271,59 @@ travel; their rows stay under the old tenant's id.
 Rows keep their primary keys; only `tenant_id` changes. A child row holds its parent's id with or without a foreign key;
 the migrations create the child table after its parent.
 
+**What the branch uses but does not hold.** `by_org` and `follow` move what is inside the branch. Three more cases, all
+about a split (on a merge every row goes):
+
+| The rows | Declare | On a split |
+| --- | --- | --- |
+| A catalog, author profiles… kept at a unit above and used below | `.shared_tree_from_above("shop_category", "parent_id", &[("shop_product", "category_id")])`, or `shared_from_above` for a flat table | The rows above the branch that a row which goes points to are copied, with the rows above them in the tree. Nothing else comes |
+| A block list, limits… set at a unit above and binding below | `.binding_below(&["shop_block"])` | Every row above the branch is copied: the split lifts no restriction |
+| Rows about a record of any module (`record`: `blog.post:<uuid>`, or `user_id`) | `.by_record("shop_comment", "record")` | They go with the record, and are copied when it is |
+| Things several rows use (media) | `.held_by("shop_media", "shop_media_use", "media_id")` | A thing goes with the last row using it. While a row that stays uses it, it is copied. One nothing that goes uses stays |
+
+- A copy keeps its primary key; its `org_id` becomes the root unit of the new tenant (`NULL` stays `NULL`). The source's
+  row does not change. Rows that `follow` a copied row are copied. The plan counts copies as `kept`.
+- Use `(tenant_id, id)` as the primary key of such tables. With `id` alone, two branches that share a row cannot be split
+  into the same database (plan conflict `taken`).
+- Two rows that would hold one unique key at the new root (`(tenant_id, org_id, slug)`) are a `unique` conflict: the
+  operator renames or deletes one.
+- A row of another branch is never copied: the plan warns `relocation_shared_elsewhere`.
+- A record key without a UUID (`blog.page:home`) tells nothing: its rows stay (`relocation_records_unknown`).
+
+**Files.** Attach a file to the record that shows it (`autoxide_files::api::Attachments`), even when the record also has
+a `file_id` column: `files` moves and copies by attachment, and a file nobody attached stays with the source tenant. The
+file id does not change, so the column stays right. Do not store a public address: ask `Files::public_files` (an address
+given out before the split still works).
+
+**Jobs that wait** (`EnqueueOptions::run_at`, retries). Due jobs run before anything is copied; the others go nowhere by
+themselves. Declare every kind the module queues for a tenant, those meant to run at once too (a failed attempt waits):
+
+```rust
+.follow_jobs("blog.publish", "post_id", "blog_post") // the payload's `post_id` is `blog_post.id`: runs where the post is
+// Only prepares the tenant's own copy of the row (scan, thumbnail): a copied row takes a copy of the job along.
+.copy_jobs("blog.draw_cover", "post_id", "blog_post")
+.stay_jobs(&["blog.refresh_report"])                 // work of the whole tenant: stays on a split, goes on a merge
+.ephemeral_jobs(&["blog.expire_draft"])              // about data that goes nowhere: never runs after a merge (`relocation_jobs_left_out`)
+```
+
+Each runs once, at its time, never while the split or merge is under way. When the record is only copied, the job stays
+with the source tenant (`copy_jobs` aside). On a merge a job whose
+`unique_key` a waiting job of the receiving tenant holds is dropped as the same work. A kind nobody declares stays on a
+split and never runs after a merge; the plan warns (`relocation_jobs_undeclared`) and `relocation_violations` names it.
+The handler finds its record under the tenant of the job (`JobContext::tenant`), never under a tenant id in the payload.
+
+**Links in mails already sent.** The token names the tenant that issued it. For a link that must keep working (unsubscribe,
+withdraw a consent, a shared download) look in every tenant of `TenantDirectory::link_tenants`:
+
+- a token whose hash is stored: the row moved or was copied with its table; the first tenant that has the hash is the one;
+- a signed token: verify it once with the keys of `link.issued_by()`, then look for the record it names. Sign the time of
+  issue too and pass it to `issued_at`, so a token issued after a split never reaches the new tenant.
+
+After a merge the answer is exact. After a split a row that was *copied* is found at the source tenant first; a refusal
+that must bind both sides goes through all the tenants instead of stopping, then
+calls `ensure_complete`, which fails while one of them does not serve (the sender tries again). Keep `resolve_link_token` for links that sign
+someone in, reset a password or accept an invitation: they end with the tenant that issued them.
+
 **One row per tenant** (a state, a lock row, totals; unique key: `tenant_id` alone): on a split `OnSplit::Copy` or
 `OnSplit::Stay`. On a merge the row moves when the receiving tenant has none. When both have one:
 
@@ -309,13 +362,16 @@ unit the merged tenant becomes) or brings it turned off, `leave_out` keeps rows 
 coming, `warn` tells the operator in the plan. When leaving a row behind does harm (a ban would be lifted), refuse the
 merge in `refusals` and say what to do first. `webhooks` and `auth` do this. `ephemeral` tables need nothing. The hook is
 asked for the plan, at the end of the freeze step and by the copy, and must depend on the rows of the two tenants alone;
-an answer that does not fit the tables ends the run with nothing copied.
+an answer that does not fit the tables ends the run with nothing copied. When the receiving tenant's own row must change
+because of what arrived (a file both have, hidden by a record of the merged tenant), do it in `complete_merge`, in the
+transaction of the copy; never widen anything there. `files` does this.
 
 **A split must not lift a restriction.** Rows travel by unit, so one that binds the people of the branch from outside it
-(a ban held at a unit above) stays behind. Write it for the new tenant in `RelocationCheck::complete_split`: it gets the
-new tenant's handle in the transaction of the copy, once the rows of the branch are there, and
-`RelocationContext::moved` tells which units and rows go. The other way round, `keep_on_split` keeps at the old tenant a
-restriction held in the branch, before the clean step deletes the branch's rows. `split_warnings` tells the operator in the
+stays behind. When it is a row of a unit above the branch, declare the table `binding_below`. For the rest (a ban that
+comes from a role held elsewhere), write it for the new tenant in `RelocationCheck::complete_split`: it gets the new
+tenant's handle in the transaction of the copy, once the rows of the branch are there, and `RelocationContext::moved`
+tells which units and rows go, `leaves` which of them the source keeps no row of. The other way round, `keep_on_split`
+keeps at the old tenant a restriction held in the branch, before the clean step deletes the branch's rows. `split_warnings` tells the operator in the
 plan. `auth` does all three.
 
 Two tenants that grew apart can hold the same built-in row under a unique name (an `admin` role): a merge would stop on a
@@ -586,6 +642,40 @@ Trait>()` is only for a handle read while serving, between two modules that need
 resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has_children`, `children` have defaults);
 `Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`;
 `context.badge_source(kind, &["seller"], resolver)` gives author badges (stable codes).
+
+**Files on your records** (`autoxide_files::api`, stable). `Attachments` links uploaded files to a record
+(`<module>.<kind>:<id>`). `Files::public_files` gives the addresses of public ones, up to 200 per call; for an image also
+its width and height and the thumbnails that exist, narrowest first, enough for a `srcset` (do not guess `?variant=`
+addresses: a small or animated image has none). When the record goes, or its content
+must come down, detaching is not enough: a public file stays open at its address. Keep a `RecordFiles` in the service
+(`RecordFiles::new(context)` in `start`, `RecordFiles::dormant(context)` in `dormant`):
+
+| When | Call |
+| --- | --- |
+| The record is deleted for good; a person asks for their data to be erased | `withdraw(&tenant, actor, &record, Which::All)`, or `Which::Only(&[portrait])` |
+| A complaint or an authority's order, the record stays | `hide(…)`, then `show(…)` to undo it |
+| The record goes to the trash; it is restored | `hide(…)`; `show(…)`, unless something else still hides the record. Its files come back as they were |
+| The order covers a file another record also shows | `hide(…, Which::Only(&result.still_public))` |
+
+- It needs no permission on the files and works on your module's own records only: check the caller's right to the record
+  first. In a job or event receiver the actor is `Actor::system()`.
+- It has its own transaction (never call it inside yours), so your change can commit and the call still fail. Queue a job in
+  the SAME transaction as the change; it is retried until it succeeds. The job carries the record's id, not the call: its
+  handler reads the record as it is now, then calls `withdraw` (deleted for good), `hide` (hidden for any reason, or in the
+  trash) or `show`, and after `show` reads it once more and calls `hide` if it was hidden meanwhile. A late job then never
+  reopens a record hidden since. Make the call right after the commit too if the files must close at once.
+- For a deletion, a `Removed` event (`Manifest::resource_events`) does the same with no job: `files` withdraws the record
+  when the event arrives. Emit it when the record is deleted for good, not when it goes to the trash.
+- After `attach`, read the record again: if it was deleted or hidden meanwhile, `withdraw` or `hide`.
+- A file its uploader made public on their own, even before attaching it, comes down with the record. The audit log says
+  why, and someone who still may can make a withdrawn file public again.
+- A record whose id is a user's own id is withdrawn by `files` when the account is deleted: leave it out of your
+  account-deletion handler.
+- Attach every file a record shows: a record that only stores a file's id does not keep it public.
+- Mark the route or job that takes content down `allowed_while_read_only()` ([below](#work-that-must-run-while-a-tenant-is-read-only)),
+  not the one that shows it again.
+- This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
+  the rules: the documentation of `RecordFiles` ([modules/files/src/api.rs](../modules/files/src/api.rs)).
 
 **Only verified accounts may do it** (publish a post, a comment). Ask the account module through the kernel, right
 before the write; the phone number itself is never given:

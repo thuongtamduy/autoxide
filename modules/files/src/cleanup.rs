@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::TenantId;
-use autoxide_kernel::unstable::tenancy::FileStore;
+use autoxide_kernel::unstable::tenancy::{FileStore, TenantStatus};
 
 use crate::entity::{FileRow, UPLOAD_COMPLETING, UPLOAD_PENDING, UploadRow};
 use crate::service::FileService;
@@ -40,6 +40,11 @@ const PREFIX: &str = "files/";
 const PARTS_PREFIX: &str = "files-parts/";
 /// Ảnh thu nhỏ (`variants.rs`): `files-variants/<file>/<cỡ>-<id dòng>`, mồ côi khi dòng không còn.
 const VARIANTS_PREFIX: &str = "files-variants/";
+
+/// Khách mà dòng và nội dung file không đang được chép đi đâu hay từ đâu tới.
+fn settled(status: TenantStatus) -> bool {
+    matches!(status, TenantStatus::Active | TenantStatus::Suspended | TenantStatus::Maintenance)
+}
 
 /// Một khoá có thể mồ côi: nội dung file `files/<id>`, hay phần `files-parts/<lượt>/<id phần>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,7 +163,8 @@ impl FileService {
                 // Khách không còn trong sổ (hay chưa mở được database của nó): không đoán.
                 continue;
             };
-            if !store.serves(&tenant) {
+            // Khách đang được tách, gộp hay dời: nội dung được chép TRƯỚC dòng của nó, có khi cả giờ. Lượt sau dọn.
+            if !store.serves(&tenant) || !settled(tenant.status()) {
                 continue;
             }
             for chunk in candidates.chunks(BATCH) {

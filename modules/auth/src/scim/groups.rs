@@ -577,18 +577,17 @@ impl ScimService {
                 .exec()
                 .await?;
         }
-        for user_id in &added {
-            let member = ScimMemberRow {
-                tenant_id: TenantKey::new(tenant.id()),
-                id: Uuid::now_v7(),
-                group_id: row.id,
-                user_id: *user_id,
-                // Luật của nhóm chỉ cấp cho thành viên mà người này cấp được role.
-                added_by: Some(caller.created_by),
-                created_at: now,
-            };
-            transaction.insert(member).exec().await.map_err(unique_to_scim)?;
-        }
+        let members = added.iter().map(|user_id| ScimMemberRow {
+            tenant_id: TenantKey::new(tenant.id()),
+            id: Uuid::now_v7(),
+            group_id: row.id,
+            user_id: *user_id,
+            // Luật của nhóm chỉ cấp cho thành viên mà người này cấp được role.
+            added_by: Some(caller.created_by),
+            created_at: now,
+        });
+        // Danh sách rỗng thì không chạy câu nào; dài thì tự chia thành vài câu.
+        transaction.insert_many(members).exec().await.map_err(unique_to_scim)?;
         let subject = group_subject(row.id);
         match &existing {
             None => {

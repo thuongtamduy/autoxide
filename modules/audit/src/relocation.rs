@@ -46,6 +46,8 @@ pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::tenancy::Relocation 
         // `org_id` của dòng quyết định ai thấy dòng trong "hoạt động gần đây": gắn lại dòng vào nút khác là mở quyền
         // xem, nên công cụ "nút lạc" không liệt kê, không gắn lại.
         .access_scoped(&["audit_entry"])
+        // Kiểm chuỗi của chính khách nguồn.
+        .ephemeral_jobs(&[crate::verification::VERIFY_JOB])
 }
 
 struct AuditRelocation {
@@ -144,7 +146,7 @@ where
                     .into_iter()
                     .filter(|row| {
                         row.subject.as_deref().is_some_and(|subject| {
-                            uuids_in(subject).into_iter().any(|id| context.moved(id))
+                            uuids_in(subject).into_iter().any(|id| context.history_moved(id))
                         })
                     })
                     .collect(),
@@ -191,10 +193,9 @@ where
             .await?;
         let done = (groups.len() as u64) < PLAN_BATCH;
         for (subject, entries) in &groups {
-            if subject
-                .as_deref()
-                .is_some_and(|subject| uuids_in(subject).into_iter().any(|id| context.moved(id)))
-            {
+            if subject.as_deref().is_some_and(|subject| {
+                uuids_in(subject).into_iter().any(|id| context.history_moved(id))
+            }) {
                 rows += u64::try_from(*entries).unwrap_or_default();
             }
         }

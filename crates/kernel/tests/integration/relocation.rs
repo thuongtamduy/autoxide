@@ -24,6 +24,7 @@ mod depth;
 mod docs;
 mod late_work;
 mod lifecycle;
+mod links;
 mod narrow;
 mod provision_target;
 mod remap;
@@ -32,7 +33,9 @@ mod shop;
 mod split_rows;
 mod tools;
 mod trash;
+mod travel;
 mod undeclared;
+mod worker;
 use shop::{Gate, Shop};
 
 const PLATFORM: [&str; 2] = ["kernel.tenants.relocate", "kernel.tenants.read"];

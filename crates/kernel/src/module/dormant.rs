@@ -300,8 +300,10 @@ pub(super) fn migrators(
         .collect()
 }
 
-/// The module's tables exist in the database of `tenant` (it has the module's migration history).
-pub(crate) async fn installed(module: &str, tenant: &TenantContext) -> Result<bool, Error> {
+/// Whether the tables of module `module` exist in the database of `tenant` (it has the module's migration history).
+/// Code that reads its own tables while its module may be turned off asks first: a database that never ran the module
+/// has none of them.
+pub async fn installed(module: &str, tenant: &TenantContext) -> Result<bool, Error> {
     let history = format!("{module}_migrations");
     Ok(crate::migration::module_installed(tenant.database().read(), &history).await?)
 }
@@ -372,6 +374,18 @@ impl crate::tenancy::RelocationCheck for CheckWhenInstalled {
     ) -> Result<(), Error> {
         if context.source_has_module(self.module).await? {
             self.inner.complete_split(context, created).await
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn complete_merge(
+        &self,
+        context: &crate::tenancy::relocate::RelocationContext,
+        receiving: &crate::db::TenantTx,
+    ) -> Result<(), Error> {
+        if context.source_has_module(self.module).await? {
+            self.inner.complete_merge(context, receiving).await
         } else {
             Ok(())
         }

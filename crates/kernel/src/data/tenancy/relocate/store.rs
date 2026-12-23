@@ -261,6 +261,8 @@ mod tests {
             action: action.to_owned(),
             rows,
             existing: 0,
+            kept: 0,
+            scheduled: 0,
         }
     }
 

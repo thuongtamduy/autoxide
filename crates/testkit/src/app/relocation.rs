@@ -14,8 +14,8 @@ const ROUNDS: usize = 50;
 impl TestApp {
     /// Splits the branch of unit `org` off tenant `tenant` (slug) into a new tenant `slug` on `placement` (declared with
     /// [`TestAppBuilder::placement`](super::TestAppBuilder::placement)), from the plan to the clean-up, and returns the
-    /// new tenant (its id is the id of the unit). Events are delivered and due jobs run first, as a split waits for
-    /// them.
+    /// new tenant (its id is the id of the unit). Events are delivered and due jobs run first, and once more right
+    /// before the run, as a split waits for them.
     ///
     /// A plan that is not ready is an error that lists what blocks it and every conflict.
     ///
@@ -83,6 +83,9 @@ impl TestApp {
         }
         let started =
             service.start(Actor::system(), input, None, false).await.map_err(|e| fail(step, e))?;
+        // Rút hàng đợi lần nữa ngay trước lượt: việc tới hạn trong lúc lập kế hoạch (job hẹn giờ, máy chậm) không có ai
+        // chạy khi lượt đang chờ. Không chạy kèm song song: event giao lúc khách `moving` bị hoãn 30 giây.
+        self.settle(step).await?;
         let done = service.run(started.id, "testkit").await.map_err(|e| fail(step, e))?;
         if done.state != "done" {
             let why = done.error.unwrap_or_default();

@@ -141,14 +141,16 @@ pub(crate) fn member_reference(user_id: Uuid) -> String {
 
 /// Người dùng `user_id` có giữ role nào ở khách `tenant` không.
 pub(crate) async fn has_membership(tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
-    // Đọc qua kết nối GHI, không qua `read()`: kết quả quyết định giữ hay trả chỗ trong hạn mức số
-    // nhân sự ngay sau một lần ghi; kết nối đọc có thể là read replica trễ hơn bản chính — đọc ở đó
-    // thì vừa gán role xong vẫn thấy "chưa giữ" và trả chỗ (gói bị vượt hạn mức).
-    let transaction = tenant.db().begin_write().await?;
-    let found =
-        transaction.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).exists().await?;
-    transaction.rollback().await?;
-    Ok(found)
+    // `read_latest()`, không `read()`: kết quả quyết định giữ hay trả chỗ trong hạn mức số nhân sự ngay sau một lần
+    // ghi; `read()` có thể là read replica trễ hơn bản chính — đọc ở đó thì vừa gán role xong vẫn thấy "chưa giữ" và
+    // trả chỗ (gói bị vượt hạn mức). Một câu, không mở transaction: hàm này chạy ba lần cho mỗi người đổi role.
+    tenant
+        .db()
+        .read_latest()
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .exists()
+        .await
 }
 
 /// Người dùng `user_id` có giữ một trong các role `roles` ở khách `tenant` không (ở nút nào cũng được). Đọc bản vừa

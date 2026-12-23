@@ -12,13 +12,12 @@ use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::tenancy::link_token;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::http::{IsHead, StreamedDownload};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{PUBLIC_FILE_REASON, Publication, public_file_not_found};
+use super::{PUBLIC_FILE_REASON, Publication, address_token, public_file_not_found};
 use crate::http::{ContentQuery, Public, none_match, reply};
 use crate::permissions::{FILES_MANAGE, FILES_SHARE, FILES_SHARE_PERMANENT, FILES_UPLOAD};
 use crate::range::RangeRequest;
@@ -62,7 +61,8 @@ impl From<Publication> for PublicFileResponse {
 /// website (profile pictures, menu icons, product images). The address stays the same when the file is made public
 /// again, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing
 /// the file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be
-/// made public. Moving the file to the trash or a virus found in it ends it. Making a public file public again
+/// made public, and not one hidden with a record it is attached to (`withheld_at` of the file). Moving the file to the
+/// trash or a virus found in it ends it, and so may the module whose record holds it (the record was deleted). Making a public file public again
 /// changes nothing. Emits `files.file_published`.
 #[endpoint(
     put,
@@ -75,7 +75,7 @@ impl From<Publication> for PublicFileResponse {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.share`, `files.share_permanent` or `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see; code `files.file_not_found`.", body = Problem),
-        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`.", body = Problem),
+        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`.", body = Problem),
     )
 )]
 async fn publish_file(
@@ -123,7 +123,7 @@ async fn unpublish_file(
 /// `ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts
 /// from its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG
 /// and HTML included, as `attachment` (an `<img src>` still shows an SVG). Always with `X-Content-Type-Options:
-/// nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the trash, deleted, of another
+/// nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, hidden with its record, in the trash, deleted, of another
 /// tenant or not cleared by the virus scan answers `404` alike, with `Cache-Control: no-store` (a file made public
 /// shows at once); a CDN may keep serving its copy of a file that stopped being public for up to
 /// `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).
@@ -163,20 +163,31 @@ async fn serve_public(
     // Khách CHỈ lấy từ token, không từ request (tên miền, header `Autoxide-Tenant`, credential, `Origin`): câu trả lời
     // chỉ phụ thuộc URL, nên cache dùng chung (CDN, khoá theo URL) không bao giờ trả bản của khách này cho request kia.
     // Token không tiền tố là khách mặc định. Token sai dạng, nêu khách không có / không phục vụ: như không công khai.
-    let resolved = public.tenants.resolve_link_token(&PUBLIC_FILE_REASON, None, token).await?;
-    let (tenant, raw) = resolved.ok_or_else(public_file_not_found)?;
-    let id = Uuid::try_parse(raw).map_err(|_| public_file_not_found())?;
-    // Mỗi file đúng một địa chỉ (dạng UUID chuẩn; khách mặc định không tiền tố), như `public_url_of` cấp: không có bản
-    // sao dưới địa chỉ khác mà thôi công khai / xoá cache CDN bỏ sót.
-    if link_token(&tenant, &id.hyphenated().to_string()) != token {
+    let mut tenants = public
+        .tenants
+        .link_tenants(&PUBLIC_FILE_REASON, None, token)?
+        .ok_or_else(public_file_not_found)?;
+    let id = Uuid::try_parse(tenants.raw()).map_err(|_| public_file_not_found())?;
+    // Mỗi khách cấp cho một file đúng một địa chỉ (dạng UUID chuẩn; khách mặc định không tiền tố), như `public_url_of`:
+    // không có bản sao dưới cách viết khác mà thôi công khai / xoá cache CDN bỏ sót.
+    if address_token(tenants.issued_by(), id) != token {
         return Err(public_file_not_found());
     }
+    // Khách đầu tiên có dòng của file quyết định, kể cả khi file ở đó không (còn) công khai: file đã sang khách khác
+    // (tách / gộp) thì khách cấp địa chỉ không còn dòng nào.
+    let (tenant, file) = loop {
+        let tenant = tenants.next().await?.ok_or_else(public_file_not_found)?;
+        if let Some(file) = public.service.addressed(&tenant, tenants.issued_by(), id).await? {
+            break (tenant, file);
+        }
+    };
     // Không nhận `Range`: câu trả lời luôn là cả file (200 / 304), không có 206 / 416 mang `Cache-Control: public` mà
     // cache dùng chung giữ nhầm cho mọi người xem.
     let range = RangeRequest { head, ..RangeRequest::default() };
     let mut matched = None;
     let unchanged = none_match(request_headers, &mut matched);
-    let download = public.service.download_public(&tenant, id, variant, &range, unchanged).await?;
+    let download =
+        public.service.download_public(&tenant, file, variant, &range, unchanged).await?;
     let inline =
         download.as_ref().is_some_and(|download| shown_inline(&download.served.content_type));
     let reply = reply(download, matched, "public, no-cache", false)?;
@@ -206,7 +217,8 @@ pub(crate) fn tools(service: &Arc<FileService>) -> Vec<Tool> {
             "Make a file public: anyone may download it at the returned `url` without signing in (for images on \
              a website). The address stays the same when made public again. Needs `files.share`, \
              `files.share_permanent` and seeing the file (`files.upload` for your own, `files.manage` for \
-             anyone's); the file must be cleared by the virus scan.",
+             anyone's); the file must be cleared by the virus scan and not hidden with a record it is attached to \
+             (`files.file_withheld`).",
             move |tenant: TenantContext, principal: Principal, input: FileId| {
                 let service = publish.clone();
                 async move {

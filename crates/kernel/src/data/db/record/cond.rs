@@ -273,6 +273,17 @@ pub(crate) fn uuids_in(
     LongList { column, kind: Kind::Uuid, values }.render(Some(backend))
 }
 
+/// `column IN (values)` for `backend`, any number of texts in one parameter, like [`uuids_in`].
+pub(crate) fn texts_in(
+    backend: DbBackend,
+    column: &str,
+    values: impl IntoIterator<Item = String>,
+) -> sea_query::Condition {
+    let column = sea_query::Expr::col(sea_query::Alias::new(column));
+    let values = values.into_iter().map(sea_query::Value::from).collect();
+    LongList { column, kind: Kind::Text, values }.render(Some(backend))
+}
+
 impl LongList {
     fn render(self, backend: Option<DbBackend>) -> sea_query::Condition {
         let element = match (backend, self.kind) {

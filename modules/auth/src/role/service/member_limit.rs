@@ -34,17 +34,37 @@ impl RoleService {
         if service {
             return change.await.map(|(value, _)| value);
         }
+        self.with_person_limit(tenant, user_id, will_hold, |_| change).await
+    }
+
+    /// Như [`with_member_limit`](Self::with_member_limit) khi bên gọi đã biết `user_id` không phải tài khoản dịch vụ
+    /// (đồng bộ SCIM đọc loại tài khoản theo lô). `change` nhận "lượt này đã giữ chỗ chưa": chưa giữ mà lúc ghi mới thấy
+    /// người đó không còn role nào thì `change` phải từ chối thay vì ghi vượt gói.
+    pub(super) async fn with_person_limit<T, C, F>(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        will_hold: bool,
+        change: C,
+    ) -> Result<T, Error>
+    where
+        C: FnOnce(bool) -> F,
+        F: std::future::Future<Output = Result<(T, bool), Error>>,
+    {
         let held = has_membership(tenant, user_id).await?;
         let reference = member_reference(user_id);
         let joining = !held && will_hold;
         if joining {
             self.entitlements.reserve(tenant.id(), &MEMBERS_LIMIT, 1, &reference).await?;
         }
-        let (value, changed) = match change.await {
+        let (value, changed) = match change(joining).await {
             Ok(done) => done,
             Err(error) => {
-                if joining {
-                    self.entitlements.release(tenant.id(), &MEMBERS_LIMIT, &reference).await?;
+                // Mã giữ chỗ dùng chung cho mọi lượt đổi của người này: lượt đồng thời có thể vừa cấp role và xác nhận
+                // đúng chỗ đó. Đối chiếu trạng thái thật (không giữ role thì trả chỗ), không trả mù. Lỗi gốc mới là thứ bên
+                // gọi cần; đối chiếu hỏng thì ghi log, job đối soát sửa.
+                if joining && let Err(settle) = self.settle_member(tenant, user_id).await {
+                    tracing::warn!(%user_id, error = %settle, "could not settle the member slot after a failed role change");
                 }
                 return Err(error);
             }

@@ -87,6 +87,14 @@ pub(crate) fn relocation() -> Relocation {
             // Rào nằm ở database nền tảng, theo ID khách: không theo dữ liệu khi tách / gộp.
             "auth_tenant_guardrails",
         ])
+        .follow_jobs(crate::invitation::SEND_INVITATION, "invitation_id", "auth_invitation")
+        .follow_jobs(crate::email_report::SEND_EMAIL_CHANGED, "user_id", "auth_user")
+        // Thư đăng nhập, đặt lại mật khẩu, yêu cầu vào hỗ trợ: token và yêu cầu của chúng không sang khách nào.
+        .ephemeral_jobs(&[
+            crate::reset::SEND_RESET,
+            crate::login_link::SEND_LOGIN_LINK,
+            crate::support::requests::OPEN_APPROVAL,
+        ])
         .sealed("auth_totp", "secret", "auth.totp_secret", "id")
         .sealed("auth_oidc_provider", "client_secret", "auth.oidc_client_secret", "id")
 }

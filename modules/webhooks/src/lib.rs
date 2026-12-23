@@ -130,7 +130,9 @@ impl Module for WebhooksModule {
                 .sealed("webhooks_endpoint", "secret", "webhooks.endpoint_secret", "id")
                 .sealed("webhooks_endpoint", "previous_secret", "webhooks.endpoint_secret", "id")
                 .sealed("webhooks_endpoint", "headers", headers::HEADERS_PURPOSE, "id")
-                .follow("webhooks_attempt", "delivery_id", "webhooks_delivery"),
+                .follow("webhooks_attempt", "delivery_id", "webhooks_delivery")
+                // Lần gửi đang chờ thử lại đi cùng dòng của nó; lúc gửi còn xét lại chủ và trạng thái của endpoint.
+                .follow_jobs(SEND_KIND, "delivery_id", "webhooks_delivery"),
         )
     }
 

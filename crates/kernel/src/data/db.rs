@@ -169,10 +169,10 @@ pub use handle::{
 pub(crate) use handle::{Raw, Via};
 pub(crate) use newest::BINDS_PER_STATEMENT;
 pub use query::{Find, HasId, Queries, Sub};
-pub(crate) use record::uuids_in;
 pub use record::{
     Agg, Col, Cond, Expr, Global, Record, Selection, Tenant, count, count_distinct, max, min, sum,
 };
+pub(crate) use record::{texts_in, uuids_in};
 pub(crate) use sql::SqlQueries;
 pub use trash::SoftDelete;
 pub use value::{DbValue, Row, TenantKey, Text, Value};

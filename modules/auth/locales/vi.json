@@ -322,7 +322,7 @@
   "text:A SCIM token was revoked; the identity provider using it is refused from now on.": "Một token SCIM bị thu hồi; hệ thống danh tính dùng nó bị từ chối từ nay.",
   "auth.scim_group_not_found": "Không có nhóm SCIM `{id}`.",
   "auth.scim_mapping_not_found": "Không có luật ánh xạ nhóm SCIM `{id}`.",
-  "auth.scim_link_changed": "Email hay liên kết SCIM của tài khoản đổi trong lúc đồng bộ role; hãy gửi lại request.",
+  "auth.scim_link_changed": "Email, liên kết SCIM, nhóm hay role của tài khoản đổi trong lúc đồng bộ role; hãy gửi lại request.",
   "auth.scim_member_email_changed": "Email của người dùng `{user_id}` không còn là email bạn đã duyệt: nó vừa đổi. Hãy xem lại tài khoản và duyệt với email hiện tại nếu bạn bảo lãnh cho nó.",
   "auth.scim_member_not_found": "Người dùng `{user_id}` không phải thành viên của nhóm SCIM `{group_id}`.",
   "auth.scim_mapping_taken": "Nhóm này đã cấp role này ở nút này rồi.",

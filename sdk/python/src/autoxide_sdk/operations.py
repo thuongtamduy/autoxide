@@ -3539,7 +3539,7 @@ class Operations:
         `ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts
         from its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG
         and HTML included, as `attachment` (an `<img src>` still shows an SVG). Always with `X-Content-Type-Options:
-        nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the trash, deleted, of another
+        nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, hidden with its record, in the trash, deleted, of another
         tenant or not cleared by the virus scan answers `404` alike, with `Cache-Control: no-store` (a file made public
         shows at once); a CDN may keep serving its copy of a file that stopped being public for up to
         `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).
@@ -3751,7 +3751,8 @@ class Operations:
         website (profile pictures, menu icons, product images). The address stays the same when the file is made public
         again, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing
         the file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be
-        made public. Moving the file to the trash or a virus found in it ends it. Making a public file public again
+        made public, and not one hidden with a record it is attached to (`withheld_at` of the file). Moving the file to the
+        trash or a virus found in it ends it, and so may the module whose record holds it (the record was deleted). Making a public file public again
         changes nothing. Emits `files.file_published`.
         """
         return cast(
@@ -6652,7 +6653,8 @@ class Operations:
         `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
         mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
         recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. After a split or a
+        merge of that tenant it applies at every tenant that has the account. Works while the
         tenant is read-only: a person may refuse mail at any time. Only POST: a link
         scanner that GETs the address unsubscribes nobody.
         """

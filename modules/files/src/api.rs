@@ -5,11 +5,13 @@
 //! - the [`Files`] trait: reads a file a user uploaded through `/api/v1/files`, under exactly the viewing
 //!   rule of `files` (the file owner or `files.manage`). Other modules use it to receive a file a user
 //!   uploaded (e.g. `catalog` copies the file of a digital good into its own place) without reading the
-//!   `files_file` table. It also gives the public addresses of files made public, which needs no permission on them
-//!   ([`Files::public_urls`]);
+//!   `files_file` table. It also gives the public addresses of files made public, with the sizes an image
+//!   comes in, which needs no permission on them ([`Files::public_files`]);
 //! - the [`Attachments`] trait: links a file to a record of another module ([`RecordKey`], e.g.
 //!   `orders.order:0190…`), lists and opens the files of one record. The owning module checks the caller's access to
 //!   its record; `files` never grants access from a record key alone;
+//! - [`RecordFiles`]: the owning module stops the files on its records from being public (a deleted record, a takedown, a
+//!   person's request), for good or until it shows them again;
 //! - the [`Scanner`] trait: a virus scanner a module (often in another repository) plugs into `files`, e.g. a
 //!   ClamAV or cloud-scanner connector. `files` uses it if present, see [`Scanner`].
 //!
@@ -21,6 +23,8 @@ use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::event::Outbox;
+use autoxide_kernel::module::Later;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
@@ -99,26 +103,101 @@ pub trait Files: Send + Sync {
         id: Uuid,
     ) -> Result<OpenedFile, Error>;
 
-    /// The public addresses of those of the files `ids` that tenant `tenant` serves publicly now: made public with
-    /// `PUT /api/v1/files/{id}/public`, not in the trash, cleared by the virus scan. Any other id (missing, of another
-    /// tenant, not public, …) is simply absent from the answer, with no reason given.
+    /// Those of the files `ids` that tenant `tenant` serves publicly now, with their public addresses: made public with
+    /// `PUT /api/v1/files/{id}/public`, not in the trash, not hidden with a record, cleared by the virus scan. Any other
+    /// id (missing, of another tenant, not public, …) is simply absent from the answer, with no reason given.
+    ///
+    /// An image also tells its width and height and the thumbnails it has, enough to write a `srcset`: see
+    /// [`PublicFile`]. Any other type of file has its address only.
     ///
     /// Needs no permission on the files, because the address is public: a module may call it for a reviewer who only
-    /// holds that module's permissions, or from a public endpoint. One query for the whole batch; at most 200 different
-    /// ids, more is a validation error on field `ids`.
+    /// holds that module's permissions, or from a public endpoint. At most two queries for the whole batch, whatever its
+    /// size; at most 200 different ids, more is a validation error on field `ids`.
     ///
-    /// Anyone downloads the file at its address without signing in (`GET /api/v1/files/public/{token}`; add
-    /// `?variant=<size>` for an image thumbnail). The address depends only on the tenant and the file id: it stays the
-    /// same when the file is made public again, so a module may store it with its record (an article's cover image,
-    /// a product photo). It is absolute when the server has a public URL (`AUTOXIDE_HTTP_PUBLIC_URL`), otherwise
-    /// relative to the API (it starts with `/api/v1/`). The answer may lag a moment behind a change made just before;
-    /// the public address itself always follows the latest state. The status of the tenant is not looked at: while
-    /// a tenant is not served (suspended, in maintenance), its addresses answer `404`.
-    async fn public_urls(
+    /// Anyone downloads the file, and its thumbnails, without signing in (`GET /api/v1/files/public/{token}`). The
+    /// address of a file depends only on the tenant and the file id: it stays the same when the file is made public
+    /// again, and it follows a file that goes to another tenant in a split or merge. Still ask again when you answer
+    /// instead of storing it with the record: after a split that copies the file, a stored address names the copy of the
+    /// other tenant. Do not store the thumbnails either: they are made in the background, moments after the upload. Addresses
+    /// are absolute when the server has a public URL (`AUTOXIDE_HTTP_PUBLIC_URL`), otherwise relative to the API (they
+    /// start with `/api/v1/`). The answer may lag a moment behind a change made just before; the public addresses
+    /// themselves always follow the latest state. The status of the tenant is not looked at: while a tenant is not
+    /// served (suspended, in maintenance), its addresses answer `404`.
+    async fn public_files(
         &self,
         tenant: &TenantContext,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, Error>;
+    ) -> Result<HashMap<Uuid, PublicFile>, Error>;
+}
+
+/// A file anyone may download, from [`Files::public_files`].
+///
+/// ```
+/// use autoxide_files::api::PublicFile;
+///
+/// /// `srcset` of an image; `None` when only its `src` can be given.
+/// fn srcset(image: &PublicFile) -> Option<String> {
+///     let original = Some(format!("{} {}w", image.url, image.width?));
+///     let smaller = image.thumbnails.iter().map(|one| format!("{} {}w", one.url, one.width));
+///     Some(smaller.chain(original).collect::<Vec<_>>().join(", "))
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PublicFile {
+    /// The public address of the file itself.
+    pub url: String,
+    /// Width of the image in pixels, as shown (after the rotation its EXIF data asks for). `None`, always together with
+    /// `height`: not an image, or not known: not processed yet, stored before the server kept it, unreadable, a type
+    /// that gets no thumbnails, larger than 64 MiB, or thumbnails are turned off.
+    pub width: Option<u32>,
+    /// Height of the image in pixels, as shown. See `width`.
+    pub height: Option<u32>,
+    /// The thumbnails that exist now, narrowest first, all smaller than the image. Empty for a small or animated image,
+    /// when the storage quota was full, and for a file that is not an image.
+    pub thumbnails: Vec<PublicThumbnail>,
+}
+
+impl PublicFile {
+    /// A public file with its address only (for fakes in other modules' tests).
+    pub fn new(url: impl Into<String>) -> Self {
+        PublicFile { url: url.into(), width: None, height: None, thumbnails: Vec::new() }
+    }
+
+    /// Sets the width and height of the image.
+    #[must_use]
+    pub fn with_dimensions(mut self, width: u32, height: u32) -> Self {
+        (self.width, self.height) = (Some(width), Some(height));
+        self
+    }
+
+    /// Sets the thumbnails, in any order: they are kept narrowest first.
+    #[must_use]
+    pub fn with_thumbnails(mut self, mut thumbnails: Vec<PublicThumbnail>) -> Self {
+        // Ảnh rất hẹp: hai cỡ có thể cùng chiều rộng sau khi làm tròn, xếp tiếp theo chiều cao.
+        thumbnails.sort_by_key(|one| (one.width, one.height));
+        self.thumbnails = thumbnails;
+        self
+    }
+}
+
+/// A smaller version of a public image, see [`PublicFile::thumbnails`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PublicThumbnail {
+    /// Its public address: opens and closes together with the image's own.
+    pub url: String,
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+}
+
+impl PublicThumbnail {
+    /// A thumbnail (for fakes in other modules' tests).
+    pub fn new(url: impl Into<String>, width: u32, height: u32) -> Self {
+        PublicThumbnail { url: url.into(), width, height }
+    }
 }
 
 /// Longest record key, in characters.
@@ -235,8 +314,7 @@ impl std::fmt::Display for RecordKey {
 ///
 /// - A file moved to the trash disappears from [`list`](Self::list) / [`open`](Self::open) and comes back when
 ///   restored; a file deleted for good loses its links.
-/// - When the record goes away — deleted by a person, or erased with its user's personal data — call
-///   [`detach_record`](Self::detach_record) (the owning module's duty: otherwise its files stay attached). A
+/// - When the record is deleted for good, call [`RecordFiles::withdraw`] (the owning module's duty: otherwise its files stay attached, and public if they were). A
 ///   module that declares a [`ResourceChange::Removed`](autoxide_kernel::unstable::resource::ResourceChange)
 ///   lifecycle event for its kind gets this done by `files` when the event is delivered. The files stay with their
 ///   uploaders; a file whose uploader's account was deleted and that no record holds any more goes to the trash
@@ -259,8 +337,9 @@ pub trait Attachments: Send + Sync {
         file_id: Uuid,
     ) -> Result<FileInfo, Error>;
 
-    /// Removes the link between `record` and file `file_id`; `principal` is recorded as who did it. Not linked: not
-    /// an error.
+    /// Removes the link between `record` and file `file_id`, as an ordinary edit of the record; `principal` is recorded
+    /// as who did it. Not linked: not an error. A public file stays public: to stop that too, use
+    /// [`RecordFiles::withdraw`].
     async fn detach(
         &self,
         tenant: &TenantContext,
@@ -268,14 +347,6 @@ pub trait Attachments: Send + Sync {
         record: &RecordKey,
         file_id: Uuid,
     ) -> Result<(), Error>;
-
-    /// Removes every link of `record` (the record was deleted); answers how many there were.
-    async fn detach_record(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        record: &RecordKey,
-    ) -> Result<u64, Error>;
 
     /// One page of the files attached to `record` (not in the trash), by file id (`desc`: newest first).
     async fn list(
@@ -295,6 +366,129 @@ pub trait Attachments: Send + Sync {
         file_id: Uuid,
     ) -> Result<OpenedFile, Error>;
 }
+
+/// Which files of a record a [`RecordFiles`] call is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Which<'a> {
+    /// Every file attached to the record.
+    All,
+    /// Only these, among the files attached to the record.
+    Only(&'a [Uuid]),
+}
+
+impl Which<'_> {
+    pub(super) fn includes(&self, id: Uuid) -> bool {
+        match self {
+            Which::All => true,
+            Which::Only(ids) => ids.contains(&id),
+        }
+    }
+}
+
+/// What [`RecordFiles::withdraw`] or [`RecordFiles::hide`] did. "Public" is: anyone downloads the file without signing
+/// in, at its public address or with a share link.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Stopped {
+    /// Files that were public until this call and no longer are. A repeated call finds nothing left to stop: empty.
+    pub stopped: Vec<Uuid>,
+    /// Files of the record left public because another record holds them. To take one down all the same, name it in
+    /// [`RecordFiles::hide`] ([`Which::Only`]), before withdrawing it. It stays public until its last record withdraws it:
+    /// [`Attachments::detach`] does not end it.
+    pub still_public: Vec<Uuid>,
+    /// Files named in [`Which::Only`] that are not attached to the record: nothing was done to them.
+    pub not_attached: Vec<Uuid>,
+}
+
+/// What [`RecordFiles::show`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Shown {
+    /// Files that are public again.
+    pub reopened: Vec<Uuid>,
+    /// Files still not public because another record keeps them hidden.
+    pub still_hidden: Vec<Uuid>,
+    /// Files named in [`Which::Only`] that are not attached to the record: nothing was done to them.
+    pub not_attached: Vec<Uuid>,
+}
+
+/// How a module stops the files on ITS OWN records from being public, for good ([`withdraw`](Self::withdraw)) or until
+/// further notice ([`hide`](Self::hide), [`show`](Self::show)): the record was deleted, hidden after a complaint or an
+/// authority's order, or a person asked for their data to be erased.
+///
+/// Build it once from the module's context and keep it in the service: [`new`](Self::new) in `Module::start`,
+/// [`dormant`](Self::dormant) in `Module::dormant`.
+///
+/// ```no_run
+/// # use autoxide_files::api::{RecordFiles, RecordKey, Which};
+/// # use autoxide_kernel::{error::Error, event::Actor, module::StartContext, tenancy::TenantContext};
+/// # async fn example(context: &mut StartContext<'_>, tenant: &TenantContext, id: uuid::Uuid) -> Result<(), Error> {
+/// let files = RecordFiles::new(context); // in `start`
+///
+/// // An order to take the article down: its files stop being public, and come back with `show`.
+/// let article = RecordKey::new("blog.article", id)?;
+/// let result = files.hide(tenant, Actor::system(), &article, Which::All).await?;
+/// // Another record uses these too. The order covers them as well: name them.
+/// files.hide(tenant, Actor::system(), &article, Which::Only(&result.still_public)).await?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// Rules:
+///
+/// - **Only the module's own records** (`<module>.…` of the module whose context built it; another record is an internal
+///   error) and only files attached to them, in the tenant given. The caller needs no permission on the files, so **the
+///   module checks first that the caller may do this to its record** (and to the record's organization unit).
+/// - `actor` is who the audit log names: `Actor::from(&principal)`, or `Actor::system()` in a job or an event receiver.
+/// - Each call is one transaction of its own; never call it inside a write transaction of the module. So the module's change
+///   may commit and this call still fail (a crash, the database away). Make the change bring the call with it: queue a job
+///   in the SAME transaction (`JobQueue::enqueue(&transaction, …)`), retried until it succeeds. To act without waiting for
+///   the worker, also call it right after the commit.
+/// - **That job carries the record's id, not the call to make.** Its handler reads the record as it is now and brings the
+///   files in line: deleted for good, `withdraw`; hidden for any reason or in the trash, `hide`; otherwise `show`, then
+///   read the record once more and `hide` if it was hidden meanwhile. A late or repeated job then never reopens a record
+///   hidden since.
+/// - A record has one hidden state per file, whatever the reasons: restoring a record from the trash must not `show` it
+///   while a complaint still hides it. Its files may also be left alone while it is in the trash.
+/// - For a deletion, a `Removed` event (`Manifest::resource_events`) does the same as `withdraw` with no job. Emit it when
+///   the record is deleted for good, not when it goes to the trash.
+/// - After `attach`, read the record again: if it was deleted or hidden meanwhile, `withdraw` or `hide`.
+/// - It works while the tenant is read-only. The kernel refuses the request, job or event before the module's code runs,
+///   so mark the route, tool, job or subscription `allowed_while_read_only()`, for what the law requires only; `show` is
+///   ordinary work.
+/// - **A file its uploader made public on their own, even before it was attached, is taken down too**: attaching it puts it
+///   in the record's hands. The audit log says why (`files.file_unpublished` with `reason` `record` and the record).
+///   Someone who still may (`files.share_permanent`) can make a withdrawn file public again at the same address; a hidden
+///   file cannot be made public or shared by link (`409 files.file_withheld`).
+/// - A record whose id is a user's own id (`hr.employee:<user id>`) is withdrawn by `files` when that account is deleted.
+///   Do not do it again from an account-deletion handler: the events would name the deleted user.
+/// - While a file is hidden, attaching it to another record does not make it public, and removing the record that hides it
+///   ends its publication for good, unless another hidden record that already held the file can still show it (and the
+///   file was not hidden by name). Any holder counts as "another record" for [`Which::All`], a complaint that has the
+///   file as evidence too: read [`Stopped::still_public`].
+/// - Events: `files.file_unpublished`, `files.file_hidden`, `files.file_shown`, besides `files.file_detached`.
+///
+/// How soon the file is out of reach:
+///
+/// - From this server at once, thumbnails included: `404`. Browsers ask again before showing their copy.
+/// - A CDN in front may serve its copy for up to `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS`, plus 5 minutes while it
+///   revalidates. For a faster end purge it at the CDN: take the addresses, thumbnails included, from
+///   [`Files::public_files`] before the call.
+/// - Signed download addresses given to people who may see the file keep working until they expire
+///   (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default).
+/// - The uploader and `files.manage` still see the file. To delete its content, delete the file.
+#[derive(Debug, Clone)]
+pub struct RecordFiles {
+    // Module mà context đã nêu tên: chỉ bản ghi của module này.
+    pub(super) module: &'static str,
+    // Điền khi mọi module đã khởi động; rỗng: chính `files` đang tắt.
+    pub(super) outbox: Later<FilesOutbox>,
+}
+
+// Outbox của `files`, `files` công bố cho `RecordFiles` dựng ở module khác. Kiểu riêng tư: ngoài crate không gọi tên được,
+// nên không ai ghi event của `files` bằng đường này.
+pub(super) struct FilesOutbox(pub(super) Outbox);
 
 /// A virus scanner that another module plugs into `files`.
 ///

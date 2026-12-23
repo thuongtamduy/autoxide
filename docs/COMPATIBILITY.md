@@ -215,7 +215,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |
 | `autoxide_kernel::program` | `name`, `command` (the running program's name in messages that name a command) |
-| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `RequestDomain` (the tenant's own domain a request came through), `Relocation` with `OnSplit` and `CombineRow` (how the module's tables travel on a split or merge), `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`; links in mail: `link_token`, `split_link_token`, `OptionalTenant`, `TenantDirectory` (`resolve_link_token`, `ensure_writable`), `SiteLinks` (`link`) |
+| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `RequestDomain` (the tenant's own domain a request came through), `Relocation` with `OnSplit` and `CombineRow` (how the module's tables and waiting jobs travel on a split or merge), `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`; links in mail: `link_token`, `split_link_token`, `OptionalTenant`, `TenantDirectory` (`resolve_link_token`, `link_tenants` with `LinkTenants`, `ensure_writable`), `SiteLinks` (`link`) |
 | `autoxide_kernel::mail` | `Mailer` (`send`, `send_in`), `Mail`, `MailPriority`, `MailTemplate`, `Rendered`, `DELIVERY_FAILED` |
 | `autoxide_kernel::public_url` | `PublicUrl` (`base`, `link`) |
 | `autoxide_kernel::{privacy, version, time, currency, secret}` | `PersonalData`, people without an account (`Subject`, `SubjectData`, `SubjectConsents` and the types it takes), `DataProcessors` (`Processor`), retention (`RetentionPolicy`, `DataCategory`, `Keep`), masking personal fields (`MASK`, `mask_email`, `mask_phone`, `mask_text`, `mask_url`, `SensitiveReads`); ETags (`IfMatch`, `Masked`); `Timestamp`, `Date`, `Duration`, `TimeZone`, `DateTime`, `TimeOfDay`, `Weekday`, `TimeUnit`, `Precision`, `ParseError`; `Currency`, `CURRENCIES`; `SecretKey`, `Sealer`, `is_sealed` |
@@ -224,13 +224,13 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::{database, graphql}` | `Database` (the handle a test gets from `TestDatabase::connect`; opening one is internal); `Relation` (`Manifest::graphql`) |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fake users (`FakeUsers`), the fakes of stable contracts (`FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `relocation_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
 | `autoxide` | `Autoxide` |
-| `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_urls`), `FileInfo`, `OpenedFile`, `Attachments` (`attach`, `detach`, `detach_record`, `list`, `open`), `RecordKey`, `Scanner`, `ScanVerdict`, `ScanError` |
+| `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_files`), `FileInfo`, `OpenedFile`, `PublicFile`, `PublicThumbnail`, `Attachments` (`attach`, `detach`, `list`, `open`), `RecordKey`, `RecordFiles` (`new`, `dormant`, `withdraw`, `hide`, `show`) with `Which`, `Stopped`, `Shown`, `Scanner`, `ScanVerdict`, `ScanError` |
 
 The table is the promise, whatever path an item has today. Everything else public in `autoxide-kernel` and
 `autoxide-testkit` is **unstable** (see [Contract tiers](#contract-tiers-of-the-rust-api)). The Rust `api` of a module
 crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events — with
 one exception: `autoxide_files::api` (above), which business modules in other repositories call to read uploaded files,
-attach files to their records and get the public addresses of files.
+attach files to their records, get the public addresses of files and stop the files on their records from being public.
 The list is [`xtask/stable-surface.txt`](../xtask/stable-surface.txt), enforced by `cargo xtask stable-signatures`: a
 new `pub` item outside it fails the gate; signatures are checked for listed items.
 
@@ -340,9 +340,9 @@ A module reaches its handed tenant's data through `tenant.db()` and its own cont
   `TenantDirectory` (`open_other_tenant`, `platform_tenant`, `every_tenant`, `every_database`,
   `shared_file_store`, `every_file_store`: feature `unstable`), from `context.kernel::<TenantDirectory>()` or
   `DormantContext::tenants()`;
-- the tenant named by the token of a link: `TenantDirectory::resolve_link_token` (stable). It opens whichever
-  tenant the token names, so in power it equals opening a tenant by ID: safe only because the module proves the raw part
-  of the token in that tenant before it reads or writes anything else. Check that when reviewing a module that uses it.
+- the tenant named by the token of a link: `TenantDirectory::resolve_link_token`, and `link_tenants`, which also gives the
+  tenants that received its data in a split or merge (stable). They open whichever tenant the token names, so in power it equals opening a tenant by ID: safe only because the module proves the raw part
+  of the token in that tenant before it reads or writes anything else. Check that when reviewing a module that uses them.
 
 A `CrossTenant` reason (`autoxide_kernel::tenancy::CrossTenant`: key `<module>.<reason>` and a sentence) must be
 declared in `Manifest::cross_tenant`; an undeclared reason is refused at call time, and every use is counted in

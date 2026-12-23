@@ -48,6 +48,7 @@ use crate::tenancy::directory::DeclaredReasons;
 
 pub(crate) use claim::ClaimedJob;
 pub(crate) use claim::{ClaimRequest, claim_for};
+pub(crate) use execute::MERGED;
 pub(crate) use queue::JobRecord;
 pub use queue::{EnqueueOptions, JobQueue, JobStatus};
 pub(crate) use worker::{DEFAULT_MAX_ATTEMPTS, Worker};
