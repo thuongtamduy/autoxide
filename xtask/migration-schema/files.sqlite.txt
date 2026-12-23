@@ -346,3 +346,79 @@
     index files_file_tenant_trash_idx (tenant_id, id)
     index files_file_trash_idx (tenant_id, owner_id, id, deleted_at)
     index files_file_type_idx (tenant_id, content_type, id)
+
+## m0007_withheld_files
+~ table files_attachments
+    column tenant_id uuid_text NOT NULL
+    column record varchar(200) NOT NULL
+    column file_id uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column hidden varchar(10) NULL
+    UNIQUE index (auto) (tenant_id, record, file_id)
+    index files_attachments_file_idx (tenant_id, file_id, record)
+~ table files_file
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column owner_id uuid_text NOT NULL
+    column name varchar(255) NOT NULL
+    column content_type varchar(255) NOT NULL
+    column size integer NOT NULL
+    column sha256 varchar(64) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column scan_status varchar(16) NOT NULL
+    column scan_threat varchar(255) NULL
+    column scanned_at timestamp_with_timezone_text NULL
+    column scan_id uuid_text NULL
+    column deleted_at timestamp_with_timezone_text NULL
+    column deleted_by uuid_text NULL
+    column updated_at timestamp_with_timezone_text NOT NULL DEFAULT '1970-01-01T00:00:00+00:00'
+    column search_text varchar NOT NULL DEFAULT ''
+    column published_at timestamp_with_timezone_text NULL
+    column withheld_at timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    index files_file_created_idx (tenant_id, created_at, id)
+    index files_file_owner_created_idx (tenant_id, owner_id, created_at, id)
+    index files_file_owner_idx (tenant_id, owner_id, id)
+    index files_file_owner_scan_idx (tenant_id, owner_id, scan_status, id)
+    index files_file_owner_type_idx (tenant_id, owner_id, content_type, id)
+    index files_file_scan_idx (tenant_id, scan_status, id)
+    index files_file_scan_sweep_idx (scan_status, scan_id)
+    index files_file_tenant_idx (tenant_id, id)
+    index files_file_tenant_trash_idx (tenant_id, id)
+    index files_file_trash_idx (tenant_id, owner_id, id, deleted_at)
+    index files_file_type_idx (tenant_id, content_type, id)
+
+## m0009_image_dimensions
+~ table files_file
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column owner_id uuid_text NOT NULL
+    column name varchar(255) NOT NULL
+    column content_type varchar(255) NOT NULL
+    column size integer NOT NULL
+    column sha256 varchar(64) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column scan_status varchar(16) NOT NULL
+    column scan_threat varchar(255) NULL
+    column scanned_at timestamp_with_timezone_text NULL
+    column scan_id uuid_text NULL
+    column deleted_at timestamp_with_timezone_text NULL
+    column deleted_by uuid_text NULL
+    column updated_at timestamp_with_timezone_text NOT NULL DEFAULT '1970-01-01T00:00:00+00:00'
+    column search_text varchar NOT NULL DEFAULT ''
+    column published_at timestamp_with_timezone_text NULL
+    column withheld_at timestamp_with_timezone_text NULL
+    column width integer NULL
+    column height integer NULL
+    UNIQUE index (auto) (id)
+    index files_file_created_idx (tenant_id, created_at, id)
+    index files_file_owner_created_idx (tenant_id, owner_id, created_at, id)
+    index files_file_owner_idx (tenant_id, owner_id, id)
+    index files_file_owner_scan_idx (tenant_id, owner_id, scan_status, id)
+    index files_file_owner_type_idx (tenant_id, owner_id, content_type, id)
+    index files_file_scan_idx (tenant_id, scan_status, id)
+    index files_file_scan_sweep_idx (scan_status, scan_id)
+    index files_file_tenant_idx (tenant_id, id)
+    index files_file_tenant_trash_idx (tenant_id, id)
+    index files_file_trash_idx (tenant_id, owner_id, id, deleted_at)
+    index files_file_type_idx (tenant_id, content_type, id)

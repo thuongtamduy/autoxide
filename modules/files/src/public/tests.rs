@@ -1,7 +1,7 @@
 //! Test của file công khai (cả hai database): đánh dấu cần `files.share` + `files.share_permanent` và quyền xem file;
 //! người không đăng nhập tải ở địa chỉ ổn định, header an toàn và cache công khai; thôi công khai / thùng rác / chưa quét
 //! sạch / khách khác / token sai đều 404 cùng một mã; gọi lại an toàn, đánh dấu đồng thời chỉ một event; tool MCP; hàm
-//! `Files::public_urls`; tải đọc bản mới nhất.
+//! `Files::public_files`; tải đọc bản mới nhất.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
@@ -13,7 +13,7 @@ use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::api::Files;
+use crate::api::{Files, PublicFile};
 use crate::entity::{FileRow, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING, SCAN_UNSCANNED};
 use crate::range::RangeRequest;
 use crate::testing::{no_limits, other_tenant, service, upload, upload_http};
@@ -363,10 +363,10 @@ async fn mark_public(tenant: &TenantContext, id: Uuid, scan: &str) {
     transaction.commit().await.unwrap();
 }
 
-/// `Files::public_urls`: lô trộn chỉ trả file đang được phục vụ công khai của đúng khách, không cần người gọi; ID khác
+/// `Files::public_files`: lô trộn chỉ trả file đang được phục vụ công khai của đúng khách, không cần người gọi; ID khác
 /// vắng mặt như nhau; ID trùng không sao; lô rỗng trả rỗng.
 #[tokio::test]
-async fn public_urls_chi_tra_file_dang_cong_khai() {
+async fn public_files_chi_tra_file_dang_cong_khai() {
     TestDatabase::run(async |test| {
         let (files, database) = service(test, no_limits()).await;
         let tenant = TenantContext::default_on(database.clone());
@@ -401,28 +401,30 @@ async fn public_urls_chi_tra_file_dang_cong_khai() {
         let mut batch = vec![first, private, stopped, trashed, marked, foreign, Uuid::now_v7()];
         batch.extend(unscanned);
         batch.extend([second, first]);
-        let urls = Files::public_urls(&*files, &tenant, &batch).await.unwrap();
+        let urls = Files::public_files(&*files, &tenant, &batch).await.unwrap();
         assert_eq!(urls.len(), 2, "{urls:?}");
         for id in [first, second] {
             // Khách mặc định: chỉ ID file, không tiền tố.
-            assert!(urls[&id].ends_with(&format!("/api/v1/files/public/{id}")), "{urls:?}");
+            assert!(urls[&id].url.ends_with(&format!("/api/v1/files/public/{id}")), "{urls:?}");
+            // Không phải ảnh: chỉ có địa chỉ.
+            assert_eq!(urls[&id], PublicFile::new(urls[&id].url.clone()));
         }
         // Khách kia chỉ thấy file của mình, địa chỉ mang tiền tố của nó.
-        let urls = Files::public_urls(&*files, &other, &batch).await.unwrap();
+        let urls = Files::public_files(&*files, &other, &batch).await.unwrap();
         let token = format!("t{}.{foreign}", other.id().as_uuid().simple());
         assert_eq!(urls.len(), 1, "{urls:?}");
-        assert!(urls[&foreign].ends_with(&format!("/api/v1/files/public/{token}")), "{urls:?}");
+        assert!(urls[&foreign].url.ends_with(&format!("/api/v1/files/public/{token}")), "{urls:?}");
 
-        assert!(Files::public_urls(&*files, &tenant, &[]).await.unwrap().is_empty());
+        assert!(Files::public_files(&*files, &tenant, &[]).await.unwrap().is_empty());
     })
     .await
     .unwrap();
 }
 
-/// `Files::public_urls`: tối đa 200 ID khác nhau; số truy vấn không đổi theo cỡ lô; lô rỗng hay quá giới hạn không chạm
+/// `Files::public_files`: tối đa 200 ID khác nhau; số truy vấn không đổi theo cỡ lô; lô rỗng hay quá giới hạn không chạm
 /// database.
 #[tokio::test]
-async fn public_urls_gioi_han_va_so_truy_van() {
+async fn public_files_gioi_han_va_so_truy_van() {
     TestDatabase::run(async |test| {
         // Qua app: `Files` do module công bố, trên database mà bộ đếm câu lệnh của test thấy.
         let app = app(test).await;
@@ -436,26 +438,29 @@ async fn public_urls_gioi_han_va_so_truy_van() {
             ids.push(Uuid::parse_str(&id).unwrap());
             given.insert(ids[ids.len() - 1], url);
         }
-        let (one, single) = test.statements(files.public_urls(&tenant, &ids[..1])).await;
+        let (one, single) = test.statements(files.public_files(&tenant, &ids[..1])).await;
         assert_eq!(one.unwrap().len(), 1);
         ids.resize_with(200, Uuid::now_v7);
         // ID trùng không tính vào giới hạn.
         ids.push(ids[0]);
-        let (many, full) = test.statements(files.public_urls(&tenant, &ids)).await;
+        let (many, full) = test.statements(files.public_files(&tenant, &ids)).await;
         // Đúng địa chỉ mà lệnh đánh dấu công khai đã trả.
-        assert_eq!(many.unwrap(), given);
+        let many = many.unwrap().into_iter().map(|(id, file)| (id, file.url));
+        assert_eq!(many.collect::<std::collections::HashMap<_, _>>(), given);
         assert_eq!(full.len(), single.len(), "{single:#?} {full:#?}");
         let queries = full.iter().filter(|sql| sql.contains("files_file")).count();
         assert_eq!(queries, 1, "{full:#?}");
+        let queries = full.iter().filter(|sql| sql.contains("files_variants")).count();
+        assert_eq!(queries, 1, "{full:#?}");
 
         ids.push(Uuid::now_v7());
-        let (refused, none) = test.statements(files.public_urls(&tenant, &ids)).await;
+        let (refused, none) = test.statements(files.public_files(&tenant, &ids)).await;
         let refused = refused.unwrap_err();
         assert_eq!(refused.code(), "validation_failed");
         let field = &refused.fields()[0];
         assert_eq!((field.field.as_str(), field.code.as_str()), ("ids", "too_many"));
         assert!(none.is_empty(), "{none:#?}");
-        let (empty, none) = test.statements(files.public_urls(&tenant, &[])).await;
+        let (empty, none) = test.statements(files.public_files(&tenant, &[])).await;
         assert!(empty.unwrap().is_empty() && none.is_empty(), "{none:#?}");
     })
     .await
@@ -548,6 +553,148 @@ async fn xoa_tai_khoan_nguoi_tai_len() {
         );
         let kept = files.download_public(&tenant, product.id, None, &whole, |_| false).await;
         assert!(kept.unwrap().is_some());
+    })
+    .await
+    .unwrap();
+}
+
+/// `(địa chỉ, rộng, cao)` của từng ảnh thu nhỏ, đúng thứ tự trả về.
+fn shapes(file: &PublicFile) -> Vec<(&str, u32, u32)> {
+    file.thumbnails.iter().map(|one| (one.url.as_str(), one.width, one.height)).collect()
+}
+
+/// `Files::public_files` của ảnh, từ lúc tải lên qua job tới địa chỉ: rộng / cao ảnh gốc theo hướng EXIF, các cỡ đang có
+/// xếp theo chiều rộng, địa chỉ nào cũng tải được không cần đăng nhập và đúng kích thước đã nêu; ảnh nhỏ, ảnh động chỉ có
+/// kích thước; số câu không theo số ảnh; ẩn hay thôi công khai thì mọi địa chỉ cùng đóng.
+#[tokio::test]
+async fn public_files_kich_thuoc_va_cac_co_cua_anh() {
+    use crate::variants::render::tests::{animated_gif, turned_jpeg};
+
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let files = app.api::<dyn Files>().unwrap();
+        let tenant = app.tenant("a").await.unwrap();
+        let mut ids = Vec::new();
+        for (name, kind, content) in [
+            ("wide.png", "image/png", png(1500, 900)),
+            ("turned.jpg", "image/jpeg", turned_jpeg(600, 300, 6)),
+            ("tiny.png", "image/png", png(40, 20)),
+            ("moving.gif", "image/gif", animated_gif(400, 300)),
+            ("broken.png", "image/png", PNG.to_vec()),
+        ] {
+            let id = uploaded(&app, "ada", name, kind, &content).await;
+            published(&app, &id).await;
+            ids.push(Uuid::parse_str(&id).unwrap());
+        }
+        // Job chưa chạy: có địa chỉ, kích thước chưa biết.
+        let early = files.public_files(&tenant, &ids).await.unwrap();
+        assert_eq!(early.len(), 5);
+        assert!(early.values().all(|file| file.width.is_none() && file.thumbnails.is_empty()));
+        let versions = |rows: Vec<FileRow>| rows.into_iter().map(|row| row.updated_at);
+        let mut before = Vec::new();
+        for id in &ids {
+            before.push(row(&app, &id.to_string()).await);
+        }
+        while app.run_jobs().await.unwrap() > 0 {}
+        let mut after = Vec::new();
+        for id in &ids {
+            after.push(row(&app, &id.to_string()).await);
+        }
+        // Ghi kích thước không đổi phiên bản (`ETag` / `If-Match`) của file.
+        assert!(versions(before).eq(versions(after)));
+
+        let (one, single) = test.statements(files.public_files(&tenant, &ids[..1])).await;
+        let (all, full) = test.statements(files.public_files(&tenant, &ids)).await;
+        assert_eq!(full.len(), single.len(), "{single:#?} {full:#?}");
+        let all = all.unwrap();
+        assert_eq!(one.unwrap()[&ids[0]], all[&ids[0]]);
+        let dimensions: Vec<_> = ids.iter().map(|id| (all[id].width, all[id].height)).collect();
+        assert_eq!(
+            dimensions,
+            [
+                (Some(1500), Some(900)),
+                (Some(300), Some(600)),
+                (Some(40), Some(20)),
+                (Some(400), Some(300)),
+                (None, None),
+            ]
+        );
+        let wide = &all[&ids[0]];
+        let url = |size: u32| format!("{}?variant={size}", wide.url);
+        let (small, large) = (url(256), url(1024));
+        assert_eq!(shapes(wide), [(small.as_str(), 256, 154), (large.as_str(), 1024, 614)]);
+        let turned = &all[&ids[1]];
+        assert_eq!(shapes(turned), [(format!("{}?variant=256", turned.url).as_str(), 128, 256)]);
+        assert!(ids[2..].iter().all(|id| all[id].thumbnails.is_empty()));
+
+        // Không đăng nhập: mỗi địa chỉ trả đúng ảnh đã nêu.
+        for (address, width, height) in [shapes(wide), shapes(turned)].concat() {
+            let got = app.get(address).send().await.unwrap();
+            assert_eq!(got.status_code(), StatusCode::OK, "{address}");
+            let image = image::load_from_memory(got.body()).unwrap();
+            assert_eq!((image.width(), image.height()), (width, height), "{address}");
+        }
+
+        // Khách khác không thấy gì.
+        let other = app.tenant("b").await.unwrap();
+        assert!(files.public_files(&other, &ids).await.unwrap().is_empty());
+
+        // Thôi công khai một ảnh, giữ lại một ảnh: vắng mặt, ảnh gốc và mọi cỡ cùng đóng.
+        let first = ids[0].to_string();
+        assert_eq!(unpublish(&app, "ada", &first).await.status_code(), StatusCode::NO_CONTENT);
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let update =
+            transaction.update::<FileRow>().set(FileRow::WITHHELD_AT, Some(Timestamp::now()));
+        assert_eq!(update.filter(FileRow::ID.eq(ids[1])).exec().await.unwrap(), 1);
+        transaction.commit().await.unwrap();
+        let left = files.public_files(&tenant, &ids).await.unwrap();
+        assert!(left.len() == 3 && !left.contains_key(&ids[0]) && !left.contains_key(&ids[1]));
+        for file in [wide, turned] {
+            for address in shapes(file).iter().map(|one| one.0).chain([file.url.as_str()]) {
+                assert_eq!(
+                    code(&app.get(address).send().await.unwrap()),
+                    not_public(),
+                    "{address}"
+                );
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Ảnh lưu từ trước khi có cột kích thước (đủ ảnh thu nhỏ, chưa có rộng / cao): trả ảnh thu nhỏ, kích thước để trống;
+/// lượt chạy sau của job điền kích thước mà không dựng lại ảnh thu nhỏ.
+#[tokio::test]
+async fn ghi_kich_thuoc_anh_goc() {
+    use crate::entity::VariantRow;
+
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = sharer(Uuid::now_v7());
+        let image = upload(&files, &tenant, &ada, "a.png", "image/png", &png(600, 400)).await;
+        files.publish(&tenant, &ada, image.id).await.unwrap();
+        files.make_variants(&tenant, image.id).await.unwrap();
+        let made = async || tenant.db().read_latest().find::<VariantRow>().all().await.unwrap();
+        let known = Files::public_files(&*files, &tenant, &[image.id]).await.unwrap();
+        assert_eq!((known[&image.id].width, known[&image.id].height), (Some(600), Some(400)));
+        let thumbnails = made().await;
+        assert_eq!(thumbnails.len(), 1);
+
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let old = transaction
+            .update::<FileRow>()
+            .set(FileRow::WIDTH, None::<i64>)
+            .set(FileRow::HEIGHT, None::<i64>);
+        old.filter(FileRow::ID.eq(image.id)).exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        let unknown = Files::public_files(&*files, &tenant, &[image.id]).await.unwrap();
+        assert_eq!((unknown[&image.id].width, unknown[&image.id].height), (None, None));
+        assert_eq!(unknown[&image.id].thumbnails, known[&image.id].thumbnails);
+        files.make_variants(&tenant, image.id).await.unwrap();
+        assert_eq!(Files::public_files(&*files, &tenant, &[image.id]).await.unwrap(), known);
+        assert_eq!(made().await, thumbnails);
     })
     .await
     .unwrap();

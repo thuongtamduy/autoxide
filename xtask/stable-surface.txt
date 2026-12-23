@@ -376,6 +376,8 @@ autoxide_files::module
 autoxide_files::api::Files
 autoxide_files::api::FileInfo
 autoxide_files::api::OpenedFile
+autoxide_files::api::PublicFile
+autoxide_files::api::PublicThumbnail
 autoxide_files::api::Attachments
 autoxide_files::api::RecordKey
 autoxide_files::api::RecordFiles

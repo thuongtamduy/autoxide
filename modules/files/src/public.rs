@@ -39,8 +39,9 @@ use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
+use crate::api::{PublicFile, PublicThumbnail};
 use crate::downloads::Download;
-use crate::entity::FileRow;
+use crate::entity::{FileRow, VariantRow};
 use crate::events;
 use crate::permissions::{FILES_SHARE, FILES_SHARE_PERMANENT};
 use crate::range::RangeRequest;
@@ -58,8 +59,8 @@ pub(crate) const PUBLIC_FILE_REASON: CrossTenant = CrossTenant::new(
 /// Đường dẫn (dưới gốc API) của địa chỉ công khai.
 const PUBLIC_PATH: &str = "/api/v1/files/public/";
 
-/// Số file (khác nhau) nhiều nhất một lần hỏi địa chỉ công khai; con số nêu trong hợp đồng `api::Files::public_urls`.
-const PUBLIC_URLS_MAX: usize = 200;
+/// Số file (khác nhau) nhiều nhất một lần hỏi; con số nêu trong hợp đồng `api::Files::public_files`.
+const PUBLIC_FILES_MAX: usize = 200;
 
 /// Trạng thái công khai của một file.
 pub(crate) struct Publication {
@@ -167,32 +168,58 @@ impl FileService {
         Ok(file)
     }
 
-    /// Địa chỉ công khai của những file trong `ids` mà khách `tenant` đang phục vụ công khai; ID khác vắng mặt, không
-    /// nêu lý do. Không cần người gọi: ai có địa chỉ cũng tải được. Một truy vấn cho cả lô.
-    pub(crate) async fn public_urls(
+    /// Những file trong `ids` mà khách `tenant` đang phục vụ công khai: địa chỉ, kích thước, các ảnh thu nhỏ đang có; ID
+    /// khác vắng mặt, không nêu lý do. Không cần người gọi: ai có địa chỉ cũng tải được. Nhiều nhất hai truy vấn cho cả
+    /// lô (file, rồi ảnh thu nhỏ của những file được trả).
+    pub(crate) async fn public_files(
         &self,
         tenant: &TenantContext,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, Error> {
+    ) -> Result<HashMap<Uuid, PublicFile>, Error> {
         // Nhiều bài dùng chung một ảnh là thường: bỏ ID trùng trước khi tính giới hạn.
         let ids: HashSet<Uuid> = ids.iter().copied().collect();
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        if ids.len() > PUBLIC_URLS_MAX {
+        if ids.len() > PUBLIC_FILES_MAX {
             return Err(Error::validation(vec![
                 FieldError::new("ids", "too_many", "must list at most {max} files")
-                    .with_param("max", PUBLIC_URLS_MAX),
+                    .with_param("max", PUBLIC_FILES_MAX),
             ]));
         }
         // `read()`: chỉ để trả về; địa chỉ tự kiểm bản mới nhất lúc tải (`download_public`).
-        let files =
-            tenant.db().read().find::<FileRow>().filter(FileRow::ID.is_in(ids)).all().await?;
-        Ok(files
-            .iter()
-            .filter(|file| served_publicly(file))
-            .map(|file| (file.id, self.public_url_of(tenant, file.id)))
-            .collect())
+        let read = tenant.db().read();
+        let mut files = read.find::<FileRow>().filter(FileRow::ID.is_in(ids)).all().await?;
+        files.retain(served_publicly);
+        if files.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut thumbnails: HashMap<Uuid, Vec<PublicThumbnail>> = HashMap::new();
+        let made: Vec<(Uuid, i64, i64, i64)> = read
+            .find::<VariantRow>()
+            .filter(VariantRow::FILE_ID.is_in(files.iter().map(|file| file.id)))
+            .select((VariantRow::FILE_ID, VariantRow::SIZE, VariantRow::WIDTH, VariantRow::HEIGHT))
+            .all()
+            .await?;
+        for (file, size, width, height) in made {
+            // Cùng cửa tải với ảnh gốc (`download_public`): mở và đóng cùng lúc với nó.
+            let url = format!("{}?variant={size}", self.public_url_of(tenant, file));
+            thumbnails.entry(file).or_default().push(PublicThumbnail::new(
+                url,
+                pixels(width)?,
+                pixels(height)?,
+            ));
+        }
+        let mut answer = HashMap::with_capacity(files.len());
+        for file in files {
+            let mut public = PublicFile::new(self.public_url_of(tenant, file.id));
+            if let (Some(width), Some(height)) = (file.width, file.height) {
+                public = public.with_dimensions(pixels(width)?, pixels(height)?);
+            }
+            let thumbnails = thumbnails.remove(&file.id).unwrap_or_default();
+            answer.insert(file.id, public.with_thumbnails(thumbnails));
+        }
+        Ok(answer)
     }
 
     /// Địa chỉ công khai của file `id` ở khách `tenant`: tuyệt đối khi máy chủ có địa chỉ công khai
@@ -229,6 +256,11 @@ fn served_publicly(file: &FileRecord) -> bool {
     file.published_at.is_some()
         && file.withheld_at.is_none()
         && crate::scan::ensure_downloadable(file).is_ok()
+}
+
+/// Số pixel đã lưu, ở kiểu của hợp đồng.
+fn pixels(stored: i64) -> Result<u32, Error> {
+    u32::try_from(stored).map_err(Error::internal)
 }
 
 fn snapshot(file: &FileRecord) -> events::PublicationSnapshot {

@@ -226,3 +226,26 @@ async fn cot_an_file_len_xuong_duoc() {
     .await
     .unwrap();
 }
+
+/// Migration `m0009`: ảnh có sẵn chưa biết kích thước; `down` gỡ hai cột, `up` lại chạy được (cả hai database). Vị trí
+/// tính theo tên: số thứ tự có thể bỏ trống.
+#[tokio::test]
+async fn cot_kich_thuoc_anh_len_xuong_duoc() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        let names = crate::migration::all();
+        let before = names.iter().position(|one| one.name() == "m0009_image_dimensions").unwrap();
+        migrator(before).up(&database).await.unwrap();
+        insert(&database, "logo.png", false).await;
+        let all = autoxide_testkit::all_tenants(&database);
+        let unknown = "SELECT COUNT(*) FROM files_file WHERE width IS NULL AND height IS NULL";
+        migrator(before + 1).up(&database).await.unwrap();
+        assert_eq!(all.read().sql(unknown).all::<(i64,)>().await.unwrap(), [(1,)]);
+        migrator(before + 1).down(&database, "files", 1).await.unwrap();
+        assert!(all.read().sql(unknown).all::<(i64,)>().await.is_err());
+        migrator(before + 1).up(&database).await.unwrap();
+        assert_eq!(all.read().sql(unknown).all::<(i64,)>().await.unwrap(), [(1,)]);
+    })
+    .await
+    .unwrap();
+}

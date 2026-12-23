@@ -89,7 +89,7 @@ impl Fixture {
         self.blog.show(&self.tenant, Actor::system(), record, which).await.unwrap()
     }
 
-    /// Người không đăng nhập mở được file ở địa chỉ công khai không; `Files::public_urls` phải nói cùng điều đó.
+    /// Người không đăng nhập mở được file ở địa chỉ công khai không; `Files::public_files` phải nói cùng điều đó.
     pub async fn open(&self, file: Uuid) -> bool {
         let whole = RangeRequest::default();
         let answer = self.files.download_public(&self.tenant, file, None, &whole, |_| false).await;
@@ -100,8 +100,8 @@ impl Fixture {
                 false
             }
         };
-        let urls = self.files.public_urls(&self.tenant, &[file]).await.unwrap();
-        assert_eq!(urls.contains_key(&file), open);
+        let public = self.files.public_files(&self.tenant, &[file]).await.unwrap();
+        assert_eq!(public.contains_key(&file), open);
         open
     }
 

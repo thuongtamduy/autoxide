@@ -45,6 +45,11 @@ pub(crate) struct FileRow {
     /// giữ nó đang bị ẩn (`takedown.rs`). `None`: không bị giữ lại. Tính sẵn từ liên kết, dưới khoá dòng file, nên tải
     /// công khai không phải hỏi thêm bảng liên kết.
     pub withheld_at: Option<Timestamp>,
+    /// Rộng / cao của ảnh theo pixel, đã xoay theo EXIF (đúng chiều người xem thấy). Job dựng ảnh thu nhỏ ghi
+    /// (`variants.rs`), cùng lúc cả hai; `None`: không phải ảnh, hay chưa biết (ảnh lưu trước khi có cột, ảnh hỏng, tắt
+    /// ảnh thu nhỏ). Không trả ở API của file nên ghi cột này không đổi `updated_at`.
+    pub width: Option<i64>,
+    pub height: Option<i64>,
 }
 
 impl FileRow {

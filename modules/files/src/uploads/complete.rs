@@ -238,6 +238,8 @@ impl FileService {
             deleted_by: None,
             published_at: None,
             withheld_at: None,
+            width: None,
+            height: None,
             id,
             tenant_id: TenantKey::new(tenant.id()),
             owner_id: upload.owner_id,

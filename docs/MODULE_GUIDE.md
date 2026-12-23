@@ -588,7 +588,9 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 `context.badge_source(kind, &["seller"], resolver)` gives author badges (stable codes).
 
 **Files on your records** (`autoxide_files::api`, stable). `Attachments` links uploaded files to a record
-(`<module>.<kind>:<id>`), `Files::public_urls` gives the addresses of public ones. When the record goes, or its content
+(`<module>.<kind>:<id>`). `Files::public_files` gives the addresses of public ones, up to 200 per call; for an image also
+its width and height and the thumbnails that exist, narrowest first, enough for a `srcset` (do not guess `?variant=`
+addresses: a small or animated image has none). When the record goes, or its content
 must come down, detaching is not enough: a public file stays open at its address. Keep a `RecordFiles` in the service
 (`RecordFiles::new(context)` in `start`, `RecordFiles::dormant(context)` in `dormant`):
 
