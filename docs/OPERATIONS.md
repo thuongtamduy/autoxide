@@ -725,21 +725,25 @@ names all of it:
 | Warning | What to do |
 | --- | --- |
 | `auth.merge_memberships_left_out` | Members of `admin`, and of roles both tenants have that reach the whole tenant or that the receiving tenant shares records with, come without that role. After the merge an administrator of the receiving tenant gives them a role limited to the unit |
-| `auth.merge_permissions_left_out`, `…_narrowed` | Roles only the merged tenant has lose permissions that have no unit scope; the others reach the branch |
+| `auth.merge_own_memberships_left_out` | A role that reaches a person's own records (`own`) does not come for an account both tenants have, unless the person has that permission at the receiving tenant: give a role limited to the unit |
+| `auth.merge_permissions_left_out`, `…_narrowed` | Roles only the merged tenant has lose permissions that have no unit scope; the others reach the member's unit and the units below it |
 | `auth.merge_role_changes_left_out` | Roles both tenants have keep the receiving tenant's permissions, activation rules and two-step sign-in |
 | `auth.merge_providers_off` | Sign-in providers come turned off. Before the merge ask the people counted in brackets to set a password or a passkey, or review the provider and turn it on after the merge |
 | `auth.merge_identities_left_out` | Links to providers both tenants have do not come: the people counted set a password from a reset email, then link the provider again |
-| `auth.merge_emails_unverified` | Accounts only the merged tenant has confirm their email again before a provider links to them |
+| `auth.merge_emails_unverified` | Accounts only the merged tenant has get no notifications by email, and no provider links to them, until they confirm their email again: `POST /api/v1/auth/users/{id}/email/verification` sends the message |
+| `auth.merge_sso_only` | The receiving tenant has `auth.sso_only`: staff only the merged tenant has cannot sign in until they confirm their email, then sign in through its provider |
 | `auth.merge_sign_in_kept` | Accounts both tenants have keep the receiving tenant's password, passkeys, authenticator app, linked sign-ins and phone |
 | `auth.merge_accounts_locked` | Such an account turned off at the merged tenant comes without its roles there; one turned off at the receiving tenant stays off: turn it on if the person should work there |
 | `auth.merge_invitations_left_out` | Invite again |
 | `auth.merge_connections_left_out`, `relocation_shares_left_out` | Delegations, SCIM connections and record shares end: set up again what is still needed |
 | `relocation_unit_shares_ended` | Shares of the receiving tenant with units that come back end: share again if wanted |
+| `notifications.merge_templates_left_out`, `…_branding_left_out` | Notification templates and branding do not come (they would apply to everyone of the receiving tenant): copy what is still needed before the merge, publish it again after |
+| `notifications.merge_unsent_left_out` | Notifications waiting for a digest or for quiet hours to end are dropped |
 | `webhooks.merge_endpoints_narrowed` | Every endpoint of the merged tenant pauses at its next event; tenant-wide ones become endpoints of the unit. Someone of the receiving tenant who manages webhooks there turns each on again |
 
 Two blockers need work at the merged tenant first: `auth.merge_ban_lost` (move what the named roles forbid into a new role
-without permissions, held by the same people) and `auth.merge_ban_spreads` (take the named roles from accounts the
-receiving tenant also has). Everyone signs in again, apps register again for push notifications, and API keys of the
+without permissions, held by the same people, or take from them the roles that allow it) and `auth.merge_ban_spreads`
+(take the named roles from accounts the receiving tenant also has, together with the roles that allow what they forbid). Everyone signs in again, apps register again for push notifications, and API keys of the
 merged tenant stop working: create new ones.
 
 **Rows attached to a unit outside the tree** (written by older versions) answer 403 / 404 when opened. List and fix:

@@ -21,7 +21,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use autoxide_kernel::access::Scope;
+use autoxide_kernel::access::{Realm, Scope};
 use autoxide_kernel::db::{Queries as _, TenantLatest, count};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::access::PermissionCatalog;
@@ -36,12 +36,13 @@ use crate::invitation::InvitationRow;
 use crate::oidc::identity::IdentityRow;
 use crate::oidc::provider::ProviderRow;
 use crate::passkey::entity::PasskeyRow;
+use crate::policy::TenantPolicy;
 use crate::role::activation::ActivationRuleRow;
 use crate::role::entity::{RolePermissionRow, RoleRow, UserRoleRow};
 use crate::role::service::DENY;
 use crate::scim::entity::{ScimMappingRow, ScimTokenRow};
 use crate::service_account::merge_cap::MergeCap;
-use crate::user::entity::UserRow;
+use crate::user::entity::{PERSON, UserRow, realm_str};
 
 /// Tối đa từng này tên trong một câu của kế hoạch.
 const NAMED: usize = 20;
@@ -59,6 +60,7 @@ const SIGN_IN: [&str; 6] = [
 pub(crate) struct MergeAccess {
     pub(crate) catalog: PermissionCatalog,
     pub(crate) guardrails: Arc<GuardrailService>,
+    pub(crate) policy: TenantPolicy,
 }
 
 /// Role của khách bị gộp sang khách nhận thế nào.
@@ -76,6 +78,8 @@ struct Roles {
     /// Dòng permission bị bỏ, và tên permission theo role.
     dropped: Vec<Uuid>,
     dropped_names: BTreeMap<String, Vec<String>>,
+    /// Permission ở độ sâu `own` mà role cho, với role mà membership sang.
+    own: HashMap<Uuid, Vec<String>>,
     /// Role mà lệnh cấm của khách bị gộp không còn áp sau khi gộp.
     unbanned: Vec<Uuid>,
     /// Role có lệnh cấm mà membership sang.
@@ -172,8 +176,19 @@ impl MergeAccess {
             };
             if wide {
                 roles.wide.push(role.id);
-            } else if bans(after).next().is_some() {
-                roles.banning.push(role.id);
+            } else {
+                if bans(after).next().is_some() {
+                    roles.banning.push(role.id);
+                }
+                let own: Vec<String> = after
+                    .iter()
+                    .filter(|row| row.effect != DENY && !everywhere(&row.permission))
+                    .filter(|row| Scope::parse(&row.scope) == Some(Scope::Own))
+                    .map(|row| row.permission.clone())
+                    .collect();
+                if !own.is_empty() {
+                    roles.own.insert(role.id, own);
+                }
             }
             // Lệnh cấm còn áp cho người giữ role: định nghĩa ở khách nhận có nó, và membership sang.
             let banned: HashSet<&str> = bans(after).filter(|_| !wide).collect();
@@ -334,8 +349,9 @@ impl RelocationCheck for MergeAccess {
                     "auth.merge_ban_lost",
                     "The roles {roles} of the merged tenant forbid permissions, and the receiving tenant would no \
                      longer apply that: their members would gain what is forbidden to them now. At the merged \
-                     tenant, put what these roles forbid into a new role without any permission and give it to the \
-                     same people, remove it from these roles, then plan the merge again.",
+                     tenant, put what these roles forbid into a new role without any permission, give it to the same \
+                     people and remove it from these roles; or take from these people the roles that allow it. Then \
+                     plan the merge again.",
                 )
                 .with_param("roles", roles.named(ids(unbanned))),
             );
@@ -355,8 +371,8 @@ impl RelocationCheck for MergeAccess {
                     "auth.merge_ban_spreads",
                     "The roles {roles} forbid permissions and are held at the merged tenant by accounts the \
                      receiving tenant also has: a ban applies across the whole tenant, so it would lock those \
-                     people out there too. Take these roles from them at the merged tenant, then plan the merge \
-                     again.",
+                     people out there too. At the merged tenant take these roles from them, together with the roles \
+                     that allow what these forbid, then plan the merge again.",
                 )
                 .with_param("roles", roles.named(ids(banned))),
             );
@@ -369,10 +385,11 @@ impl RelocationCheck for MergeAccess {
             return Ok(Narrowed::new());
         }
         let merged = context.source_latest();
-        let narrowed = self.narrow_roles(context, Narrowed::new()).await?;
         let shared = shared_accounts(context).await?;
+        let narrowed = self.narrow_roles(context, &shared.all, Narrowed::new()).await?;
         let narrowed = narrow_providers(context, &shared.all, narrowed).await?;
         let narrowed = narrow_accounts(context, &shared, narrowed).await?;
+        let narrowed = self.warn_sso_only(context, &shared.all, narrowed).await?;
         let mut narrowed = place_memberships(context, narrowed).await?;
 
         let pending = merged
@@ -418,13 +435,108 @@ impl RelocationCheck for MergeAccess {
     }
 }
 
+/// Membership của tài khoản hai khách cùng có mà role cho một permission ở độ sâu `own` người đó chưa có ở khách nhận:
+/// `own` theo người, không theo nút, nên sẽ mở lại bản ghi của họ ở mọi nhánh của khách nhận.
+async fn opening_own_records(
+    context: &RelocationContext,
+    roles: &Roles,
+    shared: &[Uuid],
+) -> Result<Vec<Uuid>, Error> {
+    let columns = (UserRoleRow::ID, UserRoleRow::USER_ID, UserRoleRow::ROLE_ID);
+    let arriving = context
+        .source_latest()
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::ROLE_ID.is_in(roles.own.keys().copied()))
+        .filter(UserRoleRow::USER_ID.is_in(shared.iter().copied()))
+        .select(columns)
+        .all()
+        .await?;
+    if arriving.is_empty() {
+        return Ok(Vec::new());
+    }
+    let receiving = context.target_latest();
+    let held = receiving
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.is_in(arriving.iter().map(|(_, user, _)| *user)))
+        .select(columns)
+        .all()
+        .await?;
+    let ids: Vec<Uuid> = held.iter().map(|(_, _, role)| *role).collect();
+    let everything: HashSet<Uuid> = receiving
+        .find::<RoleRow>()
+        .filter(RoleRow::ALL_PERMISSIONS.eq(true))
+        .all()
+        .await?
+        .into_iter()
+        .map(|role| role.id)
+        .collect();
+    let rules = rules(&receiving, &ids).await?;
+    let mut holding: HashMap<Uuid, HashSet<&str>> = HashMap::new();
+    let mut all: HashSet<Uuid> = HashSet::new();
+    for (_, user, role) in &held {
+        if everything.contains(role) {
+            all.insert(*user);
+        }
+        let allowed = rules.get(role).into_iter().flatten().filter(|row| row.effect != DENY);
+        holding.entry(*user).or_default().extend(allowed.map(|row| row.permission.as_str()));
+    }
+    let opens =
+        |user: &Uuid, role: &Uuid| {
+            let known = holding.get(user);
+            !all.contains(user)
+                && roles.own.get(role).into_iter().flatten().any(|permission| {
+                    known.is_none_or(|known| !known.contains(permission.as_str()))
+                })
+        };
+    Ok(arriving.iter().filter(|(_, user, role)| opens(user, role)).map(|(id, _, _)| *id).collect())
+}
+
 impl MergeAccess {
+    /// Khách nhận chỉ cho nhân sự đăng nhập qua nhà cung cấp danh tính: mật khẩu, passkey, link đăng nhập của người chỉ
+    /// khách bị gộp có đều không mở được phiên.
+    async fn warn_sso_only(
+        &self,
+        context: &RelocationContext,
+        shared: &[Uuid],
+        narrowed: Narrowed,
+    ) -> Result<Narrowed, Error> {
+        let Some(receiving) = context.receiving_tenant() else { return Ok(narrowed) };
+        if !self.policy.sso_only(receiving).await? {
+            return Ok(narrowed);
+        }
+        let people = context
+            .source_latest()
+            .find::<UserRow>()
+            .filter(UserRow::REALM.eq(realm_str(Realm::Staff).to_owned()))
+            .filter(UserRow::KIND.eq(PERSON.to_owned()))
+            .filter(UserRow::DISABLED_AT.is_null())
+            .filter(!UserRow::ID.is_in(shared.iter().copied()))
+            .count()
+            .await?;
+        if people == 0 {
+            return Ok(narrowed);
+        }
+        Ok(narrowed.warn(
+            "auth_user",
+            "auth.merge_sso_only",
+            format!(
+                "The receiving tenant signs its staff in only through its sign-in providers (`auth.sso_only`): {people} \
+                 staff account(s) only the merged tenant has cannot sign in after the merge. For each, an \
+                 administrator there sends a verification email (`POST \
+                 /api/v1/auth/users/{{id}}/email/verification`); once the person confirms it, signing in through the \
+                 provider links the account, if whoever configured the provider holds every permission of it."
+            ),
+        ))
+    }
+
     async fn narrow_roles(
         &self,
         context: &RelocationContext,
+        shared: &[Uuid],
         narrowed: Narrowed,
     ) -> Result<Narrowed, Error> {
         let roles = self.roles(context).await?;
+        let opening = opening_own_records(context, &roles, shared).await?;
         let mut narrowed = narrowed
             .leave_out("auth_role_permission", "role_id", roles.shared.iter().copied())
             .leave_out("auth_role_activation_rules", "role_id", roles.shared.iter().copied())
@@ -460,12 +572,27 @@ impl MergeAccess {
                 ),
             );
         }
+        if !opening.is_empty() {
+            narrowed = narrowed
+                .warn(
+                    "auth_user_role",
+                    "auth.merge_own_memberships_left_out",
+                    format!(
+                        "{} membership(s) of accounts both tenants have do not come: the role reaches the person's \
+                         own records in every unit, a permission they do not have at the receiving tenant. An \
+                         administrator there gives them a role limited to the unit.",
+                        opening.len()
+                    ),
+                )
+                .leave_out("auth_user_role", "id", opening);
+        }
         if !roles.narrowed_roles.is_empty() {
             narrowed = narrowed.warn(
                 "auth_role_permission",
                 "auth.merge_permissions_narrowed",
                 format!(
-                    "Permissions these roles had across the merged tenant reach only its branch after the merge: {}.",
+                    "Permissions these roles had across the merged tenant reach only the unit each member holds the role \
+                     at, and the units below it, after the merge: {}.",
                     list(roles.narrowed_roles.iter().map(|name| format!("`{name}`")))
                 ),
             );
@@ -546,9 +673,10 @@ async fn narrow_accounts(
                 "auth_user",
                 "auth.merge_emails_unverified",
                 format!(
-                    "{} account(s) only the merged tenant has come with their email unverified: a sign-in provider \
-                     of the receiving tenant links to them only after the person confirms the address again (a \
-                     verification email or a password reset).",
+                    "{} account(s) only the merged tenant has come with their email unverified. Until the person \
+                     confirms the address again (an administrator sends a verification email with `POST \
+                     /api/v1/auth/users/{{id}}/email/verification`), they get no notifications by email and a \
+                     sign-in provider of the receiving tenant does not link to them.",
                     verified.len()
                 ),
             )
@@ -617,7 +745,7 @@ async fn narrow_providers(
             format!(
                 "Sign-in providers of the merged tenant come turned off: {}. In brackets: people without a password \
                  or a passkey, who cannot sign in until an administrator of the receiving tenant reviews the \
-                 provider and turns it on, or they set a password from a reset email.",
+                 provider (its default role included) and turns it on, or they set a password from a reset email.",
                 list(closed)
             ),
         );

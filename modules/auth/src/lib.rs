@@ -332,7 +332,7 @@ impl Module for AuthModule {
                 tenants.clone(),
             )?
             .with_session_max(config.session_max)
-            .with_policy(policy),
+            .with_policy(policy.clone()),
         );
         // Link trong thư theo khách: `kernel.public_url` và trang riêng `auth.link.*` (kernel kiểm host); cũng đọc
         // RP ID passkey theo khách (`auth.passkey_rp_id`, tên miền đã xác minh của khách).
@@ -433,6 +433,7 @@ impl Module for AuthModule {
             merge_access::MergeAccess {
                 catalog: context.permissions().clone(),
                 guardrails: guardrails.clone(),
+                policy: policy.clone(),
             },
         ))?;
         // Máy chủ uỷ quyền OAuth cho client MCP: bật khi có public URL và trang

@@ -197,6 +197,10 @@ impl TenantRelocations {
             if let Err(error) =
                 policies.apply_narrowing(&tables, &mut resolved, &mut context, &retained).await
             {
+                // Một bên khác vừa chép xong lượt này: không được ghi `failed` lên dữ liệu đã sang, chạy lại bước.
+                if super::combine::committed(&context, row.id).await?.is_some() {
+                    return Err(error);
+                }
                 return self
                     .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
                     .await;

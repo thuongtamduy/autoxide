@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 mod depth;
+mod docs;
 mod late_work;
 mod lifecycle;
 mod narrow;

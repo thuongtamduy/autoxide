@@ -10,7 +10,7 @@ use super::RelocationConflict;
 use super::RelocationKind;
 use crate::database::Database;
 use crate::error::Error;
-use crate::tenancy::{OrgId, TenantId};
+use crate::tenancy::{OrgId, TenantContext, TenantId};
 
 /// What a module does itself for one table ([`TablePolicy::Custom`](super::TablePolicy::Custom)). Every function
 /// is re-runnable: [`copy_into`](Self::copy_into) writes in batches, each in its own transaction at the target,
@@ -140,6 +140,8 @@ pub struct RelocationContext {
     moved: Arc<HashSet<Uuid>>,
     /// Merge remaps of the run (filled once the hooks answered).
     remaps: Arc<super::remap::Remaps>,
+    /// Merge: the receiving tenant.
+    receiving: Option<TenantContext>,
 }
 
 impl RelocationContext {
@@ -164,7 +166,13 @@ impl RelocationContext {
             org,
             moved: Arc::new(moved),
             remaps: Arc::default(),
+            receiving: None,
         }
+    }
+
+    pub(crate) fn receiving(mut self, tenant: TenantContext) -> Self {
+        self.receiving = Some(tenant);
+        self
     }
 
     pub(crate) fn set_remaps(&mut self, remaps: super::remap::Remaps) {
@@ -215,6 +223,12 @@ impl RelocationContext {
     /// of the tenant). What had effect across the merged tenant belongs there.
     pub fn merged_root(&self) -> OrgId {
         crate::tenancy::root_of(self.source_tenant)
+    }
+
+    /// Merge: the receiving tenant, to ask another module about it through its trait (a setting…). `None` on a split:
+    /// the new tenant does not exist yet.
+    pub fn receiving_tenant(&self) -> Option<&TenantContext> {
+        self.receiving.as_ref()
     }
 
     /// Database of the source tenant.

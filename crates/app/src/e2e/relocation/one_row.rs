@@ -39,7 +39,8 @@ pub(super) async fn values<T: sea_orm::TryGetable>(
     rows.iter().map(|row| row.try_get("", column).unwrap()).collect()
 }
 
-/// Nhận diện thương hiệu (`notifications_branding`): khách mới của lượt tách có bản sao, gộp giữ của khách nhận. Chế độ
+/// Nhận diện thương hiệu (`notifications_branding`): khách mới của lượt tách có bản sao, gộp không đưa của khách bị gộp
+/// sang (khách nhận chưa có: `templates.rs`). Chế độ
 /// cho nhân sự nền tảng vào khách (`auth_support_policy`): không đi theo — khách mới ở mặc định chặt, gộp không đưa chế độ
 /// nới của khách bị gộp sang khách nhận, kể cả khi khách nhận chưa chọn chế độ nào.
 #[tokio::test]

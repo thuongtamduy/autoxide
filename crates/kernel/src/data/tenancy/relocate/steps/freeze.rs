@@ -120,7 +120,12 @@ impl TenantRelocations {
             {
                 return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
             }
-            if let Some(refusal) = policies.refusals(&context).await?.into_iter().next() {
+            // Lỗi của chính check cũng dừng lượt, như `narrow`: không giữ các khách đóng băng chờ sửa module.
+            let refusal = match policies.refusals(&context).await {
+                Ok(refusals) => refusals.into_iter().next(),
+                Err(error) => Some(error),
+            };
+            if let Some(refusal) = refusal {
                 return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
             }
             if merge {

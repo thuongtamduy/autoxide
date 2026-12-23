@@ -12,12 +12,12 @@ const PASSWORD: &str = "a long enough password";
 
 /// Hai khách của một bài: `a` ở `main` (gốc `root`), nhánh North đã tách thành `a-north` ở `spare` (khách và nút gốc
 /// cùng ID `n`).
-struct Pair {
-    app: TestApp,
-    main: Database,
-    root: Uuid,
-    spare: Database,
-    n: Uuid,
+pub(super) struct Pair {
+    pub(super) app: TestApp,
+    pub(super) main: Database,
+    pub(super) root: Uuid,
+    pub(super) spare: Database,
+    pub(super) n: Uuid,
 }
 
 fn row_of(tenant: Uuid) -> (Uuid, Vec<(&'static str, sea_orm::Value)>) {
@@ -74,7 +74,7 @@ async fn member(database: &Database, tenant: Uuid, user: Uuid, role: Uuid, org: 
     insert(database, "auth_user_role", row).await;
 }
 
-async fn account(app: &TestApp, slug: &str, name: &str) -> Uuid {
+pub(super) async fn account(app: &TestApp, slug: &str, name: &str) -> Uuid {
     let tenant = tenant(app, slug).await;
     let account = NewAccount::new(format!("{name}@example.com"), name)
         .password(Some(PASSWORD.to_owned()))
@@ -88,7 +88,7 @@ async fn pair(test: &TestDatabase, people: &[&str]) -> (Pair, Vec<Uuid>, Uuid) {
     pair_in(app(test).await, people).await
 }
 
-async fn pair_in(app: TestApp, people: &[&str]) -> (Pair, Vec<Uuid>, Uuid) {
+pub(super) async fn pair_in(app: TestApp, people: &[&str]) -> (Pair, Vec<Uuid>, Uuid) {
     let north = branch(&app).await;
     let a = tenant(&app, "a").await;
     let (main, root) = (a.database().clone(), a.id().as_uuid());
@@ -125,13 +125,13 @@ impl Pair {
     }
 
     /// Kế hoạch gộp: các cảnh báo `(code, câu)`.
-    async fn warnings(&self) -> Vec<(String, String)> {
+    pub(super) async fn warnings(&self) -> Vec<(String, String)> {
         let plan = self.plan().await;
         assert!(plan.ready, "{plan:?}");
         plan.warnings.into_iter().map(|warning| (warning.code, warning.message)).collect()
     }
 
-    async fn merge(&self) {
+    pub(super) async fn merge(&self) {
         self.app.merge_tenant("a-north", "a", OrgId::from_uuid(self.root)).await.unwrap();
     }
 
@@ -163,7 +163,7 @@ impl Pair {
     }
 }
 
-fn message<'a>(warnings: &'a [(String, String)], code: &str) -> &'a str {
+pub(super) fn message<'a>(warnings: &'a [(String, String)], code: &str) -> &'a str {
     let found: Vec<&str> =
         warnings.iter().filter(|(found, _)| found == code).map(|(_, text)| text.as_str()).collect();
     assert_eq!(found.len(), 1, "{code}: {warnings:?}");
@@ -193,6 +193,7 @@ async fn merge_makes_no_one_an_admin_of_the_receiving_tenant() {
         assert_eq!(pair.status(&chief, "/api/v1/auth/users").await, 200);
         let said = message(&warnings, "auth.merge_memberships_left_out");
         assert!(said.contains("`admin` (1)"), "{said}");
+        assert!(warnings.iter().all(|(code, _)| code != "auth.merge_sso_only"), "{warnings:?}");
     })
     .await
     .unwrap();
@@ -720,6 +721,40 @@ async fn merge_judges_the_roles_of_the_receiving_tenant_as_committed() {
         assert_eq!(count(&pair.main, "auth_user_role", ("user_id", people[0])).await, 0);
         let said = message(&warnings, "auth.merge_memberships_left_out");
         assert!(said.contains("`Clerk` (1)"), "{said}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Role cho đọc bản ghi của chính mình (`own`) không theo nút: không mở lại bản ghi cũ của tài khoản hai khách cùng có ở
+/// nhánh khác, trừ khi khách nhận vẫn cho họ permission đó. Khách nhận chỉ cho đăng nhập qua nhà cung cấp: kế hoạch nêu
+/// số người mất đường đăng nhập.
+#[tokio::test]
+async fn merge_reopens_no_own_records_and_names_people_without_a_way_in() {
+    TestDatabase::run(async |test| {
+        let (pair, people, auditor) = pair(test, &["lan", "minh"]).await;
+        member(&pair.main, pair.root, people[1], auditor, pair.root).await;
+        let author = role(&pair.spare, pair.n, "Author", &[("notes.read", "own")]).await;
+        for person in &people {
+            member(&pair.spare, pair.n, *person, author, pair.n).await;
+        }
+        account(&pair.app, "a-north", "hoa").await;
+        // Ghi thẳng, nên trước lần đọc đầu tiên: cài đặt theo nút có cache ngắn.
+        let setting = vec![
+            ("tenant_id", pair.root.into()),
+            ("org_id", pair.root.into()),
+            ("key", "auth.sso_only".into()),
+            ("value", "true".into()),
+            ("updated_at", Timestamp::now().into()),
+        ];
+        insert(&pair.main, "organizations_setting", setting).await;
+        let warnings = pair.warnings().await;
+        assert!(message(&warnings, "auth.merge_sso_only").contains("1 staff account(s)"));
+        let said = message(&warnings, "auth.merge_own_memberships_left_out");
+        assert!(said.starts_with("1 "), "{said}");
+        pair.merge().await;
+        assert_eq!(count(&pair.main, "auth_user_role", ("role_id", author)).await, 1);
+        assert_eq!(count(&pair.main, "auth_user_role", ("user_id", people[0])).await, 1);
     })
     .await
     .unwrap();

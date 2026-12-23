@@ -380,16 +380,29 @@ impl TenantRelocations {
             }
             RelocationKind::Merge => HashSet::new(),
         };
-        Ok(RelocationContext::new(
+        let receiving = TenantId::from_uuid(prepared.target_id);
+        let context = RelocationContext::new(
             id,
             prepared.kind,
             source_tenant,
-            TenantId::from_uuid(prepared.target_id),
+            receiving,
             source.clone(),
             target.clone(),
             prepared.org,
             moved,
-        ))
+        );
+        if prepared.kind == RelocationKind::Split {
+            return Ok(context);
+        }
+        let slug = prepared.target_slug.clone();
+        Ok(context.receiving(crate::tenancy::TenantContext::new(
+            receiving,
+            slug.clone(),
+            slug,
+            TenantStatus::Active,
+            crate::tenancy::PlacementId::from_uuid(prepared.placement.id),
+            target.clone(),
+        )))
     }
 
     /// The plan of the tables (when both databases are usable).

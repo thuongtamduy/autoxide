@@ -115,13 +115,15 @@ impl RelocationCheck for MergeCap {
         }
         let whole_tenant: Vec<Uuid> =
             endpoints.iter().filter(|(_, org)| org.is_none()).map(|(id, _)| *id).collect();
+        let root = Some(context.merged_root().as_uuid());
+        let at_root = endpoints.iter().filter(|(_, org)| *org == root).count();
         let branch = NarrowedValue::Uuid(context.merged_root().as_uuid());
         let message = format!(
             "{} webhook endpoint(s) come; {} of them watched the whole merged tenant and now watch its branch. All of \
              them pause at the next event, until someone of the receiving tenant who can manage webhooks in the unit \
              turns each one on again.",
             endpoints.len(),
-            whole_tenant.len()
+            whole_tenant.len() + at_root
         );
         Ok(Narrowed::new()
             .warn("webhooks_endpoint", "webhooks.merge_endpoints_narrowed", message)

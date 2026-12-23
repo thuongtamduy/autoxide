@@ -2174,7 +2174,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     khách nhận — khi gộp thì không ai ở khách nhận chọn. Không chặn vì `admin`: khách nào cũng có một quản trị viên,
     chặn thì không lượt gộp nào chạy được; quản trị khách nhận quản luôn nhánh mới.
   - Tài khoản hai khách cùng có: giữ mật khẩu, TOTP, mã khôi phục, passkey, danh tính liên kết, số điện thoại của khách
-    nhận; khách bị gộp đã khoá nó thì role trong nhánh của nó không sang. Xác thực danh tính vẫn đi theo tài khoản (không phải cách đăng nhập; mục "Xác thực tài khoản").
+    nhận; khách bị gộp đã khoá nó thì role trong nhánh của nó không sang; role cho permission ở độ sâu `own` mà người đó
+    chưa có ở khách nhận cũng vậy (`own` theo người, không theo nút).
+    Giới hạn: bản ghi khách nhận đã chia sẻ đích danh cho người đó mở lại khi họ có lại permission. Xác thực danh tính vẫn đi theo tài khoản (không phải cách đăng nhập; mục "Xác thực tài khoản").
   - Tài khoản mới với khách nhận: email thành chưa xác minh, danh tính liên kết ở nhà cung cấp hai khách cùng có không
     sang. Vì: cả hai là lời của khách bị gộp; khách nhận chỉ tin sau khi chính người đó xác nhận lại.
     Giới hạn: tới lúc đó, luật "bật yếu tố thứ hai đầu tiên phải chứng minh giữ hộp thư" không áp cho họ.
@@ -2183,8 +2185,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Endpoint webhook cả khách thành endpoint của nhánh. Mọi endpoint của khách bị gộp tự tạm dừng ở event kế tiếp (bản
     chụp quyền của chủ mang ID khách cũ) tới khi có người của khách nhận bật lại.
   - Chia sẻ của khách nhận cho một nút đã rời đi khi tách: kết thúc lúc nút đó trở lại (từ lúc tách nó không tới ai).
-  - Không sang: uỷ quyền xuống khách con, chia sẻ bản ghi, kết nối SCIM cùng luật nhóm, lời mời đang chờ, máy nhận thông
-    báo đẩy (người dùng đăng nhập lại thì ứng dụng đăng ký lại).
+  - Mẫu thông báo và nhận diện thương hiệu không sang, kể cả khi khách nhận chưa có: mẫu áp cho mọi người của khách và
+    đặt được nội dung thông báo vào ảnh, link ngoài. Tách vẫn chép.
+  - Không sang: uỷ quyền xuống khách con, chia sẻ bản ghi, kết nối SCIM cùng luật nhóm, lời mời đang chờ, thông báo
+    chưa gửi, máy nhận thông báo đẩy (người dùng đăng nhập lại thì ứng dụng đăng ký lại).
   Hệ quả: tách rồi gộp lại không trả lại các thứ trên; quản trị khách nhận cấp lại.
   Kernel hỏi module bằng `RelocationCheck::narrow` (trả `Narrowed`: bỏ lại dòng theo cột ID, ghi cột giá trị khác, cảnh
   báo), hạng thử nghiệm, ở kế hoạch, cuối bước đóng băng và ngay trước khi chép (hai khách đang đóng băng nên cùng câu

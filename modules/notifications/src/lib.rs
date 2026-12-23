@@ -40,6 +40,7 @@ mod listeners;
 mod mail_extras;
 mod manual_email;
 mod me;
+mod merge_content;
 mod messages;
 mod migration;
 mod permissions;
@@ -142,6 +143,9 @@ impl Module for NotificationsModule {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
+            merge_content::MergeContent,
+        ))?;
         let kinds = Arc::new(Kinds::default());
         for kind in registry::BUILT_IN {
             kinds.declare(kind)?;
@@ -345,6 +349,7 @@ impl Module for NotificationsModule {
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(privacy::NotificationsPersonalData))?;
         context.on_user_deleted(Arc::new(privacy::UserDeletedListener))?;
+        context.relocation_check(Arc::new(merge_content::MergeContent));
         // Dọn theo hạn vẫn chạy khi module tắt, theo lịch `notifications.purge`, chỉ ở database có bảng của module.
         if !self.configured {
             tracing::warn!(
@@ -387,14 +392,16 @@ impl NotificationsModule {
 // Tách / gộp khách.
 fn relocation() -> autoxide_kernel::tenancy::Relocation {
     use autoxide_kernel::tenancy::{OnSplit, Relocation};
+    use autoxide_kernel::unstable::tenancy::{OnMerge, TablePolicy};
+    // Mẫu và nhận diện thương hiệu quyết nội dung thư gửi mọi người của khách: tách thì khách mới có bản sao; gộp thì
+    // không sang, kể cả khi khách nhận chưa có — nội dung thông báo của khách nhận không đi theo mẫu do khách khác soạn.
+    // Kế hoạch nêu tên chúng (`merge_content.rs`).
+    let content = || TablePolicy::TenantWide { on_split: OnSplit::Copy, on_merge: OnMerge::Skip };
     Relocation::new()
-        .copy_on_split(&[
-            "notifications_template_drafts",
-            "notifications_template_versions",
-            "notifications_template_live",
-        ])
-        // Nhận diện thương hiệu của cả khách: gộp giữ của khách nhận.
-        .one_per_tenant(&["notifications_branding"], OnSplit::Copy)
+        .table("notifications_template_drafts", content())
+        .table("notifications_template_versions", content())
+        .table("notifications_template_live", content())
+        .table("notifications_branding", content())
         .stay(&[
             "notifications_messages",
             "notifications_inbox",

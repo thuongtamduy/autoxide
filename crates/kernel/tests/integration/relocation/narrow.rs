@@ -1,8 +1,8 @@
-//! Module thu hẹp dòng của mình khi gộp (`RelocationCheck::narrow`), trên module mẫu `docs` của `undeclared`: dòng bỏ
+//! Module thu hẹp dòng của mình khi gộp (`RelocationCheck::narrow`), trên module mẫu `docs` `docs.rs`: dòng bỏ
 //! lại kéo theo mọi dòng đi theo nó, cột ghi giá trị khác, danh sách ID dài tuỳ ý; bước chép chạy lại sau khi đã commit
 //! thì không hỏi lại và báo cùng số dòng.
 
-use super::undeclared::{CreateDocs, add, declared, merge_until, names, page, rewind, seed_docs};
+use super::docs::{CreateDocs, add, declared, merge_until, names, page, rewind, seed_docs};
 use super::*;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};

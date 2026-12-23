@@ -18,6 +18,7 @@ mod access;
 mod one_row;
 mod settings;
 mod sync_and_control;
+mod templates;
 
 /// Bảng theo đơn vị của các bài này: giá trị cài đặt riêng của từng nút.
 const SETTINGS: &str = "organizations_setting";
@@ -27,7 +28,11 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 async fn app(test: &TestDatabase) -> TestApp {
-    let dir = std::env::temp_dir().join(format!("autoxide-relocate-{}", Uuid::now_v7()));
+    app_at(test, &std::env::temp_dir().join(format!("autoxide-relocate-{}", Uuid::now_v7()))).await
+}
+
+/// Như [`app`], file và thư (`mail/*.eml`) nằm trong `dir`.
+async fn app_at(test: &TestDatabase, dir: &std::path::Path) -> TestApp {
     let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
