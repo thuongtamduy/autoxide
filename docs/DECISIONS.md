@@ -105,7 +105,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: vòng đời khách của kernel gọi `transfer` / `Migrator`, backup theo lịch dùng hàng đợi và sổ `kernel_backups`;
   tách sang crate host buộc mở rộng hợp đồng kernel. Dời code sau này không đổi đường `autoxide_host::…`.
 - **Kernel một crate,** chia nhóm riêng tư (`contracts/ data/ security/ ops/ values/`), đường công khai không mang tên
-  nhóm; không tách nhiều crate theo lớp, vì lợi < 20% và vướng orphan rule.
+  nhóm; chưa tách nhiều crate theo lớp (chủ dự án, 22/12/2026).
+  Vì: ≈90% kernel phụ thuộc vòng; ước lợi 11–25% thời gian dựng, tốn 5–12 phiên, lại vướng orphan rule. Vòng sửa-build
+  giảm bằng incremental (mục "Gate trên máy").
 
 ### Trait `Module` và `StartContext`
 - **`Module` chỉ có** `manifest` (bắt buộc), `configure`, `start`, `dormant`. `Manifest::migrations` / `upgrades` nhận
@@ -168,7 +170,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   RetentionPolicy, MASK, mask_*, SensitiveReads}`, `pagination::{PageRequest, Pagination, Order, MAX_LIMIT, page_of}`, `response::{Accepted, AcceptedAt}`, `version::Masked`, `time::{TimeOfDay, Precision, TimeUnit,
   ParseError}`, `secret::{Sealer, is_sealed}`, `database::Database` (chỉ `backend()`; hàm khác sau feature `host`),
   `graphql::Relation`; testkit client MCP (`mcp::McpClient` và kiểu vào / ra), `FakeTenantSettings`, `leak_check` /
-  `branch_` / `cursor_`, `schema_snapshot*` + kiểu, `schema_*_violations`, `module_openapi`, `check_openapi_snapshot`,
+  `branch_` / `cursor_`, `schema_snapshot*` + kiểu, `schema_*_violations`, `relocation_violations`, `module_openapi`, `check_openapi_snapshot`,
   `TEST_DATABASE_URL`. Còn lại sang `unstable::{privacy, telemetry, tls, graphql, response, db::is_transient}`,
   `host::{database, telemetry}`, feature `unstable` của testkit (fake hợp đồng thử nghiệm, công cụ của repo) hay
   `pub(crate)`. `notes` giữ `unstable` cho tính năng nâng cao cố ý làm mẫu (bảng ở `docs/MODULE_GUIDE.md`).
@@ -1155,14 +1157,22 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   vượt MFA mới bật). Gỡ chọn lọc cần chứng minh bằng chính yếu tố thứ hai hay quyền quản trị.
 - **Đổi email báo địa chỉ cũ** kèm link "không phải tôi" 7 ngày: báo thì email về địa chỉ cũ, khoá mọi cửa vào (trừ yếu tố
   thứ hai), gửi mail đặt lại tới đó. Vì: kẻ biết mật khẩu đổi email thì chủ mất cả đường đặt lại.
-- **Chống chiếm trước (pre-hijacking):** tài khoản tự đăng ký mang dấu `auth_pending_registration`. Lần xác minh email
-  đầu mà không kèm phiên còn sống của chính tài khoản → chủ hộp thư nhận tài khoản (`UserService::lock_out_in`: gỡ mọi
-  cửa vào, gửi link đặt mật khẩu); link đăng nhập và đặt lại mật khẩu cũng vậy. Chưa xác minh thì không bật TOTP /
-  passkey / liên kết OIDC; xác nhận email mới cần đăng nhập. Đăng ký bỏ dở bị xoá sau
-  `AUTOXIDE_AUTH_UNVERIFIED_SIGNUP_DAYS` (mặc định 7) nếu chưa xác minh, chưa đăng nhập, không role.
-  Tài khoản do quản trị viên / người vận hành (CLI) tạo vẫn bật được TOTP / passkey khi chưa xác minh email. Vì: chiếm
-  trước cần kẻ gian tự đăng ký bằng email của nạn nhân; tài khoản do người có quyền tạo thì email do người đó chọn, không
-  có kẻ chiếm trước. Chặn ở đây thì quản trị viên đầu tiên (email chưa xác minh, role `admin` đòi MFA, có thể chưa có
+- **Chống chiếm trước (pre-hijacking):** lần xác minh email đầu của MỌI tài khoản mà không kèm phiên còn sống của chính
+  nó → chủ hộp thư nhận tài khoản (`pending_registration::claim_unverified_in`: gỡ mọi cửa vào đặt trước, gửi link đặt mật
+  khẩu); link đăng nhập cũng vậy, và đặt lại mật khẩu với tài khoản tự đăng ký. Xác nhận email mới cần đăng nhập. Áp cho cả tài khoản quản trị viên
+  tạo và tài khoản sang khi gộp khách (23/12/2026, do AI chọn). Vì: người tạo tài khoản biết mật khẩu mà chủ hộp thư
+  không đặt, và email đã xác minh là điều kiện để nhà cung cấp đăng nhập tự liên kết. Một luật cho mọi tài khoản thì
+  không cần cột đánh dấu nguồn gốc. Giá: mở link khi chưa đăng nhập thì đặt lại mật khẩu qua thư, và mất cả API key, client
+  OAuth, token SCIM người đó tạo, vai người cấu hình nhà cung cấp, số điện thoại, xác thực danh tính, quyền tạm — nên thư
+  xác minh khuyên mở link khi đang đăng nhập. Đặt lại mật khẩu của tài khoản không tự đăng ký giữ như cũ.
+  Yếu tố thứ hai: của tài khoản tự đăng ký thì gỡ hết; của tài khoản khác thì giữ TOTP, và passkey là yếu tố thứ hai duy
+  nhất của role đòi MFA thì từ chối, đòi đăng nhập (`auth.verification_sign_in_required`) — cùng lý do với mục trên. Cũng
+  từ chối khi khách bật `auth.sso_only` mà tài khoản đang liên kết, hay là người cấu hình, một nhà cung cấp đang bật: gỡ thì không còn đường vào. Giới
+  hạn: TOTP giữ lại không phải của chủ thì nhờ quản trị viên tắt MFA.
+  Tài khoản tự đăng ký mang dấu `auth_pending_registration`: chưa xác minh thì không bật TOTP / passkey / liên kết OIDC;
+  đăng ký bỏ dở bị xoá sau `AUTOXIDE_AUTH_UNVERIFIED_SIGNUP_DAYS` (mặc định 7) nếu chưa xác minh, chưa đăng nhập, không
+  role. Tài khoản do quản trị viên / người vận hành (CLI) tạo vẫn bật được TOTP / passkey khi chưa xác minh email. Vì:
+  email do người có quyền chọn. Chặn ở đây thì quản trị viên đầu tiên (email chưa xác minh, role `admin` đòi MFA, có thể chưa có
   SMTP) không bật được MFA nên không dùng được permission nào — khoá chết bản cài mới.
 - **Cấp credential kiểm lại điều vừa chứng minh dưới khoá dòng người dùng** trong transaction cấp (`session/service/
   proof.rs`, `lock_grant`); cửa vào bền (duyệt client OAuth / MCP, tạo / duyệt API key, tự liên kết nhà cung cấp đăng
@@ -1523,7 +1533,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: lệnh chia đang chạy đúng lúc quyền tạm kết thúc sớm (quyền đọc lúc xác thực) có thể ra chia sẻ sống tới hạn
   cũ của quyền tạm; lệnh chia chạy đúng lúc bản ghi bị xoá có thể để lại dòng chia sẻ còn sống của bản ghi không còn
   (không ai đọc được gì qua nó). Chia sẻ đó vẫn hết theo hạn quyền tạm (trần `max_minutes` của luật kích hoạt).
-  Giới hạn: tách / gộp khách thì chia sẻ ở lại khách nguồn.
+  Giới hạn: tách khách thì chia sẻ ở lại khách nguồn, gộp thì chia sẻ của khách bị gộp mất (kế hoạch nêu số).
 - **Sync ngoại tuyến xét chia sẻ** khi tài nguyên khai `SyncResource::shared_as(kind)`: luồng thay đổi lọc như
   `scope_on` (phạm vi HOẶC được chia, key "chỉ bản ghi đã chọn" chỉ thấy bản ghi chia cho key); chia sẻ ghi một dòng
   thay đổi để thiết bị người được chia nhận ngay.
@@ -1806,6 +1816,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Khách duyệt từng lần:** chế độ `disabled` / `per_request` (mặc định) / `standing` ở `auth_support_policy` của khách,
   chỉ phiên của người trong khách có `auth.support_access.manage` ở gốc + step-up đổi được. `legal_request` hiệu lực mọi
   chế độ; `support` chỉ khi `Policy::admits`. `enter` kiểm chế độ mỗi request nên lỗi dọn dẹp không mở cửa.
+  Tách / gộp không mang chế độ theo (`ephemeral`): gộp giữ chế độ của khách nhận, kể cả khi còn ở mặc định — chế độ nới
+  của khách bị gộp không mở cửa vào khách nhận.
   Vì: cài đặt theo khách của kernel không đòi chủ khách — nhân sự nền tảng tự đặt hộ được.
 - **Bất biến lần cấp:** người xin / cấp tự có mọi permission của role, không tự cấp cho mình; lần cấp chốt bộ
   permission lúc cấp (sửa role không mở rộng), lần từ yêu cầu còn giao với quyền hiện tại của người xin. Người duyệt cần
@@ -2135,9 +2147,91 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Dời, tách, gộp, xoá hẳn chỉ nhân sự nền tảng**, không có tool MCP cho tách / gộp / xoá; khách chỉ gửi yêu cầu tách /
   gộp. Không dời / xoá khách nền tảng.
 - **Dời**: chép trong một transaction ở đích, đổi placement trước rồi mới xoá nguồn.
-- **Tách / gộp**: chính sách theo bảng do module khai, bảng chưa khai bị test chặn; nguồn, đích là hai database khác nhau
+- **Tách / gộp**: chính sách theo bảng do module khai (`Manifest::relocation`, hạng ổn định); bảng không khai mà kernel
+  không chắc thì **chặn lượt** (`tenancy.relocation_table_undeclared`: kế hoạch, lúc bắt đầu, bước đóng băng), dù khách
+  có dòng ở đó hay không; test của binary còn đòi khai mọi bảng của repo. Nguồn, đích là hai database khác nhau
   (giữ khoá chính); khách mới khi tách có ID = ID nút gốc nhánh, nên gộp ngược trả đúng chỗ cũ. Gộp xong khách nguồn
   `merged` không còn dòng nào ngoài `retained_tables`, hàng đợi (việc dở thành dead-letter) và khoá.
+  Vì: đoán theo cột để dòng con không có `org_id` ở lại khách cũ mà lượt vẫn báo xong. Chắc chắn chỉ gồm: hàng đợi,
+  bảng phụ của kernel (`_throttle`, `_antispam_nonces`), bảng có `org_id` kiểu UUID (kèm cảnh báo). Không suy từ khoá
+  ngoại: bảng nối có hai cha, và module hay giữ ID không khoá ngoại. Hàng đợi nhận theo tên `<module>_events` / `_jobs`
+  lẫn cột (chỉ cột thì nhật ký giao hàng của module bị coi là việc phải rút). Khai cột không có thật cũng chặn
+  (`tenancy.relocation_columns_invalid`): SQLite đọc tên lạ trong `"…"` thành chuỗi nên điều kiện khớp 0 dòng, không lỗi.
+  Giới hạn: bảng control-plane có `tenant_id` không đi theo, không cảnh báo.
+- **Hợp đồng khai bảng khi tách / gộp là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
+  `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}` với `by_org`, `follow` (mọi tầng, cả bảng nối),
+  `referenced`, `copy_on_split`, `stay`, `ephemeral`, `one_per_tenant`, `one_per_tenant_combined`, `access_scoped`,
+  `sealed`, `sealed_when`; testkit `relocation_violations`, `TestApp::{split_tenant, merge_tenant}`. Còn thử nghiệm:
+  `table` / `TablePolicy`, `custom`, `handled_by`, `merge_remap`, `RelocationCheck` (cả `narrow`, `complete_split`, `keep_on_split`), `SwitchHook` (lộ database hay ngữ
+  cảnh của lượt, hình dạng còn đổi).
+  Giới hạn: `follow` một cha và theo `id`; bảng `referenced` từ nhiều bảng thì khai `copy_on_split`.
+- **Gộp khách không mang cài đặt khách** (23/12/2026, do AI chọn): không dòng `kernel_tenant_settings` nào của
+  khách bị gộp sang, kể cả cài đặt khách nhận chưa đặt; kế hoạch nêu tên chúng (`relocation_settings_left_out`, không
+  bao giờ nêu giá trị) để người vận hành đặt lại. Tách: cài đặt ở lại khách nguồn. Tài khoản khẩn cấp cũng không sang.
+  Vì: cài đặt chưa đặt là đang theo mặc định của máy chủ. Không làm danh sách riêng cho cài đặt bảo mật: cài đặt mới
+  dễ bị quên khỏi danh sách. Bảng cấu hình của module đi theo khai báo riêng của từng bảng.
+- **Gộp khách không bao giờ mở rộng quyền, nơi nhận dữ liệu hay cách đăng nhập của khách nhận** (23/12/2026, do AI
+  chọn): thứ có hiệu lực cho cả khách bị gộp thì sau khi gộp chỉ có hiệu lực trong nhánh mới (nút gốc cũ của nó); không
+  thu hẹp được thì không sang; bỏ lại sẽ hại thì kế hoạch chặn và nói phải làm gì trước. Kế hoạch nêu mọi thứ bỏ lại.
+  - Role chỉ khách bị gộp có: độ sâu `tenant` thành `subtree`; permission không theo nút (hay lạ, hay nằm ngoài rào
+    của khách bị gộp mà rào khách nhận không cắt) bị bỏ khỏi role. Role hai khách cùng có (cùng ID): đúng định nghĩa và
+    luật kích hoạt của khách nhận; định nghĩa đó với tới cả khách (`admin`, độ sâu `tenant`, permission không theo nút),
+    hay khách nhận đang chia sẻ bản ghi cho role đó (chia sẻ tới mọi người giữ role), thì membership không sang. Lệnh cấm sẽ mất (`auth.merge_ban_lost`) hay lan sang người của khách nhận
+    (`auth.merge_ban_spreads`): chặn.
+    Vì: không sửa role của khách nhận, và "cảnh báo, không chặn" khi gán role cả khách ở nhánh là lựa chọn của quản trị
+    khách nhận — khi gộp thì không ai ở khách nhận chọn. Không chặn vì `admin`: khách nào cũng có một quản trị viên,
+    chặn thì không lượt gộp nào chạy được; quản trị khách nhận quản luôn nhánh mới.
+  - Tài khoản hai khách cùng có: giữ mật khẩu, TOTP, mã khôi phục, passkey, danh tính liên kết, số điện thoại của khách
+    nhận; khách bị gộp đã khoá nó thì role trong nhánh của nó không sang; role cho permission ở độ sâu `own` mà người đó
+    chưa có ở khách nhận cũng vậy (`own` theo người, không theo nút).
+    Giới hạn: bản ghi khách nhận đã chia sẻ đích danh cho người đó mở lại khi họ có lại permission. Xác thực danh tính vẫn đi theo tài khoản (không phải cách đăng nhập; mục "Xác thực tài khoản").
+  - Tài khoản mới với khách nhận: email thành chưa xác minh, danh tính liên kết ở nhà cung cấp hai khách cùng có không
+    sang. Vì: cả hai là lời của khách bị gộp; khách nhận chỉ tin sau khi chính người đó xác nhận lại.
+    Mật khẩu, passkey vẫn sang và dùng được, để không ai mất đường vào; ai chứng minh giữ hộp thư mà không đăng nhập thì
+    nhận tài khoản và chúng bị gỡ (mục "Chống chiếm trước").
+    Giới hạn: tới lúc đó, luật "bật yếu tố thứ hai đầu tiên phải chứng minh giữ hộp thư" không áp cho họ.
+  - Nhà cung cấp đăng nhập mới với khách nhận: sang ở trạng thái tắt, role mặc định trao trong nhánh; kế hoạch nêu tên và
+    số người chỉ đăng nhập được bằng nó.
+  - Endpoint webhook cả khách thành endpoint của nhánh. Mọi endpoint của khách bị gộp tự tạm dừng ở event kế tiếp (bản
+    chụp quyền của chủ mang ID khách cũ) tới khi có người của khách nhận bật lại.
+  - Chia sẻ của khách nhận cho một nút đã rời đi khi tách: kết thúc lúc nút đó trở lại (từ lúc tách nó không tới ai).
+  - Mẫu thông báo và nhận diện thương hiệu không sang, kể cả khi khách nhận chưa có: mẫu áp cho mọi người của khách và
+    đặt được nội dung thông báo vào ảnh, link ngoài. Tách vẫn chép.
+  - Không sang: uỷ quyền xuống khách con, chia sẻ bản ghi, kết nối SCIM cùng luật nhóm, lời mời đang chờ, thông báo
+    chưa gửi, máy nhận thông báo đẩy (người dùng đăng nhập lại thì ứng dụng đăng ký lại).
+  Hệ quả: tách rồi gộp lại không trả lại các thứ trên; quản trị khách nhận cấp lại.
+  Kernel hỏi module bằng `RelocationCheck::narrow` (trả `Narrowed`: bỏ lại dòng theo cột ID, ghi cột giá trị khác, cảnh
+  báo), hạng thử nghiệm, ở kế hoạch, cuối bước đóng băng và ngay trước khi chép (hai khách đang đóng băng nên cùng câu
+  trả lời). Câu trả lời sai (bảng, cột không có; bỏ lại dòng luật bắt giữ) là lỗi, không bỏ qua: chưa chép gì nên lượt
+  `failed`, hai khách phục vụ lại.
+- **Tách khách giữ mọi lệnh cấm đang áp, ở cả hai khách** (23/12/2026, do AI chọn): lệnh cấm áp cho cả khách dù giữ ở nút
+  nào, còn membership đi theo nút. Người có membership ở cả hai bên: lệnh cấm giữ ngoài nhánh được ghi thêm cho khách mới,
+  lệnh cấm giữ trong nhánh được giữ lại ở khách nguồn, ở một nút người đó đã có membership (không ai thêm nút nào). Role
+  vừa cho vừa cấm: chỉ phần cấm, trong role `<role>-bans`. Kế hoạch nêu số và tên role (`auth.split_bans_carried`,
+  `auth.split_bans_kept`).
+  Vì: không có nó thì tách khách là bỏ cấm. Không mang cả role vừa cho vừa cấm: phần cho chưa chắc có hiệu lực ở bên kia.
+  Không chặn lượt tách: đã có cách giữ đúng phần cấm. Gộp lại: dòng thêm giữ ID membership cũ, role `-bans` có ID suy từ
+  role gốc (hai nhánh tách từ một khách rồi cùng gộp về không trùng tên); lệnh cấm khách nhận đang áp cho chính người đó
+  không chặn lượt gộp.
+  Người chỉ có membership trong nhánh thì khách nguồn không giữ lệnh cấm: họ không còn quyền gì ở đó. Gộp lại không bị
+  chặn: `auth.merge_ban_spreads` chỉ xét người đang có membership ở khách nhận.
+  Kernel: `RelocationCheck::complete_split` (transaction chép), `keep_on_split` (transaction dọn, trước khi xoá) và
+  `split_warnings`, hạng thử nghiệm, hỏi cả khi `applies` trả `false` cho lượt tách để bước đóng băng không đọc thêm.
+- **Tách khách chép nhà cung cấp đăng nhập ở nguyên trạng thái bật** (23/12/2026, do AI chọn): kế hoạch nêu tên TỪNG cái
+  đang bật (`auth.split_providers_on`), nói rõ bên quản nó vẫn đưa được người vào khách mới; `docs/OPERATIONS.md` ghi việc
+  rà lại sau khi tách. Vì: tắt thì nhân sự nhánh chỉ đăng nhập bằng nó mất đường vào ngay lúc tách. Khác lượt gộp (sang ở
+  trạng thái tắt): khách mới chính là nhánh đang dùng nó, không ai ở khách mới bị thêm một đường vào lạ.
+- **Bảng một dòng mỗi khách khi gộp** (22/12/2026, do AI chọn): khách nhận chưa có dòng thì dòng sang; hai bên cùng có
+  thì giữ dòng khách nhận và bỏ dòng khách bị gộp cùng dòng con (kế hoạch báo `drop`, cảnh báo
+  `relocation_rows_dropped`), hoặc module gộp bằng hook `CombineRow`. Bên nào đã có dòng ghi ở cuối bước đóng băng
+  (`options.occupied`), các bước sau dùng bản đó: chính bước chép ghi dòng vào bảng ấy. Kernel gọi hook đúng một lần mỗi
+  lượt nhờ dấu trong `kernel_relocation_merges`: MỌI lượt gộp ghi nó cùng transaction chép (kèm số dòng từng bảng), xoá
+  khi lượt xong; có dấu thì bước chép và bước kiểm không đụng lại phần của kernel (module bỏ lại dòng, sửa hay xoá dòng
+  con: khoá ở nguồn không còn nói đúng đích; mọi bảng đã so trong transaction chép). Hook lỗi gì cũng rollback, lượt `failed`, hai khách phục vụ lại. Khai như bảng thường mà hai bên cùng có dòng: xung đột
+  `one_per_tenant` của kế hoạch. Không có khoá unique chỉ gồm `tenant_id`: chặn (`tenancy.relocation_not_one_per_tenant`).
+  Bảng luật bắt giữ không được đi theo bảng giữ dòng khách nhận (`tenancy.relocation_retained_follower`).
+  Vì: khách nhận tiếp tục hoạt động nên trạng thái của nó đúng; cộng dồn chạy lại sau khi đã commit thì sai số mà không
+  ai biết. Không có luật cộng dồn dựng sẵn trong kernel: hook viết được mọi luật.
 - **Module từ chối cả lượt tách / gộp bằng `RelocationCheck`** (đóng góp trong `start`; module đang tắt đăng ký cùng
   check trong `dormant` bằng `DormantContext::relocation_check`, vì bảng của nó vẫn đi theo lượt), cho điều không bảng
   nào trả lời một mình (trần của khách nhận). Kernel hỏi ở kế hoạch (lý do chặn, dịch theo ngôn ngữ người gọi), lúc bắt
@@ -3681,6 +3775,14 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   bộ feature khác (lượt workspace sau đó thêm 150 s) và có thể sót lỗi chỉ lộ khi gộp feature.
 - **Chỉ sửa mô tả PR** thì sửa qua API, không push (chủ dự án).
 - **Tài nguyên:** gate chạy `renice -n 10`, `CARGO_INCREMENTAL=0`; `target/` vượt `GATE_TARGET_MAX_GB` (40) thì dọn.
+  Vì 40: bản của gate và bản incremental cùng tồn tại đo 25 GB sau một vòng (tới ~31 GB); nâng cao hơn thì phần gate
+  dựng thêm sau lúc kiểm trần có thể làm đầy đĩa máy cloud (~55 GB trống).
+- **Incremental cho lệnh gõ tay ở phiên cloud** (chủ dự án, 22/12/2026): `scripts/cloud-setup.sh` đặt
+  `CARGO_INCREMENTAL=1` qua `CLAUDE_ENV_FILE`; `gate.sh` và CI giữ `0`.
+  Vì (máy 4 nhân, commit 5581566e), đổi thân một hàm kernel: dựng test cả workspace 449–584 → 110 giây; test một module
+  162–191 → 40 giây; check kernel 155 → 29 giây.
+  Giới hạn: `target/` thêm ~20 GB (tới ~31 GB); lần dựng đầu chậm hơn (701 so với 514 giây); thêm hàm `pub` vào kiểu cả
+  repo dùng (vd `Error`) thì không nhanh hơn; không dùng chung với gate (gate vẫn dựng lại một lần, ~8 phút).
 - **Cây mã sạch:** gate chặn file mới chưa theo dõi (không gitignore) sinh ra lúc chạy — test không ghi vào cây mã nguồn.
 - **gitleaks** quét lịch sử tới HEAD, thay đổi chưa commit và file untracked; image ghim digest ở `.github/gitleaks/Dockerfile`
   (gate và CI đọc cùng dòng).

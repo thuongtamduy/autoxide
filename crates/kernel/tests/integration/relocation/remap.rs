@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{ForeignKey, ForeignKeyAction, Index, Plan, Table};
 use autoxide_kernel::module::{Manifest, Module};
-use autoxide_kernel::unstable::tenancy::{MergeRemap, Relocation, RelocationContext};
+use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::{MergeRemap, RelocationContext};
 
 use super::*;
 

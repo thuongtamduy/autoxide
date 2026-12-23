@@ -127,6 +127,7 @@
 #
 # Gate build không incremental (CARGO_INCREMENTAL=0, như CI): cache incremental chỉ giúp sửa rồi
 # build lại một crate trong lúc làm, còn gate build lại nhiều crate và cache đó phình theo mỗi nhánh.
+# Lệnh cargo gõ tay ở phiên cloud thì bật (scripts/cloud-setup.sh): hai bản nằm cạnh nhau trong target/, không đè nhau.
 #
 # Gate đỏ thì sửa code. Không nới gate, không tắt lint, không bỏ qua test
 # (CLAUDE.md, mục "Gate").

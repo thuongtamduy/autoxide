@@ -598,3 +598,98 @@ async fn module_nghi_van_kiem_luot_gop() {
     .await
     .unwrap();
 }
+
+/// Module tắt `legacy` bỏ lại ghi chú của một người khi gộp.
+struct LeavingLegacy(Uuid);
+
+impl Module for LeavingLegacy {
+    fn manifest(&self) -> autoxide_kernel::module::Manifest {
+        Legacy.manifest()
+    }
+
+    fn dormant(
+        &self,
+        context: &mut autoxide_kernel::module::DormantContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.relocation_check(std::sync::Arc::new(LeaveNotesOf(self.0)));
+        Legacy.dormant(context)
+    }
+}
+
+struct LeaveNotesOf(Uuid);
+
+#[async_trait::async_trait]
+impl autoxide_kernel::unstable::tenancy::RelocationCheck for LeaveNotesOf {
+    async fn refusals(
+        &self,
+        _context: &autoxide_kernel::unstable::tenancy::RelocationContext,
+    ) -> Result<Vec<autoxide_kernel::error::Error>, autoxide_kernel::error::Error> {
+        Ok(Vec::new())
+    }
+
+    async fn narrow(
+        &self,
+        context: &autoxide_kernel::unstable::tenancy::RelocationContext,
+    ) -> Result<autoxide_kernel::unstable::tenancy::Narrowed, autoxide_kernel::error::Error> {
+        // Kernel chỉ hỏi khi nguồn có bảng của module.
+        count(context.source(), context.source_tenant(), None).await;
+        Ok(autoxide_kernel::unstable::tenancy::Narrowed::new().leave_out(
+            "legacy_notes",
+            "user_id",
+            [self.0],
+        ))
+    }
+}
+
+/// Module tắt vẫn thu hẹp dòng của mình khi gộp, kể cả khi database của khách nhận chưa từng có bảng của nó.
+#[tokio::test]
+async fn module_nghi_van_thu_hep_dong_cua_minh_khi_gop() {
+    TestDatabase::run(async |test| {
+        let (kept, left) = (Uuid::now_v7(), Uuid::now_v7());
+        let app = app_with(test, LeavingLegacy(left)).await;
+        let (root, north) = org_tree(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        run(&app, &service, &split(north)).await;
+        assert!(service.plan(&merge(root), Language::En).await.unwrap().ready);
+        let spare = placement(&app, "spare").await;
+        Modules::new(vec![Box::new(Legacy)]).unwrap().migrator().unwrap().up(&spare).await.unwrap();
+        let north_tenant = app.tenant("a-north").await.unwrap();
+        add_note(&north_tenant, kept).await;
+        add_note(&north_tenant, left).await;
+        assert!(service.plan(&merge(root), Language::En).await.unwrap().ready);
+        run(&app, &service, &merge(root)).await;
+        let a = app.tenant("a").await.unwrap();
+        assert_eq!(count(app.database(), a.id(), None).await, 1);
+        assert_eq!(count(app.database(), a.id(), Some(left)).await, 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// `legacy` bản cũ: tắt, và không khai bảng của nó đi theo thế nào.
+struct Undeclared;
+
+impl Module for Undeclared {
+    fn manifest(&self) -> autoxide_kernel::module::Manifest {
+        Legacy.manifest().relocation(autoxide_kernel::tenancy::Relocation::new())
+    }
+}
+
+/// Module tắt không khai bảng vẫn chặn lượt khi nguồn có bảng của nó (dòng cũ còn đó); chưa từng chạy thì không.
+#[tokio::test]
+async fn module_nghi_khong_khai_bang_thi_chan_luot_tach() {
+    TestDatabase::run(async |test| {
+        let app = app_with(test, Undeclared).await;
+        let (_, north) = org_tree(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        assert!(service.plan(&split(north), Language::En).await.unwrap().ready);
+        install_legacy(&app).await;
+        let plan = service.plan(&split(north), Language::En).await.unwrap();
+        assert!(!plan.ready);
+        assert_eq!(plan.blocking.len(), 1, "{:?}", plan.blocking);
+        assert_eq!(plan.blocking[0].code, "tenancy.relocation_table_undeclared");
+        assert!(plan.blocking[0].message.contains("legacy_notes"), "{:?}", plan.blocking);
+    })
+    .await
+    .unwrap();
+}

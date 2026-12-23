@@ -46,8 +46,8 @@ phát gợi ý:
 | **Có biên dịch** (viết code, chạy test)      | `min(nproc / 4, RAM còn dùng được / 4)`, tối thiểu 1 |
 | **Chỉ đọc** (tra cứu, đọc code, rà soát)     | khoảng `nproc / 2`                                  |
 
-**Đĩa** cũng là trần: mỗi worktree biên dịch có `target/` riêng, khoảng 25–30 GB sau một lượt test đầy đủ (thư viện
-ở bản tối ưu nhẹ cộng cache incremental). Số agent biên dịch không vượt `đĩa trống / 30 GB`; hết đĩa thì xoá
+**Đĩa** cũng là trần: mỗi worktree biên dịch có `target/` riêng, khoảng 25–35 GB sau một lượt test đầy đủ (thư viện
+ở bản tối ưu nhẹ, cộng cache incremental và bản của gate). Số agent biên dịch không vượt `đĩa trống / 35 GB`; hết đĩa thì xoá
 `target/` của worktree đã xong trước.
 
 Đây là điểm xuất phát, không phải trần cứng. Máy mạnh thì chia nhiều hơn, máy yếu

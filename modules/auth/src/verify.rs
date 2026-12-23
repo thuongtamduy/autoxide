@@ -29,6 +29,7 @@ use uuid::Uuid;
 use crate::api::User;
 use crate::email_report::EmailChangedJob;
 use crate::events;
+use crate::pending_registration::{Claim, claim_unverified_in};
 use crate::session::SessionService;
 use crate::user::{self, UserService};
 
@@ -72,14 +73,16 @@ const VERIFY_LINK: MailTemplate = MailTemplate::new(
     "auth.mail.verify_email_link",
     "Confirm your email address",
     "Confirm that {email} is your email address by opening this link within {hours} \
-     hours:\n\n{link}\n\nIf you did not ask for this, ignore this mail.",
+     hours:\n\n{link}\n\nIf you already sign in to this account, open the link while signed in: otherwise its \
+     password is removed and we send you a mail to choose a new one.\n\nIf you did not ask for this, ignore this mail.",
 );
 
 const VERIFY_CODE: MailTemplate = MailTemplate::new(
     "auth.mail.verify_email_code",
     "Confirm your email address",
     "Confirm that {email} is your email address with this verification token within {hours} \
-     hours (`POST /api/v1/auth/email-verification/confirm`):\n\n{token}\n\nIf you did not ask \
+     hours (`POST /api/v1/auth/email-verification/confirm`):\n\n{token}\n\nIf you already sign in to this account, send \
+     it while signed in: otherwise its password is removed and we send you a mail to choose a new one.\n\nIf you did not ask \
      for this, ignore this mail.",
 );
 
@@ -294,9 +297,11 @@ impl EmailVerifications {
     /// `holder`: người gọi đã đăng nhập (nếu có). Mở link mà KHÔNG kèm phiên còn sống của chính tài khoản đó:
     /// - token đổi email: từ chối (`auth.verification_sign_in_required`), token còn nguyên — người xin đổi email đăng
     ///   nhập rồi mở lại link; người chỉ giữ hộp thư mới không gắn được địa chỉ của mình vào tài khoản người khác.
-    /// - lần xác minh đầu của tài khoản tự đăng ký: người giữ hộp thư NHẬN tài khoản — mọi cửa vào đặt trước đó (mật
-    ///   khẩu, phiên, TOTP, passkey, API key, liên kết ngoài) bị gỡ, và một mail đặt lại mật khẩu được xếp gửi tới
-    ///   email này. Người đăng ký thật mở link trên máy đã đăng nhập thì không mất gì.
+    /// - lần xác minh đầu của tài khoản: người giữ hộp thư NHẬN tài khoản (`pending_registration::claim_unverified_in`) —
+    ///   mọi cửa vào đặt trước đó (mật khẩu, phiên, passkey, API key, liên kết ngoài) bị gỡ, và một mail đặt lại mật khẩu
+    ///   được xếp gửi tới email này. Chủ thật mở link trên máy đã đăng nhập thì không mất gì. Passkey không gỡ được (yếu
+    ///   tố thứ hai duy nhất của role đòi MFA), hay khách chỉ cho vào qua nhà cung cấp mà tài khoản đang liên kết: từ
+    ///   chối như trên.
     pub(crate) async fn confirm(
         &self,
         request: Option<&TenantContext>,
@@ -353,12 +358,29 @@ impl EmailVerifications {
             transaction.rollback().await?;
             return Err(sign_in_required());
         }
-        let claimed =
-            !proven && crate::pending_registration::is_pending_in(&transaction, user_id).await?;
+        // Khách chỉ cho đăng nhập qua nhà cung cấp mà tài khoản đang vào được bằng nó, hay là người cấu hình nó: gỡ thì không
+        // còn đường nào vào (không có thư đặt mật khẩu). Người đang dùng nó đăng nhập rồi mở lại link.
+        if !proven && current.email_verified_at.is_none() {
+            let account = User::from(current.clone());
+            if self.users.tenant_policy().sso_only_for(tenant, &account).await?
+                && crate::oidc::identity::needed_for_sso(&transaction, user_id).await?
+            {
+                transaction.rollback().await?;
+                return Err(sign_in_required());
+            }
+        }
+        let claim = if proven {
+            Claim::Unchanged
+        } else {
+            claim_unverified_in(&self.users, tenant, &transaction, user_id, None).await?
+        };
+        if claim == Claim::PasskeyOnly {
+            transaction.rollback().await?;
+            return Err(sign_in_required());
+        }
+        let claimed = claim == Claim::Claimed;
         if claimed {
-            // Người giữ hộp thư nhận tài khoản: gỡ mọi cửa vào do người đăng ký đặt (có thể là người khác), rồi gửi link
-            // đặt mật khẩu tới hộp thư vừa chứng minh.
-            self.users.lock_out_in(tenant, &transaction, Actor::user(user_id), user_id).await?;
+            // Mọi cửa vào cũ đã gỡ: gửi link đặt mật khẩu tới hộp thư vừa chứng minh.
             let job = crate::reset::ResetJob {
                 email: email.clone(),
                 realm: crate::user::entity::realm_of(&current.realm),
@@ -493,7 +515,7 @@ fn invalid_token() -> Error {
 fn sign_in_required() -> Error {
     Error::forbidden(
         "auth.verification_sign_in_required",
-        "This link confirms a new email address for an account: sign in to that account, then open the link again.",
+        "Sign in to the account this link is for, then open the link again.",
     )
 }
 

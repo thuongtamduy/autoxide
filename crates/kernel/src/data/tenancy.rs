@@ -67,6 +67,7 @@ pub use admin::TenantSeed;
 pub use directory::{CrossTenant, TenantDirectory};
 pub use link_token::{OptionalTenant, link_token, split_link_token};
 pub use org_tree::{OrgTree, root_of};
+pub use relocate::{CombineRow, OnSplit, Relocation};
 pub use request_domain::RequestDomain;
 pub use settings::{SettingValue, SiteLinks, TenantSetting, TenantSettings, parsed_setting};
 
@@ -98,9 +99,7 @@ pub(crate) use org_tree::{OrgNodes, nearest};
 pub(crate) use placements::{Placements, SchemaState};
 pub(crate) use registry::{DatabaseRegistry, PLACEMENT_URL, WorkPlacement};
 pub(crate) use registry::{PLACEMENT_READ_URL, PLACEMENT_STORAGE};
-pub(crate) use relocate::{
-    RELOCATIONS_REQUEST, Relocation, RelocationCheck, SwitchHook, TENANTS_RELOCATE,
-};
+pub(crate) use relocate::{RELOCATIONS_REQUEST, RelocationCheck, SwitchHook, TENANTS_RELOCATE};
 pub(crate) use request::{SignedInTenant, TENANT_HEADER, TenantHint};
 pub(crate) use sandbox::{SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, TenantKind};
 pub(crate) use settings::{PUBLIC_URL, SETTINGS_MANAGE, SettingSystem};

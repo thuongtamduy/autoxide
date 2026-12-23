@@ -123,7 +123,7 @@ impl Manifest {
             translations: Vec::new(),
             error_docs: None,
             navigation: Navigation::default(),
-            relocation: crate::tenancy::Relocation::inferred(),
+            relocation: crate::tenancy::Relocation::new(),
             unstable: UnstableManifest::default(),
         }
     }
@@ -519,9 +519,10 @@ impl Manifest {
         self
     }
 
-    /// How each tenant-level table travels when a branch is split off or two tenants are merged.
-    /// Without it the policy is inferred from the columns.
-    #[autoxide_macros::unstable_pub]
+    /// How each tenant-level table travels when a branch is split off into a tenant of its own or two tenants are
+    /// merged: every table with a `tenant_id`, once. A split or merge is blocked
+    /// (`tenancy.relocation_table_undeclared`) while a module has a table that is neither declared nor known to the
+    /// kernel for certain; see [`Relocation`](crate::tenancy::Relocation).
     pub fn relocation(mut self, relocation: crate::tenancy::Relocation) -> Self {
         self.relocation = relocation;
         self

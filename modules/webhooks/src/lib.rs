@@ -47,10 +47,10 @@ use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
+use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::module::navigation::{
     MobilePlacement, NavGroup, NavItem, Navigation,
 };
-use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::cleanup::Cleanup;
 use crate::config::WebhooksConfig;

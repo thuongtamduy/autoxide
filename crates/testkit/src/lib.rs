@@ -79,6 +79,7 @@ mod upgrade;
 mod verification;
 
 pub use app::FakeUsers;
+pub use app::relocation_violations;
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
 pub use clock::TestClock;
 // Hạng thử nghiệm của testkit (feature `unstable`): đồ giả của hợp đồng thử nghiệm của kernel (DNS, idempotency,

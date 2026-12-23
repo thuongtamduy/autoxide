@@ -18,7 +18,7 @@ use autoxide_kernel::migration::{Alter, Plan, Table};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{DormantContext, Module, StartContext};
 use autoxide_kernel::privacy::{PersonalData, Subject, SubjectData, USER_DELETED, deleted_user};
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::{Relocation, TenantContext, TenantId};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -132,7 +132,9 @@ impl autoxide_kernel::unstable::tenancy::BeforeTenantErased for LegacyPrivacy {
 
 impl Module for Legacy {
     fn manifest(&self) -> Manifest {
-        Manifest::new("legacy", "").migrations(|| vec![Box::new(CreateLegacyNotes)])
+        Manifest::new("legacy", "")
+            .migrations(|| vec![Box::new(CreateLegacyNotes)])
+            .relocation(Relocation::new().stay(&["legacy_notes"]))
     }
 
     fn dormant(&self, context: &mut DormantContext<'_>) -> Result<(), Error> {
@@ -552,6 +554,7 @@ impl Module for LegacyV2 {
     fn manifest(&self) -> Manifest {
         Manifest::new("legacy", "")
             .migrations(|| vec![Box::new(CreateLegacyNotes), Box::new(AddTitle)])
+            .relocation(Relocation::new().stay(&["legacy_notes"]))
     }
 }
 

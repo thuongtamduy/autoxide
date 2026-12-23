@@ -11,11 +11,11 @@ use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::tenancy::{Relocation, TenantId};
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, NO_TENANT, PLACEMENT_URL, Relocation,
+    DEFAULT_TENANT, DatabaseRegistry, NO_TENANT, PLACEMENT_URL,
 };
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;

@@ -33,7 +33,11 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 - Trên máy chỉ test crate đang sửa, trên SQLite; Postgres do CI kiểm. Muốn tự kiểm một bài trên Postgres:
   `TEST_DATABASE_URL=postgres://postgres:autoxide@127.0.0.1:5432/postgres` (máy cloud có sẵn, xem `.claude/CLOUD-SESSIONS.md`).
 - Đổi cấu hình hay API: `cargo xtask regen` sinh lại `docs/openapi.json`, `docs/mcp-tools.json`, `docs/events.json`, `.env.example`, SDK.
-- Lệnh cargo gõ tay: `export CARGO_INCREMENTAL=0` (như gate; cache incremental tốn thêm ~11 GB).
+- Lệnh cargo gõ tay ở phiên cloud: `CARGO_INCREMENTAL=1` (chủ dự án, 22/12/2026; hook SessionStart đặt sẵn, `echo
+  $CARGO_INCREMENTAL` không ra `1` thì tự `export`). `gate.sh` và CI giữ `0`, đừng đổi. Đĩa eo hẹp thì đặt `0` hay
+  `rm -rf target/*/incremental`.
+- Khi sửa kernel, **chọn một lệnh rồi lặp lại** (cùng `-p …` hay `--workspace`, cùng cờ feature): mỗi kiểu giữ một bản
+  kernel riêng, đổi qua lại là dựng thêm và tốn đĩa.
 - **Vòng sửa dùng `cargo check`, dựng test một lần** (chủ dự án, 22/12/2026): trong lúc viết và sửa (cả sau kiểm độc
   lập) chỉ `cargo check -p <crate> --all-targets --all-features` (không sinh mã máy, nhanh hơn dựng test 2–3 lần) tới khi
   sạch lỗi; rồi mới dựng và chạy test vừa viết hay sửa (cả hai database), rồi gate / `xtask check` một lần trước khi

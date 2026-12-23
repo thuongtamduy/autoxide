@@ -18,8 +18,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use autoxide_testkit::TestDatabase;
@@ -103,8 +105,24 @@ fn environment(database_url: &str, port: u16) -> Vec<(String, String)> {
     .collect()
 }
 
+/// Port trống, không cấp lại port đã cấp cho test khác trong chương trình này. Port chỉ được giữ lúc hỏi, nên hệ điều
+/// hành có thể đưa cùng một số cho hai test chạy song song: máy chủ thứ hai không nghe được, còn test của nó nói chuyện
+/// với máy chủ của test kia (cùng email và mật khẩu quản trị), rồi hai bên ghi đè TOTP của nhau.
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    static GIVEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
+    loop {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        if GIVEN.lock().unwrap().insert(port) {
+            return port;
+        }
+    }
+}
+
+// Hệ điều hành chọn trong vài nghìn port: 500 lần hỏi mà không nhớ port đã cấp thì gần như chắc chắn có số trùng.
+#[test]
+fn port_cap_cho_cac_test_khong_trung() {
+    let ports: BTreeSet<u16> = (0..500).map(|_| free_port()).collect();
+    assert_eq!(ports.len(), 500);
 }
 
 fn text(output: &Output) -> String {
@@ -205,7 +223,7 @@ struct Api {
     base: String,
     /// Secret TOTP của quản trị viên (bật ở bản cũ hay sau khi nâng, xem `mfa`) và bước 30 giây của mã
     /// vừa dùng — máy chủ không nhận lại mã của bước đã dùng.
-    totp: std::sync::Mutex<Option<(String, u64)>>,
+    totp: Mutex<Option<(String, u64)>>,
 }
 
 struct Answer {
@@ -226,7 +244,7 @@ impl Api {
         Api {
             http: reqwest::Client::new(),
             base: format!("http://127.0.0.1:{port}"),
-            totp: std::sync::Mutex::new(None),
+            totp: Mutex::new(None),
         }
     }
 

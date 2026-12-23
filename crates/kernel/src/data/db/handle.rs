@@ -375,6 +375,11 @@ impl<'a> TenantDb<'a> {
         }
     }
 
+    // Khách ở một database cụ thể, không qua sổ khách: lượt gộp đọc khách đang đóng băng ở đúng database của lượt.
+    pub(crate) fn on(database: &'a Database, tenant: crate::tenancy::TenantId) -> Self {
+        TenantDb { database, tenant: tenant.as_uuid(), control_plane: false }
+    }
+
     /// Reads (read connection).
     pub fn read(&self) -> TenantRead<'a> {
         Read {

@@ -21,14 +21,18 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 mod depth;
+mod docs;
 mod late_work;
 mod lifecycle;
+mod narrow;
 mod provision_target;
 mod remap;
 mod sealed;
 mod shop;
+mod split_rows;
 mod tools;
 mod trash;
+mod undeclared;
 use shop::{Gate, Shop};
 
 const PLATFORM: [&str; 2] = ["kernel.tenants.relocate", "kernel.tenants.read"];
@@ -290,6 +294,15 @@ async fn split_then_merge_roundtrip_restores_original_data() {
         assert_eq!(plan["ready"], json!(true), "{plan}");
         // Bản cài đặt đã chép khi tách: cùng khoá chính ở khách nhận, bỏ qua.
         assert_eq!(table(&plan, "shop_settings")["existing"], json!(1));
+        // Khoá là tên chứ không phải ID: kế hoạch nói rõ giá trị của khách nhận ở lại.
+        let natural: Vec<&Value> = plan["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|warning| warning["code"] == "relocation_rows_existing")
+            .map(|warning| &warning["table"])
+            .collect();
+        assert!(natural.contains(&&json!("shop_settings")), "{natural:?}");
         // Cả hai khách cùng có dòng cho một tên miền (mỗi khách một dòng): gộp giữ dòng mạnh hơn
         // (verified > pending > failed / revoked) thay vì vi phạm unique `(domain, tenant_id)` và lặp lỗi mãi.
         let claims = [

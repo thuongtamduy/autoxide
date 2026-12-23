@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _};
 use uuid::Uuid;
 
 use super::policy::{Policies, Resolved, Treatment};
@@ -96,17 +96,25 @@ pub(crate) struct Rewritten {
     pub(crate) map: Arc<IdMap>,
 }
 
-/// The maps of one merge run: by remapped table, and by referring table the columns to rewrite.
+/// What one merge run changes on the way: the maps by remapped table, by referring table the columns to rewrite, and
+/// what modules narrow ([`super::Narrowed`]).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Remaps {
     pub(crate) tables: HashMap<String, Arc<IdMap>>,
     pub(crate) columns: HashMap<String, Vec<Rewritten>>,
-    /// By table, the rows left out (mapped rows and the rows that follow them): the clean step still deletes them at
+    /// By table, the rows left out (mapped rows, rows a module leaves out, and the rows that follow either): the clean step still deletes them at
     /// the merged tenant, so the plan counts them as leaving when it looks for rows staying whose parent leaves.
     pub(crate) dropped: HashMap<String, Condition>,
+    /// By table, the columns written with another value ([`Narrowed::write`](super::Narrowed::write)).
+    pub(crate) written: HashMap<String, Vec<super::narrow::Written>>,
 }
 
 impl Remaps {
+    /// Columns of `table` a module narrows.
+    pub(crate) fn written(&self, table: &str) -> &[super::narrow::Written] {
+        self.written.get(table).map_or(&[], Vec::as_slice)
+    }
+
     /// Columns of `table` to rewrite.
     pub(crate) fn columns(&self, table: &str) -> &[Rewritten] {
         self.columns.get(table).map_or(&[], Vec::as_slice)
@@ -464,40 +472,13 @@ impl Policies {
             let map = Arc::new(map);
             // Dòng được ánh xạ và các dòng đi theo nó (mọi tầng): không chép. Điều kiện "là dòng được ánh xạ" của
             // từng bảng, đi từ bảng gốc xuống bảng con.
-            let mut mapped: Vec<(String, Condition)> = vec![(
-                declaration.table.to_owned(),
+            let mapped = super::narrow::with_followers(
+                self,
+                tables,
+                source,
+                declaration.table,
                 tenant_is(source).add(Expr::col(Alias::new("id")).is_in(keys)),
-            )];
-            let mut index = 0;
-            while let Some((parent, condition)) = mapped.get(index).cloned() {
-                index += 1;
-                for (child, policy) in &self.tables {
-                    let TablePolicy::FollowParent { parent_table, column, parent_column } = policy
-                    else {
-                        continue;
-                    };
-                    if *parent_table != parent || !tables.contains(child) {
-                        continue;
-                    }
-                    // `IS NOT NULL`: dòng con không trỏ cha nào thì "không phải dòng được ánh xạ" (không để NULL làm cả
-                    // điều kiện phủ định thành NULL và loại nhầm dòng đó).
-                    let follows =
-                        tenant_is(source).add(Expr::col(Alias::new(*column)).is_not_null()).add(
-                            Expr::col(Alias::new(*column)).in_subquery(
-                                Query::select()
-                                    .column(Alias::new(*parent_column))
-                                    .from(Alias::new(parent.as_str()))
-                                    .cond_where(
-                                        condition.clone().add(
-                                            Expr::col(Alias::new(*parent_column)).is_not_null(),
-                                        ),
-                                    )
-                                    .to_owned(),
-                            ),
-                        );
-                    mapped.push(((*child).to_owned(), follows));
-                }
-            }
+            );
             // Bước dọn xoá dòng được ánh xạ và dòng đi theo nó ở khách bị gộp mà không chép: bảng luật bắt giữ (bảng có
             // ánh xạ hay bảng con ở mọi tầng) thì mất dòng phải giữ.
             if let Some((table, _)) =
@@ -505,16 +486,7 @@ impl Policies {
             {
                 return Err(invalid(declaration.table, Invalid::Retained(table)));
             }
-            for (table, condition) in mapped {
-                if let Some(entry) = resolved.iter_mut().find(|entry| entry.table == table)
-                    && let Treatment::Select { condition: chosen, .. } = &mut entry.treatment
-                {
-                    *chosen = chosen.clone().add(condition.clone().not());
-                }
-                // Bảng nằm dưới hai khai báo (ánh xạ `x_roles` và `x_role_perms`): dòng bỏ là hợp của hai điều kiện.
-                let dropped = remaps.dropped.entry(table).or_insert_with(Condition::any);
-                *dropped = dropped.clone().add(condition);
-            }
+            super::narrow::leave_out(resolved, &mut remaps, mapped);
             // Bảng có ánh xạ là `referenced` theo cột khác `id`: tham chiếu theo cột đó không được viết lại.
             if let Some(TablePolicy::Referenced { column, .. }) = self.tables.get(declaration.table)
                 && *column != "id"
@@ -533,7 +505,10 @@ impl Policies {
                 // Chỉ bảng kernel tự chép (hay để lại: dòng ở lại của khách bị gộp bị dọn cùng khách) mới viết lại được.
                 let copied =
                     resolved.iter().find(|entry| entry.table == table).is_none_or(|entry| {
-                        matches!(entry.treatment, Treatment::Select { .. } | Treatment::Leave)
+                        matches!(
+                            entry.treatment,
+                            Treatment::Select { .. } | Treatment::Leave | Treatment::Drop
+                        )
                     });
                 if !copied {
                     return Err(invalid(

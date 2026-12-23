@@ -29108,7 +29108,7 @@
         "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
         "properties": {
           "code": {
-            "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant, or for a value unique across tenants any row of the target database, already has the value),\n`taken` (another tenant of the target database holds the primary key) or a code of the module.",
+            "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant, or for a value unique across tenants any row of the target database, already has the value),\n`one_per_tenant` (both tenants have their row of a table with one row per tenant, not declared as such),\n`taken` (another tenant of the target database holds the primary key) or a code of the module.",
             "example": "unique",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -29340,19 +29340,19 @@
         "description": "What happens to one table.",
         "properties": {
           "action": {
-            "description": "`move` (copied to the target, then deleted from the source), `copy` (the source keeps\nthem too), `stay`, `drain` (due queue rows that must run first) or `custom`.",
+            "description": "`move` (copied to the target, then deleted from the source), `copy` (the source keeps\nthem too), `stay`, `drain` (due queue rows that must run first), `drop` (merge: the receiving tenant has its\nown row of a table with one row per tenant, which stays; the merged tenant's rows are dropped), `combine` (merge:\nthe module folds the merged tenant's row into the receiving tenant's) or `custom`.",
             "example": "move",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "existing": {
-            "description": "Merge: rows whose key the target already has (the copy made when the tenant was split);\nthey are skipped as the same rows.",
+            "description": "Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not\ncopied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "policy": {
-            "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`tenant_wide`, `must_be_empty`, `handled_by` or `custom`.",
+            "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`tenant_wide`, `one_per_tenant`, `must_be_empty`, `handled_by` or `custom`.",
             "example": "follow_parent",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -35244,7 +35244,7 @@
       "name": "MIT OR Apache-2.0"
     },
     "title": "Autoxide API",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "openapi": "3.2.0",
   "paths": {
@@ -38684,7 +38684,7 @@
     },
     "/api/v1/auth/email-verification/confirm": {
       "post": {
-        "description": "Send it signed in to the account (its access token in `Authorization`) when you can: the token proves the mail\nwas received, the sign-in proves it reached the person who set up the account.\n\n- A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email\n  becomes that address (sign in with it from now on).\n- The first confirmation of an account created with `POST /api/v1/auth/registrations` works without it, but then\n  the mailbox owner takes the account over: its password, sessions, two-step sign-in, passkeys, API keys and\n  linked providers are removed (`has_password` is `false` in the answer), and a mail to choose a password goes to\n  the address (in the language of `Accept-Language`).\n\nEvery other verification token of the account stops working. Needs no tenant header: the token names its tenant.",
+        "description": "Send it signed in to the account (its access token in `Authorization`) when you can: the token proves the mail\nwas received, the sign-in proves it reached the person who set up the account.\n\n- A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email\n  becomes that address (sign in with it from now on).\n- The first confirmation of an account works without it, but then the mailbox owner takes the account over: the\n  password, sessions, passkeys, API keys, linked providers, approved apps, SCIM tokens, phone number and identity\n  check set up before are removed, and active temporary roles end (`has_password` is `false` in the answer). A\n  mail to choose a password goes to the address (in the language of `Accept-Language`). Two-step sign-in with TOTP\n  stays, except on an account created with `POST /api/v1/auth/registrations`. The sign-in is needed when a passkey\n  is the only second step of a role requiring two-step sign-in, and when the tenant signs its staff in only\n  through its sign-in providers (`auth.sso_only`) and the account is linked to one.\n\nEvery other verification token of the account stops working. Needs no tenant header: the token names its tenant.",
         "operationId": "auth_confirm_email_verification",
         "parameters": [
           {
@@ -38749,7 +38749,7 @@
                 }
               }
             },
-            "description": "The token is for a new address of an account and the call is not signed in to that account; code `auth.verification_sign_in_required`. Sign in, then send the same token again: it still works."
+            "description": "The call is not signed in to the account, and the token is for a new address of it, or confirming it would remove the account's only way in (a required passkey, or the linked provider under `auth.sso_only`); code `auth.verification_sign_in_required`. Sign in, then send the same token again: it still works."
           },
           "409": {
             "content": {

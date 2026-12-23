@@ -10,7 +10,7 @@ mod tenant;
 
 use crate::db::{MigrationDb, SqlQueries as _};
 use crate::error::Error;
-use crate::migration::{Alter, DataStep, HelperTable, Index, Migration, Plan, schema};
+use crate::migration::{Alter, DataStep, HelperTable, Index, Migration, Plan, Table, schema};
 use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT};
 use crate::time::Timestamp;
 
@@ -240,6 +240,31 @@ impl Migration for RetainedDataKeys {
         // Lùi khi còn khoá đã bọc lại: khoá đó sẽ bị mở bằng khoá của khách (đã huỷ) — mất dữ liệu phải giữ. Từ chối.
         plan.data(RefuseRetainedKeyLoss);
         plan.alter_table(Alter::table("kernel_data_keys").drop_column("wrapped_with"));
+    }
+}
+
+/// The marks of merges whose copy is committed (`tenancy::relocate::combine`), with the rows per table (`tables`, JSON):
+/// written in the transaction that copies them, deleted when the merge ends.
+pub(crate) struct RelocationMerges;
+
+impl Migration for RelocationMerges {
+    fn name(&self) -> &'static str {
+        "m0009_relocation_merges"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("kernel_relocation_merges")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("relocation_id"))
+                .column(schema::text("tables"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .primary_key(["tenant_id", "relocation_id"]),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("kernel_relocation_merges");
     }
 }
 

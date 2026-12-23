@@ -26,6 +26,7 @@ use crate::transfer::{CopiedTable, Row, TenantTables, TransferError, primary_key
 
 mod clean;
 mod freeze;
+mod rows;
 
 fn transfer(error: TransferError) -> Error {
     Error::internal(error.to_string())
@@ -152,7 +153,11 @@ impl TenantRelocations {
         let spec = Self::spec_of(row)?;
         let prepared = self.prepare(&spec, Some(row)).await?;
         let (source, target) = databases(&prepared)?;
-        let (tables, mut resolved) = self.resolve(&prepared, &source, &target, true).await?;
+        // Bảng một dòng mỗi khách: khách nhận đã có dòng chưa thì theo điều ghi ở cuối bước đóng băng, không nhìn lại —
+        // chính bước chép ghi dòng vào đó. Lượt đóng băng bởi bản cũ chưa ghi: như mọi bảng khác.
+        let occupied = Options::parse(&row.options)?.occupied.unwrap_or_default();
+        let (tables, mut resolved) =
+            self.resolve(&prepared, &source, &target, true, Some(&occupied)).await?;
         let mut context =
             self.context(row.id, &prepared, &source, &target, &tables, &resolved).await?;
         // Lượt gộp: dòng module ánh xạ sang dòng sẵn có của khách nhận không chép, không kiểm — theo bản đồ lưu ở cuối
@@ -173,7 +178,7 @@ impl TenantRelocations {
     /// the target every table according to policy, keeping primary keys and changing `tenant_id`; then the
     /// `Custom` tables, each in batches of its own transactions (re-runnable).
     pub(super) async fn copy(&self, row: &Model, runner: &str) -> Result<(), Error> {
-        let (mut prepared, tables, resolved, context) = self.reopen(row).await?;
+        let (mut prepared, tables, mut resolved, mut context) = self.reopen(row).await?;
         if !prepared.blockers.is_empty() {
             return Err(prepared.blockers.swap_remove(0));
         }
@@ -181,7 +186,27 @@ impl TenantRelocations {
         // Dòng đích không nhận được (khoá chính / giá trị unique khách khác giữ ở database đích — bản sao giữ lại khi
         // tách, hay khách thứ ba ghi sau kế hoạch): kiểm trước khi ghi gì (chỉ đọc, như kế hoạch). Chép thì không bao
         // giờ qua: lượt `failed`, các khách phục vụ lại, không để chúng đóng băng chờ người gỡ dòng của khách khác.
-        for table in &resolved {
+        // Phần đó đã commit (lần chạy trước): đích giữ chính những dòng này, có thể đã được module sửa.
+        let committed = super::combine::committed(&context, row.id).await?;
+        if committed.is_none() {
+            // Thứ module bỏ lại hay thu hẹp (`narrow.rs`): hai khách đang đóng băng nên câu trả lời như ở cuối bước đóng
+            // băng. Hỏi TRƯỚC khi chép: "khách nhận cũng có" sai ngay khi dòng của khách bị gộp đã sang.
+            // Lỗi thì dừng lượt, như lỗi của hook gộp dòng: chưa chép gì, không giữ hai khách đóng băng chờ sửa module.
+            let retained = self.setup.retained()?;
+            let policies = self.setup.policies()?;
+            if let Err(error) =
+                policies.apply_narrowing(&tables, &mut resolved, &mut context, &retained).await
+            {
+                // Một bên khác vừa chép xong lượt này: không được ghi `failed` lên dữ liệu đã sang, chạy lại bước.
+                if super::combine::committed(&context, row.id).await?.is_some() {
+                    return Err(error);
+                }
+                return self
+                    .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
+                    .await;
+            }
+        }
+        for table in resolved.iter().filter(|_| committed.is_none()) {
             let Treatment::Select { condition, .. } = &table.treatment else { continue };
             let refused =
                 super::plan::refused_rows(&tables, &table.table, condition, &context).await?;
@@ -204,8 +229,6 @@ impl TenantRelocations {
             )
             .await?;
         let sealer = self.key.sealer().await?;
-        let policies = self.setup.policies()?;
-        let merge = prepared.kind == RelocationKind::Merge;
         let target_tenant = context.target_tenant();
         // Bảng `Custom` kiểm trước (chỉ đọc): lỗi chắc chắn của bước chép (dữ liệu bị sửa…) dừng lượt khi đích chưa có gì
         // đổi — sau khi phần của kernel commit, khách nhận của lượt gộp đã mang dữ liệu nửa chừng.
@@ -214,67 +237,18 @@ impl TenantRelocations {
                 handler.check(&context).await?;
             }
         }
-        // Một transaction ở đích cho mọi bảng kernel tự chép (chạy lại thì: tách — xoá rồi chép lại; gộp — bỏ dòng đã
-        // có); các bước của kernel dùng transaction bên trong handle.
-        let target = RelocationContext::begin_on(context.target()).await?;
-        let transaction = &target.transaction;
-        if !merge {
-            // Lần chép trước bị ngắt sau khi commit: đích có dòng của khách mới — chép lại từ đầu.
-            // Trừ khoá của khách đích: lần chép trước của bảng `Custom` đã tạo chúng (khoá chuỗi audit…), và khoá không bao
-            // giờ bị xoá ngầm.
-            let keep = crate::security::keys::schema::KEY_TABLES;
-            tables
-                .delete(transaction, target_tenant, |table| !keep.contains(&table))
-                .await
-                .map_err(transfer)?;
-        }
-        let mut copied = Vec::new();
-        let mut refused = None;
-        for table in &resolved {
-            let Treatment::Select { condition, .. } = &table.treatment else { continue };
-            let sealed = policies.sealed(&table.table);
-            let rewrite = |row: &mut Row| rewrite(row, &context, table, &sealed, &sealer);
-            let rows = tables
-                .copy_where(
-                    context.source(),
-                    transaction,
-                    &table.table,
-                    condition.clone(),
-                    &rewrite,
-                    merge,
-                )
-                .await
-                .map_err(transfer)?;
-            if merge {
-                // `ON CONFLICT DO NOTHING` bỏ im lặng dòng mà khách khác giữ khoá chính / giá trị unique ở database đích:
-                // lần kiểm trước khi chép bắt phần lớn, đây bắt dòng khách thứ ba ghi chen sau lần kiểm đó. Kiểm ngay
-                // trong transaction, trước khi chép bảng con: thiếu dòng thì rollback (đích không đổi, không có dòng con
-                // trỏ nhầm sang dòng của khách khác) và lượt `failed`. Dòng đã chép nằm trong transaction này giữ khoá
-                // của nó: khách khác không chen được sau lần kiểm.
-                let (wanted, present) =
-                    arrived(&tables, &context, &table.table, condition, transaction).await?;
-                if present < wanted {
-                    refused = Some((table.table.clone(), wanted - present));
-                    break;
+        let mut copied = match committed {
+            // Phần của kernel đã commit (`combine.rs`): không chép lại.
+            Some(copied) => copied,
+            None => match self.copy_rows(row.id, &tables, &resolved, &context, &sealer).await? {
+                Ok(copied) => copied,
+                Err(refusal) => {
+                    return self
+                        .fail(row, runner, &prepared.kind, (&tables, context.source()), refusal)
+                        .await;
                 }
-            }
-            copied.push(CopiedTable::new(table.table.clone(), rows));
-        }
-        if let Some((table, rows)) = refused {
-            target.rollback().await?;
-            // File đã chép ở đích (bước chép file chạy trước) thành file thừa của khách nhận: không ai trỏ tới.
-            let error = errors::rows_refused(&table, rows);
-            return self
-                .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
-                .await;
-        }
-        // Dòng thay đổi chép sang giữ ID cũ hơn con trỏ của thiết bị (và bản ghi lâu không sửa không còn dòng nào): mốc
-        // "đồng bộ lại từ đầu" cho khách nhận ở MỌI bảng đồng bộ, bảng đi theo cách nào cũng vậy (`sync::relocation`),
-        // cùng transaction với dòng chép, khi khách nhận còn đứng yên.
-        for table in resolved.iter().filter(|table| policies.is_sync_table(&table.table)) {
-            sync::mark_reset(transaction, &table.table, target_tenant, row.id).await?;
-        }
-        target.commit().await?;
+            },
+        };
         // Bảng `Custom`: sau khi phần của kernel đã commit, mỗi bảng tự chép theo lô, mỗi lô một transaction ngắn (bảng
         // của một khách có thể tới hàng triệu dòng: một transaction cho cả bảng giữ khoá và bộ nhớ quá lâu). Lỗi giữa
         // chừng thì lượt dừng ở `frozen`, chạy lại từ đầu bước này; bảng bỏ qua dòng đã chép.
@@ -364,7 +338,11 @@ impl TenantRelocations {
     /// `copied` → `verified`: every row that goes / is copied (by primary key) already exists at the target.
     pub(super) async fn verify(&self, row: &Model, runner: &str) -> Result<(), Error> {
         let (_, tables, resolved, context) = self.reopen(row).await?;
-        for table in &resolved {
+        // Lượt gộp: mọi bảng đã được so trong transaction chép, và dấu của transaction đó nói nó đã commit. Khoá ở nguồn
+        // không còn nói đúng thứ phải có ở đích: module bỏ lại dòng (`narrow.rs`), gộp dòng và có thể sửa, xoá dòng con
+        // vừa sang.
+        let committed = super::combine::committed(&context, row.id).await?;
+        for table in resolved.iter().filter(|_| committed.is_none()) {
             let Treatment::Select { condition, .. } = &table.treatment else { continue };
             let (wanted, present) =
                 arrived(&tables, &context, &table.table, condition, context.target().write())
@@ -583,6 +561,7 @@ fn rewrite(
             row.set(column, Value::Uuid(Some(*to)));
         }
     }
+    super::narrow::write_into(row, context.remaps().written(&table.table));
     if let Some((id, parent)) = table.org_tree {
         match context.kind() {
             RelocationKind::Split if row.uuid(id) == Some(context.org().as_uuid()) => {

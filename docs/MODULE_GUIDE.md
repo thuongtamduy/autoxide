@@ -29,7 +29,7 @@ result passes the checks as it is. Then rewrite the tables, the service, the des
 
 `cargo xtask check` (this repository) and `cargo autoxide check` (any repository) print a `how to fix:` line under
 each finding. What lives in the database is checked by the test kit (`schema_ownership_violations`,
-`schema_tenancy_violations`, `leak_check`): keep those tests.
+`schema_tenancy_violations`, `relocation_violations`, `leak_check`): keep those tests.
 
 - **Two public items.** `pub mod api;` (traits and types for other modules) and `pub fn module()`. Other modules use
   only `autoxide_<name>::api::…`; `api` does not reach into the crate.
@@ -246,28 +246,77 @@ async fn list_products(
 
 Staff can split a branch into its own tenant or merge tenants
 ([OPERATIONS.md](OPERATIONS.md#splitting-a-branch-into-its-own-tenant-and-merging-tenants)). Declare how each tenant-level
-table moves in `Manifest::relocation`; an undeclared table is guessed from its columns and the end-to-end test of the
-binary fails until you declare it.
+table travels in `Manifest::relocation` (stable tier: `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}`).
+**No run starts while a module leaves a table out** (`tenancy.relocation_table_undeclared` names the module and the
+tables), except the tables the kernel knows for certain: its helper tables (`<module>_events`, `_jobs`, `_throttle`,
+`_antispam_nonces`) and tables with a UUID `org_id`, which go with the unit (declare them anyway: the plan warns). A
+declaration that names a missing column or a parent that cannot lead blocks runs too. Limit: control-plane tables do not
+travel; their rows stay under the old tenant's id.
 
 ```rust
 .relocation(
     Relocation::new()
         .by_org(&["shop_orders"])                              // goes with the unit in `org_id`
-        .follow("shop_order_lines", "order_id", "shop_orders") // goes with its parent row
+        .follow("shop_order_lines", "order_id", "shop_orders") // goes with its parent row, at any depth
+        .follow("shop_order_tags", "order_id", "shop_orders")  // a join table follows the side that decides
+        .referenced("shop_tags", "shop_order_tags", "tag_id")  // copied when a row that goes points to it
         .copy_on_split(&["shop_settings"])                     // the new tenant gets a copy
         .stay(&["shop_customers"])                             // personal data stays
-        .ephemeral(&["shop_throttle"])                         // never moves
+        .one_per_tenant(&["shop_state"], OnSplit::Stay)        // one row per tenant: see below
+        .ephemeral(&["shop_carts"])                            // never moves, deleted by a merge
         .sealed("shop_settings", "api_key", "shop.api_key", "id"), // sealed with `Sealer`
 )
 ```
 
-Rows keep their primary keys; only `tenant_id` changes. Queue tables need nothing. A table with its own handling (a
-hash chain) implements `RelocateTable` (`TablePolicy::Custom`), as `audit` does. A rule about the whole run (a cap
+Rows keep their primary keys; only `tenant_id` changes. A child row holds its parent's id with or without a foreign key;
+the migrations create the child table after its parent.
+
+**One row per tenant** (a state, a lock row, totals; unique key: `tenant_id` alone): on a split `OnSplit::Copy` or
+`OnSplit::Stay`. On a merge the row moves when the receiving tenant has none. When both have one:
+
+| Declaration | Result |
+| --- | --- |
+| `one_per_tenant(&[…], …)` | the receiving tenant's row stays; the merged tenant's is dropped with the rows that `follow` it (plan: action `drop`, warning `relocation_rows_dropped`) |
+| `one_per_tenant_combined(table, …, hook)` | the `CombineRow` hook folds the merged tenant's row into the receiving tenant's, exactly once per run, in the transaction of the copy (plan: action `combine`), and points the rows that `follow` it to the receiving tenant's row. An error refuses the merge |
+| `stay`, `copy_on_split` | conflict `one_per_tenant` in the plan: the merge does not start |
+
+A key without a UUID (`(tenant_id, name)`) means the same on both sides only by name: when both tenants have it, a merge
+keeps the receiving tenant's value and warns `relocation_rows_existing`.
+
+**Test it** with the test kit, on both databases:
+
+```rust
+let app = TestApp::builder(test).module(crate::module()).tenant("acme").placement("spare").build().await.unwrap();
+assert_eq!(autoxide_testkit::relocation_violations(&app).await.unwrap(), Vec::<String>::new());
+// … units with `OrgTree::insert`, rows through the module's own API …
+let north = app.split_tenant("acme", north, "acme-north", "spare").await.unwrap();
+// … parent, child and join rows of the branch are in `north.db()`, none is left at `acme` …
+let acme = app.merge_tenant("acme-north", "acme", root).await.unwrap();
+```
+
+The rest of this section is the unstable tier (`unstable::tenancy`). A table with its own handling (a
+hash chain) implements `RelocateTable` (`Relocation::custom`), as `audit` does. A rule about the whole run (a cap
 the receiving tenant would exceed) is a contributed `RelocationCheck`, as `webhooks` does: its refusals block the plan
 and the start, and stop the run before anything is copied. Override `applies` to skip the kinds the check does not
 concern (`webhooks` checks merges only), so those runs do not load the moving ids for it. A turned-off module's rows
 move too: register the same check in `Module::dormant` with `context.relocation_check`; it is asked only when the
 source database has the module's tables, and `RelocationContext::target_has_module` tells whether the target has them.
+
+**A merge never widens access at the receiving tenant.** A row that applied to the whole merged tenant (a recipient of
+every event, a tenant-wide grant, a way to sign in) would apply to the whole receiving tenant. Answer
+`RelocationCheck::narrow` with a `Narrowed`: `write` limits the row to the branch (`RelocationContext::merged_root`, the
+unit the merged tenant becomes) or brings it turned off, `leave_out` keeps rows (and those that `follow` them) from
+coming, `warn` tells the operator in the plan. When leaving a row behind does harm (a ban would be lifted), refuse the
+merge in `refusals` and say what to do first. `webhooks` and `auth` do this. `ephemeral` tables need nothing. The hook is
+asked for the plan, at the end of the freeze step and by the copy, and must depend on the rows of the two tenants alone;
+an answer that does not fit the tables ends the run with nothing copied.
+
+**A split must not lift a restriction.** Rows travel by unit, so one that binds the people of the branch from outside it
+(a ban held at a unit above) stays behind. Write it for the new tenant in `RelocationCheck::complete_split`: it gets the
+new tenant's handle in the transaction of the copy, once the rows of the branch are there, and
+`RelocationContext::moved` tells which units and rows go. The other way round, `keep_on_split` keeps at the old tenant a
+restriction held in the branch, before the clean step deletes the branch's rows. `split_warnings` tells the operator in the
+plan. `auth` does all three.
 
 Two tenants that grew apart can hold the same built-in row under a unique name (an `admin` role): a merge would stop on a
 `unique` conflict. Declare `.merge_remap("x_roles", &[("x_members", "role_id")], hook)`: on a merge, the `MergeRemap`
@@ -437,8 +486,6 @@ match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: 
   ```
 
   The key of an address always comes from `address_key` (rule `address-key`).
-- A module that declares `Manifest::relocation` lists both tables there: `.ephemeral(&["forms_throttle",
-  "forms_antispam_nonces"])`.
 - Tests: `.setting("AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS", "0")` (a form sent within 3 seconds is held for review), then
   fetch the token through `TestApp`.
 
@@ -905,7 +952,7 @@ Rules that do **not** apply to a module in its own repository:
 | --- | --- |
 | `layout`, `license`, `lints`, `test-binary`, `module-import` | Conventions of the core workspace (crate folders, shared license and lints, one test program) or knowledge of the other modules. Your copy of the example already carries the lints; `module-import` is replaced by the compiler, which refuses the private parts of another module |
 | `unwrap` / `expect` / `panic!` / `unsafe` | Enforced by the lints, not by a text rule: the example's `[workspace.lints]` denies `clippy::unwrap_used`, `expect_used`, `panic` and forbids `unsafe`, and `check.sh` runs `cargo clippy -- -D warnings` |
-| Table ownership, foreign keys, indexes, tenant leaks | Read from the database, so the test kit checks them (`schema_ownership_violations`, `schema_tenancy_violations`, `leak_check`): keep those tests |
+| Table ownership, foreign keys, indexes, tenant leaks | Read from the database, so the test kit checks them (`schema_ownership_violations`, `schema_tenancy_violations`, `relocation_violations`, `leak_check`): keep those tests |
 | Route prefix | Structural: `StartContext::routes` mounts every route of the module under `/api/v1/<module>`, so there is no way to register one outside it |
 | `testing-feature` | Covered by `host-tier` for a module outside the repository |
 | `exhaustive`, `deprecated-note`, `stable-*`, `api-*`, `mcp-*`, `arazzo`, `event-payload`, `setting-tier`, `cross-tenant` | The compatibility promises, generated catalogs and audit lists of the core's own API; your module's contract and versioning are yours |
@@ -983,7 +1030,6 @@ release. A module without them needs no `unstable` feature in `[dependencies]`.
 | Feature flags | `unstable::flags` (`Flag`, `FeatureFlags`) | `service.rs` |
 | [Search](#search) without accents | `unstable::search::fold` | `listing.rs`, `service.rs`, `migration/m0001_create_note.rs` (`title_folded`) |
 | Bulk import | `unstable::imports` | `import.rs` |
-| [Splitting and merging tenants](#splitting-and-merging-tenants) | `unstable::tenancy::Relocation` (`Manifest::relocation`) | `lib.rs` |
 
 Its tests reach further into the experimental tier than a module's tests need to: `unstable::tenancy::DEFAULT_TENANT`,
 `unstable::db::SqlQueries` (reading tables directly), `unstable::migration::Migrator`, `unstable::http::lint`,
@@ -1005,5 +1051,6 @@ module in `examples/external-module/bookmarks` tests with the stable contract on
 - [ ] Money as integer minor units + currency; balances with `adjust`, locks in id order
 - [ ] Limits reserved before the write, confirmed or released after
 - [ ] Input size and per-request cost bounded ([Input size and cost](#input-size-and-cost))
-- [ ] Tests on both databases: concurrency, tenant leak, branch leak, table rules
+- [ ] Every tenant-level table in `Manifest::relocation` ([Splitting and merging tenants](#splitting-and-merging-tenants))
+- [ ] Tests on both databases: concurrency, tenant leak, branch leak, table rules, split and merge
 - [ ] Generated files current (`cargo xtask regen`) and checks green

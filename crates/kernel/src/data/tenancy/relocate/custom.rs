@@ -8,9 +8,11 @@ use uuid::Uuid;
 
 use super::RelocationConflict;
 use super::RelocationKind;
+use super::RelocationWarning;
 use crate::database::Database;
+use crate::db::TenantTx;
 use crate::error::Error;
-use crate::tenancy::{OrgId, TenantId};
+use crate::tenancy::{OrgId, TenantContext, TenantId};
 
 /// What a module does itself for one table ([`TablePolicy::Custom`](super::TablePolicy::Custom)). Every function
 /// is re-runnable: [`copy_into`](Self::copy_into) writes in batches, each in its own transaction at the target,
@@ -72,6 +74,10 @@ async fn has_module(database: &Database, module: &str) -> Result<bool, Error> {
 /// caller's language; the first one stops the start), then again at the end of the freeze step, when the tenants take
 /// no more writes: a refusal there ends the run as `failed` before anything is copied, and the tenants are served
 /// again.
+///
+/// The same trait narrows what a merge brings ([`narrow`](Self::narrow)): a merge never widens access, recipients or
+/// ways to sign in at the receiving tenant. And it completes what a split brings ([`complete_split`](Self::complete_split)):
+/// a restriction kept in a row outside the branch must not end for the people who go.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -85,6 +91,56 @@ pub trait RelocationCheck: Send + Sync {
     /// Why the run cannot go, each an error with the module's code and the numbers the operator needs to fix it
     /// (translated like any error); empty when it can. `Err` only when the check itself fails (database error).
     async fn refusals(&self, context: &RelocationContext) -> Result<Vec<Error>, Error>;
+
+    /// Merge only: what the module takes away from its own rows on their way to the receiving tenant. What was in
+    /// effect across the whole merged tenant takes effect in its branch only (its old root unit,
+    /// [`merged_root`](RelocationContext::merged_root)); what cannot be limited to the branch does not come; when
+    /// leaving it behind would do harm, refuse the merge in [`refusals`](Self::refusals) instead and say what to do
+    /// first. Read both tenants through [`source_latest`](RelocationContext::source_latest) and
+    /// [`target_latest`](RelocationContext::target_latest); the answer must depend on them alone.
+    ///
+    /// Asked for the plan (which shows its warnings), at the end of the freeze step and by the copy step; an error in
+    /// the last two ends the run as `failed` with nothing copied. Default: nothing.
+    async fn narrow(&self, _context: &RelocationContext) -> Result<super::Narrowed, Error> {
+        Ok(super::Narrowed::default())
+    }
+
+    /// Split only: what the operator should know about the module's rows at the new tenant, for the plan. Asked whatever
+    /// [`applies`](Self::applies) answers. Default: nothing.
+    async fn split_warnings(
+        &self,
+        _context: &RelocationContext,
+    ) -> Result<Vec<RelocationWarning>, Error> {
+        Ok(Vec::new())
+    }
+
+    /// Split only: writes the rows the new tenant needs beyond those its tables' policies bring. `created` is the new
+    /// tenant in the transaction of the copy step (never commit it), once every row the kernel copies is there; read the
+    /// source with [`source_latest`](RelocationContext::source_latest), which takes no writes by then. A copy that runs
+    /// again starts from an empty new tenant, so write as if it were the first time. An error stops the run at the copy
+    /// step with nothing written, to be run again. Asked whatever [`applies`](Self::applies) answers. Default: nothing.
+    async fn complete_split(
+        &self,
+        _context: &RelocationContext,
+        _created: &TenantTx,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+
+    /// Split only, the other side of [`complete_split`](Self::complete_split): keeps at the source tenant what must not
+    /// leave with the branch. `source` is the source tenant in the transaction of the clean step (never commit it), before
+    /// the rows that went are deleted: a row changed so that it no longer belongs to the branch stays, and new rows may be
+    /// written. [`moved`](RelocationContext::moved) still names a row that stays this way, so its files and audit entries go
+    /// with the branch: for such a row write a new one. Runs again after an interruption, then without the rows of the branch if they were already deleted. An
+    /// error stops the run at the clean step, to be run again. Asked whatever [`applies`](Self::applies) answers. Default:
+    /// nothing.
+    async fn keep_on_split(
+        &self,
+        _context: &RelocationContext,
+        _source: &TenantTx,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 /// Plan of one `Custom` table.
@@ -124,6 +180,8 @@ pub struct RelocationContext {
     moved: Arc<HashSet<Uuid>>,
     /// Merge remaps of the run (filled once the hooks answered).
     remaps: Arc<super::remap::Remaps>,
+    /// Merge: the receiving tenant.
+    receiving: Option<TenantContext>,
 }
 
 impl RelocationContext {
@@ -148,7 +206,13 @@ impl RelocationContext {
             org,
             moved: Arc::new(moved),
             remaps: Arc::default(),
+            receiving: None,
         }
+    }
+
+    pub(crate) fn receiving(mut self, tenant: TenantContext) -> Self {
+        self.receiving = Some(tenant);
+        self
     }
 
     pub(crate) fn set_remaps(&mut self, remaps: super::remap::Remaps) {
@@ -176,6 +240,35 @@ impl RelocationContext {
     /// The tenant that receives the data (T' on a split, T on a merge).
     pub fn target_tenant(&self) -> TenantId {
         self.target_tenant
+    }
+
+    /// The source tenant's rows as last committed, never from a lagging read replica: for what a run decides.
+    pub fn source_latest(&self) -> crate::db::TenantLatest<'_> {
+        crate::db::TenantDb::on(&self.source, self.source_tenant).read_latest()
+    }
+
+    /// The target tenant's rows as last committed, like [`source_latest`](Self::source_latest). On a merge its database
+    /// may lack the tables of a turned-off module ([`target_has_module`](Self::target_has_module)).
+    pub fn target_latest(&self) -> crate::db::TenantLatest<'_> {
+        crate::db::TenantDb::on(&self.target, self.target_tenant).read_latest()
+    }
+
+    /// Merge: the roles the receiving tenant shares records with now (`ShareSubject::Role`). Whoever comes with one of
+    /// these roles would see those records, whatever unit they hold it at.
+    pub async fn target_shares_with_roles(&self) -> Result<Vec<Uuid>, Error> {
+        super::shares::roles(self).await
+    }
+
+    /// Merge: the unit the merged tenant becomes at the receiving tenant, its old root (a tenant's root unit has the ID
+    /// of the tenant). What had effect across the merged tenant belongs there.
+    pub fn merged_root(&self) -> OrgId {
+        crate::tenancy::root_of(self.source_tenant)
+    }
+
+    /// Merge: the receiving tenant, to ask another module about it through its trait (a setting…). `None` on a split:
+    /// the new tenant does not exist yet.
+    pub fn receiving_tenant(&self) -> Option<&TenantContext> {
+        self.receiving.as_ref()
     }
 
     /// Database of the source tenant.

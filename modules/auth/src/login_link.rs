@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::events;
+use crate::pending_registration::{Claim, claim_unverified_in};
 use crate::session::{LoginOutcome, SessionService};
 use crate::user::UserService;
 
@@ -307,17 +308,6 @@ impl LoginLinks {
     }
 }
 
-/// Kết quả của [`LoginLinks::claim_unverified`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Claim {
-    /// Không đổi gì: email đã xác minh, không có email, tài khoản bị khoá, hay đã bật TOTP.
-    Unchanged,
-    /// Người mở link nhận tài khoản: email đã xác minh, mọi cửa vào cũ bị gỡ.
-    Claimed,
-    /// Chưa xác minh, passkey là yếu tố thứ hai duy nhất của role đòi MFA: link không mở phiên.
-    PasskeyOnly,
-}
-
 impl LoginLinks {
     /// Tài khoản chưa ai xác minh email mà link gửi tới email đó vừa được mở: người mở mới là chủ
     /// email. Đánh dấu email đã xác minh và khoá mọi cửa đặt trước khi email được xác minh
@@ -356,49 +346,18 @@ impl LoginLinks {
         {
             return Ok(Claim::Unchanged);
         }
-        // Tài khoản tự đăng ký chưa xác minh: yếu tố thứ hai (nếu có) do người đăng ký đặt, không chứng minh gì về chủ
-        // hộp thư — nhận tài khoản và gỡ hết, kể cả TOTP / passkey (khác tài khoản do quản trị viên tạo bên dưới).
-        if crate::pending_registration::is_pending_in(transaction, user_id).await? {
-            if let Some(error) = read_only {
-                return Err(error);
-            }
-            crate::pending_registration::claim_pending_in(
-                &self.users,
-                tenant,
-                transaction,
-                user_id,
-            )
-            .await?;
-            return Ok(Claim::Claimed);
-        }
-        if crate::mfa::totp_enabled_in(transaction, user_id).await? {
+        // TOTP của tài khoản tự đăng ký do người đăng ký đặt, không chứng minh gì về chủ hộp thư: nhận và gỡ hết.
+        if !crate::pending_registration::is_pending_in(transaction, user_id).await?
+            && crate::mfa::totp_enabled_in(transaction, user_id).await?
+        {
             tracing::info!(%user_id, "unverified account kept: it has TOTP");
             return Ok(Claim::Unchanged);
-        }
-        let all_staff = self.users.mfa_policy().all_staff(tenant).await?;
-        if crate::role::passkey_required_on(transaction, user_id, all_staff).await? {
-            tracing::info!(%user_id, "unverified account kept: its passkey is a required second factor");
-            return Ok(Claim::PasskeyOnly);
         }
         // Nhận tài khoản đổi dữ liệu của khách (email đã xác minh, gỡ mọi cửa vào cũ): khách chỉ đọc (dời database,
         // sao lưu, gói chỉ đọc) thì không — khách lấy từ token (request không nêu khách) không qua chốt của kernel.
         // Đăng nhập thường (tài khoản đã xác minh) vẫn được, như `/login`. Lỗi ở đây: bên gọi huỷ transaction, token
         // còn nguyên. `read_only`: kết quả kiểm bên gọi làm trước transaction.
-        if let Some(error) = read_only {
-            return Err(error);
-        }
-        let now = Timestamp::now();
-        transaction
-            .update::<UserRow>()
-            .set(UserRow::EMAIL_VERIFIED_AT, Some(now))
-            .set(UserRow::UPDATED_AT, now)
-            .filter(UserRow::ID.eq(user_id))
-            .exec()
-            .await?;
-        crate::pending_registration::clear_pending_in(transaction, user_id).await?;
-        self.users.lock_out_in(tenant, transaction, Actor::user(user_id), user_id).await?;
-        tracing::info!(%user_id, "unverified account claimed by its email owner");
-        Ok(Claim::Claimed)
+        claim_unverified_in(&self.users, tenant, transaction, user_id, read_only).await
     }
 }
 

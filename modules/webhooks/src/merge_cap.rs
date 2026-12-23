@@ -9,7 +9,10 @@
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::unstable::tenancy::{RelocationCheck, RelocationContext, RelocationKind};
+use autoxide_kernel::unstable::tenancy::{
+    Narrowed, NarrowedValue, RelocationCheck, RelocationContext, RelocationKind,
+};
+use uuid::Uuid;
 
 use crate::endpoint_limit::ENDPOINTS_LIMIT;
 use crate::entity::EndpointRow;
@@ -91,5 +94,39 @@ impl RelocationCheck for MergeCap {
             );
         }
         Ok(refusals)
+    }
+
+    // Endpoint cả khách (`org_id` NULL) của khách bị gộp nhận event của khách đó, không phải của khách nhận: sang thành
+    // endpoint của nhánh mới (nút gốc cũ), như tên miền không gắn nút. Bản chụp quyền của chủ mang ID khách bị gộp nên
+    // endpoint nào cũng tự tạm dừng ở event đầu (`scope::Owners`) tới khi có người của khách nhận nhận lại nó: giữ vậy,
+    // không sửa bản chụp — người trả lời cho nơi nhận event phải là người khách nhận đã trao quyền.
+    async fn narrow(&self, context: &RelocationContext) -> Result<Narrowed, Error> {
+        if !self.applies(context.kind()) {
+            return Ok(Narrowed::new());
+        }
+        let endpoints = context
+            .source_latest()
+            .find::<EndpointRow>()
+            .select((EndpointRow::ID, EndpointRow::ORG_ID))
+            .all()
+            .await?;
+        if endpoints.is_empty() {
+            return Ok(Narrowed::new());
+        }
+        let whole_tenant: Vec<Uuid> =
+            endpoints.iter().filter(|(_, org)| org.is_none()).map(|(id, _)| *id).collect();
+        let root = Some(context.merged_root().as_uuid());
+        let at_root = endpoints.iter().filter(|(_, org)| *org == root).count();
+        let branch = NarrowedValue::Uuid(context.merged_root().as_uuid());
+        let message = format!(
+            "{} webhook endpoint(s) come; {} of them watched the whole merged tenant and now watch its branch. All of \
+             them pause at the next event, until someone of the receiving tenant who can manage webhooks in the unit \
+             turns each one on again.",
+            endpoints.len(),
+            whole_tenant.len() + at_root
+        );
+        Ok(Narrowed::new()
+            .warn("webhooks_endpoint", "webhooks.merge_endpoints_narrowed", message)
+            .write("webhooks_endpoint", "org_id", branch, whole_tenant))
     }
 }

@@ -5064,10 +5064,13 @@ type Mutation {
 	
 	- A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email
 	  becomes that address (sign in with it from now on).
-	- The first confirmation of an account created with `POST /api/v1/auth/registrations` works without it, but then
-	  the mailbox owner takes the account over: its password, sessions, two-step sign-in, passkeys, API keys and
-	  linked providers are removed (`has_password` is `false` in the answer), and a mail to choose a password goes to
-	  the address (in the language of `Accept-Language`).
+	- The first confirmation of an account works without it, but then the mailbox owner takes the account over: the
+	  password, sessions, passkeys, API keys, linked providers, approved apps, SCIM tokens, phone number and identity
+	  check set up before are removed, and active temporary roles end (`has_password` is `false` in the answer). A
+	  mail to choose a password goes to the address (in the language of `Accept-Language`). Two-step sign-in with TOTP
+	  stays, except on an account created with `POST /api/v1/auth/registrations`. The sign-in is needed when a passkey
+	  is the only second step of a role requiring two-step sign-in, and when the tenant signs its staff in only
+	  through its sign-in providers (`auth.sso_only`) and the account is linked to one.
 	
 	Every other verification token of the account stops working. Needs no tenant header: the token names its tenant.
 	
@@ -16965,6 +16968,7 @@ type RelocationConflict {
 	"""
 	`reference` (a row that stays points to a row that goes, or the other way), `unique` (the
 	target tenant, or for a value unique across tenants any row of the target database, already has the value),
+	`one_per_tenant` (both tenants have their row of a table with one row per tenant, not declared as such),
 	`taken` (another tenant of the target database holds the primary key) or a code of the module.
 	"""
 	code: String
@@ -17088,17 +17092,19 @@ What happens to one table.
 type RelocationTable {
 	"""
 	`move` (copied to the target, then deleted from the source), `copy` (the source keeps
-	them too), `stay`, `drain` (due queue rows that must run first) or `custom`.
+	them too), `stay`, `drain` (due queue rows that must run first), `drop` (merge: the receiving tenant has its
+	own row of a table with one row per tenant, which stays; the merged tenant's rows are dropped), `combine` (merge:
+	the module folds the merged tenant's row into the receiving tenant's) or `custom`.
 	"""
 	action: String
 	"""
-	Merge: rows whose key the target already has (the copy made when the tenant was split);
-	they are skipped as the same rows.
+	Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not
+	copied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.
 	"""
 	existing: Int64
 	"""
 	The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,
-	`tenant_wide`, `must_be_empty`, `handled_by` or `custom`.
+	`tenant_wide`, `one_per_tenant`, `must_be_empty`, `handled_by` or `custom`.
 	"""
 	policy: String
 	"""

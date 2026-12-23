@@ -9,9 +9,46 @@ use std::sync::Arc;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
-use super::{RelocateTable, Relocation, RelocationContext, RelocationKind, TableReport};
+use super::{
+    RelocateTable, Relocation, RelocationContext, RelocationKind, RelocationWarning, TableReport,
+};
 use crate::error::Error;
 use crate::tenancy::org_tree::{closure, unit};
+use crate::transfer::{TenantTables, tenant_is};
+
+/// The table of the tenants' settings.
+const SETTINGS: &str = "kernel_tenant_settings";
+
+/// On a merge, the plan's warning that the settings of the merged tenant do not travel: their names, never a value, so
+/// that the operator sets again at the receiving tenant what it needs. `None`: a split, or the tenant set nothing.
+pub(super) async fn settings_left_out(
+    tables: &TenantTables,
+    context: &RelocationContext,
+) -> Result<Option<RelocationWarning>, Error> {
+    if context.kind() == RelocationKind::Split {
+        return Ok(None);
+    }
+    let set = tables
+        .values(
+            context.source().fresh_connection(),
+            SETTINGS,
+            &["name".to_owned()],
+            tenant_is(context.source_tenant()),
+        )
+        .await
+        .map_err(|error| Error::internal(error.to_string()))?;
+    let mut names: Vec<String> = set.into_iter().flatten().flatten().collect();
+    names.sort_unstable();
+    Ok((!names.is_empty()).then(|| RelocationWarning {
+        table: SETTINGS.to_owned(),
+        code: "relocation_settings_left_out".to_owned(),
+        message: format!(
+            "The settings of the merged tenant do not travel and are deleted with it; the receiving tenant keeps its \
+             own. Set again there what it needs: {}.",
+            names.join(", ")
+        ),
+    }))
+}
 
 /// Policy of the tenant-level tables of `kernel`.
 pub(crate) fn kernel_relocation() -> Relocation {
@@ -19,21 +56,18 @@ pub(crate) fn kernel_relocation() -> Relocation {
         .custom("kernel_org_units", Arc::new(OrgTreeTables))
         .handled_by("kernel_org_closure", "kernel_org_units")
         .by_org(&["kernel_job_runs"])
-        // Cài đặt (có secret của đối tác): ở lại khách nguồn — khách mới tự kết nối đối tác của mình.
-        .stay(&["kernel_tenant_settings"])
-        // Chia sẻ bản ghi trỏ tới người / role / nút / API key của khách nguồn: ở lại nguồn. Bản ghi dời đi mất chia
-        // sẻ (đóng chứ không mở), khách đích chia lại với chủ thể của mình.
-        .stay(&["kernel_shares"])
+        // Cài đặt (có secret của đối tác) là của từng khách: tách thì ở lại khách nguồn, khách mới tự kết nối đối tác của
+        // mình; gộp thì không cài đặt nào sang, kể cả khi khách nhận chưa đặt — chưa đặt là đang theo mặc định, cũng là
+        // cấu hình của khách nhận. Kế hoạch nêu tên chúng (`settings_left_out`).
+        .ephemeral(&[SETTINGS])
+        // Chia sẻ bản ghi trỏ tới người / role / nút / API key của khách nguồn. Tách: ở lại nguồn. Gộp: không sang (role
+        // hai khách cùng có thì người giữ nó ở khách nhận sẽ thấy bản ghi). Bản ghi dời đi mất chia sẻ (đóng chứ không
+        // mở), khách đích chia lại với chủ thể của mình; kế hoạch nêu số chia sẻ (`shares.rs`).
+        .ephemeral(&[super::shares::SHARES])
         // Khoá của khách nguồn bọc theo id khách nguồn: ở lại cả khi tách lẫn khi gộp (chuỗi audit của nguồn vẫn kiểm
         // được); khách đích dùng khoá của chính nó.
         .ephemeral(&["kernel_tenant_keys", "kernel_data_keys"])
-        .sealed_when(
-            "kernel_tenant_settings",
-            "value",
-            crate::tenancy::settings::PURPOSE,
-            "name",
-            "secret",
-        )
+        .sealed_when(SETTINGS, "value", crate::tenancy::settings::PURPOSE, "name", "secret")
         .ephemeral(&[
             "kernel_user_flags",
             // Ghi đè feature flag là thử nghiệm của riêng khách: khách tách ra bắt đầu không có, khách gộp vào bỏ.
@@ -45,6 +79,8 @@ pub(crate) fn kernel_relocation() -> Relocation {
             "kernel_import_chunks",
             "kernel_import_errors",
             "kernel_approval_requests",
+            // Dấu "đã chép" của lượt gộp đang chạy (`combine.rs`): xoá khi lượt xong.
+            super::combine::MERGES,
             "kernel_connection_status",
             "kernel_request_log",
             "kernel_throttle",

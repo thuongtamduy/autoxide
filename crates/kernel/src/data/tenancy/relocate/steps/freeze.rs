@@ -30,9 +30,14 @@ impl TenantRelocations {
         }
         let prepared = self.prepare(&spec, Some(row)).await?;
         let (source, _) = databases(&prepared)?;
-        let (tables, _) = self.resolve(&prepared, &source, &source, true).await?;
+        let tables = self.tables(&source, &source, true).await?;
         let started = options.frozen_at.unwrap_or_else(Timestamp::now);
         let policies = self.setup.policies()?;
+        // Module vừa đổi (bản mới triển khai giữa kế hoạch và bước này) thêm bảng mà không khai: dừng trước khi chép gì.
+        let refusals = self.declaration_refusals(&policies, &tables, &source).await?;
+        if let Some(refusal) = refusals.into_iter().next() {
+            return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+        }
         let source_tenant = TenantId::from_uuid(row.source_tenant_id);
         let waited =
             || std::time::Duration::try_from(Timestamp::now() - started).unwrap_or_default();
@@ -93,13 +98,13 @@ impl TenantRelocations {
             if merge {
                 // Việc của khách nhận đã nhận trước lúc `moving` (worker còn giữ) có thể ghi sau lần kiểm xung đột dưới
                 // đây: chờ nó xong, như việc của khách nguồn ở trên.
-                let (at_target, _) = self.resolve(&prepared, &target, &target, false).await?;
+                let at_target = self.tables(&target, &target, false).await?;
                 let receiving = TenantId::from_uuid(prepared.target_id);
                 let wait = self.claim_wait();
                 crate::tenancy::moves::wait_claims(&target, &at_target, receiving, wait).await?;
             }
             // Chỉ đọc (như kế hoạch): bước này chưa đưa bảng của module tắt ở đích về cùng migration.
-            let (both, mut resolved) = self.resolve(&prepared, &from, &target, false).await?;
+            let (both, mut resolved) = self.resolve(&prepared, &from, &target, false, None).await?;
             let mut context =
                 self.context(row.id, &prepared, &from, &target, &both, &resolved).await?;
             // Ánh xạ bị từ chối (dòng đích thiếu, sai hợp đồng): dừng lượt. Không hỏi được (database…): lỗi, chạy lại bước.
@@ -110,7 +115,17 @@ impl TenantRelocations {
                 }
                 other => other?,
             }
-            if let Some(refusal) = policies.refusals(&context).await?.into_iter().next() {
+            if let Err(error) =
+                policies.apply_narrowing(&both, &mut resolved, &mut context, &retained).await
+            {
+                return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
+            }
+            // Lỗi của chính check cũng dừng lượt, như `narrow`: không giữ các khách đóng băng chờ sửa module.
+            let refusal = match policies.refusals(&context).await {
+                Ok(refusals) => refusals.into_iter().next(),
+                Err(error) => Some(error),
+            };
+            if let Some(refusal) = refusal {
                 return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
             }
             if merge {
@@ -123,6 +138,7 @@ impl TenantRelocations {
                     let error = errors::conflict_after_plan(conflicts.len());
                     return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
                 }
+                options.occupied = Some(super::super::combine::occupied_in(&resolved));
             }
             if policies.has_remaps(spec.kind) {
                 options.remaps = Some(context.remaps().answers());

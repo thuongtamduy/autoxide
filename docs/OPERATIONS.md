@@ -663,7 +663,7 @@ uploads back to shared storage. Every server must run the `files` module.
 ### Splitting a branch into its own tenant, and merging tenants
 
 Platform staff split a unit's branch into a new tenant on another database, or merge a tenant into another under a
-unit. Ids are kept, so split then merge restores the original.
+unit. Ids are kept, so split then merge restores the original rows, except what [would widen access](#before-a-merge).
 
 ```bash
 autoxide tenant split acme --org <north> --slug acme-north --name "Acme North" \
@@ -673,6 +673,15 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
 
 - **Dry run** lists rows per table (move, copy, stay, must run first), blockers and **conflicts** (rows pointing across
   the boundary, unique values the receiver already has). Fix, then run without `--dry-run`.
+- Blocker `tenancy.relocation_table_undeclared`: an installed module (turned off included) does not say how the tables it
+  names travel, so rows could be lost. Only a new version of that module fixes it (`Manifest::relocation`); so do
+  `…_columns_invalid`, `…_parent_invalid`, `…_not_one_per_tenant` and `…_retained_follower`. Such a plan counts no table.
+- Warning `relocation_rows_existing`: the receiving tenant already has rows with the same natural key (a name, a code);
+  its values stay, the merged tenant's are dropped.
+- A merge keeps the receiving tenant's settings: none of the merged tenant's travels, even one the receiving tenant never
+  set. The plan names them (warning `relocation_settings_left_out`, never a value): set again what is needed.
+- On a merge a table with one row per tenant (a policy, a state) keeps the receiving tenant's row: action `drop`, warning
+  `relocation_rows_dropped`; `combine` means the module folds the two rows into one.
 - A split's dry run counts the source tenant's audit entries per distinct subject in the database and adds up the
   subjects that go: about 1 s per million entries on SQLite, 0.5 s on PostgreSQL. A merge's dry run counts with one
   query. A merge that would leave the receiving tenant above `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` webhook endpoints is
@@ -699,13 +708,69 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300; those of turned-off modules are marked failed). Rows copy in one
   transaction; the branch root becomes the new tenant (same id); the switch carries attached domains (on a merge
   every domain; those of the whole merged tenant are attached to the unit it becomes); a merged tenant becomes `merged`. Files are copied; moved audit entries are rewritten into the target chain.
-- What moves is declared per module (`Manifest::relocation`): unit-less personal data stays on split, moves on merge;
+- What moves is declared per module ([`Manifest::relocation`](MODULE_GUIDE.md#splitting-and-merging-tenants)): unit-less personal data stays on split, moves on merge;
   staff with a role in the branch are copied; sessions, subscriptions and counters stay.
 - `--reason` is required (a transfer between controllers may need a legal basis); kept in the run and the audit log.
+- On a merge the rows of a table with action `stay` are deleted with the merged tenant. Among them are the addresses its
+  mail is not sent to (`mail_bounces`: complaints, blocks set by hand): list them with `GET /api/v1/mail/bounces` before,
+  and block again at the receiving tenant those that must get no mail.
 - Resume: `autoxide tenant split --resume <id>` (or `merge`); `autoxide tenant relocation-status <id>`.
 - API: `POST /api/v1/kernel/relocations` (`kernel.tenants.relocate`; dry run unless `"dry_run": false`; follow
   `GET …/relocations/{id}`). A tenant's administrators ask with `POST /api/v1/kernel/tenant/relocation-requests`
   (`kernel.relocations.request`); staff run it with `"request_id"`.
+
+#### After a split
+
+The dry run lists the first two as warnings.
+
+- **Sign-in providers** (`auth.split_providers_on`, every one by name). The new tenant gets a copy of each, turned on or
+  off as it was, so that the people of the branch keep their way in. Whoever runs a provider that is on can still sign
+  people in to the new tenant: into accounts linked to it and, where it may create accounts, into new ones. An
+  administrator of the new tenant reviews each one (`GET /api/v1/auth/oidc-providers`), then turns off or deletes what
+  the new tenant does not trust. First make sure that the people who only sign in through it have another way (a password,
+  a passkey, the new tenant's own provider).
+- **Bans** (`auth.split_bans_carried`, `auth.split_bans_kept`). A ban binds a person in the whole tenant, whatever unit
+  they hold it at. So for people with a role on both sides, a ban held outside the branch comes too, and one held in the
+  branch also stays, each at a unit where the person already has a role. From a role that also allows something only the
+  bans do so, as the role `<role>-bans`. Take the role from a person to lift the ban (after merging
+  back, the `<role>-bans` role too).
+- **An administrator.** The role `admin` is held at the root unit of the old tenant only, so nobody has it at the new one:
+  `autoxide user create --tenant <slug> --email … --name … --admin`.
+- **Settings** of the old tenant, and those set at a unit above the branch, do not come. Set again the ones that restrict
+  sign-in first (`auth.sso_only`, `auth.require_mfa`…).
+- API keys of the branch stop working (a key names its tenant), and webhooks, record shares, delegations and SCIM
+  connections stay with the old tenant: set up again what the new one needs.
+
+#### Before a merge
+
+A merge never widens access, recipients or ways to sign in at the receiving tenant. What applied to the whole merged
+tenant applies to its branch only (the unit it becomes); what cannot be limited to the branch does not come. The dry run
+names all of it:
+
+| Warning | What to do |
+| --- | --- |
+| `auth.merge_memberships_left_out` | Members of `admin`, and of roles both tenants have that reach the whole tenant or that the receiving tenant shares records with, come without that role. After the merge an administrator of the receiving tenant gives them a role limited to the unit |
+| `auth.merge_own_memberships_left_out` | A role that reaches a person's own records (`own`) does not come for an account both tenants have, unless the person has that permission at the receiving tenant: give a role limited to the unit |
+| `auth.merge_permissions_left_out`, `…_narrowed` | Roles only the merged tenant has lose permissions that have no unit scope; the others reach the member's unit and the units below it |
+| `auth.merge_role_changes_left_out` | Roles both tenants have keep the receiving tenant's permissions, activation rules and two-step sign-in |
+| `auth.merge_providers_off` | Sign-in providers come turned off. Before the merge ask the people counted in brackets to set a password or a passkey, or review the provider and turn it on after the merge |
+| `auth.merge_identities_left_out` | Links to providers both tenants have do not come: the people counted set a password from a reset email, then link the provider again |
+| `auth.merge_emails_unverified` | Accounts only the merged tenant has get no notifications by email, and no provider links to them, until they confirm their email again: `POST /api/v1/auth/users/{id}/email/verification` sends the message. They still sign in as before. Ask them to open the link while signed in: opened without a sign-in it proves only the mailbox, so the password, passkeys, linked sign-ins, phone and identity check the account came with are removed and an email lets the person choose a new password |
+| `auth.merge_sso_only` | The receiving tenant has `auth.sso_only`: staff only the merged tenant has cannot sign in until they confirm their email, then sign in through its provider |
+| `auth.merge_sign_in_kept` | Accounts both tenants have keep the receiving tenant's password, passkeys, authenticator app, linked sign-ins and phone |
+| `auth.merge_accounts_locked` | Such an account turned off at the merged tenant comes without its roles there; one turned off at the receiving tenant stays off: turn it on if the person should work there |
+| `auth.merge_invitations_left_out` | Invite again |
+| `auth.merge_connections_left_out`, `relocation_shares_left_out` | Delegations, SCIM connections and record shares end: set up again what is still needed |
+| `relocation_unit_shares_ended` | Shares of the receiving tenant with units that come back end: share again if wanted |
+| `notifications.merge_templates_left_out`, `…_branding_left_out` | Notification templates and branding do not come (they would apply to everyone of the receiving tenant): copy what is still needed before the merge, publish it again after |
+| `notifications.merge_unsent_left_out` | Notifications waiting for a digest or for quiet hours to end are dropped |
+| `webhooks.merge_endpoints_narrowed` | Every endpoint of the merged tenant pauses at its next event; tenant-wide ones become endpoints of the unit. Someone of the receiving tenant who manages webhooks there turns each on again |
+
+Two blockers need work at the merged tenant first: `auth.merge_ban_lost` (move what the named roles forbid into a new role
+without permissions, held by the same people, or take from them the roles that allow it) and `auth.merge_ban_spreads`
+(take the named roles from accounts that have a role at the receiving tenant, together with the roles that allow what they forbid). A
+ban the receiving tenant already applies to the same person blocks nothing. Everyone signs in again, apps register again for push notifications, and API keys of the
+merged tenant stop working: create new ones.
 
 **Rows attached to a unit outside the tree** (written by older versions) answer 403 / 404 when opened. List and fix:
 

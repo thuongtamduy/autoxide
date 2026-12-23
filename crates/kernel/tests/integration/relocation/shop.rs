@@ -3,9 +3,9 @@
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{ForeignKey, Index, Plan, Table};
 use autoxide_kernel::module::{Manifest, Module};
-use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::tenancy::{Relocation, TenantId};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::tenancy::{Relocation, RelocationKind, TablePolicy};
+use autoxide_kernel::unstable::tenancy::RelocationKind;
 
 /// Bảng của module mẫu `shop`.
 struct CreateShop;
@@ -156,13 +156,7 @@ impl Module for Shop {
                     .follow("shop_lines", "item_id", "shop_items")
                     .copy_on_split(&["shop_settings"])
                     .sealed("shop_items", "secret", "shop.item_secret", "id")
-                    .table(
-                        "shop_contacts",
-                        TablePolicy::TenantWide {
-                            on_split: autoxide_kernel::unstable::tenancy::Split::Stay,
-                            on_merge: autoxide_kernel::unstable::tenancy::Merge::Import,
-                        },
-                    ),
+                    .stay(&["shop_contacts"]),
             )
     }
 

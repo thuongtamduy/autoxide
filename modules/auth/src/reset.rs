@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::events;
 use crate::password;
+use crate::pending_registration::claim_unverified_in;
 use crate::user::UserService;
 
 /// Token sống chừng này.
@@ -237,9 +238,11 @@ impl PasswordResets {
             return Err(invalid_token().with_reason(why.as_str()));
         };
         // Tài khoản tự đăng ký chưa xác minh: người giữ hộp thư nhận tài khoản — gỡ mọi cửa vào người đăng ký đặt, kể cả
-        // TOTP / passkey (đặt lại thường giữ chúng), rồi mới đặt mật khẩu mới.
-        crate::pending_registration::claim_pending_in(&self.users, tenant, &transaction, user_id)
-            .await?;
+        // TOTP / passkey, rồi mới đặt mật khẩu mới. Tài khoản khác: lần đặt lại đã gỡ mọi cách đăng nhập cũ trừ yếu tố thứ
+        // hai; email chờ link xác minh.
+        if crate::pending_registration::is_pending_in(&transaction, user_id).await? {
+            claim_unverified_in(&self.users, tenant, &transaction, user_id, None).await?;
+        }
         let actor = Actor::user(user_id);
         let recovery = crate::user::PasswordWrite::Recovery;
         let applied = self.users.apply_password_in(

@@ -229,10 +229,13 @@ async fn cancel_email_change(
 ///
 /// - A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email
 ///   becomes that address (sign in with it from now on).
-/// - The first confirmation of an account created with `POST /api/v1/auth/registrations` works without it, but then
-///   the mailbox owner takes the account over: its password, sessions, two-step sign-in, passkeys, API keys and
-///   linked providers are removed (`has_password` is `false` in the answer), and a mail to choose a password goes to
-///   the address (in the language of `Accept-Language`).
+/// - The first confirmation of an account works without it, but then the mailbox owner takes the account over: the
+///   password, sessions, passkeys, API keys, linked providers, approved apps, SCIM tokens, phone number and identity
+///   check set up before are removed, and active temporary roles end (`has_password` is `false` in the answer). A
+///   mail to choose a password goes to the address (in the language of `Accept-Language`). Two-step sign-in with TOTP
+///   stays, except on an account created with `POST /api/v1/auth/registrations`. The sign-in is needed when a passkey
+///   is the only second step of a role requiring two-step sign-in, and when the tenant signs its staff in only
+///   through its sign-in providers (`auth.sso_only`) and the account is linked to one.
 ///
 /// Every other verification token of the account stops working. Needs no tenant header: the token names its tenant.
 #[endpoint(
@@ -245,7 +248,7 @@ async fn cancel_email_change(
         (status = 200, description = "Verified; the account as it is now.", body = Data<UserResponse>),
         (status = 400, description = "The token is unknown, expired or used; code `auth.invalid_verification_token`, with `reason` (`expired`, `used` or `unknown`). Ask for a new mail with `POST /api/v1/auth/me/email/verification`.", body = Problem),
         (status = 401, description = "The `Authorization` header is present but invalid (see `GET /api/v1/auth/me` for the codes).", body = Problem),
-        (status = 403, description = "The token is for a new address of an account and the call is not signed in to that account; code `auth.verification_sign_in_required`. Sign in, then send the same token again: it still works.", body = Problem),
+        (status = 403, description = "The call is not signed in to the account, and the token is for a new address of it, or confirming it would remove the account's only way in (a required passkey, or the linked provider under `auth.sso_only`); code `auth.verification_sign_in_required`. Sign in, then send the same token again: it still works.", body = Problem),
         (status = 409, description = "Another account took this address meanwhile; code `auth.email_taken`.", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid.", body = Problem),
     )

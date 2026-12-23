@@ -10375,6 +10375,7 @@ export type RelocationConflict = {
   /**
    * `reference` (a row that stays points to a row that goes, or the other way), `unique` (the
    * target tenant, or for a value unique across tenants any row of the target database, already has the value),
+   * `one_per_tenant` (both tenants have their row of a table with one row per tenant, not declared as such),
    * `taken` (another tenant of the target database holds the primary key) or a code of the module.
    */
   code: string;
@@ -10467,17 +10468,19 @@ export type RelocationRequest = {
 export type RelocationTable = {
   /**
    * `move` (copied to the target, then deleted from the source), `copy` (the source keeps
-   * them too), `stay`, `drain` (due queue rows that must run first) or `custom`.
+   * them too), `stay`, `drain` (due queue rows that must run first), `drop` (merge: the receiving tenant has its
+   * own row of a table with one row per tenant, which stays; the merged tenant's rows are dropped), `combine` (merge:
+   * the module folds the merged tenant's row into the receiving tenant's) or `custom`.
    */
   action: string;
   /**
-   * Merge: rows whose key the target already has (the copy made when the tenant was split);
-   * they are skipped as the same rows.
+   * Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not
+   * copied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.
    */
   existing: number;
   /**
    * The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,
-   * `tenant_wide`, `must_be_empty`, `handled_by` or `custom`.
+   * `tenant_wide`, `one_per_tenant`, `must_be_empty`, `handled_by` or `custom`.
    */
   policy: string;
   /** Rows concerned. */

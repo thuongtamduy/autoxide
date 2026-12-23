@@ -97,6 +97,10 @@ pub(crate) struct Options {
     /// steps use these instead of asking again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) remaps: Option<super::remap::StoredRemaps>,
+    /// Merge: the one-row-per-tenant tables where the receiving tenant had its own row at the end of the freeze step.
+    /// Later steps use this instead of looking again: the copy itself writes rows of those tables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) occupied: Option<std::collections::BTreeSet<String>>,
 }
 
 impl Options {

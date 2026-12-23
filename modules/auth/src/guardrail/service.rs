@@ -106,6 +106,15 @@ impl GuardrailService {
         Ok(allowed)
     }
 
+    /// Như [`allowed`](Self::allowed), đọc bản vừa commit, không qua cache: cho quyết định dẫn tới một lần ghi (gộp khách).
+    pub(crate) async fn latest(&self, tenant: TenantId) -> Result<Allowed, Error> {
+        if self.tenants.tenancy_mode() == TenancyMode::Single {
+            return Ok(None);
+        }
+        let read = self.rails()?.read_latest();
+        Ok(intersect(&self.rails_over_in(&read, tenant).await?))
+    }
+
     /// Mọi rào áp cho khách `tenant`: đặt cho chính nó hay cho một khách cấp trên của nó.
     async fn rails_over(&self, tenant: TenantId) -> Result<Vec<GuardrailRow>, Error> {
         let read = self.rails()?.read();

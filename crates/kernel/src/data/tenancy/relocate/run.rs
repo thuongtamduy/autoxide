@@ -205,17 +205,6 @@ impl TenantRelocations {
         self.registry.control()
     }
 
-    /// Tenant-level tables (except job queues) for which no module declares a split / merge policy, read at
-    /// `database`; the binary's tests keep this list empty.
-    pub async fn uncovered_tables(&self, database: &Database) -> Result<Vec<String>, Error> {
-        let (modules, control_plane) = self.setup.tenant_tables()?;
-        let tables =
-            crate::transfer::TenantTables::read(database, database, &modules, &control_plane)
-                .await
-                .map_err(|error| Error::internal(error.to_string()))?;
-        Ok(self.setup.policies()?.uncovered(&tables))
-    }
-
     /// The plan from the check result, and the modules' refusals ([`super::RelocationCheck`]; blocking reasons of
     /// the plan too).
     async fn plan_of(
@@ -357,7 +346,7 @@ impl TenantRelocations {
         loop {
             let relocation = self.step(id, runner).await?;
             if !store::UNFINISHED.contains(&relocation.state.as_str()) {
-                // Lượt đã chuyển dòng cài đặt (cấp khách và theo cây) giữa hai khách: bỏ cache của cả hai trên máy chủ
+                // Lượt đã chuyển cài đặt theo cây giữa hai khách, xoá cài đặt của khách bị gộp: bỏ cache của cả hai trên máy chủ
                 // này; máy chủ khác thấy sau thời gian sống của cache.
                 if let Some(settings) = &self.settings {
                     let tenants = std::iter::once(relocation.source_tenant_id)

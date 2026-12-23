@@ -90,11 +90,12 @@ async fn nhan_lai_tai_khoan_dong_thoi_voi_tao_token_scim_khong_de_lai_token() {
             let claim = async {
                 let transaction = services.tenant.db().begin_write().await.unwrap();
                 crate::user::lock_row_in(&transaction, root).await.unwrap();
-                let claimed = crate::pending_registration::claim_pending_in(
+                let claimed = crate::pending_registration::claim_unverified_in(
                     &services.users,
                     &services.tenant,
                     &transaction,
                     root,
+                    None,
                 )
                 .await
                 .unwrap();
@@ -102,7 +103,11 @@ async fn nhan_lai_tai_khoan_dong_thoi_voi_tao_token_scim_khong_de_lai_token() {
                 claimed
             };
             let ((status, _, answer), claimed) = tokio::join!(create, claim);
-            assert!(claimed, "lần {round}: chủ hộp thư phải nhận được tài khoản");
+            assert_eq!(
+                claimed,
+                crate::pending_registration::Claim::Claimed,
+                "lần {round}: chủ hộp thư phải nhận được tài khoản"
+            );
             assert!(
                 matches!(
                     (status, answer["code"].as_str()),

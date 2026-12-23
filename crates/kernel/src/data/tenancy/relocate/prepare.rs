@@ -1,7 +1,7 @@
 //! Checks a split / merge run before it runs: the input, the state of the tenants, nodes, placements,
 //! databases (every blocking reason, not stopping at the first) and then plans the tables.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
@@ -313,14 +313,13 @@ impl TenantRelocations {
         })
     }
 
-    /// The tables of both databases and what each table does.
-    pub(super) async fn resolve(
+    /// The tenant-level tables of both databases.
+    pub(super) async fn tables(
         &self,
-        prepared: &Prepared,
         source: &Database,
         target: &Database,
         run: bool,
-    ) -> Result<(TenantTables, Vec<Resolved>), Error> {
+    ) -> Result<TenantTables, Error> {
         // Module đang tắt cũng đi theo nhánh (chế độ "nghỉ"). Lượt chạy thật đưa bảng của nó ở hai
         // đầu về cùng migration; kế hoạch (dry run) không đổi schema, chỉ đọc module tắt có bảng ở cả hai đầu.
         let (modules, control_plane) = if run {
@@ -330,13 +329,35 @@ impl TenantRelocations {
             let (_, control_plane) = self.setup.tenant_tables()?;
             (self.setup.dry_run_modules(source, target).await?.0, control_plane)
         };
-        let tables =
-            TenantTables::read(source, target, &modules, &control_plane).await.map_err(transfer)?;
-        let resolved = self.setup.policies()?.resolve(
+        TenantTables::read(source, target, &modules, &control_plane).await.map_err(transfer)
+    }
+
+    /// The tables of both databases and what each table does. `occupied`: the one-row-per-tenant tables where the
+    /// receiving tenant of a merge has its own row, kept since the freeze step; `None` looks at `target` now.
+    pub(super) async fn resolve(
+        &self,
+        prepared: &Prepared,
+        source: &Database,
+        target: &Database,
+        run: bool,
+        occupied: Option<&BTreeSet<String>>,
+    ) -> Result<(TenantTables, Vec<Resolved>), Error> {
+        let tables = self.tables(source, target, run).await?;
+        let policies = self.setup.policies()?;
+        let occupied = match occupied {
+            Some(occupied) => occupied.clone(),
+            None if prepared.kind == RelocationKind::Merge => {
+                let receiving = TenantId::from_uuid(prepared.target_id);
+                super::combine::occupied(&policies, &tables, target, receiving).await?
+            }
+            None => BTreeSet::new(),
+        };
+        let resolved = policies.resolve(
             &tables,
             prepared.kind,
             TenantId::from_uuid(prepared.source.id),
             prepared.org,
+            &occupied,
         )?;
         Ok((tables, resolved))
     }
@@ -359,25 +380,56 @@ impl TenantRelocations {
             }
             RelocationKind::Merge => HashSet::new(),
         };
-        Ok(RelocationContext::new(
+        let receiving = TenantId::from_uuid(prepared.target_id);
+        let context = RelocationContext::new(
             id,
             prepared.kind,
             source_tenant,
-            TenantId::from_uuid(prepared.target_id),
+            receiving,
             source.clone(),
             target.clone(),
             prepared.org,
             moved,
-        ))
+        );
+        if prepared.kind == RelocationKind::Split {
+            return Ok(context);
+        }
+        let slug = prepared.target_slug.clone();
+        Ok(context.receiving(crate::tenancy::TenantContext::new(
+            receiving,
+            slug.clone(),
+            slug,
+            TenantStatus::Active,
+            crate::tenancy::PlacementId::from_uuid(prepared.placement.id),
+            target.clone(),
+        )))
     }
 
     /// The plan of the tables (when both databases are usable).
     pub(super) async fn report(&self, prepared: &Prepared) -> Result<Option<Report>, Error> {
         let Some((source, target)) = &prepared.databases else { return Ok(None) };
-        let (tables, mut resolved) = self.resolve(prepared, source, target, false).await?;
+        // Khai báo thiếu hay sai của module: chỉ báo lý do chặn, không đếm gì — điều kiện dựng từ khai báo sai (cột không
+        // có thật) là câu SQL hỏng ở Postgres và con số bịa ở SQLite.
+        let policies = self.setup.policies()?;
+        let (_, source_only) = self.setup.dry_run_modules(source, target).await?;
+        let (_, control_plane) = self.setup.tenant_tables()?;
+        let only = TenantTables::read(source, source, &source_only, &control_plane)
+            .await
+            .map_err(transfer)?;
+        let tables = self.tables(source, target, false).await?;
+        let mut undeclared = self.declaration_refusals(&policies, &tables, source).await?;
+        undeclared.extend(self.declaration_refusals(&policies, &only, source).await?);
+        if !undeclared.is_empty() {
+            return Ok(Some(Report {
+                tables: Vec::new(),
+                conflicts: Vec::new(),
+                warnings: Vec::new(),
+                refusals: undeclared,
+            }));
+        }
+        let (tables, mut resolved) = self.resolve(prepared, source, target, false, None).await?;
         let mut context =
             self.context(Uuid::nil(), prepared, source, target, &tables, &resolved).await?;
-        let policies = self.setup.policies()?;
         // Ánh xạ của lượt gộp bị từ chối (dòng đích không có, sai hợp đồng) là lý do chặn, kế hoạch vẫn báo phần còn
         // lại; không hỏi được (database…) là lỗi.
         let retained = self.setup.retained()?;
@@ -395,11 +447,17 @@ impl TenantRelocations {
                 None
             }
         };
+        let narrowed =
+            policies.apply_narrowing(&tables, &mut resolved, &mut context, &retained).await?;
         let mut report = plan::report(&policies, &tables, &resolved, &context, &retained).await?;
         report.refusals = policies.refusals(&context).await?;
         if let Some(error) = refused {
             report.refusals.insert(0, error);
         }
+        report.warnings.extend(narrowed);
+        report.warnings.extend(policies.split_warnings(&context).await?);
+        report.warnings.extend(super::kernel_tables::settings_left_out(&tables, &context).await?);
+        report.warnings.extend(super::shares::warnings(&tables, &context).await?);
         for (table, map) in &context.remaps().tables {
             report.warnings.push(super::RelocationWarning {
                 table: table.clone(),
@@ -413,14 +471,11 @@ impl TenantRelocations {
             });
         }
         // Module tắt chỉ có bảng ở nguồn (chế độ "nghỉ"): kế hoạch không tạo bảng ở đích, chỉ đếm dòng ở nguồn.
-        let (_, source_only) = self.setup.dry_run_modules(source, target).await?;
         if !source_only.is_empty() {
-            let (_, control_plane) = self.setup.tenant_tables()?;
-            let only = TenantTables::read(source, source, &source_only, &control_plane)
-                .await
-                .map_err(transfer)?;
             let tenant = TenantId::from_uuid(prepared.source.id);
-            let resolved = policies.resolve(&only, prepared.kind, tenant, prepared.org)?;
+            // Đích chưa có bảng nào của module này: không dòng nào ở khách nhận.
+            let none = BTreeSet::new();
+            let resolved = policies.resolve(&only, prepared.kind, tenant, prepared.org, &none)?;
             plan::source_only(&policies, &only, &resolved, source, tenant, &mut report).await?;
         }
         Ok(Some(report))
