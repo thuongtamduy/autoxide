@@ -199,6 +199,12 @@ fn after_prefix<'a>(table: &'a str, module: &str) -> Option<&'a str> {
     table.strip_prefix(module)?.strip_prefix('_')
 }
 
+/// The module of `modules` that owns `table`: of nested names (`shop`, `shop_extra`), the longest.
+pub(crate) fn owner_of<'a>(table: &str, modules: &[&'a str]) -> Option<&'a str> {
+    let owners = modules.iter().copied().filter(|module| after_prefix(table, module).is_some());
+    owners.max_by_key(|module| module.len())
+}
+
 /// Every table a copy could take, in creation order: of any module or of none.
 pub(crate) async fn all_tables<C: ConnectionTrait>(
     connection: &C,

@@ -20,8 +20,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::JobRegistration;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
+use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
-use autoxide_kernel::unstable::tenancy::Relocation;
 
 /// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
 /// danh sách lý do xuyên khách của module không đổi theo feature).

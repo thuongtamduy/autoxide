@@ -673,6 +673,10 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
 
 - **Dry run** lists rows per table (move, copy, stay, must run first), blockers and **conflicts** (rows pointing across
   the boundary, unique values the receiver already has). Fix, then run without `--dry-run`.
+- Blocker `tenancy.relocation_table_undeclared`: an installed module (turned off included) does not say how the tables it
+  names travel, so rows could be lost. Only a new version of that module fixes it (`Manifest::relocation`).
+- On a merge a table with one row per tenant (a policy, a state) keeps the receiving tenant's row: action `drop`, warning
+  `relocation_rows_dropped`; `combine` means the module folds the two rows into one.
 - A split's dry run counts the source tenant's audit entries per distinct subject in the database and adds up the
   subjects that go: about 1 s per million entries on SQLite, 0.5 s on PostgreSQL. A merge's dry run counts with one
   query. A merge that would leave the receiving tenant above `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` webhook endpoints is
@@ -699,7 +703,7 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300; those of turned-off modules are marked failed). Rows copy in one
   transaction; the branch root becomes the new tenant (same id); the switch carries attached domains (on a merge
   every domain; those of the whole merged tenant are attached to the unit it becomes); a merged tenant becomes `merged`. Files are copied; moved audit entries are rewritten into the target chain.
-- What moves is declared per module (`Manifest::relocation`): unit-less personal data stays on split, moves on merge;
+- What moves is declared per module ([`Manifest::relocation`](MODULE_GUIDE.md#splitting-and-merging-tenants)): unit-less personal data stays on split, moves on merge;
   staff with a role in the branch are copied; sessions, subscriptions and counters stay.
 - `--reason` is required (a transfer between controllers may need a legal basis); kept in the run and the audit log.
 - Resume: `autoxide tenant split --resume <id>` (or `merge`); `autoxide tenant relocation-status <id>`.

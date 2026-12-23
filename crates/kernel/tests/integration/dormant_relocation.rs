@@ -598,3 +598,31 @@ async fn module_nghi_van_kiem_luot_gop() {
     .await
     .unwrap();
 }
+
+/// `legacy` bản cũ: tắt, và không khai bảng của nó đi theo thế nào.
+struct Undeclared;
+
+impl Module for Undeclared {
+    fn manifest(&self) -> autoxide_kernel::module::Manifest {
+        Legacy.manifest().relocation(autoxide_kernel::tenancy::Relocation::new())
+    }
+}
+
+/// Module tắt không khai bảng vẫn chặn lượt khi nguồn có bảng của nó (dòng cũ còn đó); chưa từng chạy thì không.
+#[tokio::test]
+async fn module_nghi_khong_khai_bang_thi_chan_luot_tach() {
+    TestDatabase::run(async |test| {
+        let app = app_with(test, Undeclared).await;
+        let (_, north) = org_tree(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        assert!(service.plan(&split(north), Language::En).await.unwrap().ready);
+        install_legacy(&app).await;
+        let plan = service.plan(&split(north), Language::En).await.unwrap();
+        assert!(!plan.ready);
+        assert_eq!(plan.blocking.len(), 1, "{:?}", plan.blocking);
+        assert_eq!(plan.blocking[0].code, "tenancy.relocation_table_undeclared");
+        assert!(plan.blocking[0].message.contains("legacy_notes"), "{:?}", plan.blocking);
+    })
+    .await
+    .unwrap();
+}

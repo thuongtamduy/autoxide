@@ -385,15 +385,16 @@ impl NotificationsModule {
 }
 
 // Tách / gộp khách.
-fn relocation() -> autoxide_kernel::unstable::tenancy::Relocation {
-    use autoxide_kernel::unstable::tenancy::Relocation;
+fn relocation() -> autoxide_kernel::tenancy::Relocation {
+    use autoxide_kernel::tenancy::{OnSplit, Relocation};
     Relocation::new()
         .copy_on_split(&[
             "notifications_template_drafts",
             "notifications_template_versions",
             "notifications_template_live",
-            "notifications_branding",
         ])
+        // Nhận diện thương hiệu của cả khách: gộp giữ của khách nhận.
+        .one_per_tenant(&["notifications_branding"], OnSplit::Copy)
         .stay(&[
             "notifications_messages",
             "notifications_inbox",

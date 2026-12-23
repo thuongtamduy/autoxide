@@ -29,6 +29,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::JobRegistration;
 use autoxide_kernel::module::{DormantContext, Manifest, Module, StartContext};
+use autoxide_kernel::tenancy::Relocation;
 
 use crate::config::BookmarksConfig;
 use crate::service::BookmarkService;
@@ -62,6 +63,9 @@ impl Module for BookmarksModule {
             // it needs the migrations.
             .migrations(migration::all)
             .records([RecordInfo::of::<entity::Bookmark>()])
+            // How each table travels when a tenant is split or merged; a run is blocked while one is left out. A
+            // bookmark belongs to a person, not to a unit: it stays on a split and moves on a merge.
+            .relocation(Relocation::new().stay(&["bookmarks_bookmark"]))
             .permissions(permissions::all())
             .events(events::all())
             // `include_str!` puts the file into the binary at compile time: nothing to ship next to it.

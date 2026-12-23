@@ -170,7 +170,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   RetentionPolicy, MASK, mask_*, SensitiveReads}`, `pagination::{PageRequest, Pagination, Order, MAX_LIMIT, page_of}`, `response::{Accepted, AcceptedAt}`, `version::Masked`, `time::{TimeOfDay, Precision, TimeUnit,
   ParseError}`, `secret::{Sealer, is_sealed}`, `database::Database` (chỉ `backend()`; hàm khác sau feature `host`),
   `graphql::Relation`; testkit client MCP (`mcp::McpClient` và kiểu vào / ra), `FakeTenantSettings`, `leak_check` /
-  `branch_` / `cursor_`, `schema_snapshot*` + kiểu, `schema_*_violations`, `module_openapi`, `check_openapi_snapshot`,
+  `branch_` / `cursor_`, `schema_snapshot*` + kiểu, `schema_*_violations`, `relocation_violations`, `module_openapi`, `check_openapi_snapshot`,
   `TEST_DATABASE_URL`. Còn lại sang `unstable::{privacy, telemetry, tls, graphql, response, db::is_transient}`,
   `host::{database, telemetry}`, feature `unstable` của testkit (fake hợp đồng thử nghiệm, công cụ của repo) hay
   `pub(crate)`. `notes` giữ `unstable` cho tính năng nâng cao cố ý làm mẫu (bảng ở `docs/MODULE_GUIDE.md`).
@@ -1808,6 +1808,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Khách duyệt từng lần:** chế độ `disabled` / `per_request` (mặc định) / `standing` ở `auth_support_policy` của khách,
   chỉ phiên của người trong khách có `auth.support_access.manage` ở gốc + step-up đổi được. `legal_request` hiệu lực mọi
   chế độ; `support` chỉ khi `Policy::admits`. `enter` kiểm chế độ mỗi request nên lỗi dọn dẹp không mở cửa.
+  Tách / gộp không mang chế độ theo (`ephemeral`): gộp giữ chế độ của khách nhận, kể cả khi còn ở mặc định — chế độ nới
+  của khách bị gộp không mở cửa vào khách nhận.
   Vì: cài đặt theo khách của kernel không đòi chủ khách — nhân sự nền tảng tự đặt hộ được.
 - **Bất biến lần cấp:** người xin / cấp tự có mọi permission của role, không tự cấp cho mình; lần cấp chốt bộ
   permission lúc cấp (sửa role không mở rộng), lần từ yêu cầu còn giao với quyền hiện tại của người xin. Người duyệt cần
@@ -2137,9 +2139,30 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Dời, tách, gộp, xoá hẳn chỉ nhân sự nền tảng**, không có tool MCP cho tách / gộp / xoá; khách chỉ gửi yêu cầu tách /
   gộp. Không dời / xoá khách nền tảng.
 - **Dời**: chép trong một transaction ở đích, đổi placement trước rồi mới xoá nguồn.
-- **Tách / gộp**: chính sách theo bảng do module khai, bảng chưa khai bị test chặn; nguồn, đích là hai database khác nhau
+- **Tách / gộp**: chính sách theo bảng do module khai (`Manifest::relocation`, hạng ổn định); bảng không khai mà kernel
+  không chắc thì **chặn lượt** (`tenancy.relocation_table_undeclared`: kế hoạch, lúc bắt đầu, bước đóng băng), dù khách
+  có dòng ở đó hay không; test của binary còn đòi khai mọi bảng của repo. Nguồn, đích là hai database khác nhau
   (giữ khoá chính); khách mới khi tách có ID = ID nút gốc nhánh, nên gộp ngược trả đúng chỗ cũ. Gộp xong khách nguồn
   `merged` không còn dòng nào ngoài `retained_tables`, hàng đợi (việc dở thành dead-letter) và khoá.
+  Vì: đoán theo cột để dòng con không có `org_id` ở lại khách cũ mà lượt vẫn báo xong. Chắc chắn chỉ gồm: hàng đợi,
+  bảng phụ của kernel (`_throttle`, `_antispam_nonces`), bảng có `org_id` kiểu UUID (kèm cảnh báo). Không suy từ khoá
+  ngoại: bảng nối có hai cha, và module hay giữ ID không khoá ngoại.
+- **Hợp đồng khai bảng khi tách / gộp là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
+  `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}` với `by_org`, `follow` (mọi tầng, cả bảng nối),
+  `referenced`, `copy_on_split`, `stay`, `ephemeral`, `one_per_tenant`, `one_per_tenant_combined`, `access_scoped`,
+  `sealed`, `sealed_when`; testkit `relocation_violations`, `TestApp::{split_tenant, merge_tenant}`. Còn thử nghiệm:
+  `table` / `TablePolicy`, `custom`, `handled_by`, `merge_remap`, `RelocationCheck`, `SwitchHook` (lộ database hay ngữ
+  cảnh của lượt, hình dạng còn đổi).
+  Giới hạn: `follow` một cha và theo `id`; bảng `referenced` từ nhiều bảng thì khai `copy_on_split`.
+- **Bảng một dòng mỗi khách khi gộp** (22/12/2026, do AI chọn): khách nhận chưa có dòng thì dòng sang; hai bên cùng có
+  thì giữ dòng khách nhận và bỏ dòng khách bị gộp cùng dòng con (kế hoạch báo `drop`, cảnh báo
+  `relocation_rows_dropped`), hoặc module gộp bằng hook `CombineRow`. Bên nào đã có dòng ghi ở cuối bước đóng băng
+  (`options.occupied`), các bước sau dùng bản đó: chính bước chép ghi dòng vào bảng ấy. Kernel gọi hook đúng một lần mỗi
+  lượt nhờ dấu trong `kernel_relocation_merges`, ghi cùng transaction chép, xoá khi lượt xong. Hook lỗi có mã riêng thì
+  rollback, lượt `failed`, hai khách phục vụ lại. Khai như bảng thường mà hai bên cùng có dòng: xung đột
+  `one_per_tenant` của kế hoạch. Không có khoá unique chỉ gồm `tenant_id`: chặn (`tenancy.relocation_not_one_per_tenant`).
+  Vì: khách nhận tiếp tục hoạt động nên trạng thái của nó đúng; cộng dồn chạy lại sau khi đã commit thì sai số mà không
+  ai biết. Không có luật cộng dồn dựng sẵn trong kernel: hook viết được mọi luật.
 - **Module từ chối cả lượt tách / gộp bằng `RelocationCheck`** (đóng góp trong `start`; module đang tắt đăng ký cùng
   check trong `dormant` bằng `DormantContext::relocation_check`, vì bảng của nó vẫn đi theo lượt), cho điều không bảng
   nào trả lời một mình (trần của khách nhận). Kernel hỏi ở kế hoạch (lý do chặn, dịch theo ngôn ngữ người gọi), lúc bắt

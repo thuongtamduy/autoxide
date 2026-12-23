@@ -8,7 +8,7 @@
 //! - Tài khoản dịch vụ (`auth_user.kind = service`) đi như mọi tài khoản. Gộp làm khách nhận có hơn
 //!   `service_account::MAX_PER_TENANT` tài khoản dịch vụ thì bị từ chối trước khi chép (`service_account::merge_cap`).
 
-use autoxide_kernel::unstable::tenancy::Relocation;
+use autoxide_kernel::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()
@@ -46,8 +46,9 @@ pub(crate) fn relocation() -> Relocation {
         // Tài khoản khẩn cấp do admin của khách nguồn chỉ định: khách mới tự chỉ định lại, không thừa hưởng.
         .stay(&["auth_emergency_accounts"])
         // Chế độ vào hỗ trợ do chủ khách nguồn chọn: khách mới bắt đầu ở mặc định chặt `per_request` và tự chọn lại;
-        // gộp giữ chế độ của khách nhận.
-        .stay(&["auth_support_policy"])
+        // gộp giữ chế độ của khách nhận — kể cả khi khách nhận chưa chọn: chế độ nới của khách bị gộp không mở cửa vào
+        // khách nhận.
+        .ephemeral(&["auth_support_policy"])
         // Kết nối SCIM (token, liên kết tài khoản) là của khách nguồn: token mang ID khách đó.
         .stay(&[
             "auth_scim_tokens",

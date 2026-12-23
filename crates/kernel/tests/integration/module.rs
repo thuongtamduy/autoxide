@@ -253,8 +253,7 @@ async fn bang_khong_xuat_phai_cua_chinh_module() {
             fn manifest(&self) -> Manifest {
                 Manifest::new("shop", "")
                     .relocation(
-                        autoxide_kernel::unstable::tenancy::Relocation::new()
-                            .ephemeral(&["shop_private"]),
+                        autoxide_kernel::tenancy::Relocation::new().ephemeral(&["shop_private"]),
                     )
                     .unexported_tables([self.0])
             }

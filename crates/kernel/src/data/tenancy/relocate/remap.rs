@@ -533,7 +533,10 @@ impl Policies {
                 // Chỉ bảng kernel tự chép (hay để lại: dòng ở lại của khách bị gộp bị dọn cùng khách) mới viết lại được.
                 let copied =
                     resolved.iter().find(|entry| entry.table == table).is_none_or(|entry| {
-                        matches!(entry.treatment, Treatment::Select { .. } | Treatment::Leave)
+                        matches!(
+                            entry.treatment,
+                            Treatment::Select { .. } | Treatment::Leave | Treatment::Drop
+                        )
                     });
                 if !copied {
                     return Err(invalid(

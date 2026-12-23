@@ -35,8 +35,8 @@ impl KeySlot {
 
 /// Chính sách tách / gộp của các bảng của `audit`. `keys`: khoá chuỗi của mọi khách — dòng ghi lại ký
 /// bằng khoá của khách nhận.
-pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::unstable::tenancy::Relocation {
-    autoxide_kernel::unstable::tenancy::Relocation::new()
+pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::tenancy::Relocation {
+    autoxide_kernel::tenancy::Relocation::new()
         .custom("audit_entry", std::sync::Arc::new(AuditRelocation { keys }))
         .handled_by("audit_chain", "audit_entry")
         .handled_by("audit_forgotten", "audit_entry")

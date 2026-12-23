@@ -14,6 +14,7 @@ use autoxide_kernel::unstable::doctor::Status;
 use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, TenantRelocations};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 
+mod one_row;
 mod sync_and_control;
 
 /// Bảng theo đơn vị của các bài này: giá trị cài đặt riêng của từng nút.
@@ -447,6 +448,8 @@ async fn split_and_merge_with_every_module() {
         // Mọi bảng cấp khách của mọi module đã khai chính sách tách / gộp.
         let uncovered = service.uncovered_tables(app.default_tenant().database()).await.unwrap();
         assert!(uncovered.is_empty(), "tables without a relocation policy: {uncovered:?}");
+        let violations = autoxide_testkit::relocation_violations(&app).await.unwrap();
+        assert_eq!(violations, Vec::<String>::new());
 
         let a = tenant(&app, "a").await;
         let main = a.database().clone();

@@ -205,17 +205,6 @@ impl TenantRelocations {
         self.registry.control()
     }
 
-    /// Tenant-level tables (except job queues) for which no module declares a split / merge policy, read at
-    /// `database`; the binary's tests keep this list empty.
-    pub async fn uncovered_tables(&self, database: &Database) -> Result<Vec<String>, Error> {
-        let (modules, control_plane) = self.setup.tenant_tables()?;
-        let tables =
-            crate::transfer::TenantTables::read(database, database, &modules, &control_plane)
-                .await
-                .map_err(|error| Error::internal(error.to_string()))?;
-        Ok(self.setup.policies()?.uncovered(&tables))
-    }
-
     /// The plan from the check result, and the modules' refusals ([`super::RelocationCheck`]; blocking reasons of
     /// the plan too).
     async fn plan_of(

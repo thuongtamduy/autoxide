@@ -132,7 +132,7 @@ impl Module for PrivacyModule {
         //   giữ ngày sinh khi sang khách nhận (tra theo ID người dùng). Email / số điện thoại băm bằng khoá của khách
         //   nguồn nên khách nhận không tra ra: lần tra sau đăng ký chủ thể mới, chưa có đồng ý (đồng ý không theo khi gộp).
         .relocation(
-            autoxide_kernel::unstable::tenancy::Relocation::new()
+            autoxide_kernel::tenancy::Relocation::new()
                 .stay(&[
                     "privacy_purpose",
                     "privacy_notice",

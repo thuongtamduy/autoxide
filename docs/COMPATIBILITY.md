@@ -215,14 +215,14 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |
 | `autoxide_kernel::program` | `name`, `command` (the running program's name in messages that name a command) |
-| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `RequestDomain` (the tenant's own domain a request came through), `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`; links in mail: `link_token`, `split_link_token`, `OptionalTenant`, `TenantDirectory` (`resolve_link_token`, `ensure_writable`), `SiteLinks` (`link`) |
+| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `RequestDomain` (the tenant's own domain a request came through), `Relocation` with `OnSplit` and `CombineRow` (how the module's tables travel on a split or merge), `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`; links in mail: `link_token`, `split_link_token`, `OptionalTenant`, `TenantDirectory` (`resolve_link_token`, `ensure_writable`), `SiteLinks` (`link`) |
 | `autoxide_kernel::mail` | `Mailer` (`send`, `send_in`), `Mail`, `MailPriority`, `MailTemplate`, `Rendered`, `DELIVERY_FAILED` |
 | `autoxide_kernel::public_url` | `PublicUrl` (`base`, `link`) |
 | `autoxide_kernel::{privacy, version, time, currency, secret}` | `PersonalData`, people without an account (`Subject`, `SubjectData`, `SubjectConsents` and the types it takes), `DataProcessors` (`Processor`), retention (`RetentionPolicy`, `DataCategory`, `Keep`), masking personal fields (`MASK`, `mask_email`, `mask_phone`, `mask_text`, `mask_url`, `SensitiveReads`); ETags (`IfMatch`, `Masked`); `Timestamp`, `Date`, `Duration`, `TimeZone`, `DateTime`, `TimeOfDay`, `Weekday`, `TimeUnit`, `Precision`, `ParseError`; `Currency`, `CURRENCIES`; `SecretKey`, `Sealer`, `is_sealed` |
 | `autoxide_kernel::antispam` | `SpamGuard` (`check`), `Submission`, `Limits`, `Checked` (`claim`, `retry_after`), `Verdict`, `Claim`: spam protection of a public form |
 | `autoxide_kernel::throttle` | `Throttle` (`new`, `with_lock`, `hit`, `refund`, `clear`), `Outcome`, `address_key`: limits counted per key |
 | `autoxide_kernel::{database, graphql}` | `Database` (the handle a test gets from `TestDatabase::connect`; opening one is internal); `Relation` (`Manifest::graphql`) |
-| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fake users (`FakeUsers`), the fakes of stable contracts (`FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
+| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fake users (`FakeUsers`), the fakes of stable contracts (`FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `relocation_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
 | `autoxide` | `Autoxide` |
 | `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_urls`), `FileInfo`, `OpenedFile`, `Attachments` (`attach`, `detach`, `detach_record`, `list`, `open`), `RecordKey`, `Scanner`, `ScanVerdict`, `ScanError` |
 
@@ -270,7 +270,8 @@ The unstable tier holds:
 - provider connector contracts (`sms`, `push`); features still settling (`sync`, operations helpers `find`, `work`,
   `connections`, `approvals`);
 - `unstable::tenancy`: multi-tenancy outside the stable list (tenant administration and statuses, `DEFAULT_TENANT`,
-  placements, `DatabaseRegistry`, splitting and merging (`Relocation`), organization-tree settings,
+  placements, `DatabaseRegistry`, running a split or merge and the parts of `Relocation` for tables a module copies itself or
+  whose rows it maps (`RelocateTable`, `MergeRemap`, `RelocationCheck`, `SwitchHook`), organization-tree settings,
   sandboxes, moves, domains, sites) and the doors of `TenantDirectory` to other tenants
   ([Tenant isolation](#tenant-isolation-in-the-rust-api));
 - `unstable::module` (registry `Modules`, client-configuration sections, `navigation`); `unstable::config` (the

@@ -59,9 +59,11 @@ use crate::TestDatabase;
 use crate::dns::FakeDns;
 
 mod builder;
+mod relocation;
 mod request;
 mod users;
 
+pub use relocation::relocation_violations;
 pub use users::FakeUsers;
 
 pub use request::{TestRequest, TestResponse, TestStream};

@@ -218,6 +218,11 @@ autoxide_kernel::tenancy::OrgId
 autoxide_kernel::tenancy::OrgTree
 autoxide_kernel::tenancy::root_of
 autoxide_kernel::tenancy::RequestDomain
+# Bảng của module đi theo thế nào khi tách / gộp khách (`Manifest::relocation`). `Relocation::{table, custom, handled_by,
+# merge_remap}` cùng các kiểu của chúng vẫn thử nghiệm (`unstable::tenancy`).
+autoxide_kernel::tenancy::Relocation
+autoxide_kernel::tenancy::OnSplit
+autoxide_kernel::tenancy::CombineRow
 autoxide_kernel::tenancy::TenantSeed
 autoxide_kernel::tenancy::TenantSetting
 autoxide_kernel::tenancy::TenantSettings
@@ -336,6 +341,7 @@ autoxide_testkit::ColumnSnapshot
 autoxide_testkit::IndexSnapshot
 autoxide_testkit::schema_ownership_violations
 autoxide_testkit::schema_tenancy_violations
+autoxide_testkit::relocation_violations
 autoxide_testkit::module_openapi
 autoxide_testkit::check_openapi_snapshot
 # Đồ giả của hợp đồng ổn định `tenancy::TenantSettings`, `mail::Mailer`.

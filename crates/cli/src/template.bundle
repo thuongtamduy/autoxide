@@ -682,7 +682,7 @@ async fn delete_bookmark(
     Ok(NoContent)
 }
 
-file: bookmarks/src/lib.rs 5193
+file: bookmarks/src/lib.rs 5524
 //! Module `bookmarks`: links a user keeps. An example of a module that lives outside the
 //! Autoxide repository and still uses every part of the module contract: settings, migrations,
 //! permissions, events, an event subscription, a scheduled job, REST routes in the OpenAPI
@@ -714,6 +714,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::JobRegistration;
 use autoxide_kernel::module::{DormantContext, Manifest, Module, StartContext};
+use autoxide_kernel::tenancy::Relocation;
 
 use crate::config::BookmarksConfig;
 use crate::service::BookmarkService;
@@ -747,6 +748,9 @@ impl Module for BookmarksModule {
             // it needs the migrations.
             .migrations(migration::all)
             .records([RecordInfo::of::<entity::Bookmark>()])
+            // How each table travels when a tenant is split or merged; a run is blocked while one is left out. A
+            // bookmark belongs to a person, not to a unit: it stays on a split and moves on a merge.
+            .relocation(Relocation::new().stay(&["bookmarks_bookmark"]))
             .permissions(permissions::all())
             .events(events::all())
             // `include_str!` puts the file into the binary at compile time: nothing to ship next to it.
@@ -1177,7 +1181,7 @@ fn snapshot(bookmark: &Bookmark) -> BookmarkSnapshot {
     BookmarkSnapshot { url: bookmark.url.clone(), title: bookmark.title.clone() }
 }
 
-file: bookmarks/src/tests.rs 14262
+file: bookmarks/src/tests.rs 14404
 //! Tests of the module, on the database `TEST_DATABASE_URL` selects: unset is SQLite, a
 //! `postgres://…` URL is PostgreSQL. Run them on both — `../check.sh` does.
 //!
@@ -1436,6 +1440,9 @@ async fn tables_follow_the_rules() {
         let control_plane = app.control_plane_tables();
         let tenancy = autoxide_testkit::schema_tenancy_violations(&snapshot, &control_plane);
         assert_eq!(tenancy, Vec::<String>::new());
+
+        let relocation = autoxide_testkit::relocation_violations(&app).await.unwrap();
+        assert_eq!(relocation, Vec::<String>::new());
     })
     .await
     .unwrap();

@@ -60,7 +60,7 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
 use autoxide_kernel::tenancy::CrossTenant;
 // Nâng cao, hạng thử nghiệm (feature `unstable`): dời / tách dữ liệu khách theo đơn vị (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
-use autoxide_kernel::unstable::tenancy::Relocation;
+use autoxide_kernel::tenancy::Relocation;
 
 use crate::service::NoteService;
 
@@ -119,8 +119,9 @@ impl Module for NotesModule {
         .schedules([Trash::schedule(PURGE_TRASH)])
         .cross_tenant([PURGE_TRASH_REASON])
         // Tách / gộp khách: mỗi bảng cấp khách của module khai cách nó đi theo khi một nhánh của cây tổ
-        // chức tách thành khách riêng, hay một khách gộp vào khách khác. Không khai thì kernel tự đoán theo cột và
-        // ghi cảnh báo `relocation_policy_inferred` vào kế hoạch — module mẫu khai rõ để người chép theo thấy cách làm.
+        // chức tách thành khách riêng, hay một khách gộp vào khách khác. Thiếu khai một bảng mà kernel không chắc (không
+        // có `org_id`) thì không khách nào tách / gộp được (`tenancy.relocation_table_undeclared`). Bảng con, bảng nối,
+        // bảng một dòng mỗi khách: xem `docs/MODULE_GUIDE.md`, "Splitting and merging tenants".
         // - `notes_note`: ghi chú thuộc một nút (`org_id`): đi theo nhánh chứa nút đó; ghi chú ở nút ngoài nhánh ở lại.
         // - `notes_changes` (luồng thay đổi cho app ngoại tuyến): mỗi dòng mang `org_id` của ghi chú lúc đổi, nên đi
         //   cùng ghi chú, giữ nguyên ID. Khi tách, thiết bị của khách mới (chưa có con trỏ) đọc được lịch sử ghi chú

@@ -45,6 +45,8 @@ pub(crate) fn kernel_relocation() -> Relocation {
             "kernel_import_chunks",
             "kernel_import_errors",
             "kernel_approval_requests",
+            // Dấu "đã gộp dòng" của lượt gộp đang chạy (`combine.rs`): xoá khi lượt xong.
+            super::combine::MERGES,
             "kernel_connection_status",
             "kernel_request_log",
             "kernel_throttle",

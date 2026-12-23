@@ -62,9 +62,7 @@ use autoxide_kernel::unstable::task::TaskArgument;
 use autoxide_kernel::unstable::telemetry::propagate;
 use autoxide_kernel::unstable::template::TemplateEngine;
 use autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy;
-use autoxide_kernel::unstable::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, Relocation, TenantDomains,
-};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, DatabaseRegistry, TenantDomains};
 use autoxide_kernel::unstable::tls::install_crypto_provider;
 use autoxide_kernel::unstable::tokens::Issued;
 use autoxide_kernel::unstable::work::WorkSource;

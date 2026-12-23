@@ -746,3 +746,10 @@
     index kernel_shares_granted_by_idx (tenant_id, granted_by, id)
     index kernel_shares_page_idx (tenant_id, object_kind, object_id, id)
     index kernel_shares_subject_idx (tenant_id, subject_kind, subject_id, object_kind, object_id)
+
+## m0009_relocation_merges
++ table kernel_relocation_merges
+    column tenant_id uuid_text NOT NULL
+    column relocation_id uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (tenant_id, relocation_id)

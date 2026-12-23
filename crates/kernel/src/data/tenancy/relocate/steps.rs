@@ -152,7 +152,11 @@ impl TenantRelocations {
         let spec = Self::spec_of(row)?;
         let prepared = self.prepare(&spec, Some(row)).await?;
         let (source, target) = databases(&prepared)?;
-        let (tables, mut resolved) = self.resolve(&prepared, &source, &target, true).await?;
+        // Bảng một dòng mỗi khách: khách nhận đã có dòng chưa thì theo điều ghi ở cuối bước đóng băng, không nhìn lại —
+        // chính bước chép ghi dòng vào đó. Lượt đóng băng bởi bản cũ chưa ghi: như mọi bảng khác.
+        let occupied = Options::parse(&row.options)?.occupied.unwrap_or_default();
+        let (tables, mut resolved) =
+            self.resolve(&prepared, &source, &target, true, Some(&occupied)).await?;
         let mut context =
             self.context(row.id, &prepared, &source, &target, &tables, &resolved).await?;
         // Lượt gộp: dòng module ánh xạ sang dòng sẵn có của khách nhận không chép, không kiểm — theo bản đồ lưu ở cuối
@@ -268,6 +272,20 @@ impl TenantRelocations {
                 .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
                 .await;
         }
+        // Bảng một dòng mỗi khách mà hai bên cùng có: module gộp dòng của khách bị gộp vào dòng của khách nhận, sau khi mọi
+        // dòng khác đã sang, cùng transaction (`combine.rs`).
+        let (target, combined) =
+            super::combine::combine_rows(row.id, &tables, &resolved, &context, target).await?;
+        match combined {
+            Ok(rows) => copied.extend(rows),
+            Err(refusal) => {
+                target.rollback().await?;
+                return self
+                    .fail(row, runner, &prepared.kind, (&tables, context.source()), refusal)
+                    .await;
+            }
+        }
+        let transaction = &target.transaction;
         // Dòng thay đổi chép sang giữ ID cũ hơn con trỏ của thiết bị (và bản ghi lâu không sửa không còn dòng nào): mốc
         // "đồng bộ lại từ đầu" cho khách nhận ở MỌI bảng đồng bộ, bảng đi theo cách nào cũng vậy (`sync::relocation`),
         // cùng transaction với dòng chép, khi khách nhận còn đứng yên.

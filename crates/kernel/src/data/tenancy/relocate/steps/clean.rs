@@ -147,6 +147,7 @@ impl TenantRelocations {
             )
             .await?;
         }
+        super::super::combine::forget(&context).await?;
         let options = Options::parse(&row.options)?;
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         let event = Finished(RelocationEvent::of(row, prepared.kind, &options));
