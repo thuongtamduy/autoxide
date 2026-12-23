@@ -399,10 +399,12 @@ fn relocation() -> autoxide_kernel::tenancy::Relocation {
             "notifications_messages",
             "notifications_inbox",
             "notifications_preferences",
-            "notifications_push_subscriptions",
-            "notifications_device_tokens",
             "notifications_delivery_settings",
         ])
+        // Trình duyệt và máy nhận thông báo đẩy: tách thì ở lại khách nguồn. Gộp thì không sang — tài khoản hai khách
+        // cùng có sẽ nhận thêm một nơi giao thông báo của khách nhận. Phiên đăng nhập cũng không sang: người dùng đăng
+        // nhập lại và ứng dụng đăng ký lại máy.
+        .ephemeral(&["notifications_push_subscriptions", "notifications_device_tokens"])
         .ephemeral(&["notifications_throttle"])
         .sealed("notifications_push_subscriptions", "auth_secret", "notifications.push_auth", "id")
         .sealed("notifications_device_tokens", "token", "notifications.device_token", "id")

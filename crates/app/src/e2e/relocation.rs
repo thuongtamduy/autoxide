@@ -14,6 +14,7 @@ use autoxide_kernel::unstable::doctor::Status;
 use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, TenantRelocations};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 
+mod access;
 mod one_row;
 mod settings;
 mod sync_and_control;

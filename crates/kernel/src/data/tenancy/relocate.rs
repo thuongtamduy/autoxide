@@ -31,6 +31,7 @@ mod declared;
 mod domains;
 mod http;
 mod kernel_tables;
+mod narrow;
 mod plan;
 mod policy;
 mod prepare;
@@ -43,6 +44,7 @@ mod store;
 pub(crate) use store::REQUESTED as REQUESTED_STATE;
 /// States of a split / merge between planning and its end (rows may be travelling between databases).
 pub(crate) use store::UNFINISHED as UNFINISHED_STATES;
+mod shares;
 mod stray;
 
 use crate::time::Timestamp;
@@ -60,6 +62,7 @@ pub use custom::{RelocateTable, RelocationCheck, RelocationContext, TableReport}
 pub use declaration::{CombineRow, OnMerge, OnSplit, Relocation, SealedColumn, TablePolicy};
 pub(crate) use http::{RelocationRequestsWork, routes, tools};
 pub(crate) use kernel_tables::kernel_relocation;
+pub use narrow::{Narrowed, NarrowedValue};
 pub(crate) use policy::Policies;
 #[cfg(feature = "unstable")]
 pub use remap::MergeRemap;

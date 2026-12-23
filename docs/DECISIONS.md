@@ -1525,7 +1525,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: lệnh chia đang chạy đúng lúc quyền tạm kết thúc sớm (quyền đọc lúc xác thực) có thể ra chia sẻ sống tới hạn
   cũ của quyền tạm; lệnh chia chạy đúng lúc bản ghi bị xoá có thể để lại dòng chia sẻ còn sống của bản ghi không còn
   (không ai đọc được gì qua nó). Chia sẻ đó vẫn hết theo hạn quyền tạm (trần `max_minutes` của luật kích hoạt).
-  Giới hạn: tách / gộp khách thì chia sẻ ở lại khách nguồn.
+  Giới hạn: tách khách thì chia sẻ ở lại khách nguồn, gộp thì chia sẻ của khách bị gộp mất (kế hoạch nêu số).
 - **Sync ngoại tuyến xét chia sẻ** khi tài nguyên khai `SyncResource::shared_as(kind)`: luồng thay đổi lọc như
   `scope_on` (phạm vi HOẶC được chia, key "chỉ bản ghi đã chọn" chỉ thấy bản ghi chia cho key); chia sẻ ghi một dòng
   thay đổi để thiết bị người được chia nhận ngay.
@@ -2154,7 +2154,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}` với `by_org`, `follow` (mọi tầng, cả bảng nối),
   `referenced`, `copy_on_split`, `stay`, `ephemeral`, `one_per_tenant`, `one_per_tenant_combined`, `access_scoped`,
   `sealed`, `sealed_when`; testkit `relocation_violations`, `TestApp::{split_tenant, merge_tenant}`. Còn thử nghiệm:
-  `table` / `TablePolicy`, `custom`, `handled_by`, `merge_remap`, `RelocationCheck`, `SwitchHook` (lộ database hay ngữ
+  `table` / `TablePolicy`, `custom`, `handled_by`, `merge_remap`, `RelocationCheck` (cả `narrow`), `SwitchHook` (lộ database hay ngữ
   cảnh của lượt, hình dạng còn đổi).
   Giới hạn: `follow` một cha và theo `id`; bảng `referenced` từ nhiều bảng thì khai `copy_on_split`.
 - **Gộp khách không mang cài đặt khách** (23/12/2026, do AI chọn): không dòng `kernel_tenant_settings` nào của
@@ -2162,13 +2162,41 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bao giờ nêu giá trị) để người vận hành đặt lại. Tách: cài đặt ở lại khách nguồn. Tài khoản khẩn cấp cũng không sang.
   Vì: cài đặt chưa đặt là đang theo mặc định của máy chủ. Không làm danh sách riêng cho cài đặt bảo mật: cài đặt mới
   dễ bị quên khỏi danh sách. Bảng cấu hình của module đi theo khai báo riêng của từng bảng.
+- **Gộp khách không bao giờ mở rộng quyền, nơi nhận dữ liệu hay cách đăng nhập của khách nhận** (23/12/2026, do AI
+  chọn): thứ có hiệu lực cho cả khách bị gộp thì sau khi gộp chỉ có hiệu lực trong nhánh mới (nút gốc cũ của nó); không
+  thu hẹp được thì không sang; bỏ lại sẽ hại thì kế hoạch chặn và nói phải làm gì trước. Kế hoạch nêu mọi thứ bỏ lại.
+  - Role chỉ khách bị gộp có: độ sâu `tenant` thành `subtree`; permission không theo nút (hay lạ, hay nằm ngoài rào
+    của khách bị gộp mà rào khách nhận không cắt) bị bỏ khỏi role. Role hai khách cùng có (cùng ID): đúng định nghĩa và
+    luật kích hoạt của khách nhận; định nghĩa đó với tới cả khách (`admin`, độ sâu `tenant`, permission không theo nút),
+    hay khách nhận đang chia sẻ bản ghi cho role đó (chia sẻ tới mọi người giữ role), thì membership không sang. Lệnh cấm sẽ mất (`auth.merge_ban_lost`) hay lan sang người của khách nhận
+    (`auth.merge_ban_spreads`): chặn.
+    Vì: không sửa role của khách nhận, và "cảnh báo, không chặn" khi gán role cả khách ở nhánh là lựa chọn của quản trị
+    khách nhận — khi gộp thì không ai ở khách nhận chọn. Không chặn vì `admin`: khách nào cũng có một quản trị viên,
+    chặn thì không lượt gộp nào chạy được; quản trị khách nhận quản luôn nhánh mới.
+  - Tài khoản hai khách cùng có: giữ mật khẩu, TOTP, mã khôi phục, passkey, danh tính liên kết, số điện thoại của khách
+    nhận; khách bị gộp đã khoá nó thì role trong nhánh của nó không sang. Xác thực danh tính vẫn đi theo tài khoản (không phải cách đăng nhập; mục "Xác thực tài khoản").
+  - Tài khoản mới với khách nhận: email thành chưa xác minh, danh tính liên kết ở nhà cung cấp hai khách cùng có không
+    sang. Vì: cả hai là lời của khách bị gộp; khách nhận chỉ tin sau khi chính người đó xác nhận lại.
+    Giới hạn: tới lúc đó, luật "bật yếu tố thứ hai đầu tiên phải chứng minh giữ hộp thư" không áp cho họ.
+  - Nhà cung cấp đăng nhập mới với khách nhận: sang ở trạng thái tắt, role mặc định trao trong nhánh; kế hoạch nêu tên và
+    số người chỉ đăng nhập được bằng nó.
+  - Endpoint webhook cả khách thành endpoint của nhánh. Mọi endpoint của khách bị gộp tự tạm dừng ở event kế tiếp (bản
+    chụp quyền của chủ mang ID khách cũ) tới khi có người của khách nhận bật lại.
+  - Chia sẻ của khách nhận cho một nút đã rời đi khi tách: kết thúc lúc nút đó trở lại (từ lúc tách nó không tới ai).
+  - Không sang: uỷ quyền xuống khách con, chia sẻ bản ghi, kết nối SCIM cùng luật nhóm, lời mời đang chờ, máy nhận thông
+    báo đẩy (người dùng đăng nhập lại thì ứng dụng đăng ký lại).
+  Hệ quả: tách rồi gộp lại không trả lại các thứ trên; quản trị khách nhận cấp lại.
+  Kernel hỏi module bằng `RelocationCheck::narrow` (trả `Narrowed`: bỏ lại dòng theo cột ID, ghi cột giá trị khác, cảnh
+  báo), hạng thử nghiệm, ở kế hoạch, cuối bước đóng băng và ngay trước khi chép (hai khách đang đóng băng nên cùng câu
+  trả lời). Câu trả lời sai (bảng, cột không có; bỏ lại dòng luật bắt giữ) là lỗi, không bỏ qua: chưa chép gì nên lượt
+  `failed`, hai khách phục vụ lại.
 - **Bảng một dòng mỗi khách khi gộp** (22/12/2026, do AI chọn): khách nhận chưa có dòng thì dòng sang; hai bên cùng có
   thì giữ dòng khách nhận và bỏ dòng khách bị gộp cùng dòng con (kế hoạch báo `drop`, cảnh báo
   `relocation_rows_dropped`), hoặc module gộp bằng hook `CombineRow`. Bên nào đã có dòng ghi ở cuối bước đóng băng
   (`options.occupied`), các bước sau dùng bản đó: chính bước chép ghi dòng vào bảng ấy. Kernel gọi hook đúng một lần mỗi
-  lượt nhờ dấu trong `kernel_relocation_merges`, ghi cùng transaction chép, xoá khi lượt xong; có dấu thì bước chép và
-  bước kiểm không đụng lại phần của kernel (hook sửa, xoá dòng con: khoá ở nguồn không còn nói đúng đích; mọi bảng đã so
-  trong transaction chép). Hook lỗi gì cũng rollback, lượt `failed`, hai khách phục vụ lại. Khai như bảng thường mà hai bên cùng có dòng: xung đột
+  lượt nhờ dấu trong `kernel_relocation_merges`: MỌI lượt gộp ghi nó cùng transaction chép (kèm số dòng từng bảng), xoá
+  khi lượt xong; có dấu thì bước chép và bước kiểm không đụng lại phần của kernel (module bỏ lại dòng, sửa hay xoá dòng
+  con: khoá ở nguồn không còn nói đúng đích; mọi bảng đã so trong transaction chép). Hook lỗi gì cũng rollback, lượt `failed`, hai khách phục vụ lại. Khai như bảng thường mà hai bên cùng có dòng: xung đột
   `one_per_tenant` của kế hoạch. Không có khoá unique chỉ gồm `tenant_id`: chặn (`tenancy.relocation_not_one_per_tenant`).
   Bảng luật bắt giữ không được đi theo bảng giữ dòng khách nhận (`tenancy.relocation_retained_follower`).
   Vì: khách nhận tiếp tục hoạt động nên trạng thái của nó đúng; cộng dồn chạy lại sau khi đã commit thì sai số mà không

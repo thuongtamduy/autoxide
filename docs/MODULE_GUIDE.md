@@ -302,6 +302,15 @@ concern (`webhooks` checks merges only), so those runs do not load the moving id
 move too: register the same check in `Module::dormant` with `context.relocation_check`; it is asked only when the
 source database has the module's tables, and `RelocationContext::target_has_module` tells whether the target has them.
 
+**A merge never widens access at the receiving tenant.** A row that applied to the whole merged tenant (a recipient of
+every event, a tenant-wide grant, a way to sign in) would apply to the whole receiving tenant. Answer
+`RelocationCheck::narrow` with a `Narrowed`: `write` limits the row to the branch (`RelocationContext::merged_root`, the
+unit the merged tenant becomes) or brings it turned off, `leave_out` keeps rows (and those that `follow` them) from
+coming, `warn` tells the operator in the plan. When leaving a row behind does harm (a ban would be lifted), refuse the
+merge in `refusals` and say what to do first. `webhooks` and `auth` do this. `ephemeral` tables need nothing. The hook is
+asked for the plan, at the end of the freeze step and by the copy, and must depend on the rows of the two tenants alone;
+an answer that does not fit the tables ends the run with nothing copied.
+
 Two tenants that grew apart can hold the same built-in row under a unique name (an `admin` role): a merge would stop on a
 `unique` conflict. Declare `.merge_remap("x_roles", &[("x_members", "role_id")], hook)`: on a merge, the `MergeRemap`
 hook returns one-to-one `(merged tenant's id, receiving tenant's id)` pairs read from both tenants; the kernel does not

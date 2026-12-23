@@ -2,11 +2,11 @@
 //! the receiving tenant has its own row, and folding the merged tenant's row into it exactly once ([`CombineRow`]).
 //!
 //! The copy step can run again after its transaction at the target committed (the process died before the run's state
-//! was saved, or a `Custom` table failed after it). Copied rows are normally skipped then by their keys, but a module
-//! that folds rows also changes what was copied (points child rows to the receiving tenant's row, deletes a duplicate):
-//! the source's keys no longer say what the target should hold. So the transaction also writes a mark
-//! (`kernel_relocation_merges`), and once the mark is there ([`folded`]) neither the kernel's copy nor the comparison
-//! by key runs again; the copy compared every table inside that transaction, before asking a module.
+//! was saved, or a `Custom` table failed after it). On a merge it cannot be told from the rows what is already there: a
+//! module leaves rows out ("the receiving tenant has this account too" is true of every account once they are copied),
+//! and a module that folds rows changes what was copied. So the transaction also writes a mark
+//! (`kernel_relocation_merges`) with the rows per table, and once the mark is there ([`committed`]) neither the kernel's
+//! copy nor the comparison by key runs again; the copy compared every table inside that transaction.
 
 use std::collections::BTreeSet;
 
@@ -19,7 +19,7 @@ use super::policy::{Policies, Resolved, Treatment};
 use crate::database::Database;
 use crate::db::{AllTenantsTx, EveryTenant, InTenant, TenantDb, Tx};
 use crate::error::Error;
-use crate::tenancy::TenantId;
+use crate::tenancy::{TenantId, TenantTableRows};
 use crate::time::Timestamp;
 use crate::transfer::{CopiedTable, TenantTables, TransferError, tenant_is};
 
@@ -57,7 +57,6 @@ pub(super) fn occupied_in(resolved: &[Resolved]) -> BTreeSet<String> {
 /// which is handed back. The inner result: the rows folded per table, or the error of a module — any error: nothing is
 /// committed yet, so the caller rolls back and ends the run, and the tenants never wait for a module to be fixed.
 pub(super) async fn combine_rows(
-    run: Uuid,
     tables: &TenantTables,
     resolved: &[Resolved],
     context: &RelocationContext,
@@ -75,7 +74,6 @@ pub(super) async fn combine_rows(
     if hooks.is_empty() {
         return Ok((target, Ok(combined)));
     }
-    mark(&target, context, run).await?;
     let merged = TenantDb::on(context.source(), context.source_tenant()).read_latest();
     // Module chỉ thấy khách của nó: cùng transaction, handle lọc theo khách nhận thay cho handle mọi khách.
     let receiving = Tx {
@@ -100,7 +98,7 @@ pub(super) async fn combine_rows(
 }
 
 /// Rows of the merged tenant in each table a module folds.
-pub(super) async fn combined_rows(
+async fn combined_rows(
     tables: &TenantTables,
     resolved: &[Resolved],
     context: &RelocationContext,
@@ -116,28 +114,51 @@ pub(super) async fn combined_rows(
     Ok(combined)
 }
 
-/// Whether merge `run` already committed its copy with rows folded by a module.
-pub(super) async fn folded(context: &RelocationContext, run: Uuid) -> Result<bool, Error> {
+/// The rows per table merge `run` copied, once its copy is committed; `None` before that, and on a split.
+pub(super) async fn committed(
+    context: &RelocationContext,
+    run: Uuid,
+) -> Result<Option<Vec<CopiedTable>>, Error> {
     if context.kind() != super::RelocationKind::Merge {
-        return Ok(false);
+        return Ok(None);
     }
     let found = Query::select()
-        .column(Alias::new("relocation_id"))
+        .column(Alias::new("tables"))
         .from(Alias::new(MERGES))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(context.target_tenant().as_uuid()))
         .and_where(Expr::col(Alias::new("relocation_id")).eq(run))
         .to_owned();
-    Ok(context.target().fresh_connection().query_one(&found).await?.is_some())
+    let Some(row) = context.target().fresh_connection().query_one(&found).await? else {
+        return Ok(None);
+    };
+    let tables: String = row.try_get("", "tables")?;
+    let tables: Vec<TenantTableRows> = serde_json::from_str(&tables).map_err(Error::internal)?;
+    Ok(Some(tables.into_iter().map(|table| CopiedTable::new(table.table, table.rows)).collect()))
 }
 
-/// Writes the mark of merge `run`. A second one of the same run (two parties at once) violates the primary key: the
-/// later transaction rolls back whole.
-async fn mark(target: &AllTenantsTx, context: &RelocationContext, run: Uuid) -> Result<(), Error> {
+/// Writes the mark of merge `run`, with the rows it copied. A second one of the same run (two parties at once)
+/// violates the primary key: the later transaction rolls back whole.
+pub(super) async fn mark(
+    target: &AllTenantsTx,
+    context: &RelocationContext,
+    run: Uuid,
+    copied: &[CopiedTable],
+) -> Result<(), Error> {
+    let tables: Vec<TenantTableRows> = copied
+        .iter()
+        .map(|table| TenantTableRows { table: table.table.clone(), rows: table.rows })
+        .collect();
+    let tables = serde_json::to_string(&tables).map_err(Error::internal)?;
     let mut insert = Query::insert();
     insert
         .into_table(Alias::new(MERGES))
-        .columns(["tenant_id", "relocation_id", "created_at"].map(Alias::new))
-        .values([context.target_tenant().as_uuid().into(), run.into(), Timestamp::now().into()])
+        .columns(["tenant_id", "relocation_id", "tables", "created_at"].map(Alias::new))
+        .values([
+            context.target_tenant().as_uuid().into(),
+            run.into(),
+            tables.into(),
+            Timestamp::now().into(),
+        ])
         .map_err(|error| Error::internal(format!("relocation merge mark: {error}")))?;
     target.transaction.execute(&insert).await?;
     Ok(())

@@ -23,6 +23,7 @@ use uuid::Uuid;
 mod depth;
 mod late_work;
 mod lifecycle;
+mod narrow;
 mod provision_target;
 mod remap;
 mod sealed;

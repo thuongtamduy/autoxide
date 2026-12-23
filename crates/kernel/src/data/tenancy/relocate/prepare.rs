@@ -434,12 +434,16 @@ impl TenantRelocations {
                 None
             }
         };
+        let narrowed =
+            policies.apply_narrowing(&tables, &mut resolved, &mut context, &retained).await?;
         let mut report = plan::report(&policies, &tables, &resolved, &context, &retained).await?;
         report.refusals = policies.refusals(&context).await?;
         if let Some(error) = refused {
             report.refusals.insert(0, error);
         }
+        report.warnings.extend(narrowed);
         report.warnings.extend(super::kernel_tables::settings_left_out(&tables, &context).await?);
+        report.warnings.extend(super::shares::warnings(&tables, &context).await?);
         for (table, map) in &context.remaps().tables {
             report.warnings.push(super::RelocationWarning {
                 table: table.clone(),

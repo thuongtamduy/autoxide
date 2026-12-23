@@ -115,6 +115,11 @@ impl TenantRelocations {
                 }
                 other => other?,
             }
+            if let Err(error) =
+                policies.apply_narrowing(&both, &mut resolved, &mut context, &retained).await
+            {
+                return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
+            }
             if let Some(refusal) = policies.refusals(&context).await?.into_iter().next() {
                 return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
             }

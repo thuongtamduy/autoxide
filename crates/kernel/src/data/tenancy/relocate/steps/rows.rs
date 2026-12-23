@@ -16,8 +16,8 @@ impl TenantRelocations {
         let policies = self.setup.policies()?;
         let merge = context.kind() == RelocationKind::Merge;
         let target_tenant = context.target_tenant();
-        // Một transaction ở đích cho mọi bảng kernel tự chép (chạy lại thì: tách — xoá rồi chép lại; gộp — bỏ dòng đã
-        // có); các bước của kernel dùng transaction bên trong handle.
+        // Một transaction ở đích cho mọi bảng kernel tự chép (chạy lại thì: tách — xoá rồi chép lại; gộp — đã commit thì
+        // có dấu, không vào đây); các bước của kernel dùng transaction bên trong handle.
         let target = RelocationContext::begin_on(context.target()).await?;
         let transaction = &target.transaction;
         if !merge {
@@ -70,13 +70,17 @@ impl TenantRelocations {
         // Bảng một dòng mỗi khách mà hai bên cùng có: module gộp dòng của khách bị gộp vào dòng của khách nhận, sau khi mọi
         // dòng khác đã sang, cùng transaction (`combine.rs`).
         let (target, combined) =
-            super::super::combine::combine_rows(run, tables, resolved, context, target).await?;
+            super::super::combine::combine_rows(tables, resolved, context, target).await?;
         match combined {
             Ok(rows) => copied.extend(rows),
             Err(refusal) => {
                 target.rollback().await?;
                 return Ok(Err(refusal));
             }
+        }
+        if merge {
+            super::super::shares::end_unit_shares(&target, context).await?;
+            super::super::combine::mark(&target, context, run, &copied).await?;
         }
         let transaction = &target.transaction;
         // Dòng thay đổi chép sang giữ ID cũ hơn con trỏ của thiết bị (và bản ghi lâu không sửa không còn dòng nào): mốc
@@ -88,24 +92,4 @@ impl TenantRelocations {
         target.commit().await?;
         Ok(Ok(copied))
     }
-}
-
-/// What [`copy_rows`](TenantRelocations::copy_rows) reported when it committed, counted again at the source (which takes
-/// no writes): a resumed run reports the same numbers.
-pub(super) async fn already_copied(
-    tables: &TenantTables,
-    resolved: &[Resolved],
-    context: &RelocationContext,
-) -> Result<Vec<CopiedTable>, Error> {
-    let mut copied = Vec::new();
-    for table in resolved {
-        let Treatment::Select { condition, .. } = &table.treatment else { continue };
-        let rows = tables
-            .count_matching(context.source(), &table.table, condition.clone())
-            .await
-            .map_err(transfer)?;
-        copied.push(CopiedTable::new(table.table.clone(), rows));
-    }
-    copied.extend(super::super::combine::combined_rows(tables, resolved, context).await?);
-    Ok(copied)
 }

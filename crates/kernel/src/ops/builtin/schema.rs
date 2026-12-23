@@ -243,8 +243,8 @@ impl Migration for RetainedDataKeys {
     }
 }
 
-/// The marks of merges whose modules have folded the merged tenant's row into the receiving tenant's
-/// (`tenancy::relocate::combine`): written in the transaction that folds them, deleted when the merge ends.
+/// The marks of merges whose copy is committed (`tenancy::relocate::combine`), with the rows per table (`tables`, JSON):
+/// written in the transaction that copies them, deleted when the merge ends.
 pub(crate) struct RelocationMerges;
 
 impl Migration for RelocationMerges {
@@ -257,6 +257,7 @@ impl Migration for RelocationMerges {
             Table::new("kernel_relocation_merges")
                 .column(schema::uuid("tenant_id"))
                 .column(schema::uuid("relocation_id"))
+                .column(schema::text("tables"))
                 .column(schema::timestamp_with_time_zone("created_at"))
                 .primary_key(["tenant_id", "relocation_id"]),
         );

@@ -5,6 +5,8 @@
 //!   TOTP, passkey) — khách nguồn vẫn giữ tài khoản đó; phiên đăng nhập không chép: người đó đăng
 //!   nhập lại ở khách mới.
 //! - Role là cấu hình của khách: khách mới bắt đầu bằng bản sao; gộp thì role cùng ID bỏ qua.
+//! - Gộp không mở rộng quyền hay cách đăng nhập của khách nhận: dòng nào không sang, sang mà thu hẹp thì ở
+//!   `merge_access.rs`.
 //! - Tài khoản dịch vụ (`auth_user.kind = service`) đi như mọi tài khoản. Gộp làm khách nhận có hơn
 //!   `service_account::MAX_PER_TENANT` tài khoản dịch vụ thì bị từ chối trước khi chép (`service_account::merge_cap`).
 
@@ -41,16 +43,17 @@ pub(crate) fn relocation() -> Relocation {
         // Xác thực danh tính đi theo tài khoản (Luật 91/2025/QH15 Điều 17 khoản 1 điểm c cho chuyển giao dữ liệu khi chia,
         // tách, sáp nhập). Mã tham chiếu băm bằng khoá của khách nguồn nên không đối soát được ở khách mới.
         .follow("auth_identity_verification", "user_id", "auth_user")
-        // Uỷ quyền cấp cho khách con là của khách nguồn.
-        .stay(&["auth_delegation"])
+        // Uỷ quyền cấp cho khách con là của khách nguồn: tách thì ở lại, gộp thì không sang (`merge_access.rs`).
+        .ephemeral(&["auth_delegation"])
         // Tài khoản khẩn cấp do admin của từng khách chỉ định: khách mới và khách nhận không thừa hưởng, tự chỉ định.
         .ephemeral(&["auth_emergency_accounts"])
         // Chế độ vào hỗ trợ do chủ khách nguồn chọn: khách mới bắt đầu ở mặc định chặt `per_request` và tự chọn lại;
         // gộp giữ chế độ của khách nhận — kể cả khi khách nhận chưa chọn: chế độ nới của khách bị gộp không mở cửa vào
         // khách nhận.
         .ephemeral(&["auth_support_policy"])
-        // Kết nối SCIM (token, liên kết tài khoản) là của khách nguồn: token mang ID khách đó.
-        .stay(&[
+        // Kết nối SCIM (token, liên kết tài khoản, luật nhóm → role) là của khách nguồn: token mang ID khách đó. Gộp
+        // không đưa luật nhóm sang, thư mục của khách nhận không được cấp role theo luật của khách bị gộp.
+        .ephemeral(&[
             "auth_scim_tokens",
             "auth_scim_users",
             "auth_scim_groups",

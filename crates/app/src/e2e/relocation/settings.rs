@@ -36,7 +36,7 @@ async fn seen(app: &TestApp, name: &str) -> Option<String> {
 }
 
 /// Khách `a` có nhánh `North`; trả nút của nhánh.
-async fn branch(app: &TestApp) -> OrgId {
+pub(super) async fn branch(app: &TestApp) -> OrgId {
     let answer = app
         .post("/api/v1/organizations/unit-types")
         .token("owner")

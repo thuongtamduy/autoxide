@@ -11,7 +11,7 @@ use crate::error::Error;
 mod cond;
 mod sub;
 pub use cond::Cond;
-pub(crate) use cond::{Keys, Split};
+pub(crate) use cond::{Keys, Split, uuids_in};
 #[doc(hidden)]
 pub use sub::SubOrigin;
 pub(crate) use sub::{Subs, foreign_sub};

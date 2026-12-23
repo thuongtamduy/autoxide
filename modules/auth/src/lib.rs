@@ -80,6 +80,7 @@ mod login_policy_tests;
 mod me_statements_tests;
 #[cfg(test)]
 mod member_seat_tests;
+mod merge_access;
 mod mfa;
 mod migration;
 mod navigation;
@@ -257,10 +258,6 @@ impl Module for AuthModule {
         context.contribute::<dyn autoxide_kernel::tenancy::TenantSeed>(Arc::new(
             role::AdminRoleSeed,
         ))?;
-        // Gộp khách không đưa khách nhận vượt trần tài khoản dịch vụ.
-        context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
-            service_account::merge_cap::MergeCap,
-        ))?;
         let config = self
             .config
             .clone()
@@ -431,6 +428,13 @@ impl Module for AuthModule {
             context.permissions().clone(),
             outbox.clone(),
         ));
+        // Gộp khách không mở rộng quyền hay cách đăng nhập của khách nhận, không đưa nó vượt trần tài khoản dịch vụ.
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
+            merge_access::MergeAccess {
+                catalog: context.permissions().clone(),
+                guardrails: guardrails.clone(),
+            },
+        ))?;
         // Máy chủ uỷ quyền OAuth cho client MCP: bật khi có public URL và trang
         // consent; kernel phục vụ tài liệu khám phá từ metadata nó công bố.
         let public_url = context

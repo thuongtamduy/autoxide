@@ -262,6 +262,17 @@ fn kind_of(values: &[sea_query::Value]) -> Option<Kind> {
     values.iter().all(|value| kind(value) == Some(first)).then_some(first)
 }
 
+/// `column IN (ids)` for `backend`, any number of IDs in one parameter: for statements built below the record layer.
+pub(crate) fn uuids_in(
+    backend: DbBackend,
+    column: &str,
+    ids: &[uuid::Uuid],
+) -> sea_query::Condition {
+    let column = sea_query::Expr::col(sea_query::Alias::new(column));
+    let values = ids.iter().map(|id| sea_query::Value::from(*id)).collect();
+    LongList { column, kind: Kind::Uuid, values }.render(Some(backend))
+}
+
 impl LongList {
     fn render(self, backend: Option<DbBackend>) -> sea_query::Condition {
         let element = match (backend, self.kind) {

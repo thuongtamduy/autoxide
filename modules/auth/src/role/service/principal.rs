@@ -395,7 +395,7 @@ const LIVE: &str = "x";
 
 /// Giá trị cột `effect` của `auth_role_permission`.
 pub(super) const ALLOW: &str = "allow";
-pub(super) const DENY: &str = "deny";
+pub(crate) const DENY: &str = "deny";
 
 /// Luật của một role: permission cấp (kèm độ sâu) và permission cấm, theo thứ tự tên.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

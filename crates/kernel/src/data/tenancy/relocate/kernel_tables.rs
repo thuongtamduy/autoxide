@@ -60,9 +60,10 @@ pub(crate) fn kernel_relocation() -> Relocation {
         // mình; gộp thì không cài đặt nào sang, kể cả khi khách nhận chưa đặt — chưa đặt là đang theo mặc định, cũng là
         // cấu hình của khách nhận. Kế hoạch nêu tên chúng (`settings_left_out`).
         .ephemeral(&[SETTINGS])
-        // Chia sẻ bản ghi trỏ tới người / role / nút / API key của khách nguồn: ở lại nguồn. Bản ghi dời đi mất chia
-        // sẻ (đóng chứ không mở), khách đích chia lại với chủ thể của mình.
-        .stay(&["kernel_shares"])
+        // Chia sẻ bản ghi trỏ tới người / role / nút / API key của khách nguồn. Tách: ở lại nguồn. Gộp: không sang (role
+        // hai khách cùng có thì người giữ nó ở khách nhận sẽ thấy bản ghi). Bản ghi dời đi mất chia sẻ (đóng chứ không
+        // mở), khách đích chia lại với chủ thể của mình; kế hoạch nêu số chia sẻ (`shares.rs`).
+        .ephemeral(&[super::shares::SHARES])
         // Khoá của khách nguồn bọc theo id khách nguồn: ở lại cả khi tách lẫn khi gộp (chuỗi audit của nguồn vẫn kiểm
         // được); khách đích dùng khoá của chính nó.
         .ephemeral(&["kernel_tenant_keys", "kernel_data_keys"])
@@ -78,7 +79,7 @@ pub(crate) fn kernel_relocation() -> Relocation {
             "kernel_import_chunks",
             "kernel_import_errors",
             "kernel_approval_requests",
-            // Dấu "đã gộp dòng" của lượt gộp đang chạy (`combine.rs`): xoá khi lượt xong.
+            // Dấu "đã chép" của lượt gộp đang chạy (`combine.rs`): xoá khi lượt xong.
             super::combine::MERGES,
             "kernel_connection_status",
             "kernel_request_log",

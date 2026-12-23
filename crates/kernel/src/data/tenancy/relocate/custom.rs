@@ -72,6 +72,9 @@ async fn has_module(database: &Database, module: &str) -> Result<bool, Error> {
 /// caller's language; the first one stops the start), then again at the end of the freeze step, when the tenants take
 /// no more writes: a refusal there ends the run as `failed` before anything is copied, and the tenants are served
 /// again.
+///
+/// The same trait narrows what a merge brings ([`narrow`](Self::narrow)): a merge never widens access, recipients or
+/// ways to sign in at the receiving tenant.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -85,6 +88,19 @@ pub trait RelocationCheck: Send + Sync {
     /// Why the run cannot go, each an error with the module's code and the numbers the operator needs to fix it
     /// (translated like any error); empty when it can. `Err` only when the check itself fails (database error).
     async fn refusals(&self, context: &RelocationContext) -> Result<Vec<Error>, Error>;
+
+    /// Merge only: what the module takes away from its own rows on their way to the receiving tenant. What was in
+    /// effect across the whole merged tenant takes effect in its branch only (its old root unit,
+    /// [`merged_root`](RelocationContext::merged_root)); what cannot be limited to the branch does not come; when
+    /// leaving it behind would do harm, refuse the merge in [`refusals`](Self::refusals) instead and say what to do
+    /// first. Read both tenants through [`source_latest`](RelocationContext::source_latest) and
+    /// [`target_latest`](RelocationContext::target_latest); the answer must depend on them alone.
+    ///
+    /// Asked for the plan (which shows its warnings), at the end of the freeze step and by the copy step; an error in
+    /// the last two ends the run as `failed` with nothing copied. Default: nothing.
+    async fn narrow(&self, _context: &RelocationContext) -> Result<super::Narrowed, Error> {
+        Ok(super::Narrowed::default())
+    }
 }
 
 /// Plan of one `Custom` table.
@@ -176,6 +192,29 @@ impl RelocationContext {
     /// The tenant that receives the data (T' on a split, T on a merge).
     pub fn target_tenant(&self) -> TenantId {
         self.target_tenant
+    }
+
+    /// The source tenant's rows as last committed, never from a lagging read replica: for what a run decides.
+    pub fn source_latest(&self) -> crate::db::TenantLatest<'_> {
+        crate::db::TenantDb::on(&self.source, self.source_tenant).read_latest()
+    }
+
+    /// The target tenant's rows as last committed, like [`source_latest`](Self::source_latest). On a merge its database
+    /// may lack the tables of a turned-off module ([`target_has_module`](Self::target_has_module)).
+    pub fn target_latest(&self) -> crate::db::TenantLatest<'_> {
+        crate::db::TenantDb::on(&self.target, self.target_tenant).read_latest()
+    }
+
+    /// Merge: the roles the receiving tenant shares records with now (`ShareSubject::Role`). Whoever comes with one of
+    /// these roles would see those records, whatever unit they hold it at.
+    pub async fn target_shares_with_roles(&self) -> Result<Vec<Uuid>, Error> {
+        super::shares::roles(self).await
+    }
+
+    /// Merge: the unit the merged tenant becomes at the receiving tenant, its old root (a tenant's root unit has the ID
+    /// of the tenant). What had effect across the merged tenant belongs there.
+    pub fn merged_root(&self) -> OrgId {
+        crate::tenancy::root_of(self.source_tenant)
     }
 
     /// Database of the source tenant.

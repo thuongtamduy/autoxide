@@ -177,6 +177,11 @@ impl Policies {
         self.checks.extend(checks);
     }
 
+    /// The run checks, in registration order.
+    pub(super) fn checks(&self) -> &[std::sync::Arc<dyn super::RelocationCheck>] {
+        &self.checks
+    }
+
     /// Whether a module's run check applies to runs of `kind`.
     pub(crate) fn has_checks(&self, kind: super::RelocationKind) -> bool {
         self.checks.iter().any(|check| check.applies(kind))

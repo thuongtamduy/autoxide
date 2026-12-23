@@ -342,6 +342,17 @@ impl crate::tenancy::RelocationCheck for CheckWhenInstalled {
             Ok(Vec::new())
         }
     }
+
+    async fn narrow(
+        &self,
+        context: &crate::tenancy::relocate::RelocationContext,
+    ) -> Result<crate::tenancy::relocate::Narrowed, Error> {
+        if context.source_has_module(self.module).await? {
+            self.inner.narrow(context).await
+        } else {
+            Ok(crate::tenancy::relocate::Narrowed::default())
+        }
+    }
 }
 
 #[async_trait::async_trait]

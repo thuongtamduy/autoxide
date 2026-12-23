@@ -178,7 +178,7 @@ impl TenantRelocations {
     /// the target every table according to policy, keeping primary keys and changing `tenant_id`; then the
     /// `Custom` tables, each in batches of its own transactions (re-runnable).
     pub(super) async fn copy(&self, row: &Model, runner: &str) -> Result<(), Error> {
-        let (mut prepared, tables, resolved, context) = self.reopen(row).await?;
+        let (mut prepared, tables, mut resolved, mut context) = self.reopen(row).await?;
         if !prepared.blockers.is_empty() {
             return Err(prepared.blockers.swap_remove(0));
         }
@@ -187,8 +187,22 @@ impl TenantRelocations {
         // tách, hay khách thứ ba ghi sau kế hoạch): kiểm trước khi ghi gì (chỉ đọc, như kế hoạch). Chép thì không bao
         // giờ qua: lượt `failed`, các khách phục vụ lại, không để chúng đóng băng chờ người gỡ dòng của khách khác.
         // Phần đó đã commit (lần chạy trước): đích giữ chính những dòng này, có thể đã được module sửa.
-        let folded = super::combine::folded(&context, row.id).await?;
-        for table in resolved.iter().filter(|_| !folded) {
+        let committed = super::combine::committed(&context, row.id).await?;
+        if committed.is_none() {
+            // Thứ module bỏ lại hay thu hẹp (`narrow.rs`): hai khách đang đóng băng nên câu trả lời như ở cuối bước đóng
+            // băng. Hỏi TRƯỚC khi chép: "khách nhận cũng có" sai ngay khi dòng của khách bị gộp đã sang.
+            // Lỗi thì dừng lượt, như lỗi của hook gộp dòng: chưa chép gì, không giữ hai khách đóng băng chờ sửa module.
+            let retained = self.setup.retained()?;
+            let policies = self.setup.policies()?;
+            if let Err(error) =
+                policies.apply_narrowing(&tables, &mut resolved, &mut context, &retained).await
+            {
+                return self
+                    .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
+                    .await;
+            }
+        }
+        for table in resolved.iter().filter(|_| committed.is_none()) {
             let Treatment::Select { condition, .. } = &table.treatment else { continue };
             let refused =
                 super::plan::refused_rows(&tables, &table.table, condition, &context).await?;
@@ -219,18 +233,17 @@ impl TenantRelocations {
                 handler.check(&context).await?;
             }
         }
-        let mut copied = if folded {
-            // Phần của kernel đã commit cùng lần module gộp dòng (`combine.rs`): không chép lại.
-            rows::already_copied(&tables, &resolved, &context).await?
-        } else {
-            match self.copy_rows(row.id, &tables, &resolved, &context, &sealer).await? {
+        let mut copied = match committed {
+            // Phần của kernel đã commit (`combine.rs`): không chép lại.
+            Some(copied) => copied,
+            None => match self.copy_rows(row.id, &tables, &resolved, &context, &sealer).await? {
                 Ok(copied) => copied,
                 Err(refusal) => {
                     return self
                         .fail(row, runner, &prepared.kind, (&tables, context.source()), refusal)
                         .await;
                 }
-            }
+            },
         };
         // Bảng `Custom`: sau khi phần của kernel đã commit, mỗi bảng tự chép theo lô, mỗi lô một transaction ngắn (bảng
         // của một khách có thể tới hàng triệu dòng: một transaction cho cả bảng giữ khoá và bộ nhớ quá lâu). Lỗi giữa
@@ -321,10 +334,11 @@ impl TenantRelocations {
     /// `copied` → `verified`: every row that goes / is copied (by primary key) already exists at the target.
     pub(super) async fn verify(&self, row: &Model, runner: &str) -> Result<(), Error> {
         let (_, tables, resolved, context) = self.reopen(row).await?;
-        // Module đã gộp dòng (và có thể đã sửa, xoá dòng con vừa sang): khoá ở nguồn không còn nói đúng thứ phải có ở
-        // đích. Mọi bảng đã được so trong transaction chép, trước khi hỏi module.
-        let folded = super::combine::folded(&context, row.id).await?;
-        for table in resolved.iter().filter(|_| !folded) {
+        // Lượt gộp: mọi bảng đã được so trong transaction chép, và dấu của transaction đó nói nó đã commit. Khoá ở nguồn
+        // không còn nói đúng thứ phải có ở đích: module bỏ lại dòng (`narrow.rs`), gộp dòng và có thể sửa, xoá dòng con
+        // vừa sang.
+        let committed = super::combine::committed(&context, row.id).await?;
+        for table in resolved.iter().filter(|_| committed.is_none()) {
             let Treatment::Select { condition, .. } = &table.treatment else { continue };
             let (wanted, present) =
                 arrived(&tables, &context, &table.table, condition, context.target().write())
@@ -543,6 +557,7 @@ fn rewrite(
             row.set(column, Value::Uuid(Some(*to)));
         }
     }
+    super::narrow::write_into(row, context.remaps().written(&table.table));
     if let Some((id, parent)) = table.org_tree {
         match context.kind() {
             RelocationKind::Split if row.uuid(id) == Some(context.org().as_uuid()) => {

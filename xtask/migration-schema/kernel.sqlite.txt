@@ -751,5 +751,6 @@
 + table kernel_relocation_merges
     column tenant_id uuid_text NOT NULL
     column relocation_id uuid_text NOT NULL
+    column tables text NOT NULL
     column created_at timestamp_with_timezone_text NOT NULL
     UNIQUE index (auto) (tenant_id, relocation_id)

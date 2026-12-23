@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs, HelperTable::Throttle];
 
-struct CreateDocs;
+pub(super) struct CreateDocs;
 
 impl autoxide_kernel::migration::Migration for CreateDocs {
     fn name(&self) -> &'static str {
@@ -150,7 +150,7 @@ impl Module for Docs {
 }
 
 /// Khai đủ, chỉ bằng phần ổn định của hợp đồng.
-fn declared(totals: Arc<AddTotals>) -> Relocation {
+pub(super) fn declared(totals: Arc<AddTotals>) -> Relocation {
     Relocation::new()
         .by_org(&["docs_page"])
         .follow("docs_revision", "parent_id", "docs_page")
@@ -173,7 +173,7 @@ const TOTALS: &str = "SELECT id, published FROM docs_totals WHERE tenant_id = :t
 /// Cộng dồn tổng của khách bị gộp vào khách nhận, trỏ phần của nó sang dòng của khách nhận (phần trùng tên thì xoá);
 /// đếm số lần được gọi; lỗi theo `fail` (1: từ chối, 2: lỗi máy chủ).
 #[derive(Default)]
-struct AddTotals {
+pub(super) struct AddTotals {
     calls: AtomicUsize,
     fail: AtomicU8,
 }
@@ -230,7 +230,7 @@ async fn docs_app(test: &TestDatabase, docs: Docs) -> TestApp {
     app_built(TestApp::builder(test).module(docs), Shop::default()).await
 }
 
-async fn add(
+pub(super) async fn add(
     database: &Database,
     table: &str,
     tenant: Uuid,
@@ -249,7 +249,7 @@ async fn add(
 }
 
 /// Một trang ở nút `org`: hai bản, mỗi bản một bình luận, một nhãn `tag`.
-async fn page(database: &Database, tenant: Uuid, org: OrgId, name: &str, tag: Uuid) {
+pub(super) async fn page(database: &Database, tenant: Uuid, org: OrgId, name: &str, tag: Uuid) {
     let page = add(database, "docs_page", tenant, Some(org.as_uuid()), name).await;
     for version in ["v1", "v2"] {
         let name = format!("{name}-{version}");
@@ -304,7 +304,7 @@ async fn published(database: &Database, tenant: TenantId) -> Vec<i64> {
 }
 
 /// Tên của các dòng của khách `tenant` trong `table`, theo thứ tự.
-async fn names(database: &Database, table: &str, tenant: TenantId) -> Vec<String> {
+pub(super) async fn names(database: &Database, table: &str, tenant: TenantId) -> Vec<String> {
     let select = Query::select()
         .column(Alias::new("name"))
         .from(Alias::new(table))
@@ -316,7 +316,7 @@ async fn names(database: &Database, table: &str, tenant: TenantId) -> Vec<String
 }
 
 /// Khách `a` đủ dữ liệu của `docs`: trang ở hai nút của nhánh `north` và ở `south`, ba nhãn (một nhãn không ai dùng).
-async fn seed_docs(app: &TestApp, seeded: &Seeded) {
+pub(super) async fn seed_docs(app: &TestApp, seeded: &Seeded) {
     let a = tenant(app, "a").await;
     let (db, t) = (a.database(), a.id().as_uuid());
     let shared = add(db, "docs_tag", t, None, "shared").await;
@@ -337,7 +337,7 @@ async fn seed_docs(app: &TestApp, seeded: &Seeded) {
 }
 
 /// Lượt gộp `a-north` vào `a` chạy từng bước tới trạng thái `until`; trả ID lượt.
-async fn merge_until(app: &TestApp, until: &str) -> Uuid {
+pub(super) async fn merge_until(app: &TestApp, until: &str) -> Uuid {
     let service = app.api::<TenantRelocations>().unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     while dispatcher.run_once().await.unwrap() > 0 {}
@@ -348,7 +348,7 @@ async fn merge_until(app: &TestApp, until: &str) -> Uuid {
 }
 
 /// Trạng thái đã lưu của lượt lùi về `state`: tiến trình chết sau khi bước commit ở đích, trước khi lưu trạng thái.
-async fn rewind(app: &TestApp, run: Uuid, state: &str) {
+pub(super) async fn rewind(app: &TestApp, run: Uuid, state: &str) {
     let update = Query::update()
         .table(Alias::new("kernel_relocations"))
         .value(Alias::new("state"), state)
