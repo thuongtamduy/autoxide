@@ -2,7 +2,6 @@
 //! trên bài viết của mình như một module ở repo riêng (`Attachments`, `RecordFiles`).
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use autoxide_files::api::{Attachments, RecordFiles, RecordKey, Which};
@@ -265,27 +264,6 @@ impl Site {
     }
 }
 
-/// Bước đóng băng của lượt tách `a` với việc đến hạn được chạy kèm, như máy chủ có worker (`TestApp::split_tenant` cũng
-/// vậy). Upload để lại job hoàn tất dự phòng hẹn sau 2 phút: máy chậm thì nó tới hạn giữa `settle` và bước này.
-async fn freeze(site: &Site, service: &TenantRelocations, id: Uuid, runner: &str) {
-    let frozen = AtomicBool::new(false);
-    let step = async {
-        let done = service.step(id, runner).await;
-        frozen.store(true, Ordering::Release);
-        done.unwrap()
-    };
-    let serve = async {
-        while !frozen.load(Ordering::Acquire) {
-            // Khách `moving`: nhận job lúc đó chỉ làm nó bị lùi giờ.
-            if site.tenant("a").await.status().as_str() != "moving" {
-                settle(&site.app).await;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    };
-    assert_eq!(futures_util::future::join(step, serve).await.0.state, "frozen");
-}
-
 async fn post(tenant: &TenantContext, org: Uuid) -> RecordKey {
     let id = Uuid::now_v7();
     let row = vec![
@@ -518,7 +496,7 @@ async fn a_clean_step_run_again_removes_only_what_left() {
         let root = site.tenant("a").await.id().as_uuid();
         let service = site.app.api::<TenantRelocations>().unwrap();
         let started = service.start(Actor::system(), &site.splitting(), None, false).await.unwrap();
-        freeze(&site, &service, started.id, "first").await;
+        settle(&site.app).await;
         while service.step(started.id, "first").await.unwrap().state != "cleaned" {}
         assert_eq!(site.stored(root).await, contents(&[&format!("files/{both}")]));
         let store = site.app.api::<dyn Storage>().unwrap();

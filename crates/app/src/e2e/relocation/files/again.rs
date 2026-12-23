@@ -71,7 +71,7 @@ async fn an_address_follows_its_tenant_into_the_one_with_the_copy() {
         let service = site.app.api::<TenantRelocations>().unwrap();
         let apart = site.splitting().keep_parent(false);
         let started = service.start(Actor::system(), &apart, None, false).await.unwrap();
-        freeze(&site, &service, started.id, "test").await;
+        settle(&site.app).await;
         assert_eq!(service.run(started.id, "test").await.unwrap().state, "done");
         let request = site.app.delete(&format!("/api/v1/files/{closed}/public"));
         assert_eq!(site.send(request).await.status_code(), 204);
@@ -150,7 +150,7 @@ async fn the_source_is_cleaned_only_when_every_file_arrived() {
         settle(&site.app).await;
         let service = site.app.api::<TenantRelocations>().unwrap();
         let started = service.start(Actor::system(), &site.splitting(), None, false).await.unwrap();
-        freeze(&site, &service, started.id, "first").await;
+        settle(&site.app).await;
         while service.step(started.id, "first").await.unwrap().state != "copied" {}
         let store = site.app.api::<dyn Storage>().unwrap();
         let early = format!("tenants/{}/files/{}", site.north, Uuid::now_v7());

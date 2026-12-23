@@ -86,9 +86,9 @@ release may contain breaking changes, which are always listed under **Changed** 
   merged or moved.
 - Module `auth`: two SCIM writes that add the same person to two groups at the same time no longer remove the role the
   other one just gave.
-- Test kit: `TestApp::split_tenant` and `merge_tenant` keep delivering events and running due jobs while the run waits for
-  them, as the workers of a server do. Before, work falling due after the run was planned (a delayed job on a slow
-  machine) made it fail with `tenancy.relocation_drain_timeout`.
+- Test kit: `TestApp::split_tenant` and `merge_tenant` deliver events and run due jobs once more right before the run.
+  Before, work falling due while the run was planned (a delayed job on a slow machine) made it fail with
+  `tenancy.relocation_drain_timeout`.
 
 ## [0.4.0] - 2026-12-23
 

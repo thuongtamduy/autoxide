@@ -1,5 +1,5 @@
-//! `TestApp::split_tenant` / `merge_tenant` chạy lượt như máy chủ: việc tới hạn SAU lúc test kit đã rút hàng đợi (job hẹn
-//! giờ tới giờ trong lúc máy chậm) vẫn được chạy khi lượt đang chờ hàng đợi rỗng, không để lượt hết giờ.
+//! `TestApp::split_tenant` / `merge_tenant`: việc tới hạn SAU lúc test kit rút hàng đợi lần đầu (job hẹn giờ tới giờ trong
+//! lúc máy chậm) vẫn được chạy trước lượt, không để lượt hết giờ; và không event nào của khách nguồn bị hoãn lại.
 
 use super::*;
 use autoxide_kernel::error::Error;
@@ -86,6 +86,17 @@ impl Module for Late {
     }
 }
 
+/// Event của khách chưa giao, kể cả event đang bị hoãn.
+async fn undelivered(tenant: &TenantContext) -> usize {
+    let select = Query::select()
+        .column(Alias::new("id"))
+        .from(Alias::new("kernel_events"))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("delivered_at")).is_null())
+        .to_owned();
+    tenant.database().write().query_all(&select).await.unwrap().len()
+}
+
 #[tokio::test]
 async fn work_that_falls_due_after_the_drain_of_the_test_kit_still_runs() {
     TestDatabase::run(async |test| {
@@ -99,6 +110,8 @@ async fn work_that_falls_due_after_the_drain_of_the_test_kit_still_runs() {
         *shared.arm.lock().unwrap() = Some(a.clone());
         let north = app.split_tenant("a", seeded.north, "a-north", "spare").await.unwrap();
         assert_eq!(*shared.ran.lock().unwrap(), [a.id().as_uuid()]);
+
+        assert_eq!(undelivered(&a).await, 0, "split");
 
         *shared.arm.lock().unwrap() = Some(north.clone());
         app.merge_tenant("a-north", "a", root).await.unwrap();
