@@ -1,7 +1,7 @@
 //! Whether the modules say enough about their tables for a split / merge to lose nothing. What is missing blocks every
 //! run: the plan lists it, the start is refused, and the freeze step stops the run before anything is copied.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::policy::Policies;
 use super::{OnMerge, TablePolicy, TenantRelocations, errors};
@@ -25,13 +25,34 @@ async fn holds_one_per_tenant(database: &Database, table: &str) -> Result<bool, 
     Ok(indexes.iter().any(|index| !index.live_only && alone(&index.columns)))
 }
 
-/// The table whose rows decide where the rows of a table with `policy` go.
-fn leader(policy: &TablePolicy) -> Option<&'static str> {
+/// The tables whose rows decide where the rows of a table with `policy` go.
+fn leaders(policy: &TablePolicy) -> Vec<&'static str> {
     match policy {
-        TablePolicy::FollowParent { parent_table, .. } => Some(*parent_table),
-        TablePolicy::Referenced { by_table, .. } => Some(*by_table),
-        _ => None,
+        TablePolicy::FollowParent { parent_table, .. }
+        | TablePolicy::FollowLeaving { parent_table, .. } => vec![*parent_table],
+        TablePolicy::Referenced { by_table, .. } | TablePolicy::HeldBy { by_table, .. } => {
+            vec![*by_table]
+        }
+        TablePolicy::SharedFromAbove { used_by, .. } => {
+            used_by.iter().map(|(table, _)| *table).collect()
+        }
+        _ => Vec::new(),
     }
+}
+
+/// Whether the leaders of `table`, at any depth, come back to it.
+fn leads_itself(tables: &HashMap<&'static str, TablePolicy>, table: &'static str) -> bool {
+    let mut seen = HashSet::new();
+    let mut next = tables.get(table).map(leaders).unwrap_or_default();
+    while let Some(current) = next.pop() {
+        if current == table {
+            return true;
+        }
+        if seen.insert(current) {
+            next.extend(tables.get(current).map(leaders).unwrap_or_default());
+        }
+    }
+    false
 }
 
 impl Policies {
@@ -50,7 +71,25 @@ impl Policies {
                 TablePolicy::OrgTree { id, parent } => {
                     named.extend([(*table, *id), (*table, *parent)]);
                 }
-                TablePolicy::FollowParent { parent_table, column, parent_column } => {
+                TablePolicy::SharedFromAbove { column, parent, used_by, .. } => {
+                    // Dòng được nhận ra bằng `id`; đơn vị phải là UUID để so với cây.
+                    for column in [*column, "id"] {
+                        if !tables.is_uuid_column(table, column) {
+                            missing.insert(format!("{table}.{column}"));
+                        }
+                    }
+                    named.extend(parent.map(|parent| (*table, parent)));
+                    named.extend(used_by.iter().copied());
+                }
+                TablePolicy::ByRecord { column } => named.push((*table, *column)),
+                TablePolicy::HeldBy { by_table, by_column } => {
+                    if !tables.is_uuid_column(table, "id") {
+                        missing.insert(format!("{table}.id"));
+                    }
+                    named.push((*by_table, *by_column));
+                }
+                TablePolicy::FollowParent { parent_table, column, parent_column }
+                | TablePolicy::FollowLeaving { parent_table, column, parent_column } => {
                     named.extend([(*table, *column), (*parent_table, *parent_column)]);
                 }
                 TablePolicy::Referenced { by_table, by_column, column } => {
@@ -75,29 +114,27 @@ impl Policies {
         let position = |table: &str| created.iter().position(|name| *name == table);
         let mut misled = Vec::new();
         for (table, policy) in self.tables.iter().filter(|(table, _)| tables.contains(table)) {
-            let Some(first) = leader(policy) else { continue };
             // Bảng dẫn không có trong database: đã nêu ở cột thiếu.
-            if !tables.contains(first) {
-                continue;
-            }
-            let late = matches!(policy, TablePolicy::FollowParent { .. })
-                && position(first) > position(table);
-            let handled = matches!(
-                self.tables.get(first),
-                Some(
-                    TablePolicy::Custom(_)
-                        | TablePolicy::HandledBy { .. }
-                        | TablePolicy::MustBeEmpty
-                )
-            ) || tables.kind(first) != TableKind::Data;
-            let mut seen = HashSet::from([*table]);
-            let mut next = Some(first);
-            while let Some(current) = next.filter(|current| seen.insert(current)) {
-                next = self.tables.get(current).and_then(leader);
-            }
-            // Dừng khi hết bảng dẫn (`None`) hay gặp lại một bảng (vòng).
-            if late || handled || next.is_some() {
-                misled.push((*table, first));
+            for first in leaders(policy).into_iter().filter(|first| tables.contains(first)) {
+                let late = matches!(
+                    policy,
+                    TablePolicy::FollowParent { .. } | TablePolicy::FollowLeaving { .. }
+                ) && position(first) > position(table);
+                let handled = matches!(
+                    self.tables.get(first),
+                    Some(
+                        TablePolicy::Custom(_)
+                            | TablePolicy::HandledBy { .. }
+                            | TablePolicy::MustBeEmpty
+                    )
+                ) || tables.kind(first) != TableKind::Data;
+                if late
+                    || handled
+                    || leads_itself(&self.tables, table)
+                    || leads_itself(&self.tables, first)
+                {
+                    misled.push((*table, first));
+                }
             }
         }
         misled.sort_unstable();
@@ -112,8 +149,10 @@ impl Policies {
             let mut seen = HashSet::new();
             let mut current = *table;
             while seen.insert(current)
-                && let Some(TablePolicy::FollowParent { parent_table, .. }) =
-                    self.tables.get(current)
+                && let Some(
+                    TablePolicy::FollowParent { parent_table, .. }
+                    | TablePolicy::FollowLeaving { parent_table, .. },
+                ) = self.tables.get(current)
             {
                 current = *parent_table;
                 if let Some(TablePolicy::OnePerTenant { combine: None, .. }) =
@@ -224,6 +263,13 @@ impl TenantRelocations {
                      Declare it with `Relocation::one_per_tenant` (or `one_per_tenant_combined`)"
                 ));
             }
+        }
+        // Kế hoạch chỉ báo khi khách có việc đang chờ: test nêu mọi loại chưa khai.
+        for kind in policies.undeclared_jobs() {
+            problems.push(format!(
+                "`Manifest::relocation` does not say what happens to waiting jobs `{kind}`: a split leaves them behind and \
+                 a merge drops them. Declare the kind with `Relocation::follow_jobs`, `stay_jobs` or `ephemeral_jobs`"
+            ));
         }
         problems.sort();
         problems.dedup();

@@ -3,7 +3,6 @@
 // nguồn mở được khi transaction ở đích (cùng database) đang mở.
 
 use crate::db::SqlQueries as _;
-use std::collections::HashSet;
 
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
@@ -48,7 +47,7 @@ fn context(database: &Database) -> RelocationContext {
         database.clone(),
         database.clone(),
         OrgId::from_uuid(Uuid::now_v7()),
-        HashSet::new(),
+        Default::default(),
     )
 }
 

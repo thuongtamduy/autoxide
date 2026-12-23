@@ -7,7 +7,10 @@ use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
+use super::jobs::Waiting;
+use super::keys::{Keys, TENANT, join};
 use super::policy::{Mode, Policies, Resolved, Treatment};
+use super::records::NamedRecords;
 use super::{
     RelocationConflict, RelocationContext, RelocationKind, RelocationTable, RelocationWarning,
 };
@@ -15,15 +18,12 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::{OrgId, TenantId};
 use crate::transfer::{
-    TableKind, TenantTables, TransferError, foreign_keys, primary_key, tenant_is, unique_indexes,
+    TableKind, TenantTables, TransferError, foreign_keys, primary_key, tenant_is,
 };
 
 fn transfer(error: TransferError) -> Error {
     Error::internal(error.to_string())
 }
-
-/// The tenant column: not compared in keys (changing the tenant is intentional).
-const TENANT: &str = "tenant_id";
 
 /// Every node of branch `org` in the tree of tenant `tenant` (including itself).
 pub(crate) async fn branch(
@@ -35,29 +35,6 @@ pub(crate) async fn branch(
         crate::tenancy::OrgTree::descendants(&crate::db::Raw::of(database.write()), tenant, &[org])
             .await?;
     Ok(nodes.into_iter().map(|node| node.as_uuid()).collect())
-}
-
-/// Primary keys of the rows going / being copied (tables with a UUID `id` column) together with the
-/// branch's nodes, so a `Custom` table knows what goes along (audit, number sequences).
-pub(crate) async fn moved_ids(
-    tables: &TenantTables,
-    resolved: &[Resolved],
-    source: &Database,
-    branch: &[Uuid],
-) -> Result<HashSet<Uuid>, Error> {
-    let mut moved: HashSet<Uuid> = branch.iter().copied().collect();
-    for table in resolved {
-        let Treatment::Select { condition, .. } = &table.treatment else { continue };
-        if !tables.is_uuid_column(&table.table, "id") {
-            continue;
-        }
-        let ids = tables
-            .values(source.write(), &table.table, &["id".to_owned()], condition.clone())
-            .await
-            .map_err(transfer)?;
-        moved.extend(ids.into_iter().filter_map(|row| row[0].as_deref()?.parse::<Uuid>().ok()));
-    }
-    Ok(moved)
 }
 
 /// The condition "due rows still waiting" of a job queue of tenant `tenant`, before the turned-off modules are
@@ -125,13 +102,14 @@ pub(crate) async fn report(
     tables: &TenantTables,
     resolved: &[Resolved],
     context: &RelocationContext,
+    named: &NamedRecords,
     retained: &[&'static str],
 ) -> Result<Report, Error> {
     // Dòng ở lại mà cha đi chỉ là xung đột khi dòng đó còn sau bước dọn: lượt tách (khách nguồn còn), lượt gộp chỉ bảng
     // bước dọn giữ (bảng không giữ bị xoá trước bảng đã đi, kể cả token có cascade).
     let split = context.kind() == RelocationKind::Split;
     let outlives = |table: &str| split || kept_on_merge(tables, retained, table);
-    let (source, target) = (context.source(), context.target());
+    let source = context.source();
     let mut report = Report {
         tables: Vec::new(),
         conflicts: Vec::new(),
@@ -140,8 +118,11 @@ pub(crate) async fn report(
     };
     let by_name: HashMap<&str, &Resolved> =
         resolved.iter().map(|table| (table.table.as_str(), table)).collect();
+    let waiting = policies.waiting_jobs(tables, resolved, context, true).await?;
+    report.warnings.extend(unknown_records(named));
     for table in resolved {
         let name = table.table.as_str();
+        let (mut kept, mut scheduled) = (0, 0);
         // Hàng đợi và bảng phụ của kernel không cần báo; bảng không chắc thì chặn (`declared.rs`), không chỉ báo.
         if table.inferred && table.policy == "by_org" {
             report.warnings.push(RelocationWarning {
@@ -154,12 +135,16 @@ pub(crate) async fn report(
             });
         }
         let (action, rows, existing) = match &table.treatment {
-            Treatment::Select { mode, condition } => {
+            Treatment::Select { mode, condition, .. } => {
                 let rows = tables
                     .count_matching(source, name, condition.clone())
                     .await
                     .map_err(transfer)?;
-                let keys = Keys::read(tables, name, source, target, condition, context).await?;
+                kept = rows - leaving(tables, table, source, rows).await?;
+                report
+                    .warnings
+                    .extend(shared_elsewhere(policies, tables, table, &by_name, context).await?);
+                let keys = Keys::read(tables, table, condition, context).await?;
                 report.conflicts.extend(keys.blocking(name));
                 report.conflicts.extend(keys.both_have_the_row(name));
                 let action = if *mode == Mode::Move { "move" } else { "copy" };
@@ -205,6 +190,7 @@ pub(crate) async fn report(
                     &mut report,
                 )
                 .await?;
+                scheduled = note_waiting(&waiting, name, context, &mut report);
                 ("drain", rows, 0)
             }
             Treatment::Handled => ("custom", 0, 0),
@@ -245,12 +231,114 @@ pub(crate) async fn report(
             action: action.to_owned(),
             rows,
             existing,
+            kept,
+            scheduled,
         });
         report
             .conflicts
             .extend(reference_conflicts(tables, table, &by_name, context, &outlives).await?);
     }
     Ok(report)
+}
+
+/// The jobs of `queue` that wait for a later time and travel, noting in `report` what the module does not say.
+fn note_waiting(
+    waiting: &[Waiting],
+    queue: &str,
+    context: &RelocationContext,
+    report: &mut Report,
+) -> u64 {
+    let Some(waiting) = waiting.iter().find(|waiting| waiting.queue == queue) else { return 0 };
+    report.warnings.extend(waiting.warnings(context.kind()));
+    waiting.going.len() as u64
+}
+
+/// Of the `rows` of `table` that travel, how many leave the source.
+async fn leaving(
+    tables: &TenantTables,
+    table: &Resolved,
+    source: &Database,
+    rows: u64,
+) -> Result<u64, Error> {
+    match (&table.treatment, table.treatment.leaving()) {
+        (Treatment::Select { leaving: Some(_), .. }, Some(gone)) => {
+            tables.count_matching(source, &table.table, gone.clone()).await.map_err(transfer)
+        }
+        // Chép cả bảng: `copy` đã nói khách nguồn giữ hết.
+        _ => Ok(rows),
+    }
+}
+
+/// Split: rows that name a record nobody can tell the fate of.
+fn unknown_records(named: &NamedRecords) -> Vec<RelocationWarning> {
+    let mut warnings: Vec<RelocationWarning> = named
+        .unknown()
+        .map(|(table, records)| {
+            RelocationWarning::new(
+                table,
+                "relocation_records_unknown",
+                format!(
+                    "Rows of `{table}` name {records} record(s) without a UUID, so nobody can tell whether those \
+                     records go: their rows stay with the source tenant."
+                ),
+            )
+        })
+        .collect();
+    warnings.sort_by(|a, b| a.table.cmp(&b.table));
+    warnings
+}
+
+/// Split: rows that go and point to a row of the shared table `table` that neither goes nor is copied, because a unit of
+/// another branch holds it.
+async fn shared_elsewhere(
+    policies: &Policies,
+    tables: &TenantTables,
+    table: &Resolved,
+    by_name: &HashMap<&str, &Resolved>,
+    context: &RelocationContext,
+) -> Result<Vec<RelocationWarning>, Error> {
+    let name = table.table.as_str();
+    let mut warnings = Vec::new();
+    let (
+        RelocationKind::Split,
+        Some(super::TablePolicy::SharedFromAbove { parent, used_by, .. }),
+        Treatment::Select { condition: comes, .. },
+    ) = (context.kind(), policies.tables.get(name), &table.treatment)
+    else {
+        return Ok(warnings);
+    };
+    let own = parent.map(|parent| (name, parent));
+    for (user, column) in used_by.iter().map(|(user, column)| (*user, *column)).chain(own) {
+        let Some(Treatment::Select { condition, .. }) =
+            by_name.get(user).map(|table| &table.treatment)
+        else {
+            continue;
+        };
+        let ids = |condition: Condition| {
+            Query::select()
+                .column(Alias::new("id"))
+                .from(Alias::new(name))
+                .cond_where(condition)
+                .to_owned()
+        };
+        let column = || Expr::col(Alias::new(column));
+        let lost = Condition::all()
+            .add(condition.clone())
+            .add(column().in_subquery(ids(tenant_is(context.source_tenant()))))
+            .add(column().in_subquery(ids(comes.clone())).not());
+        let rows = tables.count_matching(context.source(), user, lost).await.map_err(transfer)?;
+        if rows > 0 {
+            warnings.push(RelocationWarning::new(
+                name,
+                "relocation_shared_elsewhere",
+                format!(
+                    "{rows} row(s) of `{user}` that go point to rows of `{name}` held by a unit of another branch, which \
+                     stay: the new tenant will not find them. Point those rows to something else first if it matters."
+                ),
+            ));
+        }
+    }
+    Ok(warnings)
 }
 
 /// Unique and reference conflicts of a merge (as [`report`] lists them; tables of custom handlers aside):
@@ -263,14 +351,13 @@ pub(crate) async fn conflicts(
     retained: &[&'static str],
 ) -> Result<Vec<RelocationConflict>, Error> {
     let outlives = |table: &str| kept_on_merge(tables, retained, table);
-    let (source, target) = (context.source(), context.target());
     let by_name: HashMap<&str, &Resolved> =
         resolved.iter().map(|table| (table.table.as_str(), table)).collect();
     let mut found = Vec::new();
     for table in resolved {
         let name = table.table.as_str();
         if let Treatment::Select { condition, .. } = &table.treatment {
-            let keys = Keys::read(tables, name, source, target, condition, context).await?;
+            let keys = Keys::read(tables, table, condition, context).await?;
             found.extend(keys.blocking(name));
             found.extend(keys.both_have_the_row(name));
         }
@@ -281,52 +368,16 @@ pub(crate) async fn conflicts(
     Ok(found)
 }
 
-/// Of the primary keys `keys` (columns `pk`, without `tenant_id`), those that rows of `table` within `scope` hold,
-/// read through `connection`. Looked up in batches by the first UUID column of the key (`IN`), not by reading every row
-/// of `scope`; a key without a UUID column (not how modules declare tables) reads `scope` whole.
-pub(crate) async fn held<C: sea_orm::ConnectionTrait>(
-    tables: &TenantTables,
-    connection: &C,
-    table: &str,
-    pk: &[String],
-    keys: &[Vec<Option<String>>],
-    scope: Condition,
-) -> Result<HashSet<Vec<Option<String>>>, Error> {
-    let wanted: HashSet<&Vec<Option<String>>> = keys.iter().collect();
-    let keep = |rows: Vec<Vec<Option<String>>>| {
-        rows.into_iter().filter(|row| wanted.contains(row)).collect::<Vec<_>>()
-    };
-    let Some(position) = pk.iter().position(|column| tables.is_uuid_column(table, column)) else {
-        let rows = tables.values(connection, table, pk, scope).await.map_err(transfer)?;
-        return Ok(keep(rows).into_iter().collect());
-    };
-    let column = pk[position].as_str();
-    let mut ids: Vec<Uuid> =
-        keys.iter().filter_map(|key| key.get(position).cloned().flatten()?.parse().ok()).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let mut found = HashSet::new();
-    for chunk in ids.chunks(500) {
-        let batch = Condition::all()
-            .add(scope.clone())
-            .add(Expr::col(Alias::new(column)).is_in(chunk.iter().copied()));
-        let rows = tables.values(connection, table, pk, batch).await.map_err(transfer)?;
-        found.extend(keep(rows));
-    }
-    Ok(found)
-}
-
 /// Rows of `table` going (`condition`) that the target cannot take: a primary key or a unique value another tenant
-/// holds there (the copy step checks every table before writing anything).
+/// holds there, or a unique value two of them would share (the copy step checks every table before writing anything).
 pub(crate) async fn refused_rows(
     tables: &TenantTables,
-    table: &str,
+    table: &Resolved,
     condition: &Condition,
     context: &RelocationContext,
 ) -> Result<u64, Error> {
-    let keys =
-        Keys::read(tables, table, context.source(), context.target(), condition, context).await?;
-    Ok(keys.blocking(table).iter().map(|conflict| conflict.count).sum())
+    let keys = Keys::read(tables, table, condition, context).await?;
+    Ok(keys.blocking(&table.table).iter().map(|conflict| conflict.count).sum())
 }
 
 /// Rows of the `resolved` tables of turned-off modules that have tables only at the source (dry run, dormant
@@ -336,17 +387,22 @@ pub(crate) async fn source_only(
     policies: &Policies,
     tables: &TenantTables,
     resolved: &[Resolved],
-    source: &Database,
-    tenant: TenantId,
+    context: &RelocationContext,
+    named: &NamedRecords,
     report: &mut Report,
 ) -> Result<(), Error> {
+    let (source, tenant) = (context.source(), context.source_tenant());
+    let waiting = policies.waiting_jobs(tables, resolved, context, true).await?;
+    report.warnings.extend(unknown_records(named));
     for table in resolved {
         let name = table.table.as_str();
+        let mut scheduled = 0;
         if matches!(table.treatment, Treatment::Drain) {
             warn_left_behind(policies, tables, name, source, tenant, report).await?;
+            scheduled = note_waiting(&waiting, name, context, report);
         }
         let (action, condition) = match &table.treatment {
-            Treatment::Select { mode, condition } => {
+            Treatment::Select { mode, condition, .. } => {
                 (if *mode == Mode::Move { "move" } else { "copy" }, Some(condition.clone()))
             }
             Treatment::Leave => ("stay", Some(tenant_is(tenant))),
@@ -362,12 +418,15 @@ pub(crate) async fn source_only(
             }
             None => 0,
         };
+        let kept = rows - leaving(tables, table, source, rows).await?;
         report.tables.push(RelocationTable {
             table: name.to_owned(),
             policy: table.policy.to_owned(),
             action: action.to_owned(),
             rows,
             existing: 0,
+            kept,
+            scheduled,
         });
     }
     Ok(())
@@ -440,7 +499,7 @@ async fn reference_conflicts(
         // Dòng ở lại (còn sau bước dọn: `outlives`) mà cha bị xoá ở nguồn.
         // Bước dọn của lượt gộp xoá mọi dòng của bảng cha không được giữ, kể cả dòng không sang.
         let parent_gone = match &parent.treatment {
-            Treatment::Select { mode: Mode::Move, condition } => Some(condition.clone()),
+            Treatment::Select { mode: Mode::Move, .. } => parent.treatment.leaving().cloned(),
             Treatment::Leave | Treatment::Drop | Treatment::Combine(_)
                 if !outlives(&key.parent) =>
             {
@@ -469,14 +528,14 @@ async fn reference_conflicts(
                 .await
                 .map_err(transfer)?;
             // Dòng con cũng đi (hay bị `merge_remap` bỏ cùng cha: bước dọn xoá nó) thì không phải "ở lại".
-            let leaving: HashSet<Vec<Option<String>>> = match &child.treatment {
-                Treatment::Select { mode: Mode::Move, condition } => tables
+            let leaving: HashSet<Vec<Option<String>>> = match child.treatment.leaving() {
+                Some(condition) => tables
                     .values(source.write(), name, &pk, gone(name, condition))
                     .await
                     .map_err(transfer)?
                     .into_iter()
                     .collect(),
-                _ => HashSet::new(),
+                None => HashSet::new(),
             };
             let staying: Vec<String> = referring
                 .iter()
@@ -498,229 +557,4 @@ async fn reference_conflicts(
         }
     }
     Ok(found)
-}
-
-fn join(values: &[Option<String>]) -> String {
-    values.iter().map(|value| value.as_deref().unwrap_or("null")).collect::<Vec<_>>().join(",")
-}
-
-/// A unique index: the columns (without `tenant_id`), value → primary key of the row going at the source,
-/// value → primary key of the row already at the target, whether `tenant_id` is part of it, whether it covers live rows
-/// only.
-type UniqueKeys = (
-    Vec<String>,
-    Vec<(Vec<String>, Vec<Option<String>>)>,
-    HashMap<Vec<String>, Vec<Option<String>>>,
-    bool,
-    bool,
-);
-
-/// The keys of the rows going at the source and of the receiving tenant at the target, to count existing rows
-/// and find duplicate uniques.
-struct Keys {
-    /// Columns of the primary key, without `tenant_id`.
-    pk: Vec<String>,
-    /// Primary key (without `tenant_id`) of the row going.
-    moving: HashSet<Vec<Option<String>>>,
-    /// Primary key of the row already at the target.
-    existing: HashSet<Vec<Option<String>>>,
-    /// Per unique index: (columns, value → primary key at the source, value → primary key at the target).
-    unique: Vec<UniqueKeys>,
-    /// Primary keys of rows going that another tenant holds at the target database.
-    taken: Vec<Vec<Option<String>>>,
-    /// The primary key is `tenant_id` alone.
-    keyed_by_tenant_only: bool,
-}
-
-impl Keys {
-    async fn read(
-        tables: &TenantTables,
-        name: &str,
-        source: &Database,
-        target: &Database,
-        condition: &Condition,
-        context: &RelocationContext,
-    ) -> Result<Self, Error> {
-        let full_pk = primary_key(source.write(), name).await.map_err(transfer)?;
-        let keyed_by_tenant = full_pk.iter().any(|column| column == TENANT);
-        let pk: Vec<String> = full_pk.into_iter().filter(|column| column != TENANT).collect();
-        let target_rows = tenant_is(context.target_tenant());
-        // Lượt gộp có `merge_remap`: khoá của dòng nguồn so với đích theo giá trị bước chép sẽ ghi (cột viết lại trỏ
-        // dòng của khách nhận) — giá trị viết lại trùng unique / khoá chính ở đích phải lộ ở kế hoạch, không để bước
-        // chép bỏ dòng im lặng rồi bước kiểm lệch mãi.
-        let remaps = context.remaps();
-        let rewrite = |columns: &[String], mut rows: Vec<Vec<Option<String>>>| {
-            for row in &mut rows {
-                remaps.rewrite_values(name, columns, row);
-            }
-            rows
-        };
-        let moving: HashSet<_> = rewrite(
-            &pk,
-            tables.values(source.write(), name, &pk, condition.clone()).await.map_err(transfer)?,
-        )
-        .into_iter()
-        .collect();
-        let existing: HashSet<_> = if moving.is_empty() {
-            HashSet::new()
-        } else {
-            tables
-                .values(target.write(), name, &pk, target_rows.clone())
-                .await
-                .map_err(transfer)?
-                .into_iter()
-                .collect()
-        };
-        let mut unique = Vec::new();
-        if !moving.is_empty() {
-            for index in unique_indexes(source.write(), name).await.map_err(transfer)? {
-                let scoped = index.columns.iter().any(|column| column == TENANT);
-                // Unique chỉ trên dòng sống (bảng có thùng rác): dòng đã xoá mềm không giữ giá trị, không so.
-                let live = |condition: Condition| {
-                    if index.live_only {
-                        condition.add(Expr::col(Alias::new(crate::db::trash::DELETED_AT)).is_null())
-                    } else {
-                        condition
-                    }
-                };
-                // Không còn cột nào: unique chỉ trên `tenant_id`, bảng một dòng mỗi khách — mọi dòng cùng một giá trị
-                // rỗng, hai khách cùng có dòng (khác khoá chính) là trùng.
-                let columns: Vec<String> =
-                    index.columns.into_iter().filter(|column| column != TENANT).collect();
-                let wanted: Vec<String> = columns.iter().chain(pk.iter()).cloned().collect();
-                let split = |rows: Vec<Vec<Option<String>>>| {
-                    rows.into_iter()
-                        .filter_map(|row| {
-                            let (value, key) = row.split_at(columns.len());
-                            // NULL không trùng với gì trong unique index.
-                            let value: Option<Vec<String>> = value.iter().cloned().collect();
-                            Some((value?, key.to_vec()))
-                        })
-                        .collect::<Vec<_>>()
-                };
-                let from = split(rewrite(
-                    &wanted,
-                    tables
-                        .values(
-                            source.write(),
-                            name,
-                            &wanted,
-                            live(Condition::all().add(condition.clone())),
-                        )
-                        .await
-                        .map_err(transfer)?,
-                ));
-                let filter = live(if scoped {
-                    Condition::all().add(target_rows.clone())
-                } else {
-                    Condition::all()
-                });
-                let to: HashMap<_, _> = split(
-                    tables.values(target.write(), name, &wanted, filter).await.map_err(transfer)?,
-                )
-                .into_iter()
-                .collect();
-                unique.push((columns, from, to, scoped, index.live_only));
-            }
-        }
-        // Khoá chính không gồm `tenant_id`: dòng cùng khoá của KHÁCH KHÁC ở database đích (bản sao giữ lại khi tách, rồi
-        // gộp vào khách thứ ba trên database đó) — bước chép không ghi được dòng đó.
-        let taken = if !moving.is_empty() && !keyed_by_tenant {
-            let keys: Vec<_> = moving.iter().cloned().collect();
-            let mut taken: Vec<_> =
-                held(tables, target.write(), name, &pk, &keys, target_rows.clone().not())
-                    .await?
-                    .into_iter()
-                    .collect();
-            taken.sort();
-            taken
-        } else {
-            Vec::new()
-        };
-        let keyed_by_tenant_only = pk.is_empty();
-        Ok(Keys { pk, moving, existing, unique, taken, keyed_by_tenant_only })
-    }
-
-    /// Rows going whose primary key already exists at the target.
-    fn existing(&self) -> u64 {
-        self.moving.intersection(&self.existing).count() as u64
-    }
-
-    /// Rows going that cannot be written at the target: a unique value or (`taken`) a primary key held there.
-    fn blocking(&self, name: &str) -> Vec<RelocationConflict> {
-        let mut found = self.unique_conflicts(name);
-        if !self.taken.is_empty() {
-            found.push(RelocationConflict::new(
-                name,
-                "taken",
-                format!(
-                    "Another tenant of the target database already holds rows of `{name}` with the same key (a copy \
-                     kept when a tenant was split); they cannot be written there."
-                ),
-                self.taken.iter().map(|key| join(key)).collect(),
-            ));
-        }
-        found
-    }
-
-    /// Both tenants have a row of a table whose primary key is `tenant_id` alone, which the copy would skip as "the same
-    /// row". Not part of [`blocking`](Self::blocking): the copy step runs again after its rows are committed, and the
-    /// row it wrote itself cannot be told apart from one of the receiving tenant.
-    fn both_have_the_row(&self, name: &str) -> Option<RelocationConflict> {
-        (self.keyed_by_tenant_only && self.existing() > 0)
-            .then(|| one_per_tenant_conflict(name, vec![String::new()]))
-    }
-
-    fn unique_conflicts(&self, name: &str) -> Vec<RelocationConflict> {
-        let mut found = Vec::new();
-        for (columns, from, to, scoped, live_only) in &self.unique {
-            let rows: Vec<String> = from
-                .iter()
-                .filter(|(value, key)| to.get(value).is_some_and(|other| other != key))
-                .map(|(value, key)| format!("{} ({})", join(key), value.join(",")))
-                .collect();
-            if columns.is_empty() && !rows.is_empty() {
-                found.push(if *live_only {
-                    // Thùng rác giữ được nhiều dòng của một khách: không phải bảng `one_per_tenant`, người vận hành chọn.
-                    let message = format!(
-                        "Both tenants have a live row of `{name}`, which allows one per tenant; delete it on one \
-                         side first."
-                    );
-                    RelocationConflict::new(name, "unique", message, rows)
-                } else {
-                    one_per_tenant_conflict(name, rows)
-                });
-            } else if !rows.is_empty() {
-                // Unique không gồm `tenant_id`: dòng giữ giá trị có thể của khách khác ở database đích.
-                let message = if *scoped {
-                    format!(
-                        "The target tenant already has rows of `{name}` with the same `{}`; rename \
-                         them on one side first.",
-                        columns.join(", ")
-                    )
-                } else {
-                    format!(
-                        "Rows of `{name}` at the target database (of any tenant) already hold the same `{}`, \
-                         unique across tenants; change them on one side first.",
-                        columns.join(", ")
-                    )
-                };
-                found.push(RelocationConflict::new(name, "unique", message, rows));
-            }
-        }
-        found
-    }
-}
-
-/// Both tenants of a merge have their row of `name`, a table with one row per tenant declared as ordinary rows.
-fn one_per_tenant_conflict(name: &str, rows: Vec<String>) -> RelocationConflict {
-    RelocationConflict::new(
-        name,
-        "one_per_tenant",
-        format!(
-            "Both tenants have their row of `{name}`, which holds one row per tenant: the module has to say which one \
-             stays (`Relocation::one_per_tenant`) or how they combine (`Relocation::one_per_tenant_combined`)."
-        ),
-        rows,
-    )
 }

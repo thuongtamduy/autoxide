@@ -148,7 +148,8 @@ impl Module for PrivacyModule {
                     // Email thô của lần xin link (giữ một ngày) và bộ đếm: không theo khi tách / gộp.
                     "privacy_request_link",
                     "privacy_throttle",
-                ]),
+                ])
+                .ephemeral_jobs(&[request_links::SEND_REQUEST_LINK]),
         )
         // Lần xin link: dòng khớp chủ thể có `subject_id`, dòng không khớp thì không — bản xuất dữ liệu khách chụp lúc đó
         // là lộ địa chỉ có trong sổ. Không xuất.

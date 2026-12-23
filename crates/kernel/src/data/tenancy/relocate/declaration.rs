@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::custom::RelocateTable;
+use super::jobs::JobPolicy;
 use super::remap::{self, MergeRemap};
 use crate::db::{TenantLatest, TenantTx};
 use crate::error::Error;
@@ -45,6 +46,23 @@ pub enum TablePolicy {
     /// to the new tenant while the source tenant keeps it (e.g. the account of a person with a role at a node
     /// in the branch).
     Referenced { by_table: &'static str, by_column: &'static str, column: &'static str },
+    /// Like `ByOrg` on `column`, and on a split rows held above the branch (by a unit above it, or by no unit) are COPIED
+    /// too, put at the root unit of the new tenant: every one of them (`all`), or those a row that goes points to
+    /// (`used_by`: table and column holding the `id`) with, in a table that is a tree, the rows above them (`parent`).
+    SharedFromAbove {
+        column: &'static str,
+        parent: Option<&'static str>,
+        used_by: Vec<(&'static str, &'static str)>,
+        all: bool,
+    },
+    /// A row that names a record of any module in `column` (`<module>.<kind>:<id>` or its UUID): it goes with the record,
+    /// and is copied when the record is.
+    ByRecord { column: &'static str },
+    /// A row that rows of `by_table` use (`by_column` holds its `id`): it goes when the last row that uses it goes, is
+    /// copied while a row that stays uses it too, and stays when none that goes does.
+    HeldBy { by_table: &'static str, by_column: &'static str },
+    /// Like `FollowParent`, but a row whose parent is only copied stays.
+    FollowLeaving { parent_table: &'static str, column: &'static str, parent_column: &'static str },
     /// Whole tenant, not by node.
     TenantWide { on_split: OnSplit, on_merge: OnMerge },
     /// At most one row per tenant, kept by a unique key of `tenant_id` alone. On a merge the row moves when the
@@ -69,6 +87,10 @@ impl TablePolicy {
             TablePolicy::OrgTree { .. } => "org_tree",
             TablePolicy::FollowParent { .. } => "follow_parent",
             TablePolicy::Referenced { .. } => "referenced",
+            TablePolicy::SharedFromAbove { .. } => "shared_from_above",
+            TablePolicy::ByRecord { .. } => "by_record",
+            TablePolicy::HeldBy { .. } => "held_by",
+            TablePolicy::FollowLeaving { .. } => "follow_leaving",
             TablePolicy::TenantWide { .. } => "tenant_wide",
             TablePolicy::OnePerTenant { .. } => "one_per_tenant",
             TablePolicy::MustBeEmpty => "must_be_empty",
@@ -165,12 +187,19 @@ pub trait CombineRow: Send + Sync {
 /// | The table holds | Declare | Split | Merge |
 /// | --- | --- | --- | --- |
 /// | records of a unit (`org_id`) | [`by_org`](Self::by_org) | rows of the branch go | go |
+/// | records a unit shares with the units below (a catalog, profiles) | [`shared_from_above`](Self::shared_from_above), [`shared_tree_from_above`](Self::shared_tree_from_above) | rows of the branch go; those above it that a row that goes uses are copied | go |
+/// | rules a unit imposes on the units below (a block list) | [`binding_below`](Self::binding_below) | rows of the branch go; all those above it are copied | go |
 /// | rows of a parent row, at any depth; a join table | [`follow`](Self::follow) | go (or are copied) with the parent | go |
 /// | records rows of another table point to (tags, accounts) | [`referenced`](Self::referenced) | copied when a row that goes points to them | go |
+/// | rows about a record of any module (`record`: `<module>.<kind>:<id>`, `user_id`) | [`by_record`](Self::by_record) | go (or are copied) with the record | go |
+/// | things several rows use, belonging to whoever uses them (files) | [`held_by`](Self::held_by) | go with the last row that uses them; copied while a row that stays does | go |
 /// | configuration of the whole tenant | [`copy_on_split`](Self::copy_on_split) | copied | go |
 /// | data of the whole tenant | [`stay`](Self::stay) | stay | go |
 /// | one row per tenant (a state, a lock row, totals) | [`one_per_tenant`](Self::one_per_tenant), [`one_per_tenant_combined`](Self::one_per_tenant_combined) | as declared | the receiving tenant's row stays, or both are combined |
 /// | temporary data (tokens, sessions, caches) | [`ephemeral`](Self::ephemeral) | stay | dropped |
+///
+/// Jobs that wait for a later time travel too, when the module says what they are about:
+/// [`follow_jobs`](Self::follow_jobs), [`stay_jobs`](Self::stay_jobs), [`ephemeral_jobs`](Self::ephemeral_jobs).
 ///
 /// "Go" keeps the primary key and changes only `tenant_id`. On a merge a row whose primary key (without `tenant_id`) the
 /// receiving tenant already has is skipped as the same row, the copy made by an earlier split (the plan counts them as
@@ -201,6 +230,7 @@ pub struct Relocation {
     sealed: Vec<SealedColumn>,
     access: Vec<&'static str>,
     remaps: Vec<remap::RemapDeclaration>,
+    jobs: Vec<(&'static str, JobPolicy)>,
 }
 
 impl Relocation {
@@ -246,6 +276,147 @@ impl Relocation {
         by_column: &'static str,
     ) -> Self {
         self.table(table, TablePolicy::Referenced { by_table, by_column, column: "id" })
+    }
+
+    /// Rows of one unit (`org_id`) that the units below use too, such as a catalog or author profiles: like
+    /// [`by_org`](Self::by_org), and on a split the rows held **above the branch** (by a unit above it, or by no unit) that
+    /// a row which goes points to are copied. `used_by`: every `(table, column)` of the module whose `column` holds the
+    /// `id` of such a row.
+    ///
+    /// A copy keeps its primary key and belongs to the root unit of the new tenant (a row of no unit stays without one);
+    /// the source tenant keeps its row untouched, and rows that [`follow`](Self::follow) it are copied with it. Nothing else
+    /// above the branch comes. A row of another branch is never copied: the plan warns (`relocation_shared_elsewhere`) that
+    /// a row which goes points to it. Two copies, or a copy and a row of the branch, that would then hold the same unique
+    /// key at the new root (`(tenant_id, org_id, slug)`) are a `unique` conflict of the plan. A merge back keeps the
+    /// receiving tenant's row, as for any row both have.
+    pub fn shared_from_above(
+        self,
+        table: &'static str,
+        used_by: &[(&'static str, &'static str)],
+    ) -> Self {
+        self.table(
+            table,
+            TablePolicy::SharedFromAbove {
+                column: "org_id",
+                parent: None,
+                used_by: used_by.to_vec(),
+                all: false,
+            },
+        )
+    }
+
+    /// Like [`shared_from_above`](Self::shared_from_above) for a table that is a tree: `parent` holds the `id` of the row
+    /// above in the same table, and the rows above a copied row are copied with it, up to the top.
+    pub fn shared_tree_from_above(
+        self,
+        table: &'static str,
+        parent: &'static str,
+        used_by: &[(&'static str, &'static str)],
+    ) -> Self {
+        self.table(
+            table,
+            TablePolicy::SharedFromAbove {
+                column: "org_id",
+                parent: Some(parent),
+                used_by: used_by.to_vec(),
+                all: false,
+            },
+        )
+    }
+
+    /// Rules of one unit (`org_id`) that bind the units below it, such as a block list: like [`by_org`](Self::by_org), and
+    /// on a split **every** row held above the branch, by a unit above it or by no unit, is copied to the root unit of the
+    /// new tenant, so that the split lifts no restriction. Copies behave as in
+    /// [`shared_from_above`](Self::shared_from_above): the same address blocked at two levels under a unique key with
+    /// `org_id` is a conflict of the plan, to be solved by deleting one of the two.
+    pub fn binding_below(self, tables: &[&'static str]) -> Self {
+        tables.iter().fold(self, |this, table| {
+            this.table(
+                table,
+                TablePolicy::SharedFromAbove {
+                    column: "org_id",
+                    parent: None,
+                    used_by: Vec::new(),
+                    all: true,
+                },
+            )
+        })
+    }
+
+    /// Rows about a record of **any** module, named by `column`: a record key `<module>.<kind>:<id>` whose `<id>` is a UUID,
+    /// or the UUID itself (a `user_id`). On a split they go with the record, are copied when the record is (an account
+    /// with a role on both sides), and stay when it stays. A row that names no UUID stays; the plan counts those records
+    /// (`relocation_records_unknown`).
+    pub fn by_record(self, table: &'static str, column: &'static str) -> Self {
+        self.table(table, TablePolicy::ByRecord { column })
+    }
+
+    /// Rows of `table` that belong to the rows of `by_table` using them (`by_table.by_column` holds their `id`), such as
+    /// the files attached to records. On a split a row goes when every row using it goes; it is copied, and the source
+    /// keeps its own, while a row that stays uses it too (`kept` in the plan); a row nothing that goes uses stays, one
+    /// nothing uses at all included.
+    pub fn held_by(
+        self,
+        table: &'static str,
+        by_table: &'static str,
+        by_column: &'static str,
+    ) -> Self {
+        self.table(table, TablePolicy::HeldBy { by_table, by_column })
+    }
+
+    /// Jobs of `kind` that wait for a later time (a publication, a reminder, a retry) go with the record they are about:
+    /// the row of `table`, a table of this module, whose `id` the payload holds in `field` (`"post_id"`; `"post.id"` for a
+    /// field of an object). Each runs once, at its time, at the tenant that has the record: a job whose record goes is
+    /// moved with it, one whose record stays or is only copied stays. On a merge the job of a record that does not come
+    /// does not come either.
+    ///
+    /// Due jobs run before a split or merge copies anything. A job nobody declares stays with the source tenant on a split
+    /// and never runs after a merge; the plan warns (`relocation_jobs_undeclared`). Declare every kind the module queues for
+    /// a tenant, those meant to run at once included: a failed attempt waits too. The runner must find its record under the
+    /// tenant of the job, not under a tenant ID of the payload.
+    pub fn follow_jobs(
+        mut self,
+        kind: &'static str,
+        field: &'static str,
+        table: &'static str,
+    ) -> Self {
+        self.jobs.push((kind, JobPolicy::Follow { field, table, copies: false }));
+        self
+    }
+
+    /// Like [`follow_jobs`](Self::follow_jobs), for work that only prepares a tenant's own copy of the record (scan a file,
+    /// draw its thumbnails): when a split copies the record, each tenant runs the job on its copy. Not for a job with an
+    /// effect outside the tenant (a mail, a call): it would happen twice.
+    pub fn copy_jobs(
+        mut self,
+        kind: &'static str,
+        field: &'static str,
+        table: &'static str,
+    ) -> Self {
+        self.jobs.push((kind, JobPolicy::Follow { field, table, copies: true }));
+        self
+    }
+
+    /// Waiting jobs of these kinds are work of the whole tenant (refresh a report): they stay on a split and go on a merge,
+    /// unless the receiving tenant already has one waiting with the same unique key.
+    pub fn stay_jobs(self, kinds: &[&'static str]) -> Self {
+        self.all_jobs(kinds, JobPolicy::Stay)
+    }
+
+    /// Waiting jobs of these kinds work on data that goes nowhere ([`ephemeral`](Self::ephemeral)), or belong to no tenant:
+    /// they stay on a split and never run after a merge (the plan counts them, `relocation_jobs_left_out`).
+    pub fn ephemeral_jobs(self, kinds: &[&'static str]) -> Self {
+        self.all_jobs(kinds, JobPolicy::Ephemeral)
+    }
+
+    fn all_jobs(mut self, kinds: &[&'static str], policy: JobPolicy) -> Self {
+        self.jobs.extend(kinds.iter().map(|kind| (*kind, policy)));
+        self
+    }
+
+    /// What happens to waiting jobs, by kind.
+    pub(crate) fn jobs(&self) -> &[(&'static str, JobPolicy)] {
+        &self.jobs
     }
 
     /// Whole-tenant configuration: copied to the new tenant on a split, moved on a merge.

@@ -88,6 +88,20 @@ pub(crate) fn kernel_relocation() -> Relocation {
             "kernel_sandbox_messages",
             "kernel_sandbox_links",
         ])
+        // Job của khách trên bảng ở lại (yêu cầu duyệt, lượt nhập), của khách không tách / gộp (sandbox), hay của cả
+        // database (không của khách nào).
+        .ephemeral_jobs(&[
+            crate::ops::approvals::CLEAN_APPROVALS,
+            crate::ops::imports::CLEAN_IMPORTS,
+            crate::ops::imports::RUN_IMPORT,
+            crate::tenancy::sandbox::SANDBOX_COPY,
+            crate::tenancy::dormant_seeds::SEED_TENANT,
+            crate::backup::scheduled::BACKUP_JOB,
+            crate::tenancy::moves::MOVE_TENANT,
+            crate::tenancy::exports::EXPORT_TENANT,
+            crate::tenancy::migration_runs::MIGRATE_PLACEMENTS,
+            super::RELOCATE,
+        ])
 }
 
 /// The kernel's organization tree.

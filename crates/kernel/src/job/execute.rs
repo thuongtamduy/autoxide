@@ -169,7 +169,11 @@ async fn failed_for_good(
         None
     } else {
         match ending.registry.tenant(job.tenant).await {
-            Ok(tenant) if tenant.placement() != placement => return,
+            Ok(tenant)
+                if tenant.placement() != placement || tenant.status() == TenantStatus::Merged =>
+            {
+                return;
+            }
             Ok(tenant) => Some(tenant),
             Err(error) => {
                 tracing::warn!(job_id = %job.id, error = %error, "failed job not ended: its tenant is gone");
@@ -225,8 +229,10 @@ async fn finished(
 ///
 /// A tenant being moved to another placement (`moving`): the job is returned to the queue, the run is not
 /// counted - the tenant's data is being copied, and the job runs at the destination after the move finishes.
+/// The same while the tenant is being provisioned: a split may copy the rows and the job again.
 /// A tenant already on another placement: this job row is a leftover copy at the source (a move with
-/// `keep_source`) - it is not run, and is marked permanently failed. Everything a job needs to run: the
+/// `keep_source`) - it is not run, and is marked permanently failed. A job of a tenant merged into another one is not run either: the clean
+/// step of the merge ends it. Everything a job needs to run: the
 /// database registry (to find the tenant), the per-kind runner, the plan condition.
 pub(super) struct JobEnv<'a> {
     pub(super) bounces: &'a Bounces,
@@ -257,19 +263,34 @@ pub(super) async fn run_job(
         registry.tenant(job.tenant).await.map(Some).map_err(|error| describe(&error))
     };
     if let Ok(Some(tenant)) = &tenant {
-        if tenant.status() == TenantStatus::Moving {
+        // Khách đang dựng (lượt tách chép dữ liệu vào nó, seed chưa xong) cũng chưa chạy việc: bước chép làm lại từ đầu
+        // được, việc đã chạy một lần rồi sẽ chạy lần nữa.
+        // Khách đã gộp: dữ liệu và việc của nó ở khách nhận. Trả lại, để bước dọn của lượt gộp phân loại (xoá việc đã sang,
+        // đánh dấu hỏng việc còn lại); chờ mãi (việc ai đó xếp sau khi gộp xong) thì đánh dấu hỏng ở đây.
+        let merged = tenant.status() == TenantStatus::Merged;
+        if merged || matches!(tenant.status(), TenantStatus::Moving | TenantStatus::Provisioning) {
             let (delay, times) = bounces.bump(job.id);
+            if merged && times >= MOVING_WARN_AT {
+                bounces.forget(job.id);
+                return left_over(database, table, worker, &job, MERGED.to_owned()).await;
+            }
             if times == MOVING_WARN_AT {
                 tracing::warn!(
                     job_id = %job.id, kind = %job.kind, tenant_id = %job.tenant, times,
-                    "a job keeps waiting for its tenant, which stays `moving`: check the tenant's move or split run"
+                    status = tenant.status().as_str(),
+                    "a job keeps waiting for its tenant to serve: check the tenant's move, split or provisioning"
                 );
             }
             return put_back_after(database, table, worker, &job, delay).await;
         }
         bounces.forget(job.id);
         if tenant.placement() != placement {
-            return left_over(database, table, worker, &job, tenant.placement()).await;
+            let message = format!(
+                "the tenant's data moved to placement {}; this job is a left-over copy at the old placement and is \
+                 not run",
+                tenant.placement()
+            );
+            return left_over(database, table, worker, &job, message).await;
         }
         let module = crate::job::module_of(&job.kind).unwrap_or_default();
         if gate.blocks(module, &job.kind, tenant).await? {
@@ -525,6 +546,9 @@ fn retry_after_failure(every: Duration) -> Duration {
 /// A tenant being moved: wait this long before taking the tenant's jobs again (the first time; see [`Bounces`]).
 const MOVING_DELAY: SignedDuration = SignedDuration::from_secs(30);
 
+/// What the dead-letter queue records for a job of a tenant merged into another one.
+pub(crate) const MERGED: &str = "the tenant was merged into another tenant; this work never ran";
+
 /// A plan-blocked job: wait this long (when the program does not set otherwise).
 const BLOCKED_DELAY: SignedDuration = SignedDuration::from_secs(3600);
 
@@ -635,12 +659,8 @@ async fn left_over(
     table: &str,
     worker: &str,
     job: &ClaimedJob,
-    now_at: PlacementId,
+    message: String,
 ) -> Result<(), Error> {
-    let message = format!(
-        "the tenant's data moved to placement {now_at}; this job is a left-over copy at the old \
-         placement and is not run"
-    );
     let mut update = Query::update();
     update
         .table(Alias::new(table))
@@ -651,7 +671,7 @@ async fn left_over(
         .and_where(Expr::col(Alias::new("id")).eq(job.id))
         .and_where(Expr::col(Alias::new("claimed_by")).eq(worker));
     database.write().execute(&update).await?;
-    tracing::warn!(job_id = %job.id, tenant_id = %job.tenant, "left-over job of a moved tenant not run");
+    tracing::warn!(job_id = %job.id, tenant_id = %job.tenant, "left-over job of a moved or merged tenant not run");
     Ok(())
 }
 

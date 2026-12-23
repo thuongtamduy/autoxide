@@ -146,7 +146,9 @@ pub(super) fn with_followers(
     while let Some((parent, condition)) = chosen.get(index).cloned() {
         index += 1;
         for (child, policy) in &policies.tables {
-            let TablePolicy::FollowParent { parent_table, column, parent_column } = policy else {
+            let (TablePolicy::FollowParent { parent_table, column, parent_column }
+            | TablePolicy::FollowLeaving { parent_table, column, parent_column }) = policy
+            else {
                 continue;
             };
             if *parent_table != parent || !tables.contains(child) {

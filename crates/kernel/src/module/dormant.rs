@@ -379,6 +379,18 @@ impl crate::tenancy::RelocationCheck for CheckWhenInstalled {
         }
     }
 
+    async fn complete_merge(
+        &self,
+        context: &crate::tenancy::relocate::RelocationContext,
+        receiving: &crate::db::TenantTx,
+    ) -> Result<(), Error> {
+        if context.source_has_module(self.module).await? {
+            self.inner.complete_merge(context, receiving).await
+        } else {
+            Ok(())
+        }
+    }
+
     async fn keep_on_split(
         &self,
         context: &crate::tenancy::relocate::RelocationContext,

@@ -40,9 +40,12 @@ mod wiring;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use clean::CLEAN_IMPORTS;
 pub(crate) use handler::{Erased, erase};
 pub use handler::{ImportBatch, ImportContext, ImportHandler, ImportRow};
-pub(crate) use service::{IMPORT_CANCELLED, IMPORT_CREATED, IMPORT_FINISHED, IMPORTS_MANAGE};
+pub(crate) use service::{
+    IMPORT_CANCELLED, IMPORT_CREATED, IMPORT_FINISHED, IMPORTS_MANAGE, RUN_IMPORT,
+};
 #[cfg(feature = "unstable")]
 pub use uploaded::UploadedFile;
 pub use uploaded::UploadedFiles;

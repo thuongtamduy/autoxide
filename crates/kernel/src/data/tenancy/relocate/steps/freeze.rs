@@ -104,9 +104,9 @@ impl TenantRelocations {
                 crate::tenancy::moves::wait_claims(&target, &at_target, receiving, wait).await?;
             }
             // Chỉ đọc (như kế hoạch): bước này chưa đưa bảng của module tắt ở đích về cùng migration.
-            let (both, mut resolved) = self.resolve(&prepared, &from, &target, false, None).await?;
-            let mut context =
-                self.context(row.id, &prepared, &from, &target, &both, &resolved).await?;
+            let (both, resolution, mut context) =
+                self.resolve(row.id, &prepared, (&from, &target), false, None).await?;
+            let mut resolved = resolution.resolved;
             // Ánh xạ bị từ chối (dòng đích thiếu, sai hợp đồng): dừng lượt. Không hỏi được (database…): lỗi, chạy lại bước.
             let retained = self.setup.retained()?;
             match policies.apply_remaps(&both, &mut resolved, &mut context, None, &retained).await {

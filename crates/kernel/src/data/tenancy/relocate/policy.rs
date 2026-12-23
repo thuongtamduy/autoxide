@@ -5,15 +5,17 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _};
 
+use super::jobs::JobPolicy;
+use super::resolver::{Asked, Resolver};
 use super::{
     CombineRow, OnMerge, OnSplit, RelocateTable, Relocation, RelocationKind, SealedColumn,
     TablePolicy,
 };
 use crate::db::{AllTenantsTx, EveryTenant, InTenant, TenantTx, Tx};
 use crate::error::Error;
-use crate::tenancy::{OrgId, TenantId};
+use crate::tenancy::TenantId;
 use crate::transfer::{TableKind, TenantTables, tenant_is};
 
 /// Rows move (copied then deleted at the source) or are only copied.
@@ -26,10 +28,12 @@ pub(crate) enum Mode {
 /// The work for one table.
 #[derive(Clone)]
 pub(crate) enum Treatment {
-    /// Rows satisfying `condition` (at the source) are copied to the target; with `Move`, they are then deleted at the source.
+    /// Rows satisfying `condition` (at the source) are copied to the target; with `Move`, they are then deleted at the
+    /// source: all of them, or (`leaving`) only those, when the source keeps the others too (a file both sides use).
     Select {
         mode: Mode,
         condition: Condition,
+        leaving: Option<Condition>,
     },
     /// Change nothing.
     Leave,
@@ -44,6 +48,28 @@ pub(crate) enum Treatment {
     /// (`combine.rs`).
     Combine(Arc<dyn CombineRow>),
     Custom(Arc<dyn RelocateTable>),
+}
+
+impl Treatment {
+    /// The rows go: the source keeps none of them.
+    pub(super) fn moving(condition: Condition) -> Self {
+        Treatment::Select { mode: Mode::Move, condition, leaving: None }
+    }
+
+    /// The rows are copied: the source keeps them all.
+    pub(super) fn copied(condition: Condition) -> Self {
+        Treatment::Select { mode: Mode::Copy, condition, leaving: None }
+    }
+
+    /// The rows the source loses.
+    pub(super) fn leaving(&self) -> Option<&Condition> {
+        match self {
+            Treatment::Select { mode: Mode::Move, condition, leaving } => {
+                Some(leaving.as_ref().unwrap_or(condition))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The work for one table, with its original policy.
@@ -61,6 +87,31 @@ pub(crate) struct Resolved {
     pub(crate) dropped: Option<Condition>,
     /// A table mirroring the organization tree: (node ID column, parent node column).
     pub(crate) org_tree: Option<(&'static str, &'static str)>,
+    /// Split: the unit column of a table whose rows above the branch may come ([`TablePolicy::SharedFromAbove`]); such a
+    /// row belongs to the root unit of the new tenant.
+    pub(crate) rehomed: Option<&'static str>,
+}
+
+impl Resolved {
+    /// Rewrites, in the values `row` of `columns` read at the source, what the copy writes differently: the rows a merge
+    /// maps to the receiving tenant's, and the unit of a row from above the branch of a split.
+    pub(super) fn rewrite_key(
+        &self,
+        context: &super::RelocationContext,
+        columns: &[String],
+        row: &mut [Option<String>],
+    ) {
+        context.remaps().rewrite_values(&self.table, columns, row);
+        let unit = columns.iter().position(|column| Some(column.as_str()) == self.rehomed);
+        if let Some(value) = unit.and_then(|unit| row.get_mut(unit))
+            && let Some(root) = value
+                .as_deref()
+                .and_then(|unit| unit.parse().ok())
+                .and_then(|unit| context.rehome(unit))
+        {
+            *value = Some(root.to_string());
+        }
+    }
 }
 
 /// The policies of every module, by table.
@@ -79,6 +130,11 @@ pub(crate) struct Policies {
     /// Job queues and outboxes of turned-off modules (dormant mode), with the job kinds that still run there (their
     /// retention jobs): the drain step counts only those (see [`pending`](Self::pending)).
     dormant_queues: HashMap<String, Vec<&'static str>>,
+    /// What happens to waiting jobs, by kind ([`Relocation::follow_jobs`]…).
+    jobs: HashMap<&'static str, JobPolicy>,
+    /// The job kinds the modules run for a tenant, as far as the kernel can tell (schedules aside), to name those nobody
+    /// declares.
+    job_kinds: BTreeSet<&'static str>,
     /// Change tables of offline sync (`<module>_changes` of the modules that declare `sync_resources`): a split /
     /// merge writes a reset mark into them (`crate::sync::relocation`).
     sync_tables: HashSet<String>,
@@ -98,6 +154,32 @@ impl Policies {
                     ));
                 } else if policies.tables.insert(table, policy.clone()).is_some() {
                     problems.push(format!("table `{table}` has two relocation policies"));
+                }
+            }
+            for (kind, policy) in relocation.jobs() {
+                if crate::job::module_of(kind) != Some(module) {
+                    problems.push(format!(
+                        "module `{module}` says how jobs `{kind}` travel, which are not its own (`{module}.…`)"
+                    ));
+                }
+                if let JobPolicy::Follow { table, .. } = policy
+                    && !relocation.tables().iter().any(|(declared, policy)| {
+                        declared == table
+                            && !matches!(
+                                policy,
+                                TablePolicy::Custom(_)
+                                    | TablePolicy::HandledBy { .. }
+                                    | TablePolicy::MustBeEmpty
+                            )
+                    })
+                {
+                    problems.push(format!(
+                        "jobs `{kind}` are declared to follow the rows of `{table}`, whose way of travelling module \
+                         `{module}` does not declare or handles itself"
+                    ));
+                }
+                if policies.jobs.insert(kind, *policy).is_some() {
+                    problems.push(format!("jobs `{kind}` have two relocation policies"));
                 }
             }
             for table in relocation.access_tables() {
@@ -226,6 +308,24 @@ impl Policies {
         Ok(Tx { transaction: created.transaction, access: EveryTenant })
     }
 
+    /// Asks the modules to bring what a merge left inconsistent back in line ([`super::RelocationCheck::complete_merge`]),
+    /// in the copy transaction `target`, which is handed back with the first error of a module.
+    pub(super) async fn complete_merge(
+        &self,
+        context: &super::RelocationContext,
+        target: AllTenantsTx,
+    ) -> Result<(AllTenantsTx, Result<(), Error>), Error> {
+        let receiving = within(target, context.target_tenant());
+        let mut outcome = Ok(());
+        for check in &self.checks {
+            outcome = check.complete_merge(context, &receiving).await;
+            if outcome.is_err() {
+                break;
+            }
+        }
+        Ok((Tx { transaction: receiving.transaction, access: EveryTenant }, outcome))
+    }
+
     /// Asks the modules what must stay at the source tenant of a split ([`super::RelocationCheck::keep_on_split`]), in the
     /// clean transaction `source`, which is handed back.
     pub(super) async fn keep_on_split(
@@ -248,6 +348,26 @@ impl Policies {
     /// Whether `table` is the change table of offline sync of a module.
     pub(crate) fn is_sync_table(&self, table: &str) -> bool {
         self.sync_tables.contains(table)
+    }
+
+    /// Names the job kinds the modules run ([`undeclared_jobs`](Self::undeclared_jobs)).
+    pub(crate) fn add_job_kinds(&mut self, kinds: impl IntoIterator<Item = &'static str>) {
+        self.job_kinds.extend(kinds);
+    }
+
+    /// The job kinds nobody says anything about.
+    pub(super) fn undeclared_jobs(&self) -> impl Iterator<Item = &'static str> {
+        self.job_kinds.iter().copied().filter(|kind| !self.jobs.contains_key(kind))
+    }
+
+    /// What happens to waiting jobs of `kind`; `None`: nobody says.
+    pub(super) fn job_policy(&self, kind: &str) -> Option<JobPolicy> {
+        self.jobs.get(kind).copied()
+    }
+
+    /// Whether `queue` belongs to a turned-off module.
+    pub(super) fn is_dormant(&self, queue: &str) -> bool {
+        self.dormant_queues.contains_key(queue)
     }
 
     /// Declares turned-off module `module` (dormant mode): of its job queue, only the job kinds in `kinds` (its
@@ -296,13 +416,17 @@ impl Policies {
             .add(Expr::col(Alias::new("claimed_until")).lte(crate::time::Timestamp::now()));
         let condition =
             tenant_is(tenant).add(Expr::col(Alias::new("failed_at")).is_null()).add(free);
+        // Job đã khai đi theo bản ghi nào thì không bị bỏ lại: nó sang cùng bản ghi, hay ở lại cùng bản ghi, và chạy khi
+        // module bật lại.
+        let handled: Vec<&'static str> =
+            kinds.iter().copied().chain(self.jobs.keys().copied()).collect();
         Some(match kind {
-            TableKind::Jobs if kinds.is_empty() => {
+            TableKind::Jobs if handled.is_empty() => {
                 condition.add(Expr::col(Alias::new("completed_at")).is_null())
             }
             TableKind::Jobs => condition
                 .add(Expr::col(Alias::new("completed_at")).is_null())
-                .add(Expr::col(Alias::new("kind")).is_not_in(kinds.iter().copied())),
+                .add(Expr::col(Alias::new("kind")).is_not_in(handled)),
             _ => condition.add(Expr::col(Alias::new("delivered_at")).is_null()),
         })
     }
@@ -341,7 +465,7 @@ impl Policies {
             return None;
         }
         let column = match self.policy(tables, table).0 {
-            TablePolicy::ByOrg { column } => column,
+            TablePolicy::ByOrg { column } | TablePolicy::SharedFromAbove { column, .. } => column,
             TablePolicy::OrgTree { .. } => return None,
             _ => "org_id",
         };
@@ -349,7 +473,7 @@ impl Policies {
     }
 
     /// Policy of `table`: declared, or inferred from its shape (whether for certain: [`known`](Self::known)).
-    fn policy(&self, tables: &TenantTables, table: &str) -> (TablePolicy, bool) {
+    pub(super) fn policy(&self, tables: &TenantTables, table: &str) -> (TablePolicy, bool) {
         if let Some(policy) = self.tables.get(table) {
             return (policy.clone(), false);
         }
@@ -403,28 +527,13 @@ impl Policies {
         problems
     }
 
-    /// The work for every tenant-level table in `tables` (in table creation order) for run `kind` from tenant
-    /// `source`; `org` is the branch root on a split. `occupied`: on a merge, the one-row-per-tenant tables where the
-    /// receiving tenant has its own row.
-    pub(crate) fn resolve(
+    /// The work for every tenant-level table in `tables` (in table creation order) for the run `asked`.
+    pub(super) async fn resolve(
         &self,
         tables: &TenantTables,
-        kind: RelocationKind,
-        source: TenantId,
-        org: OrgId,
-        occupied: &BTreeSet<String>,
+        asked: Asked<'_>,
     ) -> Result<Vec<Resolved>, Error> {
-        let mut resolver = Resolver {
-            policies: self,
-            tables,
-            kind,
-            source,
-            org,
-            occupied,
-            dropped: HashMap::new(),
-            done: HashMap::new(),
-            visiting: HashSet::new(),
-        };
+        let mut resolver = Resolver::new(self, tables, asked);
         let mut resolved = Vec::new();
         let order: HashMap<&str, usize> =
             tables.names().into_iter().enumerate().map(|(index, name)| (name, index)).collect();
@@ -432,16 +541,25 @@ impl Policies {
             let (policy, inferred) = self.policy(tables, name);
             // Dọn xoá theo thứ tự ngược thứ tự tạo bảng: bảng con phải được tạo sau bảng cha nó
             // theo, không thì điều kiện của con không còn thấy dòng cha khi tới lượt xoá.
-            if let TablePolicy::FollowParent { parent_table, .. } = &policy
+            if let TablePolicy::FollowParent { parent_table, .. }
+            | TablePolicy::FollowLeaving { parent_table, .. } = &policy
                 && order.get(parent_table).is_some_and(|parent| *parent > order[name])
             {
                 return Err(Error::internal(format!(
                     "table `{name}` follows `{parent_table}`, which is created after it"
                 )));
             }
-            let treatment = resolver.treatment(name)?;
+            let treatment = resolver.treatment(name).await?;
             let org_tree = match &policy {
                 TablePolicy::OrgTree { id, parent } => Some((*id, *parent)),
+                _ => None,
+            };
+            let rehomed = match &policy {
+                TablePolicy::SharedFromAbove { column, .. }
+                    if asked.kind == RelocationKind::Split =>
+                {
+                    Some(*column)
+                }
                 _ => None,
             };
             resolved.push(Resolved {
@@ -450,10 +568,11 @@ impl Policies {
                 treatment,
                 inferred,
                 occupied: matches!(policy, TablePolicy::OnePerTenant { .. })
-                    && kind == RelocationKind::Merge
-                    && occupied.contains(name),
+                    && asked.kind == RelocationKind::Merge
+                    && asked.occupied.contains(name),
                 dropped: resolver.dropped.get(name).cloned(),
                 org_tree,
+                rehomed,
             });
         }
         Ok(resolved)
@@ -465,171 +584,11 @@ fn within(all: AllTenantsTx, tenant: TenantId) -> TenantTx {
     Tx { transaction: all.transaction, access: InTenant(tenant.as_uuid(), false) }
 }
 
-struct Resolver<'a> {
-    policies: &'a Policies,
-    tables: &'a TenantTables,
-    kind: RelocationKind,
-    source: TenantId,
-    org: OrgId,
-    occupied: &'a BTreeSet<String>,
-    /// By table of a merge, the rows not copied because the receiving tenant's row replaces them or their parent.
-    dropped: HashMap<String, Condition>,
-    done: HashMap<String, Treatment>,
-    visiting: HashSet<String>,
-}
-
-impl Resolver<'_> {
-    /// Rows of the source tenant whose `column` is a node of the branch.
-    fn in_branch(&self, column: &str) -> Condition {
-        tenant_is(self.source).add(
-            Expr::col(Alias::new(column)).in_subquery(
-                Query::select()
-                    .column(Alias::new("descendant_id"))
-                    .from(Alias::new("kernel_org_closure"))
-                    .and_where(Expr::col(Alias::new("tenant_id")).eq(self.source.as_uuid()))
-                    .and_where(Expr::col(Alias::new("ancestor_id")).eq(self.org.as_uuid()))
-                    .to_owned(),
-            ),
-        )
-    }
-
-    fn treatment(&mut self, table: &str) -> Result<Treatment, Error> {
-        if let Some(found) = self.done.get(table) {
-            return Ok(found.clone());
-        }
-        if !self.tables.contains(table) {
-            return Err(Error::internal(format!(
-                "a relocation policy refers to table `{table}`, which is not a tenant-level table \
-                 of the installed modules"
-            )));
-        }
-        if !self.visiting.insert(table.to_owned()) {
-            return Err(Error::internal(format!(
-                "the relocation policies of `{table}` refer to each other in a loop"
-            )));
-        }
-        let (policy, _) = self.policies.policy(self.tables, table);
-        let source = self.source;
-        let all = move || Treatment::Select { mode: Mode::Move, condition: tenant_is(source) };
-        let merge = self.kind == RelocationKind::Merge;
-        let treatment = match policy {
-            TablePolicy::MustBeEmpty => Treatment::Drain,
-            TablePolicy::HandledBy { .. } => Treatment::Handled,
-            TablePolicy::Custom(handler) => Treatment::Custom(handler),
-            TablePolicy::OnePerTenant { combine, .. } if merge => match combine {
-                _ if !self.occupied.contains(table) => all(),
-                Some(hook) => Treatment::Combine(hook),
-                None => {
-                    self.dropped.insert(table.to_owned(), tenant_is(self.source));
-                    Treatment::Drop
-                }
-            },
-            TablePolicy::TenantWide { on_merge: OnMerge::Skip, .. } if merge => Treatment::Leave,
-            TablePolicy::TenantWide { .. } if merge => all(),
-            TablePolicy::TenantWide { on_split, .. }
-            | TablePolicy::OnePerTenant { on_split, .. } => match on_split {
-                OnSplit::Stay => Treatment::Leave,
-                OnSplit::Copy => {
-                    Treatment::Select { mode: Mode::Copy, condition: tenant_is(self.source) }
-                }
-            },
-            TablePolicy::ByOrg { .. } | TablePolicy::OrgTree { .. } if merge => all(),
-            TablePolicy::ByOrg { column } | TablePolicy::OrgTree { id: column, .. } => {
-                Treatment::Select { mode: Mode::Move, condition: self.in_branch(column) }
-            }
-            TablePolicy::FollowParent { parent_table, column, parent_column } => {
-                match self.treatment(parent_table)? {
-                    // Dòng cha bị bỏ (khách nhận giữ dòng của mình): dòng đi theo nó cũng bỏ, không mồ côi ở khách
-                    // nhận; dòng không trỏ cha nào (hay trỏ cha khác) vẫn sang.
-                    Treatment::Select { .. } | Treatment::Drop
-                        if self.dropped.contains_key(parent_table) =>
-                    {
-                        let gone = self.dropped[parent_table].clone();
-                        let named = Expr::col(Alias::new(parent_column)).is_not_null();
-                        let follows = follow(
-                            self.source,
-                            column,
-                            parent_table,
-                            parent_column,
-                            gone.add(named),
-                        )
-                        .add(Expr::col(Alias::new(column)).is_not_null());
-                        self.dropped.insert(table.to_owned(), follows.clone());
-                        Treatment::Select {
-                            mode: Mode::Move,
-                            condition: tenant_is(self.source).add(follows.not()),
-                        }
-                    }
-                    Treatment::Select { mode, condition } => Treatment::Select {
-                        mode,
-                        condition: if merge {
-                            tenant_is(self.source)
-                        } else {
-                            follow(self.source, column, parent_table, parent_column, condition)
-                        },
-                    },
-                    Treatment::Leave => Treatment::Leave,
-                    // Dòng cha được module gộp vào dòng của khách nhận: dòng con sang theo, module trỏ chúng lại.
-                    Treatment::Combine(_) => all(),
-                    _ => {
-                        return Err(Error::internal(format!(
-                            "table `{table}` follows `{parent_table}`, whose rows are not chosen \
-                             by a plain policy"
-                        )));
-                    }
-                }
-            }
-            TablePolicy::Referenced { by_table, by_column, column } => {
-                match self.treatment(by_table)? {
-                    // Dòng được trỏ tới là dữ liệu riêng: bảng trỏ tới nó bị bỏ hay được gộp thì nó vẫn sang.
-                    Treatment::Select { .. } | Treatment::Drop | Treatment::Combine(_) if merge => {
-                        all()
-                    }
-                    Treatment::Select { condition, .. } => Treatment::Select {
-                        mode: Mode::Copy,
-                        condition: follow(self.source, column, by_table, by_column, condition),
-                    },
-                    Treatment::Leave => Treatment::Leave,
-                    _ => {
-                        return Err(Error::internal(format!(
-                            "table `{table}` is referenced by `{by_table}`, whose rows are not \
-                             chosen by a plain policy"
-                        )));
-                    }
-                }
-            }
-        };
-        self.visiting.remove(table);
-        self.done.insert(table.to_owned(), treatment.clone());
-        Ok(treatment)
-    }
-}
-
 /// Whether `table` is a helper table the kernel creates in a module for short-lived rows
 /// (`HelperTable::{Throttle, AntispamNonces}`): it stays with the source tenant. The worker finds and purges them by the
 /// same names (`data::helper_rows`), so no module keeps data of its own under them.
 fn is_temporary_helper(table: &str) -> bool {
     table.ends_with("_throttle") || table.ends_with("_antispam_nonces")
-}
-
-/// Rows of tenant `source` whose `column` is in `other_column` of the `other` rows that satisfy
-/// `condition`.
-fn follow(
-    source: TenantId,
-    column: &str,
-    other: &str,
-    other_column: &str,
-    condition: Condition,
-) -> Condition {
-    tenant_is(source).add(
-        Expr::col(Alias::new(column)).in_subquery(
-            Query::select()
-                .column(Alias::new(other_column))
-                .from(Alias::new(other))
-                .cond_where(condition)
-                .to_owned(),
-        ),
-    )
 }
 
 /// The reason written on work of a turned-off module that split / merge run `run` left behind; it names the run, so

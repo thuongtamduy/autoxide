@@ -99,13 +99,20 @@ fn describe_plan(plan: &RelocationPlan) -> String {
         }
     };
     let mut lines = vec![what];
-    lines.extend(plan.tables.iter().filter(|table| table.rows > 0).map(|table| {
-        let existing = if table.existing > 0 {
-            format!(" ({} already there)", table.existing)
-        } else {
-            String::new()
-        };
-        format!("{:>10}  {:<6} {}{existing}", table.rows, table.action, table.table)
+    let shown = plan.tables.iter().filter(|table| table.rows > 0 || table.scheduled > 0);
+    lines.extend(shown.map(|table| {
+        let notes: Vec<String> = [
+            (table.existing, "already there"),
+            (table.kept, "also kept by the source"),
+            (table.scheduled, "waiting jobs go with their record"),
+        ]
+        .into_iter()
+        .filter(|(rows, _)| *rows > 0)
+        .map(|(rows, note)| format!("{rows} {note}"))
+        .collect();
+        let notes =
+            if notes.is_empty() { String::new() } else { format!(" ({})", notes.join(", ")) };
+        format!("{:>10}  {:<6} {}{notes}", table.rows, table.action, table.table)
     }));
     lines.push(format!("{} rows would move or be copied.", plan.rows));
     for warning in &plan.warnings {

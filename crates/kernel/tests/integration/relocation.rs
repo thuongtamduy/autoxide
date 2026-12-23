@@ -24,6 +24,7 @@ mod depth;
 mod docs;
 mod late_work;
 mod lifecycle;
+mod links;
 mod narrow;
 mod provision_target;
 mod remap;
@@ -32,6 +33,7 @@ mod shop;
 mod split_rows;
 mod tools;
 mod trash;
+mod travel;
 mod undeclared;
 use shop::{Gate, Shop};
 

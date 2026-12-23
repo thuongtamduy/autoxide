@@ -34,6 +34,7 @@ pub(crate) mod exports;
 pub(crate) mod lease;
 pub(crate) mod link_token;
 pub(crate) mod migration_runs;
+mod moved_links;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod moves;
 pub(crate) mod org_settings;
@@ -66,6 +67,7 @@ use crate::error::Error;
 pub use admin::TenantSeed;
 pub use directory::{CrossTenant, TenantDirectory};
 pub use link_token::{OptionalTenant, link_token, split_link_token};
+pub use moved_links::LinkTenants;
 pub use org_tree::{OrgTree, root_of};
 pub use relocate::{CombineRow, OnSplit, Relocation};
 pub use request_domain::RequestDomain;

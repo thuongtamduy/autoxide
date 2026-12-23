@@ -305,7 +305,7 @@ pub(crate) fn tenant_is(tenant: crate::tenancy::TenantId) -> Condition {
     Condition::all().add(Expr::col(Alias::new(TENANT_COLUMN)).eq(tenant.as_uuid()))
 }
 
-/// A single-column foreign key: `table.column` points at `parent.parent_column`.
+/// A foreign key on one column (`tenant_id` aside): `table.column` points at `parent.parent_column`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ForeignKey {
     pub(crate) column: String,
@@ -464,7 +464,8 @@ fn is_live_only(predicate: &str) -> bool {
     plain.eq_ignore_ascii_case("deleted_atisnull")
 }
 
-/// A single-column foreign key of `table`.
+/// The foreign keys of `table` on one column, `tenant_id` aside: a key on (`tenant_id`, `parent_id`) to (`tenant_id`, `id`)
+/// counts as `parent_id` to `id`. Wider keys are left out.
 pub(crate) async fn foreign_keys<C: ConnectionTrait>(
     connection: &C,
     table: &str,
@@ -473,38 +474,44 @@ pub(crate) async fn foreign_keys<C: ConnectionTrait>(
     let statement = match backend {
         DatabaseBackend::Sqlite => crate::database::statement(
             backend,
-            "SELECT id, \"from\" AS col, \"table\" AS parent, \"to\" AS parent_col, \
-             (SELECT COUNT(*) FROM pragma_foreign_key_list(?1) f2 WHERE f2.id = f.id) AS width \
-             FROM pragma_foreign_key_list(?1) f",
+            "SELECT id, seq, \"from\" AS col, \"table\" AS parent, \"to\" AS parent_col \
+             FROM pragma_foreign_key_list(?1) ORDER BY id, seq",
             [table.into()],
         ),
         DatabaseBackend::Postgres => crate::database::statement(
             backend,
-            "SELECT 0 AS id, a.attname::text AS col, cf.relname::text AS parent, \
-             af.attname::text AS parent_col, array_length(con.conkey, 1)::bigint AS width \
+            "SELECT con.oid::bigint AS id, k.seq - 1 AS seq, a.attname::text AS col, \
+             cf.relname::text AS parent, af.attname::text AS parent_col \
              FROM pg_constraint con \
-             JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1] \
+             CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(child, parent, seq) \
+             JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.child \
              JOIN pg_class cf ON cf.oid = con.confrelid \
-             JOIN pg_attribute af ON af.attrelid = con.confrelid AND af.attnum = con.confkey[1] \
-             WHERE con.contype = 'f' AND con.conrelid = to_regclass($1)",
+             JOIN pg_attribute af ON af.attrelid = con.confrelid AND af.attnum = k.parent \
+             WHERE con.contype = 'f' AND con.conrelid = to_regclass($1) ORDER BY con.oid, k.seq",
             [table.into()],
         ),
         other => return Err(TransferError(format!("unsupported database {other:?}"))),
     };
-    let rows = connection.query_all_raw(statement).await?;
-    let mut keys = Vec::new();
-    for row in rows {
-        let width: i64 = row.try_get("", "width")?;
-        if width != 1 {
-            continue;
-        }
+    let mut keys: std::collections::BTreeMap<i64, Vec<ForeignKey>> =
+        std::collections::BTreeMap::new();
+    for row in connection.query_all_raw(statement).await? {
         let parent: String = row.try_get("", "parent")?;
-        // SQLite để trống cột đích khi foreign key trỏ khoá chính của bảng cha.
+        // SQLite để trống cột đích khi foreign key trỏ khoá chính của bảng cha: theo đúng thứ tự cột của khoá chính.
         let parent_column = match row.try_get::<Option<String>>("", "parent_col")? {
             Some(column) => column,
-            None => primary_key(connection, &parent).await?.into_iter().next().unwrap_or_default(),
+            None => {
+                let at = usize::try_from(row.try_get::<i64>("", "seq")?).unwrap_or_default();
+                primary_key(connection, &parent).await?.into_iter().nth(at).unwrap_or_default()
+            }
         };
-        keys.push(ForeignKey { column: row.try_get("", "col")?, parent, parent_column });
+        let column = ForeignKey { column: row.try_get("", "col")?, parent, parent_column };
+        keys.entry(row.try_get("", "id")?).or_default().push(column);
     }
-    Ok(keys)
+    let one = |mut columns: Vec<ForeignKey>| {
+        if columns.len() > 1 {
+            columns.retain(|key| key.column != TENANT_COLUMN || key.parent_column != TENANT_COLUMN);
+        }
+        columns.pop().filter(|_| columns.is_empty())
+    };
+    Ok(keys.into_values().filter_map(one).collect())
 }

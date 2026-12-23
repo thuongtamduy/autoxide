@@ -2,7 +2,6 @@
 //! the run ([`RelocationContext`]).
 
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
-use std::collections::HashSet;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -127,6 +126,20 @@ pub trait RelocationCheck: Send + Sync {
         Ok(())
     }
 
+    /// Merge only: brings the module's rows at the receiving tenant in line with those that arrived, when a row both tenants
+    /// have must not simply stay as it was there (a file that a record of the merged tenant keeps hidden). `receiving` is
+    /// the receiving tenant in the transaction of the copy step (never commit it), once every row the kernel copies is
+    /// there; read the merged tenant with [`source_latest`](RelocationContext::source_latest). Applied exactly once. Never
+    /// widen what the receiving tenant allows. An error ends the run as `failed` with nothing copied. Asked whatever
+    /// [`applies`](Self::applies) answers. Default: nothing.
+    async fn complete_merge(
+        &self,
+        _context: &RelocationContext,
+        _receiving: &TenantTx,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// Split only, the other side of [`complete_split`](Self::complete_split): keeps at the source tenant what must not
     /// leave with the branch. `source` is the source tenant in the transaction of the clean step (never commit it), before
     /// the rows that went are deleted: a row changed so that it no longer belongs to the branch stays, and new rows may be
@@ -177,7 +190,7 @@ pub struct RelocationContext {
     source: Database,
     target: Database,
     org: OrgId,
-    moved: Arc<HashSet<Uuid>>,
+    travel: Arc<super::records::Travel>,
     /// Merge remaps of the run (filled once the hooks answered).
     remaps: Arc<super::remap::Remaps>,
     /// Merge: the receiving tenant.
@@ -194,7 +207,7 @@ impl RelocationContext {
         source: Database,
         target: Database,
         org: OrgId,
-        moved: HashSet<Uuid>,
+        travel: super::records::Travel,
     ) -> Self {
         RelocationContext {
             id,
@@ -204,7 +217,7 @@ impl RelocationContext {
             source,
             target,
             org,
-            moved: Arc::new(moved),
+            travel: Arc::new(travel),
             remaps: Arc::default(),
             receiving: None,
         }
@@ -337,7 +350,26 @@ impl RelocationContext {
     /// Split: `id` is a node of the branch, or the primary key of a row that goes / is copied under the general
     /// policy. Merge: always `true` (everything of the merged tenant goes).
     pub fn moved(&self, id: Uuid) -> bool {
-        self.kind == RelocationKind::Merge || self.moved.contains(&id)
+        self.kind == RelocationKind::Merge || self.travel.moved.contains(&id)
+    }
+
+    /// Split: like [`moved`](Self::moved), only when the source tenant keeps no row of it: a row that is copied (an account
+    /// with a role on both sides) did not leave. Merge: always `true`.
+    pub fn leaves(&self, id: Uuid) -> bool {
+        self.kind == RelocationKind::Merge || self.travel.leaving.contains(&id)
+    }
+
+    /// Split: whether what was recorded about `id` (an audit trail) goes with it: [`moved`](Self::moved), except what is copied
+    /// because records of both sides use it (`Relocation::held_by`, `shared_from_above`), whose history also tells of the
+    /// records and people that stay. Merge: always `true`.
+    pub fn history_moved(&self, id: Uuid) -> bool {
+        self.leaves(id) || (self.moved(id) && !self.travel.shared.contains(&id))
+    }
+
+    /// Split: the unit of the new tenant for a row of a unit outside the branch: its root. `None`: the unit goes.
+    pub(crate) fn rehome(&self, unit: Uuid) -> Option<Uuid> {
+        (self.kind == RelocationKind::Split && !self.travel.units.contains(&unit))
+            .then(|| self.org.as_uuid())
     }
 
     /// Condition "a source tenant row whose `column` is a node of the branch" (split), or "a source tenant row"

@@ -30,12 +30,16 @@ mod declaration;
 mod declared;
 mod domains;
 mod http;
+mod jobs;
 mod kernel_tables;
+mod keys;
 mod narrow;
 mod plan;
 mod policy;
 mod prepare;
+mod records;
 mod remap;
+mod resolver;
 mod run;
 mod steps;
 mod store;
@@ -68,8 +72,8 @@ pub use narrow::NarrowedValue;
 pub(crate) use policy::Policies;
 #[cfg(feature = "unstable")]
 pub use remap::MergeRemap;
-pub(crate) use run::Wiring;
 pub use run::{RelocationInput, TenantRelocations};
+pub(crate) use run::{Wiring, received_from};
 pub(crate) use store::UNFINISHED as RELOCATION_UNFINISHED;
 #[cfg(feature = "unstable")]
 pub use stray::StrayUnit;
@@ -251,7 +255,8 @@ pub struct RelocationTable {
     #[schema(example = "ledger_entries")]
     pub table: String,
     /// The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,
-    /// `tenant_wide`, `one_per_tenant`, `must_be_empty`, `handled_by` or `custom`.
+    /// `follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,
+    /// `handled_by` or `custom`.
     #[schema(example = "follow_parent")]
     pub policy: String,
     /// `move` (copied to the target, then deleted from the source), `copy` (the source keeps
@@ -265,6 +270,15 @@ pub struct RelocationTable {
     /// Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not
     /// copied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.
     pub existing: u64,
+    /// Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two
+    /// records share, a category of a unit above the branch): copied, not moved.
+    #[serde(default)]
+    #[schema(required)]
+    pub kept: u64,
+    /// Action `drain`: jobs waiting for a later time that go with their record and run at the target.
+    #[serde(default)]
+    #[schema(required)]
+    pub scheduled: u64,
 }
 
 /// What a split or merge would do (dry run). Nothing is changed.
@@ -492,12 +506,12 @@ pub(crate) mod errors {
         .with_param("rows", rows)
     }
 
-    /// Rows going that the target database refuses: another tenant holds their key or unique value there.
+    /// Rows going that the target database refuses: their key or unique value is taken there, or two of them share one.
     pub fn rows_refused(table: &str, rows: u64) -> Error {
         Error::conflict(
             "tenancy.relocation_rows_refused",
-            "Table `{table}`: {rows} rows cannot be written at the target, because another tenant of that database \
-             holds their key or unique value. The run fails and the tenants serve again; change those rows on one \
+            "Table `{table}`: {rows} rows cannot be written at the target, because another row there already has their \
+             key or unique value, or two of them would share one. The run fails and the tenants serve again; change those rows on one \
              side (a dry run lists them), then start a new run.",
         )
         .with_param("table", table)
@@ -513,6 +527,14 @@ pub(crate) mod errors {
         .with_param("table", table)
         .with_param("source", source)
         .with_param("target", target)
+    }
+
+    pub fn files_missing(files: usize) -> Error {
+        Error::conflict(
+            "tenancy.relocation_files_missing",
+            "{files} file(s) that go are not in the target's file storage. Run the split or merge again to copy again.",
+        )
+        .with_param("files", files)
     }
 }
 

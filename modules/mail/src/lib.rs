@@ -126,7 +126,10 @@ impl Module for MailModule {
             "mail_messages",
             "mail_private_recipients",
             "mail_private_blocks",
-        ]))
+        ])
+        // Thư chờ gửi lại: địa chỉ bị chặn và nhật ký thư không sang khách nào, nên thư cũng không — gửi từ khách nhận thì
+        // có thể tới người đã từ chối thư.
+        .ephemeral_jobs(&[service::SEND, accept::ACCEPT]))
         // Thư riêng tư (nhật ký riêng, dấu chặn): người quản trị của khách không được biết người nhận — không vào bản
         // xuất dữ liệu khách.
         .unexported_tables(["mail_private_recipients", "mail_private_blocks"])
