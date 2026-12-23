@@ -721,6 +721,7 @@ async fn issuer_mang_noi_bo_bi_chan() {
 }
 
 mod bind_browser;
+mod first_confirmation;
 mod identities;
 mod link_session;
 mod providers;

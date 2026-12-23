@@ -8,7 +8,7 @@ use super::*;
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::tenancy::OrgId;
 
-const PASSWORD: &str = "a long enough password";
+pub(super) const PASSWORD: &str = "a long enough password";
 
 /// Hai khách của một bài: `a` ở `main` (gốc `root`), nhánh North đã tách thành `a-north` ở `spare` (khách và nút gốc
 /// cùng ID `n`).
@@ -25,7 +25,12 @@ fn row_of(tenant: Uuid) -> (Uuid, Vec<(&'static str, sea_orm::Value)>) {
     (id, vec![("tenant_id", tenant.into()), ("id", id.into())])
 }
 
-async fn role(database: &Database, tenant: Uuid, name: &str, grants: &[(&str, &str)]) -> Uuid {
+pub(super) async fn role(
+    database: &Database,
+    tenant: Uuid,
+    name: &str,
+    grants: &[(&str, &str)],
+) -> Uuid {
     let (id, mut row) = row_of(tenant);
     let now = Timestamp::now();
     row.extend([
@@ -47,7 +52,7 @@ async fn grant(database: &Database, tenant: Uuid, role: Uuid, permission: &str, 
     rule(database, tenant, role, permission, (scope, "allow")).await;
 }
 
-async fn ban(database: &Database, tenant: Uuid, role: Uuid, permission: &str) {
+pub(super) async fn ban(database: &Database, tenant: Uuid, role: Uuid, permission: &str) {
     rule(database, tenant, role, permission, ("tenant", "deny")).await;
 }
 
@@ -62,7 +67,7 @@ async fn rule(database: &Database, tenant: Uuid, role: Uuid, permission: &str, h
     insert(database, "auth_role_permission", row).await;
 }
 
-async fn member(database: &Database, tenant: Uuid, user: Uuid, role: Uuid, org: Uuid) {
+pub(super) async fn member(database: &Database, tenant: Uuid, user: Uuid, role: Uuid, org: Uuid) {
     let (_, mut row) = row_of(tenant);
     row.extend([
         ("user_id", user.into()),
@@ -136,17 +141,17 @@ impl Pair {
     }
 
     /// Người `name` đăng nhập vào `a` bằng mật khẩu.
-    async fn token(&self, name: &str) -> String {
+    pub(super) async fn token(&self, name: &str) -> String {
         let email = format!("{name}@example.com");
         crate::e2e::usable::kit::login_in(&self.app, "a", &email, PASSWORD).await
     }
 
-    async fn status(&self, token: &str, path: &str) -> u16 {
+    pub(super) async fn status(&self, token: &str, path: &str) -> u16 {
         self.app.get(path).token(token).send().await.unwrap().status_code().as_u16()
     }
 
     /// Nút của các ghi chú người cầm `token` thấy ở `a` (tiêu đề bị che với người không có quyền đọc dữ liệu cá nhân).
-    async fn notes(&self, token: &str) -> Vec<String> {
+    pub(super) async fn notes(&self, token: &str) -> Vec<String> {
         let answer = self.app.get("/api/v1/notes").token(token).send().await.unwrap();
         if answer.status_code() != 200 {
             return vec![answer.json()["code"].as_str().unwrap().to_owned()];
@@ -161,6 +166,18 @@ impl Pair {
         units.sort();
         units
     }
+}
+
+/// Các cảnh báo `(code, câu)` của kế hoạch tách nút `north` khỏi `a`.
+pub(super) async fn split_plan(app: &TestApp, north: OrgId) -> Vec<(String, String)> {
+    let split = RelocationInput::new(RelocationKind::Split, "a", "Becomes its own company.")
+        .org_id(Some(north.as_uuid()))
+        .slug(Some("a-north".to_owned()))
+        .name(Some("A North".to_owned()))
+        .placement(Some("spare".to_owned()));
+    let plan = app.api::<TenantRelocations>().unwrap().plan(&split, Language::En).await.unwrap();
+    assert!(plan.ready, "{plan:?}");
+    plan.warnings.into_iter().map(|warning| (warning.code, warning.message)).collect()
 }
 
 pub(super) fn message<'a>(warnings: &'a [(String, String)], code: &str) -> &'a str {
@@ -282,7 +299,7 @@ async fn merge_ties_tenant_wide_webhooks_to_the_branch() {
     .unwrap();
 }
 
-async fn provider(
+pub(super) async fn provider(
     database: &Database,
     tenant: Uuid,
     slug: &str,
@@ -505,6 +522,8 @@ async fn merge_is_refused_when_a_ban_would_be_lost_or_spread() {
         let accounts = pair.app.api::<dyn Accounts>().unwrap();
         let account = NewAccount::new("minh@example.com", "Minh").password(Some(PASSWORD.into()));
         let minh = accounts.create(&north, account).await.unwrap().id;
+        // Lệnh cấm lan sang khách nhận chỉ hại người đang có role ở đó.
+        member(&pair.main, pair.root, people[0], auditor, pair.root).await;
         let reader = [("notes.read", "subtree"), ("notes.write", "subtree")];
         let reader = role(&pair.spare, pair.n, "Reader", &reader).await;
         // Khách bị gộp thêm lệnh cấm vào role hai khách cùng có; `minh` còn role khác cho phép đúng việc đó.
@@ -670,6 +689,8 @@ async fn merge_keeps_people_locked_out_of_the_branch_locked_out() {
             .and_where(Expr::col(Alias::new("id")).eq(people[0]))
             .to_owned();
         pair.spare.write().execute(&lock).await.unwrap();
+        let other = role(&pair.main, pair.root, "Other", &[("notes.read", "unit")]).await;
+        member(&pair.main, pair.root, people[1], other, pair.root).await;
         // Role chung `Interns`: cấm ở cả hai khách, khách bị gộp trao cho tài khoản khách nhận cũng có.
         let interns = role(&pair.main, pair.root, "Interns", &[("notes.read", "subtree")]).await;
         ban(&pair.main, pair.root, interns, "notes.write").await;
@@ -697,7 +718,7 @@ async fn merge_keeps_people_locked_out_of_the_branch_locked_out() {
         let warnings = pair.warnings().await;
         pair.merge().await;
         assert_eq!(count(&pair.main, "auth_user_role", ("user_id", people[0])).await, 0);
-        assert_eq!(count(&pair.main, "auth_user_role", ("user_id", people[1])).await, 1);
+        assert_eq!(count(&pair.main, "auth_user_role", ("user_id", people[1])).await, 2);
         let lan = pair.token("lan").await;
         assert_eq!(pair.notes(&lan).await, ["permission_denied"]);
         assert!(message(&warnings, "auth.merge_accounts_locked").contains("1 are turned off"));

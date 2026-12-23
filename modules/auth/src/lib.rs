@@ -50,6 +50,8 @@ mod email_report;
 mod events;
 mod find;
 #[cfg(test)]
+mod first_confirmation_tests;
+#[cfg(test)]
 mod grant_step_up_tests;
 mod guardrail;
 #[cfg(test)]
@@ -81,6 +83,7 @@ mod me_statements_tests;
 #[cfg(test)]
 mod member_seat_tests;
 mod merge_access;
+mod merge_providers;
 mod mfa;
 mod migration;
 mod navigation;
@@ -147,6 +150,7 @@ mod session;
 #[cfg(test)]
 mod session_lifetime_tests;
 mod settings;
+mod split_access;
 #[cfg(test)]
 mod sso_only_tests;
 mod step_up;

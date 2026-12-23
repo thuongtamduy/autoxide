@@ -1,6 +1,6 @@
 //! Tài khoản tự đăng ký mà người đăng ký chưa chứng minh giữ hộp thư (bảng `auth_pending_registration`): đánh dấu
-//! lúc đăng ký, bỏ khi email được xác minh; tới lúc đó tài khoản không thêm được cửa vào bền, và người chứng minh giữ
-//! hộp thư (xác minh không kèm phiên, link đăng nhập, đặt lại mật khẩu) nhận tài khoản.
+//! lúc đăng ký, bỏ khi email được xác minh; tới lúc đó tài khoản không thêm được cửa vào bền. Và lần đầu có người chứng minh
+//! giữ hộp thư của một tài khoản bất kỳ chưa xác minh email: người đó nhận tài khoản ([`claim_unverified_in`]).
 
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
@@ -81,21 +81,61 @@ pub(crate) async fn clear_pending_in(transaction: &TenantTx, user_id: Uuid) -> R
     Ok(())
 }
 
-/// Người vừa chứng minh giữ hộp thư (link đăng nhập, mail đặt lại mật khẩu) với tài khoản tự đăng ký chưa xác minh
-/// `user_id`: nhận tài khoản trong `transaction` (dòng người dùng đã khoá) — gỡ MỌI cửa vào người đăng ký đặt (mật khẩu,
-/// phiên, TOTP, passkey, API key, liên kết ngoài, token đang chờ), đánh dấu email đã xác minh, bỏ dấu chờ. `false`:
-/// không phải tài khoản như vậy, không đổi gì.
-pub(crate) async fn claim_pending_in(
+/// Kết quả của [`claim_unverified_in`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Claim {
+    /// Không đổi gì: email đã xác minh, hay không có tài khoản.
+    Unchanged,
+    /// Người giữ hộp thư nhận tài khoản: email đã xác minh, mọi cửa vào cũ bị gỡ.
+    Claimed,
+    /// Không đổi gì: passkey là yếu tố thứ hai duy nhất của role đòi MFA (`role::passkey_required_on`).
+    PasskeyOnly,
+}
+
+/// Người vừa chứng minh giữ hộp thư (link xác minh mở mà không đăng nhập, link đăng nhập; với tài khoản tự đăng ký còn mail đặt lại mật khẩu) của tài
+/// khoản `user_id` mà email CHƯA ai xác minh: nhận tài khoản trong `transaction` (dòng người dùng đã khoá) — gỡ mọi cửa vào
+/// đặt trước đó (mật khẩu, phiên, passkey, API key, liên kết ngoài, token đang chờ), đánh dấu email đã xác minh, bỏ dấu chờ.
+///
+/// Cho MỌI tài khoản, không chỉ tài khoản tự đăng ký: người tạo tài khoản bằng email của người khác (quản trị viên, khách
+/// vừa gộp vào) biết mật khẩu mà chủ hộp thư không đặt, và từ khi email được xác minh thì nhà cung cấp đăng nhập tự liên
+/// kết chủ hộp thư vào tài khoản đó.
+///
+/// Yếu tố thứ hai của tài khoản tự đăng ký do người đăng ký đặt: gỡ hết. Của tài khoản khác thì có thể là của chủ thật, mà
+/// giữ hộp thư không đủ để vượt nó: TOTP được giữ (không mở được phiên nào một mình), còn passkey mở được phiên nên khi
+/// không gỡ được thì không nhận ([`Claim::PasskeyOnly`]).
+///
+/// `read_only`: lỗi khi khách không ghi được, trả thay cho lần ghi.
+pub(crate) async fn claim_unverified_in(
     users: &UserService,
     tenant: &TenantContext,
     transaction: &TenantTx,
     user_id: Uuid,
-) -> Result<bool, Error> {
+    read_only: Option<Error>,
+) -> Result<Claim, Error> {
     use crate::user::entity::UserRow;
-    if !is_pending_in(transaction, user_id).await? {
-        return Ok(false);
+    let unverified = transaction
+        .find::<UserRow>()
+        .filter(UserRow::ID.eq(user_id))
+        .filter(UserRow::EMAIL_VERIFIED_AT.is_null())
+        .exists()
+        .await?;
+    if !unverified {
+        return Ok(Claim::Unchanged);
     }
-    users.lock_out_in(tenant, transaction, Actor::user(user_id), user_id).await?;
+    let self_registered = is_pending_in(transaction, user_id).await?;
+    let keep_totp = !self_registered && crate::mfa::totp_enabled_in(transaction, user_id).await?;
+    if !self_registered {
+        let all_staff = users.mfa_policy().all_staff(tenant).await?;
+        if crate::role::passkey_required_on(transaction, user_id, all_staff).await? {
+            tracing::info!(%user_id, "unverified account kept: its passkey is a required second factor");
+            return Ok(Claim::PasskeyOnly);
+        }
+    }
+    if let Some(error) = read_only {
+        return Err(error);
+    }
+    let actor = Actor::user(user_id);
+    users.lock_out_keeping_in(tenant, transaction, actor, user_id, keep_totp).await?;
     let now = Timestamp::now();
     transaction
         .update::<UserRow>()
@@ -105,8 +145,8 @@ pub(crate) async fn claim_pending_in(
         .exec()
         .await?;
     clear_pending_in(transaction, user_id).await?;
-    tracing::info!(%user_id, "self-registered account claimed by its email owner");
-    Ok(true)
+    tracing::info!(%user_id, self_registered, "unverified account claimed by its email owner");
+    Ok(Claim::Claimed)
 }
 
 /// Lỗi khi tài khoản tự đăng ký chưa xác minh email xin thêm một cửa vào bền (TOTP, passkey, API key, liên kết đăng

@@ -105,11 +105,7 @@ impl Narrowed {
         code: impl Into<String>,
         message: impl Into<String>,
     ) -> Self {
-        self.warnings.push(RelocationWarning {
-            table: table.into(),
-            code: code.into(),
-            message: message.into(),
-        });
+        self.warnings.push(RelocationWarning::new(table, code, message));
         self
     }
 }

@@ -13,11 +13,15 @@ impl TenantRelocations {
         runner: &str,
     ) -> Result<(), Error> {
         let (prepared, tables, resolved, context) = self.reopen(row).await?;
-        let source = RelocationContext::begin_on(context.source()).await?;
+        let merge = prepared.kind == RelocationKind::Merge;
+        let mut source = RelocationContext::begin_on(context.source()).await?;
+        if !merge {
+            // Trước khi xoá: module giữ lại thứ còn phải áp ở khách nguồn (lệnh cấm giữ ở nhánh), cùng transaction.
+            source = self.setup.policies()?.keep_on_split(&context, source).await?;
+        }
         let transaction = &source.transaction;
         let mut deleted = 0;
         let retained = self.setup.retained()?;
-        let merge = prepared.kind == RelocationKind::Merge;
         // Một vòng ngược thứ tự tạo bảng (bảng trỏ tới bảng khác trước): lượt gộp xoá mọi dòng của khách bị gộp ở bảng
         // không giữ (dòng ở lại có khoá ngoại không cascade không chặn), bảng giữ chỉ xoá dòng đã đi; lượt tách xoá dòng
         // đã đi. Thứ tự này đúng cho khoá ngoại theo cả hai chiều giữa bảng giữ và bảng không giữ.

@@ -11,6 +11,7 @@ use super::{
     CombineRow, OnMerge, OnSplit, RelocateTable, Relocation, RelocationKind, SealedColumn,
     TablePolicy,
 };
+use crate::db::{AllTenantsTx, EveryTenant, InTenant, TenantTx, Tx};
 use crate::error::Error;
 use crate::tenancy::{OrgId, TenantId};
 use crate::transfer::{TableKind, TenantTables, tenant_is};
@@ -197,6 +198,46 @@ impl Policies {
             refusals.extend(check.refusals(context).await?);
         }
         Ok(refusals)
+    }
+
+    /// What the modules tell the operator about split `context`, in registration order.
+    pub(crate) async fn split_warnings(
+        &self,
+        context: &super::RelocationContext,
+    ) -> Result<Vec<super::RelocationWarning>, Error> {
+        let mut warnings = Vec::new();
+        for check in self.checks.iter().filter(|_| context.kind() == RelocationKind::Split) {
+            warnings.extend(check.split_warnings(context).await?);
+        }
+        Ok(warnings)
+    }
+
+    /// Asks the modules for the rows a split does not bring by itself ([`super::RelocationCheck::complete_split`]), in the
+    /// copy transaction `target`, which is handed back. An error drops it: nothing is written.
+    pub(super) async fn complete_split(
+        &self,
+        context: &super::RelocationContext,
+        target: AllTenantsTx,
+    ) -> Result<AllTenantsTx, Error> {
+        let created = within(target, context.target_tenant());
+        for check in &self.checks {
+            check.complete_split(context, &created).await?;
+        }
+        Ok(Tx { transaction: created.transaction, access: EveryTenant })
+    }
+
+    /// Asks the modules what must stay at the source tenant of a split ([`super::RelocationCheck::keep_on_split`]), in the
+    /// clean transaction `source`, which is handed back.
+    pub(super) async fn keep_on_split(
+        &self,
+        context: &super::RelocationContext,
+        source: AllTenantsTx,
+    ) -> Result<AllTenantsTx, Error> {
+        let kept = within(source, context.source_tenant());
+        for check in &self.checks {
+            check.keep_on_split(context, &kept).await?;
+        }
+        Ok(Tx { transaction: kept.transaction, access: EveryTenant })
     }
 
     /// Declares the change tables of offline sync (`<module>_changes`).
@@ -417,6 +458,11 @@ impl Policies {
         }
         Ok(resolved)
     }
+}
+
+// Module chỉ thấy khách của nó: cùng transaction, handle lọc theo khách đó thay cho handle mọi khách.
+fn within(all: AllTenantsTx, tenant: TenantId) -> TenantTx {
+    Tx { transaction: all.transaction, access: InTenant(tenant.as_uuid(), false) }
 }
 
 struct Resolver<'a> {

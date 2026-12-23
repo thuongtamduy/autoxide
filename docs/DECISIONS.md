@@ -1157,14 +1157,22 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   vượt MFA mới bật). Gỡ chọn lọc cần chứng minh bằng chính yếu tố thứ hai hay quyền quản trị.
 - **Đổi email báo địa chỉ cũ** kèm link "không phải tôi" 7 ngày: báo thì email về địa chỉ cũ, khoá mọi cửa vào (trừ yếu tố
   thứ hai), gửi mail đặt lại tới đó. Vì: kẻ biết mật khẩu đổi email thì chủ mất cả đường đặt lại.
-- **Chống chiếm trước (pre-hijacking):** tài khoản tự đăng ký mang dấu `auth_pending_registration`. Lần xác minh email
-  đầu mà không kèm phiên còn sống của chính tài khoản → chủ hộp thư nhận tài khoản (`UserService::lock_out_in`: gỡ mọi
-  cửa vào, gửi link đặt mật khẩu); link đăng nhập và đặt lại mật khẩu cũng vậy. Chưa xác minh thì không bật TOTP /
-  passkey / liên kết OIDC; xác nhận email mới cần đăng nhập. Đăng ký bỏ dở bị xoá sau
-  `AUTOXIDE_AUTH_UNVERIFIED_SIGNUP_DAYS` (mặc định 7) nếu chưa xác minh, chưa đăng nhập, không role.
-  Tài khoản do quản trị viên / người vận hành (CLI) tạo vẫn bật được TOTP / passkey khi chưa xác minh email. Vì: chiếm
-  trước cần kẻ gian tự đăng ký bằng email của nạn nhân; tài khoản do người có quyền tạo thì email do người đó chọn, không
-  có kẻ chiếm trước. Chặn ở đây thì quản trị viên đầu tiên (email chưa xác minh, role `admin` đòi MFA, có thể chưa có
+- **Chống chiếm trước (pre-hijacking):** lần xác minh email đầu của MỌI tài khoản mà không kèm phiên còn sống của chính
+  nó → chủ hộp thư nhận tài khoản (`pending_registration::claim_unverified_in`: gỡ mọi cửa vào đặt trước, gửi link đặt mật
+  khẩu); link đăng nhập cũng vậy, và đặt lại mật khẩu với tài khoản tự đăng ký. Xác nhận email mới cần đăng nhập. Áp cho cả tài khoản quản trị viên
+  tạo và tài khoản sang khi gộp khách (23/12/2026, do AI chọn). Vì: người tạo tài khoản biết mật khẩu mà chủ hộp thư
+  không đặt, và email đã xác minh là điều kiện để nhà cung cấp đăng nhập tự liên kết. Một luật cho mọi tài khoản thì
+  không cần cột đánh dấu nguồn gốc. Giá: mở link khi chưa đăng nhập thì đặt lại mật khẩu qua thư, và mất cả API key, client
+  OAuth, token SCIM người đó tạo, vai người cấu hình nhà cung cấp, số điện thoại, xác thực danh tính, quyền tạm — nên thư
+  xác minh khuyên mở link khi đang đăng nhập. Đặt lại mật khẩu của tài khoản không tự đăng ký giữ như cũ.
+  Yếu tố thứ hai: của tài khoản tự đăng ký thì gỡ hết; của tài khoản khác thì giữ TOTP, và passkey là yếu tố thứ hai duy
+  nhất của role đòi MFA thì từ chối, đòi đăng nhập (`auth.verification_sign_in_required`) — cùng lý do với mục trên. Cũng
+  từ chối khi khách bật `auth.sso_only` mà tài khoản đang liên kết, hay là người cấu hình, một nhà cung cấp đang bật: gỡ thì không còn đường vào. Giới
+  hạn: TOTP giữ lại không phải của chủ thì nhờ quản trị viên tắt MFA.
+  Tài khoản tự đăng ký mang dấu `auth_pending_registration`: chưa xác minh thì không bật TOTP / passkey / liên kết OIDC;
+  đăng ký bỏ dở bị xoá sau `AUTOXIDE_AUTH_UNVERIFIED_SIGNUP_DAYS` (mặc định 7) nếu chưa xác minh, chưa đăng nhập, không
+  role. Tài khoản do quản trị viên / người vận hành (CLI) tạo vẫn bật được TOTP / passkey khi chưa xác minh email. Vì:
+  email do người có quyền chọn. Chặn ở đây thì quản trị viên đầu tiên (email chưa xác minh, role `admin` đòi MFA, có thể chưa có
   SMTP) không bật được MFA nên không dùng được permission nào — khoá chết bản cài mới.
 - **Cấp credential kiểm lại điều vừa chứng minh dưới khoá dòng người dùng** trong transaction cấp (`session/service/
   proof.rs`, `lock_grant`); cửa vào bền (duyệt client OAuth / MCP, tạo / duyệt API key, tự liên kết nhà cung cấp đăng
@@ -2154,7 +2162,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}` với `by_org`, `follow` (mọi tầng, cả bảng nối),
   `referenced`, `copy_on_split`, `stay`, `ephemeral`, `one_per_tenant`, `one_per_tenant_combined`, `access_scoped`,
   `sealed`, `sealed_when`; testkit `relocation_violations`, `TestApp::{split_tenant, merge_tenant}`. Còn thử nghiệm:
-  `table` / `TablePolicy`, `custom`, `handled_by`, `merge_remap`, `RelocationCheck` (cả `narrow`), `SwitchHook` (lộ database hay ngữ
+  `table` / `TablePolicy`, `custom`, `handled_by`, `merge_remap`, `RelocationCheck` (cả `narrow`, `complete_split`, `keep_on_split`), `SwitchHook` (lộ database hay ngữ
   cảnh của lượt, hình dạng còn đổi).
   Giới hạn: `follow` một cha và theo `id`; bảng `referenced` từ nhiều bảng thì khai `copy_on_split`.
 - **Gộp khách không mang cài đặt khách** (23/12/2026, do AI chọn): không dòng `kernel_tenant_settings` nào của
@@ -2179,6 +2187,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     Giới hạn: bản ghi khách nhận đã chia sẻ đích danh cho người đó mở lại khi họ có lại permission. Xác thực danh tính vẫn đi theo tài khoản (không phải cách đăng nhập; mục "Xác thực tài khoản").
   - Tài khoản mới với khách nhận: email thành chưa xác minh, danh tính liên kết ở nhà cung cấp hai khách cùng có không
     sang. Vì: cả hai là lời của khách bị gộp; khách nhận chỉ tin sau khi chính người đó xác nhận lại.
+    Mật khẩu, passkey vẫn sang và dùng được, để không ai mất đường vào; ai chứng minh giữ hộp thư mà không đăng nhập thì
+    nhận tài khoản và chúng bị gỡ (mục "Chống chiếm trước").
     Giới hạn: tới lúc đó, luật "bật yếu tố thứ hai đầu tiên phải chứng minh giữ hộp thư" không áp cho họ.
   - Nhà cung cấp đăng nhập mới với khách nhận: sang ở trạng thái tắt, role mặc định trao trong nhánh; kế hoạch nêu tên và
     số người chỉ đăng nhập được bằng nó.
@@ -2194,6 +2204,23 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   báo), hạng thử nghiệm, ở kế hoạch, cuối bước đóng băng và ngay trước khi chép (hai khách đang đóng băng nên cùng câu
   trả lời). Câu trả lời sai (bảng, cột không có; bỏ lại dòng luật bắt giữ) là lỗi, không bỏ qua: chưa chép gì nên lượt
   `failed`, hai khách phục vụ lại.
+- **Tách khách giữ mọi lệnh cấm đang áp, ở cả hai khách** (23/12/2026, do AI chọn): lệnh cấm áp cho cả khách dù giữ ở nút
+  nào, còn membership đi theo nút. Người có membership ở cả hai bên: lệnh cấm giữ ngoài nhánh được ghi thêm cho khách mới,
+  lệnh cấm giữ trong nhánh được giữ lại ở khách nguồn, ở một nút người đó đã có membership (không ai thêm nút nào). Role
+  vừa cho vừa cấm: chỉ phần cấm, trong role `<role>-bans`. Kế hoạch nêu số và tên role (`auth.split_bans_carried`,
+  `auth.split_bans_kept`).
+  Vì: không có nó thì tách khách là bỏ cấm. Không mang cả role vừa cho vừa cấm: phần cho chưa chắc có hiệu lực ở bên kia.
+  Không chặn lượt tách: đã có cách giữ đúng phần cấm. Gộp lại: dòng thêm giữ ID membership cũ, role `-bans` có ID suy từ
+  role gốc (hai nhánh tách từ một khách rồi cùng gộp về không trùng tên); lệnh cấm khách nhận đang áp cho chính người đó
+  không chặn lượt gộp.
+  Người chỉ có membership trong nhánh thì khách nguồn không giữ lệnh cấm: họ không còn quyền gì ở đó. Gộp lại không bị
+  chặn: `auth.merge_ban_spreads` chỉ xét người đang có membership ở khách nhận.
+  Kernel: `RelocationCheck::complete_split` (transaction chép), `keep_on_split` (transaction dọn, trước khi xoá) và
+  `split_warnings`, hạng thử nghiệm, hỏi cả khi `applies` trả `false` cho lượt tách để bước đóng băng không đọc thêm.
+- **Tách khách chép nhà cung cấp đăng nhập ở nguyên trạng thái bật** (23/12/2026, do AI chọn): kế hoạch nêu tên TỪNG cái
+  đang bật (`auth.split_providers_on`), nói rõ bên quản nó vẫn đưa được người vào khách mới; `docs/OPERATIONS.md` ghi việc
+  rà lại sau khi tách. Vì: tắt thì nhân sự nhánh chỉ đăng nhập bằng nó mất đường vào ngay lúc tách. Khác lượt gộp (sang ở
+  trạng thái tắt): khách mới chính là nhánh đang dùng nó, không ai ở khách mới bị thêm một đường vào lạ.
 - **Bảng một dòng mỗi khách khi gộp** (22/12/2026, do AI chọn): khách nhận chưa có dòng thì dòng sang; hai bên cùng có
   thì giữ dòng khách nhận và bỏ dòng khách bị gộp cùng dòng con (kế hoạch báo `drop`, cảnh báo
   `relocation_rows_dropped`), hoặc module gộp bằng hook `CombineRow`. Bên nào đã có dòng ghi ở cuối bước đóng băng

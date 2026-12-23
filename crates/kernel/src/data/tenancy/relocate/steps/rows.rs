@@ -82,6 +82,9 @@ impl TenantRelocations {
             super::super::shares::end_unit_shares(&target, context).await?;
             super::super::combine::mark(&target, context, run, &copied).await?;
         }
+        // Tách: module ghi thêm thứ dòng của nhánh không mang theo (lệnh cấm giữ ở nút trên), cùng transaction. Lỗi thì lượt
+        // dừng ở `frozen` và chạy lại được, như lỗi khác của bước chép khi tách.
+        let target = if merge { target } else { policies.complete_split(context, target).await? };
         let transaction = &target.transaction;
         // Dòng thay đổi chép sang giữ ID cũ hơn con trỏ của thiết bị (và bản ghi lâu không sửa không còn dòng nào): mốc
         // "đồng bộ lại từ đầu" cho khách nhận ở MỌI bảng đồng bộ, bảng đi theo cách nào cũng vậy (`sync::relocation`),

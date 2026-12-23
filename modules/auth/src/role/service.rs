@@ -47,7 +47,7 @@ pub(crate) use scim_grants::{ScimLink, ScimTarget, forget_scim_grants};
 /// Role đã kiểm: tên, mô tả, permission cấp (kèm độ sâu) và permission cấm.
 type CheckedRole = (String, String, RoleRules);
 
-const NAME_MAX_LENGTH: usize = 64;
+pub(crate) const NAME_MAX_LENGTH: usize = 64;
 const DESCRIPTION_MAX_LENGTH: usize = 500;
 /// Đủ cho mọi permission của một hệ thống lớn; chặn danh sách khổng lồ.
 const MAX_PERMISSIONS: usize = 1000;

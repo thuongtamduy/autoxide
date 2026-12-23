@@ -438,9 +438,9 @@ impl OidcService {
             Some(user) => {
                 // Một trong hai phía chưa xác minh: không gộp (ai đó dựng sẵn tài khoản bằng email
                 // của người khác, hay nhà cung cấp cho đặt email tuỳ ý). Phía tài khoản, `email_verified_at` có nghĩa là
-                // người giữ hộp thư đang giữ tài khoản: lần xác minh đầu của tài khoản tự đăng ký không kèm phiên của
-                // chính nó, link đăng nhập và đặt lại mật khẩu đều gỡ mọi cửa vào người đăng ký đặt trước
-                // (`verify::claim_pending_in`); đổi email chỉ xác nhận được khi đang đăng nhập tài khoản đó.
+                // người giữ hộp thư đang giữ tài khoản: lần xác minh đầu không kèm phiên của chính tài khoản, link đăng
+                // nhập, và đặt lại mật khẩu của tài khoản tự đăng ký, đều gỡ mọi cửa vào đặt trước đó
+                // (`pending_registration::claim_unverified_in`); đổi email chỉ xác nhận được khi đang đăng nhập tài khoản đó.
                 // Nhà cung cấp do người quyền thấp hơn chủ tài khoản cấu hình: không tự gộp
                 // — chủ tài khoản đăng nhập rồi tự liên kết.
                 if !external.email_verified

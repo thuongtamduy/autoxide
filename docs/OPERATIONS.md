@@ -711,10 +711,35 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
 - What moves is declared per module ([`Manifest::relocation`](MODULE_GUIDE.md#splitting-and-merging-tenants)): unit-less personal data stays on split, moves on merge;
   staff with a role in the branch are copied; sessions, subscriptions and counters stay.
 - `--reason` is required (a transfer between controllers may need a legal basis); kept in the run and the audit log.
+- On a merge the rows of a table with action `stay` are deleted with the merged tenant. Among them are the addresses its
+  mail is not sent to (`mail_bounces`: complaints, blocks set by hand): list them with `GET /api/v1/mail/bounces` before,
+  and block again at the receiving tenant those that must get no mail.
 - Resume: `autoxide tenant split --resume <id>` (or `merge`); `autoxide tenant relocation-status <id>`.
 - API: `POST /api/v1/kernel/relocations` (`kernel.tenants.relocate`; dry run unless `"dry_run": false`; follow
   `GET …/relocations/{id}`). A tenant's administrators ask with `POST /api/v1/kernel/tenant/relocation-requests`
   (`kernel.relocations.request`); staff run it with `"request_id"`.
+
+#### After a split
+
+The dry run lists the first two as warnings.
+
+- **Sign-in providers** (`auth.split_providers_on`, every one by name). The new tenant gets a copy of each, turned on or
+  off as it was, so that the people of the branch keep their way in. Whoever runs a provider that is on can still sign
+  people in to the new tenant: into accounts linked to it and, where it may create accounts, into new ones. An
+  administrator of the new tenant reviews each one (`GET /api/v1/auth/oidc-providers`), then turns off or deletes what
+  the new tenant does not trust. First make sure that the people who only sign in through it have another way (a password,
+  a passkey, the new tenant's own provider).
+- **Bans** (`auth.split_bans_carried`, `auth.split_bans_kept`). A ban binds a person in the whole tenant, whatever unit
+  they hold it at. So for people with a role on both sides, a ban held outside the branch comes too, and one held in the
+  branch also stays, each at a unit where the person already has a role. From a role that also allows something only the
+  bans do so, as the role `<role>-bans`. Take the role from a person to lift the ban (after merging
+  back, the `<role>-bans` role too).
+- **An administrator.** The role `admin` is held at the root unit of the old tenant only, so nobody has it at the new one:
+  `autoxide user create --tenant <slug> --email … --name … --admin`.
+- **Settings** of the old tenant, and those set at a unit above the branch, do not come. Set again the ones that restrict
+  sign-in first (`auth.sso_only`, `auth.require_mfa`…).
+- API keys of the branch stop working (a key names its tenant), and webhooks, record shares, delegations and SCIM
+  connections stay with the old tenant: set up again what the new one needs.
 
 #### Before a merge
 
@@ -730,7 +755,7 @@ names all of it:
 | `auth.merge_role_changes_left_out` | Roles both tenants have keep the receiving tenant's permissions, activation rules and two-step sign-in |
 | `auth.merge_providers_off` | Sign-in providers come turned off. Before the merge ask the people counted in brackets to set a password or a passkey, or review the provider and turn it on after the merge |
 | `auth.merge_identities_left_out` | Links to providers both tenants have do not come: the people counted set a password from a reset email, then link the provider again |
-| `auth.merge_emails_unverified` | Accounts only the merged tenant has get no notifications by email, and no provider links to them, until they confirm their email again: `POST /api/v1/auth/users/{id}/email/verification` sends the message |
+| `auth.merge_emails_unverified` | Accounts only the merged tenant has get no notifications by email, and no provider links to them, until they confirm their email again: `POST /api/v1/auth/users/{id}/email/verification` sends the message. They still sign in as before. Ask them to open the link while signed in: opened without a sign-in it proves only the mailbox, so the password, passkeys, linked sign-ins, phone and identity check the account came with are removed and an email lets the person choose a new password |
 | `auth.merge_sso_only` | The receiving tenant has `auth.sso_only`: staff only the merged tenant has cannot sign in until they confirm their email, then sign in through its provider |
 | `auth.merge_sign_in_kept` | Accounts both tenants have keep the receiving tenant's password, passkeys, authenticator app, linked sign-ins and phone |
 | `auth.merge_accounts_locked` | Such an account turned off at the merged tenant comes without its roles there; one turned off at the receiving tenant stays off: turn it on if the person should work there |
@@ -743,7 +768,8 @@ names all of it:
 
 Two blockers need work at the merged tenant first: `auth.merge_ban_lost` (move what the named roles forbid into a new role
 without permissions, held by the same people, or take from them the roles that allow it) and `auth.merge_ban_spreads`
-(take the named roles from accounts the receiving tenant also has, together with the roles that allow what they forbid). Everyone signs in again, apps register again for push notifications, and API keys of the
+(take the named roles from accounts that have a role at the receiving tenant, together with the roles that allow what they forbid). A
+ban the receiving tenant already applies to the same person blocks nothing. Everyone signs in again, apps register again for push notifications, and API keys of the
 merged tenant stop working: create new ones.
 
 **Rows attached to a unit outside the tree** (written by older versions) answer 403 / 404 when opened. List and fix:

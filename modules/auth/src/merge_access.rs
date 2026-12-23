@@ -13,7 +13,9 @@
 //! - Tài khoản hai khách cùng có: giữ cách đăng nhập của khách nhận, không nhận thêm gì. Khách bị gộp đã khoá nó thì
 //!   membership của nó không sang: nhánh đã khoá người đó.
 //! - Tài khoản chỉ khách bị gộp có: email thành chưa xác minh. "Đã xác minh" là lời của khách bị gộp; tin nó thì nhà cung
-//!   cấp đăng nhập của khách nhận tự liên kết người thật vào một tài khoản người khác dựng sẵn bằng email của họ.
+//!   cấp đăng nhập của khách nhận tự liên kết người thật vào một tài khoản người khác dựng sẵn bằng email của họ. Mật khẩu
+//!   và passkey sang cùng; ai chứng minh giữ hộp thư thì nhận tài khoản và chúng bị gỡ
+//!   (`pending_registration::claim_unverified_in`).
 //! - Nhà cung cấp đăng nhập chỉ khách bị gộp có: sang ở trạng thái tắt, trao role mặc định trong nhánh. Hai khách cùng
 //!   có: danh tính liên kết ở khách bị gộp không sang, vì khách đó đổi được nơi xác nhận chúng.
 //! - Lời mời đang chờ không sang: link của nó đã hết dùng được, và người mời được xét lại theo quyền ở khách nhận.
@@ -22,26 +24,25 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Realm, Scope};
-use autoxide_kernel::db::{Queries as _, TenantLatest, count};
+use autoxide_kernel::db::{Queries as _, TenantLatest, TenantTx, count};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::tenancy::{
-    Narrowed, NarrowedValue, RelocationCheck, RelocationContext, RelocationKind,
+    Narrowed, NarrowedValue, RelocationCheck, RelocationContext, RelocationKind, RelocationWarning,
 };
 use uuid::Uuid;
 
 use crate::delegation::DelegationRow;
 use crate::guardrail::GuardrailService;
 use crate::invitation::InvitationRow;
-use crate::oidc::identity::IdentityRow;
-use crate::oidc::provider::ProviderRow;
-use crate::passkey::entity::PasskeyRow;
+use crate::merge_providers::narrow_providers;
 use crate::policy::TenantPolicy;
 use crate::role::activation::ActivationRuleRow;
 use crate::role::entity::{RolePermissionRow, RoleRow, UserRoleRow};
 use crate::role::service::DENY;
 use crate::scim::entity::{ScimMappingRow, ScimTokenRow};
 use crate::service_account::merge_cap::MergeCap;
+use crate::split_access::denied_to;
 use crate::user::entity::{PERSON, UserRow, realm_str};
 
 /// Tối đa từng này tên trong một câu của kế hoạch.
@@ -80,10 +81,10 @@ struct Roles {
     dropped_names: BTreeMap<String, Vec<String>>,
     /// Permission ở độ sâu `own` mà role cho, với role mà membership sang.
     own: HashMap<Uuid, Vec<String>>,
-    /// Role mà lệnh cấm của khách bị gộp không còn áp sau khi gộp.
-    unbanned: Vec<Uuid>,
-    /// Role có lệnh cấm mà membership sang.
-    banning: Vec<Uuid>,
+    /// Permission mà role cấm ở khách bị gộp và không còn cấm sau khi gộp.
+    unbanned: HashMap<Uuid, Vec<String>>,
+    /// Permission mà role cấm, với role mà membership sang.
+    banning: HashMap<Uuid, Vec<String>>,
     names: HashMap<Uuid, String>,
 }
 
@@ -96,12 +97,12 @@ impl Roles {
 }
 
 /// Câu chỉ chọn một cột trả các bộ một phần tử.
-fn ids(rows: Vec<(Uuid,)>) -> impl ExactSizeIterator<Item = Uuid> {
+pub(crate) fn ids(rows: Vec<(Uuid,)>) -> impl ExactSizeIterator<Item = Uuid> {
     rows.into_iter().map(|(id,)| id)
 }
 
 /// `a, b, c and 4 more`.
-fn list(items: impl IntoIterator<Item = String>) -> String {
+pub(crate) fn list(items: impl IntoIterator<Item = String>) -> String {
     let mut items: Vec<String> = items.into_iter().collect();
     let more = items.len().saturating_sub(NAMED);
     items.truncate(NAMED);
@@ -177,8 +178,9 @@ impl MergeAccess {
             if wide {
                 roles.wide.push(role.id);
             } else {
-                if bans(after).next().is_some() {
-                    roles.banning.push(role.id);
+                let banned: Vec<String> = bans(after).map(str::to_owned).collect();
+                if !banned.is_empty() {
+                    roles.banning.insert(role.id, banned);
                 }
                 let own: Vec<String> = after
                     .iter()
@@ -192,8 +194,12 @@ impl MergeAccess {
             }
             // Lệnh cấm còn áp cho người giữ role: định nghĩa ở khách nhận có nó, và membership sang.
             let banned: HashSet<&str> = bans(after).filter(|_| !wide).collect();
-            if bans(their_rows).any(|permission| !banned.contains(permission)) {
-                roles.unbanned.push(role.id);
+            let lost: Vec<String> = bans(their_rows)
+                .filter(|permission| !banned.contains(permission))
+                .map(str::to_owned)
+                .collect();
+            if !lost.is_empty() {
+                roles.unbanned.insert(role.id, lost);
             }
             roles.names.insert(role.id, role.name);
         }
@@ -278,45 +284,6 @@ async fn shared_accounts(context: &RelocationContext) -> Result<SharedAccounts, 
     Ok(shared)
 }
 
-/// Nhà cung cấp đăng nhập của khách bị gộp: những cái chỉ khách đó có, rồi những cái khách nhận cũng có.
-async fn providers(
-    context: &RelocationContext,
-) -> Result<(Vec<ProviderRow>, Vec<ProviderRow>), Error> {
-    let theirs = context.source_latest().find::<ProviderRow>().all().await?;
-    let ours =
-        context.target_latest().find::<ProviderRow>().select((ProviderRow::ID,)).all().await?;
-    let ours: HashSet<Uuid> = ids(ours).collect();
-    Ok(theirs.into_iter().partition(|row| !ours.contains(&row.id)))
-}
-
-/// Từng nhà cung cấp trong `rows` kèm số người (không kể tài khoản `shared`, đang mở) mất đường đăng nhập khi nó không
-/// dùng được: không mật khẩu, không passkey. Bỏ nhà cung cấp không ai dựa vào khi `unused` là `false`.
-async fn relying(
-    context: &RelocationContext,
-    rows: &[ProviderRow],
-    shared: &[Uuid],
-    unused: bool,
-) -> Result<Vec<String>, Error> {
-    let merged = context.source_latest();
-    let mut named = Vec::new();
-    for row in rows {
-        let through = merged.sub(IdentityRow::USER_ID).filter(IdentityRow::PROVIDER_ID.eq(row.id));
-        let people = merged
-            .find::<UserRow>()
-            .filter(UserRow::PASSWORD_HASH.is_null())
-            .filter(UserRow::DISABLED_AT.is_null())
-            .filter(UserRow::ID.in_sub(through))
-            .filter(!UserRow::ID.in_sub(merged.sub(PasskeyRow::USER_ID)))
-            .filter(!UserRow::ID.is_in(shared.iter().copied()))
-            .count()
-            .await?;
-        if people > 0 || unused {
-            named.push(format!("`{}` ({people})", row.slug));
-        }
-    }
-    Ok(named)
-}
-
 #[autoxide_kernel::async_trait]
 impl RelocationCheck for MergeAccess {
     fn applies(&self, kind: RelocationKind) -> bool {
@@ -337,12 +304,28 @@ impl RelocationCheck for MergeAccess {
             .filter(!UserRoleRow::ROLE_ID.is_in(roles.wide.iter().copied()));
         let unbanned = merged
             .find::<UserRoleRow>()
-            .filter(UserRoleRow::ROLE_ID.is_in(roles.unbanned.iter().copied()))
+            .filter(UserRoleRow::ROLE_ID.is_in(roles.unbanned.keys().copied()))
             .filter(UserRoleRow::USER_ID.in_sub(still_members))
-            .select((UserRoleRow::ROLE_ID,))
-            .group_by(UserRoleRow::ROLE_ID)
+            .select((UserRoleRow::USER_ID, UserRoleRow::ROLE_ID))
             .all()
             .await?;
+        // Lệnh cấm khách nhận đang áp cho chính người đó (membership ở nút trên từ trước lần tách, `split_access.rs`) thì
+        // không mất, cũng không lan.
+        let shared = shared_accounts(context).await?;
+        let kept = denied_to(&context.target_latest(), &shared.all).await?;
+        let changes = |held: Vec<(Uuid, Uuid)>, bans: &HashMap<Uuid, Vec<String>>| {
+            held.into_iter()
+                .filter(|(user, role)| {
+                    let here = kept.get(user);
+                    bans.get(role)
+                        .into_iter()
+                        .flatten()
+                        .any(|permission| here.is_none_or(|here| !here.contains(permission)))
+                })
+                .map(|(_, role)| role)
+                .collect::<BTreeSet<Uuid>>()
+        };
+        let unbanned = changes(unbanned, &roles.unbanned);
         if !unbanned.is_empty() {
             refusals.push(
                 Error::conflict(
@@ -353,28 +336,37 @@ impl RelocationCheck for MergeAccess {
                      people and remove it from these roles; or take from these people the roles that allow it. Then \
                      plan the merge again.",
                 )
-                .with_param("roles", roles.named(ids(unbanned))),
+                .with_param("roles", roles.named(unbanned)),
             );
         }
-        let shared = shared_accounts(context).await?;
+        // Tài khoản không có membership nào ở khách nhận thì không có gì ở đó để bị cấm (nhánh vừa tách trở về).
+        let working: Vec<Uuid> = context
+            .target_latest()
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.is_in(shared.all.iter().copied()))
+            .select((UserRoleRow::USER_ID,))
+            .group_by(UserRoleRow::USER_ID)
+            .all()
+            .await
+            .map(|rows| ids(rows).collect())?;
         let banned = merged
             .find::<UserRoleRow>()
-            .filter(UserRoleRow::ROLE_ID.is_in(roles.banning.iter().copied()))
-            .filter(UserRoleRow::USER_ID.is_in(shared.all))
-            .select((UserRoleRow::ROLE_ID,))
-            .group_by(UserRoleRow::ROLE_ID)
+            .filter(UserRoleRow::ROLE_ID.is_in(roles.banning.keys().copied()))
+            .filter(UserRoleRow::USER_ID.is_in(working))
+            .select((UserRoleRow::USER_ID, UserRoleRow::ROLE_ID))
             .all()
             .await?;
+        let banned = changes(banned, &roles.banning);
         if !banned.is_empty() {
             refusals.push(
                 Error::conflict(
                     "auth.merge_ban_spreads",
-                    "The roles {roles} forbid permissions and are held at the merged tenant by accounts the \
-                     receiving tenant also has: a ban applies across the whole tenant, so it would lock those \
+                    "The roles {roles} forbid permissions and are held at the merged tenant by accounts that \
+                     have a role at the receiving tenant: a ban applies across the whole tenant, so it would lock those \
                      people out there too. At the merged tenant take these roles from them, together with the roles \
                      that allow what these forbid, then plan the merge again.",
                 )
-                .with_param("roles", roles.named(ids(banned))),
+                .with_param("roles", roles.named(banned)),
             );
         }
         Ok(refusals)
@@ -432,6 +424,29 @@ impl RelocationCheck for MergeAccess {
             );
         }
         Ok(narrowed)
+    }
+
+    async fn split_warnings(
+        &self,
+        context: &RelocationContext,
+    ) -> Result<Vec<RelocationWarning>, Error> {
+        crate::split_access::warnings(context).await
+    }
+
+    async fn complete_split(
+        &self,
+        context: &RelocationContext,
+        created: &TenantTx,
+    ) -> Result<(), Error> {
+        crate::split_access::carry_bans(context, created).await
+    }
+
+    async fn keep_on_split(
+        &self,
+        context: &RelocationContext,
+        source: &TenantTx,
+    ) -> Result<(), Error> {
+        crate::split_access::keep_bans(context, source).await
     }
 }
 
@@ -676,7 +691,9 @@ async fn narrow_accounts(
                     "{} account(s) only the merged tenant has come with their email unverified. Until the person \
                      confirms the address again (an administrator sends a verification email with `POST \
                      /api/v1/auth/users/{{id}}/email/verification`), they get no notifications by email and a \
-                     sign-in provider of the receiving tenant does not link to them.",
+                     sign-in provider of the receiving tenant does not link to them. Ask them to open the link while \
+                     signed in: opened without a sign-in, it removes the password, passkeys, linked sign-ins, phone and \
+                     identity check the account came with, and an email lets the person choose a new password.",
                     verified.len()
                 ),
             )
@@ -716,52 +733,4 @@ async fn place_memberships(
             placed.into_iter().map(|row| row.id),
         )
         .leave_out("auth_user_role", "id", twice.into_iter().map(|row| row.id)))
-}
-
-async fn narrow_providers(
-    context: &RelocationContext,
-    shared: &[Uuid],
-    narrowed: Narrowed,
-) -> Result<Narrowed, Error> {
-    let (new, known) = providers(context).await?;
-    let keys = |rows: &[ProviderRow]| rows.iter().map(|row| row.id).collect::<Vec<Uuid>>();
-    // Chỉ nhà cung cấp trao role mặc định mới có nút mặc định (hai trường đi cùng nhau).
-    let unplaced: Vec<Uuid> = new
-        .iter()
-        .filter(|row| row.default_role_id.is_some() && row.default_org_id.is_none())
-        .map(|row| row.id)
-        .collect();
-    let branch = NarrowedValue::Uuid(context.merged_root().as_uuid());
-    let mut narrowed = narrowed
-        .write("auth_oidc_provider", "enabled", NarrowedValue::Bool(false), keys(&new))
-        .write("auth_oidc_provider", "default_org_id", branch, unplaced)
-        .leave_out("auth_identity", "provider_id", keys(&known));
-    let on: Vec<ProviderRow> = new.into_iter().filter(|row| row.enabled).collect();
-    let closed = relying(context, &on, shared, true).await?;
-    if !closed.is_empty() {
-        narrowed = narrowed.warn(
-            "auth_oidc_provider",
-            "auth.merge_providers_off",
-            format!(
-                "Sign-in providers of the merged tenant come turned off: {}. In brackets: people without a password \
-                 or a passkey, who cannot sign in until an administrator of the receiving tenant reviews the \
-                 provider (its default role included) and turns it on, or they set a password from a reset email.",
-                list(closed)
-            ),
-        );
-    }
-    let unlinked = relying(context, &known, shared, false).await?;
-    if !unlinked.is_empty() {
-        narrowed = narrowed.warn(
-            "auth_identity",
-            "auth.merge_identities_left_out",
-            format!(
-                "Accounts only the merged tenant has are no longer linked to the sign-in providers both tenants \
-                 have: {}. In brackets: people without a password or a passkey, who set one from a reset email and \
-                 can then link the provider again.",
-                list(unlinked)
-            ),
-        );
-    }
-    Ok(narrowed)
 }

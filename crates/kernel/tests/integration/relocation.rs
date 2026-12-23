@@ -29,6 +29,7 @@ mod provision_target;
 mod remap;
 mod sealed;
 mod shop;
+mod split_rows;
 mod tools;
 mod trash;
 mod undeclared;

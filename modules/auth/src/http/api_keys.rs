@@ -728,11 +728,12 @@ mod tests {
                 let claim = async {
                     let transaction = services.tenant.db().begin_write().await.unwrap();
                     crate::user::lock_row_in(&transaction, root.id).await.unwrap();
-                    let claimed = crate::pending_registration::claim_pending_in(
+                    let claimed = crate::pending_registration::claim_unverified_in(
                         &services.users,
                         &services.tenant,
                         &transaction,
                         root.id,
+                        None,
                     )
                     .await
                     .unwrap();
@@ -740,7 +741,7 @@ mod tests {
                     claimed
                 };
                 let ((status, _, answer), claimed) = tokio::join!(create, claim);
-                assert!(claimed, "lần {round}: chủ hộp thư phải nhận được tài khoản");
+                assert_eq!(claimed, crate::pending_registration::Claim::Claimed, "lần {round}: chủ hộp thư phải nhận được tài khoản");
                 assert!(
                     matches!(
                         (status, answer["code"].as_str()),

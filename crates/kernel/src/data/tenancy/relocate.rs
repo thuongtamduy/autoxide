@@ -233,6 +233,17 @@ pub struct RelocationWarning {
     pub message: String,
 }
 
+impl RelocationWarning {
+    /// A warning about `table`. `code` starts with the module's name; `message` says what happens and what to do.
+    pub fn new(
+        table: impl Into<String>,
+        code: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        RelocationWarning { table: table.into(), code: code.into(), message: message.into() }
+    }
+}
+
 /// What happens to one table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[non_exhaustive]

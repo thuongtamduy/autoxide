@@ -8,7 +8,9 @@ use uuid::Uuid;
 
 use super::RelocationConflict;
 use super::RelocationKind;
+use super::RelocationWarning;
 use crate::database::Database;
+use crate::db::TenantTx;
 use crate::error::Error;
 use crate::tenancy::{OrgId, TenantContext, TenantId};
 
@@ -74,7 +76,8 @@ async fn has_module(database: &Database, module: &str) -> Result<bool, Error> {
 /// again.
 ///
 /// The same trait narrows what a merge brings ([`narrow`](Self::narrow)): a merge never widens access, recipients or
-/// ways to sign in at the receiving tenant.
+/// ways to sign in at the receiving tenant. And it completes what a split brings ([`complete_split`](Self::complete_split)):
+/// a restriction kept in a row outside the branch must not end for the people who go.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -100,6 +103,43 @@ pub trait RelocationCheck: Send + Sync {
     /// the last two ends the run as `failed` with nothing copied. Default: nothing.
     async fn narrow(&self, _context: &RelocationContext) -> Result<super::Narrowed, Error> {
         Ok(super::Narrowed::default())
+    }
+
+    /// Split only: what the operator should know about the module's rows at the new tenant, for the plan. Asked whatever
+    /// [`applies`](Self::applies) answers. Default: nothing.
+    async fn split_warnings(
+        &self,
+        _context: &RelocationContext,
+    ) -> Result<Vec<RelocationWarning>, Error> {
+        Ok(Vec::new())
+    }
+
+    /// Split only: writes the rows the new tenant needs beyond those its tables' policies bring. `created` is the new
+    /// tenant in the transaction of the copy step (never commit it), once every row the kernel copies is there; read the
+    /// source with [`source_latest`](RelocationContext::source_latest), which takes no writes by then. A copy that runs
+    /// again starts from an empty new tenant, so write as if it were the first time. An error stops the run at the copy
+    /// step with nothing written, to be run again. Asked whatever [`applies`](Self::applies) answers. Default: nothing.
+    async fn complete_split(
+        &self,
+        _context: &RelocationContext,
+        _created: &TenantTx,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+
+    /// Split only, the other side of [`complete_split`](Self::complete_split): keeps at the source tenant what must not
+    /// leave with the branch. `source` is the source tenant in the transaction of the clean step (never commit it), before
+    /// the rows that went are deleted: a row changed so that it no longer belongs to the branch stays, and new rows may be
+    /// written. [`moved`](RelocationContext::moved) still names a row that stays this way, so its files and audit entries go
+    /// with the branch: for such a row write a new one. Runs again after an interruption, then without the rows of the branch if they were already deleted. An
+    /// error stops the run at the clean step, to be run again. Asked whatever [`applies`](Self::applies) answers. Default:
+    /// nothing.
+    async fn keep_on_split(
+        &self,
+        _context: &RelocationContext,
+        _source: &TenantTx,
+    ) -> Result<(), Error> {
+        Ok(())
     }
 }
 

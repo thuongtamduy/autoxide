@@ -16,6 +16,7 @@ use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 
 mod access;
 mod one_row;
+mod people;
 mod settings;
 mod sync_and_control;
 mod templates;
@@ -33,18 +34,30 @@ async fn app(test: &TestDatabase) -> TestApp {
 
 /// Như [`app`], file và thư (`mail/*.eml`) nằm trong `dir`.
 async fn app_at(test: &TestDatabase, dir: &std::path::Path) -> TestApp {
+    app_placed(test, dir, &["spare"]).await
+}
+
+/// Như [`app_at`], các database `placements` nhận khách mới.
+async fn app_placed(test: &TestDatabase, dir: &std::path::Path, placements: &[&str]) -> TestApp {
     let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
+        .setting(
+            "AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL",
+            "https://app.example.com/verify?token={token}",
+        )
+        .setting("AUTOXIDE_AUTH_PASSWORD_RESET_URL", "https://app.example.com/reset?token={token}")
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
         .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
         // Máy nhận webhook của bài tách / gộp chạy trên 127.0.0.1, giao thức http.
         .setting("AUTOXIDE_WEBHOOKS_ALLOW_HTTP", "true")
         .setting("AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS", "true")
         .tenant("a")
-        .placement("spare")
         .user("platform", 1, &["kernel.tenants.relocate", "kernel.tenants.read"])
         .principal_in("a", "owner", Principal::with_all_permissions(Uuid::from_u128(2)));
+    for placement in placements {
+        builder = builder.placement(placement);
+    }
     builder = with_modules(builder);
     let app = builder.build().await.unwrap();
     app.skip_relocation_wait().unwrap();

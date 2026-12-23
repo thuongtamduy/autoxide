@@ -455,6 +455,7 @@ impl TenantRelocations {
             report.refusals.insert(0, error);
         }
         report.warnings.extend(narrowed);
+        report.warnings.extend(policies.split_warnings(&context).await?);
         report.warnings.extend(super::kernel_tables::settings_left_out(&tables, &context).await?);
         report.warnings.extend(super::shares::warnings(&tables, &context).await?);
         for (table, map) in &context.remaps().tables {

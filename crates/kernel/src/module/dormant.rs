@@ -353,6 +353,41 @@ impl crate::tenancy::RelocationCheck for CheckWhenInstalled {
             Ok(crate::tenancy::relocate::Narrowed::default())
         }
     }
+
+    async fn split_warnings(
+        &self,
+        context: &crate::tenancy::relocate::RelocationContext,
+    ) -> Result<Vec<crate::tenancy::relocate::RelocationWarning>, Error> {
+        if context.source_has_module(self.module).await? {
+            self.inner.split_warnings(context).await
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
+    async fn complete_split(
+        &self,
+        context: &crate::tenancy::relocate::RelocationContext,
+        created: &crate::db::TenantTx,
+    ) -> Result<(), Error> {
+        if context.source_has_module(self.module).await? {
+            self.inner.complete_split(context, created).await
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn keep_on_split(
+        &self,
+        context: &crate::tenancy::relocate::RelocationContext,
+        source: &crate::db::TenantTx,
+    ) -> Result<(), Error> {
+        if context.source_has_module(self.module).await? {
+            self.inner.keep_on_split(context, source).await
+        } else {
+            Ok(())
+        }
+    }
 }
 
 #[async_trait::async_trait]

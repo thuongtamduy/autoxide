@@ -96,6 +96,27 @@ pub(crate) async fn for_user_in<H: Handle<Access = InTenant>>(
         .await
 }
 
+/// Có nhà cung cấp đang bật mà tài khoản `user_id` liên kết, hay là người cấu hình: gỡ hai vai đó ở khách chỉ cho đăng nhập
+/// qua nhà cung cấp là khoá người đó ở ngoài.
+pub(crate) async fn needed_for_sso<H: Handle<Access = InTenant>>(
+    handle: &H,
+    user_id: Uuid,
+) -> Result<bool, Error> {
+    use super::provider::ProviderRow;
+    let linked: Vec<Uuid> =
+        for_user_in(handle, user_id).await?.into_iter().map(|row| row.provider_id).collect();
+    handle
+        .find::<ProviderRow>()
+        .filter(
+            autoxide_kernel::db::Cond::any()
+                .with(ProviderRow::ID.is_in(linked))
+                .with(ProviderRow::CONFIGURED_BY.eq(Some(user_id))),
+        )
+        .filter(ProviderRow::ENABLED.eq(true))
+        .exists()
+        .await
+}
+
 /// Danh tính mới nhận được từ nhà cung cấp (đã kiểm).
 pub(crate) struct External {
     pub subject: String,

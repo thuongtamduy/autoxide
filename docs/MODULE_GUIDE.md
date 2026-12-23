@@ -311,6 +311,13 @@ merge in `refusals` and say what to do first. `webhooks` and `auth` do this. `ep
 asked for the plan, at the end of the freeze step and by the copy, and must depend on the rows of the two tenants alone;
 an answer that does not fit the tables ends the run with nothing copied.
 
+**A split must not lift a restriction.** Rows travel by unit, so one that binds the people of the branch from outside it
+(a ban held at a unit above) stays behind. Write it for the new tenant in `RelocationCheck::complete_split`: it gets the
+new tenant's handle in the transaction of the copy, once the rows of the branch are there, and
+`RelocationContext::moved` tells which units and rows go. The other way round, `keep_on_split` keeps at the old tenant a
+restriction held in the branch, before the clean step deletes the branch's rows. `split_warnings` tells the operator in the
+plan. `auth` does all three.
+
 Two tenants that grew apart can hold the same built-in row under a unique name (an `admin` role): a merge would stop on a
 `unique` conflict. Declare `.merge_remap("x_roles", &[("x_members", "role_id")], hook)`: on a merge, the `MergeRemap`
 hook returns one-to-one `(merged tenant's id, receiving tenant's id)` pairs read from both tenants; the kernel does not
