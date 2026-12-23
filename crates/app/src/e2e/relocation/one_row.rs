@@ -4,7 +4,7 @@
 use super::*;
 use autoxide_kernel::tenancy::OrgId;
 
-async fn insert(database: &Database, table: &str, row: Vec<(&str, sea_orm::Value)>) {
+pub(super) async fn insert(database: &Database, table: &str, row: Vec<(&str, sea_orm::Value)>) {
     let (columns, values): (Vec<&str>, Vec<sea_orm::Value>) = row.into_iter().unzip();
     let insert = Query::insert()
         .into_table(Alias::new(table))
@@ -24,7 +24,12 @@ async fn support_mode(database: &Database, tenant: Uuid, mode: &str) {
     insert(database, "auth_support_policy", row).await;
 }
 
-async fn values(database: &Database, table: &str, column: &str, tenant: Uuid) -> Vec<String> {
+pub(super) async fn values<T: sea_orm::TryGetable>(
+    database: &Database,
+    table: &str,
+    column: &str,
+    tenant: Uuid,
+) -> Vec<T> {
     let select = Query::select()
         .column(Alias::new(column))
         .from(Alias::new(table))
@@ -70,7 +75,10 @@ async fn one_row_tables_of_core_modules_after_split_and_merge() {
             let org = OrgId::from_uuid(north);
             let moved = app.split_tenant("a", org, "a-north", "spare").await.unwrap();
             let spare = moved.database().clone();
-            assert_eq!(values(&spare, "notifications_branding", "brand_name", north).await, ["A"]);
+            assert_eq!(
+                values::<String>(&spare, "notifications_branding", "brand_name", north).await,
+                ["A"]
+            );
             assert_eq!(count(&spare, "auth_support_policy", ("tenant_id", north)).await, 0);
 
             let rename = Query::update()
@@ -82,8 +90,11 @@ async fn one_row_tables_of_core_modules_after_split_and_merge() {
             support_mode(&spare, north, "standing").await;
 
             app.merge_tenant("a-north", "a", OrgId::from_uuid(root)).await.unwrap();
-            assert_eq!(values(&main, "notifications_branding", "brand_name", root).await, ["A"]);
-            let modes = values(&main, "auth_support_policy", "mode", root).await;
+            assert_eq!(
+                values::<String>(&main, "notifications_branding", "brand_name", root).await,
+                ["A"]
+            );
+            let modes = values::<String>(&main, "auth_support_policy", "mode", root).await;
             assert_eq!(modes, receiving_mode.into_iter().collect::<Vec<_>>());
         })
         .await

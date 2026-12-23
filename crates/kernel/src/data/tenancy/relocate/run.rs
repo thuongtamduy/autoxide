@@ -346,7 +346,7 @@ impl TenantRelocations {
         loop {
             let relocation = self.step(id, runner).await?;
             if !store::UNFINISHED.contains(&relocation.state.as_str()) {
-                // Lượt đã chuyển dòng cài đặt (cấp khách và theo cây) giữa hai khách: bỏ cache của cả hai trên máy chủ
+                // Lượt đã chuyển cài đặt theo cây giữa hai khách, xoá cài đặt của khách bị gộp: bỏ cache của cả hai trên máy chủ
                 // này; máy chủ khác thấy sau thời gian sống của cache.
                 if let Some(settings) = &self.settings {
                     let tenants = std::iter::once(relocation.source_tenant_id)

@@ -15,6 +15,7 @@ use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, Tenant
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 
 mod one_row;
+mod settings;
 mod sync_and_control;
 
 /// Bảng theo đơn vị của các bài này: giá trị cài đặt riêng của từng nút.

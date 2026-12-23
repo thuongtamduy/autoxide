@@ -439,6 +439,7 @@ impl TenantRelocations {
         if let Some(error) = refused {
             report.refusals.insert(0, error);
         }
+        report.warnings.extend(super::kernel_tables::settings_left_out(&tables, &context).await?);
         for (table, map) in &context.remaps().tables {
             report.warnings.push(super::RelocationWarning {
                 table: table.clone(),

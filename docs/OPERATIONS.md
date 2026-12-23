@@ -678,6 +678,8 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   `…_columns_invalid`, `…_parent_invalid`, `…_not_one_per_tenant` and `…_retained_follower`. Such a plan counts no table.
 - Warning `relocation_rows_existing`: the receiving tenant already has rows with the same natural key (a name, a code);
   its values stay, the merged tenant's are dropped.
+- A merge keeps the receiving tenant's settings: none of the merged tenant's travels, even one the receiving tenant never
+  set. The plan names them (warning `relocation_settings_left_out`, never a value): set again what is needed.
 - On a merge a table with one row per tenant (a policy, a state) keeps the receiving tenant's row: action `drop`, warning
   `relocation_rows_dropped`; `combine` means the module folds the two rows into one.
 - A split's dry run counts the source tenant's audit entries per distinct subject in the database and adds up the
