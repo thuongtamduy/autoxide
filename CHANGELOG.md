@@ -8,6 +8,69 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
+### Upgrade notes
+
+- Before upgrading, finish every split or merge of tenants in progress (`autoxide tenant relocation-status <id>` says
+  `done` or `failed`): a run started by an older version goes on under the older rules for undeclared tables and tables
+  with one row per tenant.
+- **Split and merge are refused while a module has an undeclared table.** A table that its module (turned off included)
+  does not declare and the kernel cannot classify for certain blocks the run (`tenancy.relocation_table_undeclared`).
+  Declare it with `Manifest::relocation`; check with `--dry-run`.
+- **A merge no longer carries everything over.** The merged tenant's settings, tenant-wide permissions, notification
+  templates and branding do not apply to the receiving tenant. Read the dry run's warnings and set up again what is
+  needed: [Before a merge](https://github.com/thuongtamduy/autoxide/blob/main/docs/OPERATIONS.md#before-a-merge).
+- **Confirming an email address without being signed in resets how the account signs in**, now for every account whose
+  address was never confirmed, not only self-registered ones (see **Changed**). Ask users to open the verification link
+  while signed in.
+- Modules in their own repository that use `unstable::tenancy`: `Relocation` is now `tenancy::Relocation`, `Split` is
+  `tenancy::OnSplit`, `Merge` is `unstable::tenancy::OnMerge`; replace `Relocation::inferred()` with `Relocation::new()`.
+
+### Added
+
+- Kernel (stable): a module declares how its tables travel when a tenant is split or merged with `Manifest::relocation`
+  and `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}`.
+- Tables with one row per tenant: `Relocation::one_per_tenant` keeps the receiving tenant's row on a merge;
+  `one_per_tenant_combined` lets the module fold both rows into one, exactly once per run.
+- Test kit: `relocation_violations` lists what is wrong with a module's declarations; `TestApp::split_tenant` and
+  `TestApp::merge_tenant` run a real split and merge on the rows of a test.
+- `RelocationCheck::{narrow, complete_split, keep_on_split, split_warnings}` (unstable tier): a module limits or leaves
+  out its rows on a merge; on a split it adds the rows the new tenant needs, keeps at the old tenant what must not leave
+  with it, and adds warnings to the plan.
+
+### Changed
+
+- A merge never widens access, recipients or ways to sign in at the receiving tenant, and the plan lists what stays
+  behind:
+  - The receiving tenant keeps its settings (`relocation_settings_left_out` names those that do not travel).
+  - Roles and tenant-wide webhooks of the merged tenant apply to its branch only or do not come; its webhook endpoints
+    pause until turned on again. Its sign-in providers come turned off or do not come.
+  - Accounts both tenants have keep the receiving tenant's ways to sign in. The others come with their email
+    unverified, so they get no notifications by email until it is confirmed again.
+  - Notification templates and branding do not come.
+  - A merge that cannot keep a ban as it was is blocked (`auth.merge_ban_lost`, `auth.merge_ban_spreads`).
+- Splitting a tenant keeps every ban that binds a person with a role on both sides, at the new tenant and at the old one,
+  and the plan names each sign-in provider the new tenant gets turned on:
+  [After a split](https://github.com/thuongtamduy/autoxide/blob/main/docs/OPERATIONS.md#after-a-split).
+- Split and merge plans can report the table policy `one_per_tenant`, the action `drop` or `combine` and the conflict
+  `one_per_tenant`.
+- The first confirmation of an account's email, opened without being signed in to that account, hands the account to the
+  mailbox owner, for every account and no longer only for self-registered ones: the password, sessions, passkeys, API
+  keys, linked providers, approved apps, SCIM tokens, phone number and identity check set up before are removed, active
+  temporary roles end, and a mail to choose a password is sent. TOTP stays, except on a self-registered account. The call
+  is refused where it would leave no way in (a passkey that a role requires, or a linked provider under `auth.sso_only`).
+  Signed in, nothing is removed. The verification mail says so.
+
+### Fixed
+
+- Splitting or merging a tenant no longer leaves rows behind silently: an undeclared table now blocks the run instead of
+  raising a warning. Before, child rows without an `org_id` stayed with the old tenant while their parents left.
+- Merging two tenants that both have their row of a table with one row per tenant no longer drops the merged tenant's row
+  silently, nor fails after both tenants stopped serving: the plan reports a conflict or follows the declaration.
+- Module `auth`: merging two tenants that both chose how platform staff may enter them no longer fails; the receiving
+  tenant keeps its own choice (or the strict default).
+
 ## [0.3.0] - 2026-12-22
 
 ### Upgrade notes
@@ -2256,7 +2319,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/thuongtamduy/autoxide/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/thuongtamduy/autoxide/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/thuongtamduy/autoxide/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/thuongtamduy/autoxide/compare/v0.0.9...v0.1.0

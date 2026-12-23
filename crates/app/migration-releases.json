@@ -11,7 +11,8 @@
     "0.0.9",
     "0.1.0",
     "0.2.0",
-    "0.3.0"
+    "0.3.0",
+    "0.4.0"
   ],
   "introduced": {
     "address/h0001_jobs_dead_letter_idx": "0.0.9",
@@ -75,6 +76,7 @@
     "kernel/m0006_request_log_access": "0.0.9",
     "kernel/m0007_retained_data_keys": "0.0.9",
     "kernel/m0008_share_lifecycle": "0.0.9",
+    "kernel/m0009_relocation_merges": "0.4.0",
     "mail/h0001_jobs_dead_letter_idx": "0.0.5",
     "mail/h0002_events_request_origin": "0.0.9",
     "mail/h0003_jobs_hidden": "0.0.9",
