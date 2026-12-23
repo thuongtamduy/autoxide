@@ -4,10 +4,13 @@
 //! `kind:<khoá>` / `email`, như người đó tự tắt ở `PUT /me/preferences`).
 //!
 //! Token: `link_token` của kernel (khách không mặc định có tiền tố `t<ID khách>.`) + phần thô hex =
-//! `<ID người dùng 32 hex><8 hex đầu SHA-256 của khoá loại tin><32 hex HMAC-SHA256>`. HMAC ký bằng khoá riêng của khách
+//! `<ID người dùng 32 hex><8 hex đầu SHA-256 của khoá loại tin><lúc cấp, 8 hex giây Unix><32 hex HMAC-SHA256>` (thư gửi
+//! từ bản 0.4 trở về trước không có lúc cấp, vẫn nhận). HMAC ký bằng khoá riêng của khách
 //! (`SecretKey::derive_for`), nên token của khách này mang sang khách khác không mở được. Không hạn dùng: thư cũ vẫn huỷ
 //! được (RFC 8058 khuyên link dùng được lâu); token chỉ làm được đúng một việc — tắt một loại email của một người —
-//! và gọi lại không đổi gì thêm. Chỉ `POST`: trình quét link (GET) không huỷ thay người nhận (RFC 8058 §4).
+//! và gọi lại không đổi gì thêm. Khách cấp thư đã tách hay gộp: lời từ chối có hiệu lực ở MỌI khách đang giữ tài khoản đó
+//! mà dữ liệu đi ra từ khách cấp (`TenantDirectory::link_tenants`), vì cả hai bên của lượt tách đều gửi tiếp loại tin đó;
+//! khách tách ra trước lúc cấp thư thì không liên quan. Chỉ `POST`: trình quét link (GET) không huỷ thay người nhận (RFC 8058 §4).
 
 use std::sync::Arc;
 
@@ -19,6 +22,7 @@ use autoxide_kernel::response::Problem;
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::{OptionalTenant, link_token};
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
 use uuid::Uuid;
 
@@ -29,8 +33,10 @@ use crate::service::NotificationsService;
 /// Mục đích của khoá ký token huỷ nhận.
 const PURPOSE: &str = "notifications.unsubscribe";
 
-/// Độ dài phần thô của token: ID người dùng (32 hex) + băm khoá loại tin (8 hex) + chữ ký (32 hex).
-const RAW_LEN: usize = 32 + 8 + 32;
+/// Độ dài phần thô của token: ID người dùng (32 hex) + băm khoá loại tin (8 hex) + lúc cấp (8 hex) + chữ ký (32 hex).
+const RAW_LEN: usize = 32 + 8 + 8 + 32;
+/// Như [`RAW_LEN`], của thư gửi từ bản 0.4 trở về trước: không có lúc cấp.
+const RAW_LEN_UNDATED: usize = RAW_LEN - 8;
 
 /// 8 hex đầu SHA-256 của khoá loại tin: token ngắn (vừa 200 ký tự của link token cả khi có tiền tố khách) mà vẫn chỉ
 /// đúng một loại; loại thật tìm lại trong các loại đã khai, chữ ký ký cả khoá đầy đủ.
@@ -39,12 +45,14 @@ fn kind_hash(key: &str) -> String {
     hex(&sha2::Sha256::digest(key.as_bytes())).chars().take(8).collect()
 }
 
-fn message(user: Uuid, key: &str) -> Vec<u8> {
-    format!("unsubscribe|{user}|kind:{key}|email").into_bytes()
+/// `issued`: lúc cấp như ghi trong token (8 hex); rỗng: token không có.
+fn message(user: Uuid, key: &str, issued: &str) -> Vec<u8> {
+    let dated = if issued.is_empty() { String::new() } else { format!("|{issued}") };
+    format!("unsubscribe|{user}|kind:{key}|email{dated}").into_bytes()
 }
 
-fn signature(secret: &[u8; 32], user: Uuid, key: &str) -> String {
-    hex(&hmac_sha256(secret, &message(user, key))).chars().take(32).collect()
+fn signature(secret: &[u8; 32], user: Uuid, key: &str, issued: &str) -> String {
+    hex(&hmac_sha256(secret, &message(user, key, issued))).chars().take(32).collect()
 }
 
 /// Loại tin có link huỷ nhận: loại tắt được (giao dịch). Tin bảo mật không tắt được thì không có link.
@@ -74,7 +82,9 @@ impl NotificationsService {
         }
         let key = kind.key();
         let signing = secret.derive_for(tenant.id(), PURPOSE).await?;
-        let raw = format!("{}{}{}", user.simple(), kind_hash(key), signature(&signing, user, key));
+        let issued = format!("{:08x}", Timestamp::now().as_unix_seconds());
+        let signed = signature(&signing, user, key, &issued);
+        let raw = format!("{}{}{issued}{signed}", user.simple(), kind_hash(key));
         let token = link_token(tenant, &raw);
         let url = format!("{base}/api/v1/notifications/public/unsubscribe/{token}");
         Ok(mail
@@ -90,46 +100,69 @@ impl NotificationsService {
         token: &str,
     ) -> Result<(), Error> {
         let reason = &crate::cross_tenant::UNSUBSCRIBE;
-        let Some((tenant, raw)) = self.directory.resolve_link_token(reason, request, token).await?
-        else {
-            return Err(invalid());
-        };
+        let mut tenants =
+            self.directory.link_tenants(reason, request, token)?.ok_or_else(invalid)?;
+        let raw = tenants.raw();
         let secret = self.secret.as_ref().ok_or_else(invalid)?;
-        if raw.len() != RAW_LEN || !raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if ![RAW_LEN, RAW_LEN_UNDATED].contains(&raw.len())
+            || !raw.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
             return Err(invalid());
         }
         let (user, rest) = raw.split_at(32);
-        let (hash, tag) = rest.split_at(8);
+        let (hash, rest) = rest.split_at(8);
+        let (issued, tag) = rest.split_at(rest.len() - 32);
         let user = Uuid::try_parse(user).map_err(|_| invalid())?;
         let tag = tag.to_ascii_lowercase();
-        let keys = secret.verification_keys_for(tenant.id(), PURPOSE).await?;
+        // Khoá của khách CẤP thư, kiểm một lần, trước khi mở khách nào: còn kiểm được cả khi khách đó đã gộp.
+        let keys = secret.verification_keys_for(tenants.issued_by(), PURPOSE).await?;
         // Loại tin: trong các loại tắt được đã khai, loại có băm khớp VÀ chữ ký khớp với một khoá (khoá cũ còn nhận sau
         // khi đổi khoá gốc).
         let kind = self.kinds.all().into_iter().filter(has_unsubscribe).find(|kind| {
             kind_hash(kind.key()) == hash.to_ascii_lowercase()
                 && keys.iter().any(|key| {
-                    constant_time_eq(signature(key, user, kind.key()).as_bytes(), tag.as_bytes())
+                    constant_time_eq(
+                        signature(key, user, kind.key(), issued).as_bytes(),
+                        tag.as_bytes(),
+                    )
                 })
         });
         let Some(kind) = kind else {
             return Err(invalid());
         };
-        // Tài khoản đã xoá (dữ liệu cá nhân đã xoá theo yêu cầu): không ghi lại tuỳ chọn gắn ID của họ; trả như thành
-        // công (không lộ tài khoản còn hay không). Máy chủ không có module tài khoản thì không có ai để tắt.
+        if let Some(at) =
+            i64::from_str_radix(issued, 16).ok().and_then(Timestamp::from_unix_seconds)
+        {
+            tenants = tenants.issued_at(at);
+        }
+        // Máy chủ không có module tài khoản thì không có ai để tắt.
         let Some(users) = &self.users else {
             return Ok(());
         };
-        if users.find(&tenant, user).await?.is_none() {
-            return Ok(());
-        }
-        // Khách chỉ đọc vẫn ghi: từ chối nhận thư phải làm được bất cứ lúc nào (route đánh dấu `allowed_while_read_only`),
-        // nên không gọi `ensure_writable`.
         let change = PreferenceChange {
             target: format!("kind:{}", kind.key()),
             channel: Channel::Email.as_str().to_owned(),
             enabled: false,
         };
-        self.store_preferences(&tenant, user, Actor::system(), &[change]).await?;
+        let mut served = false;
+        while let Some(tenant) = tenants.next().await? {
+            served = true;
+            // Tài khoản đã xoá (dữ liệu cá nhân đã xoá theo yêu cầu): không ghi lại tuỳ chọn gắn ID của họ; trả như thành
+            // công (không lộ tài khoản còn hay không).
+            if users.find(&tenant, user).await?.is_none() {
+                continue;
+            }
+            // Khách chỉ đọc vẫn ghi: từ chối nhận thư phải làm được bất cứ lúc nào (route đánh dấu
+            // `allowed_while_read_only`), nên không gọi `ensure_writable`.
+            let change = std::slice::from_ref(&change);
+            self.store_preferences(&tenant, user, Actor::system(), change).await?;
+        }
+        // Một khách còn giữ tài khoản đang đóng băng (đang tách / gộp) hay tạm ngừng: báo lỗi để hộp thư gửi lại, không nói
+        // "xong" khi khách đó mở lại vẫn gửi. Ghi lại lần nữa ở khách đã tắt không đổi gì.
+        tenants.ensure_complete()?;
+        if !served {
+            return Err(invalid());
+        }
         tracing::info!(user_id = %user, kind = kind.key(), "notification email turned off from the mail");
         Ok(())
     }
@@ -152,7 +185,8 @@ pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
 /// `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
 /// mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
 /// recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-/// no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+/// no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. After a split or a
+/// merge of that tenant it applies at every tenant that has the account. Works while the
 /// tenant is read-only: a person may refuse mail at any time. Only POST: a link
 /// scanner that GETs the address unsubscribes nobody.
 #[endpoint(
@@ -164,6 +198,8 @@ pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
     responses(
         (status = 204, description = "That kind of email is turned off for the recipient."),
         (status = 400, description = "The token is wrong, or names a tenant or a kind that no longer exists; code `notifications.unsubscribe_invalid`.", body = Problem),
+        (status = 403, description = "A tenant that has the account is suspended; code `tenant_suspended`.", body = Problem),
+        (status = 503, description = "A tenant that has the account does not serve for a moment; code `tenant_maintenance`. Send the request again.", body = Problem),
     )
 )]
 async fn unsubscribe(
@@ -184,19 +220,20 @@ mod tests {
         let key = [7u8; 32];
         let user = Uuid::from_u128(42);
         let raw = format!(
-            "{}{}{}",
+            "{}{}{}{}",
             user.simple(),
             kind_hash("shop.shipped"),
-            signature(&key, user, "shop.shipped")
+            "6a0b1c2d",
+            signature(&key, user, "shop.shipped", "6a0b1c2d")
         );
         assert_eq!(raw.len(), RAW_LEN);
         assert!(!raw.contains('.'));
         // Tiền tố khách (`t` + 32 hex + `.`) + phần thô vừa giới hạn 200 ký tự của link token.
         assert!(1 + 32 + 1 + raw.len() <= 200);
-        assert_ne!(signature(&key, user, "shop.shipped"), signature(&key, user, "shop.paid"));
-        assert_ne!(
-            signature(&key, user, "shop.shipped"),
-            signature(&[8u8; 32], user, "shop.shipped")
-        );
+        let signed = signature(&key, user, "shop.shipped", "");
+        assert_ne!(signed, signature(&key, user, "shop.paid", ""));
+        assert_ne!(signed, signature(&[8u8; 32], user, "shop.shipped", ""));
+        // Lúc cấp nằm trong chữ ký: không ai sửa hay bỏ nó để với tới khách đã tách ra trước đó.
+        assert_ne!(signed, signature(&key, user, "shop.shipped", "6a0b1c2d"));
     }
 }

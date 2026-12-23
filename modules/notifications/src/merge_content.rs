@@ -1,16 +1,16 @@
 //! Gộp khách: mẫu thông báo và nhận diện thương hiệu của khách bị gộp không sang (`relocation` ở `lib.rs`), vì chúng
 //! quyết nội dung thư gửi mọi người của một khách: khách nhận tự soạn mẫu của mình. Ở đây nêu tên chúng trong kế hoạch
-//! cho người vận hành, và bỏ lại tin chưa gửi.
+//! cho người vận hành, bỏ lại tin chưa gửi, và giữ lời từ chối nhận tin mới nhất của người có tài khoản ở cả hai khách.
 
 use std::collections::BTreeSet;
 
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::tenancy::{
     Narrowed, RelocationCheck, RelocationContext, RelocationKind,
 };
 
-use crate::entity::{Branding, Message, TemplateDraft, TemplateLive, TemplateVersion};
+use crate::entity::{Branding, Message, Preference, TemplateDraft, TemplateLive, TemplateVersion};
 
 /// Tối đa từng này mẫu trong câu của kế hoạch.
 const NAMED: usize = 20;
@@ -100,5 +100,34 @@ impl RelocationCheck for MergeContent {
                 .leave_out("notifications_messages", "id", waiting.into_iter().map(|(id,)| id));
         }
         Ok(narrowed)
+    }
+
+    /// Tuỳ chọn hai khách cùng có giữ dòng của khách nhận; người đó tắt ở khách bị gộp SAU lần chọn ở khách nhận thì lời
+    /// từ chối ấy vẫn có hiệu lực. Không bao giờ bật lại thứ đã tắt.
+    async fn complete_merge(
+        &self,
+        context: &RelocationContext,
+        receiving: &TenantTx,
+    ) -> Result<(), Error> {
+        let refused = context
+            .source_latest()
+            .find::<Preference>()
+            .filter(Preference::ENABLED.eq(false))
+            .all()
+            .await?;
+        for refusal in refused {
+            receiving
+                .update::<Preference>()
+                .set(Preference::ENABLED, false)
+                .set(Preference::UPDATED_AT, refusal.updated_at)
+                .filter(Preference::USER_ID.eq(refusal.user_id))
+                .filter(Preference::TARGET.eq(refusal.target))
+                .filter(Preference::CHANNEL.eq(refusal.channel))
+                .filter(Preference::ENABLED.eq(true))
+                .filter(Preference::UPDATED_AT.lt(refusal.updated_at))
+                .exec()
+                .await?;
+        }
+        Ok(())
     }
 }

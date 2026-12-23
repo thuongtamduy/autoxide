@@ -16,6 +16,7 @@ use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 
 mod access;
 mod files;
+mod old_links;
 mod one_row;
 mod people;
 mod settings;
