@@ -7159,12 +7159,20 @@ class RelocationTable(TypedDict):
     #: copied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.
     existing: int
 
+    #: Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two
+    #: records share, a category of a unit above the branch): copied, not moved.
+    kept: int
+
     #: The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,
-    #: `tenant_wide`, `one_per_tenant`, `must_be_empty`, `handled_by` or `custom`.
+    #: `follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,
+    #: `handled_by` or `custom`.
     policy: str
 
     #: Rows concerned.
     rows: int
+
+    #: Action `drain`: jobs waiting for a later time that go with their record and run at the target.
+    scheduled: int
 
     table: str
 

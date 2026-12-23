@@ -22656,13 +22656,25 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "kept": {
+                "description": "Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two\nrecords share, a category of a unit above the branch): copied, not moved.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
               "policy": {
-                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`tenant_wide`, `one_per_tenant`, `must_be_empty`, `handled_by` or `custom`.",
+                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,\n`handled_by` or `custom`.",
                 "example": "follow_parent",
                 "type": "string"
               },
               "rows": {
                 "description": "Rows concerned.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scheduled": {
+                "description": "Action `drain`: jobs waiting for a later time that go with their record and run at the target.",
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
@@ -22677,7 +22689,9 @@
               "policy",
               "action",
               "rows",
-              "existing"
+              "existing",
+              "kept",
+              "scheduled"
             ],
             "type": "object"
           },
@@ -23027,13 +23041,25 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "kept": {
+                "description": "Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two\nrecords share, a category of a unit above the branch): copied, not moved.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
               "policy": {
-                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`tenant_wide`, `one_per_tenant`, `must_be_empty`, `handled_by` or `custom`.",
+                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,\n`handled_by` or `custom`.",
                 "example": "follow_parent",
                 "type": "string"
               },
               "rows": {
                 "description": "Rows concerned.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scheduled": {
+                "description": "Action `drain`: jobs waiting for a later time that go with their record and run at the target.",
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
@@ -23048,7 +23074,9 @@
               "policy",
               "action",
               "rows",
-              "existing"
+              "existing",
+              "kept",
+              "scheduled"
             ],
             "type": "object"
           },
@@ -30759,13 +30787,25 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "kept": {
+                "description": "Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two\nrecords share, a category of a unit above the branch): copied, not moved.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
               "policy": {
-                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`tenant_wide`, `one_per_tenant`, `must_be_empty`, `handled_by` or `custom`.",
+                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,\n`handled_by` or `custom`.",
                 "example": "follow_parent",
                 "type": "string"
               },
               "rows": {
                 "description": "Rows concerned.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scheduled": {
+                "description": "Action `drain`: jobs waiting for a later time that go with their record and run at the target.",
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
@@ -30780,7 +30820,9 @@
               "policy",
               "action",
               "rows",
-              "existing"
+              "existing",
+              "kept",
+              "scheduled"
             ],
             "type": "object"
           },
@@ -31843,13 +31885,25 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "kept": {
+                "description": "Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two\nrecords share, a category of a unit above the branch): copied, not moved.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
               "policy": {
-                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`tenant_wide`, `one_per_tenant`, `must_be_empty`, `handled_by` or `custom`.",
+                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,\n`handled_by` or `custom`.",
                 "example": "follow_parent",
                 "type": "string"
               },
               "rows": {
                 "description": "Rows concerned.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scheduled": {
+                "description": "Action `drain`: jobs waiting for a later time that go with their record and run at the target.",
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
@@ -31864,7 +31918,9 @@
               "policy",
               "action",
               "rows",
-              "existing"
+              "existing",
+              "kept",
+              "scheduled"
             ],
             "type": "object"
           },

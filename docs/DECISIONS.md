@@ -183,8 +183,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `FakeUsers::authenticator` ở lại `unstable` vì trả trait thử nghiệm của kernel.
 - **Gửi thư và link trong thư là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
   `mail::{Mailer, Mail, MailPriority, MailTemplate, Rendered, DELIVERY_FAILED}`, `public_url::PublicUrl`,
-  `tenancy::{link_token, split_link_token, OptionalTenant, TenantDirectory, SiteLinks}`, `FakeMailer` của testkit; đường
-  `unstable::` cũ đã gỡ. `TenantDirectory` ổn định chỉ có `resolve_link_token` và `ensure_writable`, `SiteLinks` chỉ có
+  `tenancy::{link_token, split_link_token, OptionalTenant, TenantDirectory, LinkTenants, SiteLinks}`, `FakeMailer` của
+  testkit; đường `unstable::` cũ đã gỡ. `TenantDirectory` ổn định chỉ có `resolve_link_token`, `link_tenants` và
+  `ensure_writable`, `SiteLinks` chỉ có
   `link`; hàm khác của hai kiểu sau feature `unstable`.
   Vì: module nào gửi thư có link xác nhận / huỷ nhận cũng cần, mà link mở ở địa chỉ chung không nêu khách.
   `ensure_writable` là hàm của `TenantDirectory` (sổ tự giữ gói của khách) để chữ ký không lộ `EntitlementsHandle`;
@@ -2160,11 +2161,37 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: bảng control-plane có `tenant_id` không đi theo, không cảnh báo.
 - **Hợp đồng khai bảng khi tách / gộp là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
   `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}` với `by_org`, `follow` (mọi tầng, cả bảng nối),
-  `referenced`, `copy_on_split`, `stay`, `ephemeral`, `one_per_tenant`, `one_per_tenant_combined`, `access_scoped`,
-  `sealed`, `sealed_when`; testkit `relocation_violations`, `TestApp::{split_tenant, merge_tenant}`. Còn thử nghiệm:
-  `table` / `TablePolicy`, `custom`, `handled_by`, `merge_remap`, `RelocationCheck` (cả `narrow`, `complete_split`, `keep_on_split`), `SwitchHook` (lộ database hay ngữ
+  `referenced`, `shared_from_above`, `shared_tree_from_above`, `binding_below`, `by_record`, `held_by`, `copy_on_split`,
+  `stay`, `ephemeral`, `one_per_tenant`, `one_per_tenant_combined`, `access_scoped`, `sealed`, `sealed_when`,
+  `follow_jobs`, `copy_jobs`, `stay_jobs`, `ephemeral_jobs`; testkit `relocation_violations`, `TestApp::{split_tenant, merge_tenant}`. Còn thử nghiệm:
+  `table` / `TablePolicy`, `custom`, `handled_by`, `merge_remap`, `RelocationCheck` (cả `narrow`, `complete_split`,
+  `keep_on_split`, `complete_merge`), `SwitchHook` (lộ database hay ngữ
   cảnh của lượt, hình dạng còn đổi).
   Giới hạn: `follow` một cha và theo `id`; bảng `referenced` từ nhiều bảng thì khai `copy_on_split`.
+- **Dòng nhánh dùng mà không giữ thì chép đúng dòng đó** (23/12/2026, do AI chọn): danh mục, hồ sơ đặt ở nút trên khai
+  `shared_from_above` / `shared_tree_from_above` (dòng được dòng đi trỏ tới, và cha của nó trong cây), lệnh chặn khai
+  `binding_below` (mọi dòng ở nút trên). Bản chép giữ khoá chính, đứng ở nút gốc mới; bản ở khách nguồn không đổi.
+  Hai dòng trùng khoá khi cùng về nút gốc mới: xung đột của kế hoạch, người vận hành sửa. Vì: tự bỏ một dòng thì có thể
+  bỏ lệnh chặn dài hạn hơn, hay dòng đang được trỏ tới. Dòng của nhánh khác không bao giờ chép (dữ liệu nhánh đó), chỉ
+  cảnh báo. Chọn mở rộng `Relocation` thay vì đưa `complete_split` lên ổn định: khai báo thì kế hoạch, bước kiểm, testkit
+  tự biết; hàm viết tay thì không.
+- **Dòng nêu bản ghi của module khác đi theo bản ghi đó** (23/12/2026, do AI chọn): `by_record` (khoá
+  `<module>.<loại>:<UUID>` hay UUID trần), `held_by` (thứ nhiều dòng dùng chung: đi khi dòng dùng cuối cùng đi, chép khi
+  còn dòng ở lại dùng). Kernel tính tập bản ghi đi trong bộ nhớ (tập ID đã có sẵn cho audit và file), không suy từ tên bảng.
+  Khoá không mang UUID: dòng ở lại, kế hoạch đếm.
+- **Job hẹn giờ đi theo bản ghi của nó** (23/12/2026, do AI chọn): module khai loại job và trường của payload chứa ID
+  (`follow_jobs`); job chép cùng transaction với bản ghi, xoá ở nguồn cùng transaction với bản ghi, nên chạy đúng một
+  lần: worker trả job về hàng đợi khi khách còn `moving` / `provisioning` (bước chép làm lại từ đầu được), và không chạy
+  job của khách đã `merged`. Bản ghi chỉ được chép: job ở lại khách nguồn, trừ job chỉ chuẩn bị bản riêng của mỗi khách
+  (`copy_jobs`: quét virus, ảnh thu nhỏ). Loại chưa khai: cảnh báo ở kế hoạch và `relocation_violations`,
+  KHÔNG chặn lượt. Vì: job mất thì báo được trước, còn chặn thì mọi module cũ không tách / gộp được. Không chọn "module
+  tự xếp lại khi nghe event kết thúc": bên nghe hỏng hay chạy hai lần thì mất hay lặp việc.
+- **Link trong thư cũ: module tự chọn đi theo dữ liệu** (23/12/2026, do AI chọn): `TenantDirectory::link_tenants` trả
+  khách cấp token, rồi (chỉ khi hỏi tiếp) các khách nhận dữ liệu của nó theo sổ tách / gộp. `resolve_link_token` giữ
+  chặt: link đăng nhập, đặt lại mật khẩu, lời mời kết thúc cùng khách cấp. Token có chữ ký kiểm bằng khoá của khách CẤP;
+  token nên ký cả lúc cấp để token cấp sau lúc tách không với sang khách mới. Huỷ nhận thư áp cho mọi khách còn giữ tài
+  khoản đó; khách nào đang tạm không phục vụ thì trả lỗi để hộp thư gửi lại (`ensure_complete`). Vì: sau khi tách cả hai bên đều gửi tiếp loại tin đó; người nhận từ chối một lần là đủ.
+  Giới hạn: tách thì dòng được chép (hai bên cùng có) tìm thấy ở khách cấp trước; tối đa 32 khách mỗi token.
 - **Gộp khách không mang cài đặt khách** (23/12/2026, do AI chọn): không dòng `kernel_tenant_settings` nào của
   khách bị gộp sang, kể cả cài đặt khách nhận chưa đặt; kế hoạch nêu tên chúng (`relocation_settings_left_out`, không
   bao giờ nêu giá trị) để người vận hành đặt lại. Tách: cài đặt ở lại khách nguồn. Tài khoản khẩn cấp cũng không sang.
@@ -2809,6 +2836,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   danh. File gắn thêm vào bản ghi đang ẩn thì module gọi `hide` lại.
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá; do AI rà, nguồn ở mục "Căn cứ và phạm vi", chương Dữ liệu cá
   nhân).
+  Tách / gộp khách (`relocation.rs`): file đi theo bản ghi giữ nó, không theo người tải lên. ID giữ nguyên (cột của module
+  khác không phải sửa), nội dung mỗi khách một bản riêng (dùng chung thì khách này xoá được file của khách kia). Mỗi bên
+  coi liên kết của bên kia như vừa bị gỡ, theo đúng luật ở trên: không bao giờ mở thêm. Link chia sẻ chỉ sang khi file đi
+  hẳn (một link chỉ sống ở một khách, thu hồi là hết). Người tải lên không sang: file ở khách mới không còn chủ. Lịch sử
+  (audit) của file và dòng dùng chung chỉ được chép thì ở lại: nó nói cả về bản ghi và người của nhánh khác. Gộp: dấu ẩn của
+  bên nào cũng còn hiệu lực. Bước dọn chỉ chạy khi mọi nội dung đã có ở đích; job dọn nội dung mồ côi bỏ qua khách đang tách,
+  gộp, dời. Cột `copied_from` (mọi khách từng giữ bản của mình) để địa chỉ của khách nguồn không sống lại nhờ bản chép sau khi khách đó xoá bản của mình.
+  Giới hạn: `files_file` có khoá chính chỉ gồm `id` (như `auth_user`): hai nhánh cùng dùng một file không tách sang cùng
+  một database được (`taken`). File chỉ nêu ở cột của module mà không gắn (`Attachments`) thì ở lại.
   Gỡ theo lệnh cơ quan nhà nước hay khiếu nại: core chỉ cho công cụ, thời hạn và căn cứ do module nghiệp vụ ghi
   (23/12/2026 chưa tải được bản gốc NĐ 147/2024/NĐ-CP và Luật 116/2025/QH15 để dẫn đúng điều khoản).
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy

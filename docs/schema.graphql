@@ -8638,7 +8638,8 @@ type Mutation {
 	`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
 	mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
 	recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. After a split or a
+	merge of that tenant it applies at every tenant that has the account. Works while the
 	tenant is read-only: a person may refuse mail at any time. Only POST: a link
 	scanner that GETs the address unsubscribes nobody.
 	
@@ -17111,14 +17112,24 @@ type RelocationTable {
 	"""
 	existing: Int64
 	"""
+	Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two
+	records share, a category of a unit above the branch): copied, not moved.
+	"""
+	kept: Int64
+	"""
 	The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,
-	`tenant_wide`, `one_per_tenant`, `must_be_empty`, `handled_by` or `custom`.
+	`follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,
+	`handled_by` or `custom`.
 	"""
 	policy: String
 	"""
 	Rows concerned.
 	"""
 	rows: Int64
+	"""
+	Action `drain`: jobs waiting for a later time that go with their record and run at the target.
+	"""
+	scheduled: Int64
 	table: String
 }
 

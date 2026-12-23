@@ -10500,12 +10500,20 @@ export type RelocationTable = {
    */
   existing: number;
   /**
+   * Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two
+   * records share, a category of a unit above the branch): copied, not moved.
+   */
+  kept: number;
+  /**
    * The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,
-   * `tenant_wide`, `one_per_tenant`, `must_be_empty`, `handled_by` or `custom`.
+   * `follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,
+   * `handled_by` or `custom`.
    */
   policy: string;
   /** Rows concerned. */
   rows: number;
+  /** Action `drain`: jobs waiting for a later time that go with their record and run at the target. */
+  scheduled: number;
   table: string;
 };
 
@@ -17959,7 +17967,9 @@ export interface paths {
       responses: {
         204: void;
         400: Problem;
+        403: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

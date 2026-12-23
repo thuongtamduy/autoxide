@@ -6653,7 +6653,8 @@ class Operations:
         `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
         mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
         recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. After a split or a
+        merge of that tenant it applies at every tenant that has the account. Works while the
         tenant is read-only: a person may refuse mail at any time. Only POST: a link
         scanner that GETs the address unsubscribes nobody.
         """
