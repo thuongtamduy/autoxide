@@ -1,0 +1,478 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/security/access/recheck.rs`."><title>recheck.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/security/access/</div>recheck.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Checking again, before work that runs later as a person writes anything, that the person may still do it
+<a href=#2 id=2 data-nosnippet>2</a>//! ([`PrincipalSnapshot::recheck`]): a post scheduled for tomorrow 8:00, a bulk import, a mail sent on someone's behalf,
+<a href=#3 id=3 data-nosnippet>3</a>//! a unit's webhook.
+<a href=#4 id=4 data-nosnippet>4</a>
+<a href=#5 id=5 data-nosnippet>5</a></span><span class="kw">use </span>std::sync::Arc;
+<a href=#6 id=6 data-nosnippet>6</a>
+<a href=#7 id=7 data-nosnippet>7</a><span class="kw">use super</span>::{Authenticator, Permission, PermissionCatalog, Principal, PrincipalSnapshot};
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span><span class="kw">crate</span>::error::Error;
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span><span class="kw">crate</span>::module::Later;
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span><span class="kw">crate</span>::tenancy::TenantContext;
+<a href=#11 id=11 data-nosnippet>11</a>
+<a href=#12 id=12 data-nosnippet>12</a><span class="doccomment">/// Error code (403) when the person the work runs for can no longer act: the account was deleted or locked, the
+<a href=#13 id=13 data-nosnippet>13</a>/// sign-in session the work was started from ended, they entered from another tenant, or nothing can check them any
+<a href=#14 id=14 data-nosnippet>14</a>/// more.
+<a href=#15 id=15 data-nosnippet>15</a></span><span class="kw">pub const </span>ACTOR_REVOKED: <span class="kw-2">&amp;</span>str = <span class="string">"actor_revoked"</span>;
+<a href=#16 id=16 data-nosnippet>16</a>
+<a href=#17 id=17 data-nosnippet>17</a><span class="doccomment">/// Error code (403) when the API key or OAuth grant the work was started with was revoked.
+<a href=#18 id=18 data-nosnippet>18</a></span><span class="kw">pub const </span>CREDENTIAL_REVOKED: <span class="kw-2">&amp;</span>str = <span class="string">"credential_revoked"</span>;
+<a href=#19 id=19 data-nosnippet>19</a>
+<a href=#20 id=20 data-nosnippet>20</a><span class="doccomment">/// Error code (403) when the person the work runs for still exists but lost a permission the work needs.
+<a href=#21 id=21 data-nosnippet>21</a></span><span class="kw">pub const </span>PERMISSION_REVOKED: <span class="kw-2">&amp;</span>str = <span class="string">"permission_revoked"</span>;
+<a href=#22 id=22 data-nosnippet>22</a>
+<a href=#23 id=23 data-nosnippet>23</a><span class="doccomment">/// Which current permissions of the person [`PrincipalSnapshot::recheck`] narrows the snapshot to.
+<a href=#24 id=24 data-nosnippet>24</a></span><span class="attr">#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+<a href=#25 id=25 data-nosnippet>25</a>#[non_exhaustive]
+<a href=#26 id=26 data-nosnippet>26</a></span><span class="kw">pub enum </span>Rights {
+<a href=#27 id=27 data-nosnippet>27</a>    <span class="doccomment">/// What they may do at this moment: limits on when they may act (a membership's hours) apply. For work that
+<a href=#28 id=28 data-nosnippet>28</a>    /// writes as them now (a scheduled post, a bulk import, a mail sent for them).
+<a href=#29 id=29 data-nosnippet>29</a>    </span>Acting,
+<a href=#30 id=30 data-nosnippet>30</a>    <span class="doccomment">/// Their standing permissions: for something that keeps a reach on their behalf and would stop for good on a
+<a href=#31 id=31 data-nosnippet>31</a>    /// refusal (a unit's webhook pauses), so it must not stop out of hours.
+<a href=#32 id=32 data-nosnippet>32</a>    </span>Standing,
+<a href=#33 id=33 data-nosnippet>33</a>}
+<a href=#34 id=34 data-nosnippet>34</a>
+<a href=#35 id=35 data-nosnippet>35</a><span class="doccomment">/// What [`PrincipalSnapshot::recheck`] asks: the account module's view of people, API keys and sign-in sessions, and
+<a href=#36 id=36 data-nosnippet>36</a>/// every permission of the program. A module gets it in `start` with
+<a href=#37 id=37 data-nosnippet>37</a>/// [`StartContext::recheck`](crate::module::StartContext::recheck), keeps it in its service, and uses it while
+<a href=#38 id=38 data-nosnippet>38</a>/// serving or in a job — not during `start`, when the account module may not have started yet. Cloning is cheap.
+<a href=#39 id=39 data-nosnippet>39</a></span><span class="attr">#[derive(Clone, Debug)]
+<a href=#40 id=40 data-nosnippet>40</a></span><span class="kw">pub struct </span>Recheck {
+<a href=#41 id=41 data-nosnippet>41</a>    authenticator: Later&lt;<span class="kw">dyn </span>Authenticator&gt;,
+<a href=#42 id=42 data-nosnippet>42</a>    catalog: PermissionCatalog,
+<a href=#43 id=43 data-nosnippet>43</a>}
+<a href=#44 id=44 data-nosnippet>44</a>
+<a href=#45 id=45 data-nosnippet>45</a><span class="kw">impl </span>Recheck {
+<a href=#46 id=46 data-nosnippet>46</a>    <span class="doccomment">/// From the account module's authenticator and the permission catalog — for tests and binaries that assemble
+<a href=#47 id=47 data-nosnippet>47</a>    /// services themselves; a module uses `StartContext::recheck`.
+<a href=#48 id=48 data-nosnippet>48</a>    </span><span class="attr">#[autoxide_macros::unstable_pub]
+<a href=#49 id=49 data-nosnippet>49</a>    </span><span class="kw">pub fn </span>new(authenticator: Later&lt;<span class="kw">dyn </span>Authenticator&gt;, catalog: PermissionCatalog) -&gt; <span class="self">Self </span>{
+<a href=#50 id=50 data-nosnippet>50</a>        Recheck { authenticator, catalog }
+<a href=#51 id=51 data-nosnippet>51</a>    }
+<a href=#52 id=52 data-nosnippet>52</a>
+<a href=#53 id=53 data-nosnippet>53</a>    <span class="doccomment">/// The authenticator the account module published: `Ok(None)` when none is installed (or before every module has
+<a href=#54 id=54 data-nosnippet>54</a>    /// started).
+<a href=#55 id=55 data-nosnippet>55</a>    </span><span class="attr">#[autoxide_macros::unstable_pub]
+<a href=#56 id=56 data-nosnippet>56</a>    </span><span class="kw">pub fn </span>authenticator(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Arc&lt;<span class="kw">dyn </span>Authenticator&gt;&gt;, Error&gt; {
+<a href=#57 id=57 data-nosnippet>57</a>        <span class="self">self</span>.authenticator.get()
+<a href=#58 id=58 data-nosnippet>58</a>    }
+<a href=#59 id=59 data-nosnippet>59</a>}
+<a href=#60 id=60 data-nosnippet>60</a>
+<a href=#61 id=61 data-nosnippet>61</a><span class="kw">fn </span>actor_revoked() -&gt; Error {
+<a href=#62 id=62 data-nosnippet>62</a>    Error::forbidden(
+<a href=#63 id=63 data-nosnippet>63</a>        <span class="string">"actor_revoked"</span>,
+<a href=#64 id=64 data-nosnippet>64</a>        <span class="string">"The person this work runs for can no longer act: their account was deleted or locked, the sign-in session it \
+<a href=#65 id=65 data-nosnippet>65</a>         was started from ended, they entered from another tenant, or the server's account module cannot check them \
+<a href=#66 id=66 data-nosnippet>66</a>         again. Start it again as someone who may."</span>,
+<a href=#67 id=67 data-nosnippet>67</a>    )
+<a href=#68 id=68 data-nosnippet>68</a>}
+<a href=#69 id=69 data-nosnippet>69</a>
+<a href=#70 id=70 data-nosnippet>70</a><span class="kw">fn </span>credential_revoked() -&gt; Error {
+<a href=#71 id=71 data-nosnippet>71</a>    Error::forbidden(
+<a href=#72 id=72 data-nosnippet>72</a>        <span class="string">"credential_revoked"</span>,
+<a href=#73 id=73 data-nosnippet>73</a>        <span class="string">"The API key or OAuth grant this work was started with was revoked. Start it again with a credential in \
+<a href=#74 id=74 data-nosnippet>74</a>         force."</span>,
+<a href=#75 id=75 data-nosnippet>75</a>    )
+<a href=#76 id=76 data-nosnippet>76</a>}
+<a href=#77 id=77 data-nosnippet>77</a>
+<a href=#78 id=78 data-nosnippet>78</a><span class="kw">fn </span>permission_revoked(permission: <span class="kw-2">&amp;</span>Permission) -&gt; Error {
+<a href=#79 id=79 data-nosnippet>79</a>    Error::forbidden(
+<a href=#80 id=80 data-nosnippet>80</a>        <span class="string">"permission_revoked"</span>,
+<a href=#81 id=81 data-nosnippet>81</a>        <span class="string">"The person this work runs for no longer has permission `{permission}`, which it needs. Grant it again, or \
+<a href=#82 id=82 data-nosnippet>82</a>         start the work as someone who has it."</span>,
+<a href=#83 id=83 data-nosnippet>83</a>    )
+<a href=#84 id=84 data-nosnippet>84</a>    .with_param(<span class="string">"permission"</span>, permission.name())
+<a href=#85 id=85 data-nosnippet>85</a>}
+<a href=#86 id=86 data-nosnippet>86</a>
+<a href=#87 id=87 data-nosnippet>87</a><span class="kw">impl </span>PrincipalSnapshot {
+<a href=#88 id=88 data-nosnippet>88</a>    <span class="doccomment">/// The snapshotted caller as they may act NOW, for work that runs later in their name (taken with
+<a href=#89 id=89 data-nosnippet>89</a>    /// [`Principal::snapshot`] when the work is queued, stored as JSON): the snapshot narrowed to what the person's
+<a href=#90 id=90 data-nosnippet>90</a>    /// current permissions (`rights`) also reach, so a permission or role revoked meanwhile is gone and one granted
+<a href=#91 id=91 data-nosnippet>91</a>    /// meanwhile does not reach the work. Every other property of the snapshot stays (credential, node and record
+<a href=#92 id=92 data-nosnippet>92</a>    /// fence, read-only). Check permissions on the result as on a request's caller.
+<a href=#93 id=93 data-nosnippet>93</a>    ///
+<a href=#94 id=94 data-nosnippet>94</a>    /// Errors (403, stable `code`):
+<a href=#95 id=95 data-nosnippet>95</a>    ///
+<a href=#96 id=96 data-nosnippet>96</a>    /// - [`CREDENTIAL_REVOKED`]: the API key or OAuth grant the snapshot carries was revoked;
+<a href=#97 id=97 data-nosnippet>97</a>    /// - [`ACTOR_REVOKED`]: the account no longer acts (deleted, locked); under [`Rights::Acting`], the sign-in session
+<a href=#98 id=98 data-nosnippet>98</a>    ///   the work was started from ended; the snapshot was taken in another tenant, or by someone who entered from
+<a href=#99 id=99 data-nosnippet>99</a>    ///   another tenant (delegation, support, platform staff: their entry cannot be checked without a request) or who
+<a href=#100 id=100 data-nosnippet>100</a>    ///   views as another user (read-only); no account module is installed to ask;
+<a href=#101 id=101 data-nosnippet>101</a>    /// - [`PERMISSION_REVOKED`]: the result lacks one of `needs` (under [`Rights::Acting`] also when a membership's
+<a href=#102 id=102 data-nosnippet>102</a>    ///   hours do not hold now, or the plan no longer allows API keys).
+<a href=#103 id=103 data-nosnippet>103</a>    ///
+<a href=#104 id=104 data-nosnippet>104</a>    /// Any other error comes from the account module (e.g. its database) and is worth retrying. Call it when the work
+<a href=#105 id=105 data-nosnippet>105</a>    /// starts and again between its batches.
+<a href=#106 id=106 data-nosnippet>106</a>    </span><span class="kw">pub async fn </span>recheck(
+<a href=#107 id=107 data-nosnippet>107</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#108 id=108 data-nosnippet>108</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#109 id=109 data-nosnippet>109</a>        recheck: <span class="kw-2">&amp;</span>Recheck,
+<a href=#110 id=110 data-nosnippet>110</a>        rights: Rights,
+<a href=#111 id=111 data-nosnippet>111</a>        needs: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>Permission],
+<a href=#112 id=112 data-nosnippet>112</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Principal, Error&gt; {
+<a href=#113 id=113 data-nosnippet>113</a>        <span class="kw">let </span>authenticator = recheck.authenticator.get()<span class="question-mark">?</span>;
+<a href=#114 id=114 data-nosnippet>114</a>        <span class="self">self</span>.recheck_with(tenant, authenticator.as_deref(), <span class="kw-2">&amp;</span>recheck.catalog, rights, needs).<span class="kw">await
+<a href=#115 id=115 data-nosnippet>115</a>    </span>}
+<a href=#116 id=116 data-nosnippet>116</a>
+<a href=#117 id=117 data-nosnippet>117</a>    <span class="kw">async fn </span>recheck_with(
+<a href=#118 id=118 data-nosnippet>118</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#119 id=119 data-nosnippet>119</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#120 id=120 data-nosnippet>120</a>        authenticator: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">dyn </span>Authenticator&gt;,
+<a href=#121 id=121 data-nosnippet>121</a>        catalog: <span class="kw-2">&amp;</span>PermissionCatalog,
+<a href=#122 id=122 data-nosnippet>122</a>        rights: Rights,
+<a href=#123 id=123 data-nosnippet>123</a>        needs: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>Permission],
+<a href=#124 id=124 data-nosnippet>124</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Principal, Error&gt; {
+<a href=#125 id=125 data-nosnippet>125</a>        <span class="kw">let </span>snapshot = <span class="self">self</span>.restore();
+<a href=#126 id=126 data-nosnippet>126</a>        <span class="comment">// Người đi vào từ khách khác (uỷ quyền, hỗ trợ, nhân sự nền tảng) chỉ có quyền qua lối vào lúc request; job
+<a href=#127 id=127 data-nosnippet>127</a>        // không có request để kiểm lại lối vào đó, nên đóng thay vì tin bản chụp.
+<a href=#128 id=128 data-nosnippet>128</a>        // "Xem như" (người xem mượn mắt người khác, chỉ đọc) cũng vậy: job ghi thay người bị xem là việc người xem
+<a href=#129 id=129 data-nosnippet>129</a>        // không được làm.
+<a href=#130 id=130 data-nosnippet>130</a>        </span><span class="kw">if </span>snapshot.tenant_id() != tenant.id()
+<a href=#131 id=131 data-nosnippet>131</a>            || snapshot.operator_from().is_some()
+<a href=#132 id=132 data-nosnippet>132</a>            || snapshot.viewer().is_some()
+<a href=#133 id=133 data-nosnippet>133</a>            || <span class="macro">matches!</span>(
+<a href=#134 id=134 data-nosnippet>134</a>                snapshot.access(),
+<a href=#135 id=135 data-nosnippet>135</a>                <span class="kw">super</span>::AccessPath::Delegation(<span class="kw">_</span>) | <span class="kw">super</span>::AccessPath::Support(<span class="kw">_</span>)
+<a href=#136 id=136 data-nosnippet>136</a>            )
+<a href=#137 id=137 data-nosnippet>137</a>        {
+<a href=#138 id=138 data-nosnippet>138</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(actor_revoked());
+<a href=#139 id=139 data-nosnippet>139</a>        }
+<a href=#140 id=140 data-nosnippet>140</a>        <span class="comment">// Không có bộ xác thực thì không kiểm lại được: đóng, không tin bản chụp.
+<a href=#141 id=141 data-nosnippet>141</a>        </span><span class="kw">let </span><span class="prelude-val">Some</span>(authenticator) = authenticator <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Err</span>(actor_revoked()) };
+<a href=#142 id=142 data-nosnippet>142</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(credential) = snapshot.credential_id()
+<a href=#143 id=143 data-nosnippet>143</a>            &amp;&amp; !authenticator.credential_active(tenant, credential).<span class="kw">await</span><span class="question-mark">?
+<a href=#144 id=144 data-nosnippet>144</a>        </span>{
+<a href=#145 id=145 data-nosnippet>145</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(credential_revoked());
+<a href=#146 id=146 data-nosnippet>146</a>        }
+<a href=#147 id=147 data-nosnippet>147</a>        <span class="comment">// Việc ghi ngay thay người (`Acting`) bắt đầu từ một phiên đăng nhập dừng khi phiên đó kết thúc (đăng xuất, bị
+<a href=#148 id=148 data-nosnippet>148</a>        // thu hồi). `Standing` (webhook của một nhánh) giữ quyền thường trực: người cấu hình đăng xuất không tắt nó.
+<a href=#149 id=149 data-nosnippet>149</a>        </span><span class="kw">if </span>rights == Rights::Acting
+<a href=#150 id=150 data-nosnippet>150</a>            &amp;&amp; <span class="kw">let </span><span class="prelude-val">Some</span>(session) = <span class="self">self</span>.session_id()
+<a href=#151 id=151 data-nosnippet>151</a>            &amp;&amp; !authenticator.session_active(tenant, <span class="self">self</span>.user_id(), session).<span class="kw">await</span><span class="question-mark">?
+<a href=#152 id=152 data-nosnippet>152</a>        </span>{
+<a href=#153 id=153 data-nosnippet>153</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(actor_revoked());
+<a href=#154 id=154 data-nosnippet>154</a>        }
+<a href=#155 id=155 data-nosnippet>155</a>        <span class="kw">let </span>current = <span class="kw">match </span>rights {
+<a href=#156 id=156 data-nosnippet>156</a>            Rights::Acting =&gt; authenticator.acting_principal_of(tenant, <span class="self">self</span>.user_id()).<span class="kw">await</span><span class="question-mark">?</span>,
+<a href=#157 id=157 data-nosnippet>157</a>            Rights::Standing =&gt; authenticator.principal_of(tenant, <span class="self">self</span>.user_id()).<span class="kw">await</span><span class="question-mark">?</span>,
+<a href=#158 id=158 data-nosnippet>158</a>        };
+<a href=#159 id=159 data-nosnippet>159</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(current) = current <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Err</span>(actor_revoked()) };
+<a href=#160 id=160 data-nosnippet>160</a>        <span class="comment">// Thu hẹp BẢN CHỤP theo quyền hiện tại (không phải ngược lại): giữ nguyên key, rào, chỉ-đọc… của bản chụp, chỉ
+<a href=#161 id=161 data-nosnippet>161</a>        // cắt grant và role chia sẻ. Quyền bị cấm thêm bằng role đã vắng trong grant hiện tại nên cũng bị cắt.
+<a href=#162 id=162 data-nosnippet>162</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>narrowed = snapshot.bounded_by(tenant, <span class="kw-2">&amp;</span>current, catalog).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#163 id=163 data-nosnippet>163</a>        narrowed.narrow_sharing_to(<span class="kw-2">&amp;</span>current);
+<a href=#164 id=164 data-nosnippet>164</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(missing) = needs.iter().find(|permission| !narrowed.has(permission)) {
+<a href=#165 id=165 data-nosnippet>165</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(permission_revoked(missing));
+<a href=#166 id=166 data-nosnippet>166</a>        }
+<a href=#167 id=167 data-nosnippet>167</a>        <span class="prelude-val">Ok</span>(narrowed)
+<a href=#168 id=168 data-nosnippet>168</a>    }
+<a href=#169 id=169 data-nosnippet>169</a>}
+<a href=#170 id=170 data-nosnippet>170</a>
+<a href=#171 id=171 data-nosnippet>171</a><span class="attr">#[cfg(test)]
+<a href=#172 id=172 data-nosnippet>172</a></span><span class="kw">mod </span>tests {
+<a href=#173 id=173 data-nosnippet>173</a>    <span class="kw">use </span>std::collections::HashSet;
+<a href=#174 id=174 data-nosnippet>174</a>    <span class="kw">use </span>std::sync::Mutex;
+<a href=#175 id=175 data-nosnippet>175</a>
+<a href=#176 id=176 data-nosnippet>176</a>    <span class="kw">use </span>uuid::Uuid;
+<a href=#177 id=177 data-nosnippet>177</a>
+<a href=#178 id=178 data-nosnippet>178</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#179 id=179 data-nosnippet>179</a>    <span class="kw">use </span><span class="kw">crate</span>::tenancy::TenantHint;
+<a href=#180 id=180 data-nosnippet>180</a>
+<a href=#181 id=181 data-nosnippet>181</a>    <span class="kw">const </span>WRITE: Permission = Permission::new(<span class="string">"lab.write"</span>, <span class="string">"x"</span>);
+<a href=#182 id=182 data-nosnippet>182</a>    <span class="kw">const </span>READ: Permission = Permission::new(<span class="string">"lab.read"</span>, <span class="string">"x"</span>);
+<a href=#183 id=183 data-nosnippet>183</a>
+<a href=#184 id=184 data-nosnippet>184</a>    <span class="comment">// Bộ xác thực giả: người dùng theo ID, credential đã thu hồi.
+<a href=#185 id=185 data-nosnippet>185</a>    </span><span class="attr">#[derive(Default)]
+<a href=#186 id=186 data-nosnippet>186</a>    </span><span class="kw">struct </span>Fake {
+<a href=#187 id=187 data-nosnippet>187</a>        people: Mutex&lt;Vec&lt;Principal&gt;&gt;,
+<a href=#188 id=188 data-nosnippet>188</a>        revoked: Mutex&lt;HashSet&lt;Uuid&gt;&gt;,
+<a href=#189 id=189 data-nosnippet>189</a>        <span class="comment">// Phiên đăng nhập đã kết thúc (đăng xuất, bị thu hồi).
+<a href=#190 id=190 data-nosnippet>190</a>        </span>ended: Mutex&lt;HashSet&lt;Uuid&gt;&gt;,
+<a href=#191 id=191 data-nosnippet>191</a>        <span class="comment">// Ngoài khung giờ của membership: lúc này người đó không hành động được, quyền thường trực vẫn còn.
+<a href=#192 id=192 data-nosnippet>192</a>        </span>off_hours: Mutex&lt;bool&gt;,
+<a href=#193 id=193 data-nosnippet>193</a>    }
+<a href=#194 id=194 data-nosnippet>194</a>
+<a href=#195 id=195 data-nosnippet>195</a>    <span class="attr">#[async_trait::async_trait]
+<a href=#196 id=196 data-nosnippet>196</a>    </span><span class="kw">impl </span>Authenticator <span class="kw">for </span>Fake {
+<a href=#197 id=197 data-nosnippet>197</a>        <span class="kw">async fn </span>authenticate(<span class="kw-2">&amp;</span><span class="self">self</span>, <span class="kw">_</span>: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;, <span class="kw">_</span>: <span class="kw-2">&amp;</span>TenantHint) -&gt; <span class="prelude-ty">Result</span>&lt;Principal, Error&gt; {
+<a href=#198 id=198 data-nosnippet>198</a>            <span class="prelude-val">Err</span>(Error::unauthenticated(<span class="string">"x"</span>, <span class="string">"x"</span>))
+<a href=#199 id=199 data-nosnippet>199</a>        }
+<a href=#200 id=200 data-nosnippet>200</a>
+<a href=#201 id=201 data-nosnippet>201</a>        <span class="kw">async fn </span>principal_of(
+<a href=#202 id=202 data-nosnippet>202</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#203 id=203 data-nosnippet>203</a>            tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#204 id=204 data-nosnippet>204</a>            user_id: Uuid,
+<a href=#205 id=205 data-nosnippet>205</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Principal&gt;, Error&gt; {
+<a href=#206 id=206 data-nosnippet>206</a>            <span class="kw">let </span>people = <span class="self">self</span>.people.lock().unwrap();
+<a href=#207 id=207 data-nosnippet>207</a>            <span class="prelude-val">Ok</span>(people
+<a href=#208 id=208 data-nosnippet>208</a>                .iter()
+<a href=#209 id=209 data-nosnippet>209</a>                .find(|p| p.user_id() == user_id &amp;&amp; p.tenant_id() == tenant.id())
+<a href=#210 id=210 data-nosnippet>210</a>                .cloned())
+<a href=#211 id=211 data-nosnippet>211</a>        }
+<a href=#212 id=212 data-nosnippet>212</a>
+<a href=#213 id=213 data-nosnippet>213</a>        <span class="kw">async fn </span>acting_principal_of(
+<a href=#214 id=214 data-nosnippet>214</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#215 id=215 data-nosnippet>215</a>            tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#216 id=216 data-nosnippet>216</a>            user_id: Uuid,
+<a href=#217 id=217 data-nosnippet>217</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Principal&gt;, Error&gt; {
+<a href=#218 id=218 data-nosnippet>218</a>            <span class="kw">if </span><span class="kw-2">*</span><span class="self">self</span>.off_hours.lock().unwrap() {
+<a href=#219 id=219 data-nosnippet>219</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(Principal::new(user_id, Vec::&lt;String&gt;::new())));
+<a href=#220 id=220 data-nosnippet>220</a>            }
+<a href=#221 id=221 data-nosnippet>221</a>            <span class="self">self</span>.principal_of(tenant, user_id).<span class="kw">await
+<a href=#222 id=222 data-nosnippet>222</a>        </span>}
+<a href=#223 id=223 data-nosnippet>223</a>
+<a href=#224 id=224 data-nosnippet>224</a>        <span class="kw">async fn </span>credential_active(<span class="kw-2">&amp;</span><span class="self">self</span>, <span class="kw">_</span>: <span class="kw-2">&amp;</span>TenantContext, id: Uuid) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#225 id=225 data-nosnippet>225</a>            <span class="prelude-val">Ok</span>(!<span class="self">self</span>.revoked.lock().unwrap().contains(<span class="kw-2">&amp;</span>id))
+<a href=#226 id=226 data-nosnippet>226</a>        }
+<a href=#227 id=227 data-nosnippet>227</a>
+<a href=#228 id=228 data-nosnippet>228</a>        <span class="kw">async fn </span>session_active(
+<a href=#229 id=229 data-nosnippet>229</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#230 id=230 data-nosnippet>230</a>            <span class="kw">_</span>: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#231 id=231 data-nosnippet>231</a>            <span class="kw">_</span>: Uuid,
+<a href=#232 id=232 data-nosnippet>232</a>            session: Uuid,
+<a href=#233 id=233 data-nosnippet>233</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#234 id=234 data-nosnippet>234</a>            <span class="prelude-val">Ok</span>(!<span class="self">self</span>.ended.lock().unwrap().contains(<span class="kw-2">&amp;</span>session))
+<a href=#235 id=235 data-nosnippet>235</a>        }
+<a href=#236 id=236 data-nosnippet>236</a>    }
+<a href=#237 id=237 data-nosnippet>237</a>
+<a href=#238 id=238 data-nosnippet>238</a>    <span class="comment">// Việc bắt đầu từ một phiên đăng nhập dừng khi phiên đó kết thúc; việc không mang phiên (key, job hệ thống) không bị
+<a href=#239 id=239 data-nosnippet>239</a>    // ảnh hưởng; bản chụp lưu qua JSON vẫn giữ phiên.
+<a href=#240 id=240 data-nosnippet>240</a>    </span><span class="attr">#[tokio::test]
+<a href=#241 id=241 data-nosnippet>241</a>    </span><span class="kw">async fn </span>dang_xuat_dung_viec_bat_dau_tu_phien_do() {
+<a href=#242 id=242 data-nosnippet>242</a>        <span class="kw">use </span><span class="kw">crate</span>::database::Database;
+<a href=#243 id=243 data-nosnippet>243</a>        <span class="kw">use </span><span class="kw">crate</span>::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus};
+<a href=#244 id=244 data-nosnippet>244</a>        <span class="kw">let </span>tenant = TenantContext::new(
+<a href=#245 id=245 data-nosnippet>245</a>            DEFAULT_TENANT,
+<a href=#246 id=246 data-nosnippet>246</a>            <span class="string">"acme"</span>,
+<a href=#247 id=247 data-nosnippet>247</a>            <span class="string">"Acme"</span>,
+<a href=#248 id=248 data-nosnippet>248</a>            TenantStatus::Active,
+<a href=#249 id=249 data-nosnippet>249</a>            MAIN_PLACEMENT,
+<a href=#250 id=250 data-nosnippet>250</a>            Database::detached(),
+<a href=#251 id=251 data-nosnippet>251</a>        );
+<a href=#252 id=252 data-nosnippet>252</a>        <span class="kw">let </span>user = Uuid::from_u128(<span class="number">7</span>);
+<a href=#253 id=253 data-nosnippet>253</a>        <span class="kw">let </span>session = Uuid::from_u128(<span class="number">0x5e55</span>);
+<a href=#254 id=254 data-nosnippet>254</a>        <span class="kw">let </span>fake = Fake::default();
+<a href=#255 id=255 data-nosnippet>255</a>        fake.people.lock().unwrap().push(Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()]));
+<a href=#256 id=256 data-nosnippet>256</a>        <span class="kw">let </span>snapshot =
+<a href=#257 id=257 data-nosnippet>257</a>            Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()]).with_session(session).snapshot();
+<a href=#258 id=258 data-nosnippet>258</a>        <span class="kw">let </span>stored: PrincipalSnapshot =
+<a href=#259 id=259 data-nosnippet>259</a>            serde_json::from_value(serde_json::to_value(<span class="kw-2">&amp;</span>snapshot).unwrap()).unwrap();
+<a href=#260 id=260 data-nosnippet>260</a>        <span class="macro">assert_eq!</span>(stored.session_id(), <span class="prelude-val">Some</span>(session));
+<a href=#261 id=261 data-nosnippet>261</a>        <span class="kw">let </span>catalog = catalog();
+<a href=#262 id=262 data-nosnippet>262</a>        stored
+<a href=#263 id=263 data-nosnippet>263</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>WRITE])
+<a href=#264 id=264 data-nosnippet>264</a>            .<span class="kw">await
+<a href=#265 id=265 data-nosnippet>265</a>            </span>.unwrap();
+<a href=#266 id=266 data-nosnippet>266</a>
+<a href=#267 id=267 data-nosnippet>267</a>        fake.ended.lock().unwrap().insert(session);
+<a href=#268 id=268 data-nosnippet>268</a>        <span class="kw">let </span>error = stored
+<a href=#269 id=269 data-nosnippet>269</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>WRITE])
+<a href=#270 id=270 data-nosnippet>270</a>            .<span class="kw">await
+<a href=#271 id=271 data-nosnippet>271</a>            </span>.unwrap_err();
+<a href=#272 id=272 data-nosnippet>272</a>        <span class="macro">assert_eq!</span>(error.code(), ACTOR_REVOKED);
+<a href=#273 id=273 data-nosnippet>273</a>        <span class="comment">// `Standing` (webhook của một nhánh): người cấu hình đăng xuất không tắt nó.
+<a href=#274 id=274 data-nosnippet>274</a>        </span>stored
+<a href=#275 id=275 data-nosnippet>275</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Standing, <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>WRITE])
+<a href=#276 id=276 data-nosnippet>276</a>            .<span class="kw">await
+<a href=#277 id=277 data-nosnippet>277</a>            </span>.unwrap();
+<a href=#278 id=278 data-nosnippet>278</a>        <span class="comment">// Không mang phiên: không hỏi phiên nào.
+<a href=#279 id=279 data-nosnippet>279</a>        </span><span class="kw">let </span>without = Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()]).snapshot();
+<a href=#280 id=280 data-nosnippet>280</a>        <span class="macro">assert_eq!</span>(without.session_id(), <span class="prelude-val">None</span>);
+<a href=#281 id=281 data-nosnippet>281</a>        without
+<a href=#282 id=282 data-nosnippet>282</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>WRITE])
+<a href=#283 id=283 data-nosnippet>283</a>            .<span class="kw">await
+<a href=#284 id=284 data-nosnippet>284</a>            </span>.unwrap();
+<a href=#285 id=285 data-nosnippet>285</a>    }
+<a href=#286 id=286 data-nosnippet>286</a>
+<a href=#287 id=287 data-nosnippet>287</a>    <span class="comment">// Bộ xác thực chỉ cài phần bắt buộc: không nói được key hay phiên còn hiệu lực → việc bắt đầu bằng key / phiên bị
+<a href=#288 id=288 data-nosnippet>288</a>    // từ chối (mặc định đóng); việc không mang key hay phiên vẫn chạy.
+<a href=#289 id=289 data-nosnippet>289</a>    </span><span class="kw">struct </span>Minimal(Principal);
+<a href=#290 id=290 data-nosnippet>290</a>
+<a href=#291 id=291 data-nosnippet>291</a>    <span class="attr">#[async_trait::async_trait]
+<a href=#292 id=292 data-nosnippet>292</a>    </span><span class="kw">impl </span>Authenticator <span class="kw">for </span>Minimal {
+<a href=#293 id=293 data-nosnippet>293</a>        <span class="kw">async fn </span>authenticate(<span class="kw-2">&amp;</span><span class="self">self</span>, <span class="kw">_</span>: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;, <span class="kw">_</span>: <span class="kw-2">&amp;</span>TenantHint) -&gt; <span class="prelude-ty">Result</span>&lt;Principal, Error&gt; {
+<a href=#294 id=294 data-nosnippet>294</a>            <span class="prelude-val">Err</span>(Error::unauthenticated(<span class="string">"x"</span>, <span class="string">"x"</span>))
+<a href=#295 id=295 data-nosnippet>295</a>        }
+<a href=#296 id=296 data-nosnippet>296</a>
+<a href=#297 id=297 data-nosnippet>297</a>        <span class="kw">async fn </span>principal_of(
+<a href=#298 id=298 data-nosnippet>298</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#299 id=299 data-nosnippet>299</a>            <span class="kw">_</span>: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#300 id=300 data-nosnippet>300</a>            <span class="kw">_</span>: Uuid,
+<a href=#301 id=301 data-nosnippet>301</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Principal&gt;, Error&gt; {
+<a href=#302 id=302 data-nosnippet>302</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(<span class="self">self</span>.<span class="number">0</span>.clone()))
+<a href=#303 id=303 data-nosnippet>303</a>        }
+<a href=#304 id=304 data-nosnippet>304</a>    }
+<a href=#305 id=305 data-nosnippet>305</a>
+<a href=#306 id=306 data-nosnippet>306</a>    <span class="attr">#[tokio::test]
+<a href=#307 id=307 data-nosnippet>307</a>    </span><span class="kw">async fn </span>mac_dinh_khong_tin_key_va_phien() {
+<a href=#308 id=308 data-nosnippet>308</a>        <span class="kw">use </span><span class="kw">crate</span>::database::Database;
+<a href=#309 id=309 data-nosnippet>309</a>        <span class="kw">use </span><span class="kw">crate</span>::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus};
+<a href=#310 id=310 data-nosnippet>310</a>        <span class="kw">let </span>tenant = TenantContext::new(
+<a href=#311 id=311 data-nosnippet>311</a>            DEFAULT_TENANT,
+<a href=#312 id=312 data-nosnippet>312</a>            <span class="string">"acme"</span>,
+<a href=#313 id=313 data-nosnippet>313</a>            <span class="string">"Acme"</span>,
+<a href=#314 id=314 data-nosnippet>314</a>            TenantStatus::Active,
+<a href=#315 id=315 data-nosnippet>315</a>            MAIN_PLACEMENT,
+<a href=#316 id=316 data-nosnippet>316</a>            Database::detached(),
+<a href=#317 id=317 data-nosnippet>317</a>        );
+<a href=#318 id=318 data-nosnippet>318</a>        <span class="kw">let </span>user = Uuid::from_u128(<span class="number">7</span>);
+<a href=#319 id=319 data-nosnippet>319</a>        <span class="kw">let </span>person = Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()]);
+<a href=#320 id=320 data-nosnippet>320</a>        <span class="kw">let </span>minimal = Minimal(person.clone());
+<a href=#321 id=321 data-nosnippet>321</a>        <span class="kw">let </span>catalog = catalog();
+<a href=#322 id=322 data-nosnippet>322</a>        <span class="kw">let </span>run = <span class="kw">async </span>|snapshot: PrincipalSnapshot| {
+<a href=#323 id=323 data-nosnippet>323</a>            snapshot
+<a href=#324 id=324 data-nosnippet>324</a>                .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>minimal), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>WRITE])
+<a href=#325 id=325 data-nosnippet>325</a>                .<span class="kw">await
+<a href=#326 id=326 data-nosnippet>326</a>        </span>};
+<a href=#327 id=327 data-nosnippet>327</a>        <span class="kw">let </span>key = person.clone().via_api_key(Uuid::from_u128(<span class="number">9</span>)).snapshot();
+<a href=#328 id=328 data-nosnippet>328</a>        <span class="macro">assert_eq!</span>(run(key).<span class="kw">await</span>.unwrap_err().code(), CREDENTIAL_REVOKED);
+<a href=#329 id=329 data-nosnippet>329</a>        <span class="kw">let </span>session = person.clone().with_session(Uuid::from_u128(<span class="number">0x5e55</span>)).snapshot();
+<a href=#330 id=330 data-nosnippet>330</a>        <span class="macro">assert_eq!</span>(run(session).<span class="kw">await</span>.unwrap_err().code(), ACTOR_REVOKED);
+<a href=#331 id=331 data-nosnippet>331</a>        run(person.snapshot()).<span class="kw">await</span>.unwrap();
+<a href=#332 id=332 data-nosnippet>332</a>    }
+<a href=#333 id=333 data-nosnippet>333</a>
+<a href=#334 id=334 data-nosnippet>334</a>    <span class="kw">fn </span>catalog() -&gt; PermissionCatalog {
+<a href=#335 id=335 data-nosnippet>335</a>        PermissionCatalog::new(<span class="macro">vec!</span>[(<span class="string">"lab"</span>, <span class="macro">vec!</span>[WRITE, READ])]).unwrap()
+<a href=#336 id=336 data-nosnippet>336</a>    }
+<a href=#337 id=337 data-nosnippet>337</a>
+<a href=#338 id=338 data-nosnippet>338</a>    <span class="attr">#[tokio::test]
+<a href=#339 id=339 data-nosnippet>339</a>    </span><span class="kw">async fn </span>kiem_lai_key_nguoi_va_permission() {
+<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw">use </span><span class="kw">crate</span>::database::Database;
+<a href=#341 id=341 data-nosnippet>341</a>        <span class="kw">use </span><span class="kw">crate</span>::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus};
+<a href=#342 id=342 data-nosnippet>342</a>        <span class="kw">let </span>tenant = TenantContext::new(
+<a href=#343 id=343 data-nosnippet>343</a>            DEFAULT_TENANT,
+<a href=#344 id=344 data-nosnippet>344</a>            <span class="string">"acme"</span>,
+<a href=#345 id=345 data-nosnippet>345</a>            <span class="string">"Acme"</span>,
+<a href=#346 id=346 data-nosnippet>346</a>            TenantStatus::Active,
+<a href=#347 id=347 data-nosnippet>347</a>            MAIN_PLACEMENT,
+<a href=#348 id=348 data-nosnippet>348</a>            Database::detached(),
+<a href=#349 id=349 data-nosnippet>349</a>        );
+<a href=#350 id=350 data-nosnippet>350</a>        <span class="kw">let </span>user = Uuid::from_u128(<span class="number">7</span>);
+<a href=#351 id=351 data-nosnippet>351</a>        <span class="kw">let </span>key = Uuid::from_u128(<span class="number">9</span>);
+<a href=#352 id=352 data-nosnippet>352</a>        <span class="kw">let </span>fake = Fake::default();
+<a href=#353 id=353 data-nosnippet>353</a>        fake.people
+<a href=#354 id=354 data-nosnippet>354</a>            .lock()
+<a href=#355 id=355 data-nosnippet>355</a>            .unwrap()
+<a href=#356 id=356 data-nosnippet>356</a>            .push(Principal::new(user, [<span class="string">"lab.write"</span>.to_owned(), <span class="string">"lab.read"</span>.to_owned()]));
+<a href=#357 id=357 data-nosnippet>357</a>        <span class="comment">// Key chỉ có `lab.write`: quyền đọc người đó có vẫn không tới job.
+<a href=#358 id=358 data-nosnippet>358</a>        </span><span class="kw">let </span>snapshot = Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()]).via_api_key(key).snapshot();
+<a href=#359 id=359 data-nosnippet>359</a>        <span class="kw">let </span>catalog = catalog();
+<a href=#360 id=360 data-nosnippet>360</a>        <span class="kw">let </span>ok = snapshot
+<a href=#361 id=361 data-nosnippet>361</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>WRITE])
+<a href=#362 id=362 data-nosnippet>362</a>            .<span class="kw">await
+<a href=#363 id=363 data-nosnippet>363</a>            </span>.unwrap();
+<a href=#364 id=364 data-nosnippet>364</a>        <span class="macro">assert_eq!</span>(ok.credential_id(), <span class="prelude-val">Some</span>(key), <span class="string">"vẫn là key, không thành phiên của người"</span>);
+<a href=#365 id=365 data-nosnippet>365</a>        <span class="macro">assert!</span>(!ok.has(<span class="kw-2">&amp;</span>READ));
+<a href=#366 id=366 data-nosnippet>366</a>
+<a href=#367 id=367 data-nosnippet>367</a>        <span class="comment">// Bản chụp ở khách khác (cùng người): không kiểm lại được lối vào, đóng.
+<a href=#368 id=368 data-nosnippet>368</a>        </span><span class="kw">let </span>other = <span class="kw">crate</span>::tenancy::TenantId::from_uuid(Uuid::from_u128(<span class="number">0xbeef</span>));
+<a href=#369 id=369 data-nosnippet>369</a>        <span class="kw">let </span>foreign = Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()]).in_tenant(other).snapshot();
+<a href=#370 id=370 data-nosnippet>370</a>        <span class="kw">let </span>error = foreign
+<a href=#371 id=371 data-nosnippet>371</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[])
+<a href=#372 id=372 data-nosnippet>372</a>            .<span class="kw">await
+<a href=#373 id=373 data-nosnippet>373</a>            </span>.unwrap_err();
+<a href=#374 id=374 data-nosnippet>374</a>        <span class="macro">assert_eq!</span>(error.code(), ACTOR_REVOKED);
+<a href=#375 id=375 data-nosnippet>375</a>
+<a href=#376 id=376 data-nosnippet>376</a>        <span class="comment">// Người vào từ khách khác (nhân viên nền tảng, uỷ quyền, hỗ trợ): job không kiểm lại được lối vào, đóng.
+<a href=#377 id=377 data-nosnippet>377</a>        </span><span class="kw">let </span>home = <span class="kw">crate</span>::tenancy::TenantId::from_uuid(Uuid::from_u128(<span class="number">0xcafe</span>));
+<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw">let </span>entered = [
+<a href=#379 id=379 data-nosnippet>379</a>            Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()]).in_tenant(home).operating(tenant.id()),
+<a href=#380 id=380 data-nosnippet>380</a>            Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()])
+<a href=#381 id=381 data-nosnippet>381</a>                .with_access(<span class="kw">crate</span>::access::AccessPath::Delegation(Uuid::from_u128(<span class="number">1</span>))),
+<a href=#382 id=382 data-nosnippet>382</a>            Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()])
+<a href=#383 id=383 data-nosnippet>383</a>                .with_access(<span class="kw">crate</span>::access::AccessPath::Support(Uuid::from_u128(<span class="number">2</span>))),
+<a href=#384 id=384 data-nosnippet>384</a>            <span class="comment">// "Xem như": người xem không ghi thay người bị xem, kể cả qua job.
+<a href=#385 id=385 data-nosnippet>385</a>            </span>Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()]).viewed_by(Uuid::from_u128(<span class="number">3</span>)),
+<a href=#386 id=386 data-nosnippet>386</a>        ];
+<a href=#387 id=387 data-nosnippet>387</a>        <span class="kw">for </span>principal <span class="kw">in </span>entered {
+<a href=#388 id=388 data-nosnippet>388</a>            <span class="kw">let </span>error = principal
+<a href=#389 id=389 data-nosnippet>389</a>                .snapshot()
+<a href=#390 id=390 data-nosnippet>390</a>                .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[])
+<a href=#391 id=391 data-nosnippet>391</a>                .<span class="kw">await
+<a href=#392 id=392 data-nosnippet>392</a>                </span>.unwrap_err();
+<a href=#393 id=393 data-nosnippet>393</a>            <span class="macro">assert_eq!</span>(error.code(), ACTOR_REVOKED, <span class="string">"{principal:?}"</span>);
+<a href=#394 id=394 data-nosnippet>394</a>        }
+<a href=#395 id=395 data-nosnippet>395</a>
+<a href=#396 id=396 data-nosnippet>396</a>        <span class="comment">// Role bị gỡ khỏi người đó: chia sẻ cho role đó không còn tới job.
+<a href=#397 id=397 data-nosnippet>397</a>        </span><span class="kw">let </span>(sales, ops) = (Uuid::from_u128(<span class="number">0x5a</span>), Uuid::from_u128(<span class="number">0x0b</span>));
+<a href=#398 id=398 data-nosnippet>398</a>        <span class="kw-2">*</span>fake.people.lock().unwrap() = <span class="macro">vec!</span>[
+<a href=#399 id=399 data-nosnippet>399</a>            Principal::new(user, [<span class="string">"lab.write"</span>.to_owned(), <span class="string">"lab.read"</span>.to_owned()]).with_roles([ops]),
+<a href=#400 id=400 data-nosnippet>400</a>        ];
+<a href=#401 id=401 data-nosnippet>401</a>        <span class="kw">let </span>with_roles =
+<a href=#402 id=402 data-nosnippet>402</a>            Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()]).with_roles([sales, ops]).snapshot();
+<a href=#403 id=403 data-nosnippet>403</a>        <span class="kw">let </span>ok = with_roles
+<a href=#404 id=404 data-nosnippet>404</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[])
+<a href=#405 id=405 data-nosnippet>405</a>            .<span class="kw">await
+<a href=#406 id=406 data-nosnippet>406</a>            </span>.unwrap();
+<a href=#407 id=407 data-nosnippet>407</a>        <span class="macro">assert_eq!</span>(ok.roles(), [ops]);
+<a href=#408 id=408 data-nosnippet>408</a>        <span class="kw-2">*</span>fake.people.lock().unwrap() =
+<a href=#409 id=409 data-nosnippet>409</a>            <span class="macro">vec!</span>[Principal::new(user, [<span class="string">"lab.write"</span>.to_owned(), <span class="string">"lab.read"</span>.to_owned()])];
+<a href=#410 id=410 data-nosnippet>410</a>
+<a href=#411 id=411 data-nosnippet>411</a>        <span class="comment">// Key gắn nhánh (rào nút): quyền hiện tại của người đó rộng cả khách vẫn không đưa job ra khỏi rào.
+<a href=#412 id=412 data-nosnippet>412</a>        </span><span class="kw">let </span>branch = <span class="kw">crate</span>::tenancy::OrgId::from_uuid(Uuid::from_u128(<span class="number">0xa</span>));
+<a href=#413 id=413 data-nosnippet>413</a>        <span class="kw">let </span>fenced = Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()])
+<a href=#414 id=414 data-nosnippet>414</a>            .via_api_key(key)
+<a href=#415 id=415 data-nosnippet>415</a>            .with_fence(branch)
+<a href=#416 id=416 data-nosnippet>416</a>            .snapshot();
+<a href=#417 id=417 data-nosnippet>417</a>        <span class="kw">let </span>ok =
+<a href=#418 id=418 data-nosnippet>418</a>            fenced.recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[]).<span class="kw">await</span>.unwrap();
+<a href=#419 id=419 data-nosnippet>419</a>        <span class="macro">assert_eq!</span>(ok.fence(), <span class="prelude-val">Some</span>(branch));
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="comment">// Key "chỉ bản ghi đã chọn" (rào bản ghi): giữ nguyên.
+<a href=#421 id=421 data-nosnippet>421</a>        </span><span class="kw">let </span>selected = Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()])
+<a href=#422 id=422 data-nosnippet>422</a>            .via_api_key(key)
+<a href=#423 id=423 data-nosnippet>423</a>            .with_record_fence([<span class="string">"lab.write"</span>.to_owned()])
+<a href=#424 id=424 data-nosnippet>424</a>            .snapshot();
+<a href=#425 id=425 data-nosnippet>425</a>        <span class="kw">let </span>ok = selected
+<a href=#426 id=426 data-nosnippet>426</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[])
+<a href=#427 id=427 data-nosnippet>427</a>            .<span class="kw">await
+<a href=#428 id=428 data-nosnippet>428</a>            </span>.unwrap();
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="macro">assert!</span>(ok.has_record_fence());
+<a href=#430 id=430 data-nosnippet>430</a>
+<a href=#431 id=431 data-nosnippet>431</a>        <span class="comment">// Ngoài khung giờ: việc ghi lúc này (`Acting`) bị từ chối, việc giữ quyền thường trực (`Standing`) thì không.
+<a href=#432 id=432 data-nosnippet>432</a>        </span><span class="kw-2">*</span>fake.off_hours.lock().unwrap() = <span class="bool-val">true</span>;
+<a href=#433 id=433 data-nosnippet>433</a>        <span class="kw">let </span>error = snapshot
+<a href=#434 id=434 data-nosnippet>434</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>WRITE])
+<a href=#435 id=435 data-nosnippet>435</a>            .<span class="kw">await
+<a href=#436 id=436 data-nosnippet>436</a>            </span>.unwrap_err();
+<a href=#437 id=437 data-nosnippet>437</a>        <span class="macro">assert_eq!</span>(error.code(), PERMISSION_REVOKED);
+<a href=#438 id=438 data-nosnippet>438</a>        <span class="kw">let </span>standing = snapshot
+<a href=#439 id=439 data-nosnippet>439</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Standing, <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>WRITE])
+<a href=#440 id=440 data-nosnippet>440</a>            .<span class="kw">await
+<a href=#441 id=441 data-nosnippet>441</a>            </span>.unwrap();
+<a href=#442 id=442 data-nosnippet>442</a>        <span class="macro">assert!</span>(standing.has(<span class="kw-2">&amp;</span>WRITE));
+<a href=#443 id=443 data-nosnippet>443</a>        <span class="kw-2">*</span>fake.off_hours.lock().unwrap() = <span class="bool-val">false</span>;
+<a href=#444 id=444 data-nosnippet>444</a>
+<a href=#445 id=445 data-nosnippet>445</a>        <span class="comment">// Không có bộ xác thực: đóng.
+<a href=#446 id=446 data-nosnippet>446</a>        </span><span class="kw">let </span>error =
+<a href=#447 id=447 data-nosnippet>447</a>            snapshot.recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[]).<span class="kw">await</span>.unwrap_err();
+<a href=#448 id=448 data-nosnippet>448</a>        <span class="macro">assert_eq!</span>(error.code(), ACTOR_REVOKED);
+<a href=#449 id=449 data-nosnippet>449</a>
+<a href=#450 id=450 data-nosnippet>450</a>        <span class="comment">// Gỡ permission: lỗi nêu permission thiếu.
+<a href=#451 id=451 data-nosnippet>451</a>        </span><span class="kw-2">*</span>fake.people.lock().unwrap() = <span class="macro">vec!</span>[Principal::new(user, [<span class="string">"lab.read"</span>.to_owned()])];
+<a href=#452 id=452 data-nosnippet>452</a>        <span class="kw">let </span>error = snapshot
+<a href=#453 id=453 data-nosnippet>453</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>WRITE])
+<a href=#454 id=454 data-nosnippet>454</a>            .<span class="kw">await
+<a href=#455 id=455 data-nosnippet>455</a>            </span>.unwrap_err();
+<a href=#456 id=456 data-nosnippet>456</a>        <span class="macro">assert_eq!</span>(error.code(), PERMISSION_REVOKED);
+<a href=#457 id=457 data-nosnippet>457</a>        <span class="macro">assert_eq!</span>(error.kind(), <span class="kw">crate</span>::error::ErrorKind::Forbidden);
+<a href=#458 id=458 data-nosnippet>458</a>
+<a href=#459 id=459 data-nosnippet>459</a>        <span class="comment">// Thu hồi key.
+<a href=#460 id=460 data-nosnippet>460</a>        </span><span class="kw-2">*</span>fake.people.lock().unwrap() = <span class="macro">vec!</span>[Principal::new(user, [<span class="string">"lab.write"</span>.to_owned()])];
+<a href=#461 id=461 data-nosnippet>461</a>        fake.revoked.lock().unwrap().insert(key);
+<a href=#462 id=462 data-nosnippet>462</a>        <span class="kw">let </span>error = snapshot
+<a href=#463 id=463 data-nosnippet>463</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>WRITE])
+<a href=#464 id=464 data-nosnippet>464</a>            .<span class="kw">await
+<a href=#465 id=465 data-nosnippet>465</a>            </span>.unwrap_err();
+<a href=#466 id=466 data-nosnippet>466</a>        <span class="macro">assert_eq!</span>(error.code(), CREDENTIAL_REVOKED);
+<a href=#467 id=467 data-nosnippet>467</a>
+<a href=#468 id=468 data-nosnippet>468</a>        <span class="comment">// Xoá tài khoản.
+<a href=#469 id=469 data-nosnippet>469</a>        </span>fake.revoked.lock().unwrap().clear();
+<a href=#470 id=470 data-nosnippet>470</a>        fake.people.lock().unwrap().clear();
+<a href=#471 id=471 data-nosnippet>471</a>        <span class="kw">let </span>error = snapshot
+<a href=#472 id=472 data-nosnippet>472</a>            .recheck_with(<span class="kw-2">&amp;</span>tenant, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fake), <span class="kw-2">&amp;</span>catalog, Rights::Acting, <span class="kw-2">&amp;</span>[])
+<a href=#473 id=473 data-nosnippet>473</a>            .<span class="kw">await
+<a href=#474 id=474 data-nosnippet>474</a>            </span>.unwrap_err();
+<a href=#475 id=475 data-nosnippet>475</a>        <span class="macro">assert_eq!</span>(error.code(), ACTOR_REVOKED);
+<a href=#476 id=476 data-nosnippet>476</a>    }
+<a href=#477 id=477 data-nosnippet>477</a>}
+</code></pre></div></section></main></body></html>

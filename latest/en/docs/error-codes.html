@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.3.0</title>
+        <title>Error codes - Autoxide documentation v0.4.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-05d4ebb2.js";
+            window.path_to_searchindex_js = "../searchindex-ad77d4e8.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-45bb1520.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.3.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.4.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -391,6 +391,7 @@
 <tr><td><a id="task_refused"></a><code>task_refused</code></td><td><a href="#status-400">400</a></td><td>The task refused to run: {reason}.</td></tr>
 <tr><td><a id="template.limit_exceeded"></a><code>template.limit_exceeded</code></td><td><a href="#status-422">422</a></td><td>The template goes over a limit ({what}, at most {limit}). Make it shorter or simpler.</td></tr>
 <tr><td><a id="template.render_failed"></a><code>template.render_failed</code></td><td><a href="#status-422">422</a></td><td>The template cannot be rendered at line {line}: {reason}</td></tr>
+<tr><td><a id="tenancy.relocation_columns_invalid"></a><code>tenancy.relocation_columns_invalid</code></td><td><a href="#status-409">409</a></td><td>The <code>Manifest::relocation</code> of module <code>{module}</code> names columns its tables do not have, or an <code>org_id</code> that is not a UUID: {columns}. Fix the module’s declaration, deploy that version, then try again.</td></tr>
 <tr><td><a id="tenancy.relocation_conflict"></a><code>tenancy.relocation_conflict</code></td><td><a href="#status-409">409</a></td><td>The split or merge cannot run: {count} conflicts, see the report of run <code>{id}</code>.</td></tr>
 <tr><td><a id="tenancy.relocation_conflict_after_plan"></a><code>tenancy.relocation_conflict_after_plan</code></td><td><a href="#status-409">409</a></td><td>The merge stopped before copying anything: {count} conflicts appeared after the plan (rows either tenant wrote since). Ask for a dry run to see them, resolve them, then start the merge again.</td></tr>
 <tr><td><a id="tenancy.relocation_count_mismatch"></a><code>tenancy.relocation_count_mismatch</code></td><td><a href="#status-409">409</a></td><td>Table <code>{table}</code>: {source} rows should be in the target, {target} are. Run the split or merge again to copy again.</td></tr>
@@ -399,7 +400,9 @@
 <tr><td><a id="tenancy.relocation_in_progress"></a><code>tenancy.relocation_in_progress</code></td><td><a href="#status-409">409</a></td><td>This tenant has a split or merge that is not finished (<code>{id}</code>). Resume it with <code>--resume</code> or wait until it is done.</td></tr>
 <tr><td><a id="tenancy.relocation_not_active"></a><code>tenancy.relocation_not_active</code></td><td><a href="#status-409">409</a></td><td>Tenant <code>{tenant}</code> is <code>{status}</code>; only an active tenant can be split or merged.</td></tr>
 <tr><td><a id="tenancy.relocation_not_found"></a><code>tenancy.relocation_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no split or merge <code>{id}</code>.</td></tr>
+<tr><td><a id="tenancy.relocation_not_one_per_tenant"></a><code>tenancy.relocation_not_one_per_tenant</code></td><td><a href="#status-409">409</a></td><td>Table <code>{table}</code> is declared to hold one row per tenant, but no unique key of <code>tenant_id</code> alone keeps it so; a merge could drop rows. Add that key, or declare the table another way in the module’s <code>Manifest::relocation</code>.</td></tr>
 <tr><td><a id="tenancy.relocation_org_invalid"></a><code>tenancy.relocation_org_invalid</code></td><td><a href="#status-409">409</a></td><td>Unit <code>{org}</code> is not a unit below the root of tenant <code>{tenant}</code>.</td></tr>
+<tr><td><a id="tenancy.relocation_parent_invalid"></a><code>tenancy.relocation_parent_invalid</code></td><td><a href="#status-409">409</a></td><td>Table <code>{table}</code> is declared to travel with <code>{parent}</code>, which cannot lead it: <code>{parent}</code> must be created before <code>{table}</code>, must not travel with it in turn, and must hold rows the kernel copies. Fix the module’s <code>Manifest::relocation</code>.</td></tr>
 <tr><td><a id="tenancy.relocation_platform"></a><code>tenancy.relocation_platform</code></td><td><a href="#status-409">409</a></td><td>The platform tenant cannot be split or merged.</td></tr>
 <tr><td><a id="tenancy.relocation_remap_column_not_copied"></a><code>tenancy.relocation_remap_column_not_copied</code></td><td><a href="#status-409">409</a></td><td>The merge remap of <code>{table}</code> rewrites <code>{other}.{column}</code>, a table the kernel does not copy. Fix the module’s mapping.</td></tr>
 <tr><td><a id="tenancy.relocation_remap_column_not_uuid"></a><code>tenancy.relocation_remap_column_not_uuid</code></td><td><a href="#status-409">409</a></td><td>The merge remap of <code>{table}</code> rewrites <code>{other}.{column}</code>, which is not a UUID column. Fix the module’s mapping.</td></tr>
@@ -413,9 +416,11 @@
 <tr><td><a id="tenancy.relocation_remap_retained"></a><code>tenancy.relocation_remap_retained</code></td><td><a href="#status-409">409</a></td><td>The merge remap of <code>{table}</code> would drop rows of <code>{retained}</code>, a table retained by law. Fix the module’s mapping.</td></tr>
 <tr><td><a id="tenancy.relocation_remap_too_many"></a><code>tenancy.relocation_remap_too_many</code></td><td><a href="#status-409">409</a></td><td>The merge remap of <code>{table}</code> maps {pairs} rows, more than {max}. Fix the module’s mapping.</td></tr>
 <tr><td><a id="tenancy.relocation_remap_unknown_rows"></a><code>tenancy.relocation_remap_unknown_rows</code></td><td><a href="#status-409">409</a></td><td>The merge remap of <code>{table}</code> maps rows the merged tenant does not have. Fix the module’s mapping.</td></tr>
+<tr><td><a id="tenancy.relocation_retained_follower"></a><code>tenancy.relocation_retained_follower</code></td><td><a href="#status-409">409</a></td><td>Table <code>{table}</code> is retained by law, but its rows follow <code>{parent}</code>, whose row a merge can drop with them. Declare <code>{parent}</code> with <code>Relocation::one_per_tenant_combined</code>, or <code>{table}</code> another way.</td></tr>
 <tr><td><a id="tenancy.relocation_rows_refused"></a><code>tenancy.relocation_rows_refused</code></td><td><a href="#status-409">409</a></td><td>Table <code>{table}</code>: {rows} rows cannot be written at the target, because another tenant of that database holds their key or unique value. The run fails and the tenants serve again; change those rows on one side (a dry run lists them), then start a new run.</td></tr>
 <tr><td><a id="tenancy.relocation_same_database"></a><code>tenancy.relocation_same_database</code></td><td><a href="#status-409">409</a></td><td>The target placement <code>{placement}</code> is the database of the source tenant. Split into another database, or move one tenant first with <code>{program} tenant move</code>.</td></tr>
 <tr><td><a id="tenancy.relocation_schema_differs"></a><code>tenancy.relocation_schema_differs</code></td><td><a href="#status-409">409</a></td><td>The database of placement <code>{placement}</code> misses {pending} migrations. Run <code>{program} migrate up --all</code> first.</td></tr>
+<tr><td><a id="tenancy.relocation_table_undeclared"></a><code>tenancy.relocation_table_undeclared</code></td><td><a href="#status-409">409</a></td><td>Module <code>{module}</code> does not say how these tables travel when a tenant is split or merged, so their rows could be left behind or lost: {tables}. Declare each of them in the module’s <code>Manifest::relocation</code> (<code>follow</code>, <code>stay</code>, <code>one_per_tenant</code>, <code>ephemeral</code>…), deploy that version, then try again.</td></tr>
 <tr><td><a id="tenancy.relocation_tenant_exists"></a><code>tenancy.relocation_tenant_exists</code></td><td><a href="#status-409">409</a></td><td>A tenant with id <code>{id}</code> already exists, so the branch cannot become a tenant with that id.</td></tr>
 <tr><td><a id="tenancy.relocation_withheld"></a><code>tenancy.relocation_withheld</code></td><td>—</td><td><em>Varies with the cause.</em></td></tr>
 <tr><td><a id="tenancy.sandbox_forbidden"></a><code>tenancy.sandbox_forbidden</code></td><td><a href="#status-403">403</a></td><td>A sandbox cannot do <code>{action}</code>; do it in the real tenant.</td></tr>
@@ -570,6 +575,8 @@
 <tr><td><a id="auth.login_link_invalid"></a><code>auth.login_link_invalid</code></td><td><a href="#status-401">401</a></td><td>This sign-in link is wrong, already used or expired; ask for a new one.</td></tr>
 <tr><td><a id="auth.login_link_passkey_required"></a><code>auth.login_link_passkey_required</code></td><td><a href="#status-403">403</a></td><td>This account’s email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in: sign in with the passkey.</td></tr>
 <tr><td><a id="auth.login_throttled"></a><code>auth.login_throttled</code></td><td><a href="#status-429">429</a></td><td>Too many failed sign-in attempts for this email. Wait {seconds} seconds, then try again.</td></tr>
+<tr><td><a id="auth.merge_ban_lost"></a><code>auth.merge_ban_lost</code></td><td><a href="#status-409">409</a></td><td>The roles {roles} of the merged tenant forbid permissions, and the receiving tenant would no longer apply that: their members would gain what is forbidden to them now. At the merged tenant, put what these roles forbid into a new role without any permission, give it to the same people and remove it from these roles; or take from these people the roles that allow it. Then plan the merge again.</td></tr>
+<tr><td><a id="auth.merge_ban_spreads"></a><code>auth.merge_ban_spreads</code></td><td><a href="#status-409">409</a></td><td>The roles {roles} forbid permissions and are held at the merged tenant by accounts that have a role at the receiving tenant: a ban applies across the whole tenant, so it would lock those people out there too. At the merged tenant take these roles from them, together with the roles that allow what these forbid, then plan the merge again.</td></tr>
 <tr><td><a id="auth.merge_service_account_cap"></a><code>auth.merge_service_account_cap</code></td><td><a href="#status-409">409</a></td><td>After the merge the receiving tenant would have {total} service accounts, more than the {max} a tenant may have. Delete {excess} service accounts of either tenant first (disabled ones count too), then plan the merge again.</td></tr>
 <tr><td><a id="auth.mfa_already_enabled"></a><code>auth.mfa_already_enabled</code></td><td><a href="#status-409">409</a></td><td>Two-step sign-in is already on.<br>Two-step sign-in is already on. Turn it off first to set up a new device.</td></tr>
 <tr><td><a id="auth.mfa_enrollment_mailbox_required"></a><code>auth.mfa_enrollment_mailbox_required</code></td><td><a href="#status-403">403</a></td><td>Your role needs two-step sign-in and this is your first second factor, so prove you own your mailbox first: ask for a confirmation token by mail with <code>POST /api/v1/auth/me/reauth</code> and <code>{"method": "email_link"}</code>, then send it as <code>reauth_token</code> instead of the current password.</td></tr>
@@ -658,7 +665,7 @@
 <tr><td><a id="auth.token_expired"></a><code>auth.token_expired</code></td><td><a href="#status-401">401</a></td><td>Your session has expired. Sign in again.</td></tr>
 <tr><td><a id="auth.user_disabled"></a><code>auth.user_disabled</code></td><td><a href="#status-403">403</a></td><td>This account is disabled. Ask an administrator to enable it.</td></tr>
 <tr><td><a id="auth.user_not_found"></a><code>auth.user_not_found</code></td><td><a href="#status-404">404</a></td><td>User <code>{id}</code> does not exist.</td></tr>
-<tr><td><a id="auth.verification_sign_in_required"></a><code>auth.verification_sign_in_required</code></td><td><a href="#status-403">403</a></td><td>This link confirms a new email address for an account: sign in to that account, then open the link again.</td></tr>
+<tr><td><a id="auth.verification_sign_in_required"></a><code>auth.verification_sign_in_required</code></td><td><a href="#status-403">403</a></td><td>Sign in to the account this link is for, then open the link again.</td></tr>
 <tr><td><a id="auth.view_as_consent_end_user_only"></a><code>auth.view_as_consent_end_user_only</code></td><td><a href="#status-403">403</a></td><td>Only an end user allows support to view their own account.</td></tr>
 <tr><td><a id="auth.view_as_consent_invalid"></a><code>auth.view_as_consent_invalid</code></td><td><a href="#status-403">403</a></td><td>The consent code is wrong, used or expired. Ask the end user for a new one.</td></tr>
 <tr><td><a id="auth.view_as_consent_required"></a><code>auth.view_as_consent_required</code></td><td><a href="#status-403">403</a></td><td>Viewing as an end user needs the 6-digit code they made in their account (“Allow support to view my account”); send it as <code>consent_code</code>.</td></tr>

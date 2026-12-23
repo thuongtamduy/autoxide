@@ -123,7 +123,7 @@
 <a href=#123 id=123 data-nosnippet>123</a>            translations: Vec::new(),
 <a href=#124 id=124 data-nosnippet>124</a>            error_docs: <span class="prelude-val">None</span>,
 <a href=#125 id=125 data-nosnippet>125</a>            navigation: Navigation::default(),
-<a href=#126 id=126 data-nosnippet>126</a>            relocation: <span class="kw">crate</span>::tenancy::Relocation::inferred(),
+<a href=#126 id=126 data-nosnippet>126</a>            relocation: <span class="kw">crate</span>::tenancy::Relocation::new(),
 <a href=#127 id=127 data-nosnippet>127</a>            unstable: UnstableManifest::default(),
 <a href=#128 id=128 data-nosnippet>128</a>        }
 <a href=#129 id=129 data-nosnippet>129</a>    }
@@ -519,56 +519,57 @@
 <a href=#519 id=519 data-nosnippet>519</a>        <span class="self">self
 <a href=#520 id=520 data-nosnippet>520</a>    </span>}
 <a href=#521 id=521 data-nosnippet>521</a>
-<a href=#522 id=522 data-nosnippet>522</a>    <span class="doccomment">/// How each tenant-level table travels when a branch is split off or two tenants are merged.
-<a href=#523 id=523 data-nosnippet>523</a>    /// Without it the policy is inferred from the columns.
-<a href=#524 id=524 data-nosnippet>524</a>    </span><span class="attr">#[autoxide_macros::unstable_pub]
-<a href=#525 id=525 data-nosnippet>525</a>    </span><span class="kw">pub fn </span>relocation(<span class="kw-2">mut </span><span class="self">self</span>, relocation: <span class="kw">crate</span>::tenancy::Relocation) -&gt; <span class="self">Self </span>{
-<a href=#526 id=526 data-nosnippet>526</a>        <span class="self">self</span>.relocation = relocation;
-<a href=#527 id=527 data-nosnippet>527</a>        <span class="self">self
-<a href=#528 id=528 data-nosnippet>528</a>    </span>}
-<a href=#529 id=529 data-nosnippet>529</a>
-<a href=#530 id=530 data-nosnippet>530</a>    <span class="doccomment">/// Declarations of the experimental tier: their shape may change in a minor
-<a href=#531 id=531 data-nosnippet>531</a>    /// release. Needs the feature `unstable`.
-<a href=#532 id=532 data-nosnippet>532</a>    </span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
-<a href=#533 id=533 data-nosnippet>533</a>    </span><span class="kw">pub fn </span>unstable(<span class="kw-2">mut </span><span class="self">self</span>, build: <span class="kw">impl </span>FnOnce(UnstableManifest) -&gt; UnstableManifest) -&gt; <span class="self">Self </span>{
-<a href=#534 id=534 data-nosnippet>534</a>        <span class="self">self</span>.unstable = build(<span class="self">self</span>.unstable);
-<a href=#535 id=535 data-nosnippet>535</a>        <span class="self">self
-<a href=#536 id=536 data-nosnippet>536</a>    </span>}
-<a href=#537 id=537 data-nosnippet>537</a>}
-<a href=#538 id=538 data-nosnippet>538</a>
-<a href=#539 id=539 data-nosnippet>539</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>Manifest {
-<a href=#540 id=540 data-nosnippet>540</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
-<a href=#541 id=541 data-nosnippet>541</a>        formatter
-<a href=#542 id=542 data-nosnippet>542</a>            .debug_struct(<span class="string">"Manifest"</span>)
-<a href=#543 id=543 data-nosnippet>543</a>            .field(<span class="string">"name"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.name)
-<a href=#544 id=544 data-nosnippet>544</a>            .field(<span class="string">"stability"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.stability)
-<a href=#545 id=545 data-nosnippet>545</a>            .finish_non_exhaustive()
-<a href=#546 id=546 data-nosnippet>546</a>    }
-<a href=#547 id=547 data-nosnippet>547</a>}
-<a href=#548 id=548 data-nosnippet>548</a>
-<a href=#549 id=549 data-nosnippet>549</a><span class="doccomment">/// The experimental part of a [`Manifest`]: concepts whose shape may still change in a minor release.
-<a href=#550 id=550 data-nosnippet>550</a></span><span class="attr">#[derive(Clone, Default)]
-<a href=#551 id=551 data-nosnippet>551</a></span><span class="kw">pub struct </span>UnstableManifest {
-<a href=#552 id=552 data-nosnippet>552</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) sync_resources: Vec&lt;<span class="kw">crate</span>::sync::SyncResource&gt;,
-<a href=#553 id=553 data-nosnippet>553</a>}
-<a href=#554 id=554 data-nosnippet>554</a>
-<a href=#555 id=555 data-nosnippet>555</a><span class="comment">// Chỉ có khi bật `unstable`: tắt feature thì module không khai được gì ở đây, kernel vẫn đọc các trường (rỗng).
-<a href=#556 id=556 data-nosnippet>556</a></span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
-<a href=#557 id=557 data-nosnippet>557</a></span><span class="kw">impl </span>UnstableManifest {
-<a href=#558 id=558 data-nosnippet>558</a>    <span class="doccomment">/// Record kinds an offline app can sync: the module creates its `&lt;module&gt;_changes` table
-<a href=#559 id=559 data-nosnippet>559</a>    /// (`sync::create_table`, `sync::create_record_index`) in its migration and records changes with the `SyncLog` in the write transaction.
-<a href=#560 id=560 data-nosnippet>560</a>    </span><span class="kw">pub fn </span>sync_resources(
-<a href=#561 id=561 data-nosnippet>561</a>        <span class="kw-2">mut </span><span class="self">self</span>,
-<a href=#562 id=562 data-nosnippet>562</a>        resources: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::sync::SyncResource&gt;,
-<a href=#563 id=563 data-nosnippet>563</a>    ) -&gt; <span class="self">Self </span>{
-<a href=#564 id=564 data-nosnippet>564</a>        <span class="self">self</span>.sync_resources.extend(resources);
-<a href=#565 id=565 data-nosnippet>565</a>        <span class="self">self
-<a href=#566 id=566 data-nosnippet>566</a>    </span>}
-<a href=#567 id=567 data-nosnippet>567</a>}
-<a href=#568 id=568 data-nosnippet>568</a>
-<a href=#569 id=569 data-nosnippet>569</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>UnstableManifest {
-<a href=#570 id=570 data-nosnippet>570</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
-<a href=#571 id=571 data-nosnippet>571</a>        formatter.debug_struct(<span class="string">"UnstableManifest"</span>).finish_non_exhaustive()
-<a href=#572 id=572 data-nosnippet>572</a>    }
-<a href=#573 id=573 data-nosnippet>573</a>}
+<a href=#522 id=522 data-nosnippet>522</a>    <span class="doccomment">/// How each tenant-level table travels when a branch is split off into a tenant of its own or two tenants are
+<a href=#523 id=523 data-nosnippet>523</a>    /// merged: every table with a `tenant_id`, once. A split or merge is blocked
+<a href=#524 id=524 data-nosnippet>524</a>    /// (`tenancy.relocation_table_undeclared`) while a module has a table that is neither declared nor known to the
+<a href=#525 id=525 data-nosnippet>525</a>    /// kernel for certain; see [`Relocation`](crate::tenancy::Relocation).
+<a href=#526 id=526 data-nosnippet>526</a>    </span><span class="kw">pub fn </span>relocation(<span class="kw-2">mut </span><span class="self">self</span>, relocation: <span class="kw">crate</span>::tenancy::Relocation) -&gt; <span class="self">Self </span>{
+<a href=#527 id=527 data-nosnippet>527</a>        <span class="self">self</span>.relocation = relocation;
+<a href=#528 id=528 data-nosnippet>528</a>        <span class="self">self
+<a href=#529 id=529 data-nosnippet>529</a>    </span>}
+<a href=#530 id=530 data-nosnippet>530</a>
+<a href=#531 id=531 data-nosnippet>531</a>    <span class="doccomment">/// Declarations of the experimental tier: their shape may change in a minor
+<a href=#532 id=532 data-nosnippet>532</a>    /// release. Needs the feature `unstable`.
+<a href=#533 id=533 data-nosnippet>533</a>    </span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
+<a href=#534 id=534 data-nosnippet>534</a>    </span><span class="kw">pub fn </span>unstable(<span class="kw-2">mut </span><span class="self">self</span>, build: <span class="kw">impl </span>FnOnce(UnstableManifest) -&gt; UnstableManifest) -&gt; <span class="self">Self </span>{
+<a href=#535 id=535 data-nosnippet>535</a>        <span class="self">self</span>.unstable = build(<span class="self">self</span>.unstable);
+<a href=#536 id=536 data-nosnippet>536</a>        <span class="self">self
+<a href=#537 id=537 data-nosnippet>537</a>    </span>}
+<a href=#538 id=538 data-nosnippet>538</a>}
+<a href=#539 id=539 data-nosnippet>539</a>
+<a href=#540 id=540 data-nosnippet>540</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>Manifest {
+<a href=#541 id=541 data-nosnippet>541</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
+<a href=#542 id=542 data-nosnippet>542</a>        formatter
+<a href=#543 id=543 data-nosnippet>543</a>            .debug_struct(<span class="string">"Manifest"</span>)
+<a href=#544 id=544 data-nosnippet>544</a>            .field(<span class="string">"name"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.name)
+<a href=#545 id=545 data-nosnippet>545</a>            .field(<span class="string">"stability"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.stability)
+<a href=#546 id=546 data-nosnippet>546</a>            .finish_non_exhaustive()
+<a href=#547 id=547 data-nosnippet>547</a>    }
+<a href=#548 id=548 data-nosnippet>548</a>}
+<a href=#549 id=549 data-nosnippet>549</a>
+<a href=#550 id=550 data-nosnippet>550</a><span class="doccomment">/// The experimental part of a [`Manifest`]: concepts whose shape may still change in a minor release.
+<a href=#551 id=551 data-nosnippet>551</a></span><span class="attr">#[derive(Clone, Default)]
+<a href=#552 id=552 data-nosnippet>552</a></span><span class="kw">pub struct </span>UnstableManifest {
+<a href=#553 id=553 data-nosnippet>553</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) sync_resources: Vec&lt;<span class="kw">crate</span>::sync::SyncResource&gt;,
+<a href=#554 id=554 data-nosnippet>554</a>}
+<a href=#555 id=555 data-nosnippet>555</a>
+<a href=#556 id=556 data-nosnippet>556</a><span class="comment">// Chỉ có khi bật `unstable`: tắt feature thì module không khai được gì ở đây, kernel vẫn đọc các trường (rỗng).
+<a href=#557 id=557 data-nosnippet>557</a></span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
+<a href=#558 id=558 data-nosnippet>558</a></span><span class="kw">impl </span>UnstableManifest {
+<a href=#559 id=559 data-nosnippet>559</a>    <span class="doccomment">/// Record kinds an offline app can sync: the module creates its `&lt;module&gt;_changes` table
+<a href=#560 id=560 data-nosnippet>560</a>    /// (`sync::create_table`, `sync::create_record_index`) in its migration and records changes with the `SyncLog` in the write transaction.
+<a href=#561 id=561 data-nosnippet>561</a>    </span><span class="kw">pub fn </span>sync_resources(
+<a href=#562 id=562 data-nosnippet>562</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#563 id=563 data-nosnippet>563</a>        resources: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::sync::SyncResource&gt;,
+<a href=#564 id=564 data-nosnippet>564</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#565 id=565 data-nosnippet>565</a>        <span class="self">self</span>.sync_resources.extend(resources);
+<a href=#566 id=566 data-nosnippet>566</a>        <span class="self">self
+<a href=#567 id=567 data-nosnippet>567</a>    </span>}
+<a href=#568 id=568 data-nosnippet>568</a>}
+<a href=#569 id=569 data-nosnippet>569</a>
+<a href=#570 id=570 data-nosnippet>570</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>UnstableManifest {
+<a href=#571 id=571 data-nosnippet>571</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
+<a href=#572 id=572 data-nosnippet>572</a>        formatter.debug_struct(<span class="string">"UnstableManifest"</span>).finish_non_exhaustive()
+<a href=#573 id=573 data-nosnippet>573</a>    }
+<a href=#574 id=574 data-nosnippet>574</a>}
 </code></pre></div></section></main></body></html>

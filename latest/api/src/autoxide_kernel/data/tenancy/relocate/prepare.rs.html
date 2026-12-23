@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/data/tenancy/relocate/prepare.rs`."><title>prepare.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../../" data-static-root-path="../../../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../../src-files.js"></script><script defer src="../../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/data/tenancy/relocate/</div>prepare.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Checks a split / merge run before it runs: the input, the state of the tenants, nodes, placements,
 <a href=#2 id=2 data-nosnippet>2</a>//! databases (every blocking reason, not stopping at the first) and then plans the tables.
 <a href=#3 id=3 data-nosnippet>3</a>
-<a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">use </span>std::collections::HashSet;
+<a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">use </span>std::collections::{BTreeSet, HashSet};
 <a href=#5 id=5 data-nosnippet>5</a>
 <a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span>sea_orm::sea_query::{Alias, Expr, ExprTrait <span class="kw">as _</span>, Query};
 <a href=#7 id=7 data-nosnippet>7</a><span class="kw">use </span>sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
@@ -313,117 +313,172 @@
 <a href=#313 id=313 data-nosnippet>313</a>        })
 <a href=#314 id=314 data-nosnippet>314</a>    }
 <a href=#315 id=315 data-nosnippet>315</a>
-<a href=#316 id=316 data-nosnippet>316</a>    <span class="doccomment">/// The tables of both databases and what each table does.
-<a href=#317 id=317 data-nosnippet>317</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>resolve(
+<a href=#316 id=316 data-nosnippet>316</a>    <span class="doccomment">/// The tenant-level tables of both databases.
+<a href=#317 id=317 data-nosnippet>317</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>tables(
 <a href=#318 id=318 data-nosnippet>318</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#319 id=319 data-nosnippet>319</a>        prepared: <span class="kw-2">&amp;</span>Prepared,
-<a href=#320 id=320 data-nosnippet>320</a>        source: <span class="kw-2">&amp;</span>Database,
-<a href=#321 id=321 data-nosnippet>321</a>        target: <span class="kw-2">&amp;</span>Database,
-<a href=#322 id=322 data-nosnippet>322</a>        run: bool,
-<a href=#323 id=323 data-nosnippet>323</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(TenantTables, Vec&lt;Resolved&gt;), Error&gt; {
-<a href=#324 id=324 data-nosnippet>324</a>        <span class="comment">// Module đang tắt cũng đi theo nhánh (chế độ "nghỉ"). Lượt chạy thật đưa bảng của nó ở hai
-<a href=#325 id=325 data-nosnippet>325</a>        // đầu về cùng migration; kế hoạch (dry run) không đổi schema, chỉ đọc module tắt có bảng ở cả hai đầu.
-<a href=#326 id=326 data-nosnippet>326</a>        </span><span class="kw">let </span>(modules, control_plane) = <span class="kw">if </span>run {
-<a href=#327 id=327 data-nosnippet>327</a>            <span class="self">self</span>.setup.prepare_dormant(source, target).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#328 id=328 data-nosnippet>328</a>            <span class="self">self</span>.setup.tenant_tables()<span class="question-mark">?
-<a href=#329 id=329 data-nosnippet>329</a>        </span>} <span class="kw">else </span>{
-<a href=#330 id=330 data-nosnippet>330</a>            <span class="kw">let </span>(<span class="kw">_</span>, control_plane) = <span class="self">self</span>.setup.tenant_tables()<span class="question-mark">?</span>;
-<a href=#331 id=331 data-nosnippet>331</a>            (<span class="self">self</span>.setup.dry_run_modules(source, target).<span class="kw">await</span><span class="question-mark">?</span>.<span class="number">0</span>, control_plane)
-<a href=#332 id=332 data-nosnippet>332</a>        };
-<a href=#333 id=333 data-nosnippet>333</a>        <span class="kw">let </span>tables =
-<a href=#334 id=334 data-nosnippet>334</a>            TenantTables::read(source, target, <span class="kw-2">&amp;</span>modules, <span class="kw-2">&amp;</span>control_plane).<span class="kw">await</span>.map_err(transfer)<span class="question-mark">?</span>;
-<a href=#335 id=335 data-nosnippet>335</a>        <span class="kw">let </span>resolved = <span class="self">self</span>.setup.policies()<span class="question-mark">?</span>.resolve(
-<a href=#336 id=336 data-nosnippet>336</a>            <span class="kw-2">&amp;</span>tables,
-<a href=#337 id=337 data-nosnippet>337</a>            prepared.kind,
-<a href=#338 id=338 data-nosnippet>338</a>            TenantId::from_uuid(prepared.source.id),
-<a href=#339 id=339 data-nosnippet>339</a>            prepared.org,
-<a href=#340 id=340 data-nosnippet>340</a>        )<span class="question-mark">?</span>;
-<a href=#341 id=341 data-nosnippet>341</a>        <span class="prelude-val">Ok</span>((tables, resolved))
-<a href=#342 id=342 data-nosnippet>342</a>    }
-<a href=#343 id=343 data-nosnippet>343</a>
-<a href=#344 id=344 data-nosnippet>344</a>    <span class="doccomment">/// Context for a `Custom` table, with what goes along (split).
-<a href=#345 id=345 data-nosnippet>345</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>context(
-<a href=#346 id=346 data-nosnippet>346</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#347 id=347 data-nosnippet>347</a>        id: Uuid,
-<a href=#348 id=348 data-nosnippet>348</a>        prepared: <span class="kw-2">&amp;</span>Prepared,
-<a href=#349 id=349 data-nosnippet>349</a>        source: <span class="kw-2">&amp;</span>Database,
-<a href=#350 id=350 data-nosnippet>350</a>        target: <span class="kw-2">&amp;</span>Database,
-<a href=#351 id=351 data-nosnippet>351</a>        tables: <span class="kw-2">&amp;</span>TenantTables,
-<a href=#352 id=352 data-nosnippet>352</a>        resolved: <span class="kw-2">&amp;</span>[Resolved],
-<a href=#353 id=353 data-nosnippet>353</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;RelocationContext, Error&gt; {
-<a href=#354 id=354 data-nosnippet>354</a>        <span class="kw">let </span>source_tenant = TenantId::from_uuid(prepared.source.id);
-<a href=#355 id=355 data-nosnippet>355</a>        <span class="kw">let </span>moved = <span class="kw">match </span>prepared.kind {
-<a href=#356 id=356 data-nosnippet>356</a>            RelocationKind::Split =&gt; {
-<a href=#357 id=357 data-nosnippet>357</a>                <span class="kw">let </span>branch = plan::branch(source, source_tenant, prepared.org).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#358 id=358 data-nosnippet>358</a>                plan::moved_ids(tables, resolved, source, <span class="kw-2">&amp;</span>branch).<span class="kw">await</span><span class="question-mark">?
-<a href=#359 id=359 data-nosnippet>359</a>            </span>}
-<a href=#360 id=360 data-nosnippet>360</a>            RelocationKind::Merge =&gt; HashSet::new(),
-<a href=#361 id=361 data-nosnippet>361</a>        };
-<a href=#362 id=362 data-nosnippet>362</a>        <span class="prelude-val">Ok</span>(RelocationContext::new(
-<a href=#363 id=363 data-nosnippet>363</a>            id,
-<a href=#364 id=364 data-nosnippet>364</a>            prepared.kind,
-<a href=#365 id=365 data-nosnippet>365</a>            source_tenant,
-<a href=#366 id=366 data-nosnippet>366</a>            TenantId::from_uuid(prepared.target_id),
-<a href=#367 id=367 data-nosnippet>367</a>            source.clone(),
-<a href=#368 id=368 data-nosnippet>368</a>            target.clone(),
-<a href=#369 id=369 data-nosnippet>369</a>            prepared.org,
-<a href=#370 id=370 data-nosnippet>370</a>            moved,
-<a href=#371 id=371 data-nosnippet>371</a>        ))
-<a href=#372 id=372 data-nosnippet>372</a>    }
-<a href=#373 id=373 data-nosnippet>373</a>
-<a href=#374 id=374 data-nosnippet>374</a>    <span class="doccomment">/// The plan of the tables (when both databases are usable).
-<a href=#375 id=375 data-nosnippet>375</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>report(<span class="kw-2">&amp;</span><span class="self">self</span>, prepared: <span class="kw-2">&amp;</span>Prepared) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Report&gt;, Error&gt; {
-<a href=#376 id=376 data-nosnippet>376</a>        <span class="kw">let </span><span class="prelude-val">Some</span>((source, target)) = <span class="kw-2">&amp;</span>prepared.databases <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) };
-<a href=#377 id=377 data-nosnippet>377</a>        <span class="kw">let </span>(tables, <span class="kw-2">mut </span>resolved) = <span class="self">self</span>.resolve(prepared, source, target, <span class="bool-val">false</span>).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw">let </span><span class="kw-2">mut </span>context =
-<a href=#379 id=379 data-nosnippet>379</a>            <span class="self">self</span>.context(Uuid::nil(), prepared, source, target, <span class="kw-2">&amp;</span>tables, <span class="kw-2">&amp;</span>resolved).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">let </span>policies = <span class="self">self</span>.setup.policies()<span class="question-mark">?</span>;
-<a href=#381 id=381 data-nosnippet>381</a>        <span class="comment">// Ánh xạ của lượt gộp bị từ chối (dòng đích không có, sai hợp đồng) là lý do chặn, kế hoạch vẫn báo phần còn
-<a href=#382 id=382 data-nosnippet>382</a>        // lại; không hỏi được (database…) là lỗi.
-<a href=#383 id=383 data-nosnippet>383</a>        </span><span class="kw">let </span>retained = <span class="self">self</span>.setup.retained()<span class="question-mark">?</span>;
-<a href=#384 id=384 data-nosnippet>384</a>        <span class="comment">// Trên bản sao: ánh xạ bị từ chối ở khai báo sau không để lại phần đã áp của khai báo trước (số dòng, xung đột
-<a href=#385 id=385 data-nosnippet>385</a>        // giả trong kế hoạch).
-<a href=#386 id=386 data-nosnippet>386</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>remapped = resolved.clone();
-<a href=#387 id=387 data-nosnippet>387</a>        <span class="kw">let </span>refused = <span class="kw">match </span>policies
-<a href=#388 id=388 data-nosnippet>388</a>            .apply_remaps(<span class="kw-2">&amp;</span>tables, <span class="kw-2">&amp;mut </span>remapped, <span class="kw-2">&amp;mut </span>context, <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span>retained)
-<a href=#389 id=389 data-nosnippet>389</a>            .<span class="kw">await
-<a href=#390 id=390 data-nosnippet>390</a>        </span>{
-<a href=#391 id=391 data-nosnippet>391</a>            <span class="prelude-val">Err</span>(error) <span class="kw">if </span><span class="kw">super</span>::remap::is_refusal(<span class="kw-2">&amp;</span>error) =&gt; <span class="prelude-val">Some</span>(error),
-<a href=#392 id=392 data-nosnippet>392</a>            other =&gt; {
-<a href=#393 id=393 data-nosnippet>393</a>                other<span class="question-mark">?</span>;
-<a href=#394 id=394 data-nosnippet>394</a>                resolved = remapped;
-<a href=#395 id=395 data-nosnippet>395</a>                <span class="prelude-val">None
-<a href=#396 id=396 data-nosnippet>396</a>            </span>}
-<a href=#397 id=397 data-nosnippet>397</a>        };
-<a href=#398 id=398 data-nosnippet>398</a>        <span class="kw">let </span><span class="kw-2">mut </span>report = plan::report(<span class="kw-2">&amp;</span>policies, <span class="kw-2">&amp;</span>tables, <span class="kw-2">&amp;</span>resolved, <span class="kw-2">&amp;</span>context, <span class="kw-2">&amp;</span>retained).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#399 id=399 data-nosnippet>399</a>        report.refusals = policies.refusals(<span class="kw-2">&amp;</span>context).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#400 id=400 data-nosnippet>400</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(error) = refused {
-<a href=#401 id=401 data-nosnippet>401</a>            report.refusals.insert(<span class="number">0</span>, error);
-<a href=#402 id=402 data-nosnippet>402</a>        }
-<a href=#403 id=403 data-nosnippet>403</a>        <span class="kw">for </span>(table, map) <span class="kw">in </span><span class="kw-2">&amp;</span>context.remaps().tables {
-<a href=#404 id=404 data-nosnippet>404</a>            report.warnings.push(<span class="kw">super</span>::RelocationWarning {
-<a href=#405 id=405 data-nosnippet>405</a>                table: table.clone(),
-<a href=#406 id=406 data-nosnippet>406</a>                code: <span class="string">"relocation_merge_remap"</span>.to_owned(),
-<a href=#407 id=407 data-nosnippet>407</a>                message: <span class="macro">format!</span>(
-<a href=#408 id=408 data-nosnippet>408</a>                    <span class="string">"{} rows of `{table}` of the merged tenant map onto rows the receiving tenant already has; they \
-<a href=#409 id=409 data-nosnippet>409</a>                     and the rows that follow them are not copied (the receiving tenant's rows and their children \
-<a href=#410 id=410 data-nosnippet>410</a>                     win), and what points to them is pointed to the receiving tenant's rows."</span>,
-<a href=#411 id=411 data-nosnippet>411</a>                    map.len()
-<a href=#412 id=412 data-nosnippet>412</a>                ),
-<a href=#413 id=413 data-nosnippet>413</a>            });
-<a href=#414 id=414 data-nosnippet>414</a>        }
-<a href=#415 id=415 data-nosnippet>415</a>        <span class="comment">// Module tắt chỉ có bảng ở nguồn (chế độ "nghỉ"): kế hoạch không tạo bảng ở đích, chỉ đếm dòng ở nguồn.
-<a href=#416 id=416 data-nosnippet>416</a>        </span><span class="kw">let </span>(<span class="kw">_</span>, source_only) = <span class="self">self</span>.setup.dry_run_modules(source, target).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#417 id=417 data-nosnippet>417</a>        <span class="kw">if </span>!source_only.is_empty() {
-<a href=#418 id=418 data-nosnippet>418</a>            <span class="kw">let </span>(<span class="kw">_</span>, control_plane) = <span class="self">self</span>.setup.tenant_tables()<span class="question-mark">?</span>;
-<a href=#419 id=419 data-nosnippet>419</a>            <span class="kw">let </span>only = TenantTables::read(source, source, <span class="kw-2">&amp;</span>source_only, <span class="kw-2">&amp;</span>control_plane)
-<a href=#420 id=420 data-nosnippet>420</a>                .<span class="kw">await
-<a href=#421 id=421 data-nosnippet>421</a>                </span>.map_err(transfer)<span class="question-mark">?</span>;
-<a href=#422 id=422 data-nosnippet>422</a>            <span class="kw">let </span>tenant = TenantId::from_uuid(prepared.source.id);
-<a href=#423 id=423 data-nosnippet>423</a>            <span class="kw">let </span>resolved = policies.resolve(<span class="kw-2">&amp;</span>only, prepared.kind, tenant, prepared.org)<span class="question-mark">?</span>;
-<a href=#424 id=424 data-nosnippet>424</a>            plan::source_only(<span class="kw-2">&amp;</span>policies, <span class="kw-2">&amp;</span>only, <span class="kw-2">&amp;</span>resolved, source, tenant, <span class="kw-2">&amp;mut </span>report).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#425 id=425 data-nosnippet>425</a>        }
-<a href=#426 id=426 data-nosnippet>426</a>        <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(report))
-<a href=#427 id=427 data-nosnippet>427</a>    }
-<a href=#428 id=428 data-nosnippet>428</a>}
+<a href=#319 id=319 data-nosnippet>319</a>        source: <span class="kw-2">&amp;</span>Database,
+<a href=#320 id=320 data-nosnippet>320</a>        target: <span class="kw-2">&amp;</span>Database,
+<a href=#321 id=321 data-nosnippet>321</a>        run: bool,
+<a href=#322 id=322 data-nosnippet>322</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;TenantTables, Error&gt; {
+<a href=#323 id=323 data-nosnippet>323</a>        <span class="comment">// Module đang tắt cũng đi theo nhánh (chế độ "nghỉ"). Lượt chạy thật đưa bảng của nó ở hai
+<a href=#324 id=324 data-nosnippet>324</a>        // đầu về cùng migration; kế hoạch (dry run) không đổi schema, chỉ đọc module tắt có bảng ở cả hai đầu.
+<a href=#325 id=325 data-nosnippet>325</a>        </span><span class="kw">let </span>(modules, control_plane) = <span class="kw">if </span>run {
+<a href=#326 id=326 data-nosnippet>326</a>            <span class="self">self</span>.setup.prepare_dormant(source, target).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#327 id=327 data-nosnippet>327</a>            <span class="self">self</span>.setup.tenant_tables()<span class="question-mark">?
+<a href=#328 id=328 data-nosnippet>328</a>        </span>} <span class="kw">else </span>{
+<a href=#329 id=329 data-nosnippet>329</a>            <span class="kw">let </span>(<span class="kw">_</span>, control_plane) = <span class="self">self</span>.setup.tenant_tables()<span class="question-mark">?</span>;
+<a href=#330 id=330 data-nosnippet>330</a>            (<span class="self">self</span>.setup.dry_run_modules(source, target).<span class="kw">await</span><span class="question-mark">?</span>.<span class="number">0</span>, control_plane)
+<a href=#331 id=331 data-nosnippet>331</a>        };
+<a href=#332 id=332 data-nosnippet>332</a>        TenantTables::read(source, target, <span class="kw-2">&amp;</span>modules, <span class="kw-2">&amp;</span>control_plane).<span class="kw">await</span>.map_err(transfer)
+<a href=#333 id=333 data-nosnippet>333</a>    }
+<a href=#334 id=334 data-nosnippet>334</a>
+<a href=#335 id=335 data-nosnippet>335</a>    <span class="doccomment">/// The tables of both databases and what each table does. `occupied`: the one-row-per-tenant tables where the
+<a href=#336 id=336 data-nosnippet>336</a>    /// receiving tenant of a merge has its own row, kept since the freeze step; `None` looks at `target` now.
+<a href=#337 id=337 data-nosnippet>337</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>resolve(
+<a href=#338 id=338 data-nosnippet>338</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#339 id=339 data-nosnippet>339</a>        prepared: <span class="kw-2">&amp;</span>Prepared,
+<a href=#340 id=340 data-nosnippet>340</a>        source: <span class="kw-2">&amp;</span>Database,
+<a href=#341 id=341 data-nosnippet>341</a>        target: <span class="kw-2">&amp;</span>Database,
+<a href=#342 id=342 data-nosnippet>342</a>        run: bool,
+<a href=#343 id=343 data-nosnippet>343</a>        occupied: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>BTreeSet&lt;String&gt;&gt;,
+<a href=#344 id=344 data-nosnippet>344</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(TenantTables, Vec&lt;Resolved&gt;), Error&gt; {
+<a href=#345 id=345 data-nosnippet>345</a>        <span class="kw">let </span>tables = <span class="self">self</span>.tables(source, target, run).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#346 id=346 data-nosnippet>346</a>        <span class="kw">let </span>policies = <span class="self">self</span>.setup.policies()<span class="question-mark">?</span>;
+<a href=#347 id=347 data-nosnippet>347</a>        <span class="kw">let </span>occupied = <span class="kw">match </span>occupied {
+<a href=#348 id=348 data-nosnippet>348</a>            <span class="prelude-val">Some</span>(occupied) =&gt; occupied.clone(),
+<a href=#349 id=349 data-nosnippet>349</a>            <span class="prelude-val">None </span><span class="kw">if </span>prepared.kind == RelocationKind::Merge =&gt; {
+<a href=#350 id=350 data-nosnippet>350</a>                <span class="kw">let </span>receiving = TenantId::from_uuid(prepared.target_id);
+<a href=#351 id=351 data-nosnippet>351</a>                <span class="kw">super</span>::combine::occupied(<span class="kw-2">&amp;</span>policies, <span class="kw-2">&amp;</span>tables, target, receiving).<span class="kw">await</span><span class="question-mark">?
+<a href=#352 id=352 data-nosnippet>352</a>            </span>}
+<a href=#353 id=353 data-nosnippet>353</a>            <span class="prelude-val">None </span>=&gt; BTreeSet::new(),
+<a href=#354 id=354 data-nosnippet>354</a>        };
+<a href=#355 id=355 data-nosnippet>355</a>        <span class="kw">let </span>resolved = policies.resolve(
+<a href=#356 id=356 data-nosnippet>356</a>            <span class="kw-2">&amp;</span>tables,
+<a href=#357 id=357 data-nosnippet>357</a>            prepared.kind,
+<a href=#358 id=358 data-nosnippet>358</a>            TenantId::from_uuid(prepared.source.id),
+<a href=#359 id=359 data-nosnippet>359</a>            prepared.org,
+<a href=#360 id=360 data-nosnippet>360</a>            <span class="kw-2">&amp;</span>occupied,
+<a href=#361 id=361 data-nosnippet>361</a>        )<span class="question-mark">?</span>;
+<a href=#362 id=362 data-nosnippet>362</a>        <span class="prelude-val">Ok</span>((tables, resolved))
+<a href=#363 id=363 data-nosnippet>363</a>    }
+<a href=#364 id=364 data-nosnippet>364</a>
+<a href=#365 id=365 data-nosnippet>365</a>    <span class="doccomment">/// Context for a `Custom` table, with what goes along (split).
+<a href=#366 id=366 data-nosnippet>366</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>context(
+<a href=#367 id=367 data-nosnippet>367</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#368 id=368 data-nosnippet>368</a>        id: Uuid,
+<a href=#369 id=369 data-nosnippet>369</a>        prepared: <span class="kw-2">&amp;</span>Prepared,
+<a href=#370 id=370 data-nosnippet>370</a>        source: <span class="kw-2">&amp;</span>Database,
+<a href=#371 id=371 data-nosnippet>371</a>        target: <span class="kw-2">&amp;</span>Database,
+<a href=#372 id=372 data-nosnippet>372</a>        tables: <span class="kw-2">&amp;</span>TenantTables,
+<a href=#373 id=373 data-nosnippet>373</a>        resolved: <span class="kw-2">&amp;</span>[Resolved],
+<a href=#374 id=374 data-nosnippet>374</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;RelocationContext, Error&gt; {
+<a href=#375 id=375 data-nosnippet>375</a>        <span class="kw">let </span>source_tenant = TenantId::from_uuid(prepared.source.id);
+<a href=#376 id=376 data-nosnippet>376</a>        <span class="kw">let </span>moved = <span class="kw">match </span>prepared.kind {
+<a href=#377 id=377 data-nosnippet>377</a>            RelocationKind::Split =&gt; {
+<a href=#378 id=378 data-nosnippet>378</a>                <span class="kw">let </span>branch = plan::branch(source, source_tenant, prepared.org).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#379 id=379 data-nosnippet>379</a>                plan::moved_ids(tables, resolved, source, <span class="kw-2">&amp;</span>branch).<span class="kw">await</span><span class="question-mark">?
+<a href=#380 id=380 data-nosnippet>380</a>            </span>}
+<a href=#381 id=381 data-nosnippet>381</a>            RelocationKind::Merge =&gt; HashSet::new(),
+<a href=#382 id=382 data-nosnippet>382</a>        };
+<a href=#383 id=383 data-nosnippet>383</a>        <span class="kw">let </span>receiving = TenantId::from_uuid(prepared.target_id);
+<a href=#384 id=384 data-nosnippet>384</a>        <span class="kw">let </span>context = RelocationContext::new(
+<a href=#385 id=385 data-nosnippet>385</a>            id,
+<a href=#386 id=386 data-nosnippet>386</a>            prepared.kind,
+<a href=#387 id=387 data-nosnippet>387</a>            source_tenant,
+<a href=#388 id=388 data-nosnippet>388</a>            receiving,
+<a href=#389 id=389 data-nosnippet>389</a>            source.clone(),
+<a href=#390 id=390 data-nosnippet>390</a>            target.clone(),
+<a href=#391 id=391 data-nosnippet>391</a>            prepared.org,
+<a href=#392 id=392 data-nosnippet>392</a>            moved,
+<a href=#393 id=393 data-nosnippet>393</a>        );
+<a href=#394 id=394 data-nosnippet>394</a>        <span class="kw">if </span>prepared.kind == RelocationKind::Split {
+<a href=#395 id=395 data-nosnippet>395</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(context);
+<a href=#396 id=396 data-nosnippet>396</a>        }
+<a href=#397 id=397 data-nosnippet>397</a>        <span class="kw">let </span>slug = prepared.target_slug.clone();
+<a href=#398 id=398 data-nosnippet>398</a>        <span class="prelude-val">Ok</span>(context.receiving(<span class="kw">crate</span>::tenancy::TenantContext::new(
+<a href=#399 id=399 data-nosnippet>399</a>            receiving,
+<a href=#400 id=400 data-nosnippet>400</a>            slug.clone(),
+<a href=#401 id=401 data-nosnippet>401</a>            slug,
+<a href=#402 id=402 data-nosnippet>402</a>            TenantStatus::Active,
+<a href=#403 id=403 data-nosnippet>403</a>            <span class="kw">crate</span>::tenancy::PlacementId::from_uuid(prepared.placement.id),
+<a href=#404 id=404 data-nosnippet>404</a>            target.clone(),
+<a href=#405 id=405 data-nosnippet>405</a>        )))
+<a href=#406 id=406 data-nosnippet>406</a>    }
+<a href=#407 id=407 data-nosnippet>407</a>
+<a href=#408 id=408 data-nosnippet>408</a>    <span class="doccomment">/// The plan of the tables (when both databases are usable).
+<a href=#409 id=409 data-nosnippet>409</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>report(<span class="kw-2">&amp;</span><span class="self">self</span>, prepared: <span class="kw-2">&amp;</span>Prepared) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Report&gt;, Error&gt; {
+<a href=#410 id=410 data-nosnippet>410</a>        <span class="kw">let </span><span class="prelude-val">Some</span>((source, target)) = <span class="kw-2">&amp;</span>prepared.databases <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) };
+<a href=#411 id=411 data-nosnippet>411</a>        <span class="comment">// Khai báo thiếu hay sai của module: chỉ báo lý do chặn, không đếm gì — điều kiện dựng từ khai báo sai (cột không
+<a href=#412 id=412 data-nosnippet>412</a>        // có thật) là câu SQL hỏng ở Postgres và con số bịa ở SQLite.
+<a href=#413 id=413 data-nosnippet>413</a>        </span><span class="kw">let </span>policies = <span class="self">self</span>.setup.policies()<span class="question-mark">?</span>;
+<a href=#414 id=414 data-nosnippet>414</a>        <span class="kw">let </span>(<span class="kw">_</span>, source_only) = <span class="self">self</span>.setup.dry_run_modules(source, target).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#415 id=415 data-nosnippet>415</a>        <span class="kw">let </span>(<span class="kw">_</span>, control_plane) = <span class="self">self</span>.setup.tenant_tables()<span class="question-mark">?</span>;
+<a href=#416 id=416 data-nosnippet>416</a>        <span class="kw">let </span>only = TenantTables::read(source, source, <span class="kw-2">&amp;</span>source_only, <span class="kw-2">&amp;</span>control_plane)
+<a href=#417 id=417 data-nosnippet>417</a>            .<span class="kw">await
+<a href=#418 id=418 data-nosnippet>418</a>            </span>.map_err(transfer)<span class="question-mark">?</span>;
+<a href=#419 id=419 data-nosnippet>419</a>        <span class="kw">let </span>tables = <span class="self">self</span>.tables(source, target, <span class="bool-val">false</span>).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="kw">let </span><span class="kw-2">mut </span>undeclared = <span class="self">self</span>.declaration_refusals(<span class="kw-2">&amp;</span>policies, <span class="kw-2">&amp;</span>tables, source).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#421 id=421 data-nosnippet>421</a>        undeclared.extend(<span class="self">self</span>.declaration_refusals(<span class="kw-2">&amp;</span>policies, <span class="kw-2">&amp;</span>only, source).<span class="kw">await</span><span class="question-mark">?</span>);
+<a href=#422 id=422 data-nosnippet>422</a>        <span class="kw">if </span>!undeclared.is_empty() {
+<a href=#423 id=423 data-nosnippet>423</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(Report {
+<a href=#424 id=424 data-nosnippet>424</a>                tables: Vec::new(),
+<a href=#425 id=425 data-nosnippet>425</a>                conflicts: Vec::new(),
+<a href=#426 id=426 data-nosnippet>426</a>                warnings: Vec::new(),
+<a href=#427 id=427 data-nosnippet>427</a>                refusals: undeclared,
+<a href=#428 id=428 data-nosnippet>428</a>            }));
+<a href=#429 id=429 data-nosnippet>429</a>        }
+<a href=#430 id=430 data-nosnippet>430</a>        <span class="kw">let </span>(tables, <span class="kw-2">mut </span>resolved) = <span class="self">self</span>.resolve(prepared, source, target, <span class="bool-val">false</span>, <span class="prelude-val">None</span>).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#431 id=431 data-nosnippet>431</a>        <span class="kw">let </span><span class="kw-2">mut </span>context =
+<a href=#432 id=432 data-nosnippet>432</a>            <span class="self">self</span>.context(Uuid::nil(), prepared, source, target, <span class="kw-2">&amp;</span>tables, <span class="kw-2">&amp;</span>resolved).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#433 id=433 data-nosnippet>433</a>        <span class="comment">// Ánh xạ của lượt gộp bị từ chối (dòng đích không có, sai hợp đồng) là lý do chặn, kế hoạch vẫn báo phần còn
+<a href=#434 id=434 data-nosnippet>434</a>        // lại; không hỏi được (database…) là lỗi.
+<a href=#435 id=435 data-nosnippet>435</a>        </span><span class="kw">let </span>retained = <span class="self">self</span>.setup.retained()<span class="question-mark">?</span>;
+<a href=#436 id=436 data-nosnippet>436</a>        <span class="comment">// Trên bản sao: ánh xạ bị từ chối ở khai báo sau không để lại phần đã áp của khai báo trước (số dòng, xung đột
+<a href=#437 id=437 data-nosnippet>437</a>        // giả trong kế hoạch).
+<a href=#438 id=438 data-nosnippet>438</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>remapped = resolved.clone();
+<a href=#439 id=439 data-nosnippet>439</a>        <span class="kw">let </span>refused = <span class="kw">match </span>policies
+<a href=#440 id=440 data-nosnippet>440</a>            .apply_remaps(<span class="kw-2">&amp;</span>tables, <span class="kw-2">&amp;mut </span>remapped, <span class="kw-2">&amp;mut </span>context, <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span>retained)
+<a href=#441 id=441 data-nosnippet>441</a>            .<span class="kw">await
+<a href=#442 id=442 data-nosnippet>442</a>        </span>{
+<a href=#443 id=443 data-nosnippet>443</a>            <span class="prelude-val">Err</span>(error) <span class="kw">if </span><span class="kw">super</span>::remap::is_refusal(<span class="kw-2">&amp;</span>error) =&gt; <span class="prelude-val">Some</span>(error),
+<a href=#444 id=444 data-nosnippet>444</a>            other =&gt; {
+<a href=#445 id=445 data-nosnippet>445</a>                other<span class="question-mark">?</span>;
+<a href=#446 id=446 data-nosnippet>446</a>                resolved = remapped;
+<a href=#447 id=447 data-nosnippet>447</a>                <span class="prelude-val">None
+<a href=#448 id=448 data-nosnippet>448</a>            </span>}
+<a href=#449 id=449 data-nosnippet>449</a>        };
+<a href=#450 id=450 data-nosnippet>450</a>        <span class="kw">let </span>narrowed =
+<a href=#451 id=451 data-nosnippet>451</a>            policies.apply_narrowing(<span class="kw-2">&amp;</span>tables, <span class="kw-2">&amp;mut </span>resolved, <span class="kw-2">&amp;mut </span>context, <span class="kw-2">&amp;</span>retained).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#452 id=452 data-nosnippet>452</a>        <span class="kw">let </span><span class="kw-2">mut </span>report = plan::report(<span class="kw-2">&amp;</span>policies, <span class="kw-2">&amp;</span>tables, <span class="kw-2">&amp;</span>resolved, <span class="kw-2">&amp;</span>context, <span class="kw-2">&amp;</span>retained).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#453 id=453 data-nosnippet>453</a>        report.refusals = policies.refusals(<span class="kw-2">&amp;</span>context).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#454 id=454 data-nosnippet>454</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(error) = refused {
+<a href=#455 id=455 data-nosnippet>455</a>            report.refusals.insert(<span class="number">0</span>, error);
+<a href=#456 id=456 data-nosnippet>456</a>        }
+<a href=#457 id=457 data-nosnippet>457</a>        report.warnings.extend(narrowed);
+<a href=#458 id=458 data-nosnippet>458</a>        report.warnings.extend(policies.split_warnings(<span class="kw-2">&amp;</span>context).<span class="kw">await</span><span class="question-mark">?</span>);
+<a href=#459 id=459 data-nosnippet>459</a>        report.warnings.extend(<span class="kw">super</span>::kernel_tables::settings_left_out(<span class="kw-2">&amp;</span>tables, <span class="kw-2">&amp;</span>context).<span class="kw">await</span><span class="question-mark">?</span>);
+<a href=#460 id=460 data-nosnippet>460</a>        report.warnings.extend(<span class="kw">super</span>::shares::warnings(<span class="kw-2">&amp;</span>tables, <span class="kw-2">&amp;</span>context).<span class="kw">await</span><span class="question-mark">?</span>);
+<a href=#461 id=461 data-nosnippet>461</a>        <span class="kw">for </span>(table, map) <span class="kw">in </span><span class="kw-2">&amp;</span>context.remaps().tables {
+<a href=#462 id=462 data-nosnippet>462</a>            report.warnings.push(<span class="kw">super</span>::RelocationWarning {
+<a href=#463 id=463 data-nosnippet>463</a>                table: table.clone(),
+<a href=#464 id=464 data-nosnippet>464</a>                code: <span class="string">"relocation_merge_remap"</span>.to_owned(),
+<a href=#465 id=465 data-nosnippet>465</a>                message: <span class="macro">format!</span>(
+<a href=#466 id=466 data-nosnippet>466</a>                    <span class="string">"{} rows of `{table}` of the merged tenant map onto rows the receiving tenant already has; they \
+<a href=#467 id=467 data-nosnippet>467</a>                     and the rows that follow them are not copied (the receiving tenant's rows and their children \
+<a href=#468 id=468 data-nosnippet>468</a>                     win), and what points to them is pointed to the receiving tenant's rows."</span>,
+<a href=#469 id=469 data-nosnippet>469</a>                    map.len()
+<a href=#470 id=470 data-nosnippet>470</a>                ),
+<a href=#471 id=471 data-nosnippet>471</a>            });
+<a href=#472 id=472 data-nosnippet>472</a>        }
+<a href=#473 id=473 data-nosnippet>473</a>        <span class="comment">// Module tắt chỉ có bảng ở nguồn (chế độ "nghỉ"): kế hoạch không tạo bảng ở đích, chỉ đếm dòng ở nguồn.
+<a href=#474 id=474 data-nosnippet>474</a>        </span><span class="kw">if </span>!source_only.is_empty() {
+<a href=#475 id=475 data-nosnippet>475</a>            <span class="kw">let </span>tenant = TenantId::from_uuid(prepared.source.id);
+<a href=#476 id=476 data-nosnippet>476</a>            <span class="comment">// Đích chưa có bảng nào của module này: không dòng nào ở khách nhận.
+<a href=#477 id=477 data-nosnippet>477</a>            </span><span class="kw">let </span>none = BTreeSet::new();
+<a href=#478 id=478 data-nosnippet>478</a>            <span class="kw">let </span>resolved = policies.resolve(<span class="kw-2">&amp;</span>only, prepared.kind, tenant, prepared.org, <span class="kw-2">&amp;</span>none)<span class="question-mark">?</span>;
+<a href=#479 id=479 data-nosnippet>479</a>            plan::source_only(<span class="kw-2">&amp;</span>policies, <span class="kw-2">&amp;</span>only, <span class="kw-2">&amp;</span>resolved, source, tenant, <span class="kw-2">&amp;mut </span>report).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#480 id=480 data-nosnippet>480</a>        }
+<a href=#481 id=481 data-nosnippet>481</a>        <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(report))
+<a href=#482 id=482 data-nosnippet>482</a>    }
+<a href=#483 id=483 data-nosnippet>483</a>}
 </code></pre></div></section></main></body></html>

@@ -1,0 +1,57 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="The trash: one way for every module to delete a row softly, restore it, delete it for good, and purge the trash after a retention period."><title>autoxide_kernel::db::trash - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module trash</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../../autoxide_kernel/index.html">autoxide_<wbr>kernel</a><span class="version">0.4.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module trash</a></h2><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#traits" title="Traits">Traits</a></li></ul></section><div id="rustdoc-modnav"><h2><a href="../index.html">In autoxide_<wbr>kernel::<wbr>db</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../../index.html">autoxide_kernel</a>::<wbr><a href="../index.html">db</a></div><h1>Module <span>trash</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../../src/autoxide_kernel/data/db/trash.rs.html#1-133">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>The trash: one way for every module to delete a row softly, restore it, delete it for good, and purge the trash
+after a retention period.</p>
+<p>A table gets a trash with two nullable columns, <code>deleted_at</code> and <code>deleted_by</code>
+(<code>migration::schema::soft_delete_columns</code>), and its record says
+so:</p>
+
+<div class="example-wrap ignore"><a href="#" class="tooltip" title="This example is not tested">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="attr">#[derive(Record)]
+#[record(table = <span class="string">"notes_note"</span>, scope = tenant, soft_delete)]
+</span><span class="kw">struct </span>Note { id: Uuid, tenant_id: TenantKey, <span class="comment">/* … */ </span>deleted_at: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;, deleted_by: <span class="prelude-ty">Option</span>&lt;Uuid&gt; }</code></pre></div>
+<p>Then, on every handle:</p>
+<ul>
+<li><strong>Reads hide trashed rows.</strong> <code>find</code>, <code>page</code>, <code>count</code>, <code>exists</code>, <code>select</code>, joins and subqueries see live rows
+only. <a href="../struct.Find.html#method.only_deleted" title="method autoxide_kernel::db::Find::only_deleted"><code>Find::only_deleted</code></a> reads the trash,
+<a href="../struct.Find.html#method.with_deleted" title="method autoxide_kernel::db::Find::with_deleted"><code>Find::with_deleted</code></a> reads both (a personal-data export).</li>
+<li><strong><code>update</code> changes live rows only</strong> (<a href="../struct.Update.html#method.only_deleted" title="method autoxide_kernel::db::Update::only_deleted"><code>Update::only_deleted</code></a> /
+<a href="../struct.Update.html#method.with_deleted" title="method autoxide_kernel::db::Update::with_deleted"><code>with_deleted</code></a> to change trashed ones).</li>
+<li><strong><code>delete</code> removes every matching row for good, trashed or not</strong> — erasing a person’s data also empties the
+trash.</li>
+<li><a href="../struct.Tx.html#method.trash" title="method autoxide_kernel::db::Tx::trash"><code>Tx::trash</code></a> moves live rows to the trash, <a href="../struct.Tx.html#method.restore" title="method autoxide_kernel::db::Tx::restore"><code>Tx::restore</code></a> brings
+trashed rows back, <a href="../struct.Tx.html#method.purge" title="method autoxide_kernel::db::Tx::purge"><code>Tx::purge</code></a> deletes trashed rows for good.</li>
+<li><a href="struct.Trash.html#method.purge_job" title="method autoxide_kernel::db::trash::Trash::purge_job"><code>Trash::purge_job</code></a> empties the trash of rows trashed longer than <code>AUTOXIDE_TRASH_RETENTION_DAYS</code> (30 by
+default), calling the module’s own <a href="trait.Purge.html" title="trait autoxide_kernel::db::trash::Purge"><code>Purge</code></a> in the tenant of each row.</li>
+</ul>
+<p>A unique index of such a table covers live rows only (<code>Index::unique(…).live_only()</code>): a trashed row does not hold
+its name; restoring it while a live row took the name is a unique violation the module reports.</p>
+<p>The derive refuses a record that declares <code>soft_delete</code> without both columns, or has a <code>deleted_at</code> field without
+<code>soft_delete</code>:</p>
+
+<div class="example-wrap compile_fail"><a href="#" class="tooltip" title="This example deliberately fails to compile">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="attr">#[derive(Record)]
+#[record(table = <span class="string">"kernel_doc_note"</span>, scope = tenant, soft_delete)]
+</span><span class="kw">struct </span>Note { id: uuid::Uuid, tenant_id: TenantKey, deleted_at: <span class="prelude-ty">Option</span>&lt;autoxide_kernel::time::Timestamp&gt; }</code></pre></div>
+<div class="example-wrap compile_fail"><a href="#" class="tooltip" title="This example deliberately fails to compile">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="attr">#[derive(Record)]
+#[record(table = <span class="string">"kernel_doc_note"</span>, scope = tenant)]
+</span><span class="kw">struct </span>Note {
+    id: uuid::Uuid, tenant_id: TenantKey,
+    deleted_at: <span class="prelude-ty">Option</span>&lt;autoxide_kernel::time::Timestamp&gt;, deleted_by: <span class="prelude-ty">Option</span>&lt;uuid::Uuid&gt;,
+}</code></pre></div>
+<div class="example-wrap compile_fail"><a href="#" class="tooltip" title="This example deliberately fails to compile">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="attr">#[derive(Record)]
+#[record(table = <span class="string">"kernel_doc_note"</span>, scope = tenant, soft_delete)]
+</span><span class="kw">struct </span>Note { id: uuid::Uuid, tenant_id: TenantKey, deleted_at: <span class="prelude-ty">Option</span>&lt;String&gt;, deleted_by: <span class="prelude-ty">Option</span>&lt;uuid::Uuid&gt; }</code></pre></div>
+<p>Reading the trash of a record without one does not compile:</p>
+
+<div class="example-wrap compile_fail"><a href="#" class="tooltip" title="This example deliberately fails to compile">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="attr">#[derive(Record)]
+#[record(table = <span class="string">"kernel_doc_note"</span>, scope = tenant)]
+</span><span class="kw">struct </span>Note { id: uuid::Uuid, tenant_id: TenantKey }
+<span class="kw">fn </span>trash(read: <span class="kw-2">&amp;</span>TenantRead&lt;<span class="lifetime">'_</span>&gt;) { <span class="kw">let _ </span>= read.find::&lt;Note&gt;().only_deleted(); }</code></pre></div>
+<p>Control (one token differs from each, it compiles):</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="attr">#[derive(Record)]
+#[record(table = <span class="string">"kernel_doc_note"</span>, scope = tenant, soft_delete)]
+</span><span class="kw">struct </span>Note {
+    id: uuid::Uuid, tenant_id: TenantKey,
+    deleted_at: <span class="prelude-ty">Option</span>&lt;autoxide_kernel::time::Timestamp&gt;, deleted_by: <span class="prelude-ty">Option</span>&lt;uuid::Uuid&gt;,
+}
+<span class="kw">fn </span>trash(read: <span class="kw-2">&amp;</span>TenantRead&lt;<span class="lifetime">'_</span>&gt;) { <span class="kw">let _ </span>= read.find::&lt;Note&gt;().only_deleted(); }</code></pre></div></div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.Trash.html" title="struct autoxide_kernel::db::trash::Trash">Trash</a></dt><dd>The trash of one module: its retention period, and the purge job. <code>context.kernel::&lt;Trash&gt;()?</code> in <code>start</code>.</dd><dt><a class="struct" href="struct.Trashed.html" title="struct autoxide_kernel::db::trash::Trashed">Trashed</a></dt><dd>What a trash list shows about a trashed row, next to the row itself: when and by whom it was trashed, and when the
+purge job deletes it for good.</dd></dl><h2 id="traits" class="section-header">Traits<a href="#traits" class="anchor">§</a></h2><dl class="item-table"><dt><a class="trait" href="trait.Purge.html" title="trait autoxide_kernel::db::trash::Purge">Purge</a></dt><dd>What a module does to delete trashed rows for good, in their tenant: the same as its “delete for good” endpoint
+(events, files in storage, quota, links). Registered through <a href="struct.Trash.html#method.purge_job" title="method autoxide_kernel::db::trash::Trash::purge_job"><code>Trash::purge_job</code></a>.</dd><dt><a class="trait" href="trait.SoftDelete.html" title="trait autoxide_kernel::db::trash::SoftDelete">Soft<wbr>Delete</a></dt><dd>A record of a table with a trash (<code>#[record(…, soft_delete)]</code>). Written only by the derive.</dd></dl></section></div></main></body></html>

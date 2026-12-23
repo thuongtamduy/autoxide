@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Compatibility policy - Autoxide documentation v0.3.0</title>
+        <title>Compatibility policy - Autoxide documentation v0.4.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-05d4ebb2.js";
+            window.path_to_searchindex_js = "../searchindex-ad77d4e8.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-45bb1520.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.3.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.4.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                         <h1 id="compatibility-policy"><a class="header" href="#compatibility-policy">Compatibility policy</a></h1>
 <h2 id="versions-0x"><a class="header" href="#versions-0x">Versions 0.x</a></h2>
 <p>While the version is <code>0.x</code>, any release may change the HTTP API, the Rust contract, unreleased migrations and
-settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
+settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
 <strong>Changed</strong> or <strong>Removed</strong> with what to do instead.</p>
 <p>The rest of this page is the promise from the first stable major version (<code>1.x</code>) on. Its checks
 (<code>cargo xtask api-diff</code>, <code>cargo xtask semver</code>, the <code>migration-safety</code> check) already run on every change: with major version
@@ -397,14 +397,14 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 <tr><td><code>autoxide_kernel::config</code></td><td><code>Setting</code>, <code>ConfigReader</code>, <code>Invalid</code>, <code>parse_in_range</code>, <code>parse_bool</code>, <code>DatabaseBackend</code></td></tr>
 <tr><td><code>autoxide_kernel::i18n</code></td><td>declaring translations</td></tr>
 <tr><td><code>autoxide_kernel::program</code></td><td><code>name</code>, <code>command</code> (the running program’s name in messages that name a command)</td></tr>
-<tr><td><code>autoxide_kernel::tenancy</code></td><td><code>TenantContext</code>, <code>TenantId</code>, <code>OrgId</code>, <code>OrgTree</code>, <code>root_of</code>, <code>RequestDomain</code> (the tenant’s own domain a request came through), <code>CrossTenant</code>, <code>TenantSeed</code>, <code>TenantSetting</code>, <code>TenantSettings</code>, <code>SettingValue</code>, <code>parsed_setting</code>; links in mail: <code>link_token</code>, <code>split_link_token</code>, <code>OptionalTenant</code>, <code>TenantDirectory</code> (<code>resolve_link_token</code>, <code>ensure_writable</code>), <code>SiteLinks</code> (<code>link</code>)</td></tr>
+<tr><td><code>autoxide_kernel::tenancy</code></td><td><code>TenantContext</code>, <code>TenantId</code>, <code>OrgId</code>, <code>OrgTree</code>, <code>root_of</code>, <code>RequestDomain</code> (the tenant’s own domain a request came through), <code>Relocation</code> with <code>OnSplit</code> and <code>CombineRow</code> (how the module’s tables travel on a split or merge), <code>CrossTenant</code>, <code>TenantSeed</code>, <code>TenantSetting</code>, <code>TenantSettings</code>, <code>SettingValue</code>, <code>parsed_setting</code>; links in mail: <code>link_token</code>, <code>split_link_token</code>, <code>OptionalTenant</code>, <code>TenantDirectory</code> (<code>resolve_link_token</code>, <code>ensure_writable</code>), <code>SiteLinks</code> (<code>link</code>)</td></tr>
 <tr><td><code>autoxide_kernel::mail</code></td><td><code>Mailer</code> (<code>send</code>, <code>send_in</code>), <code>Mail</code>, <code>MailPriority</code>, <code>MailTemplate</code>, <code>Rendered</code>, <code>DELIVERY_FAILED</code></td></tr>
 <tr><td><code>autoxide_kernel::public_url</code></td><td><code>PublicUrl</code> (<code>base</code>, <code>link</code>)</td></tr>
 <tr><td><code>autoxide_kernel::{privacy, version, time, currency, secret}</code></td><td><code>PersonalData</code>, people without an account (<code>Subject</code>, <code>SubjectData</code>, <code>SubjectConsents</code> and the types it takes), <code>DataProcessors</code> (<code>Processor</code>), retention (<code>RetentionPolicy</code>, <code>DataCategory</code>, <code>Keep</code>), masking personal fields (<code>MASK</code>, <code>mask_email</code>, <code>mask_phone</code>, <code>mask_text</code>, <code>mask_url</code>, <code>SensitiveReads</code>); ETags (<code>IfMatch</code>, <code>Masked</code>); <code>Timestamp</code>, <code>Date</code>, <code>Duration</code>, <code>TimeZone</code>, <code>DateTime</code>, <code>TimeOfDay</code>, <code>Weekday</code>, <code>TimeUnit</code>, <code>Precision</code>, <code>ParseError</code>; <code>Currency</code>, <code>CURRENCIES</code>; <code>SecretKey</code>, <code>Sealer</code>, <code>is_sealed</code></td></tr>
 <tr><td><code>autoxide_kernel::antispam</code></td><td><code>SpamGuard</code> (<code>check</code>), <code>Submission</code>, <code>Limits</code>, <code>Checked</code> (<code>claim</code>, <code>retry_after</code>), <code>Verdict</code>, <code>Claim</code>: spam protection of a public form</td></tr>
 <tr><td><code>autoxide_kernel::throttle</code></td><td><code>Throttle</code> (<code>new</code>, <code>with_lock</code>, <code>hit</code>, <code>refund</code>, <code>clear</code>), <code>Outcome</code>, <code>address_key</code>: limits counted per key</td></tr>
 <tr><td><code>autoxide_kernel::{database, graphql}</code></td><td><code>Database</code> (the handle a test gets from <code>TestDatabase::connect</code>; opening one is internal); <code>Relation</code> (<code>Manifest::graphql</code>)</td></tr>
-<tr><td><code>autoxide_testkit</code></td><td><code>TestDatabase</code>, <code>TestApp</code>, the request builders, the MCP client (<code>mcp::McpClient</code> and its request / result types), the fake users (<code>FakeUsers</code>), the fakes of stable contracts (<code>FakeTenantSettings</code>, <code>FakeMailer</code>, <code>FakeAccountVerification</code>), the test-only handles <code>all_tenants</code> and <code>control_plane</code>, the module checks (<code>leak_check</code>, <code>branch_leak_check</code>, <code>cursor_leak_check</code>, <code>schema_snapshot</code>, <code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>, <code>module_openapi</code>, <code>check_openapi_snapshot</code>), <code>TEST_DATABASE_URL</code></td></tr>
+<tr><td><code>autoxide_testkit</code></td><td><code>TestDatabase</code>, <code>TestApp</code>, the request builders, the MCP client (<code>mcp::McpClient</code> and its request / result types), the fake users (<code>FakeUsers</code>), the fakes of stable contracts (<code>FakeTenantSettings</code>, <code>FakeMailer</code>, <code>FakeAccountVerification</code>), the test-only handles <code>all_tenants</code> and <code>control_plane</code>, the module checks (<code>leak_check</code>, <code>branch_leak_check</code>, <code>cursor_leak_check</code>, <code>schema_snapshot</code>, <code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>, <code>relocation_violations</code>, <code>module_openapi</code>, <code>check_openapi_snapshot</code>), <code>TEST_DATABASE_URL</code></td></tr>
 <tr><td><code>autoxide</code></td><td><code>Autoxide</code></td></tr>
 <tr><td><code>autoxide_files</code></td><td><code>module</code>; in <code>api</code>: <code>Files</code> (<code>find</code>, <code>open</code>, <code>public_urls</code>), <code>FileInfo</code>, <code>OpenedFile</code>, <code>Attachments</code> (<code>attach</code>, <code>detach</code>, <code>detach_record</code>, <code>list</code>, <code>open</code>), <code>RecordKey</code>, <code>Scanner</code>, <code>ScanVerdict</code>, <code>ScanError</code></td></tr>
 </tbody>
@@ -415,7 +415,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events — with
 one exception: <code>autoxide_files::api</code> (above), which business modules in other repositories call to read uploaded files,
 attach files to their records and get the public addresses of files.
-The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
+The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
 new <code>pub</code> item outside it fails the gate; signatures are checked for listed items.</p>
 <p>Rules (<a href="https://doc.rust-lang.org/cargo/reference/semver.html">Cargo’s SemVer guide</a>):</p>
 <ul>
@@ -457,7 +457,8 @@ wrapped library, except modules listed in <code>xtask/library-baseline.txt</code
 <li>provider connector contracts (<code>sms</code>, <code>push</code>); features still settling (<code>sync</code>, operations helpers <code>find</code>, <code>work</code>,
 <code>connections</code>, <code>approvals</code>);</li>
 <li><code>unstable::tenancy</code>: multi-tenancy outside the stable list (tenant administration and statuses, <code>DEFAULT_TENANT</code>,
-placements, <code>DatabaseRegistry</code>, splitting and merging (<code>Relocation</code>), organization-tree settings,
+placements, <code>DatabaseRegistry</code>, running a split or merge and the parts of <code>Relocation</code> for tables a module copies itself or
+whose rows it maps (<code>RelocateTable</code>, <code>MergeRemap</code>, <code>RelocationCheck</code>, <code>SwitchHook</code>), organization-tree settings,
 sandboxes, moves, domains, sites) and the doors of <code>TenantDirectory</code> to other tenants
 (<a href="#tenant-isolation-in-the-rust-api">Tenant isolation</a>);</li>
 <li><code>unstable::module</code> (registry <code>Modules</code>, client-configuration sections, <code>navigation</code>); <code>unstable::config</code> (the
@@ -480,7 +481,7 @@ catalog, the <code>Authenticator</code> a sign-in module publishes, OAuth access
 <code>Sql</code>, <code>FromRow</code>, <code>QUERY_TIMEOUT</code>), running migrations (<code>unstable::migration::Migrator</code> and its errors), event
 catalog, dispatcher and stream hub (<code>unstable::event</code>), job worker, <code>JobRecord</code>, <code>runs</code>, <code>backlog</code> (<code>unstable::job</code>).</li>
 </ul>
-<p>Every public item of the default build is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>; anything else
+<p>Every public item of the default build is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>; anything else
 is behind the feature <code>unstable</code> or <code>host</code> and carries no promise. Promoting an item to stable is a recorded decision. A
 <a href="MODULE_GUIDE.html#declaring-a-module"><code>Manifest</code></a> declares experimental concepts through <code>Manifest::unstable</code>.</p>
 <p>Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
@@ -665,7 +666,7 @@ Release and attested; the image carries an SPDX SBOM (<code>sbom.spdx.json</code
 <h2 id="support"><a class="header" href="#support">Support</a></h2>
 <ul>
 <li>Supported lines and fix periods (from <code>1.x</code>: latest minor every fix; previous minor security fixes for 3 months; last
-minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
+minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
 <li><strong>Backporting.</strong> Fixed on <code>main</code> first. For a supported older line, a maintainer cherry-picks onto <code>release/X.Y</code> cut
 from the latest <code>vX.Y.Z</code> tag, runs the full gate on both databases, and ships <code>X.Y.Z+1</code> with only that fix. A patch
 release never has new features, new required settings or contract changes, so it is safe on its own.</li>

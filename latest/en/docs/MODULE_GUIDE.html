@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.3.0</title>
+        <title>Writing a module - Autoxide documentation v0.4.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-05d4ebb2.js";
+            window.path_to_searchindex_js = "../searchindex-ad77d4e8.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-45bb1520.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.3.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.4.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.3.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.3.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.4.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.4.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
 </tbody>
 </table>
 </div>
@@ -214,7 +214,7 @@ result passes the checks as it is. Then rewrite the tables, the service, the des
 <h2 id="rules-the-checks-enforce"><a class="header" href="#rules-the-checks-enforce">Rules the checks enforce</a></h2>
 <p><code>cargo xtask check</code> (this repository) and <code>cargo autoxide check</code> (any repository) print a <code>how to fix:</code> line under
 each finding. What lives in the database is checked by the test kit (<code>schema_ownership_violations</code>,
-<code>schema_tenancy_violations</code>, <code>leak_check</code>): keep those tests.</p>
+<code>schema_tenancy_violations</code>, <code>relocation_violations</code>, <code>leak_check</code>): keep those tests.</p>
 <ul>
 <li><strong>Two public items.</strong> <code>pub mod api;</code> (traits and types for other modules) and <code>pub fn module()</code>. Other modules use
 only <code>autoxide_&lt;name&gt;::api::…</code>; <code>api</code> does not reach into the crate.</li>
@@ -454,27 +454,76 @@ the tree, <code>organizations</code>), then <code>app.get(…).host("store.test"
 <h3 id="splitting-and-merging-tenants"><a class="header" href="#splitting-and-merging-tenants">Splitting and merging tenants</a></h3>
 <p>Staff can split a branch into its own tenant or merge tenants
 (<a href="OPERATIONS.html#splitting-a-branch-into-its-own-tenant-and-merging-tenants">OPERATIONS.md</a>). Declare how each tenant-level
-table moves in <code>Manifest::relocation</code>; an undeclared table is guessed from its columns and the end-to-end test of the
-binary fails until you declare it.</p>
+table travels in <code>Manifest::relocation</code> (stable tier: <code>autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}</code>).
+<strong>No run starts while a module leaves a table out</strong> (<code>tenancy.relocation_table_undeclared</code> names the module and the
+tables), except the tables the kernel knows for certain: its helper tables (<code>&lt;module&gt;_events</code>, <code>_jobs</code>, <code>_throttle</code>,
+<code>_antispam_nonces</code>) and tables with a UUID <code>org_id</code>, which go with the unit (declare them anyway: the plan warns). A
+declaration that names a missing column or a parent that cannot lead blocks runs too. Limit: control-plane tables do not
+travel; their rows stay under the old tenant’s id.</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>.relocation(
     Relocation::new()
         .by_org(&amp;["shop_orders"])                              // goes with the unit in `org_id`
-        .follow("shop_order_lines", "order_id", "shop_orders") // goes with its parent row
+        .follow("shop_order_lines", "order_id", "shop_orders") // goes with its parent row, at any depth
+        .follow("shop_order_tags", "order_id", "shop_orders")  // a join table follows the side that decides
+        .referenced("shop_tags", "shop_order_tags", "tag_id")  // copied when a row that goes points to it
         .copy_on_split(&amp;["shop_settings"])                     // the new tenant gets a copy
         .stay(&amp;["shop_customers"])                             // personal data stays
-        .ephemeral(&amp;["shop_throttle"])                         // never moves
+        .one_per_tenant(&amp;["shop_state"], OnSplit::Stay)        // one row per tenant: see below
+        .ephemeral(&amp;["shop_carts"])                            // never moves, deleted by a merge
         .sealed("shop_settings", "api_key", "shop.api_key", "id"), // sealed with `Sealer`
 )
 <span class="boring">}</span></code></pre>
-<p>Rows keep their primary keys; only <code>tenant_id</code> changes. Queue tables need nothing. A table with its own handling (a
-hash chain) implements <code>RelocateTable</code> (<code>TablePolicy::Custom</code>), as <code>audit</code> does. A rule about the whole run (a cap
+<p>Rows keep their primary keys; only <code>tenant_id</code> changes. A child row holds its parent’s id with or without a foreign key;
+the migrations create the child table after its parent.</p>
+<p><strong>One row per tenant</strong> (a state, a lock row, totals; unique key: <code>tenant_id</code> alone): on a split <code>OnSplit::Copy</code> or
+<code>OnSplit::Stay</code>. On a merge the row moves when the receiving tenant has none. When both have one:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Declaration</th><th>Result</th></tr>
+</thead>
+<tbody>
+<tr><td><code>one_per_tenant(&amp;[…], …)</code></td><td>the receiving tenant’s row stays; the merged tenant’s is dropped with the rows that <code>follow</code> it (plan: action <code>drop</code>, warning <code>relocation_rows_dropped</code>)</td></tr>
+<tr><td><code>one_per_tenant_combined(table, …, hook)</code></td><td>the <code>CombineRow</code> hook folds the merged tenant’s row into the receiving tenant’s, exactly once per run, in the transaction of the copy (plan: action <code>combine</code>), and points the rows that <code>follow</code> it to the receiving tenant’s row. An error refuses the merge</td></tr>
+<tr><td><code>stay</code>, <code>copy_on_split</code></td><td>conflict <code>one_per_tenant</code> in the plan: the merge does not start</td></tr>
+</tbody>
+</table>
+</div>
+<p>A key without a UUID (<code>(tenant_id, name)</code>) means the same on both sides only by name: when both tenants have it, a merge
+keeps the receiving tenant’s value and warns <code>relocation_rows_existing</code>.</p>
+<p><strong>Test it</strong> with the test kit, on both databases:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let app = TestApp::builder(test).module(crate::module()).tenant("acme").placement("spare").build().await.unwrap();
+assert_eq!(autoxide_testkit::relocation_violations(&amp;app).await.unwrap(), Vec::&lt;String&gt;::new());
+// … units with `OrgTree::insert`, rows through the module's own API …
+let north = app.split_tenant("acme", north, "acme-north", "spare").await.unwrap();
+// … parent, child and join rows of the branch are in `north.db()`, none is left at `acme` …
+let acme = app.merge_tenant("acme-north", "acme", root).await.unwrap();
+<span class="boring">}</span></code></pre>
+<p>The rest of this section is the unstable tier (<code>unstable::tenancy</code>). A table with its own handling (a
+hash chain) implements <code>RelocateTable</code> (<code>Relocation::custom</code>), as <code>audit</code> does. A rule about the whole run (a cap
 the receiving tenant would exceed) is a contributed <code>RelocationCheck</code>, as <code>webhooks</code> does: its refusals block the plan
 and the start, and stop the run before anything is copied. Override <code>applies</code> to skip the kinds the check does not
 concern (<code>webhooks</code> checks merges only), so those runs do not load the moving ids for it. A turned-off module’s rows
 move too: register the same check in <code>Module::dormant</code> with <code>context.relocation_check</code>; it is asked only when the
 source database has the module’s tables, and <code>RelocationContext::target_has_module</code> tells whether the target has them.</p>
+<p><strong>A merge never widens access at the receiving tenant.</strong> A row that applied to the whole merged tenant (a recipient of
+every event, a tenant-wide grant, a way to sign in) would apply to the whole receiving tenant. Answer
+<code>RelocationCheck::narrow</code> with a <code>Narrowed</code>: <code>write</code> limits the row to the branch (<code>RelocationContext::merged_root</code>, the
+unit the merged tenant becomes) or brings it turned off, <code>leave_out</code> keeps rows (and those that <code>follow</code> them) from
+coming, <code>warn</code> tells the operator in the plan. When leaving a row behind does harm (a ban would be lifted), refuse the
+merge in <code>refusals</code> and say what to do first. <code>webhooks</code> and <code>auth</code> do this. <code>ephemeral</code> tables need nothing. The hook is
+asked for the plan, at the end of the freeze step and by the copy, and must depend on the rows of the two tenants alone;
+an answer that does not fit the tables ends the run with nothing copied.</p>
+<p><strong>A split must not lift a restriction.</strong> Rows travel by unit, so one that binds the people of the branch from outside it
+(a ban held at a unit above) stays behind. Write it for the new tenant in <code>RelocationCheck::complete_split</code>: it gets the
+new tenant’s handle in the transaction of the copy, once the rows of the branch are there, and
+<code>RelocationContext::moved</code> tells which units and rows go. The other way round, <code>keep_on_split</code> keeps at the old tenant a
+restriction held in the branch, before the clean step deletes the branch’s rows. <code>split_warnings</code> tells the operator in the
+plan. <code>auth</code> does all three.</p>
 <p>Two tenants that grew apart can hold the same built-in row under a unique name (an <code>admin</code> role): a merge would stop on a
 <code>unique</code> conflict. Declare <code>.merge_remap("x_roles", &amp;[("x_members", "role_id")], hook)</code>: on a merge, the <code>MergeRemap</code>
 hook returns one-to-one <code>(merged tenant's id, receiving tenant's id)</code> pairs read from both tenants; the kernel does not
@@ -647,9 +696,6 @@ transaction (a mail, a partner call) — record an event or enqueue a job in the
 <p>The key of an address always comes from <code>address_key</code> (rule <code>address-key</code>).</p>
 </li>
 <li>
-<p>A module that declares <code>Manifest::relocation</code> lists both tables there: <code>.ephemeral(&amp;["forms_throttle", "forms_antispam_nonces"])</code>.</p>
-</li>
-<li>
 <p>Tests: <code>.setting("AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS", "0")</code> (a form sent within 3 seconds is held for review), then
 fetch the token through <code>TestApp</code>.</p>
 </li>
@@ -672,7 +718,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
 <p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
@@ -1044,10 +1090,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.3.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.4.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.3.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.4.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
 <a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a>).</p>
@@ -1138,7 +1184,7 @@ they run in your repository with no checkout of the core.</p>
 <tbody>
 <tr><td><code>layout</code>, <code>license</code>, <code>lints</code>, <code>test-binary</code>, <code>module-import</code></td><td>Conventions of the core workspace (crate folders, shared license and lints, one test program) or knowledge of the other modules. Your copy of the example already carries the lints; <code>module-import</code> is replaced by the compiler, which refuses the private parts of another module</td></tr>
 <tr><td><code>unwrap</code> / <code>expect</code> / <code>panic!</code> / <code>unsafe</code></td><td>Enforced by the lints, not by a text rule: the example’s <code>[workspace.lints]</code> denies <code>clippy::unwrap_used</code>, <code>expect_used</code>, <code>panic</code> and forbids <code>unsafe</code>, and <code>check.sh</code> runs <code>cargo clippy -- -D warnings</code></td></tr>
-<tr><td>Table ownership, foreign keys, indexes, tenant leaks</td><td>Read from the database, so the test kit checks them (<code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>, <code>leak_check</code>): keep those tests</td></tr>
+<tr><td>Table ownership, foreign keys, indexes, tenant leaks</td><td>Read from the database, so the test kit checks them (<code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>, <code>relocation_violations</code>, <code>leak_check</code>): keep those tests</td></tr>
 <tr><td>Route prefix</td><td>Structural: <code>StartContext::routes</code> mounts every route of the module under <code>/api/v1/&lt;module&gt;</code>, so there is no way to register one outside it</td></tr>
 <tr><td><code>testing-feature</code></td><td>Covered by <code>host-tier</code> for a module outside the repository</td></tr>
 <tr><td><code>exhaustive</code>, <code>deprecated-note</code>, <code>stable-*</code>, <code>api-*</code>, <code>mcp-*</code>, <code>arazzo</code>, <code>event-payload</code>, <code>setting-tier</code>, <code>cross-tenant</code></td><td>The compatibility promises, generated catalogs and audit lists of the core’s own API; your module’s contract and versioning are yours</td></tr>
@@ -1229,7 +1275,6 @@ release. A module without them needs no <code>unstable</code> feature in <code>[
 <tr><td>Feature flags</td><td><code>unstable::flags</code> (<code>Flag</code>, <code>FeatureFlags</code>)</td><td><code>service.rs</code></td></tr>
 <tr><td><a href="#search">Search</a> without accents</td><td><code>unstable::search::fold</code></td><td><code>listing.rs</code>, <code>service.rs</code>, <code>migration/m0001_create_note.rs</code> (<code>title_folded</code>)</td></tr>
 <tr><td>Bulk import</td><td><code>unstable::imports</code></td><td><code>import.rs</code></td></tr>
-<tr><td><a href="#splitting-and-merging-tenants">Splitting and merging tenants</a></td><td><code>unstable::tenancy::Relocation</code> (<code>Manifest::relocation</code>)</td><td><code>lib.rs</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -1252,7 +1297,8 @@ migrations with <code>down</code>; event and job tables from <code>helper_tables
 <li><input disabled="" type="checkbox"> Money as integer minor units + currency; balances with <code>adjust</code>, locks in id order</li>
 <li><input disabled="" type="checkbox"> Limits reserved before the write, confirmed or released after</li>
 <li><input disabled="" type="checkbox"> Input size and per-request cost bounded (<a href="#input-size-and-cost">Input size and cost</a>)</li>
-<li><input disabled="" type="checkbox"> Tests on both databases: concurrency, tenant leak, branch leak, table rules</li>
+<li><input disabled="" type="checkbox"> Every tenant-level table in <code>Manifest::relocation</code> (<a href="#splitting-and-merging-tenants">Splitting and merging tenants</a>)</li>
+<li><input disabled="" type="checkbox"> Tests on both databases: concurrency, tenant leak, branch leak, table rules, split and merge</li>
 <li><input disabled="" type="checkbox"> Generated files current (<code>cargo xtask regen</code>) and checks green</li>
 </ul>
 
