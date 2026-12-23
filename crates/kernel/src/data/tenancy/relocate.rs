@@ -61,6 +61,7 @@ pub use declaration::{CombineRow, OnMerge, OnSplit, Relocation, SealedColumn, Ta
 pub(crate) use http::{RelocationRequestsWork, routes, tools};
 pub(crate) use kernel_tables::kernel_relocation;
 pub(crate) use policy::Policies;
+#[cfg(feature = "unstable")]
 pub use remap::MergeRemap;
 pub(crate) use run::Wiring;
 pub use run::{RelocationInput, TenantRelocations};
