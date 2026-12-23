@@ -13,6 +13,23 @@ const PER_REVOKE: usize = 19;
 const PER_REFUSED: usize = 1;
 const PER_UNCHANGED: usize = 6;
 
+/// Số câu của một request, không tính lượt đọc lại cache THEO ĐỒNG HỒ: khách (`kernel_tenants`) và cài đặt của khách
+/// (`kernel_tenant_settings`) đọc lại khi cache hết hạn, nên request chạy lâu (máy CI bận) tốn thêm một hai câu dù số
+/// người như cũ. Chặn số lần bỏ qua để việc đọc hai bảng này theo từng người không lọt.
+fn without_reloads(statements: &[String]) -> usize {
+    let reloads = statements
+        .iter()
+        .filter(|statement| {
+            statement.starts_with("SELECT")
+                && ["kernel_tenants", "kernel_tenant_settings"]
+                    .iter()
+                    .any(|table| statement.contains(&format!("FROM \"{table}\"")))
+        })
+        .count();
+    assert!(reloads < SMALL, "đọc khách / cài đặt {reloads} lần trong một request");
+    statements.len() - reloads
+}
+
 async fn people(setup: &Setup, prefix: &str, count: usize) -> Vec<String> {
     let mut ids = Vec::new();
     for index in 0..count {
@@ -61,7 +78,7 @@ async fn costs(setup: &Setup, prefix: &str, count: usize) -> [usize; 4] {
     let (status, revoke) = setup.app.statements(patch(setup, &group_id, empty)).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(held(setup, &ids).await, 0, "ai cũng phải mất role");
-    [unchanged.len(), refused.len(), grant.len(), revoke.len()]
+    [unchanged, refused, grant, revoke].map(|statements| without_reloads(&statements))
 }
 
 /// Bao nhiêu người trong `ids` đang giữ một role.
