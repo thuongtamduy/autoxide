@@ -134,8 +134,6 @@ impl TenantRelocations {
                 options.remaps = Some(context.remaps().answers());
             }
         }
-        // Có giá trị (dù rỗng, lượt tách) là "bước này của bản biết kiểm bảng một dòng và khai báo đã chạy" (xem `copy`).
-        options.occupied.get_or_insert_default();
         // Việc của module tắt không bao giờ chạy (job cũ, event chưa giao): đánh dấu thất bại kèm lý do
         // (dead-letter queue) thay vì để nó chạy sau này dưới khách nguồn, khi dữ liệu của nó đã đi. Làm SAU kiểm của
         // module: lượt bị từ chối thì không để lại gì, việc đó vẫn chờ module bật lại. Lý do ghi ID lượt: tiến trình chết

@@ -183,25 +183,6 @@ impl TenantRelocations {
             return Err(prepared.blockers.swap_remove(0));
         }
         let options = Options::parse(&row.options)?;
-        // Lượt đóng băng bởi bản cũ của chương trình: bản đó chỉ cảnh báo bảng không khai, và không xét bảng một dòng mỗi
-        // khách. Kiểm ở đây, trước khi chép; lượt không vướng gì thì chạy tiếp.
-        if options.occupied.is_none() {
-            let policies = self.setup.policies()?;
-            let mut refusals =
-                self.declaration_refusals(&policies, &tables, context.source()).await?;
-            let receiving = context.target_tenant();
-            let occupied =
-                super::combine::occupied(&policies, &tables, context.target(), receiving).await?;
-            if prepared.kind == RelocationKind::Merge && !occupied.is_empty() {
-                let occupied: Vec<String> = occupied.into_iter().collect();
-                refusals.push(errors::frozen_by_older_version(&occupied));
-            }
-            if let Some(refusal) = refusals.into_iter().next() {
-                return self
-                    .fail(row, runner, &prepared.kind, (&tables, context.source()), refusal)
-                    .await;
-            }
-        }
         // Dòng đích không nhận được (khoá chính / giá trị unique khách khác giữ ở database đích — bản sao giữ lại khi
         // tách, hay khách thứ ba ghi sau kế hoạch): kiểm trước khi ghi gì (chỉ đọc, như kế hoạch). Chép thì không bao
         // giờ qua: lượt `failed`, các khách phục vụ lại, không để chúng đóng băng chờ người gỡ dòng của khách khác.

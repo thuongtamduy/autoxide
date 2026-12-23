@@ -213,6 +213,14 @@ impl CombineRow for AddTotals {
         match self.fail.load(Ordering::SeqCst) {
             1 => Err(Error::conflict("docs.totals_frozen", "The totals are closed.")),
             2 => Err(Error::internal("the database went away")),
+            // Nuốt lỗi của database (dòng thứ hai của khách): Postgres hỏng cả transaction, SQLite thì không.
+            3 => {
+                let again =
+                    "INSERT INTO docs_totals (tenant_id, id, published) VALUES (:tenant, :id, 1)";
+                let refused = receiving.sql(again).bind("id", Uuid::now_v7()).execute().await;
+                assert!(refused.is_err());
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -706,11 +714,18 @@ async fn one_row_table_declared_as_rows_is_a_conflict() {
 #[tokio::test]
 async fn wrong_declarations_are_reported() {
     TestDatabase::run(async |test| {
-        let declare: Declare =
-            |totals| declared(totals).one_per_tenant(&["docs_page_extra"], OnSplit::Stay);
+        let declare: Declare = |totals| {
+            declared(totals).one_per_tenant(&["docs_page_extra"], OnSplit::Stay).sealed(
+                "docs_pages",
+                "secret",
+                "docs.secret",
+                "id",
+            )
+        };
         let app = docs_app(test, Docs::new(declare)).await;
         let violations = relocation_violations(&app).await.unwrap();
-        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert_eq!(violations.len(), 2, "{violations:?}");
+        assert!(violations[1].contains("sealed column of `docs_pages`"), "{violations:?}");
         assert!(violations[0].contains("`docs_page_extra`"), "{violations:?}");
     })
     .await
@@ -816,51 +831,32 @@ async fn retained_rows_never_follow_a_row_a_merge_can_drop() {
     .unwrap();
 }
 
-/// Lượt gộp đóng băng bởi bản cũ (chưa ghi khách nhận đã có dòng ở bảng một dòng nào): dừng trước khi chép, không bỏ im
-/// lặng dòng của khách bị gộp; không vướng thì chạy tiếp.
+/// Hook bỏ qua một lỗi của database rồi trả `Ok`: ở Postgres transaction đã hỏng, lượt kết thúc và hai khách phục vụ lại
+/// thay vì chép đi chép lại mãi; ở SQLite câu lỗi không hỏng transaction, lượt gộp xong đúng số.
 #[tokio::test]
-async fn merge_frozen_by_an_older_version_is_checked_before_copying() {
-    for both in [true, false] {
-        TestDatabase::run(async |test| {
-            let app = docs_app(test, Docs::new(declared)).await;
-            let seeded = seed(&app).await;
-            let north = app.split_tenant("a", seeded.north, "a-north", "spare").await.unwrap();
-            let a = tenant(&app, "a").await;
-            totals(north.database(), north.id().as_uuid(), 7).await;
-            if both {
-                totals(a.database(), a.id().as_uuid(), 100).await;
+async fn swallowed_database_error_never_leaves_the_tenants_frozen() {
+    TestDatabase::run(async |test| {
+        let docs = Docs::new(declared);
+        let hook = docs.totals.clone();
+        let app = docs_app(test, docs).await;
+        let seeded = seed(&app).await;
+        let north = app.split_tenant("a", seeded.north, "a-north", "spare").await.unwrap();
+        let a = tenant(&app, "a").await;
+        totals(a.database(), a.id().as_uuid(), 100).await;
+        totals(north.database(), north.id().as_uuid(), 7).await;
+        hook.fail.store(3, Ordering::SeqCst);
+        let run = merge_until(&app, "frozen").await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let run = service.run(run, "test").await.unwrap();
+        let total = published(a.database(), a.id()).await;
+        match a.database().write().get_database_backend() {
+            sea_orm::DatabaseBackend::Postgres => {
+                assert_eq!((run.state.as_str(), total), ("failed", vec![100]));
             }
-            let run = merge_until(&app, "frozen").await;
-            let select = Query::select()
-                .column(Alias::new("options"))
-                .from(Alias::new("kernel_relocations"))
-                .and_where(Expr::col(Alias::new("id")).eq(run))
-                .to_owned();
-            let row = app.database().write().query_one(&select).await.unwrap().unwrap();
-            let mut options: Value =
-                serde_json::from_str(&row.try_get::<String>("", "options").unwrap()).unwrap();
-            assert!(options.as_object_mut().unwrap().remove("occupied").is_some());
-            let update = Query::update()
-                .table(Alias::new("kernel_relocations"))
-                .value(Alias::new("options"), options.to_string())
-                .and_where(Expr::col(Alias::new("id")).eq(run))
-                .to_owned();
-            app.database().write().execute(&update).await.unwrap();
-
-            let service = app.api::<TenantRelocations>().unwrap();
-            let run = service.run(run, "newer").await.unwrap();
-            if both {
-                assert_eq!(run.state, "failed");
-                let error = run.error.unwrap();
-                assert!(error.starts_with("tenancy.relocation_frozen_by_older_version"), "{error}");
-                assert_eq!(published(a.database(), a.id()).await, [100]);
-                assert_eq!(published(north.database(), north.id()).await, [7]);
-            } else {
-                assert_eq!(run.state, "done");
-                assert_eq!(published(a.database(), a.id()).await, [7]);
-            }
-        })
-        .await
-        .unwrap();
-    }
+            _ => assert_eq!((run.state.as_str(), total), ("done", vec![107])),
+        }
+        assert_eq!(tenant(&app, "a").await.status().as_str(), "active");
+    })
+    .await
+    .unwrap();
 }

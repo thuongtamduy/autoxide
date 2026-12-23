@@ -195,6 +195,18 @@ impl TenantRelocations {
         // Module tắt chưa từng chạy ở đây: chưa có bảng nào, không có gì để xét.
         let installed: BTreeSet<&str> =
             tables.names().into_iter().filter_map(|table| owner_of(table, &modules)).collect();
+        // Cột niêm phong khai nhầm tên bảng: secret sang khách mới mà không mở được, không lượt nào báo.
+        for sealed in &policies.sealed {
+            let installed =
+                owner_of(sealed.table, &modules).is_some_and(|module| installed.contains(module));
+            if installed && !tables.contains(sealed.table) && !control_plane.contains(&sealed.table)
+            {
+                problems.push(format!(
+                    "`Manifest::relocation` declares a sealed column of `{}`, which is not a table of the database",
+                    sealed.table
+                ));
+            }
+        }
         for (table, policy) in &policies.tables {
             if !owner_of(table, &modules).is_some_and(|module| installed.contains(module)) {
                 continue;

@@ -371,16 +371,6 @@ pub(crate) mod errors {
         .with_param("parent", parent)
     }
 
-    /// A merge frozen by an older version, which did not look at the tables with one row per tenant.
-    pub fn frozen_by_older_version(tables: &[String]) -> Error {
-        Error::conflict(
-            "tenancy.relocation_frozen_by_older_version",
-            "The merge was frozen by an older version of the program, and both tenants have their row of: {tables}. \
-             Nothing was copied and both tenants serve again; ask for a dry run, then start the merge again.",
-        )
-        .with_param("tables", tables.join(", "))
-    }
-
     /// A table declared `one_per_tenant` that can hold several rows of a tenant.
     pub fn not_one_per_tenant(table: &str) -> Error {
         Error::conflict(

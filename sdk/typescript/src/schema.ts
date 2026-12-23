@@ -10474,8 +10474,8 @@ export type RelocationTable = {
    */
   action: string;
   /**
-   * Merge: rows whose key the target already has (the copy made when the tenant was split);
-   * they are skipped as the same rows.
+   * Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not
+   * copied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.
    */
   existing: number;
   /**

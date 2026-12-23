@@ -89,6 +89,12 @@ pub(super) async fn combine_rows(
             break;
         }
     }
+    // Hook nuốt một lỗi database rồi trả `Ok`: ở Postgres transaction đã hỏng và lần commit thành rollback không báo.
+    // Một câu rẻ làm lộ điều đó ở đây, khi còn từ chối được.
+    if refusal.is_none() {
+        let alive = Query::select().expr(Expr::val(1)).to_owned();
+        refusal = receiving.transaction.query_one(&alive).await.err().map(Error::from);
+    }
     let target = Tx { transaction: receiving.transaction, access: EveryTenant };
     Ok((target, refusal.map_or(Ok(combined), Err)))
 }

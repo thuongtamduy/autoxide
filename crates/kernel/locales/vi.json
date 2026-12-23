@@ -282,7 +282,6 @@
   "tenancy.relocation_count_mismatch": "Bảng `{table}`: lẽ ra có {source} dòng ở đích, đang có {target}. Chạy lại lần tách / gộp để chép lại.",
   "tenancy.relocation_cycle": "Khách `{tenant}` nằm dưới khách đang bị gộp; hãy gộp theo chiều ngược lại.",
   "tenancy.relocation_drain_timeout": "{rows} event hay job đến hạn của khách chưa chạy xong kịp; khách đã hoạt động lại. Thử lại sau, hoặc tăng AUTOXIDE_RELOCATION_DRAIN_SECONDS.",
-  "tenancy.relocation_frozen_by_older_version": "Lượt gộp được đóng băng bởi bản cũ của chương trình, và cả hai khách cùng có dòng ở: {tables}. Chưa chép gì, cả hai khách đã hoạt động lại; chạy thử (dry run) rồi bắt đầu lại lượt gộp.",
   "tenancy.relocation_in_progress": "Khách này đang có một lần tách / gộp chưa xong (`{id}`). Chạy tiếp bằng `--resume` hoặc chờ nó xong.",
   "tenancy.relocation_not_active": "Khách `{tenant}` đang ở trạng thái `{status}`; chỉ tách / gộp được khách đang hoạt động.",
   "tenancy.relocation_not_one_per_tenant": "Bảng `{table}` khai là mỗi khách một dòng, nhưng không có khoá unique nào chỉ gồm `tenant_id` giữ điều đó; gộp khách có thể mất dòng. Thêm khoá đó, hoặc khai bảng cách khác trong `Manifest::relocation` của module.",
