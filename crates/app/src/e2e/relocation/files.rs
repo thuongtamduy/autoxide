@@ -128,8 +128,24 @@ impl Site {
         app.put(&url).bytes(content.as_bytes().to_vec()).send().await.unwrap();
         let done = self.send(app.post(&format!("/api/v1/files/uploads/{id}/complete"))).await;
         assert_eq!(done.status_code(), 200, "{}", done.text());
+        self.run_the_backup_job().await;
         self.attach("a", id, records).await;
         id
+    }
+
+    /// Lượt hoàn tất trong request để lại job dự phòng hẹn sau 2 phút (không còn gì để làm): chạy ngay, để không job hẹn
+    /// giờ nào tới hạn giữa một lượt tách / gộp.
+    async fn run_the_backup_job(&self) {
+        let a = self.tenant("a").await;
+        let update = Query::update()
+            .table(Alias::new("files_jobs"))
+            .value(Alias::new("run_at"), Timestamp::now())
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(a.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("kind")).eq("files.complete_upload"))
+            .and_where(Expr::col(Alias::new("completed_at")).is_null())
+            .to_owned();
+        a.database().write().execute(&update).await.unwrap();
+        settle(&self.app).await;
     }
 
     async fn attach(&self, slug: &str, id: Uuid, records: &[&RecordKey]) {
@@ -232,7 +248,7 @@ impl Site {
 
     async fn split_off(&self, from: &str, unit: Uuid, slug: &str, placement: &str) {
         settle(&self.app).await;
-        self.app.split_tenant(from, OrgId::from_uuid(unit), slug, placement).await.unwrap();
+        quiet_split(&self.app, from, OrgId::from_uuid(unit), slug, placement).await;
     }
 
     /// Khách `a` xoá hẳn bản của mình.
@@ -245,7 +261,7 @@ impl Site {
 
     async fn merge(&self) {
         let root = self.tenant("a").await.id().as_uuid();
-        self.app.merge_tenant("a-north", "a", OrgId::from_uuid(root)).await.unwrap();
+        quiet_merge(&self.app, "a-north", "a", OrgId::from_uuid(root)).await;
         self.app.registry().invalidate(TenantId::from_uuid(self.north));
     }
 
@@ -495,6 +511,7 @@ async fn a_clean_step_run_again_removes_only_what_left() {
         settle(&site.app).await;
         let root = site.tenant("a").await.id().as_uuid();
         let service = site.app.api::<TenantRelocations>().unwrap();
+        quiet(&site.app, &["a"]).await;
         let started = service.start(Actor::system(), &site.splitting(), None, false).await.unwrap();
         settle(&site.app).await;
         while service.step(started.id, "first").await.unwrap().state != "cleaned" {}

@@ -110,7 +110,7 @@ async fn an_unsubscribe_link_outlives_a_split_and_a_merge() {
         // Từ chối trước lúc tách: đi cùng tài khoản.
         assert_eq!(mails.refuse(&old_offers).await, 204);
         test.clock().advance(autoxide_kernel::time::Duration::from_hours(1));
-        mails.app.split_tenant("a", north, "a-north", "spare").await.unwrap();
+        quiet_split(&mails.app, "a", north, "a-north", "spare").await;
         test.clock().advance(autoxide_kernel::time::Duration::from_hours(1));
         assert_eq!(mails.send("a-north", &OFFERS, "o2").await, None);
         assert!(mails.send("a-north", &NEWS, "n2").await.is_some());
@@ -165,7 +165,7 @@ async fn an_unsubscribe_link_outlives_a_split_and_a_merge() {
             ];
             super::one_row::insert(database, "notifications_preferences", row).await;
         }
-        mails.app.merge_tenant("a-north", "a", OrgId::from_uuid(root)).await.unwrap();
+        quiet_merge(&mails.app, "a-north", "a", OrgId::from_uuid(root)).await;
         mails.app.registry().invalidate(TenantId::from_uuid(north.as_uuid()));
         let on = Query::select()
             .column(Alias::new("target"))

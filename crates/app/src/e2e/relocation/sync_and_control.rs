@@ -71,6 +71,7 @@ async fn device_cursor_must_reload_after_split_and_merge() {
         .name(Some("A North".to_owned()))
         .placement(Some("spare".to_owned()))
         .keep_parent(false);
+        quiet(&app, &["a"]).await;
         let started = service.start(Actor::system(), &split, None, false).await.unwrap();
         assert_eq!(service.run(started.id, "test").await.unwrap().state, "done");
         settle(&app).await;
@@ -113,6 +114,7 @@ async fn device_cursor_must_reload_after_split_and_merge() {
         )
         .into(Some("a".to_owned()))
         .under_org(Some(root));
+        quiet(&app, &["a-north", "a"]).await;
         let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
         let done = service.run(started.id, "test").await.unwrap();
         assert_eq!(done.state, "done", "{done:?}");
@@ -188,6 +190,7 @@ async fn split_into_the_control_database() {
         .name(Some("C North".to_owned()))
         .placement(Some("main".to_owned()))
         .keep_parent(false);
+        quiet(&app, &["c"]).await;
         let started = service.start(Actor::system(), &split, None, false).await.unwrap();
         let done = service.run(started.id, "test").await.unwrap();
         assert_eq!(done.state, "done", "{done:?}");
