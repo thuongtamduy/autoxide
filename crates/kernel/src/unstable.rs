@@ -197,6 +197,7 @@ pub mod config {
 /// The experimental part of the module contract: the registry of modules (to start a set of modules in a test or a
 /// tool), the sections a module adds to the client configuration, and the UI navigation a module declares.
 pub mod module {
+    pub use crate::module::dormant::installed;
     pub use crate::module::registry::Modules;
     pub use crate::ops::client_config::{ClientSection, TenantClientSection};
 

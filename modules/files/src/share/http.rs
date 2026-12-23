@@ -134,7 +134,7 @@ impl From<ShareLinkRow> for ShareLinkResponse {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.share`, `files.upload`, or `files.share_permanent` for a permanent link; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see; code `files.file_not_found`.", body = Problem),
-        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`.", body = Problem),
+        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`.", body = Problem),
         (status = 422, description = "`expires_at` is missing, in the past or too far away (or given with `permanent`), or `max_downloads` is out of range; see `errors` (all problems at once).", body = Problem),
     )
 )]
@@ -310,7 +310,8 @@ pub(crate) fn tools(service: &Arc<FileService>) -> Vec<Tool> {
             "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for \
              at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, \
              which also needs `files.share_permanent`. The answer holds the `url` once. Needs `files.share` and \
-             seeing the file (`files.upload` for your own, `files.manage` for anyone's).",
+             seeing the file (`files.upload` for your own, `files.manage` for anyone's); refused while the file is \
+             hidden with a record it is attached to (`files.file_withheld`).",
             move |tenant: TenantContext, principal: Principal, input: CreateShareLinkInput| {
                 let service = create.clone();
                 async move {

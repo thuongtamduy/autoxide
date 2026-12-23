@@ -3023,7 +3023,8 @@ type FileResponse {
 	owner_id: ID
 	"""
 	When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-	when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
+	when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and
+	`withheld_at` is `null`.
 	"""
 	published_at: String
 	"""
@@ -3053,6 +3054,12 @@ type FileResponse {
 	never). The `ETag` of the file is this version.
 	"""
 	updated_at: String
+	"""
+	Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
+	(for example after a complaint): its public address and share links answer `404` and no new ones can be made,
+	until that record is shown again. `null`: not withheld.
+	"""
+	withheld_at: String
 }
 
 """
@@ -7022,7 +7029,8 @@ type Mutation {
 	website (profile pictures, menu icons, product images). The address stays the same when the file is made public
 	again, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing
 	the file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be
-	made public. Moving the file to the trash or a virus found in it ends it. Making a public file public again
+	made public, and not one hidden with a record it is attached to (`withheld_at` of the file). Moving the file to the
+	trash or a virus found in it ends it, and so may the module whose record holds it (the record was deleted). Making a public file public again
 	changes nothing. Emits `files.file_published`.
 	
 	REST: `PUT /api/v1/files/{id}/public`. Permission: `files.share_permanent`.

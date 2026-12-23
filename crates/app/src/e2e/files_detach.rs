@@ -1,5 +1,5 @@
 //! Bản ghi của module khác bị xoá thì `files` tự gỡ file gắn vào nó, trên chương trình nối dây thật (cả SQLite và
-//! Postgres): đường registry → outbox → `files` nhận event vòng đời `Removed` → gỡ liên kết.
+//! Postgres): đường registry → outbox → `files` nhận event vòng đời `Removed` → gỡ liên kết, thôi công khai.
 //!
 //! Binary không có module thật nào khai event `Removed` hay gắn file vào bản ghi, nên bài thêm một module thử
 //! `e2e_records` (chỉ trong test) làm đúng việc một module nghiệp vụ của người dùng sẽ làm: khai
@@ -127,7 +127,7 @@ async fn app(test: &TestDatabase) -> TestApp {
     TestApp::builder(test)
         .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
         .tenant("other")
-        .user("ada", ADA, &["files.upload"])
+        .user("ada", ADA, &["files.upload", "files.share", "files.share_permanent"])
         .user_in("other", "bob", BOB, &["files.upload"])
         .module(autoxide_files::module())
         .module(RecordsModule)
@@ -194,6 +194,13 @@ async fn xoa_ban_ghi_thi_files_go_file_gan_vao_no() {
         let theirs = upload_file(&app, "bob", "theirs.txt").await;
         attachments.attach(&other, &bob(), &key(first), theirs).await.unwrap();
         assert_eq!(attached(&*attachments, &tenant, &key(first)).await.len(), 2);
+        let mut public = Vec::new();
+        for file in [only, both] {
+            let path = format!("/api/v1/files/{file}/public");
+            let answer = app.put(&path).token("ada").send().await.unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+            public.push(answer.json()["data"]["url"].as_str().unwrap().to_owned());
+        }
 
         // Xoá bản ghi `first`: event `Removed` đi qua outbox tới `files`.
         records.delete(&tenant, first).await.unwrap();
@@ -207,6 +214,10 @@ async fn xoa_ban_ghi_thi_files_go_file_gan_vao_no() {
             let answer =
                 app.get(&format!("/api/v1/files/{file}")).token("ada").send().await.unwrap();
             assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        }
+        // Người chưa đăng nhập: file không còn bản ghi nào giữ thì thôi mở ở địa chỉ công khai, file còn thì vẫn mở.
+        for (url, status) in public.iter().zip([StatusCode::NOT_FOUND, StatusCode::OK]) {
+            assert_eq!(app.get(url).send().await.unwrap().status_code(), status);
         }
         // File còn gắn bản ghi khác thì không bị đụng.
         assert_eq!(attached(&*attachments, &tenant, &key(second)).await, [both]);

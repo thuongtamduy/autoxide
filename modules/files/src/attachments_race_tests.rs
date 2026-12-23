@@ -97,10 +97,8 @@ async fn go_ban_ghi_dua_voi_xoa_tai_khoan_khong_khoa_cheo() {
                 trashed.push(file.id);
             }
             let deleted = user_deleted(&tenant, ada.user_id());
-            let (detached, erased) = tokio::join!(
-                att(&files).detach_record(&tenant, &vy, &record),
-                files.handle(&deleted),
-            );
+            let (detached, erased) =
+                tokio::join!(withdraw(&files, &tenant, &record), files.handle(&deleted),);
             detached.unwrap();
             erased.unwrap();
             let all = autoxide_testkit::all_tenants(&database);
@@ -297,7 +295,7 @@ async fn khong_khoi_phuc_file_khong_chu_khong_ban_ghi() {
         let record = order("k1");
         att(&files).attach(&tenant, &vy, &record, file.id).await.unwrap();
         files.handle(&user_deleted(&tenant, vy.user_id())).await.unwrap();
-        att(&files).detach_record(&tenant, &boss, &record).await.unwrap();
+        withdraw(&files, &tenant, &record).await.unwrap();
         assert!(files.get(&tenant, &boss, file.id).await.is_err());
         let error = files.restore(&tenant, &boss, file.id).await.unwrap_err();
         assert_eq!(error.code(), "files.file_unowned");

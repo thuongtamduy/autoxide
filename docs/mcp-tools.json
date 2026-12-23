@@ -14497,7 +14497,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -14540,6 +14540,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -14723,7 +14731,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, which also needs `files.share_permanent`. The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's).",
+      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, which also needs `files.share_permanent`. The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's); refused while the file is hidden with a record it is attached to (`files.file_withheld`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A share link to create through MCP.",
@@ -15056,7 +15064,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -15099,6 +15107,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -15187,7 +15203,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -15230,6 +15246,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -15720,7 +15744,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -15763,6 +15787,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -15928,7 +15960,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -15971,6 +16003,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -16349,7 +16389,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -16392,6 +16432,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -16733,7 +16781,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Make a file public: anyone may download it at the returned `url` without signing in (for images on a website). The address stays the same when made public again. Needs `files.share`, `files.share_permanent` and seeing the file (`files.upload` for your own, `files.manage` for anyone's); the file must be cleared by the virus scan.",
+      "description": "Make a file public: anyone may download it at the returned `url` without signing in (for images on a website). The address stays the same when made public again. Needs `files.share`, `files.share_permanent` and seeing the file (`files.upload` for your own, `files.manage` for anyone's); the file must be cleared by the virus scan and not hidden with a record it is attached to (`files.file_withheld`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
@@ -16917,7 +16965,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -16960,6 +17008,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -17075,7 +17131,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -17118,6 +17174,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -17276,7 +17340,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -17319,6 +17383,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -17471,7 +17543,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -17514,6 +17586,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -17622,7 +17702,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -17665,6 +17745,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -17990,7 +18078,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -18033,6 +18121,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [

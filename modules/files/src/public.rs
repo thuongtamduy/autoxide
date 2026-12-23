@@ -14,14 +14,17 @@
 //!   đổi khi đánh dấu lại (không có token ngẫu nhiên). Không có danh sách file công khai; đoán ID không khả thi (UUIDv7:
 //!   74 bit ngẫu nhiên, ít nhất 32 bit kể cả với file tạo cùng mili giây).
 //! - Không phục vụ (404 `files.public_file_not_found`, cùng một câu trả lời — không lộ file có tồn tại không): không
-//!   công khai, trong thùng rác, đã xoá, khách khác, chưa quét sạch (đang chờ, nhiễm, quét hỏng). Vào thùng rác hay bị
-//!   cách ly thì dấu công khai bị xoá luôn (`share::close_public_access`): khôi phục không công khai lại.
+//!   công khai, bị giữ lại vì bản ghi đang ẩn (`takedown.rs`), trong thùng rác, đã xoá, khách khác, chưa quét sạch
+//!   (đang chờ, nhiễm, quét hỏng). Vào thùng rác hay bị cách ly thì dấu công khai bị xoá luôn (`share::close_public_access`): khôi phục không công khai lại.
 //! - Đọc `read_latest()`: thôi công khai có hiệu lực ngay ở máy chủ (cache CDN giữ tối đa
 //!   `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` cộng 5 phút `stale-while-revalidate`).
 //! - Không ghi gì mỗi lượt tải (không đếm, không event): ảnh trên trang công khai được tải liên tục; khách chỉ đọc vẫn
 //!   phục vụ. Không nhận `Range` (luôn cả file): 206 / 416 mang `Cache-Control: public` thì cache dùng chung giữ nhầm.
+//! - Module chủ của bản ghi giữ file cũng đóng được, hẳn hay tạm (`api::RecordFiles`, `takedown.rs`), không cần quyền trên
+//!   file.
 //! - Xoá tài khoản người tải lên: file bị xoá thì thôi công khai cùng lúc vào thùng rác; file được giữ vì gắn vào bản
-//!   ghi của module khác (ảnh sản phẩm) vẫn công khai — nó thuộc chủ bản ghi, người có `files.manage` thôi được.
+//!   ghi của module khác (ảnh sản phẩm) vẫn công khai — nó thuộc chủ bản ghi, người có `files.manage` hay module
+//!   chủ thôi được.
 //! - File đang chờ quét lại / quét hỏng giữ dấu công khai (`published_at`) nhưng không được phục vụ; quét sạch thì phục
 //!   vụ lại.
 
@@ -81,8 +84,11 @@ impl FileService {
         // lại dấu công khai trên file đã xoá / bị cách ly; hai lệnh đánh dấu cùng lúc chỉ ghi một event.
         let locked =
             transaction.find::<FileRow>().for_update().filter(FileRow::ID.eq(id)).one().await?;
-        let checked = visible(principal, locked, id)
-            .and_then(|file| crate::scan::ensure_downloadable(&file).map(|()| file));
+        let checked = visible(principal, locked, id).and_then(|file| {
+            crate::scan::ensure_downloadable(&file)?;
+            crate::takedown::ensure_not_withheld(&file)?;
+            Ok(file)
+        });
         let file = match checked {
             Ok(file) => file,
             Err(error) => {
@@ -149,7 +155,12 @@ impl FileService {
             .into_iter()
             .next()
             .ok_or_else(|| Error::internal("locked file row vanished"))?;
-        let event = events::FileUnpublished(snapshot(&file));
+        let event = events::FileUnpublished {
+            file_id: file.id,
+            file: details(&file),
+            reason: events::UnpublishReason::ByHand,
+            record: None,
+        };
         self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(file_id = %id, "file no longer public");
@@ -212,9 +223,12 @@ impl FileService {
     }
 }
 
-/// File `file` (còn sống) có đang được phục vụ ở địa chỉ công khai không: đã đánh dấu và tải được.
+/// File `file` (còn sống) có đang được phục vụ ở địa chỉ công khai không: đã đánh dấu, không bị giữ lại vì bản ghi đang
+/// ẩn (`takedown.rs`), và tải được.
 fn served_publicly(file: &FileRecord) -> bool {
-    file.published_at.is_some() && crate::scan::ensure_downloadable(file).is_ok()
+    file.published_at.is_some()
+        && file.withheld_at.is_none()
+        && crate::scan::ensure_downloadable(file).is_ok()
 }
 
 fn snapshot(file: &FileRecord) -> events::PublicationSnapshot {

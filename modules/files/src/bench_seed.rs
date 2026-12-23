@@ -239,6 +239,7 @@ impl Plan {
             deleted_at,
             deleted_by: trashed.then_some(owner),
             published_at: None,
+            withheld_at: None,
         }
     }
 }

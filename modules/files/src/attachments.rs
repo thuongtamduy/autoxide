@@ -8,9 +8,9 @@
 //!   khoá bản ghi không mở thêm quyền nào.
 //! - File vào thùng rác: liên kết giữ nguyên nhưng file biến khỏi `list` / `open` (đọc mặc định bỏ dòng đã xoá);
 //!   khôi phục thì hiện lại. Xoá vĩnh viễn: xoá luôn liên kết (`drop_links`, cùng transaction).
-//! - Bản ghi bị xoá (module chủ gọi `detach_record`, hay event vòng đời `Removed` mà module chủ khai): gỡ mọi liên
-//!   kết; file vẫn thuộc người tải lên. File mà người tải lên đã bị xoá tài khoản ([`NO_OWNER`]) và không còn gắn bản
-//!   ghi nào thì vào thùng rác (không ai còn "là chủ" để dọn nó), theo hạn giữ thường.
+//! - Bản ghi bị xoá (module chủ gọi `RecordFiles::withdraw`, hay event vòng đời `Removed` mà module chủ khai): gỡ mọi
+//!   liên kết, file không còn bản ghi nào giữ thì thôi công khai (`takedown.rs`); file vẫn thuộc người
+//!   tải lên. File mà người tải lên đã bị xoá tài khoản ([`NO_OWNER`]) và không còn gắn bản ghi nào thì vào thùng rác (không ai còn "là chủ" để dọn nó), theo hạn giữ thường.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -24,11 +24,12 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::resource::{ResourceChange, ResourceEvent};
 use uuid::Uuid;
 
-use crate::api::{FileInfo, OpenedFile, RecordKey};
+use crate::api::{FileInfo, OpenedFile, RecordKey, Which};
 use crate::entity::{AttachmentRow, FileRow, NO_OWNER};
 use crate::events;
 use crate::range::RangeRequest;
 use crate::service::{FileService, details, file_not_found, info};
+use crate::takedown::{Cause, Writing, settle};
 
 impl FileService {
     /// Gắn file `file_id` vào `record` (xem đầu file). Gắn lại: không lỗi, không event.
@@ -57,11 +58,15 @@ impl FileService {
                 return Err(error);
             }
         };
+        // File đang bị giữ lại (`takedown.rs`): liên kết này là gắn SAU, kể cả khi đồng hồ máy này chạy chậm hơn máy đã ẩn.
+        let now = Timestamp::now();
+        let created_at = file.withheld_at.map_or(now, |since| since.max(now));
         let row = AttachmentRow {
             tenant_id: TenantKey::new(tenant.id()),
             record: record.as_str().to_owned(),
             file_id,
-            created_at: Timestamp::now(),
+            created_at,
+            hidden: None,
         };
         let inserted = transaction
             .insert(row)
@@ -93,81 +98,16 @@ impl FileService {
         file_id: Uuid,
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
-        let removed = self.unlink(&transaction, tenant, actor, record, Some(file_id)).await?;
-        trash_unowned(&transaction, tenant, Some(&self.outbox), &removed).await?;
+        let outbox = Some(&self.outbox);
+        let which = Which::Only(&[file_id]);
+        let lost = unlink(&transaction, tenant, outbox, actor, record, which).await?;
+        // Gỡ một file là sửa bản ghi: file công khai vẫn công khai — trừ khi bản ghi này đang ẩn nó (`takedown.rs`).
+        let writing = Writing { transaction: &transaction, tenant, outbox, actor };
+        settle(&writing, &lost, Cause::Record(record), false).await?;
+        if !lost.is_empty() {
+            trash_unowned(&transaction, tenant, outbox, &[file_id]).await?;
+        }
         transaction.commit().await
-    }
-
-    /// Gỡ mọi liên kết của `record`; trả số liên kết đã gỡ.
-    pub(crate) async fn detach_record(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        record: &RecordKey,
-    ) -> Result<u64, Error> {
-        let transaction = tenant.db().begin_write().await?;
-        let removed = self.unlink(&transaction, tenant, actor, record, None).await?;
-        trash_unowned(&transaction, tenant, Some(&self.outbox), &removed).await?;
-        transaction.commit().await?;
-        Ok(removed.len() as u64)
-    }
-
-    /// Xoá liên kết của `record` (một file, hay mọi file) trong `transaction`, mỗi liên kết một event; trả ID các file
-    /// vừa mất liên kết.
-    async fn unlink(
-        &self,
-        transaction: &TenantTx,
-        tenant: &TenantContext,
-        actor: Actor,
-        record: &RecordKey,
-        file_id: Option<Uuid>,
-    ) -> Result<Vec<Uuid>, Error> {
-        let matching = || {
-            let find = transaction
-                .find::<AttachmentRow>()
-                .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()));
-            match file_id {
-                Some(file_id) => find.filter(AttachmentRow::FILE_ID.eq(file_id)),
-                None => find,
-            }
-        };
-        let mut delete = transaction
-            .delete::<AttachmentRow>()
-            .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()));
-        if let Some(file_id) = file_id {
-            delete = delete.filter(AttachmentRow::FILE_ID.eq(file_id));
-        }
-        // Khoá dòng file TRƯỚC dòng liên kết, theo ID: cùng thứ tự với `attach_file` (khoá file rồi chèn liên kết), nên
-        // gỡ và gắn lại cùng cặp (bản ghi, file) không khoá chéo nhau trên Postgres.
-        let candidates: Vec<Uuid> =
-            matching().all().await?.into_iter().map(|row| row.file_id).collect();
-        if candidates.is_empty() {
-            return Ok(Vec::new());
-        }
-        transaction
-            .find::<FileRow>()
-            .with_deleted()
-            .filter(FileRow::ID.is_in(candidates.clone()))
-            .order_asc(FileRow::ID)
-            .for_update()
-            .all()
-            .await?;
-        // Đọc có khoá rồi xoá: hai lệnh gỡ chạy song song không ghi hai event cho cùng một liên kết. Chỉ liên kết của
-        // file đã khoá ở trên: liên kết của file vừa gắn sau lần đọc `candidates` để lệnh sau gỡ (không khoá file ngoài
-        // thứ tự ID).
-        let rows = matching()
-            .filter(AttachmentRow::FILE_ID.is_in(candidates.clone()))
-            .for_update()
-            .all()
-            .await?;
-        delete.filter(AttachmentRow::FILE_ID.is_in(candidates)).exec().await?;
-        for row in &rows {
-            let event = events::FileDetached(snapshot(&row.record, row.file_id));
-            self.outbox
-                .record(transaction, tenant, actor, events::file_subject(row.file_id), &event)
-                .await?;
-        }
-        Ok(rows.into_iter().map(|row| row.file_id).collect())
     }
 
     /// Một trang file (còn sống) gắn vào `record`, theo ID file.
@@ -208,6 +148,65 @@ impl FileService {
         let content = download.content.ok_or_else(|| file_not_found(file_id))?;
         Ok(OpenedFile::new(info(&download.file), content))
     }
+}
+
+/// Xoá liên kết của `record` tới `files` trong `transaction`, mỗi liên kết một event; trả các liên kết vừa
+/// mất, đúng như lúc bị xoá.
+pub(crate) async fn unlink(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    outbox: Option<&Outbox>,
+    actor: Actor,
+    record: &RecordKey,
+    files: Which<'_>,
+) -> Result<Vec<AttachmentRow>, Error> {
+    let matching = || {
+        transaction
+            .find::<AttachmentRow>()
+            .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()))
+    };
+    // Khoá dòng file TRƯỚC dòng liên kết, theo ID: cùng thứ tự với `attach_file` (khoá file rồi chèn liên kết), nên
+    // gỡ và gắn lại cùng cặp (bản ghi, file) không khoá chéo nhau trên Postgres.
+    let candidates: Vec<Uuid> = matching()
+        .all()
+        .await?
+        .into_iter()
+        .map(|row| row.file_id)
+        .filter(|id| files.includes(*id))
+        .collect();
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    transaction
+        .find::<FileRow>()
+        .with_deleted()
+        .filter(FileRow::ID.is_in(candidates.clone()))
+        .order_asc(FileRow::ID)
+        .for_update()
+        .all()
+        .await?;
+    // Đọc có khoá rồi xoá: hai lệnh gỡ chạy song song không ghi hai event cho cùng một liên kết. Chỉ liên kết của
+    // file đã khoá ở trên: liên kết của file vừa gắn sau lần đọc `candidates` để lệnh sau gỡ (không khoá file ngoài
+    // thứ tự ID).
+    let rows = matching()
+        .filter(AttachmentRow::FILE_ID.is_in(candidates.clone()))
+        .for_update()
+        .all()
+        .await?;
+    transaction
+        .delete::<AttachmentRow>()
+        .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()))
+        .filter(AttachmentRow::FILE_ID.is_in(candidates))
+        .exec()
+        .await?;
+    if let Some(outbox) = outbox {
+        for row in &rows {
+            let event = events::FileDetached(snapshot(&row.record, row.file_id));
+            let subject = events::file_subject(row.file_id);
+            outbox.record(transaction, tenant, actor, subject, &event).await?;
+        }
+    }
+    Ok(rows)
 }
 
 /// File không còn chủ ([`NO_OWNER`]) trong `ids` mà không còn gắn bản ghi nào: đưa vào thùng rác (người làm là hệ
@@ -297,15 +296,6 @@ impl crate::api::Attachments for FileService {
         self.detach_file(tenant, Actor::from(principal), record, file_id).await
     }
 
-    async fn detach_record(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        record: &RecordKey,
-    ) -> Result<u64, Error> {
-        self.detach_record(tenant, Actor::from(principal), record).await
-    }
-
     async fn list(
         &self,
         tenant: &TenantContext,
@@ -347,7 +337,11 @@ impl EventHandler for RecordRemoved {
             let Some(id) = declared.id_in(subject) else { continue };
             // Khoá không hợp lệ (id lạ): không thể có liên kết nào mang nó.
             let Ok(record) = RecordKey::new(declared.kind, id) else { continue };
-            self.service.detach_record(&event.tenant, Actor::system(), &record).await?;
+            // Như module chủ gọi `RecordFiles::withdraw`: file không còn bản ghi nào giữ thì thôi công khai luôn. Gỡ mà
+            // không đóng ở đây thì lệnh `withdraw` module chủ gọi SAU khi xoá không còn thấy file nào để đóng.
+            let outbox = Some(&self.service.outbox);
+            let system = Actor::system();
+            crate::takedown::withdraw(&event.tenant, outbox, system, &record, Which::All).await?;
         }
         Ok(())
     }

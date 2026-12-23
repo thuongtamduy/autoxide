@@ -2323,7 +2323,8 @@ export type Data_FileResponse = {
     owner_id?: string | null;
     /**
      * When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-     * when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
+     * when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and
+     * `withheld_at` is `null`.
      */
     published_at?: string | null;
     /**
@@ -2345,6 +2346,12 @@ export type Data_FileResponse = {
      * never). The `ETag` of the file is this version.
      */
     updated_at: string;
+    /**
+     * Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
+     * (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
+     * until that record is shown again. `null`: not withheld.
+     */
+    withheld_at?: string | null;
   };
 };
 
@@ -5204,7 +5211,8 @@ export type FileResponse = {
   owner_id?: string | null;
   /**
    * When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-   * when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
+   * when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and
+   * `withheld_at` is `null`.
    */
   published_at?: string | null;
   /**
@@ -5226,6 +5234,12 @@ export type FileResponse = {
    * never). The `ETag` of the file is this version.
    */
   updated_at: string;
+  /**
+   * Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
+   * (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
+   * until that record is shown again. `null`: not withheld.
+   */
+  withheld_at?: string | null;
 };
 
 /** Records found, by type. */
@@ -7859,7 +7873,8 @@ export type Page_FileResponse = {
     owner_id?: string | null;
     /**
      * When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-     * when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
+     * when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and
+     * `withheld_at` is `null`.
      */
     published_at?: string | null;
     /**
@@ -7881,6 +7896,12 @@ export type Page_FileResponse = {
      * never). The `ETag` of the file is this version.
      */
     updated_at: string;
+    /**
+     * Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
+     * (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
+     * until that record is shown again. `null`: not withheld.
+     */
+    withheld_at?: string | null;
   }[];
   pagination: Pagination;
 };

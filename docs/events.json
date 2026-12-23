@@ -7427,6 +7427,51 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A record (`record`) that holds a file was hidden, for example after a complaint; `withheld` says whether the file is now closed to people who are not signed in (another record may still show it).",
+      "hashed": [],
+      "module": "files",
+      "name": "files.file_hidden",
+      "payload": {
+        "$defs": {
+          "HiddenSnapshot": {
+            "description": "Payload of `files.file_hidden` and `files.file_shown`.",
+            "properties": {
+              "file_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "record": {
+                "description": "The record that was hidden or shown, `<module>.<kind>:<id>`.",
+                "example": "blog.article:0190a5b2-0000-7000-8000-000000000001",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "withheld": {
+                "description": "Whether the file is withheld, after this change, from people who are not signed in.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "file_id",
+              "record",
+              "withheld"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/HiddenSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.file_hidden`.",
+        "title": "FileHidden"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "The virus scanner found a threat in a file; the file is quarantined (nobody can download it) until someone with `files.manage` deletes it.",
       "hashed": [],
       "module": "files",
@@ -7552,7 +7597,7 @@
             "type": "object"
           },
           "PublicationSnapshot": {
-            "description": "Payload of `files.file_published` and `files.file_unpublished`.",
+            "description": "Payload of `files.file_published`.",
             "properties": {
               "file": {
                 "$ref": "#/$defs/FileSnapshot"
@@ -7790,7 +7835,52 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A file stopped being public by hand (moving it to the trash or a virus found in it also ends it, recorded as those events).",
+      "description": "A record (`record`) that holds a file is shown again; the file is as public as before unless `withheld` is still true, because another record keeps it hidden.",
+      "hashed": [],
+      "module": "files",
+      "name": "files.file_shown",
+      "payload": {
+        "$defs": {
+          "HiddenSnapshot": {
+            "description": "Payload of `files.file_hidden` and `files.file_shown`.",
+            "properties": {
+              "file_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "record": {
+                "description": "The record that was hidden or shown, `<module>.<kind>:<id>`.",
+                "example": "blog.article:0190a5b2-0000-7000-8000-000000000001",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "withheld": {
+                "description": "Whether the file is withheld, after this change, from people who are not signed in.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "file_id",
+              "record",
+              "withheld"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/HiddenSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.file_shown`.",
+        "title": "FileShown"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A file stopped being public; `reason` says why: by hand, or taken down with a record, which revokes its share links too. Moving it to the trash or a virus found in it also ends it, recorded as those events.",
       "hashed": [],
       "module": "files",
       "name": "files.file_unpublished",
@@ -7835,28 +7925,46 @@
             ],
             "type": "object"
           },
-          "PublicationSnapshot": {
-            "description": "Payload of `files.file_published` and `files.file_unpublished`.",
-            "properties": {
-              "file": {
-                "$ref": "#/$defs/FileSnapshot"
-              },
-              "file_id": {
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "file_id",
-              "file"
+          "UnpublishReason": {
+            "description": "Why a file stopped being public.",
+            "enum": [
+              "by_hand",
+              "record",
+              "account_deleted"
             ],
-            "type": "object"
+            "type": "string"
           }
         },
-        "$ref": "#/$defs/PublicationSnapshot",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Payload of `files.file_unpublished`.",
-        "title": "FileUnpublished"
+        "properties": {
+          "file": {
+            "$ref": "#/$defs/FileSnapshot"
+          },
+          "file_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/$defs/UnpublishReason",
+            "description": "`by_hand`; `record`: the record holding it was deleted or withdrew it; `account_deleted`: the account that record\nwas about was deleted."
+          },
+          "record": {
+            "description": "The record, `<module>.<kind>:<id>`, when `reason` is `record`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "file_id",
+          "file",
+          "reason"
+        ],
+        "title": "FileUnpublished",
+        "type": "object"
       },
       "recipient": false,
       "scope": "tenant",

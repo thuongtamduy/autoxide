@@ -182,3 +182,47 @@ async fn cot_cong_khai_len_xuong_duoc() {
     .await
     .unwrap();
 }
+
+/// Migration `m0007`: file công khai và liên kết có sẵn không bị giữ lại; `down` gỡ cột, `up` lại chạy được (cả hai
+/// database).
+#[tokio::test]
+async fn cot_an_file_len_xuong_duoc() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        migrator(6).up(&database).await.unwrap();
+        let file = insert(&database, "logo.png", false).await;
+        let all = autoxide_testkit::all_tenants(&database);
+        let transaction = all.begin_write().await.unwrap();
+        transaction
+            .sql(
+                "INSERT INTO files_attachments (tenant_id, record, file_id, created_at) \
+                 VALUES (:t, 'shop.order:1', :id, :at)",
+            )
+            .bind("t", Uuid::now_v7())
+            .bind("id", file)
+            .bind("at", Timestamp::now())
+            .execute()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+
+        let open = [
+            "SELECT COUNT(*) FROM files_file WHERE withheld_at IS NULL",
+            "SELECT COUNT(*) FROM files_attachments WHERE hidden IS NULL",
+        ];
+        migrator(7).up(&database).await.unwrap();
+        for sql in open {
+            assert_eq!(all.read().sql(sql).all::<(i64,)>().await.unwrap(), [(1,)], "{sql}");
+        }
+        migrator(7).down(&database, "files", 1).await.unwrap();
+        for sql in open {
+            assert!(all.read().sql(sql).all::<(i64,)>().await.is_err(), "{sql}");
+        }
+        migrator(7).up(&database).await.unwrap();
+        for sql in open {
+            assert_eq!(all.read().sql(sql).all::<(i64,)>().await.unwrap(), [(1,)], "{sql}");
+        }
+    })
+    .await
+    .unwrap();
+}

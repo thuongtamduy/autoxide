@@ -6142,7 +6142,7 @@
                 ]
               },
               "published_at": {
-                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -6188,6 +6188,14 @@
                 "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -14075,7 +14083,7 @@
             ]
           },
           "published_at": {
-            "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+            "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
             "format": "date-time",
             "type": [
               "string",
@@ -14121,6 +14129,14 @@
             "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
             "format": "date-time",
             "type": "string"
+          },
+          "withheld_at": {
+            "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -21688,7 +21704,7 @@
                   ]
                 },
                 "published_at": {
-                  "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.",
+                  "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
                   "format": "date-time",
                   "type": [
                     "string",
@@ -21734,6 +21750,14 @@
                   "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
                   "format": "date-time",
                   "type": "string"
+                },
+                "withheld_at": {
+                  "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -58271,7 +58295,7 @@
     },
     "/api/v1/files/public/{token}": {
       "get": {
-        "description": "No sign-in: the file was made public with `PUT /api/v1/files/{id}/public`, which gives this address (send it exactly\nas given). The answer depends on the address alone, so browsers and CDNs may cache it (`Cache-Control: public`,\n`ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts\nfrom its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG\nand HTML included, as `attachment` (an `<img src>` still shows an SVG). Always with `X-Content-Type-Options:\nnosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the trash, deleted, of another\ntenant or not cleared by the virus scan answers `404` alike, with `Cache-Control: no-store` (a file made public\nshows at once); a CDN may keep serving its copy of a file that stopped being public for up to\n`AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).",
+        "description": "No sign-in: the file was made public with `PUT /api/v1/files/{id}/public`, which gives this address (send it exactly\nas given). The answer depends on the address alone, so browsers and CDNs may cache it (`Cache-Control: public`,\n`ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts\nfrom its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG\nand HTML included, as `attachment` (an `<img src>` still shows an SVG). Always with `X-Content-Type-Options:\nnosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, hidden with its record, in the trash, deleted, of another\ntenant or not cleared by the virus scan answers `404` alike, with `Cache-Control: no-store` (a file made public\nshows at once); a CDN may keep serving its copy of a file that stopped being public for up to\n`AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).",
         "operationId": "files_download_public_file",
         "parameters": [
           {
@@ -60611,7 +60635,7 @@
         ]
       },
       "put": {
-        "description": "Anyone may then download it at its public address (`url`, answered here) without signing in, for embedding on a\nwebsite (profile pictures, menu icons, product images). The address stays the same when the file is made public\nagain, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing\nthe file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be\nmade public. Moving the file to the trash or a virus found in it ends it. Making a public file public again\nchanges nothing. Emits `files.file_published`.",
+        "description": "Anyone may then download it at its public address (`url`, answered here) without signing in, for embedding on a\nwebsite (profile pictures, menu icons, product images). The address stays the same when the file is made public\nagain, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing\nthe file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be\nmade public, and not one hidden with a record it is attached to (`withheld_at` of the file). Moving the file to the\ntrash or a virus found in it ends it, and so may the module whose record holds it (the record was deleted). Making a public file public again\nchanges nothing. Emits `files.file_published`.",
         "operationId": "files_publish_file",
         "parameters": [
           {
@@ -60699,7 +60723,7 @@
                 }
               }
             },
-            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`."
+            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -61222,7 +61246,7 @@
                 }
               }
             },
-            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`."
+            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`."
           },
           "422": {
             "content": {

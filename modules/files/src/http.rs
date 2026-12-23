@@ -166,8 +166,13 @@ pub(crate) struct FileResponse {
     /// never). The `ETag` of the file is this version.
     updated_at: Timestamp,
     /// When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-    /// when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
+    /// when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and
+    /// `withheld_at` is `null`.
     published_at: Option<Timestamp>,
+    /// Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
+    /// (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
+    /// until that record is shown again. `null`: not withheld.
+    withheld_at: Option<Timestamp>,
 }
 
 impl From<FileRecord> for FileResponse {
@@ -186,6 +191,7 @@ impl From<FileRecord> for FileResponse {
             created_at: file.created_at,
             updated_at: file.updated_at,
             published_at: file.published_at,
+            withheld_at: file.withheld_at,
         }
     }
 }

@@ -1,7 +1,8 @@
 //! Migrations of module `files`: `m0001_create_files` creates the tables; `m0002_tenant_list_index` adds the index of
 //! the tenant-wide file list; `m0003_file_rename_and_filters` adds renaming and the filters of the file list;
 //! `m0004_tenant_trash_index` adds the index of the tenant-wide trash list; `m0005_attachments` links files to
-//! records of other modules; `m0006_public_files` marks files as public.
+//! records of other modules; `m0006_public_files` marks files as public; `m0007_withheld_files` hides the files of a
+//! record.
 
 mod m0001_create_files;
 mod m0002_tenant_list_index;
@@ -9,6 +10,7 @@ mod m0003_file_rename_and_filters;
 mod m0004_tenant_trash_index;
 mod m0005_attachments;
 mod m0006_public_files;
+mod m0007_withheld_files;
 
 use autoxide_kernel::migration::Migration;
 
@@ -20,5 +22,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0004_tenant_trash_index::Migration),
         Box::new(m0005_attachments::Migration),
         Box::new(m0006_public_files::Migration),
+        Box::new(m0007_withheld_files::Migration),
     ]
 }

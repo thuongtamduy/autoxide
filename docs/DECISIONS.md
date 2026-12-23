@@ -2435,7 +2435,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   xoá), nhân sự xoá tài khoản nhân sự khác hay người dùng cuối; `notifications` huỷ nhận, tắt loại tin; `mail` chặn địa
   chỉ, ghi khiếu nại / dội; `privacy` rút đồng ý, yêu cầu của chủ thể, nhân sự xử lý yêu cầu, xuất và xoá chủ thể, sổ sự cố.
   Tool MCP chỉ đánh dấu khi route cùng service, cùng permission đã đánh dấu: `auth.delete_user`, `auth.delete_end_user`,
-  ba tool ghi sổ sự cố.
+  ba tool ghi sổ sự cố. Bên nghe event `Removed` của `files` cũng đánh dấu (gỡ và thôi công khai file của bản ghi đã xoá).
   Route nhận cả hai chiều (cho / rút, bật / tắt) tự gọi `TenantDirectory::ensure_writable` cho chiều cho / bật.
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền),
   Điều 23 khoản 1, 3 (báo vi phạm trong 72 giờ); NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi). Do
@@ -2739,11 +2739,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì sao không để `files` gọi ngược "người này xem được bản ghi không": `contributions` chỉ thấy module đăng ký TRƯỚC
   (`files` đăng ký trước module nghiệp vụ), còn kiểm quyền bản ghi của kernel (`records`) chỉ xét `<module>.read` toàn
   khách — rộng hơn luật thật của bản ghi. Module chủ tự kiểm là cách đơn giản nhất không mở rộng quyền, không sửa kernel.
-  Giới hạn: `files` không biết module nào gọi, nên một module (cùng binary, mã tin cậy) gọi được với khoá của module khác.
+  Giới hạn: `Attachments` không biết module nào gọi, nên một module (cùng binary, mã tin cậy) gọi được với khoá của module
+  khác; `RecordFiles` (mục dưới) thì biết.
   Tách khách: liên kết ở lại khách nguồn như file (`stay`), nên bản ghi đi sang khách mới không mang file đính kèm theo.
   Module tắt ở chế độ nghỉ không nghe `Removed`: liên kết của bản ghi bị xoá lúc đó còn lại tới khi module chủ gỡ.
-- **Bản ghi bị xoá thì gỡ liên kết, không xoá file**: module chủ gọi `detach_record`, hay khai event vòng đời `Removed`
-  (`Manifest::resource_events`) và `files` tự gỡ. File vẫn thuộc người tải lên (có thể họ còn dùng); file vào thùng rác
+- **Bản ghi bị xoá thì gỡ liên kết và thôi công khai, không xoá file**: module chủ gọi `RecordFiles::withdraw`, hay khai
+  event vòng đời `Removed` (`Manifest::resource_events`) và `files` tự làm cùng việc đó. File vẫn thuộc người tải lên (có thể họ còn dùng); file vào thùng rác
   chỉ khi không còn chủ (tài khoản đã xoá, xem dưới) và không còn bản ghi nào giữ. File vào thùng rác thì biến khỏi bản
   ghi, khôi phục thì hiện lại; xoá vĩnh viễn thì xoá liên kết cùng transaction.
 - **Xoá tài khoản: file gắn bản ghi thì giữ, bỏ dấu người tải; file còn lại xoá như cũ.** File gắn vào bản ghi của module
@@ -2778,6 +2779,38 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   transaction; cache công khai `no-cache` + ETag; chỉ ảnh raster hiển thị inline, còn lại tải về. Module khác hỏi bằng
   `Files::public_urls`. Vì: link chia sẻ không hạn chỉ trả token một lần, không tra lại được từ ID file, nên website chỉ
   giữ ID ảnh thì không dựng được địa chỉ (thay quyết định 14/12/2026 "không có file công khai riêng").
+- **Module chủ bản ghi làm file thôi công khai qua `api::RecordFiles`** (23/12/2026, do AI chọn, theo yêu cầu của
+  module ở repo riêng; hợp đồng ổn định): `withdraw` bỏ hẳn, `hide` / `show` ẩn rồi mở lại. Kiểu cụ thể dựng từ
+  `StartContext` / `DormantContext`, không phải thêm hàm vào trait `Attachments`: context nêu tên module nên khoá bản
+  ghi của module khác bị từ chối. Outbox của `files` lấy qua `Later`, nên dựng được cả khi `files` tắt (đổi thẳng
+  bảng, không event). Nhận `Actor` thay `Principal`: người thao tác thường không có quyền trên file, job thì không có
+  người gọi; module chủ tự kiểm quyền trên bản ghi.
+  Mỗi lệnh một transaction của `files`; module xếp job (hay ghi event `Removed`) CÙNG transaction đổi bản ghi để lệnh
+  được gọi lại tới khi xong; job mang ID bản ghi và đọc trạng thái lúc chạy, không mang sẵn lệnh (job `show` chạy muộn sẽ
+  mở nhầm bản ghi vừa bị ẩn lại). Không nhận transaction của module: khoá dòng file xen khoá của module thì thứ tự khoá
+  không ai giữ. Gỡ `Attachments::detach_record` (trùng việc). `detach` một file là sửa bản ghi, không đổi trạng thái
+  công khai. "Công khai" gồm cả link chia sẻ: người lạ mở được bằng đường nào thì đóng đường đó.
+  - File còn bản ghi bất kỳ giữ thì `withdraw` không đóng. Ai công khai, trước hay sau khi gắn, không phân biệt: thứ
+    tự đó không nói được ý của họ, còn để sót là dữ liệu cá nhân vẫn mở. `files.file_unpublished` nêu `reason`; người
+    còn quyền công khai lại được.
+  - Event `Removed` và lượt xoá tài khoản (bản ghi mang ID người đó) theo cùng luật: `files` có thể gỡ liên kết trước
+    khi module chủ gọi `withdraw`, chỉ gỡ mà không đóng thì lệnh sau không thấy file nào.
+  - Ẩn cả bản ghi thì chừa file bản ghi khác đang để hiện; nêu đích danh (`Which::Only`) thì ẩn cả file dùng chung.
+    Trạng thái tính sẵn ở `files_file.withheld_at` (tải công khai không thêm câu đọc). Khi đang ẩn: công khai và tạo
+    link trả `409 files.file_withheld`; gắn thêm không mở; liên kết đang ẩn mất đi thì đóng hẳn, trừ khi bản ghi ẩn
+    khác vốn giữ file từ trước và lệnh vừa mất không nêu đích danh. Chỉ `show` mở lại. Audit: mỗi bản ghi đổi dấu ẩn
+    một event, nêu file có bị giữ lại không.
+  - Thùng rác của bản ghi là `hide` / `show`, không phải `Removed`: khôi phục thì file như cũ.
+  - Bên nghe `Removed` đánh dấu `allowed_while_read_only`: bản ghi đã xoá rồi, event bị bỏ qua thì không giao lại.
+  Giới hạn: event thôi công khai khi xoá tài khoản có tên file (như `files.file_deleted`). CDN giữ bản cũ tối đa
+  `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` + 5 phút (core không gọi API xoá cache của nhà cung cấp nào); link tải ký sẵn
+  chạy tới hết hạn (mặc định 300 giây), như nhau ở ổ đĩa và S3. `files` không biết bản ghi khác có đang công khai hay
+  không, nên hồ sơ khiếu nại giữ file cũng tính là "bản ghi khác": kết quả nêu `still_public` để module chủ ẩn đích
+  danh. File gắn thêm vào bản ghi đang ẩn thì module gọi `hide` lại.
+  Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (quyền xoá; do AI rà, nguồn ở mục "Căn cứ và phạm vi", chương Dữ liệu cá
+  nhân).
+  Gỡ theo lệnh cơ quan nhà nước hay khiếu nại: core chỉ cho công cụ, thời hạn và căn cứ do module nghiệp vụ ghi
+  (23/12/2026 chưa tải được bản gốc NĐ 147/2024/NĐ-CP và Luật 116/2025/QH15 để dẫn đúng điều khoản).
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức
   `files.storage_bytes`, vì chiếm nơi lưu thật — không tính thì hạn mức chỉ là con số mềm.

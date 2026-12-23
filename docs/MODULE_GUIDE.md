@@ -587,6 +587,38 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 `Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`;
 `context.badge_source(kind, &["seller"], resolver)` gives author badges (stable codes).
 
+**Files on your records** (`autoxide_files::api`, stable). `Attachments` links uploaded files to a record
+(`<module>.<kind>:<id>`), `Files::public_urls` gives the addresses of public ones. When the record goes, or its content
+must come down, detaching is not enough: a public file stays open at its address. Keep a `RecordFiles` in the service
+(`RecordFiles::new(context)` in `start`, `RecordFiles::dormant(context)` in `dormant`):
+
+| When | Call |
+| --- | --- |
+| The record is deleted for good; a person asks for their data to be erased | `withdraw(&tenant, actor, &record, Which::All)`, or `Which::Only(&[portrait])` |
+| A complaint or an authority's order, the record stays | `hide(…)`, then `show(…)` to undo it |
+| The record goes to the trash; it is restored | `hide(…)`; `show(…)`, unless something else still hides the record. Its files come back as they were |
+| The order covers a file another record also shows | `hide(…, Which::Only(&result.still_public))` |
+
+- It needs no permission on the files and works on your module's own records only: check the caller's right to the record
+  first. In a job or event receiver the actor is `Actor::system()`.
+- It has its own transaction (never call it inside yours), so your change can commit and the call still fail. Queue a job in
+  the SAME transaction as the change; it is retried until it succeeds. The job carries the record's id, not the call: its
+  handler reads the record as it is now, then calls `withdraw` (deleted for good), `hide` (hidden for any reason, or in the
+  trash) or `show`, and after `show` reads it once more and calls `hide` if it was hidden meanwhile. A late job then never
+  reopens a record hidden since. Make the call right after the commit too if the files must close at once.
+- For a deletion, a `Removed` event (`Manifest::resource_events`) does the same with no job: `files` withdraws the record
+  when the event arrives. Emit it when the record is deleted for good, not when it goes to the trash.
+- After `attach`, read the record again: if it was deleted or hidden meanwhile, `withdraw` or `hide`.
+- A file its uploader made public on their own, even before attaching it, comes down with the record. The audit log says
+  why, and someone who still may can make a withdrawn file public again.
+- A record whose id is a user's own id is withdrawn by `files` when the account is deleted: leave it out of your
+  account-deletion handler.
+- Attach every file a record shows: a record that only stores a file's id does not keep it public.
+- Mark the route or job that takes content down `allowed_while_read_only()` ([below](#work-that-must-run-while-a-tenant-is-read-only)),
+  not the one that shows it again.
+- This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
+  the rules: the documentation of `RecordFiles` ([modules/files/src/api.rs](../modules/files/src/api.rs)).
+
 **Only verified accounts may do it** (publish a post, a comment). Ask the account module through the kernel, right
 before the write; the phone number itself is never given:
 

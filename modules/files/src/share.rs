@@ -14,7 +14,8 @@
 //!   trong cùng transaction (audit). Link có `max_downloads` thì bỏ qua `Range`: mỗi request là một lượt cả file.
 //! - Link chết khi bị thu hồi, hết hạn, hết lượt; khi file vào thùng rác hay bị cách ly (nhiễm virus) mọi link còn
 //!   sống của nó bị thu hồi (và file thôi công khai, `public.rs`) trong cùng transaction, và lúc tải còn kiểm lại file còn sống và tải được. Xoá vĩnh viễn
-//!   file thì xoá cả dòng link.
+//!   file thì xoá cả dòng link. Bản ghi giữ file bị bỏ hẳn hay bị ẩn (`takedown.rs`): link bị thu hồi, hay tạm không
+//!   phục vụ.
 //! - Tạo / thu hồi / tải đều ghi event (audit log nhận).
 
 use autoxide_kernel::access::Principal;
@@ -141,6 +142,7 @@ impl FileService {
         }
         // File chưa tải được (đang chờ quét, nhiễm, quét hỏng): link không dùng được, báo ngay.
         crate::scan::ensure_downloadable(&file)?;
+        crate::takedown::ensure_not_withheld(&file)?;
         let raw = random_token(TOKEN_BYTES)?;
         let link = ShareLinkRow {
             tenant_id: TenantKey::new(tenant.id()),
@@ -170,9 +172,13 @@ impl FileService {
             .one()
             .await?
             .filter(|locked| crate::scan::ensure_downloadable(locked).is_ok());
-        if locked.is_none() {
+        let Some(locked) = locked else {
             transaction.rollback().await?;
             return Err(file_not_found(file_id));
+        };
+        if let Err(error) = crate::takedown::ensure_not_withheld(&locked) {
+            transaction.rollback().await?;
+            return Err(error);
         }
         transaction.insert(link.clone()).exec().await?;
         let event = events::ShareLinkCreated(link_details(&link));
@@ -282,6 +288,8 @@ impl FileService {
             .filter(FileRow::ID.eq(link.file_id))
             .one()
             .await?
+            // Bị giữ lại vì bản ghi đang ẩn (`takedown.rs`): link chưa bị thu hồi, chạy lại khi bản ghi mở lại.
+            .filter(|file| file.withheld_at.is_none())
             .ok_or_else(share_link_not_found)?;
         crate::scan::ensure_downloadable(&file)?;
         // Link giới hạn lượt: mỗi request là một lượt cả file (không để tải hết file bằng nhiều đoạn mà chỉ tính một).

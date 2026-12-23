@@ -62,7 +62,8 @@ impl From<Publication> for PublicFileResponse {
 /// website (profile pictures, menu icons, product images). The address stays the same when the file is made public
 /// again, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing
 /// the file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be
-/// made public. Moving the file to the trash or a virus found in it ends it. Making a public file public again
+/// made public, and not one hidden with a record it is attached to (`withheld_at` of the file). Moving the file to the
+/// trash or a virus found in it ends it, and so may the module whose record holds it (the record was deleted). Making a public file public again
 /// changes nothing. Emits `files.file_published`.
 #[endpoint(
     put,
@@ -75,7 +76,7 @@ impl From<Publication> for PublicFileResponse {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.share`, `files.share_permanent` or `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see; code `files.file_not_found`.", body = Problem),
-        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`.", body = Problem),
+        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`.", body = Problem),
     )
 )]
 async fn publish_file(
@@ -123,7 +124,7 @@ async fn unpublish_file(
 /// `ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts
 /// from its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG
 /// and HTML included, as `attachment` (an `<img src>` still shows an SVG). Always with `X-Content-Type-Options:
-/// nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, in the trash, deleted, of another
+/// nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, hidden with its record, in the trash, deleted, of another
 /// tenant or not cleared by the virus scan answers `404` alike, with `Cache-Control: no-store` (a file made public
 /// shows at once); a CDN may keep serving its copy of a file that stopped being public for up to
 /// `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).
@@ -206,7 +207,8 @@ pub(crate) fn tools(service: &Arc<FileService>) -> Vec<Tool> {
             "Make a file public: anyone may download it at the returned `url` without signing in (for images on \
              a website). The address stays the same when made public again. Needs `files.share`, \
              `files.share_permanent` and seeing the file (`files.upload` for your own, `files.manage` for \
-             anyone's); the file must be cleared by the virus scan.",
+             anyone's); the file must be cleared by the virus scan and not hidden with a record it is attached to \
+             (`files.file_withheld`).",
             move |tenant: TenantContext, principal: Principal, input: FileId| {
                 let service = publish.clone();
                 async move {

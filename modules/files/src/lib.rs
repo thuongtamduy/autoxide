@@ -32,6 +32,7 @@ mod service;
 mod share;
 mod sniff;
 mod store;
+mod takedown;
 mod tenant_limits;
 mod tools;
 mod trash;
@@ -240,7 +241,11 @@ impl Module for FilesModule {
             // Một event có thể báo `Removed` cho nhiều loại: đăng ký một lần, bên nghe tự xét từng loại.
             if !subscribed.contains(&removal.event) {
                 subscribed.push(removal.event);
-                context.subscribe(Subscription::new(removal.event, removed.clone()))?;
+                // Cả khi gói của khách chỉ đọc: bản ghi đã xoá rồi (việc luật bắt buộc vẫn xoá được), event bị bỏ qua thì
+                // không giao lại và file của nó công khai mãi.
+                context.subscribe(
+                    Subscription::new(removal.event, removed.clone()).allowed_while_read_only(),
+                )?;
             }
         }
         context.routes(http::routes(service.clone(), tenants.clone()))?;
@@ -299,6 +304,8 @@ impl Module for FilesModule {
         context.provide::<dyn autoxide_kernel::unstable::imports::UploadedFiles>(Arc::new(
             import_source::ImportSource(service.clone()),
         ))?;
+        // Cho `api::RecordFiles` module khác dựng từ context của nó (kiểu riêng tư, chỉ crate này gọi tên được).
+        context.provide::<api::FilesOutbox>(Arc::new(api::FilesOutbox(service.outbox.clone())))?;
         context.provide::<dyn api::Attachments>(service.clone())?;
         context.provide::<dyn api::Files>(service)?;
         // Nơi lưu riêng của placement mở bằng cùng cài đặt.

@@ -3457,7 +3457,8 @@ class FileResponse(TypedDict):
     owner_id: NotRequired[str | None]
 
     #: When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
-    #: when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned`.
+    #: when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and
+    #: `withheld_at` is `null`.
     published_at: NotRequired[str | None]
 
     #: Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
@@ -3480,6 +3481,11 @@ class FileResponse(TypedDict):
     #: When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
     #: never). The `ETag` of the file is this version.
     updated_at: str
+
+    #: Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
+    #: (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
+    #: until that record is shown again. `null`: not withheld.
+    withheld_at: NotRequired[str | None]
 
 
 class FindView(TypedDict):

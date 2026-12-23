@@ -51,8 +51,18 @@ pub(crate) const FILE_PUBLISHED: EventInfo = EventInfo::of::<FilePublished>(
 )
 .about_tenant();
 pub(crate) const FILE_UNPUBLISHED: EventInfo = EventInfo::of::<FileUnpublished>(
-    "A file stopped being public by hand (moving it to the trash or a virus found in it also ends it, recorded as \
-     those events).",
+    "A file stopped being public; `reason` says why: by hand, or taken down with a record, which revokes its share links \
+     too. Moving it to the trash or a virus found in it also ends it, recorded as those events.",
+)
+.about_tenant();
+pub(crate) const FILE_HIDDEN: EventInfo = EventInfo::of::<FileHidden>(
+    "A record (`record`) that holds a file was hidden, for example after a complaint; `withheld` says whether the file is \
+     now closed to people who are not signed in (another record may still show it).",
+)
+.about_tenant();
+pub(crate) const FILE_SHOWN: EventInfo = EventInfo::of::<FileShown>(
+    "A record (`record`) that holds a file is shown again; the file is as public as before unless `withheld` is still \
+     true, because another record keeps it hidden.",
 )
 .about_tenant();
 
@@ -136,6 +146,33 @@ impl Event for FileDetached {
     const NAME: &'static str = "files.file_detached";
 }
 
+/// Payload of `files.file_hidden` and `files.file_shown`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct HiddenSnapshot {
+    pub file_id: Uuid,
+    /// The record that was hidden or shown, `<module>.<kind>:<id>`.
+    #[schema(example = "blog.article:0190a5b2-0000-7000-8000-000000000001")]
+    pub record: String,
+    /// Whether the file is withheld, after this change, from people who are not signed in.
+    pub withheld: bool,
+}
+
+/// Payload of `files.file_hidden`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct FileHidden(pub HiddenSnapshot);
+
+impl Event for FileHidden {
+    const NAME: &'static str = "files.file_hidden";
+}
+
+/// Payload of `files.file_shown`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct FileShown(pub HiddenSnapshot);
+
+impl Event for FileShown {
+    const NAME: &'static str = "files.file_shown";
+}
+
 /// Payload of `files.file_uploaded`: `after` is the new file.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct FileUploaded(pub Change<FileSnapshot>);
@@ -176,7 +213,7 @@ impl Event for FilePurged {
     const NAME: &'static str = "files.file_purged";
 }
 
-/// Payload of `files.file_published` and `files.file_unpublished`.
+/// Payload of `files.file_published`.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct PublicationSnapshot {
     pub file_id: Uuid,
@@ -191,9 +228,29 @@ impl Event for FilePublished {
     const NAME: &'static str = "files.file_published";
 }
 
+/// Why a file stopped being public.
+#[derive(Debug, Clone, Copy, Serialize, Schema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum UnpublishReason {
+    /// Someone who may see the file ended it.
+    ByHand,
+    /// The record `record` was deleted, or its module withdrew the file.
+    Record,
+    /// The account that the record holding the file was about was deleted.
+    AccountDeleted,
+}
+
 /// Payload of `files.file_unpublished`.
 #[derive(Debug, Serialize, Schema)]
-pub(crate) struct FileUnpublished(pub PublicationSnapshot);
+pub(crate) struct FileUnpublished {
+    pub file_id: Uuid,
+    pub file: FileSnapshot,
+    /// `by_hand`; `record`: the record holding it was deleted or withdrew it; `account_deleted`: the account that record
+    /// was about was deleted.
+    pub reason: UnpublishReason,
+    /// The record, `<module>.<kind>:<id>`, when `reason` is `record`.
+    pub record: Option<String>,
+}
 
 impl Event for FileUnpublished {
     const NAME: &'static str = "files.file_unpublished";
@@ -228,6 +285,8 @@ pub(crate) fn all() -> Vec<EventInfo> {
         SHARE_LINK_DOWNLOADED,
         FILE_PUBLISHED,
         FILE_UNPUBLISHED,
+        FILE_HIDDEN,
+        FILE_SHOWN,
     ]
 }
 
