@@ -120,7 +120,7 @@ impl Schedule {
     /// - Tenants are queued in batches, not in one go; [`spread_over`](Self::spread_over) spreads the runs too.
     ///
     /// Each tenant has at most one job per turn, however many servers run; one of an earlier turn that never ran (the
-    /// servers were down, the plan held it back) is dropped when the next is queued. A split leaves a waiting job with the source
+    /// servers were down, the plan held it back) does not run any more. A split leaves a waiting job with the source
     /// tenant and a merge takes it to the receiving one, unless `Manifest::relocation` says otherwise for the kind.
     #[must_use]
     pub const fn for_each_tenant(mut self) -> Self {

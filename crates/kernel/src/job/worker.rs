@@ -77,7 +77,7 @@ pub struct Worker {
     timeouts: Arc<HashMap<&'static str, Duration>>,
     /// How long a claimed job is held ([`LEASE`]; tests set it shorter).
     lease: Duration,
-    schedules: Vec<Schedule>,
+    schedules: Arc<[Schedule]>,
     /// Worker name recorded in `claimed_by`: tells processes apart.
     id: String,
     /// Number of jobs running at once.
@@ -152,7 +152,7 @@ impl Worker {
             sweeps: Arc::new(HashMap::new()),
             timeouts: Arc::new(HashMap::new()),
             lease: LEASE,
-            schedules,
+            schedules: schedules.into(),
             id: format!("worker-{}", Uuid::now_v7()),
             concurrency: std::cmp::max(concurrency, 1),
             last_slots: Mutex::new(HashMap::new()),
@@ -532,6 +532,7 @@ impl Worker {
         let handlers = Arc::clone(&self.handlers);
         let sweeps = Arc::clone(&self.sweeps);
         let timeouts = Arc::clone(&self.timeouts);
+        let schedules = Arc::clone(&self.schedules);
         let gate = self.gate.clone();
         let lease = self.lease;
         let bounces = Arc::clone(&self.bounces);
@@ -542,6 +543,7 @@ impl Worker {
                 handlers: &handlers,
                 sweeps: &sweeps,
                 timeouts: &timeouts,
+                schedules: &schedules,
                 gate: &gate,
                 lease,
                 bounces: &bounces,

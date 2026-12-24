@@ -14,9 +14,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
-use super::each_tenant::runner_key;
+use super::each_tenant::{is_over, runner_key};
 use super::worker::Gate;
-use super::{ClaimedJob, JobContext, JobHandler, Sweeps, table_name};
+use super::{ClaimedJob, JobContext, JobHandler, Schedule, Sweeps, table_name};
 use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::{DatabaseRegistry, NO_TENANT, PlacementId, TenantStatus};
@@ -241,6 +241,7 @@ pub(super) struct JobEnv<'a> {
     pub(super) handlers: &'a HashMap<&'static str, Arc<dyn JobHandler>>,
     pub(super) sweeps: &'a HashMap<&'static str, Sweeps>,
     pub(super) timeouts: &'a HashMap<&'static str, Duration>,
+    pub(super) schedules: &'a [Schedule],
     pub(super) gate: &'a Gate,
     pub(super) lease: Duration,
     /// When the job was claimed: taken before the claim computed `claimed_until`, so the hold lasts at least `lease`
@@ -256,7 +257,17 @@ pub(super) async fn run_job(
     worker: &str,
     job: ClaimedJob,
 ) -> Result<(), Error> {
-    let JobEnv { registry, handlers, sweeps, timeouts, gate, lease, bounces, claimed_at } = env;
+    let JobEnv {
+        registry,
+        handlers,
+        sweeps,
+        timeouts,
+        schedules,
+        gate,
+        lease,
+        bounces,
+        claimed_at,
+    } = env;
     // Khách của job (`NO_TENANT`: job của cả database). Khách không còn: một lần lỗi như mọi lỗi.
     let tenant = if job.tenant == NO_TENANT {
         Ok(None)
@@ -292,6 +303,9 @@ pub(super) async fn run_job(
                 tenant.placement()
             );
             return left_over(database, table, worker, &job, message).await;
+        }
+        if is_over(schedules, &job, Timestamp::now()) {
+            return pass_over(database, table, worker, &job).await;
         }
         let module = crate::job::module_of(&job.kind).unwrap_or_default();
         if gate.blocks(module, &job.kind, tenant.id()).await? {
@@ -652,6 +666,28 @@ pub(super) async fn end_lease(
         .and_where(Expr::col(Alias::new("completed_at")).is_null())
         .and_where(Expr::col(Alias::new("failed_at")).is_null());
     Ok(database.write().execute(&update).await?.rows_affected() > 0)
+}
+
+/// A tenant's job of a turn of a schedule that is over (see [`is_over`]): done without running.
+async fn pass_over(
+    database: &Database,
+    table: &str,
+    worker: &str,
+    job: &ClaimedJob,
+) -> Result<(), Error> {
+    let mut update = Query::update();
+    update
+        .table(Alias::new(table))
+        .value(Alias::new("claimed_by"), Option::<String>::None)
+        .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
+        .value(Alias::new("completed_at"), Timestamp::now())
+        .value(Alias::new("payload"), "null")
+        .value(Alias::new("last_error"), "not run: a later turn of the schedule had started")
+        .and_where(Expr::col(Alias::new("id")).eq(job.id))
+        .and_where(Expr::col(Alias::new("claimed_by")).eq(worker));
+    database.write().execute(&update).await?;
+    tracing::debug!(job_id = %job.id, tenant_id = %job.tenant, kind = %job.kind, "job of an earlier turn not run");
+    Ok(())
 }
 
 /// A job of a tenant that has been moved to another placement: a leftover copy at the source, not run.

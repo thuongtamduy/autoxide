@@ -21,7 +21,9 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::{Duration as Span, Timestamp};
 use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
-use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, TenantRelocations};
+use autoxide_kernel::unstable::tenancy::{
+    DEFAULT_TENANT, RelocationInput, RelocationKind, TenantRelocations,
+};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
@@ -89,6 +91,7 @@ impl Seen {
 
     fn reconciled(&self) -> Vec<TenantId> {
         let mut tenants = std::mem::take(&mut *self.0.reconciled.lock().unwrap());
+        tenants.retain(|tenant| *tenant != DEFAULT_TENANT);
         tenants.sort_unstable();
         tenants
     }
@@ -220,6 +223,9 @@ async fn tenants(test: &TestDatabase, installed: bool) -> (TenantId, TenantId) {
         .placement("spare");
     let builder = if installed { builder.module(Engage::new(&Seen::default())) } else { builder };
     let app = builder.build().await.unwrap();
+    // Event của kernel về các khách vừa tạo: giao hết ở đây, bài test chỉ còn thấy event của nó.
+    let dispatcher = app.modules().dispatcher().unwrap();
+    while dispatcher.run_once().await.unwrap() > 0 {}
     (app.tenant("a").await.unwrap().id(), app.tenant("b").await.unwrap().id())
 }
 
@@ -248,7 +254,7 @@ async fn count(database: &Database, table: &str) -> usize {
     database.write().query_all(&select).await.unwrap().len()
 }
 
-/// Khách của các job đối chiếu còn chờ ở `database`.
+/// Khách của các job đối chiếu còn chờ ở `database`, trừ khách nền tảng (lượt tách / gộp ghi event của kernel ở đó).
 async fn waiting(database: &Database) -> Vec<TenantId> {
     let select = Query::select()
         .column(Alias::new("tenant_id"))
@@ -261,6 +267,7 @@ async fn waiting(database: &Database) -> Vec<TenantId> {
     let rows = database.write().query_all(&select).await.unwrap();
     rows.iter()
         .map(|row| TenantId::from_uuid(row.try_get::<uuid::Uuid>("", "tenant_id").unwrap()))
+        .filter(|tenant| *tenant != DEFAULT_TENANT)
         .collect()
 }
 

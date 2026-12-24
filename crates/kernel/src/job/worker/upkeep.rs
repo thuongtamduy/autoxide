@@ -35,7 +35,7 @@ impl Worker {
         database: &Database,
         now: Timestamp,
     ) -> Result<(), Error> {
-        for schedule in &self.schedules {
+        for schedule in self.schedules.iter() {
             let per_tenant = schedule.is_for_each_tenant();
             if (schedule.control_only || per_tenant) && placement != crate::tenancy::MAIN_PLACEMENT
             {

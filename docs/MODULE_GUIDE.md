@@ -895,8 +895,8 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 
 - One job per turn (and tenant), however many servers run. `daily` has exactly one turn per local date, daylight saving
   time included.
-- A turn missed while no server ran is made up for once, the latest only; a tenant's job of an earlier turn that never ran
-  is dropped when the next is queued. Write the job to do everything due by now
+- A turn missed while no server ran is made up for once, the latest only; a tenant's job of an earlier turn that never
+  ran does not run any more. Write the job to do everything due by now
   ("close every day still open"), not one day's share. The first start with a new schedule also runs its current turn.
 - `for_each_tenant` queues every active tenant created before the turn started; one created during a turn starts with the
   next. A tenant that is moving, in maintenance or being provisioned gets its job when it is active again, if the turn has

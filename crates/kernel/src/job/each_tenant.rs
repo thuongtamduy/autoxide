@@ -12,16 +12,14 @@
 //!   on, so a tenant that moves meanwhile is seen exactly once, with the placement it has then. A tenant that cannot take
 //!   the job now (moving, in maintenance, being provisioned, its database down) makes the page put itself off and look
 //!   again, until the turn ends.
-//! - **The latest turn only**: a page that runs after the next turn started does nothing, and queueing a tenant's job
-//!   ends its job of an earlier turn that never ran.
+//! - **The latest turn only**: a page that runs after the next turn started does nothing, and neither does a tenant's job
+//!   that runs for the first time then ([`is_over`]).
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use futures_util::future::join_all;
 use jiff::SignedDuration;
-use sea_orm::ConnectionTrait as _;
-use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, LikeExpr, Query};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -70,8 +68,22 @@ pub(super) fn runner_key(job: &ClaimedJob) -> &str {
     if page { EACH_TENANT } else { &job.kind }
 }
 
-/// What a job of an earlier turn that never ran records when a later turn takes its place.
-const SUPERSEDED: &str = "a later turn of the schedule took its place";
+/// Whether claimed job `job` is a tenant's job of a turn that is over and has never run (the servers were down, or the
+/// plan held it back): the job of the turn under way does its work, so that a tenant makes up for missed turns once. One
+/// that has run and is retried goes on, so a failing job still reaches the dead-letter queue.
+pub(super) fn is_over(schedules: &[Schedule], job: &ClaimedJob, now: Timestamp) -> bool {
+    let Some(key) = job.unique_key.as_deref().filter(|_| job.attempts <= 1) else { return false };
+    if job.tenant == NO_TENANT {
+        return false;
+    }
+    schedules
+        .iter()
+        .filter(|schedule| schedule.is_for_each_tenant() && schedule.kind == job.kind)
+        .filter(|schedule| key.starts_with(&slot_key(schedule.name, "")))
+        .any(|schedule| {
+            schedule.slot(now).is_some_and(|slot| key != slot_key(schedule.name, &slot.key))
+        })
+}
 
 /// One page of a turn: the tenants after `after`, by id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -315,8 +327,8 @@ impl EachTenant {
         Ok(rows.into_iter().map(|row| TenantId::from_uuid(row.id)).collect())
     }
 
-    /// Puts the job of the turn on the queue of each of `ids` that is still active on `placement`, in place of one of an
-    /// earlier turn that never ran; returns how many of them need no other look.
+    /// Puts the job of the turn on the queue of each of `ids` that is still active on `placement`; returns how many of
+    /// them need no other look.
     async fn queue_on(
         &self,
         placement: PlacementId,
@@ -346,7 +358,6 @@ impl EachTenant {
         let now = Timestamp::now();
         let transaction = database.begin_write().await?;
         let key = slot_key(&page.schedule, &page.turn);
-        transaction.execute(&supersede(module, &page.schedule, &key, &there, now)).await?;
         for tenant in &there {
             let options = EnqueueOptions::default()
                 .run_at(run_at(*tenant, schedule, started, now))
@@ -364,37 +375,6 @@ impl EachTenant {
         transaction.commit().await?;
         Ok(there.len())
     }
-}
-
-/// Ends the jobs of earlier turns of `schedule` that `tenants` still have waiting without a single run (the servers were
-/// down, the plan held them back): the job of this turn, `key`, does their work. One that has run and is retried is
-/// left alone, so a failing job still reaches the dead-letter queue. The row stays, with its key, until the cleanup.
-fn supersede(
-    module: &str,
-    schedule: &str,
-    key: &str,
-    tenants: &[TenantId],
-    now: Timestamp,
-) -> sea_orm::sea_query::UpdateStatement {
-    let col = |name: &'static str| Expr::col(Alias::new(name));
-    // `_` trong tên lịch là ký tự đại diện của `LIKE`: thoát nó, không thì lịch tên gần giống bị đụng.
-    let prefix =
-        slot_key(schedule, "").replace('\\', "\\\\").replace('_', "\\_").replace('%', "\\%");
-    Query::update()
-        .table(Alias::new(table_name(module)))
-        .value(Alias::new("completed_at"), now)
-        .value(Alias::new("payload"), "null")
-        .value(Alias::new("last_error"), SUPERSEDED)
-        .and_where(col("tenant_id").is_in(tenants.iter().map(TenantId::as_uuid)))
-        .and_where(col("completed_at").is_null())
-        .and_where(col("failed_at").is_null())
-        .and_where(col("attempts").eq(0))
-        .cond_where(
-            Condition::any().add(col("claimed_until").is_null()).add(col("claimed_until").lt(now)),
-        )
-        .and_where(col("unique_key").like(LikeExpr::new(format!("{prefix}%")).escape('\\')))
-        .and_where(col("unique_key").ne(key))
-        .to_owned()
 }
 
 /// When the job of `tenant` runs: at its place in the window of the schedule after the turn `started`; a place that
@@ -449,6 +429,7 @@ mod tests {
             payload: payload.to_owned(),
             attempts: 1,
             max_attempts: 10,
+            unique_key: None,
             traceparent: None,
         };
         let payload = page.to_payload().unwrap().to_string();
@@ -458,5 +439,33 @@ mod tests {
         assert_eq!(runner_key(&job(tenant(1), &payload)), "demo.work");
         assert_eq!(runner_key(&job(NO_TENANT, "null")), "demo.work");
         assert_eq!(runner_key(&job(NO_TENANT, r#"{"after":null}"#)), "demo.work");
+    }
+
+    #[test]
+    fn job_cua_luot_da_het_ma_chua_chay_thi_bo() {
+        let daily = Schedule::daily("demo.daily", "demo.work", "00:00", "UTC");
+        let schedules = [daily.clone().for_each_tenant()];
+        let now: Timestamp = "2026-12-24T08:00:00Z".parse().unwrap();
+        let job = |tenant: TenantId, kind: &str, key: Option<&str>, attempts: i32| ClaimedJob {
+            tenant,
+            id: Uuid::now_v7(),
+            kind: kind.to_owned(),
+            payload: "null".to_owned(),
+            attempts,
+            max_attempts: 10,
+            unique_key: key.map(str::to_owned),
+            traceparent: None,
+        };
+        let old = Some("schedule:demo.daily:2026-12-23");
+        let over = |job: ClaimedJob| is_over(&schedules, &job, now);
+        assert!(over(job(tenant(1), "demo.work", old, 1)));
+        // Đang thử lại, lượt hiện tại, job module tự xếp, job loại khác, job của cả database: chạy như thường.
+        assert!(!over(job(tenant(1), "demo.work", old, 2)));
+        assert!(!over(job(tenant(1), "demo.work", Some("schedule:demo.daily:2026-12-24"), 1)));
+        assert!(!over(job(tenant(1), "demo.work", Some("mine"), 1)));
+        assert!(!over(job(tenant(1), "demo.work", None, 1)));
+        assert!(!over(job(tenant(1), "demo.other", old, 1)));
+        assert!(!over(job(NO_TENANT, "demo.work", old, 1)));
+        assert!(!is_over(&[daily], &job(tenant(1), "demo.work", old, 1), now));
     }
 }
