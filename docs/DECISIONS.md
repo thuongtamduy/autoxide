@@ -169,7 +169,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: module nền chưa rà theo luật này; rà và làm bù là việc riêng, khi chủ dự án giao.
 - **Số liệu tổng quan của module nền** (24/12/2026, do AI chọn): `privacy` (yêu cầu, sự cố chưa đóng), `organizations` (đơn vị chờ
   duyệt), `auth` (API key chờ duyệt), `notes` (ví dụ). Không cần: `address` (danh mục), `audit` (sổ ghi), `idempotency`
-  (bảng kỹ thuật), `mail` và `webhooks` (hàng đợi chờ máy, không chờ người). `files`, `notifications`: chưa xét.
+  (bảng kỹ thuật), `mail` và `webhooks` (hàng đợi chờ máy, không chờ người). `files`: file bị cách ly hay quét hỏng
+  (`files.blocked_by_scan`; file đã vào thùng rác là đã xử lý, không đếm). `notifications`: chưa xét.
+- **Ô không cần của `address`, `files`, `notes`** (24/12/2026, do AI chọn):
+  - `address`: thông báo — danh mục đổi thì hệ thống tự nhập, không ai phải xử lý; nhập / xuất file — danh mục là dữ liệu của
+    nền tảng, không của khách, nhập bằng lệnh `address.import`, ai cũng đọc hết được qua API; tìm kiếm chung — người dùng
+    chọn đơn vị trong ô địa chỉ (`GET /address/units?q=`), không đi tìm nó như một bản ghi.
+  - `files`: nhập / xuất file — nội dung của module đã là file, tải lên và tải xuống là đường nhập / xuất của nó.
+  - `notes`: thông báo — ghi chú cá nhân không tự đổi và không chờ ai xử lý; chia sẻ là việc của kernel.
+- **Tìm kiếm chung của `files` hỏi theo `files.upload`** (một nguồn khai một quyền): có thêm `files.manage` thì tìm file của
+  mọi người. Giới hạn: người chỉ có `files.manage`, và API key gắn một nút (quyền không theo đơn vị nên kernel hỏi ở nút
+  gốc), không có loại này trong ô tìm chung, dùng `GET /files?q=`.
 - **Phủ AI là việc bắt buộc khi làm module; bật là quyền của từng khách** (chủ dự án, 24/12/2026). Khách chưa bật thì phần AI
   nằm yên, mọi việc khác của module chạy đủ. Khách bật và gắn tài khoản của mình là dùng được ngay, cả với dữ liệu đã có,
   không phải viết thêm code. Có test cho cả hai trạng thái, và cho lúc nhà cung cấp lỗi (việc chính không hỏng theo).
@@ -350,7 +360,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ranh giới bảo mật.
 - **Xoá mềm / thùng rác dùng chung** (record khai `soft_delete`; áp cho `notes`, `files`): đọc mặc định bỏ dòng đã xoá;
   `delete` xoá cả thùng rác (xoá dữ liệu cá nhân dọn cả thùng rác); unique chỉ trên dòng sống (`Index::live_only`);
-  kernel dọn sau `AUTOXIDE_TRASH_RETENTION_DAYS` (30). Dòng trong thùng rác vẫn tính hạn mức tới khi xoá vĩnh viễn, để
+  kernel dọn sau `AUTOXIDE_TRASH_RETENTION_DAYS` (30). Thùng rác (xem, khôi phục, xoá vĩnh viễn) chỉ theo phạm vi, không theo
+  chia sẻ: chủ không thu hồi được chia sẻ của bản ghi đã xoá, nên người được chia mất nó tới khi nó được khôi phục. Dòng trong thùng rác vẫn tính hạn mức tới khi xoá vĩnh viễn, để
   khôi phục không cần giữ chỗ và không lệch sổ khi khôi phục đồng thời. Xoá vĩnh viễn do agent AI gọi cần người duyệt.
 
 ### Thời gian
@@ -2902,7 +2913,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   từ chối, vì khai sai nhóm thường là đội lốt; cùng nhóm thì file mang loại thật.
 - **Quét virus**: bộ nối ClamAV tự viết (clamd INSTREAM, không thêm thư viện), bật bằng
   `AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS`. Chỉ `clean` / `unscanned` tải được; trạng thái khác, kể cả lạ, bị chặn — đóng khi
-  nghi ngờ.
+  nghi ngờ. Quét hỏng hẳn (hết lượt thử, máy quét từ chối, chờ quá hạn) phát `files.scan_failed`, payload chỉ có ID file:
+  tên file có thể là dữ liệu cá nhân, bên nhận đọc file theo quyền của mình.
 - **Range chỉ một khoảng**; nhiều khoảng thì trả cả file (RFC 9110 cho phép), không `multipart/byteranges`, vì client
   thực tế chỉ xin một khoảng.
 - **Link tải xuống không qua máy chủ** (`/download-url`): S3 / R2 ký sẵn, ổ đĩa trả link token về máy chủ — một cách cho
@@ -3472,7 +3484,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   service của Cục Thống kê (nguồn chính thức).
 - **Tự nhập bộ đóng gói**: job `address.import_bundled` mỗi giờ trên database điều khiển (lượt đầu ngay khi khởi động)
   nhập các bộ đóng gói khi chưa có gì hay bản cập nhật mang bộ mới hơn; bộ đóng gói cũ hơn bộ đang dùng thì bỏ qua.
-  Vì: bản cài mới không kiểm được địa chỉ tới khi người vận hành nhớ chạy `address.import`.
+  Vì: bản cài mới không kiểm được địa chỉ tới khi người vận hành nhớ chạy `address.import`. Bảng đổi đóng gói có điều kiện
+  riêng (chưa từng nhập, và bảng đang dùng có ngày tải cũ hơn), nên lượt trước hỏng giữa chừng thì lượt sau nhập nốt.
+- **"Đã nhập" nghĩa là đang dùng** (24/12/2026, do AI chọn): nhập đích danh (`path`) một bộ từng nhập nhưng đã bị thay thì
+  nhập lại — cách bỏ một bộ đính chính sai. Bộ đóng gói (không nêu `path`, hay job) thì từng nhập là bỏ qua, để không đè bộ
+  đính chính của người vận hành. Cột `sha256` không được trùng nên cùng nội dung với ngày hiệu lực khác ghi mã băm kèm ngày
+  (`import.rs`, `dated`), không thêm migration.
 - **`AdministrativeUnits::validate` trả hai lớp lỗi**: `Result<Result<Address, Vec<FieldError>>, Error>` — lỗi nhập
   liệu bên trong để bên gọi gộp vào lỗi của mình, lỗi máy chủ bên ngoài (503 `address.unavailable`), không gói lỗi
   database thành 422.
@@ -3489,7 +3506,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `partial`, suy ra từ chữ "phần" trong ghi chú) và `note` nguyên văn nguồn; nguồn không có tỷ lệ. Bảng `address_mapping_set`
   (mỗi file nhập, SHA-256 của `mappings.csv`) và `address_unit_mapping`, migration `m0003`. Nhập cùng lệnh
   `address.import` (không nêu `path` thì nhập luôn bảng đóng gói; thư mục có `mappings.csv` thì nhập bảng đổi): cùng SHA-256
-  thì bỏ qua, nội dung khác thì thay cả bảng trong một transaction (dữ liệu dẫn xuất từ một file, không có lịch sử từng
+  với bảng đang dùng thì bỏ qua, nội dung khác thì thay cả bảng trong một transaction (dữ liệu dẫn xuất từ một file, không có lịch sử từng
   dòng). Tra: `GET /api/v1/address/unit-mappings` (lọc `old_province`, `old_district`, `old_commune`, `new_commune`),
   tool `address.list_unit_mappings`, `AdministrativeUnits::replacements`; công khai như các endpoint danh mục; bộ lọc
   không khớp → 404 `address.mapping_not_found`. Tên đơn vị mới là tên trong file nguồn (tên danh mục có thể khác dấu

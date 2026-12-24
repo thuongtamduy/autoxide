@@ -45,7 +45,8 @@ fn trashed_page(service: &FileService, page: Page<FileRecord>) -> Page<TrashedFi
 /// List the files in the trash.
 ///
 /// Your deleted files (with `files.manage`: everyone's), most recently uploaded first unless
-/// `order=asc`. Each item tells when the daily purge deletes it for good, content included
+/// `order=asc`. Where your organization marks `files.manage` as sensitive, holding it asks you to confirm your sign-in
+/// first (`step_up_required`). Each item tells when the daily purge deletes it for good, content included
 /// (`trash.purge_after`). Trashed files still count against the storage quota until then.
 /// Requires `files.upload` or `files.manage`.
 #[endpoint(

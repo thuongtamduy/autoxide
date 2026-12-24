@@ -165,6 +165,10 @@ pub(crate) struct FileResponse {
     /// When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
     /// never). The `ETag` of the file is this version.
     updated_at: Timestamp,
+    /// Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`
+    /// to the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.
+    #[schema(example = "1795132800000000")]
+    version: String,
     /// When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
     /// when it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and
     /// `withheld_at` is `null`.
@@ -190,6 +194,7 @@ impl From<FileRecord> for FileResponse {
             scanned_at: file.scanned_at,
             created_at: file.created_at,
             updated_at: file.updated_at,
+            version: autoxide_kernel::version::etag(file.updated_at).trim_matches('"').to_owned(),
             published_at: file.published_at,
             withheld_at: file.withheld_at,
         }

@@ -9,6 +9,7 @@ use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::version::IfMatch;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
@@ -75,6 +76,10 @@ pub(crate) struct RenameFileInput {
     id: Uuid,
     /// New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters.
     name: String,
+    /// The `version` of the file you read. When given, the rename is made only if nobody changed the file since;
+    /// otherwise the error `precondition_failed` carries the file as it is now. `*` renames it whatever its version.
+    /// Omit to overwrite without checking.
+    version: Option<String>,
 }
 
 /// A small file to add with its content.
@@ -109,13 +114,37 @@ pub(crate) struct DownloadUrlInput {
     variant: Option<u32>,
 }
 
+/// A file (or one of its thumbnails) to read.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReadFileInput {
+    /// Id of the file.
+    id: Uuid,
+    /// A thumbnail size (from `files.list_file_variants`) instead of the file itself: a small picture of an image too
+    /// large to read whole.
+    variant: Option<u32>,
+}
+
 /// A file with its content.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct FileContent {
     #[serde(flatten)]
     file: FileResponse,
-    /// The content, base64-encoded.
+    /// What `content_base64` holds when a thumbnail was asked for; `null`: the file itself.
+    variant: Option<ReadVariant>,
+    /// The content of the file, or of the thumbnail asked for, base64-encoded.
     content_base64: String,
+}
+
+/// The thumbnail that was read.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ReadVariant {
+    /// The size asked for: the longest side, in pixels.
+    size: u32,
+    /// Media type of the thumbnail (it can differ from the type of the file).
+    content_type: String,
+    /// Size of the thumbnail in bytes.
+    bytes: u64,
 }
 
 pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
@@ -176,25 +205,33 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
         Tool::new(
             "read_file",
             "Get a file with its content as base64, for files up to 1 MiB; download larger ones \
-             with `GET /api/v1/files/{id}/content`. Same access as `get_file`. A file not cleared by the virus scan \
+             with `GET /api/v1/files/{id}/content`. With `variant`, the content is that thumbnail of an image (sizes: \
+             `files.list_file_variants`), whatever the size of the file. Same access as `get_file`. A file not cleared by the virus scan \
              answers `files.scan_pending`, `files.infected` or `files.scan_failed`.",
-            move |tenant: TenantContext, principal: Principal, input: FileId| {
+            move |tenant: TenantContext, principal: Principal, input: ReadFileInput| {
                 let service = read.clone();
                 async move {
-                    let file = service.get(&tenant, &principal, input.id).await?;
-                    if u64::try_from(file.size).unwrap_or(u64::MAX) > MAX_TOOL_BYTES {
+                    // `head`: kiểm quyền, kết quả quét và biết cỡ của thứ sẽ gửi (file hay ảnh thu nhỏ) TRƯỚC khi mở nội
+                    // dung ở nơi lưu.
+                    let check = crate::range::RangeRequest { head: true, ..Default::default() };
+                    let unknown = || Error::internal("a download without a known version");
+                    let prepared = service
+                        .download(&tenant, &principal, input.id, input.variant, &check, |_| false)
+                        .await?
+                        .ok_or_else(unknown)?;
+                    if prepared.served.size > MAX_TOOL_BYTES {
                         return Err(too_large_for_tool(input.id));
                     }
-                    let whole = crate::range::RangeRequest::default();
-                    let download = service
-                        .download(&tenant, &principal, input.id, None, &whole, |_| false)
-                        .await?
-                        .and_then(|download| download.content.map(|content| (download.file, content)))
-                        .ok_or_else(|| Error::internal("a download without a known version"))?;
-                    let (file, content) = download;
+                    let download = service.open(&tenant, prepared).await?;
+                    let content = download.content.ok_or_else(unknown)?;
                     let chunks: Vec<Bytes> = content.try_collect().await?;
+                    let variant = input.variant.map(|size| ReadVariant {
+                        size,
+                        content_type: download.served.content_type,
+                        bytes: download.served.size,
+                    });
                     let content_base64 = STANDARD.encode(chunks.concat());
-                    Ok(FileContent { file: file.into(), content_base64 })
+                    Ok(FileContent { file: download.file.into(), variant, content_base64 })
                 }
             },
         )
@@ -250,14 +287,19 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
         Tool::new(
             "rename_file",
             "Rename a file (the content and its type do not change). The name is cleaned like at upload and \
-             becomes the name in `Content-Disposition` on download. Always overwrites the current name (there is no \
-             `If-Match`; use `PATCH /api/v1/files/{id}` to guard against a rename made meanwhile). Same access as \
-             `get_file`.",
+             becomes the name in `Content-Disposition` on download. Send the `version` you read so that you do not \
+             overwrite a rename someone else made since (`precondition_failed`). Same access as `get_file`.",
             move |tenant: TenantContext, principal: Principal, input: RenameFileInput| {
                 let service = rename.clone();
                 async move {
-                    let file =
-                        service.rename(&tenant, &principal, input.id, &input.name, None).await?;
+                    // Cùng kiểm phiên bản như `If-Match` của REST (`version` thiếu = không kiểm), cùng lỗi 412.
+                    let expected = match &input.version {
+                        Some(version) => IfMatch::from_value(version).expected()?,
+                        None => None,
+                    };
+                    let file = service
+                        .rename(&tenant, &principal, input.id, &input.name, expected)
+                        .await?;
                     Ok::<_, Error>(FileResponse::from(file))
                 }
             },
@@ -385,6 +427,41 @@ mod tests {
             let gone =
                 tool("read_file").call(tenant.clone(), ada, json!({"id": id})).await.unwrap_err();
             assert_eq!(gone.code(), "files.file_not_found");
+        })
+        .await
+        .unwrap();
+    }
+
+    /// `rename_file` kiểm phiên bản như `If-Match` của REST: bản cũ thì `precondition_failed` kèm bản hiện tại.
+    #[tokio::test]
+    async fn rename_file_kiem_phien_ban() {
+        TestDatabase::run(async |test| {
+            let (files, database) = service(test, no_limits()).await;
+            let tools = all(&files);
+            let tool = |name: &str| tools.iter().find(|tool| tool.name() == name).unwrap();
+            let tenant = TenantContext::default_on(database);
+            let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
+            let file =
+                crate::testing::upload(&files, &tenant, &ada, "a.txt", "text/plain", b"hello")
+                    .await;
+            let read = tool("get_file").call(tenant.clone(), ada.clone(), json!({"id": file.id}));
+            let old = read.await.unwrap()["version"].clone();
+            let rename = |name: &str, version: serde_json::Value| {
+                let mut input = json!({"id": file.id, "name": name});
+                if !version.is_null() {
+                    input["version"] = version;
+                }
+                tool("rename_file").call(tenant.clone(), ada.clone(), input)
+            };
+            let first = rename("b.txt", old.clone()).await.unwrap();
+            assert_eq!(first["name"], "b.txt");
+            assert_ne!(first["version"], old);
+            let stale = rename("c.txt", old).await.unwrap_err();
+            assert_eq!(stale.code(), "precondition_failed");
+            assert_eq!(stale.current().unwrap().0["name"], "b.txt");
+            assert_eq!(rename("d.txt", first["version"].clone()).await.unwrap()["name"], "d.txt");
+            assert_eq!(rename("e.txt", json!("*")).await.unwrap()["name"], "e.txt");
+            assert_eq!(rename("f.txt", json!(null)).await.unwrap()["name"], "f.txt");
         })
         .await
         .unwrap();

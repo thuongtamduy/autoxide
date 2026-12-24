@@ -13,6 +13,7 @@ use crate::import::{Manifest, parse};
 use crate::service::AddressService;
 
 mod mapping;
+mod reimport;
 
 const FIRST: &str = "level,code,name,kind,parent_code
 1,01,Thành phố Hà Nội,city,
@@ -315,10 +316,14 @@ async fn cac_bo_dong_goi_giu_lich_su_dung_ngay_hieu_luc() {
         assert_eq!(commune("24", "09193", "2026-09-20").await, "Phường Yên Phong");
         // Trước 30/4/2026 vẫn là danh mục 2025.
         assert_eq!(province("75", "2025-07-01").await, "Tỉnh Đồng Nai");
-        // Nhập lại cả bốn bộ: không đổi gì.
+        // Nhập lại: bộ đang dùng không đổi gì; bộ cũ hơn bị từ chối, không báo như thể nó đang được dùng.
         for (manifest, sha, units) in &sets {
-            let again = service.import(manifest, &parse(units).unwrap(), sha).await.unwrap();
-            assert!(!again.changed);
+            let again = service.import(manifest, &parse(units).unwrap(), sha).await;
+            if manifest.effective_from == "2026-09-20" {
+                assert!(!again.unwrap().changed);
+            } else {
+                assert_eq!(again.unwrap_err().code(), "address.import_older");
+            }
         }
     })
     .await

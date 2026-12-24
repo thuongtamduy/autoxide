@@ -266,6 +266,8 @@ impl FileService {
         let read = tenant.db().read();
         let find = read.find::<FileRow>().only_deleted();
         if principal.has(&FILES_MANAGE) {
+            // `require`, như `list`: khách đánh dấu quyền này nhạy cảm thì phiên cũ phải xác nhận lại.
+            principal.require(&FILES_MANAGE)?;
             return find.page(FileRow::ID, page).await;
         }
         principal.require(&FILES_UPLOAD)?;
@@ -474,20 +476,22 @@ pub(crate) fn visible(
         principal.require(&FILES_UPLOAD)?;
     }
     let file = file.ok_or_else(|| file_not_found(id))?;
-    // File không còn chủ (`NO_OWNER`, tài khoản người tải lên đã xoá) không bao giờ khớp người gọi nào.
-    if file.owner_id != NO_OWNER
-        && file.owner_id == principal.user_id()
-        && principal.has(&FILES_UPLOAD)
-    {
-        return Ok(file);
+    if reaches(principal, file.owner_id)? { Ok(file) } else { Err(file_not_found(id)) }
+}
+
+/// Người gọi với tới thứ của `owner` (file, lượt tải lên): của chính mình (còn `files.upload`), hay có `files.manage`.
+/// Thứ của người khác thì `require` (không phải `has`): khách đánh dấu `files.manage` là nhạy cảm thì phiên cũ bị hỏi
+/// xác nhận lại, kể cả khi người gọi qua cổng nhờ `files.upload`.
+pub(crate) fn reaches(principal: &Principal, owner: Uuid) -> Result<bool, Error> {
+    // Thứ không còn chủ (`NO_OWNER`, tài khoản người tải lên đã xoá) không bao giờ khớp người gọi nào.
+    if owner != NO_OWNER && owner == principal.user_id() && principal.has(&FILES_UPLOAD) {
+        return Ok(true);
     }
-    if principal.has(&FILES_MANAGE) {
-        // File của người khác: `require` (không phải `has`) — khách đánh dấu `files.manage` là nhạy cảm thì phiên cũ bị
-        // hỏi xác nhận lại, kể cả khi người gọi qua cổng nhờ `files.upload`.
-        principal.require(&FILES_MANAGE)?;
-        return Ok(file);
+    if !principal.has(&FILES_MANAGE) {
+        return Ok(false);
     }
-    Err(file_not_found(id))
+    principal.require(&FILES_MANAGE)?;
+    Ok(true)
 }
 
 /// Tên file: bỏ khoảng trắng hai đầu; 1 tới 255 ký tự; không có `/`, `\`, ký tự điều khiển

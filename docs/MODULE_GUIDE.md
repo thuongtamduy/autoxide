@@ -1043,7 +1043,8 @@ sentence, shown in `/llms.txt` and the catalog).
 ### Global search
 
 A `FinderSource` per record kind people look for, contributed in `start`; `GET /api/v1/kernel/find` and the MCP tool
-`kernel.find_records` ask it. Example: `modules/auth/src/find.rs`.
+`kernel.find_records` ask it. Examples: `modules/notes/src/find.rs` (units and shares, titles that are personal data),
+`modules/files/src/find.rs` (own records, or everyone's with a second permission), `modules/auth/src/find.rs` (masking).
 
 ```rust
 #[autoxide_kernel::async_trait]
@@ -1063,9 +1064,10 @@ impl FinderSource for Orders {
 - `scope.filter(org, owner)` is the caller's permission **and** the units the request names. The kernel checked only that
   the caller holds the permission somewhere: a query without it shows one branch the records of the others. No owner
   column: `None::<Col<Order, Uuid>>`. Records that can be shared: `principal.scope_on(…)` and
-  `scope.within(org)` (`modules/notes/src/figures.rs`).
+  `scope.within(org)` (`modules/notes/src/find.rs`).
 - A permission that is not a `ScopedPermission` belongs to records of the whole tenant: check in the source what the
   module's own list checks (`require_at_root`, masking).
+- A match reveals the field searched: whoever sees it masked in the list must not find other people's records by it.
 - `fields()` names the filters the source reads from `query.filters` (`status:open`). While the box filters by a field
   some kind has, a source without it is not asked. A value the source cannot read matches nothing.
 - `SearchQuery::parse` and `CallerScope::new` build the arguments in a test.

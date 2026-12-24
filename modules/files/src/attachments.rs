@@ -58,12 +58,13 @@ impl FileService {
             .one()
             .await?;
         // Luật xem của `files`: không gắn được file mình không xem được, trừ file ai cũng tải được — chỉ là mượn. Lỗi vẫn là
-        // lỗi của luật xem: không lộ file riêng tư có tồn tại.
+        // lỗi của luật xem: không lộ file riêng tư có tồn tại. Phiên phải xác nhận lại (`step_up_required`) thì báo, không lặng
+        // lẽ gắn thành mượn: xác nhận xong người này được gắn thật.
         let public = locked.clone().filter(crate::public::served_publicly);
         let (file, borrowed) = match (crate::service::visible(principal, locked, file_id), public) {
             (Ok(file), _) => (file, false),
-            (Err(_), Some(file)) => (file, true),
-            (Err(error), None) => {
+            (Err(error), Some(file)) if error.code() != "step_up_required" => (file, true),
+            (Err(error), _) => {
                 transaction.rollback().await?;
                 return Err(error);
             }

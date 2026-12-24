@@ -276,3 +276,82 @@ async fn bo_dem_han_muc_doc_ban_vua_commit() {
     .await
     .unwrap();
 }
+
+/// Chia sẻ (kể cả `editor`) không mở thùng rác: ghi chú đã xoá không còn trong tầm người được chia — không liệt kê, không
+/// khôi phục, không xoá vĩnh viễn được — và có lại khi chủ khôi phục. API key chỉ bản ghi đã chọn cũng vậy.
+#[tokio::test]
+async fn chia_se_khong_mo_thung_rac() {
+    use crate::share_tests::{app, call, choose_for_key, create, share};
+
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let note = create(&app, "north", "north plan", tree.a).await;
+        let south = uuid::Uuid::from_u128(2);
+        let (status, shared) = share(&app, "north", &note, "user", south, "editor").await;
+        assert_eq!(status, StatusCode::CREATED, "{shared}");
+        choose_for_key(&app, &tree, &note, "editor").await;
+        let one = format!("/notes/{note}");
+        for who in ["south", "key"] {
+            assert_eq!(call(&app, "GET", &one, who, None).await.0, StatusCode::OK, "{who}");
+        }
+        assert_eq!(call(&app, "DELETE", &one, "north", None).await.0, StatusCode::NO_CONTENT);
+
+        for who in ["south", "key"] {
+            let (status, trash) = call(&app, "GET", "/notes/trash?count=true", who, None).await;
+            assert_eq!(status, StatusCode::OK, "{trash}");
+            assert_eq!((&trash["data"], &trash["pagination"]["total"]), (&json!([]), &json!(0)));
+            for (method, path) in [
+                ("POST", format!("/notes/{note}/restore")),
+                ("DELETE", format!("/notes/trash/{note}")),
+            ] {
+                let (status, refused) = call(&app, method, &path, who, None).await;
+                assert_eq!(status, StatusCode::NOT_FOUND, "{who} {method}: {refused}");
+                assert_eq!(refused["code"], "notes.note_not_found");
+            }
+        }
+        // Người có phạm vi thấy; khôi phục thì chia sẻ còn nguyên.
+        let (_, trash) = call(&app, "GET", "/notes/trash", "north", None).await;
+        assert_eq!(trash["data"][0]["note"]["id"], json!(note));
+        let restore = format!("/notes/{note}/restore");
+        assert_eq!(call(&app, "POST", &restore, "north", None).await.0, StatusCode::OK);
+        assert_eq!(call(&app, "GET", &one, "south", None).await.0, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}
+
+/// Xoá tài khoản người đã đưa ghi chú của người khác vào thùng rác: ghi chú còn, ID của họ ở `deleted_by` thì không;
+/// dấu của người khác giữ nguyên. Nhận lại event cũng không sao.
+#[tokio::test]
+async fn xoa_tai_khoan_bo_dau_nguoi_dua_vao_thung_rac() {
+    use autoxide_kernel::event::{Delivered, EventHandler as _};
+
+    use crate::share_tests::{app, call, create};
+
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let by_north = create(&app, "elevated", "one", tree.a).await;
+        let by_owner = create(&app, "elevated", "two", tree.a).await;
+        for (who, id) in [("north", &by_north), ("elevated", &by_owner)] {
+            let (status, _) = call(&app, "DELETE", &format!("/notes/{id}"), who, None).await;
+            assert_eq!(status, StatusCode::NO_CONTENT);
+        }
+        let tenant = app.default_tenant();
+        let north = uuid::Uuid::from_u128(1);
+        let event = Delivered::new(
+            tenant.clone(),
+            "auth",
+            autoxide_kernel::privacy::USER_DELETED.to_owned(),
+            json!({"before": {"id": north}}),
+        );
+        for _ in 0..2 {
+            standalone().handle(&event).await.unwrap();
+            let read = tenant.db().read_latest();
+            let notes = read.find::<Note>().only_deleted().order_asc(Note::ID).all().await.unwrap();
+            let marks: Vec<_> = notes.iter().map(|note| note.deleted_by).collect();
+            assert_eq!(marks, [None, Some(uuid::Uuid::from_u128(6))]);
+        }
+    })
+    .await
+    .unwrap();
+}

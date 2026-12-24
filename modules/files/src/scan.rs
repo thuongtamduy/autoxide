@@ -236,7 +236,8 @@ impl FileService {
         Ok(())
     }
 
-    /// File `id` còn chờ đúng lần quét `scan_id` thì thành `scan_failed` với lý do `reason`.
+    /// File `id` còn chờ đúng lần quét `scan_id` thì thành `scan_failed` với lý do `reason`, kèm event
+    /// `files.scan_failed`. Mọi đường quét hỏng hẳn đi qua đây: hết lượt thử, máy quét từ chối file, chờ quá hạn.
     pub(crate) async fn mark_scan_failed(
         &self,
         tenant: &TenantContext,
@@ -257,9 +258,13 @@ impl FileService {
             .filter(FileRow::SCAN_ID.eq(Some(scan_id)))
             .exec()
             .await?;
-        if failed > 0 {
-            crate::evidence::record_scan(&transaction, id, SCAN_FAILED).await?;
+        if failed == 0 {
+            // Quét lại, hay file đã bị xoá hẳn, chen giữa: kết quả này cũ, không báo gì.
+            return transaction.rollback().await;
         }
+        crate::evidence::record_scan(&transaction, id, SCAN_FAILED).await?;
+        let event = events::ScanFailed { file_id: id };
+        record(&self.outbox, &transaction, tenant, events::file_subject(id), &event).await?;
         transaction.commit().await
     }
 
@@ -427,12 +432,12 @@ fn v7_bound(at: Timestamp) -> Uuid {
 }
 
 /// Ghi event `event` trong `transaction`; người làm là hệ thống (job quét).
-async fn record(
+async fn record<E: autoxide_kernel::event::Event>(
     outbox: &Outbox,
     transaction: &TenantTx,
     tenant: &TenantContext,
     subject: Option<String>,
-    event: &events::FileInfected,
+    event: &E,
 ) -> Result<(), Error> {
     outbox.record(transaction, tenant, Actor::system(), subject, event).await
 }
@@ -474,14 +479,18 @@ pub(crate) fn ensure_cleared(id: Uuid, status: &str) -> Result<(), Error> {
 /// Chỉ người có `files.manage` xoá (vào thùng rác hay vĩnh viễn) được file nhiễm: nó nằm trong khu cách ly tới khi
 /// người quản lý xử lý, chủ file không tự xoá mất dấu được.
 pub(crate) fn ensure_removable(principal: &Principal, file: &FileRow) -> Result<(), Error> {
-    if file.scan_status == SCAN_INFECTED && !principal.has(&FILES_MANAGE) {
+    if file.scan_status != SCAN_INFECTED {
+        return Ok(());
+    }
+    if !principal.has(&FILES_MANAGE) {
         return Err(Error::conflict(
             "files.quarantined",
             "File `{id}` contains a virus and is quarantined: only someone with `files.manage` can delete it.",
         )
         .with_param("id", file.id));
     }
-    Ok(())
+    // Cả file của chính mình: xoá được là nhờ `files.manage`, nên cũng phải xác nhận lại khi quyền đó nhạy cảm.
+    principal.require(&FILES_MANAGE)
 }
 
 /// Chạy job [`SCAN_FILE`].

@@ -6,7 +6,8 @@
 //! cùng mã cũ; nhiều xã cũ gộp vào một xã mới thì có nhiều dòng cùng mã mới — quan hệ nhiều–nhiều nằm ở chính
 //! các dòng, không cần bảng nối.
 //!
-//! Nhập lại cùng nội dung (cùng SHA-256 của `mappings.csv`) không đổi gì. Nội dung khác thì THAY toàn bộ bảng của
+//! Nhập lại đúng nội dung đang dùng (cùng SHA-256 của `mappings.csv`) không đổi gì. Nội dung khác, kể cả của một file từng
+//! nhập rồi bị thay, thì THAY toàn bộ bảng của
 //! nước đó trong một transaction (bảng đổi là dữ liệu dẫn xuất từ một file, không có lịch sử từng dòng để giữ).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use autoxide_kernel::db::{Find, GlobalRead, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
-use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::time::{Date, Duration, Timestamp};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -62,7 +63,7 @@ pub(crate) struct MappingRow {
 /// Kết quả một lần nhập bảng đổi.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MappingImported {
-    /// `false`: nội dung này đã nhập trước đó, không đổi gì.
+    /// `false`: nội dung này đang được dùng, không đổi gì.
     pub changed: bool,
     pub rows: usize,
 }
@@ -305,17 +306,27 @@ pub(crate) fn mapping_not_found() -> Error {
 }
 
 impl AddressService {
-    /// Phiên bản bảng đổi của `country` cho `ETag`: đổi mỗi lần nhập nội dung mới.
+    /// Phiên bản bảng đổi của `country` cho `ETag`: đổi mỗi lần nhập nội dung mới. Đọc TRƯỚC dữ liệu: một lần nhập chen
+    /// giữa thì client giữ dữ liệu mới với `ETag` cũ và lần sau được trả lại đủ; đọc sau thì nó giữ dữ liệu cũ với `ETag`
+    /// mới và nhận 304 mãi.
     pub(crate) async fn mapping_version(&self, country: &str) -> Result<Option<String>, Error> {
-        Ok(self
-            .control
-            .read()
-            .find::<MappingSet>()
-            .filter(MappingSet::COUNTRY.eq(country.to_owned()))
-            .order_desc(MappingSet::IMPORTED_AT)
-            .one()
-            .await?
-            .map(|row| format!("\"{}\"", &row.sha256[..16.min(row.sha256.len())])))
+        let read = self.control.read();
+        let sets = read.find::<MappingSet>().filter(MappingSet::COUNTRY.eq(country.to_owned()));
+        let current = sets.order_desc(MappingSet::IMPORTED_AT).one().await?;
+        Ok(current.map(|row| format!("\"{}\"", &row.sha256[..16.min(row.sha256.len())])))
+    }
+
+    /// File bảng đổi đang dùng của `country` (nhập sau cùng), bản vừa commit: job tự nhập quyết theo nó.
+    pub(crate) async fn current_mapping(&self, country: &str) -> Result<Option<MappingSet>, Error> {
+        let read = self.control.read_latest();
+        let sets = read.find::<MappingSet>().filter(MappingSet::COUNTRY.eq(country.to_owned()));
+        sets.order_desc(MappingSet::IMPORTED_AT).one().await
+    }
+
+    /// Nội dung `sha256` (của `mappings.csv`) đã từng nhập, dù sau đó bị file khác thay.
+    pub(crate) async fn mapping_known(&self, sha256: &str) -> Result<bool, Error> {
+        let read = self.control.read_latest();
+        read.find::<MappingSet>().filter(MappingSet::SHA256.eq(sha256.to_owned())).exists().await
     }
 
     /// Một trang cặp (cũ, mới) khớp `filter`, theo thứ tự trong file nguồn; index `address_unit_mapping_*_idx`.
@@ -371,17 +382,29 @@ impl AddressService {
         sha256: &str,
     ) -> Result<MappingImported, Error> {
         check_manifest(manifest)?;
-        let control = &self.control;
-        if control
-            .read()
+        let country = manifest.country.as_str();
+        // Một transaction: người đọc không bao giờ thấy bảng đang nhập dở. Chỉ dòng ghi, không gọi mạng.
+        let transaction = self.control.begin_write().await?;
+        let newest = transaction
             .find::<MappingSet>()
-            .filter(MappingSet::SHA256.eq(sha256.to_owned()))
-            .exists()
-            .await?
-        {
+            .filter(MappingSet::COUNTRY.eq(country.to_owned()))
+            .order_desc(MappingSet::IMPORTED_AT)
+            .one()
+            .await?;
+        if newest.as_ref().is_some_and(|newest| newest.sha256 == sha256) {
+            transaction.rollback().await?;
             return Ok(MappingImported { changed: false, rows: rows.len() });
         }
-        let country = manifest.country.as_str();
+        // Bảng đang dùng là file nhập sau cùng: luôn đứng sau file trước, kể cả khi đồng hồ máy bị chỉnh lùi.
+        let now = Timestamp::now();
+        let imported_at =
+            newest.map_or(now, |newest| now.max(newest.imported_at + Duration::from_micros(1)));
+        // File từng nhập rồi bị thay: bỏ dòng cũ của nó (`sha256` không được trùng), ghi lại như một lần nhập mới.
+        transaction
+            .delete::<MappingSet>()
+            .filter(MappingSet::SHA256.eq(sha256.to_owned()))
+            .exec()
+            .await?;
         let set_id = Uuid::now_v7();
         let row_count = i32::try_from(rows.len()).map_err(Error::internal)?;
         let stored: Vec<Stored> = rows
@@ -407,8 +430,6 @@ impl AddressService {
                 })
             })
             .collect::<Result<_, Error>>()?;
-        // Một transaction: người đọc không bao giờ thấy bảng đang nhập dở. Chỉ dòng ghi, không gọi mạng.
-        let transaction = control.begin_write().await?;
         transaction
             .delete::<Stored>()
             .filter(Stored::COUNTRY.eq(country.to_owned()))
@@ -425,7 +446,7 @@ impl AddressService {
                 retrieved_on: manifest.retrieved_on.clone(),
                 sha256: sha256.to_owned(),
                 row_count,
-                imported_at: Timestamp::now(),
+                imported_at,
             })
             .exec()
             .await?;

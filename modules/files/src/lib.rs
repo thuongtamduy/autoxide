@@ -19,7 +19,9 @@ mod downloads;
 mod entity;
 mod events;
 mod evidence;
+mod figures;
 mod filter;
+mod find;
 mod http;
 mod import_source;
 mod keep;
@@ -225,6 +227,11 @@ impl Module for FilesModule {
         let trash = service.trash.clone();
         context.contribute::<dyn RelocationCheck>(Arc::new(relocation::FilesFollowRecords))?;
         context.usage_counter(&service::STORAGE_LIMIT, Arc::new(service::StorageCounter))?;
+        // Ô tìm chung (`GET /api/v1/kernel/find`) và trang tổng quan (`GET /api/v1/kernel/figures`).
+        context.contribute::<dyn autoxide_kernel::find::FinderSource>(Arc::new(find::Files))?;
+        context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
+            figures::FilesBlockedByScan,
+        ))?;
         let service = Arc::new(service);
         context.contribute::<dyn PersonalData>(service.clone())?;
         // Tài khoản bị xoá: xoá file của người đó.
@@ -356,7 +363,13 @@ mod list_tests;
 mod migration_tests;
 
 #[cfg(test)]
+mod quota_tests;
+
+#[cfg(test)]
 mod retention_tests;
+
+#[cfg(test)]
+mod step_up_tests;
 
 #[cfg(test)]
 mod tests;
