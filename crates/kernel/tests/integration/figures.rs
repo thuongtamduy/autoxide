@@ -227,13 +227,13 @@ async fn nguoi_mot_nhanh_khong_thay_so_cua_ca_khach() {
     .unwrap();
 }
 
-/// Gói không bật module nào ngoài `other`.
-struct NoShop;
+/// Gói chỉ bật module này.
+struct Only(&'static str);
 
 #[async_trait::async_trait]
-impl Entitlements for NoShop {
+impl Entitlements for Only {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(TenantEntitlements::default().enable_module("other")))
+        Ok(Arc::new(TenantEntitlements::default().enable_module(self.0)))
     }
 
     async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
@@ -255,18 +255,24 @@ impl Entitlements for NoShop {
 
 #[tokio::test]
 async fn module_goi_tat_khong_hien() {
-    TestDatabase::run(async |test| {
-        let asked = Asked::default();
-        let app = TestApp::builder(test)
-            .user("boss", 1, &["shop.read", "shop.audit"])
-            .provide::<dyn Entitlements>(Arc::new(NoShop))
-            .module(Shop(&[ORDERS, CASES], asked.clone()))
-            .build()
-            .await
-            .unwrap();
-        assert!(ids(&list(&app, "boss", "").await).is_empty());
-        assert!(asked.lock().unwrap().is_empty());
-    })
-    .await
-    .unwrap();
+    // Khách có tên: khách mặc định không chịu gói. Gói bật `shop` là mốc: cùng cách hỏi thì số có hiện.
+    for (plan, expected) in [("shop", vec!["shop.cases", "shop.orders"]), ("other", vec![])] {
+        TestDatabase::run(async |test| {
+            let asked = Asked::default();
+            let app = TestApp::builder(test)
+                .tenant("acme")
+                .user_in("acme", "boss", 1, &["shop.read", "shop.audit"])
+                .provide::<dyn Entitlements>(Arc::new(Only(plan)))
+                .module(Shop(&[ORDERS, CASES], asked.clone()))
+                .build()
+                .await
+                .unwrap();
+            let request = app.get("/api/v1/kernel/figures").token("boss");
+            let body = request.header("autoxide-tenant", "acme").send().await.unwrap().json();
+            assert_eq!(ids(&body), expected, "gói bật `{plan}`: {body}");
+            assert_eq!(asked.lock().unwrap().len(), expected.len());
+        })
+        .await
+        .unwrap();
+    }
 }
