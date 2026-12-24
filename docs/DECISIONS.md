@@ -186,7 +186,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     câu trả lời đã lưu có thể mang dữ liệu cá nhân nên cũng không quét, không mở ra.
 - **Số liệu tổng quan của module nền** (24/12/2026, do AI chọn): `privacy` (yêu cầu, sự cố chưa đóng), `organizations` (đơn vị chờ
   duyệt), `auth` (API key chờ duyệt), `notes` (ví dụ). Không cần: `address` (danh mục), `audit` (sổ ghi), `idempotency`
-  (bảng kỹ thuật), `mail` và `webhooks` (hàng đợi chờ máy, không chờ người). `files`, `notifications`: chưa xét.
+  (bảng kỹ thuật), `mail` và `webhooks` (hàng đợi chờ máy, không chờ người), `notifications` (mục dưới). `files`: chưa xét.
+- **Ô không cần của `mail`, `webhooks`, `notifications`** (24/12/2026, do AI chọn). Số liệu tổng quan: `notifications` không cần
+  vì tin chưa đọc là việc riêng của từng người và đã có `GET /notifications/me/inbox/unread-count`. Tìm kiếm chung: `mail`
+  (địa chỉ dội, nhật ký thư) và `notifications` (hộp thư riêng, nhật ký gửi) là dữ liệu cá nhân, chỉ xem ở danh sách có
+  permission riêng; `webhooks` có ít endpoint, danh sách của module là đủ. Nhập / xuất file: endpoint webhook mang secret,
+  sổ dội và nhật ký gửi do máy ghi, không phải thứ người dùng soạn hàng loạt; bản xuất dữ liệu khách đã gồm chúng. AI: chữ
+  của tin và thư do module gửi hay do người có quyền soạn mẫu, không phải nội dung người dùng đăng cho người khác xem.
 - **Phủ AI là việc bắt buộc khi làm module; bật là quyền của từng khách** (chủ dự án, 24/12/2026). Khách chưa bật thì phần AI
   nằm yên, mọi việc khác của module chạy đủ. Khách bật và gắn tài khoản của mình là dùng được ngay, cả với dữ liệu đã có,
   không phải viết thêm code. Có test cho cả hai trạng thái, và cho lúc nhà cung cấp lỗi (việc chính không hỏng theo).
@@ -2780,6 +2786,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chặn địa chỉ theo khách** sau `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT` (3) lần dội cứng, một khiếu nại spam hay chặn tay.
   Gửi tới địa chỉ chặn trả `Ok` nhưng bỏ thư, vì không được lộ địa chỉ nào bị chặn (vd qua quên mật khẩu). Chặn vì
   khiếu nại / chặn tay là lời từ chối nhận thư: giữ tới khi gỡ hay chủ dữ liệu xin xoá, không dọn theo hạn.
+  Địa chỉ đang chặn vì dội mà bị khiếu nại hay chặn tay thì lý do được nâng lên (event `mail.address_suppressed` ghi lại);
+  xoá tài khoản chỉ xoá dòng chưa chặn hay chặn vì dội, giữ dòng là lời từ chối (do AI chọn, 24/12/2026).
+  Vì: xoá dòng đó thì thư lại tới người đã từ chối (NĐ 91/2020/NĐ-CP Điều 13 khoản 4). Giữ địa chỉ thường, không
+  thay bằng mã băm: khoá băm suy từ `AUTOXIDE_SECRET_KEY`, xoay khoá là mất lời từ chối; chủ địa chỉ vẫn xin xoá được.
+- **Thư chờ gửi tới tài khoản đã xoá thì bỏ** (24/12/2026, do AI chọn): bộ gửi hỏi `Users` ngay trước khi gửi, chỉ với bản
+  `to` của thư mang `Mail::to_user`; tra lỗi thì thử lại, module `auth` tắt thì gửi như thường.
+- **SMTP riêng của khách hỏng thì phát `mail.smtp_failing`** (24/12/2026, do AI chọn) khi một thư tới lần thử 10 vì lỗi của máy chủ
+  (không phải lỗi người nhận hay greylisting) mà 15 phút qua không thư nào của khách gửi được; thiếu người gửi thì báo ngay.
+  Tối đa một lần mỗi 24 giờ mỗi lý do. SMTP chung hỏng là việc của người vận hành (số đo, log), không báo khách.
 - **Hạn mức gửi theo khách** (`Throttle`, phút + giờ): trần từ gói hay máy chủ, khách chỉ HẠ được; thư vượt mức chờ
   FIFO trong ngân sách của nó (thư tài khoản có ngân sách riêng, mục dưới).
 - **Nhật ký từng thư** (`mail_messages`) không lưu tiêu đề / thân; người nhận che bớt + HMAC khoá riêng từng khách.
@@ -3154,6 +3169,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   liên tục. Không dùng hàng đợi riêng mỗi endpoint hay `unique_key` (không giới hạn được số chạy cùng lúc). Giữ hợp
   đồng: thứ tự không hứa, chữ ký và `webhook-id` không đổi, hoãn không kéo dài lần gửi mãi — sắp hoãn mà đã quá cửa
   sổ thử (cửa sổ thử của mục "Thử lại 50 lần" + 15 phút, tính từ `retry_from`: tạo, gửi lại, mở lại) thì thành `failed` không gửi.
+- **Báo sớm endpoint hỏng:** `webhooks.endpoint_failing` khi 10 lần thử liên tiếp lỗi hay một lần gửi hỏng hẳn lúc endpoint còn
+  tốt, một lần cho tới khi có lần gửi thành công (24/12/2026, do AI chọn).
+  Vì: máy chủ chỉ tắt endpoint sau nhiều ngày; 10 lần ≈ 10–20 phút, đủ để không báo lỗi thoáng qua.
+- **Sửa, xoá endpoint khoá dòng khi đọc** (`for_update`), nên hai lần sửa cùng lúc không gửi header của địa chỉ cũ tới địa chỉ mới.
 - **Header tuỳ biến** lưu mã hoá như secret, API / event chỉ nêu tên. Đổi URL sang origin khác mà không khai lại thì
   header cũ bị bỏ, như trình duyệt bỏ `Authorization` khi chuyển origin.
 - **Thử lại 50 lần**, chờ 2^n giây trần 1 giờ, nhân jitter 0,5–1: danh nghĩa ≈ 39 giờ, trung bình ≈ 29 giờ
@@ -3359,9 +3378,22 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần —
   kể cả tin sự cố tự động gửi quản trị viên (`webhooks.endpoint_paused`, `files.file_infected`,
   `mail.address_suppressed` giao lại sau nâng cấp); gửi lại tới địa chỉ thô sau hạn lưu cũng gửi thêm một lần.
-- **Báo sự cố tới quản trị khách** (`webhooks.endpoint_paused`, `files.file_infected`, `mail.address_suppressed` →
-  `TenantAdmins`), vì không ai khác thấy chúng. File nhiễm là `security` (không tắt được); webhook tắt và địa chỉ bị chặn là
-  `transactional`. Gom bằng `dedupe_key` theo sự cố và khoảng thời gian tính từ `occurred_at` của event (không phải lúc
+- **Báo sự cố và việc chờ duyệt tới người phụ trách** (`modules/notifications/src/responsible.rs`; 24/12/2026, do AI chọn): người giữ
+  permission xử lý được việc đó, tại đơn vị của nó (giữ ở đơn vị cha cũng tính; việc chỉ xử lý được ở gốc thì tra ở gốc; role chờ duyệt chỉ tính
+  membership ở đơn vị đó hay trên nó, vì `auth` coi người nhánh khác duyệt là từ chối), trừ
+  người vừa làm việc đó; không tới được ai thì mọi quản trị viên. Tên permission viết thẳng như nhắc hạn `privacy.*`.
+  File nhiễm và địa chỉ bị chặn vẫn tới mọi quản trị viên. Bảng loại tin và người nhận: `docs/NOTIFICATIONS.md`.
+  Bảo mật (không tắt được): role chờ duyệt, sự cố dữ liệu cá nhân, file nhiễm, nhật ký kiểm toán hỏng; còn lại `transactional`.
+  SMTP riêng của khách hỏng thì không báo qua email, vì thư đi đúng máy chủ đang hỏng.
+  Việc chờ duyệt gộp một tin mỗi người mỗi giờ: nhập trăm đơn vị một lúc không thành trăm email.
+  Giới hạn: việc chờ duyệt phát sinh thêm trong cùng giờ không báo lại (câu chữ nói rõ; số còn chờ ở số liệu tổng quan).
+- **Chỉ nghe event có module khai** (`context.events().contains`): module nguồn tắt hay bản chưa có event đó thì loại tin nằm yên,
+  không chặn khởi động.
+- **Tắt một loại tin có hiệu lực cả với tin đang chờ** (24/12/2026, do AI chọn): lần gửi và bản gộp đọc lại lựa chọn ngay trước khi
+  gửi (`preference_off`); tin bảo mật không xét.
+- **Hạn lưu áp mọi kênh:** quá hạn thì xoá địa chỉ, tham số và link của tin ở nhật ký gửi, cả trong ứng dụng và push; gửi lại tin đã
+  xoá giá trị → 409 `notifications.message_expired`.
+- **Khoá gộp của tin sự cố.** Gom bằng `dedupe_key` theo sự cố và khoảng thời gian tính từ `occurred_at` của event (không phải lúc
   nhận, nên giao lại không gửi trùng): một tin mỗi endpoint mỗi ngày UTC; file nhiễm và địa chỉ bị chặn một tin mỗi khách
   mỗi giờ UTC (đợt tải lên hàng loạt hay gửi tới danh sách hỏng không thành hàng trăm tin; câu chữ nói rõ sự cố cùng giờ
   không báo lại). Tin chỉ mang ID, mã lý do, `scheme://host` của webhook, tên mối đe doạ (lọc ký tự) — không địa chỉ

@@ -9,6 +9,7 @@ use autoxide_kernel::mcp::{Deleted, Tool};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::version::IfMatch;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -174,6 +175,26 @@ pub(crate) struct UpdateEndpointInput {
     /// port: the headers are dropped.
     #[schema(write_only)]
     headers: Option<std::collections::BTreeMap<String, String>>,
+    /// The `version` of the endpoint you read. When given, the change is made only if nobody changed the endpoint
+    /// since (error `precondition_failed`: get it again and retry). `*` changes it whatever its version. Omit to
+    /// overwrite without checking.
+    version: Option<String>,
+}
+
+/// An endpoint to delete.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DeleteEndpointInput {
+    /// Id of the endpoint.
+    id: Uuid,
+    /// The `version` of the endpoint you read. When given, the endpoint is deleted only if nobody changed it since
+    /// (error `precondition_failed`).
+    version: Option<String>,
+}
+
+/// Phiên bản phải khớp từ tham số `version`: cùng cách đọc như header `If-Match` của REST; thiếu thì không kiểm.
+fn expected(version: Option<&str>) -> Result<Option<Timestamp>, Error> {
+    version.map_or(Ok(None), |version| IfMatch::from_value(version).expected())
 }
 
 impl From<UpdateEndpointInput> for UpdateEndpointRequest {
@@ -269,15 +290,22 @@ pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
             "update_endpoint",
             "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off \
              (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as \
-             they are. Changing `url` or `events`, or turning it on, needs a recent sign-in (error \
+             they are. Send the `version` you read so that you do not overwrite a change someone else made since \
+             (`precondition_failed`). Changing `url` or `events`, or turning it on, needs a recent sign-in (error \
              `step_up_required`) and the `stream_permission` of every event it receives. Never shows the secret.",
             move |tenant: TenantContext, principal: Principal, input: UpdateEndpointInput| {
                 let service = update.clone();
                 async move {
-                    let id = input.id;
-                    let endpoint =
-                        update_endpoint_for(&service, &tenant, &principal, id, input.into(), None)
-                            .await?;
+                    let (id, expected) = (input.id, expected(input.version.as_deref())?);
+                    let endpoint = update_endpoint_for(
+                        &service,
+                        &tenant,
+                        &principal,
+                        id,
+                        input.into(),
+                        expected,
+                    )
+                    .await?;
                     Ok::<EndpointResponse, Error>(endpoint.into())
                 }
             },
@@ -288,10 +316,11 @@ pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
             "delete_endpoint",
             "Delete a webhook endpoint and its delivery history; pending retries are dropped. Cannot be undone. An AI agent needs a person's approval first \
              (error `approval_required`: ask for it with `DELETE /api/v1/webhooks/{id}`).",
-            move |tenant: TenantContext, principal: Principal, input: EndpointInput| {
+            move |tenant: TenantContext, principal: Principal, input: DeleteEndpointInput| {
                 let service = delete.clone();
                 async move {
-                    service.delete(&tenant, &principal, input.id).await?;
+                    let expected = expected(input.version.as_deref())?;
+                    service.delete(&tenant, &principal, input.id, expected).await?;
                     Ok::<Deleted, Error>(Deleted::new(input.id))
                 }
             },

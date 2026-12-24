@@ -2850,6 +2850,11 @@ type EndpointResponse {
 	paused_reason: String
 	updated_at: String
 	url: String
+	"""
+	Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+	(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.
+	"""
+	version: String
 }
 
 """
@@ -8467,8 +8472,8 @@ type Mutation {
 	
 	Requires `mail.bounces.manage`. New mail to the address is not sent (each skipped mail is
 	counted on the record), until the address is released (`POST /bounces/{id}/release`). Use it
-	when the owner of an address asks for no more mail from this tenant. Suppressing an address that
-	is already suppressed changes nothing and keeps its reason.
+	when the owner of an address asks for no more mail from this tenant. An address suppressed for bounces gets the reason
+	`manual` (it is then kept suppressed until released); one suppressed by hand or after a complaint does not change.
 	
 	REST: `POST /api/v1/mail/bounces/suppress`. Permission: `mail.bounces.manage`.
 	"""
@@ -8580,6 +8585,10 @@ type Mutation {
 		`en` or `vi`.
 		"""
 		locale: String!,
+		"""
+		The `ETag` of the draft you read. When given, the draft is thrown away only if nobody saved it since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -8944,6 +8953,10 @@ type Mutation {
 		`en` or `vi`.
 		"""
 		locale: String!,
+		"""
+		The `live_etag` of the version in use (`GET …/versions`), or the `ETag` answered when it was published. When given, it stops being used only if it is still the one in use; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -10083,6 +10096,10 @@ type Mutation {
 		Id of the endpoint.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the endpoint is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -11285,6 +11302,11 @@ type NotificationTemplateDraft {
 	short: String
 	subject: String
 	updated_at: String
+	"""
+	Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`
+	(MCP tool) or `If-Match` (REST) when throwing the draft away.
+	"""
+	version: String
 }
 
 """
@@ -11404,6 +11426,11 @@ type NotificationTemplateVersion {
 	This version is the one in use.
 	"""
 	live: Boolean
+	"""
+	With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time
+	a version is published or used again. `null` on the other versions.
+	"""
+	live_etag: String
 	locale: String
 	published_at: String
 	short: String

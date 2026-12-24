@@ -20,10 +20,10 @@ use crate::service::NotificationsService;
 use autoxide_kernel::module::{Manifest, Module};
 
 /// Module giả `name`: chỉ khai `events` và bảng event của nó.
-struct Emitter {
-    name: &'static str,
-    events: Vec<EventInfo>,
-    permissions: Vec<Permission>,
+pub(super) struct Emitter {
+    pub(super) name: &'static str,
+    pub(super) events: Vec<EventInfo>,
+    pub(super) permissions: Vec<Permission>,
 }
 
 impl Module for Emitter {

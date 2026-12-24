@@ -4,11 +4,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use autoxide_auth::api::Users;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, Outbox};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::mail::DELIVERY_FAILED;
+use autoxide_kernel::module::Later;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSettings};
 use autoxide_kernel::unstable::job::Deferred;
 use lettre::Address;
@@ -19,6 +21,7 @@ use crate::attachments::{Attachments, LoadError, Loaded};
 use crate::bounces::Bounces;
 use crate::compose::compose;
 use crate::messages::{MessageLog, Status};
+use crate::outage::{Outages, UNREACHABLE};
 use crate::rate::SendRate;
 use crate::recheck::{Answer, Rechecks, SENDER_ABSENT};
 use crate::service::SendMail;
@@ -91,6 +94,10 @@ pub(crate) struct Sender {
     messages: Arc<MessageLog>,
     /// Đọc đính kèm lúc gửi, bằng quyền hiện tại của người gửi.
     attachments: Arc<Attachments>,
+    /// Module tài khoản (`auth` đăng ký sau `mail`): thư đang chờ tới tài khoản đã xoá thì bỏ.
+    users: Later<dyn Users>,
+    /// Báo khi SMTP riêng của khách hỏng liên tục.
+    outages: Outages,
     /// Kết nối SMTP riêng của khách, theo khách: dựng một lần (đã phân giải IP), dùng lại (pool của lettre) tới hết
     /// [`TENANT_TRANSPORT_TTL`]. Mục quá hạn được gỡ mỗi lần thêm mục mới, để kết nối (kèm thông tin đăng nhập) của
     /// URL cũ hay khách đã xoá không nằm lại trong bộ nhớ.
@@ -99,7 +106,7 @@ pub(crate) struct Sender {
 
 impl Sender {
     /// `server`: đường gửi, người gửi và envelope sender (`AUTOXIDE_MAIL_RETURN_PATH`) của máy chủ (khi khách không
-    /// đặt SMTP riêng). `records`: nhật ký thư, bộ đọc đính kèm và chỗ hỏi lại module gửi.
+    /// đặt SMTP riêng). `records`: nhật ký thư, bộ đọc đính kèm, chỗ hỏi lại module gửi và danh bạ tài khoản.
     pub(crate) fn new(
         server: (Arc<Transport>, Mailbox, Option<Address>),
         outbox: Outbox,
@@ -107,11 +114,12 @@ impl Sender {
         bounces: Arc<Bounces>,
         allow_private_networks: bool,
         rate: Arc<SendRate>,
-        records: (Arc<MessageLog>, Arc<Attachments>, Rechecks),
-    ) -> Self {
+        records: (Arc<MessageLog>, Arc<Attachments>, Rechecks, Later<dyn Users>),
+    ) -> Result<Self, Error> {
         let (transport, from, return_path) = server;
-        let (messages, attachments, rechecks) = records;
-        Sender {
+        let (messages, attachments, rechecks, users) = records;
+        let outages = Outages::new(outbox.clone(), messages.clone())?;
+        Ok(Sender {
             transport,
             from,
             return_path,
@@ -123,8 +131,10 @@ impl Sender {
             rechecks,
             messages,
             attachments,
+            users,
+            outages,
             tenant_transports: Mutex::new(HashMap::new()),
-        }
+        })
     }
 
     /// Đường gửi của `tenant`: của riêng khách khi đã đặt, không thì của máy chủ. Khách đặt máy chủ SMTP riêng mà
@@ -252,6 +262,16 @@ impl Sender {
         tenant: &TenantContext,
         mail: SendMail,
     ) -> Result<(), Error> {
+        // Tài khoản nhận bị xoá trong lúc thư chờ (hạn mức, máy chủ SMTP hỏng): không gửi, không ghi gì — dòng nhật ký của
+        // thư đã bị xoá cùng tài khoản (`erasure.rs`). `Users::find` đọc bản vừa commit, nên đúng cả khi event xoá chưa tới.
+        if let Some(user) = mail.to_user
+            && let Some(users) = self.users.get()?
+            && users.find(tenant, user).await?.is_none()
+        {
+            tracing::info!(job_id = %job.id, "mail not sent: the account it goes to no longer exists");
+            metrics::counter!("mail_account_gone_total").increment(1);
+            return Ok(());
+        }
         let to: Mailbox = mail.to.parse().map_err(|error| {
             Error::internal(format!("the recipient address is invalid: {error}"))
         })?;
@@ -287,11 +307,21 @@ impl Sender {
                     autoxide_kernel::unstable::connections::ConnectionStatus
                         .record(tenant, CONNECTION, Some("`mail.connection.smtp.from` is not set"))
                         .await;
+                    // Thư mất ngay, không thử lại: báo từ thư đầu tiên.
+                    self.outages
+                        .tell(tenant, SENDER_MISSING, "`mail.connection.smtp.from` is not set")
+                        .await;
                 }
                 self.fail(tenant, job.id, mail.private, SENDER_MISSING).await;
                 return Ok(());
             }
-            Err(error) => return Err(error),
+            // Máy chủ SMTP riêng của khách không phân giải được, hay địa chỉ không còn được phép: thử lại theo job queue.
+            Err(error) => {
+                if !mail.private && error.code() == UNREACHABLE {
+                    self.outages.failed(tenant, job.attempt, &error.message()).await;
+                }
+                return Err(error);
+            }
         };
         // Module gửi nói thư không còn được muốn gửi nữa (người nhận đã từ chối: phải ngừng ngay, NĐ 91/2020/NĐ-CP Điều 13
         // khoản 4, Điều 20 khoản 3). Hỏi trước hạn mức: thư đã rút không tốn lượt của thư còn cần gửi.
@@ -341,6 +371,8 @@ impl Sender {
         // của mọi khách, gán được về đúng khách và đúng thư (`bounces/feedback.rs`).
         let token =
             mail.message_id.map(|id| autoxide_kernel::tenancy::link_token(tenant, &id.to_string()));
+        // Thư thường đi qua máy chủ SMTP riêng của khách (không phải đường chung của máy chủ).
+        let own_server = !mail.private && !Arc::ptr_eq(&route.transport, &self.transport);
         let message = compose(&mail, token, (route.from, route.envelope_from), to, rcpt, loaded)?;
         // Hỏi lại lần nữa, sát lúc trao thư: lấy lượt ghi vào database (trên SQLite có thể chờ đúng transaction đang ghi lời từ
         // chối), đọc đính kèm có thể mất nhiều giây — lời từ chối commit trong lúc đó vẫn phải kịp.
@@ -359,6 +391,9 @@ impl Sender {
         let delivery = match delivered {
             Ok(delivery) => delivery,
             Err(failed) => {
+                if own_server && failed.server {
+                    self.outages.failed(tenant, job.attempt, &failed.public).await;
+                }
                 // Lỗi tạm thời (job thử lại): thư từng chờ hạn mức thì không còn "đang chờ hạn mức" nữa.
                 self.note(tenant, job.id, mail.private, Status::Queued, None).await;
                 return Err(*failed.error);

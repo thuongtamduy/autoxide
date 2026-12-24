@@ -349,6 +349,174 @@ pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
     ),
 ).server_only();
 
+/// Lượt nhập file người này bấm đã xong (`crate::kernel_events`).
+pub(crate) const IMPORT_FINISHED: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp],
+    NotificationTemplate::new(
+        "notifications.import_finished",
+        "Import finished: {importer}",
+        "The import you started ({importer}) has finished: {read} rows read, {valid} valid, {failed} with errors, {written} written (a trial run writes nothing). Open it in the imports list to see the errors.",
+        "Import finished: {importer}",
+    ),
+).server_only();
+
+/// Lượt nhập file người này bấm bị hỏng giữa chừng.
+pub(crate) const IMPORT_FAILED: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp],
+    NotificationTemplate::new(
+        "notifications.import_failed",
+        "Import failed: {importer}",
+        "The import you started ({importer}) failed ({error}) after {written} rows were written. Open it in the imports list, fix the cause, then import again.",
+        "Import failed: {importer}",
+    ),
+).server_only();
+
+/// Bản xuất file người này bấm đã xong, tải được.
+pub(crate) const EXPORT_FINISHED: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp],
+    NotificationTemplate::new(
+        "notifications.export_finished",
+        "Export ready: {exporter}",
+        "The export you started ({exporter}) is ready with {rows} rows. Download the file from the exports list before it is deleted.",
+        "Export ready: {exporter}",
+    ),
+).server_only();
+
+/// Bản xuất file người này bấm bị hỏng.
+pub(crate) const EXPORT_FAILED: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp],
+    NotificationTemplate::new(
+        "notifications.export_failed",
+        "Export failed: {exporter}",
+        "The export you started ({exporter}) failed ({error}). Open it in the exports list, then start it again.",
+        "Export failed: {exporter}",
+    ),
+).server_only();
+
+/// Ai đó xin bật tạm một role cần duyệt (`crate::approval_notices`). Bảo mật: yêu cầu hết hạn nếu không ai thấy.
+pub(crate) const ROLE_ACTIVATION_REQUESTED: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.role_activation_requested",
+        "A role waits for your approval",
+        "Someone asks to turn on the role \"{role}\" for {minutes} minutes. Approve or reject it in the approval requests (request {request}); if nobody decides, the request lapses. The same person asking for the same role again within the hour is not announced again.",
+        "Role approval needed",
+    ),
+).server_only();
+
+/// Một API key mới chờ duyệt (khách bật `auth.api_keys.require_approval`).
+pub(crate) const API_KEY_PENDING: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.api_key_pending",
+        "An API key waits for your approval",
+        "A new API key ({prefix}) does not work until someone approves it. Approve or revoke it in the API keys list. Other keys the same person creates in the same hour are not announced again; look for keys that wait for approval.",
+        "API key approval needed",
+    ),
+).server_only();
+
+/// Một đơn vị mới chờ duyệt.
+pub(crate) const UNIT_PENDING: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.unit_pending",
+        "An organization unit waits for your approval",
+        "The new unit \"{unit}\" cannot be used until someone approves it. Approve it in the organization units. Other units created in the same hour are not announced again; look for units that wait for approval.",
+        "Unit approval needed",
+    ),
+).server_only();
+
+/// Một yêu cầu của chủ thể dữ liệu vừa giao cho người này.
+pub(crate) const PRIVACY_REQUEST_ASSIGNED: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_request_assigned",
+        "A data subject request was assigned to you",
+        "You are now in charge of a data subject request (request {request}). It must be handled by {due_at} (UTC), the deadline set by the personal data protection law. Open it in the data subject requests.",
+        "Data request assigned to you",
+    ),
+).server_only();
+
+/// Vừa ghi một sự cố dữ liệu cá nhân (`crate::incidents`).
+pub(crate) const PRIVACY_BREACH_RECORDED: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_breach_recorded",
+        "A personal data breach was recorded",
+        "A personal data breach was recorded in the breach register (breach {breach}). The notification to the authority that the law requires is due by {due_at} (UTC). Open the breach, check what must be reported and record each notification sent.",
+        "Personal data breach recorded",
+    ),
+).server_only();
+
+/// Các lần gửi tới một webhook endpoint bắt đầu hỏng (module `webhooks`): báo trước khi máy chủ phải tắt nó.
+pub(crate) const WEBHOOK_FAILING: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.webhook_failing",
+        "Deliveries to a webhook endpoint are failing",
+        "The webhook endpoint {endpoint} ({origin}) does not accept deliveries. The server keeps trying, and turns the endpoint off if nothing succeeds for days. Check the receiving side and the delivery log in the webhook settings.",
+        "Webhook deliveries are failing",
+    ),
+).server_only();
+
+/// Máy quét virus không kiểm được một file (module `files`).
+pub(crate) const FILE_SCAN_FAILED: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.file_scan_failed",
+        "An uploaded file could not be checked for malware",
+        "The virus scanner could not check an uploaded file (file {file}). It cannot be downloaded until a scan clears it. Make sure the scanner works, then scan the file again from the files list. Other files in the same hour are not announced again; look for files whose scan failed.",
+        "A file could not be scanned",
+    ),
+).server_only();
+
+/// Máy chủ SMTP riêng của khách hỏng liên tục (module `mail`). KHÔNG có kênh email: thư đi đúng máy chủ đang hỏng.
+pub(crate) const MAIL_SERVER_FAILING: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp, Channel::WebPush, Channel::MobilePush],
+    NotificationTemplate::new(
+        "notifications.mail_server_failing",
+        "Your mail server does not send mail",
+        "Mail of this workspace cannot go out through its own SMTP server: {error}. Waiting mail is tried again for a few days, then lost; without a sender address it is lost at once. Check the mail connection in the settings and test it.",
+        "Your mail server is failing",
+    ),
+).server_only();
+
+/// Một tên miền của khách thôi dùng được.
+pub(crate) const DOMAIN_FAILED: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.domain_failed",
+        "A domain of this workspace stopped working",
+        "The domain {domain} is not verified: its DNS record is missing or was never found, so requests to it no longer reach this workspace. Restore the DNS record shown in the domain settings, then check the domain again.",
+        "Domain {domain} stopped working",
+    ),
+).server_only();
+
+/// Nhật ký kiểm toán của khách không còn khớp chữ ký (module `audit`). Bảo mật: không tắt được.
+pub(crate) const AUDIT_CHAIN_BROKEN: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.audit_chain_broken",
+        "The audit log does not verify",
+        "The audit log of this workspace no longer matches its signatures: an entry may have been changed or removed outside the application. Run the audit verification to find the first broken entry, keep the log as evidence and investigate before anything else.",
+        "The audit log does not verify",
+    ),
+).server_only();
+
 /// Loại tin `privacy` gửi tới địa chỉ thô của người không tài khoản / người giám hộ (kết quả yêu cầu, link yêu cầu, xác
 /// nhận địa chỉ): không ghi dòng nhật ký gửi, đi thẳng sang `mail` dạng người nhận riêng tư (`crate::private_mail`).
 pub(crate) const PRIVATE_ADDRESS_KINDS: [NotificationKind; 8] = [
@@ -370,7 +538,7 @@ pub(crate) fn is_private_address_kind(kind: &str) -> bool {
 /// Mọi loại `notifications` tự khai (`Module::start` khai đúng danh sách này). Mọi loại đều chỉ máy chủ gửi
 /// (`server_only`): câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa đổi…", lời nền tảng), nên người giữ
 /// `notifications.send` gửi tay được thì giả được tin hệ thống kèm link lừa đảo tới bất kỳ ai.
-pub(crate) const BUILT_IN: [NotificationKind; 24] = [
+pub(crate) const BUILT_IN: [NotificationKind; 38] = [
     PLATFORM_NOTICE,
     PLATFORM_SECURITY_NOTICE,
     JOB_FINISHED,
@@ -395,6 +563,20 @@ pub(crate) const BUILT_IN: [NotificationKind; 24] = [
     WEBHOOK_PAUSED,
     FILE_INFECTED,
     MAIL_SUPPRESSED,
+    IMPORT_FINISHED,
+    IMPORT_FAILED,
+    EXPORT_FINISHED,
+    EXPORT_FAILED,
+    ROLE_ACTIVATION_REQUESTED,
+    API_KEY_PENDING,
+    UNIT_PENDING,
+    PRIVACY_REQUEST_ASSIGNED,
+    PRIVACY_BREACH_RECORDED,
+    WEBHOOK_FAILING,
+    FILE_SCAN_FAILED,
+    MAIL_SERVER_FAILING,
+    DOMAIN_FAILED,
+    AUDIT_CHAIN_BROKEN,
 ];
 
 /// Lỗi trường `kind` khi gửi tay một loại chỉ máy chủ gửi.

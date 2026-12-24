@@ -11,6 +11,7 @@
 //! - Thông báo của nền tảng tới quản trị viên mọi khách.
 
 pub mod api;
+mod approval_notices;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;
 mod branding;
@@ -52,6 +53,7 @@ mod provider;
 mod purge;
 mod recipients;
 mod registry;
+mod responsible;
 mod revoked_access;
 mod sandbox;
 mod schedule;
@@ -254,6 +256,10 @@ impl Module for NotificationsModule {
             platform::PlatformNoticeJob::KIND,
             Arc::new(platform::PlatformNoticeRunner(service.clone())),
         ))?;
+        context.job(JobRegistration::new(
+            platform::TenantNoticeJob::KIND,
+            Arc::new(platform::TenantNoticeRunner(service.clone())),
+        ))?;
         // Kernel có event job xong / ghi chú: báo người yêu cầu, người được nhắc.
         if context.events().contains(kernel_events::JOB_FINISHED) {
             let listener = Arc::new(kernel_events::KernelListener(service.clone()));
@@ -321,7 +327,34 @@ impl Module for NotificationsModule {
                 }),
             ))?;
         }
-        // Sự cố webhook / file / mail: báo mọi quản trị viên của khách (`crate::incidents`).
+        // Lượt nhập / xuất file xong hay hỏng: báo người bấm.
+        for name in [kernel_events::IMPORT_FINISHED, kernel_events::EXPORT_FINISHED] {
+            if context.events().contains(name) {
+                context.subscribe(Subscription::new(
+                    name,
+                    Arc::new(kernel_events::FileRunListener(service.clone())),
+                ))?;
+            }
+        }
+        // Role, API key, đơn vị chờ duyệt: báo người duyệt được (`crate::approval_notices`).
+        for name in approval_notices::ALL {
+            if context.events().contains(name) {
+                context.subscribe(Subscription::new(
+                    name,
+                    Arc::new(approval_notices::ApprovalListener(service.clone())),
+                ))?;
+            }
+        }
+        // Yêu cầu của chủ thể dữ liệu vừa giao (module `privacy`): báo người được giao.
+        for name in [listeners::REQUEST_SUBMITTED, listeners::REQUEST_UPDATED] {
+            if context.events().contains(name) {
+                context.subscribe(Subscription::new(
+                    name,
+                    Arc::new(listeners::PrivacyRequestAssignedListener(service.clone())),
+                ))?;
+            }
+        }
+        // Sự cố webhook / file / mail / tên miền / nhật ký / dữ liệu cá nhân: báo người phụ trách (`crate::incidents`).
         for name in incidents::ALL {
             if context.events().contains(name) {
                 context.subscribe(Subscription::new(
@@ -421,6 +454,7 @@ fn relocation() -> autoxide_kernel::tenancy::Relocation {
             group::GroupSend::KIND,
             group_units::UnitsSend::KIND,
             platform::PlatformNoticeJob::KIND,
+            platform::TenantNoticeJob::KIND,
         ])
         // Trình duyệt và máy nhận thông báo đẩy: tách thì ở lại khách nguồn. Gộp thì không sang — tài khoản hai khách
         // cùng có sẽ nhận thêm một nơi giao thông báo của khách nhận. Phiên đăng nhập cũng không sang: người dùng đăng

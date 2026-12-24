@@ -223,7 +223,7 @@ async fn lich_su_tung_lan_thu() {
         assert!(find_delivery(&setup.database, delivery.id).await.unwrap().is_some());
 
         // Xoá endpoint: lần gửi và lần thử đi theo (khoá ngoại `ON DELETE CASCADE`).
-        setup.service.delete(&setup.tenant, &admin(), id).await.unwrap();
+        setup.service.delete(&setup.tenant, &admin(), id, None).await.unwrap();
         assert!(attempts(&setup.database).await.is_empty());
     })
     .await

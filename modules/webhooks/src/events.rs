@@ -22,6 +22,12 @@ pub(crate) const ENDPOINT_PAUSED: EventInfo = EventInfo::of::<EndpointPaused>(
      `webhooks.manage` turns it on again.",
 )
 .about_unit();
+pub(crate) const ENDPOINT_FAILING: EventInfo = EventInfo::of::<EndpointFailing>(
+    "Deliveries to a webhook endpoint started to fail: 10 attempts in a row got no 2xx answer, or one delivery failed \
+     for good. Recorded once, until a delivery succeeds or someone changes the endpoint. The server keeps retrying and \
+     turns the endpoint off (`webhooks.endpoint_paused`) only when nothing succeeds for days.",
+)
+.about_unit();
 pub(crate) const DELIVERY_REDELIVERED: EventInfo =
     EventInfo::of::<DeliveryRedelivered>("A webhook delivery was sent again by hand.").about_unit();
 pub(crate) const DELIVERIES_RECOVERED: EventInfo = EventInfo::of::<DeliveriesRecovered>(
@@ -138,6 +144,27 @@ pub(crate) struct EndpointUpdated(pub Change<EndpointChange>);
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct EndpointDeleted(pub Change<EndpointSnapshot>);
 
+/// A webhook endpoint whose deliveries fail, as `webhooks.endpoint_failing` tells it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct FailingEndpoint {
+    pub endpoint_id: Uuid,
+    /// The address's origin only (`scheme://host[:port]`), without path, query or credentials.
+    pub url: String,
+    /// Attempts in a row (of every delivery to it) that got no 2xx answer; `0` when the server refused to send (an
+    /// address inside a private network).
+    pub failures: i32,
+    /// The endpoint's unit; `null`: an endpoint of the whole tenant.
+    pub org_id: Option<Uuid>,
+}
+
+/// Payload of `webhooks.endpoint_failing`: `after` tells which endpoint fails.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct EndpointFailing(pub Change<FailingEndpoint>);
+
+impl Event for EndpointFailing {
+    const NAME: &'static str = "webhooks.endpoint_failing";
+}
+
 /// Payload of `webhooks.endpoint_paused`: the endpoint before and after the server turned it off.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct EndpointPaused(pub Change<EndpointSnapshot>);
@@ -179,6 +206,7 @@ pub(crate) fn all() -> Vec<EventInfo> {
         ENDPOINT_CREATED,
         ENDPOINT_UPDATED,
         ENDPOINT_DELETED,
+        ENDPOINT_FAILING,
         ENDPOINT_PAUSED,
         DELIVERY_REDELIVERED,
         DELIVERIES_RECOVERED,

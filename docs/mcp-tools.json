@@ -36998,7 +36998,7 @@
       "description": "Throw the draft of a notification template away; the published version, if any, stays in use. An AI agent is refused here: ask for a person's approval with `DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "Which template: kind, channel and language.",
+        "description": "Which draft to throw away.",
         "maxProperties": 1000,
         "properties": {
           "channel": {
@@ -37012,6 +37012,13 @@
           "locale": {
             "description": "`en` or `vi`.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the draft you read. When given, the draft is thrown away only if nobody saved it since (error\n`precondition_failed`).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -37440,6 +37447,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`\n(MCP tool) or `If-Match` (REST) when throwing the draft away.",
+                "example": "1795000000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -37449,7 +37461,8 @@
               "subject",
               "body_text",
               "short",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -38675,6 +38688,14 @@
               "live": {
                 "description": "This version is the one in use.",
                 "type": "boolean"
+              },
+              "live_etag": {
+                "description": "With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time\na version is published or used again. `null` on the other versions.",
+                "example": "\"1795000000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "locale": {
                 "type": "string"
@@ -40345,6 +40366,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`\n(MCP tool) or `If-Match` (REST) when throwing the draft away.",
+                "example": "1795000000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -40354,7 +40380,8 @@
               "subject",
               "body_text",
               "short",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -54757,6 +54784,11 @@
               "url": {
                 "example": "https://example.com/hooks/autoxide",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\n(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.",
+                "example": "1795000000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -54766,7 +54798,8 @@
               "events",
               "header_names",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -54864,13 +54897,20 @@
       "description": "Delete a webhook endpoint and its delivery history; pending retries are dropped. Cannot be undone. An AI agent needs a person's approval first (error `approval_required`: ask for it with `DELETE /api/v1/webhooks/{id}`).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "One endpoint.",
+        "description": "An endpoint to delete.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the endpoint.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the endpoint you read. When given, the endpoint is deleted only if nobody changed it since\n(error `precondition_failed`).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -55206,6 +55246,11 @@
               "url": {
                 "example": "https://example.com/hooks/autoxide",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\n(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.",
+                "example": "1795000000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -55215,7 +55260,8 @@
               "events",
               "header_names",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -55845,6 +55891,11 @@
               "url": {
                 "example": "https://example.com/hooks/autoxide",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\n(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.",
+                "example": "1795000000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -55854,7 +55905,8 @@
               "events",
               "header_names",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -56573,7 +56625,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as they are. Changing `url` or `events`, or turning it on, needs a recent sign-in (error `step_up_required`) and the `stream_permission` of every event it receives. Never shows the secret.",
+      "description": "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as they are. Send the `version` you read so that you do not overwrite a change someone else made since (`precondition_failed`). Changing `url` or `events`, or turning it on, needs a recent sign-in (error `step_up_required`) and the `stream_permission` of every event it receives. Never shows the secret.",
       "input_schema": {
         "additionalProperties": false,
         "description": "An endpoint to change: omitted fields stay as they are.",
@@ -56627,6 +56679,13 @@
           },
           "url": {
             "description": "New address: an `https://` address, up to 2048 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "The `version` of the endpoint you read. When given, the change is made only if nobody changed the endpoint\nsince (error `precondition_failed`: get it again and retry). `*` changes it whatever its version. Omit to\noverwrite without checking.",
             "type": [
               "string",
               "null"
@@ -56765,6 +56824,11 @@
               "url": {
                 "example": "https://example.com/hooks/autoxide",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\n(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.",
+                "example": "1795000000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -56774,7 +56838,8 @@
               "events",
               "header_names",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }

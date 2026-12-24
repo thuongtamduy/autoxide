@@ -52,7 +52,8 @@ kinds cannot require consent; plain transactional kinds never ask.
 3. One message per channel goes to the send log with a delivery job, in one transaction. The same kind, recipient and `dedupe_key`
    returns the same messages and sends nothing new: retry safely. The same key to another recipient is a new
    notification (`tenant_admins` counts as its own recipient).
-4. The job re-reads the message, renders it (tenant template, else translation, else English) and hands it to the
+4. The job re-reads the message, skips it (`preference_off`) when the person has turned that kind off since (security
+   ignores this; a digest leaves such kinds out), renders it (tenant template, else translation, else English) and hands it to the
    provider (for email, handing it to `mail`, which then retries delivery itself for days). Temporary errors retry
    with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
    mark it `failed` with an `error_code`; `POST /messages/{id}/retry` sends it again.
@@ -171,7 +172,8 @@ each filter `status`, `kind`, `channel`, `user_id` alone follows its own index, 
 their own and read more rows), `POST /messages/{id}/retry` (`notifications.send` and `notifications.messages.read`, plus
 `notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`). `POST /platform-notices` (`notifications.platform_notices.send`,
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
-never twice; `category` `transactional` (admins may turn it off) or `security`.
+never twice; a tenant that cannot be reached for the moment (maintenance, its
+database) gets its own job, retried for days, without holding back the others; `category` `transactional` (admins may turn it off) or `security`.
 
 ### Sending to a group
 
@@ -246,20 +248,38 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | Event | Kind | Who gets it | Channels |
 |---|---|---|---|
 | `kernel.job_finished` | `notifications.job_finished` | the person who asked for the job | in-app |
+| `kernel.import_finished` | `notifications.import_finished` / `_failed` | the person who started the import (`requested_by`; none: nobody) | in-app |
+| `kernel.export_finished` | `notifications.export_finished` / `_failed` | the person who started the export (`requested_by`; none: nobody) | in-app |
+| `auth.role_activation_requested` | `notifications.role_activation_requested` | holders of `auth.roles.manage` through a membership at the unit of the request or above it, except the person asking (once per person asking, role, unit and UTC hour) | in-app, email |
+| `auth.api_key_created` (waiting for approval) | `notifications.api_key_pending` | holders of `auth.api_keys.approve`, except the person who created it (once per owner and UTC hour) | in-app, email |
+| `organizations.unit_created` (waiting for approval) | `notifications.unit_pending` | holders of `organizations.units.manage` at that unit, except the person who created it (once per recipient and UTC hour) | in-app, email |
 | `auth.emergency_sign_in` | `notifications.emergency_sign_in` | every admin of the tenant | in-app, email |
 | `auth.password_changed` | `notifications.password_changed` | the account owner (skipped when the account is deleted) | email |
 | `auth.support_access_requested` | `notifications.support_access_requested` | holders of `auth.support_access.approve` through a root membership, else every admin (once per request) | in-app, email |
+| `privacy.request_submitted`, `privacy.request_updated` (a new person in charge) | `notifications.privacy_request_assigned` | the person now in charge, unless they took it themselves | in-app, email |
 | `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | holders of `privacy.requests.manage` through a root membership, else every admin | in-app, email |
 | `privacy.request_outcome` | `notifications.privacy_outcome_extended` / `_completed` / `_rejected` | the data subject with an account; a person without an account and a parent or guardian who made the request, at the address left with the request (asked from `privacy`'s `OutcomeRecipients` when sending, once per request and outcome — for an address without an account, once within a day; nothing is kept in the send log). The reason or grounds stay in the request, not in the message | in-app, email |
 | `privacy.dossier_deadline` | `notifications.privacy_dossier_due_soon` / `_overdue` | holders of `privacy.dossiers.manage` through a root membership, else every admin | in-app, email |
 | `privacy.request_link_requested` | `notifications.privacy_request_link` (the tenant set the page `privacy.link.subject_request`) / `notifications.privacy_request_token`; `notifications.privacy_request_none` when the address matched no data subject (so a matched and an unmatched ask leave the same traces) | the address the person typed, from `privacy`'s `RequestLinks` (once per ask; nothing is kept in the send log) | email |
 | `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | holders of `privacy.breaches.manage` through a root membership, else every admin | in-app, email |
-| `webhooks.endpoint_paused` | `notifications.webhook_paused` | every admin of the tenant (once per endpoint per UTC day) | in-app, email |
+| `privacy.breach_recorded` | `notifications.privacy_breach_recorded` | holders of `privacy.breaches.manage` through a root membership, except the person who recorded it | in-app, email |
+| `webhooks.endpoint_failing` | `notifications.webhook_failing` | holders of `webhooks.manage` at the endpoint's unit (once per endpoint per UTC day) | in-app, email |
+| `webhooks.endpoint_paused` | `notifications.webhook_paused` | holders of `webhooks.manage` at the endpoint's unit (once per endpoint per UTC day) | in-app, email |
 | `files.file_infected` | `notifications.file_infected` | every admin of the tenant (once per UTC hour) | in-app, email |
+| `files.scan_failed` | `notifications.file_scan_failed` | holders of `files.manage` (once per UTC hour) | in-app, email |
 | `mail.address_suppressed` | `notifications.mail_suppressed` | every admin of the tenant (once per UTC hour; not for a manual suppression) | in-app, email |
+| `mail.smtp_failing` | `notifications.mail_server_failing` | holders of `kernel.settings.manage` through a root membership (once per reason per UTC day) | in-app, push (no email: it would leave through the failing server) |
+| `kernel.domain_failed` | `notifications.domain_failed` | holders of `kernel.domains.manage` | in-app, email |
+| `audit.chain_broken` | `notifications.audit_chain_broken` | holders of `audit.verify` through a root membership (once per UTC day) | in-app, email |
 
-- All but `job_finished`, `webhook_paused` and `mail_suppressed` are `security`: never turned off, limited per hour or
-  held, so a legal deadline, access request or malware is not missed.
+- `security` (never turned off, limited per hour or held): everything from `auth.*` except `api_key_pending`, every
+  `privacy.*` kind except `privacy_request_assigned`, `file_infected` and `audit_chain_broken`. The others are
+  `transactional`.
+- "Holders of X at a unit" = everyone the permission check at that unit lets through (a grant at a parent unit counts).
+  The person who caused the event is left out (nobody approves their own request). When no module lists holders, nobody
+  holds the permission or every holder was skipped, every admin gets the notice instead, the person who caused it
+  included.
+- An event whose module does not declare it on this server is not listened to; nothing else changes.
 - Incident notices carry ids and reason codes only (the webhook's `scheme://host`, the scanner's threat name), never an
   email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.
 - "Every admin" = active users holding the `admin` role.
@@ -322,7 +342,7 @@ notifier.notify(tenant_id, notification).await?;
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AUTOXIDE_NOTIFICATIONS_RETENTION_DAYS` | 90 | days a message's address and values stay in the send log |
+| `AUTOXIDE_NOTIFICATIONS_RETENTION_DAYS` | 90 | days a message's address, values and link stay in the send log, on every channel (then `POST /messages/{id}/retry` answers 409 `notifications.message_expired`) |
 | `AUTOXIDE_NOTIFICATIONS_INBOX_RETENTION_DAYS` | 180 | days a notification stays in the inbox |
 | `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` | 20 | transactional notifications per recipient per hour |
 | `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` | unset | country calling code (`84`) for phone numbers written in national form; unset: international numbers only |

@@ -122,7 +122,14 @@ pub(crate) struct Preview {
 /// Danh sách bản đã xuất bản và bản đang dùng.
 pub(crate) struct Versions {
     pub items: autoxide_kernel::pagination::Page<TemplateVersion>,
-    pub live: Option<i32>,
+    pub live: Option<Live>,
+}
+
+/// Bản đang dùng của một mẫu: số phiên bản, và lúc nó được đặt làm bản đang dùng (phiên bản cho `If-Match` khi gỡ).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Live {
+    pub version: i32,
+    pub since: Timestamp,
 }
 
 /// Tên các chỗ điền `{tên}` (giữ thời gian sống của chuỗi gốc: mẫu mặc định là `&'static str`).
@@ -443,22 +450,34 @@ impl NotificationsService {
         Ok(saved)
     }
 
+    /// Bỏ bản nháp. `expected`: chỉ khi nháp còn đúng phiên bản (`updated_at`) đó; người khác vừa lưu thì 412.
     pub(crate) async fn delete_draft(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         target: (&str, &str, &str),
+        expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
+        let key = || draft_key(kind.key(), channel.as_str(), locale);
         let transaction = tenant.db().begin_write().await?;
-        let deleted = transaction
-            .delete::<TemplateDraft>()
-            .filter(draft_key(kind.key(), channel.as_str(), locale))
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        if deleted == 0 { Err(draft_not_found()) } else { Ok(()) }
+        // Phiên bản nằm ngay trong câu `DELETE`: hai lệnh cùng lúc không bỏ nhầm bản vừa lưu.
+        let mut delete = transaction.delete::<TemplateDraft>().filter(key());
+        if let Some(expected) = expected {
+            delete = delete.filter(TemplateDraft::UPDATED_AT.eq(expected));
+        }
+        if delete.exec().await? == 0 {
+            let changed = expected.is_some()
+                && transaction.find::<TemplateDraft>().filter(key()).exists().await?;
+            transaction.rollback().await?;
+            return Err(if changed {
+                autoxide_kernel::version::changed()
+            } else {
+                draft_not_found()
+            });
+        }
+        transaction.commit().await
     }
 
     /// Xuất bản bản nháp thành phiên bản mới (không đổi được nữa), dùng ngay, bỏ bản nháp.
@@ -467,7 +486,7 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
         target: (&str, &str, &str),
-    ) -> Result<TemplateVersion, Error> {
+    ) -> Result<(TemplateVersion, Live), Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
         let (key, channel_key) = (kind.key(), channel.as_str());
@@ -503,8 +522,9 @@ impl NotificationsService {
             published_at: at,
         };
         transaction.insert(version.clone()).exec().await?;
-        set_live(&transaction, tenant, principal, (key, channel_key, locale), version.version)
-            .await?;
+        let live =
+            set_live(&transaction, tenant, principal, (key, channel_key, locale), version.version)
+                .await?;
         transaction
             .delete::<TemplateDraft>()
             .filter(draft_key(key, channel_key, locale))
@@ -526,7 +546,7 @@ impl NotificationsService {
             .record(&transaction, tenant, Actor::from(principal), reference(&kind), &payload)
             .await?;
         transaction.commit().await?;
-        Ok(version)
+        Ok((version, live))
     }
 
     /// Dùng lại một bản đã xuất bản (bản đó không đổi; không tạo phiên bản mới).
@@ -536,7 +556,7 @@ impl NotificationsService {
         principal: &Principal,
         target: (&str, &str, &str),
         version: i32,
-    ) -> Result<TemplateVersion, Error> {
+    ) -> Result<(TemplateVersion, Live), Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
         // Loại tin luôn dùng mẫu mặc định: không đưa bản cũ (lưu trước khi khoá) trở lại dùng.
@@ -551,8 +571,8 @@ impl NotificationsService {
             .one()
             .await?
             .ok_or_else(version_not_found)?;
-        set_live(&transaction, tenant, principal, (kind.key(), channel.as_str(), locale), version)
-            .await?;
+        let target = (kind.key(), channel.as_str(), locale);
+        let live = set_live(&transaction, tenant, principal, target, version).await?;
         let payload = events::TemplateRolledBack(events::TemplateVersionRef {
             kind: kind.key().to_owned(),
             channel: channel.as_str().to_owned(),
@@ -563,27 +583,36 @@ impl NotificationsService {
             .record(&transaction, tenant, Actor::from(principal), reference(&kind), &payload)
             .await?;
         transaction.commit().await?;
-        Ok(found)
+        Ok((found, live))
     }
 
     /// Thôi dùng mẫu đã xuất bản (các bản vẫn giữ để quay lại): câu thay thế cũ hay mẫu mặc định
-    /// áp lại.
+    /// áp lại. `expected`: chỉ khi bản đang dùng còn đúng là bản người gọi đã xem ([`Live::since`]); người khác vừa xuất bản
+    /// hay quay lại bản khác thì 412.
     pub(crate) async fn unpublish_template(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         target: (&str, &str, &str),
+        expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
         let transaction = tenant.db().begin_write().await?;
-        let deleted = transaction
-            .delete::<TemplateLive>()
-            .filter(live_key(kind.key(), channel.as_str(), locale))
-            .exec()
-            .await?;
-        if deleted == 0 {
-            return Err(not_published());
+        let key = || live_key(kind.key(), channel.as_str(), locale);
+        let mut delete = transaction.delete::<TemplateLive>().filter(key());
+        if let Some(expected) = expected {
+            delete = delete.filter(TemplateLive::UPDATED_AT.eq(expected));
+        }
+        if delete.exec().await? == 0 {
+            let changed = expected.is_some()
+                && transaction.find::<TemplateLive>().filter(key()).exists().await?;
+            transaction.rollback().await?;
+            return Err(if changed {
+                autoxide_kernel::version::changed()
+            } else {
+                not_published()
+            });
         }
         let payload = events::TemplateUnpublished(events::TemplateRef {
             kind: kind.key().to_owned(),
@@ -620,7 +649,7 @@ impl NotificationsService {
             .filter(live_key(kind.key(), channel.as_str(), locale))
             .one()
             .await?
-            .map(|row| row.version);
+            .map(|row| Live { version: row.version, since: row.updated_at });
         Ok(Versions { items, live })
     }
 
@@ -648,7 +677,8 @@ async fn set_live(
     principal: &Principal,
     key: (&str, &str, &str),
     version: i32,
-) -> Result<(), Error> {
+) -> Result<Live, Error> {
+    let since = Timestamp::now();
     transaction
         .insert(TemplateLive {
             tenant_id: TenantKey::new(tenant.id()),
@@ -657,7 +687,7 @@ async fn set_live(
             locale: key.2.to_owned(),
             version,
             updated_by: Some(principal.user_id()),
-            updated_at: Timestamp::now(),
+            updated_at: since,
         })
         .on_conflict_update(
             [
@@ -674,7 +704,7 @@ async fn set_live(
         )
         .exec()
         .await?;
-    Ok(())
+    Ok(Live { version, since })
 }
 
 /// Xem mẫu: `notifications.templates.read` hay `notifications.templates.manage`.

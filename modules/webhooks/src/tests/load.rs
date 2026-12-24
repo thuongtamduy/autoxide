@@ -449,7 +449,7 @@ async fn tran_so_endpoint_cua_may_chu() {
         service.create(&setup.tenant, &admin(), new(1)).await.unwrap();
         let error = service.create(&setup.tenant, &admin(), new(2)).await.unwrap_err();
         assert_eq!(error.code(), "webhooks.endpoint_cap_reached");
-        service.delete(&setup.tenant, &admin(), first.id).await.unwrap();
+        service.delete(&setup.tenant, &admin(), first.id, None).await.unwrap();
         service.create(&setup.tenant, &admin(), new(3)).await.unwrap();
     })
     .await
@@ -547,7 +547,7 @@ async fn tao_dong_thoi_khong_vuot_tran_cua_may_chu() {
                     .collect();
                 assert_eq!(ids.len(), 3, "round {round}");
                 for id in ids {
-                    service.delete(tenant, principal, id).await.unwrap();
+                    service.delete(tenant, principal, id, None).await.unwrap();
                 }
             }
         }

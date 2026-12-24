@@ -49,7 +49,7 @@ impl SandboxCopy for Templates {
                 tracing::warn!(code = error.code(), "template not copied into the sandbox");
                 continue;
             }
-            let published =
+            let (published, _) =
                 self.service.publish_template(context.sandbox, context.principal, target).await?;
             link_copy(context.sandbox, TEMPLATE_KIND, published.id, version.id).await?;
             count += 1;

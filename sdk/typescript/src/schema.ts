@@ -2310,6 +2310,11 @@ export type Data_EndpointResponse = {
     paused_reason?: string | null;
     updated_at: string;
     url: string;
+    /**
+     * Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+     * (MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.
+     */
+    version: string;
   };
 };
 
@@ -3143,6 +3148,11 @@ export type Data_NotificationTemplateDraft = {
     short: string;
     subject: string;
     updated_at: string;
+    /**
+     * Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`
+     * (MCP tool) or `If-Match` (REST) when throwing the draft away.
+     */
+    version: string;
   };
 };
 
@@ -3177,6 +3187,11 @@ export type Data_NotificationTemplateVersion = {
     kind: string;
     /** This version is the one in use. */
     live: boolean;
+    /**
+     * With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time
+     * a version is published or used again. `null` on the other versions.
+     */
+    live_etag?: string | null;
     locale: string;
     published_at: string;
     short: string;
@@ -5209,6 +5224,11 @@ export type EndpointResponse = {
   paused_reason?: string | null;
   updated_at: string;
   url: string;
+  /**
+   * Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+   * (MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.
+   */
+  version: string;
 };
 
 /** Delete a tenant for good. */
@@ -7063,6 +7083,11 @@ export type NotificationTemplateDraft = {
   short: string;
   subject: string;
   updated_at: string;
+  /**
+   * Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`
+   * (MCP tool) or `If-Match` (REST) when throwing the draft away.
+   */
+  version: string;
 };
 
 /**
@@ -7140,6 +7165,11 @@ export type NotificationTemplateVersion = {
   kind: string;
   /** This version is the one in use. */
   live: boolean;
+  /**
+   * With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time
+   * a version is published or used again. `null` on the other versions.
+   */
+  live_etag?: string | null;
   locale: string;
   published_at: string;
   short: string;
@@ -8062,6 +8092,11 @@ export type Page_EndpointResponse = {
     paused_reason?: string | null;
     updated_at: string;
     url: string;
+    /**
+     * Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+     * (MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.
+     */
+    version: string;
   }[];
   pagination: Pagination;
 };
@@ -8892,6 +8927,11 @@ export type Page_NotificationTemplateVersion = {
     kind: string;
     /** This version is the one in use. */
     live: boolean;
+    /**
+     * With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time
+     * a version is published or used again. `null` on the other versions.
+     */
+    live_etag?: string | null;
     locale: string;
     published_at: string;
     short: string;
@@ -18534,7 +18574,7 @@ export interface paths {
     };
     /** Throw the draft of a template away. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { kind: string; channel: string; locale: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { kind: string; channel: string; locale: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -18542,7 +18582,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -18583,7 +18625,7 @@ export interface paths {
   "/api/v1/notifications/templates/{kind}/{channel}/{locale}/published": {
     /** Stop using the published template. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { kind: string; channel: string; locale: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { kind: string; channel: string; locale: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -18591,7 +18633,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -20121,7 +20165,7 @@ export interface paths {
     };
     /** Delete a webhook endpoint and its delivery history. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -20129,7 +20173,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;

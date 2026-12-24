@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{Channel, SkipReason};
+use crate::delivery::MESSAGE_EXPIRED;
 use crate::entity::{DeliverySetting, Message};
 use crate::registry::DIGEST;
 use crate::service::{Deliver, NotificationsService, deliver_options};
@@ -71,6 +72,12 @@ impl NotificationsService {
         // Đồng ý có thể bị rút trong lúc tin chờ gom: tin của loại cần đồng ý mà đồng ý không còn tính thì bỏ.
         let without_consent =
             if wanted { self.kinds_without_consent(tenant, user).await? } else { Vec::new() };
+        // Loại tin người đó tắt email trong lúc chờ gom: không vào mail tổng hợp.
+        let turned_off = if wanted {
+            self.kinds_turned_off(tenant, user, Channel::Email).await?
+        } else {
+            Vec::new()
+        };
         loop {
             let transaction = tenant.db().begin_write().await?;
             lock_digest(&transaction, user).await?;
@@ -85,17 +92,34 @@ impl NotificationsService {
                 update.exec().await?;
                 return transaction.commit().await;
             }
-            if !without_consent.is_empty() {
+            for (kinds, reason) in [
+                (&without_consent, SkipReason::NoConsent),
+                (&turned_off, SkipReason::PreferenceOff),
+            ] {
+                if kinds.is_empty() {
+                    continue;
+                }
                 let mut update = transaction
                     .update::<Message>()
                     .set(Message::STATUS, "skipped".to_owned())
-                    .set(Message::SKIP_REASON, SkipReason::NoConsent.as_str().to_owned())
-                    .filter(Message::KIND.is_in(without_consent.clone()));
+                    .set(Message::SKIP_REASON, reason.as_str().to_owned())
+                    .filter(Message::KIND.is_in(kinds.clone()));
                 for condition in batched(user) {
                     update = update.filter(condition);
                 }
                 update.exec().await?;
             }
+            // Tin chờ gom quá hạn lưu (worker dừng lâu): giá trị đã hay sắp bị dọn, như ở `deliver`.
+            let kept = autoxide_kernel::time::Duration::from_days(self.config.retention_days);
+            let mut update = transaction
+                .update::<Message>()
+                .set(Message::STATUS, "failed".to_owned())
+                .set(Message::ERROR_CODE, Some(MESSAGE_EXPIRED.to_owned()))
+                .filter(Message::CREATED_AT.lt(Timestamp::now() - kept));
+            for condition in batched(user) {
+                update = update.filter(condition);
+            }
+            update.exec().await?;
             let mut select = transaction.find::<Message>();
             for condition in batched(user) {
                 select = select.filter(condition);

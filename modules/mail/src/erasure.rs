@@ -12,14 +12,12 @@
 //!
 //! Nhận lại cùng event: không còn dòng nào khớp, không đổi gì. Chạy cả khi module tắt (chế độ nghỉ).
 
-use autoxide_kernel::db::Cond;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::deleted_user;
 use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::bounces::Reason;
 use crate::bounces::entity::MailBounce;
 use crate::messages::entity::MailMessage;
 use crate::private::entity::PrivateRecipient;
@@ -52,11 +50,7 @@ pub(crate) async fn forget(tenant: &TenantContext, user_id: Uuid) -> Result<(), 
     let bounces = transaction
         .delete::<MailBounce>()
         .filter(MailBounce::USER_ID.eq(Some(user_id)))
-        .filter(
-            Cond::any()
-                .with(MailBounce::SUPPRESSED_AT.is_null())
-                .with(MailBounce::SUPPRESSED_REASON.eq(Some(Reason::Bounces.as_str().to_owned()))),
-        )
+        .filter(crate::bounces::erasable())
         .exec()
         .await?;
     // Lời từ chối nhận thư còn lại: giữ, bỏ liên kết với tài khoản đã xoá.
