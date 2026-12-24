@@ -287,7 +287,7 @@ impl Mail {
 ///   once per mail, and once for each recipient (`cc`, `bcc`).
 /// - A record that is gone (deleted, or moved to another tenant in a split) means `Ok(false)`. After an
 ///   error, or no answer within 10 seconds, the attempt is retried like one the mail server refused for now. While the
-///   module is turned off its mail is held, without using up attempts.
+///   module is turned off its mail is held, without using up attempts, for at most 30 days.
 /// - Mail without `recheck` is never asked about, and an account mail ([`MailPriority::Account`]) cannot have it.
 ///
 /// ```

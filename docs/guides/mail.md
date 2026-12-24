@@ -32,8 +32,9 @@ complaints back.
   mail); tenant settings `mail.rate.per_minute` / `mail.rate.per_hour` can only lower it. Metric:
   `mail_rate_limited_total`.
 - **Mail no longer wanted:** a module can have its mail checked again right before it is sent (`Mail::recheck`), e.g. a
-  newsletter to someone who unsubscribed while it waited. Not wanted: never sent, status `withdrawn`, no event, no use of
-  the sending limit. While that module is turned off, the mail is held and asked about every hour, without using up attempts;
+  newsletter to someone who unsubscribed while it waited. Not wanted: never sent, status `withdrawn`, no event. While that
+  module is not running, the mail is held without using up attempts, for up to 30 days (then `failed`, `failure`
+  `mail.sender_module_absent`);
   a module that fails to answer uses up an attempt, like any temporary error. Metric: `mail_withdrawn_total`.
 - **Account mail has its own budget:** mail a module marks `MailPriority::Account` (email verification, password reset,
   sign-in link) counts against `AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE` / `_PER_HOUR` instead, so a big batch of other mail

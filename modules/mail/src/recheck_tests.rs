@@ -394,6 +394,16 @@ async fn module_da_tat_thi_thu_o_lai_hang() {
         drain(&app).await;
         assert_eq!(outbox.sent_to("ada@example.com"), 1);
         assert_eq!(outbox.sent_to("eve@example.com"), 1);
+
+        // Module không bao giờ chạy lại: quá 30 ngày thì thư thất bại có mã, không nằm mãi trong hàng.
+        mailer.send(&a, issue("late@example.com", Uuid::now_v7())).await.unwrap();
+        app.clock().advance(Duration::from_hours(24 * 31));
+        while worker.run_once().await.unwrap() > 0 {}
+        assert_eq!(outbox.sent_to("late@example.com"), 0);
+        let rows = a.db().read_latest().find::<MailMessage>().all().await.unwrap();
+        let failed: Vec<_> =
+            rows.iter().filter(|row| row.status == "failed").map(|row| &row.failure).collect();
+        assert_eq!(failed, [&Some(crate::recheck::SENDER_ABSENT.to_owned())]);
     })
     .await
     .unwrap();

@@ -20,7 +20,7 @@ use crate::bounces::Bounces;
 use crate::compose::compose;
 use crate::messages::{MessageLog, Status};
 use crate::rate::SendRate;
-use crate::recheck::Rechecks;
+use crate::recheck::{Answer, Rechecks, SENDER_ABSENT};
 use crate::service::SendMail;
 use crate::tenant_smtp::{TENANT_FROM, TENANT_SMTP_URL, TENANT_TRANSPORT_TTL};
 use crate::transport::{Delivery, Transport};
@@ -458,8 +458,8 @@ fn label_of(event: &DeliveryFailed) -> String {
 }
 
 impl Sender {
-    /// Thư cần hỏi lại (`Mail::recheck`) mà module gửi trả lời "không": ghi `withdrawn`, job xong. Không hỏi được: lỗi, job
-    /// thử lại và hỏi lại.
+    /// `true`: thư cần hỏi lại (`Mail::recheck`) không được gửi nữa, job xong — module gửi trả lời "không" (`withdrawn`),
+    /// hay module đó không chạy đã quá lâu (`failed`). Chưa biết được: lỗi, thư ở lại hàng và hỏi lại sau.
     async fn withdrawn(
         &self,
         job: &JobContext,
@@ -469,19 +469,24 @@ impl Sender {
         if !mail.recheck {
             return Ok(false);
         }
-        match self.rechecks.still_wanted(tenant, mail.dedupe_key.as_deref()).await {
-            Ok(true) => Ok(false),
-            Ok(false) => {
+        let answer = self.rechecks.answer(tenant, job.id, mail.dedupe_key.as_deref()).await;
+        let unknown = match answer {
+            Ok(Answer::Wanted) => return Ok(false),
+            Ok(Answer::Unwanted) => {
                 tracing::info!(job_id = %job.id, "mail not sent: the module that queued it no longer wants it sent");
                 self.note(tenant, job.id, mail.private, Status::Withdrawn, None).await;
                 metrics::counter!("mail_withdrawn_total").increment(1);
-                Ok(true)
+                return Ok(true);
             }
-            Err(error) => {
-                self.note(tenant, job.id, mail.private, Status::Queued, None).await;
-                Err(error)
+            Ok(Answer::Absent) => {
+                self.fail(tenant, job.id, mail.private, SENDER_ABSENT).await;
+                return Ok(true);
             }
-        }
+            Ok(Answer::Hold(wait)) => Deferred::by(wait).into(),
+            Err(error) => error,
+        };
+        self.note(tenant, job.id, mail.private, Status::Queued, None).await;
+        Err(unknown)
     }
 
     async fn load_attachments(

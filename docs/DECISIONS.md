@@ -2572,8 +2572,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhật ký ghi `withdrawn`. Vì: câu trả lời đọc thẳng dữ liệu của module, nên từ chối có hiệu lực đúng lúc transaction của
   module commit, ở mọi chỗ thư đang chờ (hạn mức, thử lại, dead-letter được chạy lại), không thêm bảng. Không chọn "rút
   thư theo `dedupe_key`": module phải nhớ và rút từng khoá đang chờ, sót một khoá là gửi cho người đã từ chối.
-  - Không biết thì không gửi: module tắt thì hoãn từng giờ, không tốn lần thử (thư chờ tới khi module chạy lại); module lỗi
-    thì tính một lần thử. Hỏi trước hạn mức (thư đã rút không tốn lượt), và lần nữa ngay trước khi trao cho máy chủ thư
+  - Không biết thì không gửi: module tắt thì giữ thư, không tốn lần thử, tối đa 30 ngày rồi `failed` (module bị
+    gỡ hẳn thì địa chỉ và nội dung không nằm lại mãi trong hàng đợi); module lỗi thì tính một lần thử. Hỏi trước hạn mức (thư đã rút không tốn lượt), và lần nữa ngay trước khi trao cho máy chủ thư
     (lấy lượt có thể phải chờ chính transaction của lời từ chối). Thư đang được trao cho máy chủ SMTP đúng lúc từ chối thì vẫn đi; lần thử sau hỏi lại.
   - Chỉ thư bật `recheck` bị hỏi; thư tài khoản (`MailPriority::Account`) không bật được, nên thư bảo mật luôn đi.
   - Căn cứ (do AI rà 24/12/2026): NĐ 91/2020/NĐ-CP Điều 13 khoản 4 và Điều 20 khoản 3 (chấm dứt gửi thư quảng cáo ngay khi
