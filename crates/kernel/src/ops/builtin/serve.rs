@@ -136,6 +136,7 @@ impl KernelModule {
             routes = routes.merge(crate::ops::flags::routes(flags.clone()));
         }
         routes = routes.merge(self.imports.routes());
+        routes = routes.merge(self.row_exports.routes());
         routes
     }
 
@@ -193,6 +194,7 @@ impl KernelModule {
             tools.extend(crate::ops::flags::tools(flags.clone()));
         }
         tools.extend(self.imports.tools());
+        tools.extend(self.row_exports.tools());
         if let Some(outbox) = &self.outbox {
             tools.extend(crate::job::runs::tools(crate::job::runs::JobRuns::new(outbox.clone())));
             tools.extend(crate::job::dead_letter::tools(self.dead_letter(outbox)));
@@ -297,6 +299,7 @@ impl KernelModule {
         jobs.extend(self.sandboxes.jobs());
         jobs.extend(self.plans.jobs());
         jobs.extend(self.imports.jobs());
+        jobs.extend(self.row_exports.jobs());
         jobs.push(crate::job::JobRegistration::new(
             crate::ops::approvals::CLEAN_APPROVALS,
             Arc::new(crate::ops::approvals::CleanApprovals),
@@ -313,14 +316,15 @@ impl KernelModule {
     }
 
     fn subscriptions(&self) -> Vec<crate::event::Subscription> {
-        // Tài khoản bị xoá: xoá cờ của người đó, và nội dung lệnh agent của người đó đã xin duyệt (một bên nhận: lượt
-        // thử lại của event tính theo module).
-        self.flags.get().map_or_else(Vec::new, |flags| {
-            vec![crate::event::Subscription::new(
-                crate::privacy::USER_DELETED,
-                Arc::new(crate::ops::approvals::WithApprovals(flags)),
-            )]
-        })
+        // Tài khoản bị xoá: xoá cờ của người đó, nội dung lệnh agent của người đó đã xin duyệt, các file người đó đã xuất
+        // (một bên nhận: lượt thử lại của event tính theo module).
+        let (Some(flags), Some(registry)) = (self.flags.get(), &self.registry) else {
+            return Vec::new();
+        };
+        vec![crate::event::Subscription::new(
+            crate::privacy::USER_DELETED,
+            super::personal(flags, registry.clone()),
+        )]
     }
 
     fn mcp_resources(&self) -> Vec<crate::mcp::McpResource> {

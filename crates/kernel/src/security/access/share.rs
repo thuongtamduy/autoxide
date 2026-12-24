@@ -153,6 +153,14 @@ impl Principal {
         self.has_record_fence() && self.sharing.fenced.iter().any(|name| name == permission.name())
     }
 
+    /// Whether this caller, narrowed from `other`, still gets every share `other` got: the same roles, no tighter
+    /// "selected records only" fence. What limits the shares a caller GIVES (their own roles and units) does not count.
+    pub(super) fn keeps_shares_of(&self, other: &Principal) -> bool {
+        self.sharing.roles == other.sharing.roles
+            && self.sharing.record_fence == other.sharing.record_fence
+            && self.sharing.fenced == other.sharing.fenced
+    }
+
     /// Narrows what shares see of the caller (a snapshot checked again, [`PrincipalSnapshot::recheck`](super::PrincipalSnapshot::recheck))
     /// to what `current` (the same person now) also holds: only the roles both hold, the earlier end and the
     /// conditions of temporary access of either.

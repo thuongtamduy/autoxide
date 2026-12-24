@@ -69,6 +69,7 @@ pub struct Manifest {
     pub(crate) limits: Vec<crate::entitlement::Limit>,
     pub(crate) flags: Vec<crate::ops::flags::Flag>,
     pub(crate) importers: Vec<crate::ops::imports::Importer>,
+    pub(crate) exporters: Vec<crate::ops::exports::Exporter>,
     pub(crate) permissions: Vec<Permission>,
     pub(crate) conflicts: Vec<crate::access::PermissionConflict>,
     pub(crate) events: Vec<EventInfo>,
@@ -113,6 +114,7 @@ impl Manifest {
             limits: Vec::new(),
             flags: Vec::new(),
             importers: Vec::new(),
+            exporters: Vec::new(),
             permissions: Vec::new(),
             conflicts: Vec::new(),
             events: Vec::new(),
@@ -424,12 +426,21 @@ impl Manifest {
 
     /// Importers (`<module>.<kind>`): the module takes rows from CSV / Excel files through the kernel's bulk import
     /// (`POST /api/v1/kernel/imports`). Each needs a handler registered at start (`StartContext::import_handler`).
-    #[autoxide_macros::unstable_pub]
     pub fn importers(
         mut self,
         importers: impl IntoIterator<Item = crate::ops::imports::Importer>,
     ) -> Self {
         self.importers.extend(importers);
+        self
+    }
+
+    /// Exporters (`<module>.<kind>`): the module hands out its rows as CSV files through the kernel's bulk export
+    /// (`POST /api/v1/kernel/exports`). Each needs a handler registered at start (`StartContext::export_handler`).
+    pub fn exporters(
+        mut self,
+        exporters: impl IntoIterator<Item = crate::ops::exports::Exporter>,
+    ) -> Self {
+        self.exporters.extend(exporters);
         self
     }
 

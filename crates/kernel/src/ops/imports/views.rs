@@ -7,7 +7,9 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::CatalogImporter;
+use super::message::StoredMessage;
 use super::rows::{ErrorRow, ImportRunRow};
+use crate::i18n::{Language, Translations};
 use crate::time::Timestamp;
 
 /// A column an importer reads.
@@ -44,7 +46,7 @@ pub(crate) struct ImporterView {
 
 impl From<&CatalogImporter> for ImporterView {
     fn from(found: &CatalogImporter) -> Self {
-        let importer = &found.importer;
+        let importer = &found.declared;
         ImporterView {
             key: importer.key().to_owned(),
             module: found.module.to_owned(),
@@ -70,6 +72,7 @@ impl From<&CatalogImporter> for ImporterView {
 #[schema(as = ImportFailure)]
 pub(crate) struct FailureView {
     pub code: String,
+    /// What to fix, in the language of `Accept-Language`.
     pub message: String,
 }
 
@@ -114,8 +117,17 @@ pub(crate) struct ImportView {
     pub finished_at: Option<Timestamp>,
 }
 
-impl From<ImportRunRow> for ImportView {
-    fn from(row: ImportRunRow) -> Self {
+impl ImportView {
+    /// Run `row`, its failure told in `language`.
+    pub(crate) fn new(row: ImportRunRow, translations: &Translations, language: Language) -> Self {
+        let error = row.error_code.map(|code| {
+            let sentence = StoredMessage {
+                message: row.error_message.unwrap_or_default(),
+                params: row.error_params,
+            };
+            let message = sentence.whole(&code, translations, language);
+            FailureView { code, message }
+        });
         ImportView {
             id: row.id,
             importer: row.importer,
@@ -132,9 +144,7 @@ impl From<ImportRunRow> for ImportView {
             rows_failed: row.rows_failed,
             rows_written: row.rows_written,
             errors_stored: row.errors_stored,
-            error: row
-                .error_code
-                .map(|code| FailureView { code, message: row.error_message.unwrap_or_default() }),
+            error,
             created_at: row.created_at,
             updated_at: row.updated_at,
             started_at: row.started_at,
@@ -153,16 +163,20 @@ pub(crate) struct ErrorView {
     pub column: Option<String>,
     #[schema(example = "required")]
     pub code: String,
+    /// What to fix, in the language of `Accept-Language`.
     pub message: String,
 }
 
-impl From<ErrorRow> for ErrorView {
-    fn from(row: ErrorRow) -> Self {
+impl ErrorView {
+    /// Problem `row`, told in `language`.
+    pub(crate) fn new(row: ErrorRow, translations: &Translations, language: Language) -> Self {
+        let sentence = StoredMessage { message: row.message, params: row.params };
+        let whole_row = row.column_name.is_none();
         ErrorView {
             row: row.row_number,
+            message: sentence.of_row(&row.code, whole_row, translations, language),
             column: row.column_name,
             code: row.code,
-            message: row.message,
         }
     }
 }

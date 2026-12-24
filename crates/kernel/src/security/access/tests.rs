@@ -162,6 +162,22 @@ fn luat_tu_dong_va_job_khong_phai_phien() {
     assert_eq!(person.via_api_key(key).snapshot().restore().credential(), Credential::ApiKey(key));
 }
 
+// Dấu "qua MCP" đi theo bản chụp vào job, kể cả sau khi thu hẹp quyền; bản chụp cũ (chưa có trường) đọc được, không dấu.
+#[test]
+fn ban_chup_giu_dau_qua_mcp() {
+    let person = Principal::new(Uuid::now_v7(), ["notes.read".to_owned()]);
+    assert!(!person.via_mcp());
+    let plain = serde_json::to_value(person.snapshot()).unwrap();
+    assert!(plain.get("via_mcp").is_none(), "không dấu thì JSON như trước");
+    assert!(!serde_json::from_value::<PrincipalSnapshot>(plain).unwrap().restore().via_mcp());
+    let tool = person.through_mcp();
+    let json = serde_json::to_value(tool.snapshot()).unwrap();
+    let restored = serde_json::from_value::<PrincipalSnapshot>(json).unwrap().restore();
+    assert!(restored.via_mcp());
+    assert!(restored.clone().only(["notes.read"]).snapshot().restore().via_mcp());
+    assert_eq!(restored.actor_kind(), ActorKind::Human, "loại bên gọi không đổi");
+}
+
 #[test]
 fn ban_chup_giu_ly_do_ngoai_rao() {
     let catalog = PermissionCatalog::new(vec![("notes", vec![READ, WRITE])]).unwrap();

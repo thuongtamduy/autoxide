@@ -101,6 +101,7 @@ impl Wiring {
             context.later::<dyn super::UploadedFiles>(),
             // Kiểm lại người nhập lúc job chạy; bộ xác thực của module tài khoản (đăng ký sau kernel) lấy muộn.
             context.recheck(),
+            context.translations().clone(),
         );
         self.service = Some(Arc::new(service));
         Ok(())

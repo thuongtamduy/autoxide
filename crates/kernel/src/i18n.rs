@@ -248,6 +248,20 @@ impl Translations {
         fill_all(template, &params).unwrap_or_else(|| field.message.clone())
     }
 
+    /// Like [`field_message`](Self::field_message), for a template and its values kept apart from their error (a problem
+    /// stored to be read later).
+    pub(crate) fn field_sentence(
+        &self,
+        template: &str,
+        params: &[(&str, &str)],
+        language: Language,
+    ) -> String {
+        self.text(&format!("{FIELD_PREFIX}{template}"), language)
+            .and_then(|translated| fill_all(translated, params))
+            .or_else(|| fill_all(template, params))
+            .unwrap_or_else(|| template.to_owned())
+    }
+
     /// The translated sentence for key `key` in `language`, if any (English: always `None`, the sentence is
     /// in the code).
     pub fn text(&self, key: &str, language: Language) -> Option<&str> {

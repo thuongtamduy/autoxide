@@ -12,8 +12,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
-// Nâng cao, hạng thử nghiệm (feature `unstable`): nhập hàng loạt từ CSV / Excel (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
-use autoxide_kernel::unstable::imports::{
+use autoxide_kernel::imports::{
     ColumnKind, ImportBatch, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
 };
 

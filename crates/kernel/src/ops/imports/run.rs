@@ -11,13 +11,14 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::handler::AnyRow;
+use super::message::{Failure, StoredMessage};
 use super::rows::{ChunkRow, ErrorRow, ImportRunRow};
-use super::service::{ImportFinished, ImportService, OPEN, RunImport, subject};
+use super::service::{ImportFinished, ImportService, OPEN, RunImport, importer_not_found, subject};
 use super::source::{Format, RowReader, SourceRow};
 use super::{CatalogImporter, Erased, ImportBatch, ImportColumn, ImportContext, ImportRow};
 use crate::access::PrincipalSnapshot;
 use crate::db::{Queries as _, TenantKey, TenantTx};
-use crate::error::Error;
+use crate::error::{Error, FieldError};
 use crate::event::Actor;
 use crate::job::{JobContext, JobHandler};
 use crate::tenancy::TenantContext;
@@ -51,26 +52,31 @@ pub(crate) struct ImportRunner(pub(crate) Arc<ImportService>);
 struct RowError {
     column: Option<String>,
     code: String,
-    message: String,
+    sentence: StoredMessage,
 }
 
 impl RowError {
     /// The problems `error` reports about a row: one per field, or one for the whole row.
-    fn from_error(error: &Error) -> Vec<RowError> {
+    fn from_error(error: &Error) -> Result<Vec<RowError>, Error> {
         if error.fields().is_empty() {
-            return vec![RowError {
+            return Ok(vec![RowError {
                 column: None,
                 code: error.code().to_owned(),
-                message: error.message(),
-            }];
+                sentence: StoredMessage::of(error)?,
+            }]);
         }
-        error
-            .fields()
+        Self::from_fields(error.fields())
+    }
+
+    fn from_fields(fields: &[FieldError]) -> Result<Vec<RowError>, Error> {
+        fields
             .iter()
-            .map(|field| RowError {
-                column: Some(field.field.clone()),
-                code: field.code.clone(),
-                message: field.message.clone(),
+            .map(|field| {
+                Ok(RowError {
+                    column: Some(field.field.clone()),
+                    code: field.code.clone(),
+                    sentence: StoredMessage::of_field(field)?,
+                })
             })
             .collect()
     }
@@ -91,8 +97,8 @@ struct Entry {
 enum Stop {
     /// The run was cancelled, or another runner moved it: leave it as it is.
     Gone,
-    /// The whole run fails (the file cannot be read, a required column is missing…): `code`, English message.
-    Fail(String, String),
+    /// The whole run fails (the file cannot be read, a required column is missing…).
+    Fail(Failure),
     /// A passing problem (database, server): the job runs again and goes on after the last committed batch.
     Retry(Error),
 }
@@ -103,14 +109,15 @@ impl From<Error> for Stop {
     }
 }
 
+/// The whole run fails with `error`: its code and sentence are what the person reads.
+fn failed(error: &Error) -> Stop {
+    Failure::of(error).map_or_else(Stop::Retry, Stop::Fail)
+}
+
 /// An error about the file itself (its content): the whole run fails, retrying cannot help.
 fn file_error(error: Error) -> Stop {
     if error.kind() == crate::error::ErrorKind::Validation {
-        let message = error
-            .fields()
-            .first()
-            .map_or_else(|| error.message(), |field| format!("The file {}.", field.message));
-        Stop::Fail("import_unreadable_file".to_owned(), message)
+        Failure::unreadable_file(&error).map_or_else(Stop::Retry, Stop::Fail)
     } else {
         Stop::Retry(error)
     }
@@ -169,7 +176,7 @@ impl JobHandler for ImportRunner {
         match run.go().await {
             Ok(()) => Ok(()),
             Err(Stop::Gone) => Ok(()),
-            Err(Stop::Fail(code, message)) => run.fail(&code, &message).await,
+            Err(Stop::Fail(failure)) => run.fail(&failure).await,
             Err(Stop::Retry(error)) => Err(error),
         }
     }
@@ -181,15 +188,15 @@ impl JobHandler for ImportRunner {
         else {
             return;
         };
-        if let Err(error) = fail_import(
-            &self.0,
-            &tenant,
-            &payload,
+        let reason = Error::unavailable(
             "import_job_failed",
             "The import stopped after repeated errors on the server; start it again.",
-        )
-        .await
-        {
+        );
+        let failure = match Failure::of(&reason) {
+            Ok(failure) => failure,
+            Err(error) => return tracing::error!(error = %error, "cannot describe a failed import"),
+        };
+        if let Err(error) = fail_import(&self.0, &tenant, &payload, &failure).await {
             tracing::warn!(import_id = %payload.import_id, error = %error, "cannot mark a failed import");
         }
     }
@@ -200,8 +207,7 @@ async fn fail_import(
     service: &ImportService,
     tenant: &TenantContext,
     payload: &RunImport,
-    code: &str,
-    message: &str,
+    failure: &Failure,
 ) -> Result<(), Error> {
     let id = payload.import_id;
     let transaction = tenant.db().begin_write().await?;
@@ -209,8 +215,9 @@ async fn fail_import(
     let failed = transaction
         .update::<ImportRunRow>()
         .set(ImportRunRow::STATUS, "failed".to_owned())
-        .set(ImportRunRow::ERROR_CODE, Some(code.to_owned()))
-        .set(ImportRunRow::ERROR_MESSAGE, Some(message.to_owned()))
+        .set(ImportRunRow::ERROR_CODE, Some(failure.code.clone()))
+        .set(ImportRunRow::ERROR_MESSAGE, Some(failure.sentence.message.clone()))
+        .set(ImportRunRow::ERROR_PARAMS, failure.sentence.params.clone())
         .set(ImportRunRow::FINISHED_AT, Some(now))
         .set(ImportRunRow::UPDATED_AT, now)
         .filter(ImportRunRow::ID.eq(id))
@@ -225,7 +232,7 @@ async fn fail_import(
     let actor = Actor::from(&payload.principal.restore());
     service.outbox().record(&transaction, tenant, actor, subject(id), &event).await?;
     transaction.commit().await?;
-    tracing::info!(import_id = %id, code, "import failed");
+    tracing::info!(import_id = %id, code = failure.code, "import failed");
     Ok(())
 }
 
@@ -261,9 +268,12 @@ fn resolve(
             continue;
         };
         if found[position].is_some() {
-            return Err(Stop::Fail(
-                "import_duplicate_column".to_owned(),
-                format!("Column `{target}` appears twice in the header of the file."),
+            return Err(failed(
+                &Error::conflict(
+                    "import_duplicate_column",
+                    "Column `{column}` appears twice in the header of the file.",
+                )
+                .with_param("column", target),
             ));
         }
         found[position] = Some(index);
@@ -275,13 +285,14 @@ fn resolve(
         .map(|(column, _)| column.name())
         .collect();
     if !missing.is_empty() {
-        return Err(Stop::Fail(
-            "import_missing_columns".to_owned(),
-            format!(
-                "The header of the file has no column {}: name the columns in the first row, or map them with \
+        let missing: Vec<String> = missing.iter().map(|name| format!("`{name}`")).collect();
+        return Err(failed(
+            &Error::conflict(
+                "import_missing_columns",
+                "The header of the file has no column {columns}: name the columns in the first row, or map them with \
                  `mapping`.",
-                missing.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
-            ),
+            )
+            .with_param("columns", missing.join(", ")),
         ));
     }
     Ok(found)
@@ -310,14 +321,8 @@ impl<'a> Run<'a> {
             return Ok(None);
         }
         let Some((found, handler)) = service.registry().get(&row.importer)? else {
-            fail_import(
-                service,
-                &tenant,
-                payload,
-                "import_importer_not_found",
-                "No installed module offers this importer any more.",
-            )
-            .await?;
+            let failure = Failure::of(&importer_not_found(&row.importer))?;
+            fail_import(service, &tenant, payload, &failure).await?;
             return Ok(None);
         };
         let transaction = tenant.db().begin_write().await?;
@@ -356,22 +361,25 @@ impl<'a> Run<'a> {
         .await
         .map_err(file_error)?;
         let Some((_, header)) = reader.next().await.map_err(file_error)? else {
-            return Err(Stop::Fail(
-                "import_empty_file".to_owned(),
-                "The file has no header row: put the column names in the first row.".to_owned(),
-            ));
+            return Err(failed(&Error::conflict(
+                "import_empty_file",
+                "The file has no header row: put the column names in the first row.",
+            )));
         };
         let mapping: BTreeMap<String, String> =
             serde_json::from_str(&self.row.mapping).unwrap_or_default();
-        let columns = resolve(self.found.importer.columns(), &header, &mapping)?;
+        let columns = resolve(self.found.declared.columns(), &header, &mapping)?;
         Ok((reader, columns))
     }
 
     /// The tenant's plan still has the importer's module (and the tenant is not read-only, when writing); a blocked
     /// run is put off without counting an attempt, like a job of the module itself.
     async fn plan_allows(&self) -> Result<(), Stop> {
-        let allowed =
-            self.service.plan_allows(self.tenant.id(), self.found.module, !self.row.dry_run).await;
+        let allowed = self
+            .service
+            .entitlements()
+            .admit_module(self.tenant.id(), self.found.module, !self.row.dry_run)
+            .await;
         match allowed {
             Ok(()) => Ok(()),
             Err(error) if matches!(error.code(), "module_not_enabled" | "tenant_read_only") => {
@@ -400,7 +408,7 @@ impl<'a> Run<'a> {
                 ) =>
             {
                 tracing::info!(import_id = %self.row.id, code = error.code(), "import stopped: its person may no longer import");
-                Err(Stop::Fail(error.code().to_owned(), error.message()))
+                Err(failed(&error))
             }
             Err(error) => Err(Stop::Retry(error)),
         }
@@ -448,11 +456,12 @@ impl<'a> Run<'a> {
         while reader.next().await.map_err(file_error)?.is_some() {
             total += 1;
             if total > max {
-                return Err(Stop::Fail(
-                    "import_too_many_rows".to_owned(),
-                    format!(
-                        "The file has more than {max} rows (`AUTOXIDE_IMPORT_MAX_ROWS`): split it into smaller files."
-                    ),
+                return Err(failed(
+                    &Error::conflict(
+                        "import_too_many_rows",
+                        "The file has more than {max} rows (`AUTOXIDE_IMPORT_MAX_ROWS`): split it into smaller files.",
+                    )
+                    .with_param("max", max),
                 ));
             }
         }
@@ -480,7 +489,7 @@ impl<'a> Run<'a> {
         columns: &[Option<usize>],
         batch: Vec<SourceRow>,
     ) -> Result<Vec<Entry>, Stop> {
-        let declared = self.found.importer.columns();
+        let declared = self.found.declared.columns();
         let mut entries = Vec::with_capacity(batch.len());
         for (number, mut cells) in batch {
             let raw = columns
@@ -488,20 +497,11 @@ impl<'a> Run<'a> {
                 .map(|at| at.and_then(|index| cells.get_mut(index).map(std::mem::take)))
                 .collect();
             let outcome = match ImportRow::checked(number, declared, raw) {
-                Err(problems) => Outcome::Invalid(
-                    problems
-                        .into_iter()
-                        .map(|field| RowError {
-                            column: Some(field.field.clone()),
-                            code: field.code.clone(),
-                            message: field.message,
-                        })
-                        .collect(),
-                ),
+                Err(problems) => Outcome::Invalid(RowError::from_fields(&problems)?),
                 Ok(row) => match self.handler.check(&self.context, &row).await {
                     Ok(valid) => Outcome::Valid(valid),
                     Err(error) if is_server_error(&error) => return Err(Stop::Retry(error)),
-                    Err(error) => Outcome::Invalid(RowError::from_error(&error)),
+                    Err(error) => Outcome::Invalid(RowError::from_error(&error)?),
                 },
             };
             entries.push(Entry { number, outcome });
@@ -536,7 +536,7 @@ impl<'a> Run<'a> {
             let segment = &entries[start..=index];
             match self.commit(segment, &[], true).await {
                 Err(Stop::Retry(error)) if !is_server_error(&error) => {
-                    let refused = [(entry.number, RowError::from_error(&error))];
+                    let refused = [(entry.number, RowError::from_error(&error)?)];
                     self.commit(segment, &refused, false).await?;
                 }
                 other => other?,
@@ -600,7 +600,8 @@ impl<'a> Run<'a> {
                     row_number: i64::try_from(*number).unwrap_or(i64::MAX),
                     column_name: error.column.as_deref().map(short),
                     code: short(&error.code),
-                    message: error.message.clone(),
+                    message: error.sentence.message.clone(),
+                    params: error.sentence.params.clone(),
                 });
             }
         }
@@ -681,10 +682,10 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
-    /// Ends the run as `failed` with `code`.
-    async fn fail(&self, code: &str, message: &str) -> Result<(), Error> {
+    /// Ends the run as `failed` with `failure`.
+    async fn fail(&self, failure: &Failure) -> Result<(), Error> {
         let payload = RunImport { import_id: self.row.id, principal: self.snapshot.clone() };
-        fail_import(self.service, &self.tenant, &payload, code, message).await
+        fail_import(self.service, &self.tenant, &payload, failure).await
     }
 }
 

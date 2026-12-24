@@ -57,6 +57,9 @@ pub struct PrincipalSnapshot {
     /// taken (or nothing asked them to). A snapshot without it (older) counts as not confirmed: closed rather than open.
     #[serde(default)]
     confirmed: bool,
+    /// The call came through the MCP endpoint ([`Principal::via_mcp`]). A snapshot without it (older) counts as not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    via_mcp: bool,
 }
 
 impl PrincipalSnapshot {
@@ -118,7 +121,15 @@ impl PrincipalSnapshot {
             session: None,
             // Lần duyệt chỉ cho đúng một request của agent chạy: job dựng lại không mang theo.
             approved: false,
+            via_mcp: self.via_mcp,
         }
+    }
+
+    /// The snapshot without the channel the call came through ([`Principal::via_mcp`]): equal for the same access over
+    /// REST and MCP, for a cache keyed by what a caller may see.
+    pub(crate) fn access_only(mut self) -> Self {
+        self.via_mcp = false;
+        self
     }
 
     /// The person who made the request.
@@ -183,6 +194,7 @@ impl Principal {
             view_session: self.view_session,
             session: self.session,
             confirmed: !self.unconfirmed && self.fresh_now(),
+            via_mcp: self.via_mcp,
         }
     }
 }

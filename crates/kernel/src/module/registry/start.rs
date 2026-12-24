@@ -85,6 +85,7 @@ impl Modules {
                 entitlements: &self.entitlements,
                 flags: &self.flags,
                 imports: &self.imports,
+                exports: &self.exports,
                 counters: &mut counters,
                 sync_keep: self.sync_keep,
                 sync_resources: manifest.unstable.sync_resources.clone(),

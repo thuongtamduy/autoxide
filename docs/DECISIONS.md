@@ -30,7 +30,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (uỷ quyền, rào quyền), đồng bộ offline.
 - **Không có trong kernel vì không module nền nào dùng** (chủ dự án, 09/12/2026): thanh toán / payout / bank feed / tỷ
   giá, hoá đơn điện tử, eKYC, xác thực tài khoản đăng nội dung, cuộc gọi, mua trong app, kênh Zalo ZNS (tên nhà cung
-  cấp), điểm mở rộng rỗng (tags, custom fields, bulk, xuất danh sách, khối trang, báo cáo, phân tích, kiểm duyệt, đánh
+  cấp), điểm mở rộng rỗng (tags, custom fields, bulk, khối trang, báo cáo, phân tích, kiểm duyệt, đánh
   số chứng từ…).
 - **Không có trong core vì trung lập nghiệp vụ, ít người cần, tốn bảo trì** (chủ dự án 09/12/2026): ghim, view / bộ lọc đã lưu, "có gì
   mới", hoãn / giao việc trong hộp việc (hộp việc cơ bản có), ghi chú gắn bản ghi (hoạt động bản ghi có), data
@@ -161,11 +161,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   2. **AI:** mỗi trường người dùng nhập được khai một trong ba: AI quét, chỉ quét từ khoá, không quét kèm lý do (dữ liệu
      cá nhân, secret, không phải chữ hay ảnh). Phủ đủ là trường nào cũng đã xét, không phải trường nào cũng gửi cho AI.
   3. **Thông báo:** việc quan trọng tự xảy ra hay cần người xử lý thì báo đúng người có quyền (module `notifications`).
-  4. **Nhập / xuất file:** dữ liệu chính nhập được và lấy ra được bằng file, đúng quyền; nhập qua khung `imports`.
+  4. **Nhập / xuất file:** dữ liệu chính nhập được và lấy ra được bằng file, đúng quyền; nhập qua khung `imports`, xuất qua khung `exports`.
   5. **Tìm kiếm chung:** khai `FinderSource` cho thứ người dùng hay tìm (`GET /kernel/find`).
   6. **Số liệu tổng quan:** khai `FigureSource` cho vài con số chính, đúng quyền và đúng nút tổ chức (`GET /kernel/figures`).
-- **Có hiệu lực theo chỗ cắm:** MCP, thông báo, nhập file, tìm kiếm chung, số liệu tổng quan đã có chỗ cắm nên áp dụng ngay
-  với module mới. AI và xuất file chưa có chỗ cắm chung; thêm vào kernel khi chủ dự án giao và có module thật cần.
+- **Có hiệu lực theo chỗ cắm:** MCP, thông báo, nhập / xuất file, tìm kiếm chung, số liệu tổng quan đã có chỗ cắm nên áp dụng
+  ngay với module mới. Chỉ AI chưa có chỗ cắm chung; thêm vào kernel khi chủ dự án giao và có module thật cần.
   Giới hạn: module nền chưa rà theo luật này; rà và làm bù là việc riêng, khi chủ dự án giao.
 - **Số liệu tổng quan của module nền** (24/12/2026, do AI chọn): `privacy` (yêu cầu, sự cố chưa đóng), `organizations` (đơn vị chờ
   duyệt), `auth` (API key chờ duyệt), `notes` (ví dụ). Không cần: `address` (danh mục), `audit` (sổ ghi), `idempotency`
@@ -888,9 +888,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lưu: R2 không nhận checksum từng phần, nên cỡ phần kiểm bằng `ListParts`, cả file đọc lại và băm.
 
 ### Nhập dữ liệu hàng loạt
-- **Một khung chung ở kernel** (`autoxide_kernel::unstable::imports`, `ops/imports/`) cho mọi module nhập CSV / `.xlsx`
+- **Một khung chung ở kernel** (`autoxide_kernel::imports`, `ops/imports/`) cho mọi module nhập CSV / `.xlsx`
   (chủ dự án, 10/12/2026): module khai `Importer` trong `Manifest::importers`, đăng ký `ImportHandler`; `write` chạy
   qua đúng hàm service REST dùng. Hướng dẫn: `docs/guides/bulk-import.md`.
+- **Hạng ổn định** (24/12/2026, chủ dự án duyệt đợt): mọi thứ module cần để khai và cài một importer. Hợp đồng `UploadedFiles` giữa
+  kernel và module `files` vẫn thử nghiệm (`unstable::imports`): chỉ một module cài, module nghiệp vụ không cần.
 - **Nguồn:** thân request (không cần `files`) hay `file_id` qua trait `UploadedFiles` do `files` cung cấp (đúng luật
   tải xuống của `files`, kể cả quét virus). `.xlsx` bằng `calamine`, có trần giải nén chống zip bomb; CSV tự viết.
 - **Route nhập của kernel tự áp chốt gói của module đích** (403 `module_not_enabled` / `tenant_read_only`); hạn mức là
@@ -899,6 +901,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lỗi dòng có thể trích giá trị trong file), dọn bằng job theo khách tự hoãn mỗi ngày.
   Căn cứ thời hạn: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026) Điều 3 khoản 3: lưu trong khoảng
   thời gian phù hợp với mục đích xử lý; do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf.
+- **Lỗi dòng giữ câu mẫu và tham số, không giữ câu đã điền** (`message` + `params`, `ops/imports/message.rs`): dịch lúc đọc theo
+  ngôn ngữ người xem, vì người nhập và người xem lỗi có thể khác nhau. `params` là `NULL` ở dòng của bản trước: trả nguyên câu.
 - **Tách / gộp khách:** ba bảng nhập là `ephemeral`; lượt đang chạy khi gộp thì dừng, phần thiếu nhập lại ở khách nhận.
 - **Lô 200 dòng** (`ops/imports/run.rs` `BATCH_ROWS`), kiểm lại người nhập trước mỗi lô: thu hồi quyền thì ghi thêm
   nhiều nhất một lô. Vì: đo 100k dòng 17/12/2026 (bản debug, bộ xác thực giả của testkit) lô 50 / 100 / 200 / 500:
@@ -906,6 +910,29 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (vài câu của module `auth` mỗi lần) còn 1/4 so với lô 50. Không kiểm theo thời gian: một con số dễ hiểu, dễ test.
   Với `auth` thật (e2e `import_recheck`, 10k dòng, phiên hay API key): mỗi lô tốn ~2 ms trên Postgres, ~1,5 ms trên
   SQLite (gồm lần kiểm lại); lô 50 → 200: Postgres ~650 → ~350 ms, SQLite ~470 → ~240 ms.
+
+### Xuất dữ liệu hàng loạt
+- **Một khung chung ở kernel** (`autoxide_kernel::exports`, `ops/exports/`, hạng ổn định; chủ dự án duyệt đợt 24/12/2026), đối xứng với
+  khung nhập: module khai `Exporter` trong `Manifest::exporters`, đăng ký `ExportHandler` trả từng trang bằng chính hàm danh
+  sách REST dùng. Hướng dẫn: `docs/guides/bulk-export.md`. Chỉ CSV; chưa có bộ lọc (thêm được sau mà không phá hợp đồng).
+- **File nằm ở nơi lưu file chung** (`dyn Storage`, `row-exports/<lượt>/<lần chạy>.csv` dưới tiền tố của khách), không phải bảng khối
+  như file nhập: không phình database và backup, không giữ bên ghi duy nhất của SQLite. Đổi lại phải tự lo file mồ côi: mỗi lần
+  chạy ghi một tên riêng, ghi tên đó vào dòng trước khi ghi file; job dọn của khách xoá file không còn lượt nào cần.
+- **Người xuất kiểm lại trước mỗi trang; file chỉ giao cho chính người đó** khi họ còn với tới MỌI thứ lúc bắt đầu file
+  (`ops/exports/reach.rs`: toàn bộ quyền, rào, role; không đơn vị nào bị dời khỏi nhánh; không chia sẻ bản ghi nào kết thúc; key
+  "chỉ bản ghi đã chọn" thì phải đúng key đó), không chỉ còn permission của exporter. Vì: hàm đọc có thể mở thêm cột
+  theo permission khác mà kernel không biết; thà bắt xuất lại còn hơn giao file rộng hơn quyền hiện tại.
+  Giới hạn: một bản ghi tự đổi đơn vị hay chủ thì file cũ không đóng (kernel không biết bản ghi nào nằm trong file).
+  `kernel.exports.manage` thấy và xoá mọi lượt, không tải được: người giữ nó có thể không có quyền xem dữ liệu của module.
+- **Hạn giữ `AUTOXIDE_EXPORT_RETENTION_DAYS` (7, tối đa 30)**, `Manifest::retention` `kernel.exports`, loại `sensitive` vì kernel không
+  biết module khai cột nào. Cùng căn cứ thời hạn với lượt nhập (Luật 91/2025/QH15 Điều 3 khoản 3). Không dài hơn `AUTOXIDE_SYNC_RETENTION_DAYS`, vì
+  chia sẻ đã kết thúc chỉ còn dấu vết chừng đó ngày. Xoá tài khoản thì xoá lượt và
+  file của người đó (lỗi xoá file thì event giao lại).
+  Giới hạn: file người khác đã xuất vẫn chứa dòng về người vừa bị xoá tới khi hết hạn; vì vậy hạn ngắn.
+- **Tách / gộp khách xoá mọi lượt xuất của khách nguồn** (`ops/exports/relocation.rs`): file cũ có thể chứa dòng nay thuộc khách kia.
+- **Chặn công thức là phép đi về đủ cặp** (`ops/imports/csv.rs`): chữ mà bỏ các dấu `'` ở đầu đi là công thức thì thêm một dấu khi
+  ghi, gỡ đúng một dấu khi nhập — mọi chuỗi, kể cả chữ vốn có sẵn `'=`, nhập lại ra đúng nó. Chỉ áp cho cột chữ: số âm vẫn là số. Nhập gỡ dấu ở
+  mọi file, cả `.xlsx`: người dùng hay mở file xuất bằng Excel rồi lưu lại dạng đó.
 
 ### GraphQL
 - **GraphQL là lớp thứ hai gọi cùng service như MCP; REST + OpenAPI vẫn là hợp đồng chính và nguồn sinh SDK**
@@ -946,6 +973,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `open_world` xét theo tác dụng cuối (người ngoài nhận tin, đối tác bị gọi — trực tiếp, qua job hay event); phân vân
   thì đánh open world. `idempotent`: tạo mới chỉ khi khoá chống trùng bắt buộc trong đầu vào; chuyển trạng thái khi gọi
   lại không làm gì thêm; không khi gọi lại vẫn ghi event, hay bỏ dở phần còn lại mà báo thành công.
+- **Dấu "qua MCP" (`Principal::via_mcp`)** đặt ở đúng một chỗ, lớp xác thực của `/mcp`, và đi theo `PrincipalSnapshot`
+  vào job; module không tự đặt được, client không khai hay bỏ được. Không đổi `actor_kind` thành `agent`: loại bên gọi
+  nói về credential và quyết định duyệt lệnh, nhật ký; một người gọi tool bằng phiên của mình vẫn là người đó.
 - **`tools/list` chỉ hiện tool người gọi dùng được** (cùng điều kiện lời gọi, `Tool::listed_for`); tool khác như không
   tồn tại. Người gọi / khách / gói chỉ đọc không thấy tool ghi.
 - **API key chỉ mang permission mức đọc vẫn gọi được tool và endpoint chỉ cần `signed_in`** (việc của chính người dùng

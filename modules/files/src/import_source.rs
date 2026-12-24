@@ -39,10 +39,10 @@ mod tests {
     use autoxide_kernel::access::Permission;
     use autoxide_kernel::db::TenantTx;
     use autoxide_kernel::error::Error;
-    use autoxide_kernel::module::{Manifest, Module, StartContext};
-    use autoxide_kernel::unstable::imports::{
+    use autoxide_kernel::imports::{
         ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
     };
+    use autoxide_kernel::module::{Manifest, Module, StartContext};
     use autoxide_testkit::http::StatusCode;
     use autoxide_testkit::{TestApp, TestDatabase};
     use serde_json::{Value, json};

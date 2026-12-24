@@ -17,6 +17,7 @@ use crate::access::{Permission, Principal, PrincipalSnapshot, Rights};
 use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
+use crate::i18n::{Language, Translations};
 use crate::job::{EnqueueOptions, Job, JobQueue};
 use crate::pagination::{Page, PageRequest, page_of};
 use crate::stream::ByteStream;
@@ -128,7 +129,7 @@ fn import_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-fn importer_not_found(key: &str) -> Error {
+pub(crate) fn importer_not_found(key: &str) -> Error {
     Error::not_found(
         "import_importer_not_found",
         "No installed module offers importer `{key}`; list them with `GET /api/v1/kernel/imports/importers`.",
@@ -159,6 +160,8 @@ pub(crate) struct ImportService {
     /// The module that knows the accounts, to check again before and during a run that the person who started it
     /// may still import ([`PrincipalSnapshot::recheck`]).
     recheck: crate::access::Recheck,
+    /// Sentences of every module: errors are told in the language of whoever reads them.
+    translations: Translations,
 }
 
 impl std::fmt::Debug for ImportService {
@@ -175,9 +178,19 @@ impl ImportService {
         entitlements: crate::entitlement::EntitlementsHandle,
         uploaded: crate::module::Later<dyn super::UploadedFiles>,
         recheck: crate::access::Recheck,
+        translations: Translations,
     ) -> Self {
         let jobs = JobQueue::new(crate::builtin::NAME);
-        ImportService { registry, outbox, jobs, settings, entitlements, uploaded, recheck }
+        ImportService {
+            registry,
+            outbox,
+            jobs,
+            settings,
+            entitlements,
+            uploaded,
+            recheck,
+            translations,
+        }
     }
 
     /// The person of `snapshot` as they may import with `found` NOW (see [`PrincipalSnapshot::recheck`]): 403
@@ -188,7 +201,7 @@ impl ImportService {
         snapshot: &PrincipalSnapshot,
         found: &CatalogImporter,
     ) -> Result<Principal, Error> {
-        let permission = found.importer.permission();
+        let permission = found.declared.permission();
         snapshot.recheck(tenant, &self.recheck, Rights::Acting, &[&permission]).await
     }
 
@@ -200,6 +213,7 @@ impl ImportService {
         principal: &Principal,
         mut input: NewImport,
         file_id: Uuid,
+        language: Language,
     ) -> Result<ImportView, Error> {
         let found = self.importer(tenant, principal, &input.importer, true).await?;
         // Như `create`: ai job không kiểm lại được thì từ chối trước khi đọc file nào.
@@ -218,34 +232,15 @@ impl ImportService {
         if input.file_name.is_none() {
             input.file_name = Some(file.name);
         }
-        self.create(tenant, principal, input, file.content).await
-    }
-
-    /// Refuses as the plan gate of `module`'s own routes does: the tenant's plan leaves the module out
-    /// (`module_not_enabled`), or, when the import `writes`, the tenant is read-only by its subscription
-    /// (`tenant_read_only`).
-    pub(crate) async fn plan_allows(
-        &self,
-        tenant: crate::tenancy::TenantId,
-        module: &str,
-        writes: bool,
-    ) -> Result<(), Error> {
-        let entitlements = &self.entitlements;
-        if !entitlements.is_enforced() || entitlements.catalog().is_always_enabled(module) {
-            return Ok(());
-        }
-        let snapshot = entitlements.snapshot(tenant).await?;
-        if !snapshot.has_module(module) {
-            return Err(crate::entitlement::module_not_enabled(module));
-        }
-        if writes && snapshot.access == crate::entitlement::TenantAccess::ReadOnly {
-            return Err(crate::tenancy::errors::tenant_read_only());
-        }
-        Ok(())
+        self.create(tenant, principal, input, file.content, language).await
     }
 
     pub(crate) fn settings(&self) -> &ImportSettings {
         &self.settings
+    }
+
+    pub(crate) fn entitlements(&self) -> &crate::entitlement::EntitlementsHandle {
+        &self.entitlements
     }
 
     pub(crate) fn registry(&self) -> &ImportRegistry {
@@ -265,8 +260,8 @@ impl ImportService {
         writes: bool,
     ) -> Result<CatalogImporter, Error> {
         let (found, _) = self.registry.get(key)?.ok_or_else(|| importer_not_found(key))?;
-        principal.require(&found.importer.permission())?;
-        self.plan_allows(tenant.id(), found.module, writes).await?;
+        principal.require(&found.declared.permission())?;
+        self.entitlements.admit_module(tenant.id(), found.module, writes).await?;
         Ok(found)
     }
 
@@ -279,8 +274,8 @@ impl ImportService {
     ) -> Result<Page<ImporterView>, Error> {
         let mut views = Vec::new();
         for found in self.registry.ready() {
-            if principal.has(&found.importer.permission())
-                && self.plan_allows(tenant.id(), found.module, false).await.is_ok()
+            if principal.has(&found.declared.permission())
+                && self.entitlements.admit_module(tenant.id(), found.module, false).await.is_ok()
             {
                 views.push(ImporterView::from(&found));
             }
@@ -296,7 +291,7 @@ impl ImportService {
         key: &str,
     ) -> Result<String, Error> {
         let found = self.importer(tenant, principal, key, false).await?;
-        Ok(super::csv::line(found.importer.columns().iter().map(|column| column.name())))
+        Ok(super::csv::line(found.declared.columns().iter().map(|column| column.name())))
     }
 
     /// Checks `mapping` against the columns of `found`: every target is a declared column, at most once.
@@ -314,7 +309,7 @@ impl ImportService {
                     "a header must have 1 to 255 characters",
                 ));
             }
-            if !found.importer.columns().iter().any(|declared| declared.name() == column) {
+            if !found.declared.columns().iter().any(|declared| declared.name() == column) {
                 problems.push(
                     FieldError::new(
                         "mapping",
@@ -346,6 +341,7 @@ impl ImportService {
         principal: &Principal,
         input: NewImport,
         content: ByteStream,
+        language: Language,
     ) -> Result<ImportView, Error> {
         let found = self.importer(tenant, principal, &input.importer, true).await?;
         // Job kiểm lại người nhập trước mỗi lô; ai job không kiểm lại được (đi vào từ khách khác…) thì từ chối ngay ở
@@ -391,7 +387,7 @@ impl ImportService {
         let mut row = ImportRunRow {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
-            importer: found.importer.key().to_owned(),
+            importer: found.declared.key().to_owned(),
             status: "uploading".to_owned(),
             dry_run: input.dry_run,
             format: format.as_str().to_owned(),
@@ -407,6 +403,7 @@ impl ImportService {
             errors_stored: 0,
             error_code: None,
             error_message: None,
+            error_params: None,
             created_at: now,
             updated_at: now,
             started_at: None,
@@ -472,7 +469,7 @@ impl ImportService {
         row.status = "queued".to_owned();
         row.updated_at = now;
         tracing::info!(import_id = %row.id, importer = %row.importer, dry_run = row.dry_run, size = row.file_size, "import created");
-        Ok(row.into())
+        Ok(self.view(row, language))
     }
 
     /// Saves the file of run `id`, piece by piece, each in its own short transaction; returns its size.
@@ -516,6 +513,10 @@ impl ImportService {
         transaction.commit().await
     }
 
+    fn view(&self, row: ImportRunRow, language: Language) -> ImportView {
+        ImportView::new(row, &self.translations, language)
+    }
+
     /// Run `id` if `principal` may see it: they started it, or they manage the tenant's imports.
     async fn visible(
         &self,
@@ -539,8 +540,9 @@ impl ImportService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
+        language: Language,
     ) -> Result<ImportView, Error> {
-        Ok(self.visible(tenant, principal, id).await?.into())
+        Ok(self.view(self.visible(tenant, principal, id).await?, language))
     }
 
     /// One page of the runs `principal` may see, newest first: their own, or every one with
@@ -550,13 +552,14 @@ impl ImportService {
         tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
+        language: Language,
     ) -> Result<Page<ImportView>, Error> {
         let read = tenant.db().read();
         let mut find = read.find::<ImportRunRow>();
         if !principal.has(&IMPORTS_MANAGE) {
             find = find.filter(ImportRunRow::CREATED_BY.eq(principal.user_id()));
         }
-        Ok(find.page(ImportRunRow::ID, page).await?.map(ImportView::from))
+        Ok(find.page(ImportRunRow::ID, page).await?.map(|row| self.view(row, language)))
     }
 
     /// Cancels run `id`: a run still uploading, queued or running stops at its next batch (what committed stays
@@ -566,6 +569,7 @@ impl ImportService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
+        language: Language,
     ) -> Result<ImportView, Error> {
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
@@ -603,16 +607,17 @@ impl ImportService {
             .await?;
         transaction.commit().await?;
         tracing::info!(import_id = %id, "import cancelled");
-        Ok(after.into())
+        Ok(self.view(after, language))
     }
 
-    /// One page of the errors of run `id`, in row order.
+    /// One page of the errors of run `id`, in row order, told in `language`.
     pub(crate) async fn errors(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
         page: &PageRequest,
+        language: Language,
     ) -> Result<Page<ErrorView>, Error> {
         self.visible(tenant, principal, id).await?;
         let page = tenant
@@ -628,15 +633,17 @@ impl ImportService {
                 page,
             )
             .await?;
-        Ok(page.map(ErrorView::from))
+        Ok(page.map(|row| ErrorView::new(row, &self.translations, language)))
     }
 
-    /// Every stored error of run `id` as CSV (`row,column,code,message`), cells defused against formulas.
+    /// Every stored error of run `id` as CSV (`row,column,code,message`, told in `language`), cells defused against
+    /// formulas.
     pub(crate) async fn errors_csv(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
+        language: Language,
     ) -> Result<String, Error> {
         self.visible(tenant, principal, id).await?;
         let mut out = super::csv::line(["row", "column", "code", "message"]);
@@ -656,12 +663,13 @@ impl ImportService {
             let Some(last) = rows.last() else { break };
             after = last.seq;
             for row in rows {
-                let number = row.row_number.to_string();
+                let error = ErrorView::new(row, &self.translations, language);
+                let number = error.row.to_string();
                 out.push_str(&super::csv::line([
                     number.as_str(),
-                    row.column_name.as_deref().unwrap_or_default(),
-                    row.code.as_str(),
-                    row.message.as_str(),
+                    error.column.as_deref().unwrap_or_default(),
+                    error.code.as_str(),
+                    error.message.as_str(),
                 ]));
             }
         }

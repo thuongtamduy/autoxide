@@ -67,11 +67,32 @@ pub use values::{currency, public_url, time};
 pub mod config;
 pub mod error;
 pub mod event;
+/// Bulk export to CSV files, the counterpart of [`imports`]: a module declares an [`Exporter`](exports::Exporter) in
+/// [`Manifest::exporters`](crate::module::Manifest::exporters) (its columns and the permission it needs) and registers an
+/// [`ExportHandler`](exports::ExportHandler) with
+/// [`StartContext::export_handler`](crate::module::StartContext::export_handler) (read one page of rows as the person
+/// exporting). The job, the permission checks, the file, its download and its deletion are the kernel's
+/// (`/api/v1/kernel/exports`). Column types are [`imports::ColumnKind`].
+pub mod exports {
+    pub use crate::ops::exports::{
+        ExportColumn, ExportContext, ExportHandler, ExportRow, ExportValue, Exporter,
+    };
+}
 pub mod graphql;
 #[cfg(feature = "host")]
 pub mod host;
 pub mod http;
 pub mod i18n;
+/// Bulk import of CSV / Excel files: a module declares an [`Importer`](imports::Importer) in
+/// [`Manifest::importers`](crate::module::Manifest::importers) (its columns and the permission it needs) and registers an
+/// [`ImportHandler`](imports::ImportHandler) with
+/// [`StartContext::import_handler`](crate::module::StartContext::import_handler) (check one row, write a batch in the
+/// kernel's transaction). Files, runs, progress and errors are the kernel's (`/api/v1/kernel/imports`).
+pub mod imports {
+    pub use crate::ops::imports::{
+        ColumnKind, ImportBatch, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
+    };
+}
 pub mod job;
 pub mod mcp;
 pub mod module;

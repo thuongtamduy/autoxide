@@ -18487,6 +18487,7 @@
                 "type": "string"
               },
               "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
                 "type": "string"
               }
             },
@@ -18870,6 +18871,150 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Start a bulk export of the rows you may see into a CSV file with an exporter; needs the exporter's permission. It runs in the background: follow it with `get_export`, then read the file with `download_export`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "What to export.",
+        "maxProperties": 1000,
+        "properties": {
+          "exporter": {
+            "description": "Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`).",
+            "example": "notes.notes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exporter"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.create_export",
+      "output_schema": {
+        "$defs": {
+          "ExportFailure": {
+            "description": "Why an export failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A bulk export: the rows of one exporter you could see, as a CSV file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ExportFailure",
+                    "description": "Why the export failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expires_at": {
+                "description": "The export and its file are deleted from this moment.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "exporter": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "file_size": {
+                "description": "Bytes of the file, once made.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "rows_written": {
+                "description": "Rows in the file so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "exporter",
+              "status",
+              "created_by",
+              "rows_written",
+              "created_at",
+              "updated_at",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Create export"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Start a bulk import of a CSV file (text in `content`), an .xlsx / CSV file (base64 in `content_base64`) or a file you already uploaded (`file_id`) with an importer; needs the importer's permission. It runs in the background: follow it with `get_import`, then `list_import_errors`. With `dry_run` nothing is written.",
       "input_schema": {
         "additionalProperties": false,
@@ -18947,6 +19092,7 @@
                 "type": "string"
               },
               "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
                 "type": "string"
               }
             },
@@ -20077,6 +20223,61 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Delete a bulk export and its file now instead of when it expires; one still running stops.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which export.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the export.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.delete_export",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Delete export"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Delete a plan no tenant is on (platform staff only).",
       "input_schema": {
         "additionalProperties": false,
@@ -20300,6 +20501,65 @@
       ],
       "stability": "official",
       "title": "Delete setting of tenant"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": true
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Read the CSV file of a `succeeded` bulk export you started, up to 1 MiB; download a larger one over REST. The download is recorded in the audit log.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which export.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the export.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.download_export",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The file of an export, as text.",
+            "properties": {
+              "content": {
+                "description": "The CSV: the column names, then one line per row.",
+                "type": "string"
+              },
+              "file_name": {
+                "description": "The name REST gives the file, e.g. `notes-notes-2026-12-24.csv`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "file_name",
+              "content"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Download export"
     },
     {
       "annotations": {
@@ -21122,6 +21382,150 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get a bulk export: its status, the rows written so far, when it expires.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which export.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the export.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.get_export",
+      "output_schema": {
+        "$defs": {
+          "ExportFailure": {
+            "description": "Why an export failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A bulk export: the rows of one exporter you could see, as a CSV file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ExportFailure",
+                    "description": "Why the export failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expires_at": {
+                "description": "The export and its file are deleted from this moment.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "exporter": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "file_size": {
+                "description": "Bytes of the file, once made.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "rows_written": {
+                "description": "Rows in the file so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "exporter",
+              "status",
+              "created_by",
+              "rows_written",
+              "created_at",
+              "updated_at",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get export"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Get a bulk import: its status and progress (rows read, valid, failed, written).",
       "input_schema": {
         "additionalProperties": false,
@@ -21149,6 +21553,7 @@
                 "type": "string"
               },
               "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
                 "type": "string"
               }
             },
@@ -25014,6 +25419,401 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the exporters you may run (bulk export to a CSV file), by key, with the columns each writes and their types.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_exporters",
+      "output_schema": {
+        "$defs": {
+          "Exporter": {
+            "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes.",
+            "properties": {
+              "columns": {
+                "items": {
+                  "$ref": "#/$defs/ExporterColumn"
+                },
+                "type": "array"
+              },
+              "description": {
+                "type": "string"
+              },
+              "key": {
+                "description": "`<module>.<kind>`.",
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "module": {
+                "description": "The module whose data it exports.",
+                "type": "string"
+              },
+              "permission": {
+                "description": "The permission a person needs to start it and to download its file.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "module",
+              "description",
+              "permission",
+              "columns"
+            ],
+            "type": "object"
+          },
+          "ExporterColumn": {
+            "description": "A column an exporter writes.",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "name": {
+                "description": "The header of the column in the file.",
+                "example": "title",
+                "type": "string"
+              },
+              "type": {
+                "description": "`text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "description"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/Exporter"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List exporters"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List bulk exports, newest first: your own, or every one of your tenant with `kernel.exports.manage`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_exports",
+      "output_schema": {
+        "$defs": {
+          "Export": {
+            "description": "A bulk export: the rows of one exporter you could see, as a CSV file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ExportFailure",
+                    "description": "Why the export failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expires_at": {
+                "description": "The export and its file are deleted from this moment.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "exporter": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "file_size": {
+                "description": "Bytes of the file, once made.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "rows_written": {
+                "description": "Rows in the file so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "exporter",
+              "status",
+              "created_by",
+              "rows_written",
+              "created_at",
+              "updated_at",
+              "expires_at"
+            ],
+            "type": "object"
+          },
+          "ExportFailure": {
+            "description": "Why an export failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/Export"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List exports"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the feature flags of the installed modules, by key, with each one's platform-wide default and rollout percentage and your tenant's override.",
       "input_schema": {
         "additionalProperties": false,
@@ -25479,6 +26279,7 @@
                 ]
               },
               "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "row": {
@@ -25944,6 +26745,7 @@
                 "type": "string"
               },
               "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
                 "type": "string"
               }
             },

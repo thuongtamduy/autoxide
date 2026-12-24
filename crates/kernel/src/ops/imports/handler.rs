@@ -157,11 +157,12 @@ impl ImportBatch {
 }
 
 /// One row of the file, by declared column name, after the kernel checked the declared types and required values.
-/// Values are trimmed; an empty cell has no value.
+/// Values are trimmed, without the `'` bulk export puts before a formula; an empty cell has no value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportRow {
     number: u64,
-    values: BTreeMap<&'static str, String>,
+    /// Every declared column; `None`: the cell is empty, or the file has no such column.
+    values: BTreeMap<&'static str, Option<String>>,
 }
 
 impl ImportRow {
@@ -175,19 +176,22 @@ impl ImportRow {
         let mut values = BTreeMap::new();
         let mut problems = Vec::new();
         for (column, value) in columns.iter().zip(raw) {
-            let value =
-                value.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());
+            // Gỡ dấu `'` mà khung xuất đặt trước công thức, để nhập lại file đã xuất ra đúng giá trị cũ.
+            let value = value
+                .map(|value| super::csv::unguarded(value.trim()).trim().to_owned())
+                .filter(|value| !value.is_empty());
             let Some(value) = value else {
                 if column.is_required() {
                     problems.push(FieldError::new(column.name(), "required", "is required"));
                 }
+                values.insert(column.name(), None);
                 continue;
             };
             if let Some(problem) = kind_problem(column, &value) {
                 problems.push(problem);
                 continue;
             }
-            values.insert(column.name(), value);
+            values.insert(column.name(), Some(value));
         }
         if problems.is_empty() { Ok(ImportRow { number, values }) } else { Err(problems) }
     }
@@ -197,9 +201,18 @@ impl ImportRow {
         self.number
     }
 
-    /// The value of column `column`, `None` when the cell is empty.
+    /// The value of column `column`, `None` when the cell is empty. Asking for a column the importer does not declare
+    /// is a mistake in the module: `None`, and an error in the log.
     pub fn text(&self, column: &str) -> Option<&str> {
-        self.values.get(column).map(String::as_str)
+        // Gõ sai tên cột mà im lặng trả `None` thì dữ liệu của cột đó mất khi nhập, không ai biết.
+        let Some(value) = self.values.get(column) else {
+            tracing::error!(
+                column,
+                "an import handler reads a column its importer does not declare"
+            );
+            return None;
+        };
+        value.as_deref()
     }
 
     /// The value of an `integer` column.

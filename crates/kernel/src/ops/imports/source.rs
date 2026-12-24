@@ -129,7 +129,7 @@ fn not_xlsx(detail: impl std::fmt::Display) -> Error {
         crate::error::FieldError::new(
             "file",
             "xlsx_unreadable",
-            "is not a readable .xlsx file: {detail}",
+            "not a readable .xlsx file: {detail}",
         )
         .with_param("detail", detail),
     ])

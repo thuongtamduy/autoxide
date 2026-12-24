@@ -1,0 +1,122 @@
+//! The views REST and MCP return: an exporter, an export.
+
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::CatalogExporter;
+use super::rows::ExportRunRow;
+use crate::i18n::{Language, Translations};
+use crate::ops::imports::message::StoredMessage;
+use crate::time::Timestamp;
+
+/// A column an exporter writes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = ExporterColumn)]
+pub(crate) struct ColumnView {
+    /// The header of the column in the file.
+    #[schema(example = "title")]
+    pub name: String,
+    /// `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub description: String,
+}
+
+/// An exporter you may run: what it exports, the permission it needs, the columns it writes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = Exporter)]
+pub(crate) struct ExporterView {
+    /// `<module>.<kind>`.
+    #[schema(example = "notes.notes")]
+    pub key: String,
+    /// The module whose data it exports.
+    pub module: String,
+    pub description: String,
+    /// The permission a person needs to start it and to download its file.
+    pub permission: String,
+    pub columns: Vec<ColumnView>,
+}
+
+impl From<&CatalogExporter> for ExporterView {
+    fn from(found: &CatalogExporter) -> Self {
+        let exporter = &found.declared;
+        ExporterView {
+            key: exporter.key().to_owned(),
+            module: found.module.to_owned(),
+            description: exporter.description().to_owned(),
+            permission: exporter.permission().name().to_owned(),
+            columns: exporter
+                .columns()
+                .iter()
+                .map(|column| ColumnView {
+                    name: column.name().to_owned(),
+                    kind: column.kind().as_str().to_owned(),
+                    description: column.description().to_owned(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Why an export failed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = ExportFailure)]
+pub(crate) struct FailureView {
+    pub code: String,
+    /// What to fix, in the language of `Accept-Language`.
+    pub message: String,
+}
+
+/// A bulk export: the rows of one exporter you could see, as a CSV file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = Export)]
+pub(crate) struct ExportView {
+    pub id: Uuid,
+    #[schema(example = "notes.notes")]
+    pub exporter: String,
+    /// `queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).
+    #[schema(example = "succeeded")]
+    pub status: String,
+    pub created_by: Uuid,
+    /// Rows in the file so far.
+    pub rows_written: i64,
+    /// Bytes of the file, once made.
+    pub file_size: Option<i64>,
+    /// Why the export failed (`status` `failed`).
+    pub error: Option<FailureView>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
+    /// The export and its file are deleted from this moment.
+    pub expires_at: Timestamp,
+}
+
+impl ExportView {
+    /// Run `row`, its failure told in `language`.
+    pub(crate) fn new(row: ExportRunRow, translations: &Translations, language: Language) -> Self {
+        let error = row.error_code.map(|code| {
+            let sentence = StoredMessage {
+                message: row.error_message.unwrap_or_default(),
+                params: row.error_params,
+            };
+            let message = sentence.whole(&code, translations, language);
+            FailureView { code, message }
+        });
+        ExportView {
+            id: row.id,
+            exporter: row.exporter,
+            status: row.status,
+            created_by: row.created_by,
+            rows_written: row.rows_written,
+            file_size: row.file_size,
+            error,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+            started_at: row.started_at,
+            finished_at: row.finished_at,
+            expires_at: row.expires_at,
+        }
+    }
+}
