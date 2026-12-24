@@ -99,7 +99,7 @@ impl Event for Raw<2> {
     const NAME: &'static str = "organizations.unit_created";
 }
 impl Event for Raw<3> {
-    const NAME: &'static str = "privacy.request_updated";
+    const NAME: &'static str = "privacy.request_assigned";
 }
 
 impl Fx {
@@ -401,32 +401,24 @@ async fn yeu_cau_du_lieu_vua_giao_bao_nguoi_duoc_giao() {
         let fx = fixture(test).await;
         let tenant = fx.app.default_tenant();
         let request = Uuid::now_v7();
-        let state = |assignee: Option<u128>, closed: Option<&str>| {
-            json!({"id": request, "kind": "delete", "assignee_id": assignee.map(Uuid::from_u128),
-                   "due_at": "2027-01-10T08:30:00Z", "closed_at": closed})
+        let assigned = |to: u128| {
+            json!({"request_id": request, "kind": "delete", "assignee_id": Uuid::from_u128(to),
+                   "previous_assignee_id": null, "due_at": "2027-01-10T08:30:00Z"})
         };
-        let change = |before: Value, after: Value, by: u128| {
-            fx.event("privacy.request_updated", json!({"before": before, "after": after}))
+        let given = |to: u128, by: u128| {
+            fx.event("privacy.request_assigned", assigned(to))
                 .actor(Actor::user(Uuid::from_u128(by)))
         };
-        // Tự nhận, đổi thứ khác, đã đóng, giao cho tài khoản dịch vụ hay tài khoản đã xoá: không tin.
-        for event in [
-            change(state(None, None), state(Some(3), None), 3),
-            change(state(Some(3), None), state(Some(3), None), 1),
-            change(state(None, None), state(Some(3), Some("2027-01-01T00:00:00Z")), 1),
-            change(state(Some(3), None), state(None, None), 1),
-            change(state(None, None), state(Some(ROBOT), None), 1),
-            change(state(None, None), state(Some(0xdead), None), 1),
-        ] {
+        // Tự nhận, giao cho tài khoản dịch vụ hay tài khoản đã xoá: không tin.
+        for event in [given(3, 3), given(ROBOT, 1), given(0xdead, 1)] {
             fx.twice(&event).await;
         }
         for (who, _) in PEOPLE {
             assert!(fx.inbox(who).await.is_empty(), "{who}");
         }
         // Giao cho Carol, rồi chuyển sang Dave — lần sau đi qua bộ phát thật.
-        fx.twice(&change(state(None, None), state(Some(3), None), 1)).await;
-        let payload = json!({"before": state(Some(3), None), "after": state(Some(4), None)});
-        record(&tenant, "privacy", None, &Raw::<3>(payload)).await;
+        fx.twice(&given(3, 1)).await;
+        record(&tenant, "privacy", None, &Raw::<3>(assigned(4))).await;
         fx.dispatch().await;
         for who in ["carol", "dave"] {
             let rows = fx.inbox(who).await;

@@ -270,9 +270,7 @@ impl PlanService {
         expected: Option<Timestamp>,
     ) -> Result<Plan, Error> {
         let before = self.get_plan(id_or_code).await?;
-        if expected.is_some_and(|expected| expected != before.updated_at) {
-            return Err(crate::version::changed());
-        }
+        crate::data::tool_version::require(before.updated_at, expected)?;
         let before_default = before.is_default;
         let mut after = before.clone();
         let mut problems = Vec::new();

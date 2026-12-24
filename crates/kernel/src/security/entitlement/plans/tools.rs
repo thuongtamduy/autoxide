@@ -15,8 +15,6 @@ use crate::http::Validate;
 use crate::mcp::{Deleted, NoInput, PageInput, Tool};
 use crate::tenancy::TenantContext;
 use crate::tenancy::admin::require_platform;
-use crate::time::Timestamp;
-use crate::version::IfMatch;
 
 /// Which plan.
 #[derive(Debug, Deserialize, Validate, ToSchema)]
@@ -100,11 +98,6 @@ pub(crate) struct TenantPlanSet {
     limits: Levels,
 }
 
-/// The version a tool was given, checked like the `If-Match` of REST (left out: no check), with the same 412.
-fn expected(version: Option<&str>) -> Result<Option<Timestamp>, Error> {
-    version.map_or(Ok(None), |version| IfMatch::from_value(version).expected())
-}
-
 /// The MCP tools of plans.
 pub(super) fn all(service: Arc<PlanService>) -> Vec<Tool> {
     let (list, get, create, update, delete) =
@@ -162,7 +155,7 @@ pub(super) fn all(service: Arc<PlanService>) -> Vec<Tool> {
                 let update = update.clone();
                 async move {
                     require_platform(&principal)?;
-                    let version = expected(input.version.as_deref())?;
+                    let version = crate::data::tool_version::expected(input.version.as_deref())?;
                     let changes = PlanChanges {
                         name: input.name,
                         is_default: input.is_default,
@@ -183,7 +176,7 @@ pub(super) fn all(service: Arc<PlanService>) -> Vec<Tool> {
                 let delete = delete.clone();
                 async move {
                     require_platform(&principal)?;
-                    let version = expected(input.version.as_deref())?;
+                    let version = crate::data::tool_version::expected(input.version.as_deref())?;
                     let id =
                         delete.delete_plan(Actor::from(&principal), &input.plan, version).await?;
                     Ok::<_, Error>(Deleted::new(id))
@@ -232,7 +225,7 @@ pub(super) fn all(service: Arc<PlanService>) -> Vec<Tool> {
                 let remove = tenant_remove.clone();
                 async move {
                     require_platform(&principal)?;
-                    let version = expected(input.version.as_deref())?;
+                    let version = crate::data::tool_version::expected(input.version.as_deref())?;
                     let tenant = remove.tenant(&input.tenant).await?;
                     remove.unassign(Actor::from(&principal), tenant, version).await?;
                     remove.status(tenant).await

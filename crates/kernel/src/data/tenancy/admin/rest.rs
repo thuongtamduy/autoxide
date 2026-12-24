@@ -313,10 +313,7 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
                 async move {
                     require_platform(&principal)?;
                     // Cùng kiểm phiên bản như `If-Match` của REST (`version` thiếu = không kiểm), cùng lỗi 412.
-                    let expected = match &input.version {
-                        Some(version) => IfMatch::from_value(version).expected()?,
-                        None => None,
-                    };
+                    let expected = crate::data::tool_version::expected(input.version.as_deref())?;
                     // ID hay slug, như REST.
                     let id = update.get(&input.tenant).await?.id;
                     let changes = TenantChanges {

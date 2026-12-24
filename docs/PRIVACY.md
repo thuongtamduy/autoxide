@@ -400,7 +400,7 @@ The controller's own details that Forms 09 and 10 ask for (Decree 356/2025, Arti
 19 clause 3 point a and b) are kept once per tenant, in `GET` / `PUT /controller`: organisation `name` (the only
 required text), `tax_code` (enterprise or tax code), `address` of the head office, `representative`, `contact`, and
 the unit or staff in charge of personal data protection (`protection_unit`, `protection_contact`). `PUT` replaces the
-whole profile (an omitted text is cleared), sends `ETag` / takes `If-Match` (`412` carries the current profile), and
+whole profile (an omitted text is cleared), sends `ETag` / takes `If-Match`, or `If-None-Match: *` when you saw no profile yet (`412` carries the current profile), and
 sending the stored values again changes nothing. Reading needs `privacy.dossiers.read`, writing
 `privacy.dossiers.manage`, as for the dossiers it feeds. MCP: `get_controller_profile`, `set_controller_profile`; event
 `privacy.controller_updated`.

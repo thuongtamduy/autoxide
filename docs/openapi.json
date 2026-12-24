@@ -1191,7 +1191,7 @@
             "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
           },
           "details": {
-            "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support) when you lack its `personal_permission`."
+            "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support; `via: \"mcp\"` when an agent or client called through MCP) when\nyou lack its `personal_permission`."
           },
           "id": {
             "description": "Id of the event that recorded the change; ids sort by time.",
@@ -4398,7 +4398,7 @@
                 "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
-                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support) when you lack its `personal_permission`."
+                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support; `via: \"mcp\"` when an agent or client called through MCP) when\nyou lack its `personal_permission`."
               },
               "id": {
                 "description": "Id of the event that recorded the change; ids sort by time.",
@@ -20747,7 +20747,7 @@
                   "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
                 },
                 "details": {
-                  "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support) when you lack its `personal_permission`."
+                  "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support; `via: \"mcp\"` when an agent or client called through MCP) when\nyou lack its `personal_permission`."
                 },
                 "id": {
                   "description": "Id of the event that recorded the change; ids sort by time.",
@@ -85418,6 +85418,18 @@
             }
           },
           {
+            "description": "`*`: there was no profile when you looked. When given, the profile is set only if there is still none; otherwise `412`.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -85500,7 +85512,7 @@
                 }
               }
             },
-            "description": "`If-Match` does not match: the profile changed (or was first set) since you read it; code `precondition_failed`. The body's `current` is the profile as it is now and `ETag` its version: merge your change and retry with it."
+            "description": "The profile is not what `If-Match` or `If-None-Match` says you saw: it changed, or was first set, since; code `precondition_failed`. The body's `current` is the profile as it is now and `ETag` its version: merge your change and retry with it."
           },
           "422": {
             "content": {
@@ -85510,7 +85522,7 @@
                 }
               }
             },
-            "description": "A value is invalid; see `errors`."
+            "description": "A value is invalid, or `If-None-Match` is not `*`; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

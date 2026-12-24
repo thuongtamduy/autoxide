@@ -53,7 +53,7 @@ async fn app(test: &TestDatabase) -> TestApp {
     builder.build().await.unwrap()
 }
 
-async fn call(
+pub(super) async fn call(
     app: &TestApp,
     method: Method,
     uri: &str,
@@ -70,13 +70,18 @@ async fn call(
 }
 
 /// Tài khoản thật trong khách `tenant`.
-async fn account(app: &TestApp, tenant: &TenantContext, email: &str, admin: bool) -> Uuid {
+pub(super) async fn account(
+    app: &TestApp,
+    tenant: &TenantContext,
+    email: &str,
+    admin: bool,
+) -> Uuid {
     let account = NewAccount::new(email.to_owned(), email.to_owned()).admin(admin);
     app.api::<dyn Accounts>().unwrap().create(tenant, account).await.unwrap().id
 }
 
 /// Chạy job và phát event tới khi hết việc.
-async fn settle(app: &TestApp) {
+pub(super) async fn settle(app: &TestApp) {
     let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..8 {
@@ -96,7 +101,7 @@ async fn settle(app: &TestApp) {
 }
 
 /// (người nhận, loại) của hộp thư khách `tenant`.
-async fn inbox(tenant: &TenantContext) -> Vec<(Uuid, String)> {
+pub(super) async fn inbox(tenant: &TenantContext) -> Vec<(Uuid, String)> {
     let connection = tenant.database().read();
     let rows = connection
         .query_all_raw(autoxide_kernel::database::statement(

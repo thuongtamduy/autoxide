@@ -5,6 +5,7 @@
 - Modules `organizations` and `privacy`: `If-Match` (MCP: `version`) on the changes and deletions that lacked it: groups,
   unit types and unit settings; dossiers, requests, purposes and their notices. The MCP tools `update_unit`, `update_group` and
   `set_controller_profile` take `version`.
+- Module `privacy`: `PUT /privacy/controller` takes `If-None-Match: *` ("I saw no profile yet").
 - Module `privacy`: CSV exports of the request register (`privacy.requests`) and of the breach register
   (`privacy.breaches`); event `privacy.request_assigned` when a request is given to a staff member.
 - Module `audit`: the hash chain of every tenant is checked once a week on its own (job `audit.scheduled_check`), and the event

@@ -346,13 +346,11 @@ impl Module for NotificationsModule {
             }
         }
         // Yêu cầu của chủ thể dữ liệu vừa giao (module `privacy`): báo người được giao.
-        for name in [listeners::REQUEST_SUBMITTED, listeners::REQUEST_UPDATED] {
-            if context.events().contains(name) {
-                context.subscribe(Subscription::new(
-                    name,
-                    Arc::new(listeners::PrivacyRequestAssignedListener(service.clone())),
-                ))?;
-            }
+        if context.events().contains(listeners::REQUEST_ASSIGNED) {
+            context.subscribe(Subscription::new(
+                listeners::REQUEST_ASSIGNED,
+                Arc::new(listeners::PrivacyRequestAssignedListener(service.clone())),
+            ))?;
         }
         // Sự cố webhook / file / mail / tên miền / nhật ký / dữ liệu cá nhân: báo người phụ trách (`crate::incidents`).
         for name in incidents::ALL {

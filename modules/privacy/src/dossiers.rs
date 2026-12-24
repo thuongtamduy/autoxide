@@ -202,7 +202,7 @@ impl PrivacyService {
         if before.status != DRAFT {
             return Err(not_draft(id));
         }
-        crate::version::require(before.updated_at, expected)?;
+        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
         let rule = kind_rule(rules, &before.kind)?;
         let mut content = parse_content(&before)?;
         // Lỗi tiêu đề và lỗi nội dung báo cùng một lần.
@@ -237,7 +237,7 @@ impl PrivacyService {
         if before.status != DRAFT {
             return Err(not_draft(id));
         }
-        crate::version::require(before.updated_at, expected)?;
+        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
         let rule = kind_rule(rules, &before.kind)?;
         let stored = parse_content(&before)?;
         let mut problems = Vec::new();
@@ -328,7 +328,7 @@ impl PrivacyService {
         if before.superseded_by.is_some() {
             return Err(superseded(id));
         }
-        crate::version::require(before.updated_at, expected)?;
+        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
         if before.finalized_at.is_some_and(|finalized| submitted_at < finalized) {
             problems.push(FieldError::new(
                 "submitted_at",
@@ -420,7 +420,7 @@ impl PrivacyService {
         if draft.status != DRAFT {
             return Err(not_draft(id));
         }
-        crate::version::require(draft.updated_at, expected)?;
+        autoxide_kernel::unstable::version::require(draft.updated_at, expected)?;
         transaction.delete::<Dossier>().filter(Dossier::ID.eq(id)).exec().await?;
         let event = events::DossierDeleted(Change::deleted(DossierSnapshot::from(&draft)));
         let subject = events::dossier_subject(draft.series_id);

@@ -1045,6 +1045,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Dấu "qua MCP" (`Principal::via_mcp`)** đặt ở đúng một chỗ, lớp xác thực của `/mcp`, và đi theo `PrincipalSnapshot`
   vào job; module không tự đặt được, client không khai hay bỏ được. Không đổi `actor_kind` thành `agent`: loại bên gọi
   nói về credential và quyết định duyệt lệnh, nhật ký; một người gọi tool bằng phiên của mình vẫn là người đó.
+  Event mang dấu này riêng (`Actor::via_mcp`; cột `actor_via_mcp` của `<module>_events`, bước bảng phụ
+  `h0004_events_via_mcp`, chỉ ghi khi có dấu), và nhật ký kiểm toán ghi `details.access.via = "mcp"`: người đọc nhật ký thấy
+  "người này, qua một agent hay client MCP", mà `actor_kind` giữ nghĩa cũ. Vì: không có dấu thì lệnh agent làm bằng phiên của
+  một người trông y như chính tay họ làm. Dòng nhật ký cũ không có dấu; bảng event bị tạo lại sau `h0004` thì thiếu cột,
+  kernel không ghi / đọc (như nguồn request).
 - **`tools/list` chỉ hiện tool người gọi dùng được** (cùng điều kiện lời gọi, `Tool::listed_for`); tool khác như không
   tồn tại. Người gọi / khách / gói chỉ đọc không thấy tool ghi.
 - **API key chỉ mang permission mức đọc vẫn gọi được tool và endpoint chỉ cần `signed_in`** (việc của chính người dùng
@@ -1139,6 +1144,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chưa có gì"; RFC 9110 §13.1.2), vào băm và hiện ở `@if_none_match`; lúc chạy đã có bản ghi thì 412 `kernel.approval_outdated`.
   Chỉ endpoint khai header `If-None-Match`; handler nhận `unstable::version::Precondition` thay `IfMatch`.
   Handler nhận `IfMatch` gặp `If-None-Match: *` ở lệnh ghi thì 412, để khai nhầm kiểu không thành ghi đè lặng lẽ.
+- **Đọc và so tham số `version` của tool ở một chỗ:** `unstable::version::{text, expected, require}` (trường `version` của câu
+  trả lời, tham số `version` đọc như `If-Match`, 412 khi dòng đã khoá khác bản đã đọc). Module không tự chép.
 - **Phiên bản nằm trong thân (`version`) khi câu trả lời không phải đúng một bản ghi:** danh sách cài đặt khách, gói của khách
   (kèm lượng đang dùng). Vì: danh sách không có một `ETag`; `ETag` theo lần gán gói sẽ làm `If-None-Match` trả 304 với lượng
   dùng cũ.
@@ -3820,7 +3827,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   yêu cầu, cùng transaction — đóng "đã làm" mà không rút gì là sai với điều họ xin; đồng ý đưa ra sau yêu cầu là ý chí
   mới hơn, giữ.
 - **Giao yêu cầu cho ai** ghi thêm event `privacy.request_assigned` (ID yêu cầu, loại, người mới, người cũ, các hạn; không nội
-  dung) khi `assignee_id` đổi sang một người: bên báo tin không phải so trước / sau của `privacy.request_updated`. Sự cố vừa
+  dung) khi `assignee_id` đổi sang một người: `notifications` nghe đúng event này, không so trước / sau của
+  `privacy.request_updated`. Sự cố vừa
   ghi đã có `privacy.breach_recorded`.
 - **Danh sách yêu cầu cho nhân sự** lọc `kind`, `assignee_id`, `due_before` (chỉ yêu cầu còn mở), sắp `sort=due`.
   Index (`m0012_request_lists`) cho các cách dùng hằng ngày: sắp theo hạn (cả khi lọc `status` hay `due_before`), lọc

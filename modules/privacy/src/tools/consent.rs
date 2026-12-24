@@ -235,7 +235,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         description: input.description,
                         active: input.active,
                     };
-                    let expected = crate::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
                     let purpose = service
                         .update_purpose(&tenant, &principal, input.id, changes, expected)
                         .await?;
@@ -260,7 +260,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         legal_basis: input.legal_basis,
                         basis_detail: input.basis_detail,
                     };
-                    let expected = crate::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
                     let purpose = service
                         .publish_notice(&tenant, &principal, input.id, notice, expected)
                         .await?;

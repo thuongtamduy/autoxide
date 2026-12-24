@@ -186,7 +186,7 @@ impl PrivacyService {
         if before.status == LIFTED {
             return Ok(before);
         }
-        crate::version::require(before.updated_at, expected)?;
+        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
         // Tài khoản của chủ thể đã bị xoá (dữ liệu tự do của họ đã dọn): không còn gì để tiếp tục xử lý, và không ghi
         // lại lý do tự do sau khi đã dọn.
         if before.subject_deleted_at.is_some() {

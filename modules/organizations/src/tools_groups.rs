@@ -149,7 +149,7 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
                 async move {
                     let request =
                         UpdateGroupRequest { name: input.name, description: input.description };
-                    let expected = crate::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
                     let view = service
                         .update_group(&tenant, &principal, input.id, request.into(), expected)
                         .await?;
@@ -165,7 +165,7 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: DeleteGroupInput| {
                 let service = delete.clone();
                 async move {
-                    let expected = crate::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
                     service.delete_group(&tenant, &principal, input.id, expected).await?;
                     Ok::<_, Error>(Deleted::new(input.id))
                 }

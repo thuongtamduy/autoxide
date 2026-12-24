@@ -178,7 +178,7 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
                             &input.code,
                             request.name,
                             request.description,
-                            crate::version::expected(input.version.as_deref())?,
+                            autoxide_kernel::unstable::version::expected(input.version.as_deref())?,
                         )
                         .await?;
                     Ok::<_, Error>(UnitTypeResponse::from(row))
@@ -193,7 +193,7 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: DeleteTypeInput| {
                 let service = delete.clone();
                 async move {
-                    let expected = crate::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
                     service.delete_type(&tenant, &principal, &input.code, expected).await?;
                     Ok::<_, Error>(DeletedType { deleted: input.code })
                 }

@@ -9,11 +9,8 @@ use utoipa::ToSchema;
 
 use super::{SETTINGS_MANAGE, SettingsService};
 use crate::access::Principal;
-use crate::error::Error;
 use crate::mcp::Tool;
 use crate::tenancy::TenantContext;
-use crate::time::Timestamp;
-use crate::version::IfMatch;
 
 // Đầu vào của tool `list_settings`: cùng bộ lọc với REST.
 /// Which settings to list.
@@ -66,11 +63,6 @@ pub(crate) struct SettingDeleted {
     deleted: bool,
 }
 
-/// The version a tool was given, checked like the `If-Match` of REST (left out: no check), with the same 412.
-fn expected(version: Option<&str>) -> Result<Option<Timestamp>, Error> {
-    version.map_or(Ok(None), |version| IfMatch::from_value(version).expected())
-}
-
 pub(crate) fn tools(service: Arc<SettingsService>) -> Vec<Tool> {
     let (setter, remover) = (service.clone(), service.clone());
     vec![
@@ -100,7 +92,7 @@ pub(crate) fn tools(service: Arc<SettingsService>) -> Vec<Tool> {
                 let service = remover.clone();
                 async move {
                     principal.require_at_root(&SETTINGS_MANAGE)?;
-                    let expected = expected(input.version.as_deref())?;
+                    let expected = crate::data::tool_version::expected(input.version.as_deref())?;
                     service.delete(&tenant, &principal, &input.name, expected).await?;
                     Ok(SettingDeleted { name: input.name, deleted: true })
                 }
@@ -232,7 +224,7 @@ pub(crate) fn platform_tools(platform: super::rest::PlatformSettings) -> Vec<Too
                 let platform = remove.clone();
                 async move {
                     require_platform(&principal)?;
-                    let expected = expected(input.version.as_deref())?;
+                    let expected = crate::data::tool_version::expected(input.version.as_deref())?;
                     let tenant = platform.tenant(&input.tenant, true).await?;
                     platform.service.delete(&tenant, &principal, &input.name, expected).await?;
                     Ok(SettingDeleted { name: input.name, deleted: true })

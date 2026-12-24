@@ -66,7 +66,7 @@ impl From<GroupView> for GroupResponse {
             excluded_org_count: view.excluded_org_count,
             created_at: view.row.created_at,
             updated_at: view.row.updated_at,
-            version: crate::version::text(view.row.updated_at),
+            version: autoxide_kernel::unstable::version::text(view.row.updated_at),
         }
     }
 }

@@ -97,7 +97,7 @@ impl From<UnitSetting> for UnitSettingRecord {
             value: setting.effective.value,
             source_unit_id: setting.effective.source_unit_id.map(|org| org.as_uuid()),
             inherited: setting.effective.inherited,
-            version: setting.version.map(crate::version::text),
+            version: setting.version.map(autoxide_kernel::unstable::version::text),
         }
     }
 }

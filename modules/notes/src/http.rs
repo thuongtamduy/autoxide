@@ -93,7 +93,7 @@ impl From<Note> for NoteResponse {
             body: note.body,
             created_at: note.created_at,
             updated_at: note.updated_at,
-            version: autoxide_kernel::version::etag(note.updated_at).trim_matches('"').to_owned(),
+            version: autoxide_kernel::unstable::version::text(note.updated_at),
         }
     }
 }

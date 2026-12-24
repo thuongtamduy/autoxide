@@ -535,7 +535,8 @@ class AuditEntryResponse(TypedDict):
     before: NotRequired[Any]
 
     #: Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-    #: the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+    #: the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+    #: you lack its `personal_permission`.
     details: NotRequired[Any]
 
     #: Id of the event that recorded the change; ids sort by time.

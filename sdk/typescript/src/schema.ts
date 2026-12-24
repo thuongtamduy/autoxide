@@ -427,7 +427,8 @@ export type AuditEntryResponse = {
   before?: unknown;
   /**
    * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-   * the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+   * the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+   * you lack its `personal_permission`.
    */
   details?: unknown;
   /** Id of the event that recorded the change; ids sort by time. */
@@ -1700,7 +1701,8 @@ export type Data_AuditEntryResponse = {
     before?: unknown;
     /**
      * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-     * the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+     * the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+     * you lack its `personal_permission`.
      */
     details?: unknown;
     /** Id of the event that recorded the change; ids sort by time. */
@@ -7649,7 +7651,8 @@ export type Page_AuditEntryResponse = {
     before?: unknown;
     /**
      * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-     * the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+     * the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+     * you lack its `personal_permission`.
      */
     details?: unknown;
     /** Id of the event that recorded the change; ids sort by time. */
@@ -19184,7 +19187,7 @@ export interface paths {
     };
     /** Set the legal-entity profile. */
     put: {
-      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      parameters: { header: { "If-Match"?: string | null; "If-None-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: ControllerRequest;
       responses: {
         200: Data_ControllerResponse;

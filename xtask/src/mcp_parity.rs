@@ -6,7 +6,7 @@
 //!   danh sách (`x-permissions` của OpenAPI; `Tool::requires` + `or_requires` của tool), nên so hai tập bằng nhau là so
 //!   đúng nghĩa: tập khác nghĩa là một bên cho vào người bên kia từ chối;
 //!   lệch có chủ đích ghi `permission <tool>` ở [`ALLOW_FILE`];
-//! - operation khai header `If-Match` thì tool cùng việc phải nhận tham số chữ `version` (`IfMatch::from_value`): thiếu thì
+//! - operation khai header `If-Match` thì tool cùng việc phải nhận tham số chữ `version` (`unstable::version::expected`): thiếu thì
 //!   agent dùng MCP ghi đè lên thay đổi của người khác mà không có cách nào nói mình đã đọc bản nào. Không có danh sách miễn.
 //!
 //! "Cùng việc": theo quy ước tên (`operationId` `<module>_<tên>` ↔ tool `<module>.<tên>`), hay theo cặp khai tay ở
@@ -192,7 +192,7 @@ fn check_documents(
                     location: format!("{MCP_FILE} {tool}"),
                     message: format!(
                         "`{key}` takes `If-Match` but the tool has no text input `version`; add `version: \
-                         Option<String>`, read it with `IfMatch::from_value` and pass it to the same service function"
+                         Option<String>`, read it with `unstable::version::expected` and pass it to the same service function"
                     ),
                 });
             }

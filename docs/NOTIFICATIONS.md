@@ -256,7 +256,7 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | `auth.emergency_sign_in` | `notifications.emergency_sign_in` | every admin of the tenant | in-app, email |
 | `auth.password_changed` | `notifications.password_changed` | the account owner (skipped when the account is deleted) | email |
 | `auth.support_access_requested` | `notifications.support_access_requested` | holders of `auth.support_access.approve` through a root membership, else every admin (once per request) | in-app, email |
-| `privacy.request_submitted`, `privacy.request_updated` (a new person in charge) | `notifications.privacy_request_assigned` | the person now in charge, unless they took it themselves | in-app, email |
+| `privacy.request_assigned` | `notifications.privacy_request_assigned` | the person now in charge, unless they took it themselves | in-app, email |
 | `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | holders of `privacy.requests.manage` through a root membership, else every admin | in-app, email |
 | `privacy.request_outcome` | `notifications.privacy_outcome_extended` / `_completed` / `_rejected` | the data subject with an account; a person without an account and a parent or guardian who made the request, at the address left with the request (asked from `privacy`'s `OutcomeRecipients` when sending, once per request and outcome — for an address without an account, once within a day; nothing is kept in the send log). The reason or grounds stay in the request, not in the message | in-app, email |
 | `privacy.dossier_deadline` | `notifications.privacy_dossier_due_soon` / `_overdue` | holders of `privacy.dossiers.manage` through a root membership, else every admin | in-app, email |

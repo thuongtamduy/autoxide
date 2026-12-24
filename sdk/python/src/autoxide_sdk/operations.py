@@ -8156,8 +8156,9 @@ class Operations:
         *,
         body: ControllerRequest,
         if_match: str | None = None,
+        if_none_match: str | None = None,
         idempotency_key: str | None = None,
-    ) -> ControllerResponse:
+    ) -> ControllerResponse | NotModified:
         """`PUT /api/v1/privacy/controller`: Set the legal-entity profile.
 
         Creates the profile or replaces it as a whole; sending the stored values again changes nothing. Dossiers read it
@@ -8165,8 +8166,8 @@ class Operations:
         made with. Requires `privacy.dossiers.manage` for the whole tenant.
         """
         return cast(
-            'ControllerResponse',
-            self._call('put', '/api/v1/privacy/controller', headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            'ControllerResponse | NotModified',
+            self._call('put', '/api/v1/privacy/controller', headers={'If-Match': if_match, 'If-None-Match': if_none_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_set_my_consent(

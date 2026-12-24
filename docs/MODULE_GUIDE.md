@@ -512,7 +512,7 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
 - **Versions**: a changeable record has `updated_at`; return `Tagged { version: row.updated_at, data }` (adds
   `ETag`); the update takes `if_match: IfMatch`, passes `if_match.expected()?` (or `.required()?`: 428 when missing)
   to the service, which answers `version::changed()` (412) when no row matched. `If-None-Match` → 304 needs no code.
-  The tool of the same update takes `version` (`IfMatch::from_value`), and the response carries it
+  The tool of the same update takes `version` (`unstable::version::expected`), and the response carries it (`version::text`)
   (`modules/notes`: `NoteResponse::version`, `update_note`). `cargo xtask check` (`mcp-parity`) requires it wherever the
   REST operation documents `If-Match`. An answer that is not exactly the record (a list, a status with live counters)
   carries `version` in its body instead of an `ETag`.
@@ -635,7 +635,8 @@ match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: 
 - A person or an agent? `principal.via_mcp()` is true for every call through `/mcp`, the kernel's tools included, and
   in work that runs later from its snapshot (the rows of a bulk import started with `kernel.create_import`); a client
   cannot set or drop it. `principal.actor_kind()` tells the credential (`Agent`: an agent's API key or OAuth client),
-  over REST and GraphQL too. "A person did this directly" = `actor_kind() == ActorKind::Human && !via_mcp()`.
+  over REST and GraphQL too. "A person did this directly" = `actor_kind() == ActorKind::Human && !via_mcp()`. Events
+  recorded with `Actor::from(&principal)` carry both (`event.actor.kind()`, `event.actor.via_mcp`).
 - **Resources** (`context.mcp_resource`): `McpResource::text(…, include_str!("guide.md"))` or
   `McpResource::schema::<T>`, named `autoxide://<module>/<path>`. **Prompts** (`context.prompt`): `Prompt::new(…)`
   with `.uses("tool")` for each tool it leads to, user input inside `arguments.fenced(…)`. A wrong declaration stops

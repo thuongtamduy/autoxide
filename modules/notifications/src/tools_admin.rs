@@ -10,7 +10,6 @@ use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::version::IfMatch;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -171,10 +170,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
                 async move {
                     let target = (input.kind.as_str(), input.channel.as_str(), input.locale.as_str());
                     // Cùng kiểm phiên bản như `If-Match` của REST (`version` thiếu = không kiểm).
-                    let expected = match &input.version {
-                        Some(version) => IfMatch::from_value(version).expected()?,
-                        None => None,
-                    };
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
                     service.delete_draft(&tenant, &principal, target, expected).await?;
                     Ok::<DraftDeleted, Error>(DraftDeleted { deleted: true })
                 }

@@ -194,7 +194,7 @@ impl From<FileRecord> for FileResponse {
             scanned_at: file.scanned_at,
             created_at: file.created_at,
             updated_at: file.updated_at,
-            version: autoxide_kernel::version::etag(file.updated_at).trim_matches('"').to_owned(),
+            version: autoxide_kernel::unstable::version::text(file.updated_at),
             published_at: file.published_at,
             withheld_at: file.withheld_at,
         }

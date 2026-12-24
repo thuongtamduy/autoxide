@@ -52,7 +52,6 @@ mod subject_requests;
 mod subjects;
 mod takeover;
 mod tools;
-mod version;
 mod withdrawals;
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ use crate::entity::{Group, GroupMember, Unit};
 use crate::events::{self, GroupSnapshot, MembersDelta};
 use crate::permissions::{GROUPS_MANAGE, UNITS_READ};
 use crate::service::OrgService;
-use crate::version;
+use autoxide_kernel::unstable::version;
 
 /// Số nút tối đa của một nhóm.
 pub(crate) const MAX_MEMBERS: usize = 1000;

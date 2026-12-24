@@ -766,7 +766,8 @@ type AuditEntryResponse {
 	before: JSON
 	"""
 	Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-	the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+	the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+	you lack its `personal_permission`.
 	"""
 	details: JSON
 	"""
@@ -9853,6 +9854,10 @@ type Mutation {
 		The `ETag` you read. When given, the change is made only if nobody changed the profile since; otherwise `412`.
 		"""
 		if_match: String,
+		"""
+		`*`: there was no profile when you looked. When given, the profile is set only if there is still none; otherwise `412`.
+		"""
+		if_none_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""

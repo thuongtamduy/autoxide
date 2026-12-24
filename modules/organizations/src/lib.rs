@@ -28,7 +28,6 @@ mod tools_groups;
 mod tools_settings;
 mod tools_types;
 mod unit_resource;
-mod version;
 
 #[cfg(test)]
 mod tests;

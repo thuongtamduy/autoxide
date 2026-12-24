@@ -4,7 +4,7 @@
 //! - `privacy.request_deadline`, `privacy.breach_deadline`, `privacy.dossier_deadline`: nhắc hạn luật định tới người xử lý việc đó.
 //! - `privacy.request_outcome`: báo chủ thể (tài khoản, hay địa chỉ để lại cùng yêu cầu) và người gửi thay yêu cầu của họ
 //!   được gia hạn / đóng.
-//! - `privacy.request_updated` / `privacy.request_submitted`: yêu cầu của chủ thể dữ liệu vừa giao cho ai thì báo đúng người đó.
+//! - `privacy.request_assigned`: yêu cầu của chủ thể dữ liệu vừa giao cho ai thì báo đúng người đó.
 //! - `auth.support_access_requested`: nhân sự nền tảng xin vào dữ liệu của khách, báo người duyệt được.
 //! - `privacy.request_link_requested`: chủ thể không tài khoản xin lại link yêu cầu — thư tới đúng địa chỉ người đó gõ.
 //! - `privacy.request_contact_added`: địa chỉ để lại cùng yêu cầu chưa được xác nhận — thư xin xác nhận tới địa chỉ đó.
@@ -48,9 +48,8 @@ pub(crate) const BREACH_DEADLINE: &str = "privacy.breach_deadline";
 
 /// Event của module `privacy`: hồ sơ đánh giá tác động đã nộp phải cập nhật, hạn sắp tới / đã qua.
 pub(crate) const DOSSIER_DEADLINE: &str = "privacy.dossier_deadline";
-/// Event của module `privacy`: yêu cầu của chủ thể dữ liệu vừa ghi / vừa đổi (`after.assignee_id`: người xử lý).
-pub(crate) const REQUEST_SUBMITTED: &str = "privacy.request_submitted";
-pub(crate) const REQUEST_UPDATED: &str = "privacy.request_updated";
+/// Event của module `privacy`: yêu cầu của chủ thể dữ liệu vừa giao, hay chuyển, cho một người (`assignee_id`).
+pub(crate) const REQUEST_ASSIGNED: &str = "privacy.request_assigned";
 /// Event của module `privacy`: yêu cầu của chủ thể được gia hạn hay đóng.
 pub(crate) const REQUEST_OUTCOME: &str = autoxide_privacy::api::REQUEST_OUTCOME;
 
@@ -270,27 +269,24 @@ impl EventHandler for PrivacyDeadlineListener {
     }
 }
 
-/// Yêu cầu của chủ thể dữ liệu vừa giao cho một người (hay chuyển sang người khác): báo người đó, trừ khi họ tự nhận. Đổi
-/// thứ khác của yêu cầu, hay yêu cầu đã đóng, thì thôi. Tin chỉ nêu ID và hạn, không nội dung, không tên chủ thể.
+/// Yêu cầu của chủ thể dữ liệu vừa giao cho một người (hay chuyển sang người khác): báo người đó, trừ khi họ tự nhận.
+/// `privacy` chỉ ghi event này khi người xử lý đổi, ở yêu cầu còn mở. Tin chỉ nêu ID và hạn, không nội dung, không tên chủ thể.
 pub(crate) struct PrivacyRequestAssignedListener(pub Arc<NotificationsService>);
 
 #[autoxide_kernel::async_trait]
 impl EventHandler for PrivacyRequestAssignedListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        let (before, after) = (&event.payload["before"], &event.payload["after"]);
-        let Some(assignee) = uuid_of(&after["assignee_id"]) else {
+        let payload = &event.payload;
+        let Some(assignee) = uuid_of(&payload["assignee_id"]) else {
             return Ok(());
         };
-        if uuid_of(&before["assignee_id"]) == Some(assignee)
-            || event.actor.user_id == Some(assignee)
-            || !after["closed_at"].is_null()
-        {
+        if event.actor.user_id == Some(assignee) {
             return Ok(());
         }
         let notification = Notification::new(
             registry::PRIVACY_REQUEST_ASSIGNED.key(),
             Recipient::User(assignee),
-            json!({"request": after["id"], "due_at": readable(&after["due_at"])}),
+            json!({"request": payload["request_id"], "due_at": readable(&payload["due_at"])}),
             format!("privacy_request_assigned:{}", event.id),
         )
         .reason(Reason::Assigned);

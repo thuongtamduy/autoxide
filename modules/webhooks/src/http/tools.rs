@@ -9,7 +9,7 @@ use autoxide_kernel::mcp::{Deleted, Tool};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::version::IfMatch;
+use autoxide_kernel::unstable::version::expected;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -190,11 +190,6 @@ pub(crate) struct DeleteEndpointInput {
     /// The `version` of the endpoint you read. When given, the endpoint is deleted only if nobody changed it since
     /// (error `precondition_failed`).
     version: Option<String>,
-}
-
-/// Phiên bản phải khớp từ tham số `version`: cùng cách đọc như header `If-Match` của REST; thiếu thì không kiểm.
-fn expected(version: Option<&str>) -> Result<Option<Timestamp>, Error> {
-    version.map_or(Ok(None), |version| IfMatch::from_value(version).expected())
 }
 
 impl From<UpdateEndpointInput> for UpdateEndpointRequest {

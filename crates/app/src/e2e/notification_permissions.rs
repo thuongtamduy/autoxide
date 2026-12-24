@@ -76,8 +76,6 @@ fn event_names(source: &str) -> BTreeSet<&str> {
 /// lặng lẽ rơi về quản trị viên, hay không bao giờ tới.
 #[tokio::test]
 async fn ten_permission_va_event_cua_tin_su_co_con_khai() {
-    // Event do module nguồn sẽ khai sau; `notifications` chỉ nghe khi nó có.
-    const NOT_YET: [&str; 2] = ["files.scan_failed", "audit.chain_broken"];
     autoxide_testkit::TestDatabase::run(async |test| {
         let mut builder = autoxide_testkit::TestApp::builder(test);
         for module in crate::modules::all() {
@@ -99,8 +97,7 @@ async fn ten_permission_va_event_cua_tin_su_co_con_khai() {
         let events: BTreeSet<&str> = sources.iter().flat_map(|s| event_names(s)).collect();
         assert!(events.len() >= 12, "{events:?}");
         for name in events {
-            let known = app.modules().events().contains(name) || NOT_YET.contains(&name);
-            assert!(known, "event `{name}` is not declared");
+            assert!(app.modules().events().contains(name), "event `{name}` is not declared");
         }
     })
     .await
