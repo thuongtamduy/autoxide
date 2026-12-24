@@ -3262,6 +3262,11 @@ type FileResponse {
 	"""
 	updated_at: String
 	"""
+	Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`
+	to the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.
+	"""
+	version: String
+	"""
 	Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
 	(for example after a complaint): its public address and share links answer `404` and no new ones can be made,
 	until that record is shown again. `null`: not withheld.
@@ -14183,7 +14188,8 @@ type Query {
 	List the files in the trash.
 	
 	Your deleted files (with `files.manage`: everyone's), most recently uploaded first unless
-	`order=asc`. Each item tells when the daily purge deletes it for good, content included
+	`order=asc`. Where your organization marks `files.manage` as sensitive, holding it asks you to confirm your sign-in
+	first (`step_up_required`). Each item tells when the daily purge deletes it for good, content included
 	(`trash.purge_after`). Trashed files still count against the storage quota until then.
 	Requires `files.upload` or `files.manage`.
 	

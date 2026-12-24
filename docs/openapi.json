@@ -6308,6 +6308,12 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -6325,7 +6331,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -14511,6 +14518,12 @@
             "format": "date-time",
             "type": "string"
           },
+          "version": {
+            "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+            "example": "1795132800000000",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
           "withheld_at": {
             "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
             "format": "date-time",
@@ -14528,7 +14541,8 @@
           "sha256",
           "scan_status",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "version"
         ],
         "type": "object"
       },
@@ -22390,6 +22404,12 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "version": {
+                  "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                  "example": "1795132800000000",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
                 "withheld_at": {
                   "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                   "format": "date-time",
@@ -22407,7 +22427,8 @@
                 "sha256",
                 "scan_status",
                 "created_at",
-                "updated_at"
+                "updated_at",
+                "version"
               ],
               "type": "object"
             },
@@ -59436,7 +59457,7 @@
     },
     "/api/v1/files/trash": {
       "get": {
-        "description": "Your deleted files (with `files.manage`: everyone's), most recently uploaded first unless\n`order=asc`. Each item tells when the daily purge deletes it for good, content included\n(`trash.purge_after`). Trashed files still count against the storage quota until then.\nRequires `files.upload` or `files.manage`.",
+        "description": "Your deleted files (with `files.manage`: everyone's), most recently uploaded first unless\n`order=asc`. Where your organization marks `files.manage` as sensitive, holding it asks you to confirm your sign-in\nfirst (`step_up_required`). Each item tells when the daily purge deletes it for good, content included\n(`trash.purge_after`). Trashed files still count against the storage quota until then.\nRequires `files.upload` or `files.manage`.",
         "operationId": "files_list_trashed_files",
         "parameters": [
           {

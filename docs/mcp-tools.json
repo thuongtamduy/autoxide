@@ -14577,6 +14577,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -14594,7 +14599,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -15144,6 +15150,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -15161,7 +15172,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -15283,6 +15295,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -15300,7 +15317,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -15824,6 +15842,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -15841,7 +15864,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -16040,6 +16064,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -16057,7 +16086,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -16469,6 +16499,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -16486,7 +16521,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -16951,16 +16987,25 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get a file with its content as base64, for files up to 1 MiB; download larger ones with `GET /api/v1/files/{id}/content`. Same access as `get_file`. A file not cleared by the virus scan answers `files.scan_pending`, `files.infected` or `files.scan_failed`.",
+      "description": "Get a file with its content as base64, for files up to 1 MiB; download larger ones with `GET /api/v1/files/{id}/content`. With `variant`, the content is that thumbnail of an image (sizes: `files.list_file_variants`), whatever the size of the file. Same access as `get_file`. A file not cleared by the virus scan answers `files.scan_pending`, `files.infected` or `files.scan_failed`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A file to act on.",
+        "description": "A file (or one of its thumbnails) to read.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the file.",
             "format": "uuid",
             "type": "string"
+          },
+          "variant": {
+            "description": "A thumbnail size (from `files.list_file_variants`) instead of the file itself: a small picture of an image too\nlarge to read whole.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -17045,6 +17090,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -17062,7 +17112,35 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
+            ],
+            "type": "object"
+          },
+          "ReadVariant": {
+            "description": "The thumbnail that was read.",
+            "properties": {
+              "bytes": {
+                "description": "Size of the thumbnail in bytes.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "content_type": {
+                "description": "Media type of the thumbnail (it can differ from the type of the file).",
+                "type": "string"
+              },
+              "size": {
+                "description": "The size asked for: the longest side, in pixels.",
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "content_type",
+              "bytes"
             ],
             "type": "object"
           }
@@ -17076,8 +17154,19 @@
               {
                 "properties": {
                   "content_base64": {
-                    "description": "The content, base64-encoded.",
+                    "description": "The content of the file, or of the thumbnail asked for, base64-encoded.",
                     "type": "string"
+                  },
+                  "variant": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/ReadVariant",
+                        "description": "What `content_base64` holds when a thumbnail was asked for; `null`: the file itself."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -17112,7 +17201,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in `Content-Disposition` on download. Always overwrites the current name (there is no `If-Match`; use `PATCH /api/v1/files/{id}` to guard against a rename made meanwhile). Same access as `get_file`.",
+      "description": "Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in `Content-Disposition` on download. Send the `version` you read so that you do not overwrite a rename someone else made since (`precondition_failed`). Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A new name for a file.",
@@ -17126,6 +17215,13 @@
           "name": {
             "description": "New file name, 1 to 255 characters, without `/`, `\\\\`, control or invisible formatting characters.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the file you read. When given, the rename is made only if nobody changed the file since;\notherwise the error `precondition_failed` carries the file as it is now. `*` renames it whatever its version.\nOmit to overwrite without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -17211,6 +17307,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -17228,7 +17329,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -17420,6 +17522,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -17437,7 +17544,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -17623,6 +17731,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -17640,7 +17753,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -17782,6 +17896,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -17799,7 +17918,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -18158,6 +18278,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -18175,7 +18300,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },

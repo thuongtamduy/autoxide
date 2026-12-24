@@ -2395,6 +2395,11 @@ export type Data_FileResponse = {
      */
     updated_at: string;
     /**
+     * Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`
+     * to the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.
+     */
+    version: string;
+    /**
      * Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
      * (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
      * until that record is shown again. `null`: not withheld.
@@ -5365,6 +5370,11 @@ export type FileResponse = {
    */
   updated_at: string;
   /**
+   * Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`
+   * to the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.
+   */
+  version: string;
+  /**
    * Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
    * (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
    * until that record is shown again. `null`: not withheld.
@@ -8108,6 +8118,11 @@ export type Page_FileResponse = {
      * never). The `ETag` of the file is this version.
      */
     updated_at: string;
+    /**
+     * Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`
+     * to the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.
+     */
+    version: string;
     /**
      * Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
      * (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
