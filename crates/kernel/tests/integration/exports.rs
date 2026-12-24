@@ -613,7 +613,20 @@ async fn mcp_cung_service_voi_rest() {
         let answer =
             guest.call_tool(tool("kernel.download_export", json!({"id": id}))).await.unwrap();
         assert_eq!(answer.structured_content.unwrap()["code"], "export_not_found");
+        let answer =
+            guest.call_tool(tool("kernel.delete_export", json!({"id": id}))).await.unwrap();
+        assert_eq!(answer.structured_content.unwrap()["code"], "export_not_found");
+        assert_eq!(bench.files().await.len(), 1);
         guest.cancel().await.unwrap();
+
+        // Chính người xuất xoá qua MCP: không cần ai duyệt, mất cả lượt lẫn file.
+        let owner = bench.app.mcp("ada").await.unwrap();
+        let answer =
+            owner.call_tool(tool("kernel.delete_export", json!({"id": id}))).await.unwrap();
+        assert_eq!(answer.structured_content.unwrap()["data"]["deleted"], id);
+        assert_eq!(bench.row(&id).await, None);
+        assert_eq!(bench.files().await, Vec::<String>::new());
+        owner.cancel().await.unwrap();
     })
     .await
     .unwrap();
