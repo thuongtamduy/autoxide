@@ -6,7 +6,7 @@
   "field:must be a whole number from 1 to 1000000": "phải là số nguyên từ 1 tới 1000000",
   "field:must be at most {max} bytes together": "tổng cộng tối đa {max} byte",
   "field:must be later than `since`": "phải muộn hơn `since`",
-  "field:must be one of `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`": "phải là một trong `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`",
+  "field:must be one of `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`, `withdrawn`": "phải là một trong `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`, `withdrawn`",
   "field:must be the `Message-ID` of the mail the report is about": "phải là `Message-ID` của thư được báo",
   "field:must name at most {max} files": "tối đa {max} file",
   "field:must use an encrypted connection when it has a password: `smtps://` or `smtp://…?tls=required`": "có mật khẩu thì phải dùng kết nối mã hoá: `smtps://` hay `smtp://…?tls=required`",

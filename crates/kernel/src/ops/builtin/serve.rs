@@ -106,9 +106,10 @@ impl KernelModule {
         if let Some(state) = self.records_state() {
             routes = routes.merge(crate::ops::records::routes(state));
         }
-        if let Some((work, find)) = self.work_and_find() {
+        if let Some(Gathered { work, find, figures }) = self.gathered() {
             routes = routes.merge(crate::ops::work::routes(work));
             routes = routes.merge(crate::ops::find::routes(find));
+            routes = routes.merge(crate::ops::figures::routes(figures));
         }
         if let (Some(settings), Some(registry)) = (&self.settings, &self.registry) {
             routes =
@@ -135,6 +136,7 @@ impl KernelModule {
             routes = routes.merge(crate::ops::flags::routes(flags.clone()));
         }
         routes = routes.merge(self.imports.routes());
+        routes = routes.merge(self.row_exports.routes());
         routes
     }
 
@@ -150,9 +152,10 @@ impl KernelModule {
         if let Some(state) = self.records_state() {
             tools.extend(crate::ops::records::tools(state));
         }
-        if let Some((work, find)) = self.work_and_find() {
+        if let Some(Gathered { work, find, figures }) = self.gathered() {
             tools.extend(crate::ops::work::tools(work));
             tools.extend(crate::ops::find::tools(find));
+            tools.extend(crate::ops::figures::tools(figures));
         }
         if let Some(settings) = &self.settings {
             tools.extend(crate::tenancy::settings::tools(settings.clone()));
@@ -191,6 +194,7 @@ impl KernelModule {
             tools.extend(crate::ops::flags::tools(flags.clone()));
         }
         tools.extend(self.imports.tools());
+        tools.extend(self.row_exports.tools());
         if let Some(outbox) = &self.outbox {
             tools.extend(crate::job::runs::tools(crate::job::runs::JobRuns::new(outbox.clone())));
             tools.extend(crate::job::dead_letter::tools(self.dead_letter(outbox)));
@@ -220,12 +224,12 @@ impl KernelModule {
         })
     }
 
-    /// The work inbox and cross-module search services: one instance REST and MCP share (the same cache of work
+    /// The services that gather the sources of every module: one instance REST and MCP share (the same cache of work
     /// counts). Built on the first call, after every module has started (needs plan entitlements).
-    fn work_and_find(&self) -> Option<(crate::ops::work::WorkState, crate::ops::find::FindState)> {
+    fn gathered(&self) -> Option<Gathered> {
         // Chưa có entitlements (trước `start`): không dựng, cũng không ghi nhớ "không có" — lần gọi sau `start` dựng.
         let entitlements = self.entitlements.as_ref()?;
-        let built = self.work.get_or_init(|| {
+        let built = self.gathered.get_or_init(|| {
             let work = crate::ops::work::WorkState::new(
                 self.catalog.work_sources(),
                 entitlements.clone(),
@@ -237,7 +241,13 @@ impl KernelModule {
                 entitlements: entitlements.clone(),
                 timeout: self.source_timeout,
             };
-            (work, find)
+            let figures = crate::ops::figures::FiguresState {
+                sources: self.catalog.figure_sources(),
+                entitlements: entitlements.clone(),
+                translations: self.translations.clone(),
+                timeout: self.source_timeout,
+            };
+            Gathered { work, find, figures }
         });
         Some(built.clone())
     }
@@ -289,6 +299,7 @@ impl KernelModule {
         jobs.extend(self.sandboxes.jobs());
         jobs.extend(self.plans.jobs());
         jobs.extend(self.imports.jobs());
+        jobs.extend(self.row_exports.jobs());
         jobs.push(crate::job::JobRegistration::new(
             crate::ops::approvals::CLEAN_APPROVALS,
             Arc::new(crate::ops::approvals::CleanApprovals),
@@ -305,14 +316,15 @@ impl KernelModule {
     }
 
     fn subscriptions(&self) -> Vec<crate::event::Subscription> {
-        // Tài khoản bị xoá: xoá cờ của người đó, và nội dung lệnh agent của người đó đã xin duyệt (một bên nhận: lượt
-        // thử lại của event tính theo module).
-        self.flags.get().map_or_else(Vec::new, |flags| {
-            vec![crate::event::Subscription::new(
-                crate::privacy::USER_DELETED,
-                Arc::new(crate::ops::approvals::WithApprovals(flags)),
-            )]
-        })
+        // Tài khoản bị xoá: xoá cờ của người đó, nội dung lệnh agent của người đó đã xin duyệt, các file người đó đã xuất
+        // (một bên nhận: lượt thử lại của event tính theo module).
+        let (Some(flags), Some(registry)) = (self.flags.get(), &self.registry) else {
+            return Vec::new();
+        };
+        vec![crate::event::Subscription::new(
+            crate::privacy::USER_DELETED,
+            super::personal(flags, registry.clone()),
+        )]
     }
 
     fn mcp_resources(&self) -> Vec<crate::mcp::McpResource> {

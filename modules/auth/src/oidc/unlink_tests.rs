@@ -13,7 +13,7 @@ use super::{OidcClient, OidcService, ProviderService};
 use crate::testing::Services;
 use crate::user::NewUser;
 
-fn service(services: &Services) -> OidcService {
+pub(super) fn service(services: &Services) -> OidcService {
     let secrets = SecretKey::new(services.database.clone(), None);
     OidcService {
         enabled: true,

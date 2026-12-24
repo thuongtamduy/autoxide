@@ -7,9 +7,10 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::template::Variable;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::template::{Output, TemplateSchema, Variable};
+use autoxide_kernel::unstable::template::{Output, TemplateSchema};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 

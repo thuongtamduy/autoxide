@@ -116,14 +116,15 @@ impl UserService {
         autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
             .forget(&transaction, tenant, &id.to_string())
             .await?;
-        // Liên kết đăng nhập ngoài: không có foreign key, xoá cùng transaction.
-        crate::oidc::identity::delete_for_user(&transaction, id).await?;
         // Lần xác thực danh tính người này đã ghi cho người khác: ở lại, bỏ ID của họ.
         crate::identity_verification::forget_recorder_in(&transaction, id).await?;
         // Liên kết SCIM: không có foreign key, xoá cùng transaction.
         crate::scim::forget_user(&transaction, id).await?;
         // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập: không để lại thứ mồ côi.
         revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "deleted").await?;
+        // Liên kết đăng nhập ngoài: không có foreign key, xoá cùng transaction. Sau dòng nhà cung cấp (câu trên): cùng thứ tự
+        // khoá với lệnh sửa / xoá nhà cung cấp, không khoá chéo trên Postgres.
+        crate::oidc::identity::delete_for_user(&transaction, id).await?;
         // Chỉ ghi id: audit log không giữ lại email hay tên của người đã xin xoá. Module khác xoá phần dữ liệu về tài
         // khoản này (kể cả tài khoản dịch vụ: bản ghi nó tạo bằng key).
         let event = events::UserDeleted { before: events::DeletedUser { id } };

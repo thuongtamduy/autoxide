@@ -294,8 +294,9 @@ export type AppliedGuardrailsResponse = {
 /** What the command would do, for the person who decides. */
 export type ApprovalDetails = {
   /**
-   * `@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
-   * cut).
+   * `@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
+   * approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
+   * (never cut).
    */
   fields: ApprovalField[];
 };
@@ -309,7 +310,10 @@ export type ApprovalField = {
   labels?: {
     [key: string]: string;
   };
-  /** `@path`, a query parameter (`?force`), or a body field (`cc`). */
+  /**
+   * `@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+   * starts with `@`, `?` or `body.`, so it never passes for one of the others).
+   */
   name: string;
   /**
    * The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
@@ -331,15 +335,21 @@ export type ApprovalRequest = {
   kind?: string | null;
   /** Any of these permissions may approve it. */
   permissions: string[];
-  /** Why it was rejected. */
+  /** Why it was rejected; `null` again 30 days after the request expired. */
   reason?: string | null;
   /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
   reference?: string | null;
   /** The user whose agent key asked. */
   requested_by: string;
-  /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
+  /**
+   * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
+   * it did).
+   */
   status: string;
-  /** The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks. */
+  /**
+   * The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
+   * the full path is in `details`), or what a module asks.
+   */
   summary: string;
   /** Where to look at it and decide. */
   url: string;
@@ -1156,6 +1166,12 @@ export type CreateEndpointRequest = {
   url: string;
 };
 
+/** What to export. */
+export type CreateExport = {
+  /** Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`). */
+  exporter: string;
+};
+
 /** A new unit group. */
 export type CreateGroupRequest = {
   /** Up to 1000 characters. */
@@ -1353,6 +1369,9 @@ export type CreatedScimTokenResponse = ScimTokenResponse & {
    */
   token_secret: string;
 };
+
+/** ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted. */
+export type Currency = string;
 
 /** The tenant of the caller. */
 export type CurrentTenant = {
@@ -1586,15 +1605,21 @@ export type Data_ApprovalRequest = {
     kind?: string | null;
     /** Any of these permissions may approve it. */
     permissions: string[];
-    /** Why it was rejected. */
+    /** Why it was rejected; `null` again 30 days after the request expired. */
     reason?: string | null;
     /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
     reference?: string | null;
     /** The user whose agent key asked. */
     requested_by: string;
-    /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
+    /**
+     * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
+     * it did).
+     */
     status: string;
-    /** The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks. */
+    /**
+     * The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
+     * the full path is in `details`), or what a module asks.
+     */
     summary: string;
     /** Where to look at it and decide. */
     url: string;
@@ -2269,6 +2294,29 @@ export type Data_EventExampleResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_Export = {
+  /** A bulk export: the rows of one exporter you could see, as a CSV file. */
+  data: {
+    created_at: string;
+    created_by: string;
+    error?: ExportFailure | null;
+    /** The export and its file are deleted from this moment. */
+    expires_at: string;
+    exporter: string;
+    /** Bytes of the file, once made. */
+    file_size?: number | null;
+    finished_at?: string | null;
+    id: string;
+    /** Rows in the file so far. */
+    rows_written: number;
+    started_at?: string | null;
+    /** `queued`, `running`, `succeeded` (download the file) or `failed` (see `error`). */
+    status: string;
+    updated_at: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_FeatureFlag = {
   /** A feature flag a module declares, with its platform-wide rollout and your tenant's override. */
   data: Rollout & {
@@ -2361,7 +2409,10 @@ export type Data_FindView = {
   data: {
     /** One group per record type that found something, in the order modules start. */
     groups: FoundGroup[];
-    /** Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search. */
+    /**
+     * Parts of the request left out of the search: what no type you may read understands (unknown fields, `-word`), and
+     * `scope` when a searched type belongs to no unit.
+     */
     ignored: string[];
     /** Sources that did not answer in time or failed. */
     incomplete: string[];
@@ -2623,8 +2674,9 @@ export type Data_MailMessageResponse = {
     /**
      * `queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),
      * `sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as
-     * bounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the
-     * address is suppressed).
+     * bounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the
+     * address is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the
+     * person unsubscribed meanwhile).
      */
     status: string;
     /** What the mail was, from the sender's key, e.g. `auth.password_reset`; `null` when the sender gave no key. */
@@ -3322,6 +3374,8 @@ export type Data_ProviderResponse = {
     realm: Realm;
     /** Pages of the interface the provider may send the browser back to. */
     redirect_uris: string[];
+    /** Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it. */
+    removed_links?: number | null;
     /** Space-separated scopes asked for. */
     scopes: string;
     slug: string;
@@ -5110,6 +5164,33 @@ export type EventTypeResponse = {
   payload_schema?: unknown;
 };
 
+/** A bulk export: the rows of one exporter you could see, as a CSV file. */
+export type Export = {
+  created_at: string;
+  created_by: string;
+  error?: ExportFailure | null;
+  /** The export and its file are deleted from this moment. */
+  expires_at: string;
+  exporter: string;
+  /** Bytes of the file, once made. */
+  file_size?: number | null;
+  finished_at?: string | null;
+  id: string;
+  /** Rows in the file so far. */
+  rows_written: number;
+  started_at?: string | null;
+  /** `queued`, `running`, `succeeded` (download the file) or `failed` (see `error`). */
+  status: string;
+  updated_at: string;
+};
+
+/** Why an export failed. */
+export type ExportFailure = {
+  code: string;
+  /** What to fix, in the language of `Accept-Language`. */
+  message: string;
+};
+
 /** One item of an exported dossier, in the order of the legal form. */
 export type ExportItem = {
   /** The legal basis (Vietnamese citation). */
@@ -5120,6 +5201,27 @@ export type ExportItem = {
   required: boolean;
   /** The text, or the list of lines; `null` when not filled in. */
   value: unknown;
+};
+
+/** An exporter you may run: what it exports, the permission it needs, the columns it writes. */
+export type Exporter = {
+  columns: ExporterColumn[];
+  description: string;
+  /** `<module>.<kind>`. */
+  key: string;
+  /** The module whose data it exports. */
+  module: string;
+  /** The permission a person needs to start it and to download its file. */
+  permission: string;
+};
+
+/** A column an exporter writes. */
+export type ExporterColumn = {
+  description: string;
+  /** The header of the column in the file. */
+  name: string;
+  /** `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`. */
+  type: string;
 };
 
 /** The one extension the law allows. */
@@ -5190,6 +5292,34 @@ export type FeedbackResponse = {
   suppressed: boolean;
 };
 
+/** A total in one currency. */
+export type FigureAmount = {
+  /** In the smallest unit of the currency (cents for USD, dong for VND). */
+  amount_minor: number;
+  /** ISO 4217 code. */
+  currency: Currency;
+};
+
+/** What a figure measures. */
+export type FigureKind = "count" | "money";
+
+/** One key figure of a module. */
+export type FigureView = {
+  /** The totals, for the kind `money`: one per currency, by currency code; empty when there is nothing to add up. */
+  amounts?: FigureAmount[] | null;
+  /** `false`: the module failed or did not answer in time, so `count` and `amounts` are `null`; ask again later. */
+  available: boolean;
+  /** The number, for the kind `count`. */
+  count?: number | null;
+  /** `<module>.<name>`; never changes. */
+  id: string;
+  kind: FigureKind;
+  /** What it is, in the language of `Accept-Language`. */
+  label: string;
+  /** Screen id of the navigation that shows what the figure counts; `null` when the module names none. */
+  screen?: string | null;
+};
+
 /**
  * An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
  * `POST /api/v1/files/uploads`.
@@ -5246,7 +5376,10 @@ export type FileResponse = {
 export type FindView = {
   /** One group per record type that found something, in the order modules start. */
   groups: FoundGroup[];
-  /** Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search. */
+  /**
+   * Parts of the request left out of the search: what no type you may read understands (unknown fields, `-word`), and
+   * `scope` when a searched type belongs to no unit.
+   */
   ignored: string[];
   /** Sources that did not answer in time or failed. */
   incomplete: string[];
@@ -5275,8 +5408,8 @@ export type FoundGroup = {
 /** One record found. */
 export type FoundView = {
   id: string;
-  /** Screen id of the navigation that opens the record. */
-  screen: string;
+  /** Screen id of the navigation that opens the record; `null` when the module names none. */
+  screen?: string | null;
   subtitle?: string | null;
   title: string;
 };
@@ -5487,6 +5620,7 @@ export type Import = {
 /** Why a whole import failed. */
 export type ImportFailure = {
   code: string;
+  /** What to fix, in the language of `Accept-Language`. */
   message: string;
 };
 
@@ -5495,6 +5629,7 @@ export type ImportRowError = {
   code: string;
   /** The column of the importer; `null`: the whole row. */
   column?: string | null;
+  /** What to fix, in the language of `Accept-Language`. */
   message: string;
   /** The row in the file (the header is row 1). */
   row: number;
@@ -5792,8 +5927,9 @@ export type MailMessageResponse = {
   /**
    * `queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),
    * `sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as
-   * bounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the
-   * address is suppressed).
+   * bounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the
+   * address is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the
+   * person unsubscribed meanwhile).
    */
   status: string;
   /** What the mail was, from the sender's key, e.g. `auth.password_reset`; `null` when the sender gave no key. */
@@ -6212,11 +6348,20 @@ export type ModuleResource = {
 
 /** A recurring job. */
 export type ModuleSchedule = {
+  /**
+   * Local time (`HH:MM`, in `time_zone`) of a schedule that runs once a day; absent for one that runs every
+   * `every_seconds`.
+   */
+  daily_at?: string | null;
+  /** Each active tenant gets its own job; otherwise one job covers a whole database. */
+  each_tenant?: boolean;
   /** Seconds between two runs. */
   every_seconds: number;
   /** The job kind it enqueues. */
   kind: string;
   name: string;
+  /** IANA time zone of `daily_at`. */
+  time_zone?: string | null;
 };
 
 /** An MCP tool. */
@@ -7297,15 +7442,21 @@ export type Page_ApprovalRequest = {
     kind?: string | null;
     /** Any of these permissions may approve it. */
     permissions: string[];
-    /** Why it was rejected. */
+    /** Why it was rejected; `null` again 30 days after the request expired. */
     reason?: string | null;
     /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
     reference?: string | null;
     /** The user whose agent key asked. */
     requested_by: string;
-    /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
+    /**
+     * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
+     * it did).
+     */
     status: string;
-    /** The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks. */
+    /**
+     * The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
+     * the full path is in `details`), or what a module asks.
+     */
     summary: string;
     /** Where to look at it and decide. */
     url: string;
@@ -7834,6 +7985,46 @@ export type Page_EventTypeResponse = {
 };
 
 /** One page of a list. */
+export type Page_Export = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    created_by: string;
+    error?: ExportFailure | null;
+    /** The export and its file are deleted from this moment. */
+    expires_at: string;
+    exporter: string;
+    /** Bytes of the file, once made. */
+    file_size?: number | null;
+    finished_at?: string | null;
+    id: string;
+    /** Rows in the file so far. */
+    rows_written: number;
+    started_at?: string | null;
+    /** `queued`, `running`, `succeeded` (download the file) or `failed` (see `error`). */
+    status: string;
+    updated_at: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_Exporter = {
+  /** The items of this page, in the requested order. */
+  data: {
+    columns: ExporterColumn[];
+    description: string;
+    /** `<module>.<kind>`. */
+    key: string;
+    /** The module whose data it exports. */
+    module: string;
+    /** The permission a person needs to start it and to download its file. */
+    permission: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_FeatureFlag = {
   /** The items of this page, in the requested order. */
   data: (Rollout & {
@@ -7850,6 +8041,27 @@ export type Page_FeatureFlag = {
      */
     tenant_override?: boolean | null;
   })[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_FigureView = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** The totals, for the kind `money`: one per currency, by currency code; empty when there is nothing to add up. */
+    amounts?: FigureAmount[] | null;
+    /** `false`: the module failed or did not answer in time, so `count` and `amounts` are `null`; ask again later. */
+    available: boolean;
+    /** The number, for the kind `count`. */
+    count?: number | null;
+    /** `<module>.<name>`; never changes. */
+    id: string;
+    kind: FigureKind;
+    /** What it is, in the language of `Accept-Language`. */
+    label: string;
+    /** Screen id of the navigation that shows what the figure counts; `null` when the module names none. */
+    screen?: string | null;
+  }[];
   pagination: Pagination;
 };
 
@@ -8029,6 +8241,7 @@ export type Page_ImportRowError = {
     code: string;
     /** The column of the importer; `null`: the whole row. */
     column?: string | null;
+    /** What to fix, in the language of `Accept-Language`. */
     message: string;
     /** The row in the file (the header is row 1). */
     row: number;
@@ -8180,8 +8393,9 @@ export type Page_MailMessageResponse = {
     /**
      * `queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),
      * `sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as
-     * bounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the
-     * address is suppressed).
+     * bounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the
+     * address is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the
+     * person unsubscribed meanwhile).
      */
     status: string;
     /** What the mail was, from the sender's key, e.g. `auth.password_reset`; `null` when the sender gave no key. */
@@ -8743,6 +8957,8 @@ export type Page_ProviderResponse = {
     realm: Realm;
     /** Pages of the interface the provider may send the browser back to. */
     redirect_uris: string[];
+    /** Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it. */
+    removed_links?: number | null;
     /** Space-separated scopes asked for. */
     scopes: string;
     slug: string;
@@ -10004,7 +10220,10 @@ export type ProviderPatch = {
   allow_signup?: boolean | null;
   allowed_email_domains?: string[] | null;
   client_id?: string | null;
-  /** A new client secret (write-only). */
+  /**
+   * A new client secret (write-only). Required when `issuer` changes and a secret is stored; an empty string
+   * removes it (`oidc` public clients).
+   */
   client_secret?: string | null;
   default_org_id?: string | null;
   default_role_id?: string | null;
@@ -10086,6 +10305,8 @@ export type ProviderResponse = {
   realm: Realm;
   /** Pages of the interface the provider may send the browser back to. */
   redirect_uris: string[];
+  /** Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it. */
+  removed_links?: number | null;
   /** Space-separated scopes asked for. */
   scopes: string;
   slug: string;
@@ -14515,6 +14736,7 @@ export interface paths {
         409: Problem;
         412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -14967,6 +15189,7 @@ export interface paths {
         409: Problem;
         412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -16297,6 +16520,35 @@ export interface paths {
       };
     };
   };
+  "/api/v1/kernel/exports": {
+    /** List bulk exports. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Export;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Start a bulk export. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: CreateExport;
+      responses: {
+        201: Data_Export;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/kernel/exports/download": {
     /** Download a data export with a link. */
     get: {
@@ -16308,6 +16560,77 @@ export interface paths {
         409: Problem;
         429: Problem;
         503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/exports/exporters": {
+    /** List the exporters you may run. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Exporter;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/exports/{id}": {
+    /** Get a bulk export. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_Export;
+        401: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Delete a bulk export. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/exports/{id}/download": {
+    /** Download the file of a bulk export. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: string;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        410: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/figures": {
+    /** List the key figures of the modules. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { org_id?: string; scope?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_FigureView;
+        401: Problem;
+        422: Problem;
+        429: Problem;
         default: Problem;
       };
     };

@@ -13,7 +13,8 @@
     "0.2.0",
     "0.3.0",
     "0.4.0",
-    "0.5.0"
+    "0.5.0",
+    "0.6.0"
   ],
   "introduced": {
     "address/h0001_jobs_dead_letter_idx": "0.0.9",
@@ -66,6 +67,8 @@
     "files/m0007_withheld_files": "0.5.0",
     "files/m0008_copied_files": "0.5.0",
     "files/m0009_image_dimensions": "0.5.0",
+    "files/m0010_kept_and_borrowed_files": "0.6.0",
+    "files/m0011_evidence": "0.6.0",
     "idempotency/h0001_jobs_dead_letter_idx": "0.0.5",
     "idempotency/h0003_jobs_hidden": "0.0.9",
     "idempotency/m0001_create_idempotency": "0.0.1",
@@ -81,6 +84,8 @@
     "kernel/m0007_retained_data_keys": "0.0.9",
     "kernel/m0008_share_lifecycle": "0.0.9",
     "kernel/m0009_relocation_merges": "0.4.0",
+    "kernel/m0010_import_error_params": "0.6.0",
+    "kernel/m0011_row_exports": "0.6.0",
     "mail/h0001_jobs_dead_letter_idx": "0.0.5",
     "mail/h0002_events_request_origin": "0.0.9",
     "mail/h0003_jobs_hidden": "0.0.9",

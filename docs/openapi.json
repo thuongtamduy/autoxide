@@ -876,7 +876,7 @@
         "description": "What the command would do, for the person who decides.",
         "properties": {
           "fields": {
-            "description": "`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never\ncut).",
+            "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
             "items": {
               "$ref": "#/components/schemas/ApprovalField"
             },
@@ -906,7 +906,7 @@
             "type": "object"
           },
           "name": {
-            "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
+            "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
             "example": "bcc",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -956,7 +956,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ApprovalDetails",
-                "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked, or a person the\ncommand names, was deleted)."
               },
               {
                 "type": "null"
@@ -989,7 +989,7 @@
             "type": "array"
           },
           "reason": {
-            "description": "Why it was rejected.",
+            "description": "Why it was rejected; `null` again 30 days after the request expired.",
             "type": [
               "string",
               "null"
@@ -1010,13 +1010,13 @@
             "type": "string"
           },
           "status": {
-            "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).",
+            "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
             "example": "pending",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "summary": {
-            "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
+            "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -3053,6 +3053,22 @@
         ],
         "type": "object"
       },
+      "CreateExport": {
+        "additionalProperties": false,
+        "description": "What to export.",
+        "properties": {
+          "exporter": {
+            "description": "Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`).",
+            "example": "notes.notes",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "exporter"
+        ],
+        "type": "object"
+      },
       "CreateGroupRequest": {
         "additionalProperties": false,
         "description": "A new unit group.",
@@ -3528,6 +3544,14 @@
           }
         ],
         "description": "A SCIM token just created: the only time its secret is shown."
+      },
+      "Currency": {
+        "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+        "examples": [
+          "USD"
+        ],
+        "pattern": "^[A-Z]{3}$",
+        "type": "string"
       },
       "CurrentTenant": {
         "description": "The tenant of the caller.",
@@ -4159,7 +4183,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/ApprovalDetails",
-                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked, or a person the\ncommand names, was deleted)."
                   },
                   {
                     "type": "null"
@@ -4192,7 +4216,7 @@
                 "type": "array"
               },
               "reason": {
-                "description": "Why it was rejected.",
+                "description": "Why it was rejected; `null` again 30 days after the request expired.",
                 "type": [
                   "string",
                   "null"
@@ -4213,13 +4237,13 @@
                 "type": "string"
               },
               "status": {
-                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).",
+                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
                 "example": "pending",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -6031,6 +6055,101 @@
         ],
         "type": "object"
       },
+      "Data_Export": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A bulk export: the rows of one exporter you could see, as a CSV file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ExportFailure",
+                    "description": "Why the export failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expires_at": {
+                "description": "The export and its file are deleted from this moment.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "exporter": {
+                "example": "notes.notes",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "file_size": {
+                "description": "Bytes of the file, once made.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "rows_written": {
+                "description": "Rows in the file so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).",
+                "example": "succeeded",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "exporter",
+              "status",
+              "created_by",
+              "rows_written",
+              "created_at",
+              "updated_at",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_FeatureFlag": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -6230,7 +6349,7 @@
                 "type": "array"
               },
               "ignored": {
-                "description": "Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search.",
+                "description": "Parts of the request left out of the search: what no type you may read understands (unknown fields, `-word`), and\n`scope` when a searched type belongs to no unit.",
                 "items": {
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -7008,7 +7127,7 @@
                 ]
               },
               "status": {
-                "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the\naddress is suppressed).",
+                "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the\naddress is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the\nperson unsubscribed meanwhile).",
                 "example": "sent",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -9055,6 +9174,15 @@
                   "x-autoxide-untrusted": true
                 },
                 "type": "array"
+              },
+              "removed_links": {
+                "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "scopes": {
                 "description": "Space-separated scopes asked for.",
@@ -13871,6 +13999,111 @@
         ],
         "type": "object"
       },
+      "Export": {
+        "description": "A bulk export: the rows of one exporter you could see, as a CSV file.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExportFailure",
+                "description": "Why the export failed (`status` `failed`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expires_at": {
+            "description": "The export and its file are deleted from this moment.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "exporter": {
+            "example": "notes.notes",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "file_size": {
+            "description": "Bytes of the file, once made.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "rows_written": {
+            "description": "Rows in the file so far.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "`queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).",
+            "example": "succeeded",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "exporter",
+          "status",
+          "created_by",
+          "rows_written",
+          "created_at",
+          "updated_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "ExportFailure": {
+        "description": "Why an export failed.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "message": {
+            "description": "What to fix, in the language of `Accept-Language`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "ExportItem": {
         "description": "One item of an exported dossier, in the order of the legal form.",
         "properties": {
@@ -13901,6 +14134,71 @@
           "required",
           "basis",
           "value"
+        ],
+        "type": "object"
+      },
+      "Exporter": {
+        "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes.",
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ExporterColumn"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "key": {
+            "description": "`<module>.<kind>`.",
+            "example": "notes.notes",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "module": {
+            "description": "The module whose data it exports.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "permission": {
+            "description": "The permission a person needs to start it and to download its file.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "key",
+          "module",
+          "description",
+          "permission",
+          "columns"
+        ],
+        "type": "object"
+      },
+      "ExporterColumn": {
+        "description": "A column an exporter writes.",
+        "properties": {
+          "description": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "name": {
+            "description": "The header of the column in the file.",
+            "example": "title",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "type": {
+            "description": "`text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "description"
         ],
         "type": "object"
       },
@@ -14051,6 +14349,89 @@
         ],
         "type": "object"
       },
+      "FigureAmount": {
+        "description": "A total in one currency.",
+        "properties": {
+          "amount_minor": {
+            "description": "In the smallest unit of the currency (cents for USD, dong for VND).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency",
+            "description": "ISO 4217 code."
+          }
+        },
+        "required": [
+          "amount_minor",
+          "currency"
+        ],
+        "type": "object"
+      },
+      "FigureKind": {
+        "description": "What a figure measures.",
+        "enum": [
+          "count",
+          "money"
+        ],
+        "type": "string"
+      },
+      "FigureView": {
+        "description": "One key figure of a module.",
+        "properties": {
+          "amounts": {
+            "description": "The totals, for the kind `money`: one per currency, by currency code; empty when there is nothing to add up.",
+            "items": {
+              "$ref": "#/components/schemas/FigureAmount"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "available": {
+            "description": "`false`: the module failed or did not answer in time, so `count` and `amounts` are `null`; ask again later.",
+            "type": "boolean"
+          },
+          "count": {
+            "description": "The number, for the kind `count`.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "`<module>.<name>`; never changes.",
+            "example": "organizations.pending_units",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FigureKind"
+          },
+          "label": {
+            "description": "What it is, in the language of `Accept-Language`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "screen": {
+            "description": "Screen id of the navigation that shows what the figure counts; `null` when the module names none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "kind",
+          "available"
+        ],
+        "type": "object"
+      },
       "FileResponse": {
         "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
         "properties": {
@@ -14162,7 +14543,7 @@
             "type": "array"
           },
           "ignored": {
-            "description": "Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search.",
+            "description": "Parts of the request left out of the search: what no type you may read understands (unknown fields, `-word`), and\n`scope` when a searched type belongs to no unit.",
             "items": {
               "type": "string",
               "x-autoxide-untrusted": true
@@ -14246,9 +14627,12 @@
             "x-autoxide-untrusted": true
           },
           "screen": {
-            "description": "Screen id of the navigation that opens the record.",
+            "description": "Screen id of the navigation that opens the record; `null` when the module names none.",
             "example": "notes.notes",
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "x-autoxide-untrusted": true
           },
           "subtitle": {
@@ -14265,8 +14649,7 @@
         },
         "required": [
           "id",
-          "title",
-          "screen"
+          "title"
         ],
         "type": "object"
       },
@@ -14858,6 +15241,7 @@
             "x-autoxide-untrusted": true
           },
           "message": {
+            "description": "What to fix, in the language of `Accept-Language`.",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -14885,6 +15269,7 @@
             "x-autoxide-untrusted": true
           },
           "message": {
+            "description": "What to fix, in the language of `Accept-Language`.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -15718,7 +16103,7 @@
             ]
           },
           "status": {
-            "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the\naddress is suppressed).",
+            "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the\naddress is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the\nperson unsubscribed meanwhile).",
             "example": "sent",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -16832,6 +17217,19 @@
       "ModuleSchedule": {
         "description": "A recurring job.",
         "properties": {
+          "daily_at": {
+            "description": "Local time (`HH:MM`, in `time_zone`) of a schedule that runs once a day; absent for one that runs every\n`every_seconds`.",
+            "example": "00:00",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "each_tenant": {
+            "description": "Each active tenant gets its own job; otherwise one job covers a whole database.",
+            "type": "boolean"
+          },
           "every_seconds": {
             "description": "Seconds between two runs.",
             "format": "int64",
@@ -16845,6 +17243,15 @@
           },
           "name": {
             "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "time_zone": {
+            "description": "IANA time zone of `daily_at`.",
+            "example": "Asia/Ho_Chi_Minh",
+            "type": [
+              "string",
+              "null"
+            ],
             "x-autoxide-untrusted": true
           }
         },
@@ -19946,7 +20353,7 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/ApprovalDetails",
-                      "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                      "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked, or a person the\ncommand names, was deleted)."
                     },
                     {
                       "type": "null"
@@ -19979,7 +20386,7 @@
                   "type": "array"
                 },
                 "reason": {
-                  "description": "Why it was rejected.",
+                  "description": "Why it was rejected; `null` again 30 days after the request expired.",
                   "type": [
                     "string",
                     "null"
@@ -20000,13 +20407,13 @@
                   "type": "string"
                 },
                 "status": {
-                  "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).",
+                  "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
                   "example": "pending",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
                 "summary": {
-                  "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
+                  "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -21605,6 +22012,165 @@
         ],
         "type": "object"
       },
+      "Page_Export": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A bulk export: the rows of one exporter you could see, as a CSV file.",
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "created_by": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "error": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ExportFailure",
+                      "description": "Why the export failed (`status` `failed`)."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "expires_at": {
+                  "description": "The export and its file are deleted from this moment.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "exporter": {
+                  "example": "notes.notes",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "file_size": {
+                  "description": "Bytes of the file, once made.",
+                  "format": "int64",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "finished_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "rows_written": {
+                  "description": "Rows in the file so far.",
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "started_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "description": "`queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).",
+                  "example": "succeeded",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "updated_at": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "exporter",
+                "status",
+                "created_by",
+                "rows_written",
+                "created_at",
+                "updated_at",
+                "expires_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_Exporter": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes.",
+              "properties": {
+                "columns": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExporterColumn"
+                  },
+                  "type": "array"
+                },
+                "description": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "key": {
+                  "description": "`<module>.<kind>`.",
+                  "example": "notes.notes",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "module": {
+                  "description": "The module whose data it exports.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "permission": {
+                  "description": "The permission a person needs to start it and to download its file.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "key",
+                "module",
+                "description",
+                "permission",
+                "columns"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
       "Page_FeatureFlag": {
         "description": "One page of a list.",
         "properties": {
@@ -21654,6 +22220,79 @@
                 }
               ],
               "description": "A feature flag a module declares, with its platform-wide rollout and your tenant's override."
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_FigureView": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "One key figure of a module.",
+              "properties": {
+                "amounts": {
+                  "description": "The totals, for the kind `money`: one per currency, by currency code; empty when there is nothing to add up.",
+                  "items": {
+                    "$ref": "#/components/schemas/FigureAmount"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "available": {
+                  "description": "`false`: the module failed or did not answer in time, so `count` and `amounts` are `null`; ask again later.",
+                  "type": "boolean"
+                },
+                "count": {
+                  "description": "The number, for the kind `count`.",
+                  "format": "int64",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "description": "`<module>.<name>`; never changes.",
+                  "example": "organizations.pending_units",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/FigureKind"
+                },
+                "label": {
+                  "description": "What it is, in the language of `Accept-Language`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "screen": {
+                  "description": "Screen id of the navigation that shows what the figure counts; `null` when the module names none.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "kind",
+                "available"
+              ],
+              "type": "object"
             },
             "type": "array"
           },
@@ -22204,6 +22843,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "message": {
+                  "description": "What to fix, in the language of `Accept-Language`.",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -22687,7 +23327,7 @@
                   ]
                 },
                 "status": {
-                  "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the\naddress is suppressed).",
+                  "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the\naddress is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the\nperson unsubscribed meanwhile).",
                   "example": "sent",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -24455,6 +25095,15 @@
                     "x-autoxide-untrusted": true
                   },
                   "type": "array"
+                },
+                "removed_links": {
+                  "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 },
                 "scopes": {
                   "description": "Space-separated scopes asked for.",
@@ -28134,7 +28783,7 @@
             "x-autoxide-untrusted": true
           },
           "client_secret": {
-            "description": "A new client secret (write-only).",
+            "description": "A new client secret (write-only). Required when `issuer` changes and a secret is stored; an empty string\nremoves it (`oidc` public clients).",
             "type": [
               "string",
               "null"
@@ -28390,6 +29039,15 @@
               "x-autoxide-untrusted": true
             },
             "type": "array"
+          },
+          "removed_links": {
+            "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "scopes": {
             "description": "Space-separated scopes asked for.",
@@ -35282,7 +35940,7 @@
       "name": "MIT OR Apache-2.0"
     },
     "title": "Autoxide API",
-    "version": "0.5.0"
+    "version": "0.6.0"
   },
   "openapi": "3.2.0",
   "paths": {
@@ -42202,7 +42860,7 @@
                 }
               }
             },
-            "description": "The `state` is unknown, used, expired or not yours; code `auth.oidc_state_invalid`."
+            "description": "The `state` is unknown, used, expired or not yours, or the provider was changed meanwhile (`reason` `provider_changed`); code `auth.oidc_state_invalid`."
           },
           "401": {
             "content": {
@@ -47236,7 +47894,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,\n`allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`\ncannot change.",
+        "description": "Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,\n`allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`\ncannot change.\n\nAn account link is valid only with the `issuer` and `client_id` that created it. Changing either removes every\naccount link to the provider (`removed_links` in the answer) and ends sign-ins in progress: people are linked\nagain as at a first sign-in, and those who signed in only with it may have to reset their password by email (not\npossible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.",
         "operationId": "auth_update_oidc_provider",
         "parameters": [
           {
@@ -47294,7 +47952,7 @@
                 }
               }
             },
-            "description": "The changed provider."
+            "description": "The changed provider; `removed_links` when `issuer` or `client_id` changed."
           },
           "401": {
             "content": {
@@ -47532,7 +48190,7 @@
                 }
               }
             },
-            "description": "The `state` is unknown, used or expired, or `browser_secret` does not match (`reason` `browser`); code `auth.oidc_state_invalid`. Start again."
+            "description": "The `state` is unknown, used or expired, or `browser_secret` does not match (`reason` `browser`), or the provider was changed meanwhile (`reason` `provider_changed`); code `auth.oidc_state_invalid`. Start again."
           },
           "401": {
             "content": {
@@ -49080,6 +49738,16 @@
               }
             },
             "description": "A value is invalid, e.g. an unknown permission; see `errors`."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -52817,6 +53485,16 @@
               }
             },
             "description": "A value is invalid; see `errors`."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -58888,7 +59566,7 @@
     },
     "/api/v1/files/trash/{id}": {
       "delete": {
-        "description": "Its content is deleted too and the storage quota freed; it cannot be restored afterwards.\nRequires `files.upload` for your own files, `files.manage` for anyone's. A file that is not\nin the trash answers 404: delete it first. An AI agent's call waits for a person's approval\n(202).",
+        "description": "Its content is deleted too and the storage quota freed; it cannot be restored afterwards. A copy a module holds as\nevidence (a reported picture) stays, for that module only, until its date.\nRequires `files.upload` for your own files, `files.manage` for anyone's. A file that is not\nin the trash answers 404: delete it first. An AI agent's call waits for a person's approval\n(202).",
         "operationId": "files_purge_file",
         "parameters": [
           {
@@ -58979,7 +59657,7 @@
                 }
               }
             },
-            "description": "The file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."
+            "description": "A record of a module must keep the file; code `files.file_kept`. Or the file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."
           },
           "422": {
             "content": {
@@ -59872,7 +60550,7 @@
                 }
               }
             },
-            "description": "The file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."
+            "description": "A record of a module must keep the file, whoever asks; code `files.file_kept`, and the message names the kind of the record. Or the file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -63976,6 +64654,263 @@
         "x-permissions": []
       }
     },
+    "/api/v1/kernel/exports": {
+      "get": {
+        "description": "Any signed-in caller: your own exports, or every export of your tenant with `kernel.exports.manage`; newest first.",
+        "operationId": "kernel_list_exports",
+        "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Export"
+                }
+              }
+            },
+            "description": "One page of exports."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List bulk exports.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      },
+      "post": {
+        "description": "Needs the permission of the exporter. Writes the rows you may see into a CSV file (UTF-8 with a BOM, `,` between\ncells, column names in the first row) in the background, at most `AUTOXIDE_EXPORT_MAX_ROWS` rows: follow it with\n`GET /kernel/exports/{id}`, then download the file. Your permissions are checked again while it runs. A text cell a\nspreadsheet would run as a formula starts with `'`; bulk import takes it off again. Retry safely with an\n`Idempotency-Key` header.",
+        "operationId": "kernel_create_export",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Export"
+                }
+              }
+            },
+            "description": "The export, `queued`.",
+            "headers": {
+              "Location": {
+                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing the permission of the exporter (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No installed module offers this exporter; code `export_exporter_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "You already have three exports queued or running; code `export_too_many_open`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server has no file storage; code `kernel.export_storage_unavailable`."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Start a bulk export.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      }
+    },
     "/api/v1/kernel/exports/download": {
       "get": {
         "description": "No sign-in: the token in the link is the permission. Wrong, replaced and expired links answer\nthe same 404.",
@@ -64068,22 +65003,458 @@
         "x-public": true
       }
     },
-    "/api/v1/kernel/find": {
+    "/api/v1/kernel/exports/exporters": {
       "get": {
-        "description": "Any signed-in user. Asks every module's finder for records whose title (or name, email…)\ncontains `q`, in any case and with or without accents, among the types the caller has\npermission for at `org_id`; results are grouped by type, each record with the screen that\nopens it. A slow or failing source is skipped and named in `incomplete`.",
-        "operationId": "kernel_find_records",
+        "description": "Any signed-in caller: the exporters of the installed modules whose permission you have, by key, with the columns\neach writes.",
+        "operationId": "kernel_list_exporters",
         "parameters": [
           {
-            "description": "Words (at least 2 characters; any case, with or without accents) and operators:\n`is:<type>` / `-is:<type>` (e.g. `is:entry`), `field:value`, `field>value`, `field<value`,\n`field>=value`, `field<=value`, `field:from..to`, and `-` before a filter to exclude. Quote a\nphrase to search it as written.",
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
             "in": "query",
-            "name": "q",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
             "required": false,
             "schema": {
               "type": "string"
             }
           },
           {
-            "description": "The organization unit chosen; omitted: the whole tenant.",
+            "description": "`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Exporter"
+                }
+              }
+            },
+            "description": "One page of exporters, by key."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the exporters you may run.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/exports/{id}": {
+      "delete": {
+        "description": "Your own export, or any with `kernel.exports.manage`: its file is deleted now instead of at `expires_at`, and an\nexport still running stops. An AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "operationId": "kernel_delete_export",
+        "parameters": [
+          {
+            "description": "Id of the export.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No export with this id that you may see; code `export_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Delete a bulk export.",
+        "tags": [
+          "kernel"
+        ],
+        "x-approval": "agent",
+        "x-permissions": []
+      },
+      "get": {
+        "description": "Your own export, or any export of your tenant with `kernel.exports.manage`: its status and progress.",
+        "operationId": "kernel_get_export",
+        "parameters": [
+          {
+            "description": "Id of the export.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Export"
+                }
+              }
+            },
+            "description": "The export."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No export with this id that you may see; code `export_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get a bulk export.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/exports/{id}/download": {
+      "get": {
+        "description": "Only the person who started the export, with the permission of the exporter, while they still see everything they saw\nwhen the file was made. Each download is recorded in the audit log.",
+        "operationId": "kernel_download_export",
+        "parameters": [
+          {
+            "description": "Id of the export.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Someone else started the export (`export_not_yours`), you no longer have the permission of the exporter (`permission_denied`), what you may see is narrower than when the file was made (`export_access_narrowed`: start the export again), the plan of your tenant leaves the module out (`module_not_enabled`), or you entered from another tenant (`actor_revoked`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No export with this id that you may see (`export_not_found`), or its exporter is no longer installed (`export_exporter_not_found`)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The export has no file: it is still running, or failed; code `export_not_ready`."
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The file is no longer kept; code `export_expired`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server has no file storage; code `kernel.export_storage_unavailable`."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Download the file of a bulk export.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/figures": {
+      "get": {
+        "description": "Any signed-in user; only the figures you have permission for (at `org_id` when given), counted over the\nunits you may see. A figure of the whole tenant needs its permission at the root unit and is left out when\n`org_id` and `scope` choose less than the whole tenant. A figure whose permission needs a fresh sign-in\nconfirmation or two-step sign-in is left out until you give it. By id (`order=desc` reverses it); paged with `limit` / `cursor`; only the\nfigures of the page are read. A figure whose module failed or was too slow has `available: false`.",
+        "operationId": "kernel_list_figures",
+        "parameters": [
+          {
+            "description": "The organization unit chosen; omitted: every unit you may see.",
             "in": "query",
             "name": "org_id",
             "required": false,
@@ -64093,7 +65464,152 @@
             }
           },
           {
-            "description": "`accessible` (the default: every unit you may see), `node` (only records of `org_id`) or\n`subtree` (records of `org_id` and the units below it); the last two need `org_id`.",
+            "description": "`subtree` (the default: `org_id` and the units below it) or `unit` (only `org_id`); needs `org_id`.",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_FigureView"
+                }
+              }
+            },
+            "description": "One page of figures, by id."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`scope` is unknown or without `org_id`, or a paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the key figures of the modules.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/find": {
+      "get": {
+        "description": "Any signed-in user. Asks every module's finder for records whose title (or name, email…)\ncontains `q`, in any case and with or without accents, among the types the caller has\npermission for (at `org_id` when given) and only the records they may see; results are grouped by type.\nWhile `q` filters by a field, types without that field are left out. A slow or failing source is skipped\nand named in `incomplete`. A type whose permission needs a fresh sign-in confirmation or two-step sign-in is\nleft out until you give it.",
+        "operationId": "kernel_find_records",
+        "parameters": [
+          {
+            "description": "Words (at least 2 characters; any case, with or without accents) and operators:\n`is:<type>` / `-is:<type>` (e.g. `is:entry`), `field:value`, `field>value`, `field<value`,\n`field>=value`, `field<=value`, `field:from..to`, and `-` before a filter to exclude. Quote a\nphrase or a value with spaces (`status:\"in review\"`).",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The organization unit chosen; omitted: every unit you may see.",
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`subtree` (the default: records of `org_id` and the units below it) or `unit` (only records of `org_id`); needs\n`org_id`.",
             "in": "query",
             "name": "scope",
             "required": false,
@@ -64154,7 +65670,7 @@
                 }
               }
             },
-            "description": "`q` is shorter than 2 or longer than 200 characters, or `limit` is not between 1 and 20; see `errors`."
+            "description": "`q` is shorter than 2 or longer than 200 characters, `limit` is not between 1 and 20, or `scope` is unknown or without `org_id`; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -65382,7 +66898,7 @@
     },
     "/api/v1/kernel/imports/{id}/errors": {
       "get": {
-        "description": "Your own import, or any with `kernel.imports.manage`. In row order; at most `AUTOXIDE_IMPORT_MAX_ERRORS` are kept.",
+        "description": "Your own import, or any with `kernel.imports.manage`. In row order; at most `AUTOXIDE_IMPORT_MAX_ERRORS` are kept.\nEach `message` is in the language of `Accept-Language`, whatever the language of the person who imported.",
         "operationId": "kernel_list_import_errors",
         "parameters": [
           {
@@ -65519,7 +67035,7 @@
     },
     "/api/v1/kernel/imports/{id}/errors/download": {
       "get": {
-        "description": "Your own import, or any with `kernel.imports.manage`. Columns `row`, `column`, `code`, `message`; a cell a\nspreadsheet would run as a formula starts with `'`.",
+        "description": "Your own import, or any with `kernel.imports.manage`. Columns `row`, `column`, `code`, `message` (in the\nlanguage of `Accept-Language`); a cell a spreadsheet would run as a formula starts with `'`.",
         "operationId": "kernel_download_import_errors",
         "parameters": [
           {
@@ -72961,11 +74477,11 @@
     },
     "/api/v1/kernel/work": {
       "get": {
-        "description": "Any signed-in user. Work that modules compute from their data (comments waiting for approval,\nnew form submissions, entries waiting for a review…) from the sources you have permission for\nat `org_id`, most urgent first. Work disappears when the record is handled; there is no \"done\"\nto set. A source that is slow or failing is skipped and named in `incomplete`.",
+        "description": "Any signed-in user. Work that modules compute from their data (comments waiting for approval,\nnew form submissions, entries waiting for a review…) from the sources you have permission for\nat `org_id` (omitted: in every unit you may work in), most urgent first. Work disappears when the record is handled; there is no \"done\"\nto set. A source that is slow or failing is skipped and named in `incomplete`.",
         "operationId": "kernel_list_work",
         "parameters": [
           {
-            "description": "The organization unit chosen; omitted: the whole tenant.",
+            "description": "The organization unit chosen; omitted: every unit where you may work.",
             "in": "query",
             "name": "org_id",
             "required": false,
@@ -73057,7 +74573,7 @@
         "operationId": "kernel_count_work",
         "parameters": [
           {
-            "description": "The organization unit chosen; omitted: the whole tenant.",
+            "description": "The organization unit chosen; omitted: every unit where you may work.",
             "in": "query",
             "name": "org_id",
             "required": false,
@@ -73959,7 +75475,7 @@
         "operationId": "mail_list_mail_messages",
         "parameters": [
           {
-            "description": "Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained` or `skipped`.",
+            "description": "Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped` or\n`withdrawn`.",
             "in": "query",
             "name": "status",
             "required": false,
@@ -75874,7 +77390,7 @@
             "name": "reason",
             "required": false,
             "schema": {
-              "description": "Why the person received a notification (shown in the inbox, used to filter it).\n\nThe sender may set it with [`Notification::reason`]; when it does not, it follows from the kind and the\nrecipient: `security` for security kinds, `role` for\n[`Recipient::TenantAdmins`] and [`Recipient::Holders`], `activity` otherwise. Messages sent by hand (`POST /messages`) are `manual`.",
+              "description": "Why the person received a notification (shown in the inbox, used to filter it).\n\nThe sender may set it with [`Notification::reason`]; when it does not, it follows from the kind and the\nrecipient: `security` for security kinds, `role` for\n[`Recipient::TenantAdmins`], [`Recipient::Holders`] and [`Recipient::HoldersAcross`], `activity` otherwise. Messages sent by hand (`POST /messages`) are `manual`.",
               "enum": [
                 "security",
                 "activity",

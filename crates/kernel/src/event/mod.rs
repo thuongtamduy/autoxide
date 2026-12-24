@@ -24,6 +24,7 @@
 // Danh mục event: hạng thử nghiệm (`crate::unstable::event`).
 mod admission;
 pub(crate) mod catalog;
+pub(crate) mod catch_ups;
 pub(crate) mod deliveries;
 // Bộ phát event và luồng SSE: hạng thử nghiệm (`crate::unstable::event`), chỉ binary chạy.
 pub(crate) mod dispatcher;

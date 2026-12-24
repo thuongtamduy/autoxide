@@ -228,8 +228,8 @@ impl<'a> Resolver<'a> {
                     _ => return Err(not_plain(table, by_table)),
                 }
             }
-            TablePolicy::HeldBy { by_table, by_column } => {
-                self.held(table, by_table, by_column).await?
+            TablePolicy::HeldBy { by_table, by_column, lent } => {
+                self.held(table, by_table, by_column, lent).await?
             }
             TablePolicy::ByRecord { column } => match self.asked.named.of(table) {
                 Some(named) => {
@@ -293,12 +293,13 @@ impl<'a> Resolver<'a> {
     }
 
     /// Split: the rows of `table` that a row of `by_table` which travels points to; those no staying row points to
-    /// leave the source, the others are copied.
+    /// leave the source, the others are copied. A travelling row that only borrows (`lent`) takes nothing away.
     async fn held(
         &mut self,
         table: &str,
         by_table: &str,
         by_column: &str,
+        lent: Option<&str>,
     ) -> Result<Treatment, Error> {
         let holders = self.treatment(by_table).await?;
         let Treatment::Select { condition, .. } = &holders else {
@@ -329,7 +330,17 @@ impl<'a> Resolver<'a> {
             .filter(|row| !gone.contains(row))
             .filter_map(|row| row.last()?.as_deref()?.parse().ok())
             .collect();
-        let leaving: Vec<Uuid> = going.difference(&staying).copied().collect();
+        // Dòng chỉ mượn không mang thứ nó dùng đi khỏi khách nguồn: phải có ít nhất một dòng được giao nó cùng đi.
+        let taken = match lent {
+            Some(lent) => {
+                let lent = || Expr::col(Alias::new(lent));
+                let handed = Condition::any().add(lent().is_null()).add(lent().eq(false));
+                let condition = Condition::all().add(condition.clone()).add(handed);
+                self.ids(by_table, by_column, condition).await?
+            }
+            None => going.clone(),
+        };
+        let leaving: Vec<Uuid> = taken.difference(&staying).copied().collect();
         let going: Vec<Uuid> = going.into_iter().collect();
         Ok(Treatment::Select {
             mode: Mode::Move,

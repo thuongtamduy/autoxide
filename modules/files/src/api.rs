@@ -11,7 +11,8 @@
 //!   `orders.order:0190…`), lists and opens the files of one record. The owning module checks the caller's access to
 //!   its record; `files` never grants access from a record key alone;
 //! - [`RecordFiles`]: the owning module stops the files on its records from being public (a deleted record, a takedown, a
-//!   person's request), for good or until it shows them again;
+//!   person's request), for good or until it shows them again; it also makes a file impossible to delete while a record needs
+//!   it, and holds copies of files as evidence;
 //! - the [`Scanner`] trait: a virus scanner a module (often in another repository) plugs into `files`, e.g. a
 //!   ClamAV or cloud-scanner connector. `files` uses it if present, see [`Scanner`].
 //!
@@ -20,10 +21,11 @@
 //! unstable tier.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Outbox;
+use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::module::Later;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::stream::ByteStream;
@@ -306,9 +308,29 @@ impl std::fmt::Display for RecordKey {
 ///   check that the caller may view the record; before [`attach`](Self::attach) or [`detach`](Self::detach), that
 ///   they may change it. `files` trusts that check: these calls read files of other uploaders.
 /// - [`attach`](Self::attach) also requires that `principal` may view the file under the rule of `files` (its
-///   uploader with `files.upload`, or `files.manage`), so nobody can reach someone else's file by attaching it.
+///   uploader with `files.upload`, or `files.manage`), so nobody can reach someone else's file by attaching it. A file that
+///   is public right now needs no such permission: anyone already downloads it. The record then only **borrows** it, below.
 /// - The routes of `files` keep their own rule: `GET /api/v1/files?attached_to=…` lists only the files the caller
 ///   could see anyway. Knowing a record key never grants access to a file.
+///
+/// A borrowed file stays its uploader's:
+///
+/// - [`list`](Self::list) / [`open`](Self::open) give it while it is public: not once the uploader ends that, nor while a
+///   record keeps it hidden. Public again: they give it again.
+/// - The uploader may stop publishing or delete it at any time; [`RecordFiles::keep`] does not apply to it.
+/// - The record counts as one that uses the file: while it is shown, the file is not closed because another record was
+///   hidden or deleted. But hiding, withdrawing or detaching the borrowing record does not close the file
+///   ([`Stopped::still_public`]); naming it in [`RecordFiles::hide`] does, for an order that covers the picture itself.
+/// - Still public when its uploader's account is deleted, it is kept and belongs to the records that use it, borrowed no
+///   more: from then on it is hidden when all of them are. Not public by then, or also attached to a record of that person
+///   (a portrait), it is deleted like their other files.
+/// - A file someone else uploaded and attached, not borrowed, to a record of the deleted person counts as about them:
+///   records that borrow it lose it, and it stops being public. Do not attach a shared picture, such as a default portrait,
+///   to each person's record.
+/// - Attached again by someone who may view it, it is borrowed no more.
+/// - After a split without its uploader, the record has its own copy at the new tenant and borrows it no more there. Merged
+///   back to a tenant where the uploader still has the file, it borrows again, whatever was attached or kept meanwhile:
+///   attach and keep it again there, by someone who may view it.
 ///
 /// Lifecycle:
 ///
@@ -327,8 +349,9 @@ impl std::fmt::Display for RecordKey {
 ///   personal data and is deleted. Keep an organization's documents about a person on a record with its own id.
 #[autoxide_kernel::async_trait]
 pub trait Attachments: Send + Sync {
-    /// Attaches file `file_id` to `record`, if `principal` may view the file (see above). Attaching twice is not an
-    /// error. Missing or not viewable: `files.file_not_found`.
+    /// Attaches file `file_id` to `record`, if `principal` may view the file or the file is public now (see above).
+    /// Attaching twice is not an error. Missing, or neither: `files.file_not_found`, or `permission_denied` for someone with
+    /// no permission of `files`.
     async fn attach(
         &self,
         tenant: &TenantContext,
@@ -393,9 +416,12 @@ impl Which<'_> {
 pub struct Stopped {
     /// Files that were public until this call and no longer are. A repeated call finds nothing left to stop: empty.
     pub stopped: Vec<Uuid>,
-    /// Files of the record left public because another record holds them. To take one down all the same, name it in
+    /// Files of the record left public because another record holds them, or because the record only borrowed them from
+    /// their uploader ([`Attachments`]). To take one down all the same, name it in
     /// [`RecordFiles::hide`] ([`Which::Only`]), before withdrawing it. It stays public until its last record withdraws it:
-    /// [`Attachments::detach`] does not end it.
+    /// [`Attachments::detach`] does not end it. And if that last record only borrowed it, it stays public after that too,
+    /// until its uploader or `files.manage` ends it: for a person's request to erase, do not rely on the other record,
+    /// name the file in `hide`.
     pub still_public: Vec<Uuid>,
     /// Files named in [`Which::Only`] that are not attached to the record: nothing was done to them.
     pub not_attached: Vec<Uuid>,
@@ -413,6 +439,47 @@ pub struct Shown {
     pub not_attached: Vec<Uuid>,
 }
 
+/// What [`RecordFiles::keep`] did with each file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Kept {
+    /// Files nobody can delete now, those kept before this call included.
+    pub kept: Vec<Uuid>,
+    /// Files NOT kept: the record only borrows them while they are public ([`Attachments`]), and their uploader may still
+    /// delete them. Have someone who may view the file attach it, or keep a file of the module's own.
+    pub borrowed: Vec<Uuid>,
+    /// Files NOT kept: already in the trash. Restore them first.
+    pub in_trash: Vec<Uuid>,
+    /// Files named in [`Which::Only`] that are not attached to the record: nothing was done to them.
+    pub not_attached: Vec<Uuid>,
+}
+
+/// What [`RecordFiles::hold_evidence`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Held {
+    /// Files held as evidence now, until the date given.
+    pub held: Vec<Uuid>,
+    /// Files NOT held, among those named in [`Which::Only`] or, for [`Which::All`], attached to the record: not attached,
+    /// deleted for good, or borrowed ([`Attachments`]) and no longer published by their uploader.
+    pub not_held: Vec<Uuid>,
+}
+
+/// A copy of a file held as evidence, from [`RecordFiles::evidence`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Evidence {
+    /// The file as it was when it was held; its `id` is the id of the file, which may be deleted since.
+    pub file: FileInfo,
+    pub held_at: Timestamp,
+    /// When it is deleted; `None`: when the module releases it.
+    pub until: Option<Timestamp>,
+}
+
+/// What a module does with the files on ITS OWN records beyond attaching them. Three things: stop them from being public
+/// (`withdraw`, `hide`, `show`), keep them from being deleted (`keep`, `unkeep`), hold copies as evidence (`hold_evidence`,
+/// `evidence`, `open_evidence`, `release_evidence`).
+///
 /// How a module stops the files on ITS OWN records from being public, for good ([`withdraw`](Self::withdraw)) or until
 /// further notice ([`hide`](Self::hide), [`show`](Self::show)): the record was deleted, hidden after a complaint or an
 /// authority's order, or a person asked for their data to be erased.
@@ -461,12 +528,14 @@ pub struct Shown {
 ///   in the record's hands. The audit log says why (`files.file_unpublished` with `reason` `record` and the record).
 ///   Someone who still may (`files.share_permanent`) can make a withdrawn file public again at the same address; a hidden
 ///   file cannot be made public or shared by link (`409 files.file_withheld`).
-/// - A record whose id is a user's own id (`hr.employee:<user id>`) is withdrawn by `files` when that account is deleted.
-///   Do not do it again from an account-deletion handler: the events would name the deleted user.
+/// - A record whose id is a user's own id (`hr.employee:<user id>`) is withdrawn by `files` when that account is deleted,
+///   and evidence held for it is deleted, whatever [`keep`](Self::keep) or the date says: put what must be kept about a
+///   person on a record with its own id. Do not do it again from an account-deletion handler: the events would name the
+///   deleted user.
 /// - While a file is hidden, attaching it to another record does not make it public, and removing the record that hides it
 ///   ends its publication for good, unless another hidden record that already held the file can still show it (and the
-///   file was not hidden by name). Any holder counts as "another record" for [`Which::All`], a complaint that has the
-///   file as evidence too: read [`Stopped::still_public`].
+///   file was not hidden by name). Any holder counts as "another record" for [`Which::All`], a complaint the
+///   file is attached to included, but not evidence ([`hold_evidence`](Self::hold_evidence)): read [`Stopped::still_public`].
 /// - Events: `files.file_unpublished`, `files.file_hidden`, `files.file_shown`, besides `files.file_detached`.
 ///
 /// How soon the file is out of reach:
@@ -478,17 +547,74 @@ pub struct Shown {
 /// - Signed download addresses given to people who may see the file keep working until they expire
 ///   (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default).
 /// - The uploader and `files.manage` still see the file. To delete its content, delete the file.
+///
+/// Keeping and holding:
+///
+/// | | [`keep`](Self::keep) | [`hold_evidence`](Self::hold_evidence) |
+/// | --- | --- | --- |
+/// | For | a file the record cannot do without: a sold download, an accounting document | proof of what was there: a reported picture, a published version |
+/// | Its uploader deletes the file | refused, `409 files.file_kept` | works as usual; the copy stays |
+/// | Who reads it then | whoever could before | this module only |
+/// | Ends | `unkeep`, `detach`, `withdraw`, or the `Removed` event | the date, or `release_evidence` |
+///
+/// Both are for what the module must keep by law or by contract: hold no longer than that needs, and tell a person who asks
+/// for the erasure of their data what is kept and why. Deleting the tenant deletes everything.
 #[derive(Debug, Clone)]
 pub struct RecordFiles {
     // Module mà context đã nêu tên: chỉ bản ghi của module này.
     pub(super) module: &'static str,
     // Điền khi mọi module đã khởi động; rỗng: chính `files` đang tắt.
-    pub(super) outbox: Later<FilesOutbox>,
+    pub(super) files: Later<RunningFiles>,
 }
 
-// Outbox của `files`, `files` công bố cho `RecordFiles` dựng ở module khác. Kiểu riêng tư: ngoài crate không gọi tên được,
-// nên không ai ghi event của `files` bằng đường này.
-pub(super) struct FilesOutbox(pub(super) Outbox);
+// Phần đang chạy của `files`, `files` công bố cho `RecordFiles` dựng ở module khác. Kiểu riêng tư: ngoài crate không gọi tên
+// được, nên không ai ghi event hay lấy chứng cứ của `files` bằng đường này.
+pub(super) struct RunningFiles {
+    pub(super) outbox: Outbox,
+    pub(super) evidence: Arc<dyn EvidenceStore>,
+}
+
+impl std::fmt::Debug for RunningFiles {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("RunningFiles")
+    }
+}
+
+// Việc của `files` với chứng cứ (`evidence.rs`), sau khi `RecordFiles` đã kiểm bản ghi thuộc module gọi. Trait chứ không phải
+// kiểu service: `api` không trỏ vào phần bên trong của crate.
+#[autoxide_kernel::async_trait]
+pub(super) trait EvidenceStore: Send + Sync {
+    async fn hold(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        (record, files): (&RecordKey, Which<'_>),
+        case: &RecordKey,
+        until: Option<Timestamp>,
+    ) -> Result<Held, Error>;
+
+    async fn list(
+        &self,
+        tenant: &TenantContext,
+        case: &RecordKey,
+        page: &PageRequest,
+    ) -> Result<Page<Evidence>, Error>;
+
+    async fn open(
+        &self,
+        tenant: &TenantContext,
+        case: &RecordKey,
+        file_id: Uuid,
+    ) -> Result<OpenedFile, Error>;
+
+    async fn release(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        case: &RecordKey,
+        files: Which<'_>,
+    ) -> Result<(), Error>;
+}
 
 /// A virus scanner that another module plugs into `files`.
 ///

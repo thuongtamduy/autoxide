@@ -18,7 +18,7 @@ contracts themselves. The core keeps the general ones (mail, SMS, push, file sto
 | Agents | MCP endpoint at `/mcp` (tools, resources, prompts, OAuth sign-in), `/llms.txt`; GraphQL at `/api/v1/graphql` projected from the REST API; real-time events (SSE) | [MCP](guides/mcp.md), [GraphQL](guides/graphql.md), [events](guides/realtime-events.md) |
 | Background | Job queue and schedules in the database (no Redis), retries with backoff, failed jobs kept (`autoxide jobs`); events through an outbox; API and worker processes (`AUTOXIDE_PROCESS_ROLE`) | [`RUNBOOK.md`](RUNBOOK.md) |
 | Operations | Health checks, logs, metrics, OTLP traces, `autoxide doctor`, backup and restore (scheduled, encrypted, point-in-time), `autoxide upgrade` | [`DEPLOY.md`](DEPLOY.md), [`OPERATIONS.md`](OPERATIONS.md), [`RUNBOOK.md`](RUNBOOK.md) |
-| Tools | Sandbox tenants, bulk import (CSV, Excel), trash (soft delete) | [sandbox](guides/sandbox.md), [import](guides/bulk-import.md), [trash](guides/trash.md) |
+| Tools | Sandbox tenants, bulk import (CSV, Excel), bulk export (CSV), trash (soft delete) | [sandbox](guides/sandbox.md), [import](guides/bulk-import.md), [export](guides/bulk-export.md), [trash](guides/trash.md) |
 
 ## Modules
 
@@ -162,7 +162,8 @@ the module is used, so while off it still:
   addresses, inbox rows), `mail` (bounce records), `webhooks` (delivery history).
 
 While off it does not: run other retention clean-up; give tenants created meanwhile its starting data; receive events
-published meanwhile later.
+published meanwhile later. A module may instead run a job for each tenant that had events meanwhile, once it is on again
+([module guide](MODULE_GUIDE.md#events-missed-while-the-module-was-off)).
 
 Safeguards:
 

@@ -5,13 +5,15 @@
 pub(crate) mod alerts;
 pub(crate) mod approvals;
 pub(crate) mod builtin;
+pub(crate) mod bulk;
 pub(crate) mod can;
 pub(crate) mod client_config;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod connections;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod doctor;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
+pub(crate) mod exports;
+pub mod figures;
 pub mod find;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod flags;
@@ -24,6 +26,7 @@ pub(crate) mod records;
 pub(crate) mod request_log;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod shares;
+pub(crate) mod sources;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod task;
 pub mod telemetry;

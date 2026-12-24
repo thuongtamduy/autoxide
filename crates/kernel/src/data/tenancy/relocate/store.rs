@@ -65,6 +65,19 @@ pub(crate) mod entity {
 
 pub(crate) use entity::{Column, Entity, Model};
 
+impl Model {
+    /// Where this run stands among the runs of one tenant: when the tenant stopped serving for it, ties by ID. A tenant is
+    /// in one run at a time, from that moment to the end of the run, so for two runs of one tenant this is the order in
+    /// which its data moved.
+    //
+    // Không theo `created_at`: lượt được lập kế hoạch trước có thể chạy sau. Bước đóng băng ghi `frozen_at` từ bản phát hành
+    // đầu tiên, nên mọi lượt đã chuyển đều có; dòng thiếu nó (hay `options` không đọc được) thì theo `created_at`.
+    pub(crate) fn moved_at(&self) -> (Timestamp, Uuid) {
+        let frozen_at = Options::parse(&self.options).ok().and_then(|options| options.frozen_at);
+        (frozen_at.unwrap_or(self.created_at), self.id)
+    }
+}
+
 /// Options of a run, stored in the `options` column.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Options {

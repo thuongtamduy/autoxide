@@ -52,6 +52,17 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="db.query_timeout"></a>`db.query_timeout` | [503](#status-503) | The query ran longer than its time limit. |
 | <a id="db.tenant_key_missing"></a>`db.tenant_key_missing` | [500](#status-500) | The key of tenant {tenant} is missing from the key store, or the key store holds another key. Restore the key store from its backup; a new key is never created in its place. |
 | <a id="db.unique_violation"></a>`db.unique_violation` | [409](#status-409) | A record with the same unique value already exists. |
+| <a id="export_access_narrowed"></a>`export_access_narrowed` | [403](#status-403) | What you may see with this sign-in or API key is narrower than when this export was made. Start the export again to get a file of what you may see now. |
+| <a id="export_expired"></a>`export_expired` | [410](#status-410) | The file of export `{id}` is no longer kept. Start the export again. |
+| <a id="export_exporter_not_found"></a>`export_exporter_not_found` | [404](#status-404) | No installed module offers exporter `{key}`; list them with `GET /api/v1/kernel/exports/exporters`. |
+| <a id="export_job_failed"></a>`export_job_failed` | [503](#status-503) | The export stopped after repeated errors on the server; start it again. |
+| <a id="export_not_found"></a>`export_not_found` | [404](#status-404) | There is no export `{id}` you may see. |
+| <a id="export_not_ready"></a>`export_not_ready` | [409](#status-409) | Export `{id}` has no file (`{status}`): wait until it is `succeeded`, or start it again if it failed. |
+| <a id="export_not_yours"></a>`export_not_yours` | [403](#status-403) | Only the person who started an export gets its file: it holds what that person may see. Start your own export. |
+| <a id="export_stopped"></a>`export_stopped` | [409](#status-409) | The export was stopped because it is being deleted. |
+| <a id="export_too_large_for_tool"></a>`export_too_large_for_tool` | [409](#status-409) | The file has {size} bytes, more than the {max} a tool answers with: download it with `GET /api/v1/kernel/exports/{id}/download`. |
+| <a id="export_too_many_open"></a>`export_too_many_open` | [409](#status-409) | You already have {max} exports queued or running. Wait until one ends, or delete one. |
+| <a id="export_too_many_rows"></a>`export_too_many_rows` | [409](#status-409) | There are more than {max} rows to export (`AUTOXIDE_EXPORT_MAX_ROWS`). |
 | <a id="feature_flag_not_found"></a>`feature_flag_not_found` | [404](#status-404) | No feature flag `{key}` is declared by an installed module. |
 | <a id="feature_flag_off"></a>`feature_flag_off` | [404](#status-404) | This feature is not available to you yet (feature flag `{flag}` is off). |
 | <a id="feature_not_enabled"></a>`feature_not_enabled` | [403](#status-403) | Your current plan does not include the feature `{feature}`. |
@@ -86,10 +97,16 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="idempotency_result_too_large"></a>`idempotency_result_too_large` | [409](#status-409) | The first request with this `Idempotency-Key` was already handled (it may have succeeded or failed), but its response was too large to keep. Do not repeat it: look the result up instead, or use a new key to send it again. |
 | <a id="idempotency_result_unknown"></a>`idempotency_result_unknown` | [409](#status-409) | The first request with this `Idempotency-Key` did not finish in time (or its result could not be saved), so the server cannot tell whether it took effect. Look the result up before repeating it, then use a new key. |
 | <a id="import_cancelled"></a>`import_cancelled` | [409](#status-409) | Import `{id}` was cancelled while its file was uploading; nothing will be imported. |
+| <a id="import_duplicate_column"></a>`import_duplicate_column` | [409](#status-409) | Column `{column}` appears twice in the header of the file. |
+| <a id="import_empty_file"></a>`import_empty_file` | [409](#status-409) | The file has no header row: put the column names in the first row. |
 | <a id="import_importer_not_found"></a>`import_importer_not_found` | [404](#status-404) | No installed module offers importer `{key}`; list them with `GET /api/v1/kernel/imports/importers`. |
+| <a id="import_job_failed"></a>`import_job_failed` | [503](#status-503) | The import stopped after repeated errors on the server; start it again. |
+| <a id="import_missing_columns"></a>`import_missing_columns` | [409](#status-409) | The header of the file has no column {columns}: name the columns in the first row, or map them with `mapping`. |
 | <a id="import_not_cancellable"></a>`import_not_cancellable` | [409](#status-409) | Import `{id}` already ended (`{status}`): there is nothing to cancel. |
 | <a id="import_not_found"></a>`import_not_found` | [404](#status-404) | There is no import `{id}` you may see. |
 | <a id="import_too_large"></a>`import_too_large` | [413](#status-413) | The file is larger than {max} bytes (`AUTOXIDE_IMPORT_MAX_BYTES`): split it into smaller files. |
+| <a id="import_too_many_rows"></a>`import_too_many_rows` | [409](#status-409) | The file has more than {max} rows (`AUTOXIDE_IMPORT_MAX_ROWS`): split it into smaller files. |
+| <a id="import_unreadable_file"></a>`import_unreadable_file` | [422](#status-422) | The file cannot be read: {problem}. |
 | <a id="import_upload_interrupted"></a>`import_upload_interrupted` | [400](#status-400) | The upload was cut off before the whole file arrived. Send it again. |
 | <a id="input_declined"></a>`input_declined` | [400](#status-400) | The user did not give the input `{tool}` asked for, so it did not run. |
 | <a id="internal_error"></a>`internal_error` | [500](#status-500) | An internal error occurred. Retry later; if it persists, report the request id.<br>The server could not answer this field. |
@@ -103,12 +120,14 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.approval_busy"></a>`kernel.approval_busy` | [503](#status-503) | The approval request for this command is changing; send it again. |
 | <a id="kernel.approval_decided"></a>`kernel.approval_decided` | [409](#status-409) | Approval request `{id}` is not pending any more (it is `{status}`). |
 | <a id="kernel.approval_forbidden"></a>`kernel.approval_forbidden` | [403](#status-403) | Only a person holding one of the command's permissions decides: {permissions}. |
-| <a id="kernel.approval_invalid"></a>`kernel.approval_invalid` | [409](#status-409) | The `Autoxide-Approval` header names no approved request for exactly this command (same method, address and body) by you: it may be pending, rejected, expired, already used, or for another command. |
+| <a id="kernel.approval_invalid"></a>`kernel.approval_invalid` | [409](#status-409) | The `Autoxide-Approval` header names no approved request for exactly this command (same method, address, `If-Match` and body) by you: it may be pending, rejected, expired, already used, or for another command. `GET /api/v1/kernel/approvals` tells which. If it is used but you never got an answer, check whether the command took effect; to ask again, send the command without this header. |
 | <a id="kernel.approval_members_only"></a>`kernel.approval_members_only` | [403](#status-403) | Only a person of this workspace, signed in to it directly, decides this request. |
 | <a id="kernel.approval_not_found"></a>`kernel.approval_not_found` | [404](#status-404) | There is no approval request `{id}` for you. |
 | <a id="kernel.approval_out_of_scope"></a>`kernel.approval_out_of_scope` | [403](#status-403) | The agent asked with {permissions}: you lack one of them, or hold it over a narrower part of the organization than the agent; someone who holds every one at least as widely decides. |
+| <a id="kernel.approval_outdated"></a>`kernel.approval_outdated` | [412](#status-412) | The record changed after this command was sent for approval, so nothing was done and the approval is used up. Read the record again, then ask again: send the command with the new `ETag` in `If-Match`, a new `Idempotency-Key` and no `Autoxide-Approval`. |
 | <a id="kernel.approval_self"></a>`kernel.approval_self` | [403](#status-403) | You asked for this yourself: another person holding {permissions} decides. |
 | <a id="kernel.approval_session_required"></a>`kernel.approval_session_required` | [403](#status-403) | Only a person signed in with a session decides an approval request, not an API key or an agent. |
+| <a id="kernel.approval_version_required"></a>`kernel.approval_version_required` | [428](#status-428) | A person approves this command for the version of the record they looked at: read the record, then send its `ETag` in `If-Match` (not `*`). |
 | <a id="kernel.connection_untestable"></a>`kernel.connection_untestable` | [404](#status-404) | Setting `{name}` belongs to no partner connection that can be tested. |
 | <a id="kernel.data_key_changed"></a>`kernel.data_key_changed` | [409](#status-409) | A data key changed while it was being retired or wrapped again (another server or `{program} keys rotate-kek`); retry. |
 | <a id="kernel.data_key_unreadable"></a>`kernel.data_key_unreadable` | [500](#status-500) | A stored data key cannot be opened: its row was changed, copied from another tenant or wrapped with another key. Restore the row from a backup. |
@@ -141,6 +160,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.reseal_unreadable"></a>`kernel.reseal_unreadable` | [409](#status-409) | A stored value of `{place}` (row `{row}`) cannot be opened: it is damaged or was copied from another row or tenant. Set that secret again through the API, then run `{program} secrets reseal` again. |
 | <a id="kernel.secret_key_required"></a>`kernel.secret_key_required` | [500](#status-500) | AUTOXIDE_SECRET_KEY is not set, and the key generated earlier was removed from the database after AUTOXIDE_SECRET_KEY replaced it: set AUTOXIDE_SECRET_KEY to the key this installation uses. |
 | <a id="kernel.secret_key_retired"></a>`kernel.secret_key_retired` | [500](#status-500) | The root key in use (AUTOXIDE_SECRET_KEY, or the key generated earlier in the database when it is unset) was retired by `{program} secrets reseal` after it encrypted every stored value with a newer key: set AUTOXIDE_SECRET_KEY to the current key on every server (an old key may stay in AUTOXIDE_SECRET_KEY_PREVIOUS). To return to this key on purpose, run `{program} secrets reinstate-key` with it, then `{program} secrets reseal`. |
+| <a id="kernel.setting_check_timeout"></a>`kernel.setting_check_timeout` | [503](#status-503) | Checking the new value took too long, so nothing was changed. Try again in a moment. |
 | <a id="kernel.setting_secret_rest_only"></a>`kernel.setting_secret_rest_only` | [403](#status-403) | Setting `{name}` is secret: set it with `PUT /api/v1/kernel/settings/{name}`, not through a tool. |
 | <a id="kernel.share_busy"></a>`kernel.share_busy` | [409](#status-409) | This record was being shared with the same subject at the same moment. Send the request again. |
 | <a id="kernel.share_escalation"></a>`kernel.share_escalation` | [403](#status-403) | You cannot share access you do not have yourself: you lack `{permission}` on this record. Choose a relation that gives only permissions you hold on it. |
@@ -488,6 +508,8 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | --- | --- | --- |
 | <a id="files.download_link_expired"></a>`files.download_link_expired` | [403](#status-403) | This download address has expired. Get a fresh one with `GET /api/v1/files/{id}/download-url`. |
 | <a id="files.download_link_invalid"></a>`files.download_link_invalid` | [403](#status-403) | This download address is not valid. Get a fresh one with `GET /api/v1/files/{id}/download-url`. |
+| <a id="files.evidence_unavailable"></a>`files.evidence_unavailable` | [503](#status-503) | Evidence needs the `files` module, which is not running on this server. |
+| <a id="files.file_kept"></a>`files.file_kept` | [409](#status-409) | File `{id}` cannot be deleted: it is needed by a record of kind {kinds}. It can be deleted once that record no longer needs it. |
 | <a id="files.file_not_found"></a>`files.file_not_found` | [404](#status-404) | File `{id}` does not exist. |
 | <a id="files.file_unowned"></a>`files.file_unowned` | [409](#status-409) | File `{id}` cannot be restored: its uploader's account was deleted and no record holds it any more. It stays in the trash until it is deleted for good. |
 | <a id="files.file_withheld"></a>`files.file_withheld` | [409](#status-409) | File `{id}` cannot be made public or shared by link now: a record it is attached to is hidden (for example after a complaint). It can be again once that record is shown. |

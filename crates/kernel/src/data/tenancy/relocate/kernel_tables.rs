@@ -56,6 +56,8 @@ pub(crate) fn kernel_relocation() -> Relocation {
         .custom("kernel_org_units", Arc::new(OrgTreeTables))
         .handled_by("kernel_org_closure", "kernel_org_units")
         .by_org(&["kernel_job_runs"])
+        // Lượt xuất: không đi theo, và lượt của khách nguồn cũng bị xoá (file có thể chứa dòng nay thuộc khách kia).
+        .custom("kernel_exports", Arc::new(crate::ops::exports::ExportTable))
         // Cài đặt (có secret của đối tác) là của từng khách: tách thì ở lại khách nguồn, khách mới tự kết nối đối tác của
         // mình; gộp thì không cài đặt nào sang, kể cả khi khách nhận chưa đặt — chưa đặt là đang theo mặc định, cũng là
         // cấu hình của khách nhận. Kế hoạch nêu tên chúng (`settings_left_out`).
@@ -88,12 +90,14 @@ pub(crate) fn kernel_relocation() -> Relocation {
             "kernel_sandbox_messages",
             "kernel_sandbox_links",
         ])
-        // Job của khách trên bảng ở lại (yêu cầu duyệt, lượt nhập), của khách không tách / gộp (sandbox), hay của cả
+        // Job của khách trên bảng ở lại (yêu cầu duyệt, lượt nhập, lượt xuất), của khách không tách / gộp (sandbox), hay của cả
         // database (không của khách nào).
         .ephemeral_jobs(&[
             crate::ops::approvals::CLEAN_APPROVALS,
             crate::ops::imports::CLEAN_IMPORTS,
             crate::ops::imports::RUN_IMPORT,
+            crate::ops::exports::CLEAN_EXPORT_FILES,
+            crate::ops::exports::RUN_EXPORT,
             crate::tenancy::sandbox::SANDBOX_COPY,
             crate::tenancy::dormant_seeds::SEED_TENANT,
             crate::backup::scheduled::BACKUP_JOB,

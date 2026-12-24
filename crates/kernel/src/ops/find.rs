@@ -1,35 +1,33 @@
-//! Cross-module search (the UI's Ctrl K box): a module declares **search sources** for its record
-//! kinds; `GET /api/v1/kernel/find?q=` queries the sources the caller has permission for, each source with a
-//! time limit like the work inbox, and groups results by kind. Matching ignores diacritics
-//! (`autoxide_kernel::unstable::search`): a source searches a precomputed search-key column, like every module's search
-//! box.
+//! Global search (the interface's Ctrl K box): a module contributes a [`FinderSource`] for each kind of record people
+//! look for; `GET /api/v1/kernel/find?q=` asks the sources the caller has permission for, under one time limit, and
+//! groups the results by kind.
 //!
-//! Commands ("create new", "go to screen…") are built by the UI from the navigation registry; the core has no
+//! Commands ("create new", "go to screen…") are built by the interface from the navigation registry; the core has no
 //! command list.
 
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::Arc;
 
 use axum::extract::{Query, State};
-use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use crate::access::{OrgTarget, Permission, Principal};
+use crate::access::{Permission, Principal};
 use crate::entitlement::EntitlementsHandle;
 use crate::error::{Error, FieldError};
+use crate::ops::sources::{Gate, Sources, TenantWide, ask, units};
 use crate::response::{Data, Problem};
-use crate::tenancy::{OrgId, TenantContext, root_of};
+use crate::tenancy::{CallerScope, TenantContext, UnitScope};
 
 /// At least this many characters (after trimming whitespace at both ends).
 const MIN_QUERY: usize = 2;
 // Câu tìm dài vô hạn thành mẫu `LIKE '%…%'` chạy trên mọi nguồn (SQLite từ chối mẫu quá dài): giới
 // hạn như ô tìm của các module (rà soát bảo mật 2026-11).
 const MAX_QUERY: usize = 200;
-/// At most this many sources are asked at the same time for one request (each holds a read connection).
-const PARALLEL_SOURCES: usize = 2;
+/// Records per kind when the client gives no `limit`.
+const DEFAULT_LIMIT: u16 = 5;
 
 /// A record found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,18 +36,28 @@ pub struct Found {
     pub id: String,
     pub title: String,
     pub subtitle: Option<String>,
-    /// The screen in the navigation registry that opens the record (`NavItem::id`).
-    pub screen: &'static str,
+    /// The screen of the interface that opens the record.
+    pub screen: Option<&'static str>,
 }
 
 impl Found {
-    pub fn new(id: impl Into<String>, title: impl Into<String>, screen: &'static str) -> Self {
-        Found { id: id.into(), title: title.into(), subtitle: None, screen }
+    /// The record `id`, shown as `title`.
+    pub fn new(id: impl ToString, title: impl Into<String>) -> Self {
+        Found { id: id.to_string(), title: title.into(), subtitle: None, screen: None }
     }
 
+    /// A second line that tells similar records apart; empty text is left out.
+    #[must_use]
     pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
         let subtitle = subtitle.into();
         self.subtitle = (!subtitle.is_empty()).then_some(subtitle);
+        self
+    }
+
+    /// The screen that opens the record, as the interface names it (the id of a navigation item).
+    #[must_use]
+    pub fn screen(mut self, screen: &'static str) -> Self {
+        self.screen = Some(screen);
         self
     }
 }
@@ -72,64 +80,58 @@ pub enum SearchOp {
     Range(String, String),
 }
 
-/// A filter in the search box, e.g. `status:draft`, `-locale:en`, `updated>2026-01-01`.
+/// A filter in the search box, e.g. `status:draft`, `-locale:en`, `updated>2026-01-01`. Values are what the person
+/// typed, unchecked: a source that cannot read one returns no records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SearchFilter {
-    /// Field name, lowercase.
+    /// Field name, lowercase; always one of [`FinderSource::fields`].
     pub field: String,
     pub op: SearchOp,
     /// Preceded by `-`: excludes matching records.
     pub negated: bool,
     /// Verbatim text from the search box (to report back in `ignored`).
-    pub raw: String,
+    raw: String,
 }
 
-/// Search scope over the organization tree.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum SearchScope {
-    /// Every node the caller has permission for (default; permission scope is applied by the source itself).
-    #[default]
-    Accessible,
-    /// Only records of exactly this node.
-    Node(OrgId),
-    /// Records of this node and all its child nodes.
-    Subtree(OrgId),
-}
-
-/// A parsed search-box query: remaining keywords, kinds (`is:`), filters.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// What a source looks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SearchQuery {
-    /// Remaining keywords, separated by a single space.
+    /// The keywords, separated by a single space; may be empty when there are `filters`.
     pub text: String,
-    /// `is:<kind>`: only these kinds (full name `notes.note` or the part after the dot `entry`).
-    pub kinds: Vec<String>,
-    /// `-is:<kind>`: excludes these kinds.
-    pub excluded_kinds: Vec<String>,
+    /// The filters, all of which must hold.
     pub filters: Vec<SearchFilter>,
-    /// The parts not understood (negated keywords `-word`, comparisons missing a value).
-    pub ignored: Vec<String>,
-    /// Scope over the organization tree (the endpoint's `scope=`).
-    pub scope: SearchScope,
+    /// At most this many records are wanted; more are dropped.
+    pub limit: u16,
 }
 
 impl SearchQuery {
-    /// A query of plain keywords, with no kinds, filters or scope (nothing is parsed out of `text`; use
-    /// [`parse`](Self::parse) for the search box).
-    pub fn keywords(text: impl Into<String>) -> Self {
-        Self { text: text.into(), ..Self::default() }
+    /// Reads what a person typed in the search box, as the endpoint does: words, `"a phrase"`, `field:value`,
+    /// `field>value`, `field:from..to`, `-` to exclude. What is not for a source (`is:<kind>`, `-word`) is left out.
+    pub fn parse(input: &str) -> Self {
+        SearchBox::parse(input).query
     }
 }
 
-impl SearchQuery {
-    /// Parses the search box. A phrase in double quotes is one keyword (whitespace is kept).
-    pub fn parse(input: &str) -> Self {
-        let mut query = SearchQuery::default();
-        let mut words = Vec::new();
+/// The whole search box: the part for the sources, and the part the kernel handles itself.
+#[derive(Debug)]
+struct SearchBox {
+    query: SearchQuery,
+    /// `is:<kind>`: only these kinds (full name `notes.note` or the part after the dot `note`).
+    kinds: Vec<String>,
+    /// `-is:<kind>`: excludes these kinds.
+    excluded_kinds: Vec<String>,
+    /// The parts not understood (negated keywords `-word`).
+    ignored: Vec<String>,
+}
+
+impl SearchBox {
+    fn parse(input: &str) -> Self {
+        let (mut words, mut filters) = (Vec::new(), Vec::new());
+        let (mut kinds, mut excluded_kinds, mut ignored) = (Vec::new(), Vec::new(), Vec::new());
         for token in tokens(input) {
-            if token.quoted {
+            if token.phrase {
                 words.push(token.text);
                 continue;
             }
@@ -139,63 +141,58 @@ impl SearchQuery {
                 _ => (false, raw.as_str()),
             };
             match operator(body) {
-                Some((field, _)) if field == "is" => {
-                    let kind = body[3..].to_lowercase();
-                    if kind.is_empty() {
-                        query.ignored.push(raw.clone());
-                    } else if negated {
-                        query.excluded_kinds.push(kind);
-                    } else {
-                        query.kinds.push(kind);
-                    }
+                Some((field, SearchOp::Eq(kind))) if field == "is" => {
+                    let list = if negated { &mut excluded_kinds } else { &mut kinds };
+                    list.push(kind.to_lowercase());
                 }
+                Some((field, _)) if field == "is" => ignored.push(raw.clone()),
                 Some((field, op)) => {
-                    query.filters.push(SearchFilter { field, op, negated, raw: raw.clone() })
+                    filters.push(SearchFilter { field, op, negated, raw: raw.clone() })
                 }
-                None if negated => query.ignored.push(raw.clone()),
+                None if negated => ignored.push(raw.clone()),
                 None => words.push(raw.clone()),
             }
         }
-        query.text = words.join(" ");
-        query
+        let query = SearchQuery { text: words.join(" "), filters, limit: DEFAULT_LIMIT };
+        SearchBox { query, kinds, excluded_kinds, ignored }
     }
 
     /// Whether kind `kind` (`<module>.<kind>`) is matched by `is:` / `-is:`.
-    pub fn wants(&self, kind: &str) -> bool {
+    fn wants(&self, kind: &str) -> bool {
         let short = kind.rsplit('.').next().unwrap_or(kind);
-        let named =
-            |list: &Vec<String>| list.iter().any(|wanted| wanted == kind || wanted == short);
+        let named = |list: &[String]| list.iter().any(|wanted| wanted == kind || wanted == short);
         (self.kinds.is_empty() || named(&self.kinds)) && !named(&self.excluded_kinds)
     }
 }
 
 struct Token {
     text: String,
-    quoted: bool,
+    /// Opened with a quote: searched as written. A quote inside a token only keeps spaces: `status:"in review"`.
+    phrase: bool,
 }
 
 fn tokens(input: &str) -> Vec<Token> {
     let mut out = Vec::new();
     let mut current = String::new();
     let mut quoted = false;
-    let mut was_quoted = false;
+    let mut phrase = false;
     for c in input.chars() {
         match c {
             '"' => {
+                phrase |= !quoted && current.is_empty();
                 quoted = !quoted;
-                was_quoted = true;
             }
             c if c.is_whitespace() && !quoted => {
                 if !current.is_empty() {
-                    out.push(Token { text: std::mem::take(&mut current), quoted: was_quoted });
+                    out.push(Token { text: std::mem::take(&mut current), phrase });
                 }
-                was_quoted = false;
+                phrase = false;
             }
             c => current.push(c),
         }
     }
     if !current.is_empty() {
-        out.push(Token { text: current, quoted: was_quoted });
+        out.push(Token { text: current, phrase });
     }
     out
 }
@@ -227,55 +224,36 @@ fn operator(body: &str) -> Option<(String, SearchOp)> {
     (!value.is_empty()).then(|| (field.to_lowercase(), op(value.to_owned())))
 }
 
-/// A search source a module declares with [`StartContext::contribute::<dyn FinderSource>`](crate::module::StartContext).
-/// The source applies the caller's node scope itself and returns only records that person may view.
+/// A kind of record people can find through global search. Contribute it in `start`:
+/// `context.contribute::<dyn FinderSource>(Arc::new(…))?`.
+///
+/// The kernel asks it only when the tenant has the module and the caller holds [`permission`](Self::permission). The
+/// source returns only records the caller may see: filter the query with [`CallerScope::filter`], and mask personal data
+/// as the module's own list does. All sources of a request share one time limit (`AUTOXIDE_SOURCE_TIMEOUT_MS`); a slow
+/// or failing one is named in `incomplete`.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
 pub trait FinderSource: Send + Sync {
-    /// Record kind, `<module>.<kind>` (like the entity registry), e.g. `notes.note`.
+    /// Record kind, `<module>.<kind>` (as in the resource registry), e.g. `notes.note`.
     fn kind(&self) -> &'static str;
+
+    /// The permission to read these records. A `ScopedPermission` (`X.permission()`) says that they sit at units.
     fn permission(&self) -> Permission;
-    async fn find(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        target: OrgTarget,
-        query: &str,
-        limit: u16,
-    ) -> Result<Vec<Found>, Error>;
 
-    /// The source can apply `scope=node|subtree` (records have a node column). Default: no.
-    fn scoped(&self) -> bool {
-        false
-    }
-
-    /// Filter fields the source understands, e.g. `status`, `updated`. Default: none.
+    /// Filter fields the source understands (lowercase), e.g. `status`, `updated`. While the box filters by a field some
+    /// kind has, a source without that field is not asked. Default: none.
     fn fields(&self) -> &'static [&'static str] {
         &[]
     }
 
-    /// Searches by the parsed query; only accepts the filters of [`fields`](Self::fields). Default: searches
-    /// by keywords like [`find`](Self::find) (a source that does not understand filters yet).
-    async fn find_query(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        target: OrgTarget,
-        query: &SearchQuery,
-        limit: u16,
-    ) -> Result<Vec<Found>, Error> {
-        self.find(tenant, principal, target, &query.text, limit).await
-    }
+    /// The best matches, best first. Match as the module's own search box does: case and diacritics ignored.
+    async fn find(&self, scope: &CallerScope<'_>, query: &SearchQuery)
+    -> Result<Vec<Found>, Error>;
 }
 
-type Entry = (&'static str, Arc<dyn FinderSource>);
-
-/// Registry of every module's search sources. Cheap to clone.
-#[derive(Clone, Default)]
-pub struct FinderSources {
-    entries: Arc<RwLock<Vec<Entry>>>,
-}
+/// Registry of every module's search sources.
+pub(crate) type FinderSources = Sources<dyn FinderSource>;
 
 impl FinderSources {
     pub(crate) fn register(
@@ -283,22 +261,7 @@ impl FinderSources {
         module: &'static str,
         source: Arc<dyn FinderSource>,
     ) -> Result<(), Error> {
-        let kind = source.kind();
-        if !kind.starts_with(&format!("{module}.")) {
-            return Err(Error::internal(format!(
-                "finder source `{kind}` of module `{module}` must be named `{module}.<type>`"
-            )));
-        }
-        let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
-        if entries.iter().any(|(_, known)| known.kind() == kind) {
-            return Err(Error::internal(format!("finder source `{kind}` is registered twice")));
-        }
-        entries.push((module, source));
-        Ok(())
-    }
-
-    fn all(&self) -> Vec<Entry> {
-        self.entries.read().unwrap_or_else(PoisonError::into_inner).clone()
+        self.add("finder source", module, source.kind(), source)
     }
 }
 
@@ -309,7 +272,8 @@ pub(crate) struct FindView {
     pub groups: Vec<FoundGroup>,
     /// Sources that did not answer in time or failed.
     pub incomplete: Vec<String>,
-    /// Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search.
+    /// Parts of the request left out of the search: what no type you may read understands (unknown fields, `-word`), and
+    /// `scope` when a searched type belongs to no unit.
     pub ignored: Vec<String>,
 }
 
@@ -327,9 +291,9 @@ pub(crate) struct FoundView {
     pub id: String,
     pub title: String,
     pub subtitle: Option<String>,
-    /// Screen id of the navigation that opens the record.
+    /// Screen id of the navigation that opens the record; `null` when the module names none.
     #[schema(example = "notes.notes")]
-    pub screen: String,
+    pub screen: Option<String>,
 }
 
 /// What to find.
@@ -339,12 +303,12 @@ pub(crate) struct FindQuery {
     /// Words (at least 2 characters; any case, with or without accents) and operators:
     /// `is:<type>` / `-is:<type>` (e.g. `is:entry`), `field:value`, `field>value`, `field<value`,
     /// `field>=value`, `field<=value`, `field:from..to`, and `-` before a filter to exclude. Quote a
-    /// phrase to search it as written.
+    /// phrase or a value with spaces (`status:"in review"`).
     pub(crate) q: Option<String>,
-    /// The organization unit chosen; omitted: the whole tenant.
+    /// The organization unit chosen; omitted: every unit you may see.
     pub(crate) org_id: Option<Uuid>,
-    /// `accessible` (the default: every unit you may see), `node` (only records of `org_id`) or
-    /// `subtree` (records of `org_id` and the units below it); the last two need `org_id`.
+    /// `subtree` (the default: records of `org_id` and the units below it) or `unit` (only records of `org_id`); needs
+    /// `org_id`.
     pub(crate) scope: Option<String>,
     /// At most this many records per type, 1 to 20. Defaults to 5.
     pub(crate) limit: Option<u16>,
@@ -367,11 +331,11 @@ impl FindState {
         query: &FindQuery,
     ) -> Result<FindView, Error> {
         let text = query.q.as_deref().map(str::trim).unwrap_or_default();
-        let mut parsed = SearchQuery::parse(text);
-        let limit = query.limit.unwrap_or(5);
+        let mut asked = SearchBox::parse(text);
+        asked.query.limit = query.limit.unwrap_or(DEFAULT_LIMIT);
         let mut problems = Vec::new();
         // Chỉ có toán tử (vd `is:entry status:draft`) cũng được; chỉ từ khoá thì cần đủ dài.
-        if parsed.text.chars().count() < MIN_QUERY && parsed.filters.is_empty() {
+        if asked.query.text.chars().count() < MIN_QUERY && asked.query.filters.is_empty() {
             problems.push(
                 FieldError::new("q", "too_short", "must be at least {min} characters")
                     .with_param("min", MIN_QUERY),
@@ -383,140 +347,83 @@ impl FindState {
                     .with_param("max", MAX_QUERY),
             );
         }
-        if !(1..=20).contains(&limit) {
+        if !(1..=20).contains(&asked.query.limit) {
             problems.push(FieldError::new("limit", "invalid", "must be between 1 and 20"));
         }
-        let unit = query.org_id.map(OrgId::from_uuid);
-        parsed.scope = match (query.scope.as_deref(), unit) {
-            (None | Some("accessible"), _) => SearchScope::Accessible,
-            (Some("node"), Some(org)) => SearchScope::Node(org),
-            (Some("subtree"), Some(org)) => SearchScope::Subtree(org),
-            (Some("node" | "subtree"), None) => {
-                problems.push(FieldError::new("org_id", "required", "is required"));
-                SearchScope::Accessible
-            }
-            _ => {
-                problems.push(FieldError::new(
-                    "scope",
-                    "invalid",
-                    "must be `accessible`, `node` or `subtree`",
-                ));
-                SearchScope::Accessible
-            }
-        };
+        let units = units(query.org_id, query.scope.as_deref(), &mut problems);
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        self.find_parsed(tenant, principal, query.org_id, &parsed, limit).await
+        self.find(tenant, principal, units, asked).await
     }
 
-    async fn find_parsed(
+    async fn find(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        org_id: Option<Uuid>,
-        query: &SearchQuery,
-        limit: u16,
+        units: UnitScope,
+        asked: SearchBox,
     ) -> Result<FindView, Error> {
-        let target = OrgTarget::unowned(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid));
-        let read = tenant.database().read();
+        let mut gate =
+            Gate::new(&self.entitlements, tenant, principal, units, TenantWide::HeldAnywhere);
         let mut allowed = Vec::new();
-        // Gói của khách đọc một lần cho mọi nguồn, chỉ khi có nguồn thuộc module bị gói chi phối; quyền kiểm một lần
-        // cho mỗi permission (nhiều nguồn thường chung permission). Trước đây mỗi nguồn hỏi lại cả hai.
-        let mut plan = None;
-        let mut decided: Vec<(Permission, bool)> = Vec::new();
-        for (module, source) in self.sources.all() {
-            // Không từ khoá và nguồn không hiểu bộ lọc nào thì nguồn sẽ trả mọi thứ: bỏ qua.
-            let understood =
-                query.filters.iter().any(|filter| source.fields().contains(&filter.field.as_str()));
-            if !query.wants(source.kind())
-                || (query.text.chars().count() < MIN_QUERY && !understood)
-            {
-                continue;
-            }
-            if !self.entitlements.catalog().is_always_enabled(module) {
-                let snapshot = match &plan {
-                    Some(snapshot) => snapshot,
-                    None => plan.insert(self.entitlements.snapshot(tenant.id()).await?),
-                };
-                if !snapshot.has_module(module) {
-                    continue;
-                }
-            }
-            let permission = source.permission();
-            let permitted = match decided.iter().find(|(known, _)| *known == permission) {
-                Some((_, permitted)) => *permitted,
-                None => {
-                    let permitted = principal
-                        .require_at(&crate::db::Raw::of(read), &permission, target)
-                        .await
-                        .is_ok();
-                    decided.push((permission, permitted));
-                    permitted
-                }
-            };
-            if permitted {
-                allowed.push(source);
+        for entry in self.sources.all() {
+            let permission = entry.source.permission();
+            if asked.wants(entry.id) && gate.admits(entry.module, permission).await? {
+                allowed.push((entry, permission));
             }
         }
-        let timeout = self.timeout;
-        // Tối đa `PARALLEL_SOURCES` nguồn cùng lúc cho một request: mỗi nguồn giữ một kết nối đọc, nên hỏi mọi nguồn
-        // song song làm vài chục request tìm cùng lúc rút cạn pool đọc (Postgres mặc định 10) và mọi request khác
-        // (cả `auth/me`) phải xếp hàng chờ kết nối. `buffered` giữ thứ tự nguồn như `join_all`.
-        // Dựng sẵn các future thành `Vec` rồi mới đưa vào stream: stream giữ closure `map` thì trình biên dịch không chứng
-        // minh được future của handler `Send` cho mọi lifetime (lỗi "FnOnce is not general enough").
-        // Một hạn chung cho cả request (như khi mọi nguồn chạy cùng lúc): nguồn phải chờ lượt không được thêm thời
-        // gian; hết hạn thì nguồn vào `incomplete`.
-        let deadline = tokio::time::Instant::now() + timeout;
-        let asks: Vec<_> = allowed
+        let SearchBox { mut query, mut ignored, .. } = asked;
+        // Bộ lọc không loại nào (người gọi xem được) hiểu thì bỏ và báo lại; bộ lọc có loại hiểu thì loại KHÔNG có trường đó
+        // không được hỏi: `lamp status:draft` mà trả cả loại không có trạng thái là trả sai.
+        query.filters.retain(|filter| {
+            let known = allowed
+                .iter()
+                .any(|(entry, _)| entry.source.fields().contains(&filter.field.as_str()));
+            if !known {
+                ignored.push(filter.raw.clone());
+            }
+            known
+        });
+        // Từ khoá quá ngắn mà không còn bộ lọc nào: nguồn sẽ trả mọi thứ, nên không hỏi ai.
+        if query.text.chars().count() < MIN_QUERY && query.filters.is_empty() {
+            return Ok(FindView { groups: Vec::new(), incomplete: Vec::new(), ignored });
+        }
+        allowed.retain(|(entry, _)| {
+            let fields = entry.source.fields();
+            query.filters.iter().all(|filter| fields.contains(&filter.field.as_str()))
+        });
+        if units != UnitScope::Accessible && allowed.iter().any(|(_, held)| !held.is_scoped()) {
+            ignored.push("scope".to_owned());
+        }
+        let query = &query;
+        let asks = allowed
             .iter()
-            .map(|source| async move {
-                let found = tokio::time::timeout_at(
-                    deadline,
-                    source.find_query(tenant, principal, target, query, limit),
-                )
-                .await;
-                (source.kind(), found)
+            .map(|(entry, permission)| {
+                let scope = CallerScope::new(tenant, principal, *permission, units);
+                (entry.id, async move { entry.source.find(&scope, query).await })
             })
             .collect();
-        let answers: Vec<_> =
-            futures_util::stream::iter(asks).buffered(PARALLEL_SOURCES).collect().await;
         let mut groups = Vec::new();
         let mut incomplete = Vec::new();
-        for (kind, answer) in answers {
-            match answer {
-                Ok(Ok(found)) if !found.is_empty() => groups.push(FoundGroup {
+        for (kind, found) in ask("finder", self.timeout, asks).await {
+            match found {
+                Some(found) if found.is_empty() => {}
+                Some(found) => groups.push(FoundGroup {
                     kind: kind.to_owned(),
                     items: found
                         .into_iter()
-                        .take(usize::from(limit))
+                        .take(usize::from(query.limit))
                         .map(|found| FoundView {
                             id: found.id,
                             title: found.title,
                             subtitle: found.subtitle,
-                            screen: found.screen.to_owned(),
+                            screen: found.screen.map(str::to_owned),
                         })
                         .collect(),
                 }),
-                Ok(Ok(_)) => {}
-                Ok(Err(error)) => {
-                    tracing::warn!(source = kind, error = %error, "finder source failed");
-                    incomplete.push(kind.to_owned());
-                }
-                Err(_) => {
-                    tracing::warn!(source = kind, "finder source timed out");
-                    incomplete.push(kind.to_owned());
-                }
+                None => incomplete.push(kind.to_owned()),
             }
-        }
-        let mut ignored = query.ignored.clone();
-        for filter in &query.filters {
-            if !allowed.iter().any(|source| source.fields().contains(&filter.field.as_str())) {
-                ignored.push(filter.raw.clone());
-            }
-        }
-        if query.scope != SearchScope::Accessible && allowed.iter().any(|source| !source.scoped()) {
-            ignored.push("scope".to_owned());
         }
         Ok(FindView { groups, incomplete, ignored })
     }
@@ -530,8 +437,10 @@ pub(crate) fn routes(state: FindState) -> OpenApiRouter {
 ///
 /// Any signed-in user. Asks every module's finder for records whose title (or name, email…)
 /// contains `q`, in any case and with or without accents, among the types the caller has
-/// permission for at `org_id`; results are grouped by type, each record with the screen that
-/// opens it. A slow or failing source is skipped and named in `incomplete`.
+/// permission for (at `org_id` when given) and only the records they may see; results are grouped by type.
+/// While `q` filters by a field, types without that field are left out. A slow or failing source is skipped
+/// and named in `incomplete`. A type whose permission needs a fresh sign-in confirmation or two-step sign-in is
+/// left out until you give it.
 #[utoipa::path(
     get,
     path = "/find",
@@ -542,7 +451,7 @@ pub(crate) fn routes(state: FindState) -> OpenApiRouter {
     responses(
         (status = 200, description = "The records found.", body = Data<FindView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 422, description = "`q` is shorter than 2 or longer than 200 characters, or `limit` is not between 1 and 20; see `errors`.", body = Problem),
+        (status = 422, description = "`q` is shorter than 2 or longer than 200 characters, `limit` is not between 1 and 20, or `scope` is unknown or without `org_id`; see `errors`.", body = Problem),
     )
 )]
 async fn find(
@@ -561,13 +470,13 @@ pub(crate) struct FindInput {
     /// Words (at least 2 characters; any case, with or without accents) and operators:
     /// `is:<type>` / `-is:<type>` (e.g. `is:entry`), `field:value`, `field>value`, `field<value`,
     /// `field>=value`, `field<=value`, `field:from..to`, and `-` before a filter to exclude. Quote a
-    /// phrase to search it as written.
+    /// phrase or a value with spaces (`status:"in review"`).
     q: String,
-    /// The organization unit chosen; omitted: the whole tenant.
+    /// The organization unit chosen; omitted: every unit you may see.
     #[serde(default)]
     org_id: Option<Uuid>,
-    /// `accessible` (the default: every unit you may see), `node` (only records of `org_id`) or
-    /// `subtree` (records of `org_id` and the units below it); the last two need `org_id`.
+    /// `subtree` (the default: records of `org_id` and the units below it) or `unit` (only records of `org_id`); needs
+    /// `org_id`.
     #[serde(default)]
     scope: Option<String>,
     /// At most this many records per type, 1 to 20. Defaults to 5.
@@ -582,7 +491,7 @@ pub(crate) fn tools(state: FindState) -> Vec<crate::mcp::Tool> {
         crate::mcp::Tool::new(
             "find_records",
             "Find records across modules whose title (or name, email…) contains `q`, among the types you may \
-             read at `org_id`; grouped by type, each with the screen that opens it. Operators: `is:<type>`, \
+             read (in the units you may see, or at `org_id`); grouped by type. Operators: `is:<type>`, \
              `field:value`, `field>value`, `field:from..to`, `-` to exclude. Sources that failed are named in \
              `incomplete`.",
             move |tenant: TenantContext, principal: Principal, input: FindInput| {
@@ -609,17 +518,17 @@ mod tests {
 
     #[test]
     fn phan_tich_o_tim_co_toan_tu() {
-        let query = SearchQuery::parse(
+        let asked = SearchBox::parse(
             r#"is:entry -is:media "Đà Lạt" status:draft -locale:en updated>2026-01-01 created:2026-01-01..2026-02-01 -spam x:"#,
         );
-        assert_eq!(query.text, "Đà Lạt x:");
+        assert_eq!(asked.query.text, "Đà Lạt x:");
         assert_eq!(
-            (query.kinds, query.excluded_kinds),
-            (vec!["entry".to_owned()], vec!["media".to_owned()])
+            (&asked.kinds, &asked.excluded_kinds),
+            (&vec!["entry".to_owned()], &vec!["media".to_owned()])
         );
-        assert_eq!(query.ignored, ["-spam"]);
+        assert_eq!(asked.ignored, ["-spam"]);
         let ops: Vec<(&str, &SearchOp, bool)> =
-            query.filters.iter().map(|f| (f.field.as_str(), &f.op, f.negated)).collect();
+            asked.query.filters.iter().map(|f| (f.field.as_str(), &f.op, f.negated)).collect();
         assert_eq!(
             ops,
             [
@@ -633,8 +542,18 @@ mod tests {
                 ),
             ]
         );
-        let wants = SearchQuery::parse("is:note");
+        let wants = SearchBox::parse("is:note");
         assert!(wants.wants("notes.note") && !wants.wants("media.item"));
-        assert!(SearchQuery::parse("-is:item").wants("notes.note"));
+        assert!(SearchBox::parse("-is:item").wants("notes.note"));
+    }
+
+    // Ngoặc kép mở đầu là cụm từ (toán tử bên trong là chữ thường); ngoặc kép giữa chừng chỉ giữ khoảng trắng của giá trị.
+    #[test]
+    fn ngoac_kep_trong_gia_tri_bo_loc() {
+        let query = SearchQuery::parse(r#"status:"in review" "status:draft x""#);
+        assert_eq!(query.text, "status:draft x");
+        assert_eq!(query.filters.len(), 1);
+        assert_eq!(query.filters[0].op, SearchOp::Eq("in review".to_owned()));
+        assert_eq!(SearchBox::parse("is>note").ignored, ["is>note"]);
     }
 }

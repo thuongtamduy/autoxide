@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::mail::MailRate;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSetting, TenantSettings};
 use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::time::{Duration as Span, Timestamp};
@@ -216,20 +217,21 @@ impl SendRate {
         turn(entry.reopens, entry.queued, window.length, limit)
     }
 
-    /// Lấy một lượt gửi cho `tenant` ở mọi cửa sổ. Hết lượt ở một cửa sổ thì trả `Deferred` tới lúc cửa sổ đó mở lại:
-    /// job gửi thư trả nó cho worker, thư chờ trong hàng đợi.
-    ///
-    /// `account`: thư tài khoản — lấy lượt ở ngân sách riêng của nó (chỉ mức máy chủ), không ở ngân sách thường.
-    pub(crate) async fn take(&self, tenant: &TenantContext, account: bool) -> Result<(), Error> {
-        let windows = if account { &self.account } else { &self.windows };
+    /// Mức đang áp cho `tenant` ở từng cửa sổ (`account`: ngân sách của thư tài khoản); `None`: không giới hạn.
+    async fn levels(
+        &self,
+        tenant: &TenantContext,
+        account: bool,
+    ) -> Result<[(&Window, Option<u32>); 2], Error> {
+        let [minute, hour] = if account { &self.account } else { &self.windows };
         // Gói của khách: kernel giữ bản chụp trong bộ nhớ đệm, không tốn một câu truy vấn mỗi thư.
         let snapshot = if self.entitlements.is_enforced() {
             Some(self.entitlements.snapshot(tenant.id()).await?)
         } else {
             None
         };
-        let mut limits = Vec::with_capacity(windows.len());
-        for window in windows {
+        let mut levels = [(minute, None), (hour, None)];
+        for (window, limit) in &mut levels {
             let planned = match window.plan {
                 Some(plan) => snapshot
                     .as_ref()
@@ -244,7 +246,26 @@ impl SendRate {
                 },
                 None => None,
             };
-            let Some(limit) = level(planned, window.server, own) else { continue };
+            *limit = level(planned, window.server, own);
+        }
+        Ok(levels)
+    }
+
+    /// Mức đang áp cho thư thường của `tenant` ([`Mailer::rate`](autoxide_kernel::mail::Mailer::rate)): chỉ con số cuối,
+    /// không nói mức nào của gói, của khách hay của máy chủ.
+    pub(crate) async fn current(&self, tenant: &TenantContext) -> Result<MailRate, Error> {
+        let [(_, per_minute), (_, per_hour)] = self.levels(tenant, false).await?;
+        Ok(MailRate::new(per_minute, per_hour))
+    }
+
+    /// Lấy một lượt gửi cho `tenant` ở mọi cửa sổ. Hết lượt ở một cửa sổ thì trả `Deferred` tới lúc cửa sổ đó mở lại:
+    /// job gửi thư trả nó cho worker, thư chờ trong hàng đợi.
+    ///
+    /// `account`: thư tài khoản — lấy lượt ở ngân sách riêng của nó (chỉ mức máy chủ), không ở ngân sách thường.
+    pub(crate) async fn take(&self, tenant: &TenantContext, account: bool) -> Result<(), Error> {
+        let mut limits = Vec::with_capacity(2);
+        for (window, limit) in self.levels(tenant, account).await? {
+            let Some(limit) = limit else { continue };
             if limit == 0 {
                 // Gói đặt 0: giữ mọi thư, một giờ sau mới xem lại (không nhận lại cả đống thư mỗi phút).
                 return Err(Deferred::by(HELD_RECHECK.max(window.length)).into());

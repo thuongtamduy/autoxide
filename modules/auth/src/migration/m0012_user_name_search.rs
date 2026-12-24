@@ -8,7 +8,7 @@ use autoxide_kernel::db::{MigrationDb, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::DataStep;
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::unstable::search::fold;
+use autoxide_kernel::search::fold;
 use uuid::Uuid;
 
 /// Dòng đọc mỗi lượt khi điền `name_folded` cho người dùng đã có.

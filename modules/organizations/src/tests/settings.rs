@@ -520,6 +520,77 @@ async fn doi_nut_chay_luat_cheo_cua_cai_dat() {
     .unwrap();
 }
 
+const DESK: autoxide_kernel::unstable::tenancy::OrgSetting =
+    autoxide_kernel::unstable::tenancy::OrgSetting::new("desks.default", "Unit that takes orders.")
+        .with_schema(r#"{"type":"string"}"#);
+
+/// Module thử: bộ kiểm cài đặt theo nút đọc dữ liệu của khách — giá trị phải là một nút có thật, trong nhánh đang đặt.
+struct Desks;
+
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::tenancy::SettingGuard for Desks {
+    fn settings(&self) -> Vec<&'static str> {
+        vec![DESK.key()]
+    }
+
+    async fn check(
+        &self,
+        transaction: &autoxide_kernel::db::TenantTx,
+        tenant: &autoxide_kernel::tenancy::TenantContext,
+        proposed: &autoxide_kernel::tenancy::ProposedSetting<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        use autoxide_kernel::tenancy::{OrgId, OrgTree};
+        let (Some(at), Some(value)) = (proposed.unit(), proposed.json()) else { return Ok(()) };
+        assert_eq!(value.as_str(), proposed.text());
+        let desk = proposed.text().and_then(|text| text.parse().ok()).map(OrgId::from_uuid);
+        let fits = match desk {
+            Some(desk) => OrgTree::is_within(transaction, tenant.id(), desk, &[at]).await?,
+            None => false,
+        };
+        if fits {
+            return Ok(());
+        }
+        // Lỗi có sẵn của module: test chỉ xét nó tới người gọi nguyên vẹn.
+        Err(crate::settings::setting_unknown(proposed.name()))
+    }
+}
+
+impl autoxide_kernel::module::Module for Desks {
+    fn manifest(&self) -> autoxide_kernel::module::Manifest {
+        autoxide_kernel::module::Manifest::new("desks", "").org_settings([DESK])
+    }
+
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.contribute::<dyn autoxide_kernel::tenancy::SettingGuard>(std::sync::Arc::new(Desks))
+    }
+}
+
+/// Bộ kiểm của module (`SettingGuard`) chạy cả khi lưu cài đặt theo nút: từ chối thì không lưu gì, gỡ thì vẫn được.
+#[tokio::test]
+async fn bo_kiem_cua_module_chay_khi_luu_cai_dat_theo_nut() {
+    TestDatabase::run(async |test| {
+        let app = build(test, |builder| builder.module(Desks)).await;
+        let tree = tree(&app).await;
+        let key = DESK.key();
+        let (status, body) = put(&app, "admin", &tree.r1, key, json!(tree.s1)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // Nút của nhánh khác, và chữ không phải nút nào.
+        for wrong in [json!(tree.r2), json!("nowhere")] {
+            let (status, body) = put(&app, "admin", &tree.r1, key, wrong).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+            assert_eq!(body["code"], "organizations.setting_unknown", "{body}");
+        }
+        let uri = format!("/units/{}/settings/{key}", tree.r1);
+        let (status, body) = call(&app, "DELETE", &uri, "admin", None).await;
+        assert!(status.is_success(), "{status}: {body}");
+    })
+    .await
+    .unwrap();
+}
+
 /// Dời nút (khoá cây rồi khoá cài đặt) và lưu cài đặt theo nút (khoá theo cùng thứ tự) chạy cùng lúc, nhiều lượt: không
 /// lượt nào hỏng vì khoá chéo (Postgres huỷ một bên bằng lỗi deadlock → 500); bên dời quyết step-up theo giá trị đã
 /// commit nên chỉ có 200 hay 403 `step_up_not_delegable`.

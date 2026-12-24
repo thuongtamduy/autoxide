@@ -8,7 +8,7 @@
 //!
 //! What lives here may change in a minor release (recorded in the changelog); it is not covered by
 //! `cargo semver-checks`, which runs with the default features. Moving an item to the stable tier is a new decision:
-//! the stable path is added and the `unstable::` path stays as a deprecated alias for one minor release.
+//! the stable path is added and, from `1.x` on, the `unstable::` path stays as a deprecated alias for one minor release.
 //!
 //! A module that uses these parts turns the `unstable` feature on (`cargo xtask check`, rule `unstable-feature`).
 
@@ -19,13 +19,12 @@
 pub use crate::contracts::{provider, push, sms};
 // Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng.
 pub use crate::contracts::{accounts, resource, storage};
-pub use crate::data::search;
 pub use crate::ops::{doctor, task};
 pub use crate::security::{entitlement, idempotency, ip_hash, net, tls, tokens};
 pub use crate::values::{email, phone, template};
 // Tính năng chưa chín.
 pub use crate::data::sync;
-pub use crate::ops::{connections, find, work};
+pub use crate::ops::{connections, work};
 
 /// The registries of personal data the kernel fills at start: every module's export part
 /// ([`privacy::PersonalDataExport`], gathered by the account-management module; its part about people without an
@@ -47,6 +46,27 @@ pub mod antispam {
         ChallengeOutcome, ChallengeVerifier, Classification, ContentClassifier, IssuedToken,
         content_hash,
     };
+}
+
+/// For checks of a database schema (the test kit's): which tables and indexes are the text index of
+/// [`crate::search::create_text_index`]. Searching stays in [`crate::search`].
+pub mod search {
+    /// Whether the table `name` belongs to the text index of `table.column` (SQLite: the FTS5 table
+    /// `<table>_<column>_text` and its shadow tables, exact names; Postgres builds an index, no table). Such a table is
+    /// derived data, not tenant data: it has no `tenant_id` and no rows of its own, is kept in step with the source
+    /// table by triggers, and every search reads it only joined back to the source table by `rowid`, under the caller's
+    /// tenant condition. Schema checks skip it, provided `table` really has `column`.
+    pub fn is_text_index_table(name: &str, table: &str, column: &str) -> bool {
+        crate::search::is_text_index_table(name, table, column)
+    }
+
+    /// Whether `index` on `table`, over `columns`, is a text index (Postgres: the GIN trigram index
+    /// `<table>_<column>_text` over exactly that one column of its source table). It indexes a text column, not the
+    /// tenant: every search through it keeps the caller's tenant condition on the same table. Schema checks skip it for
+    /// that reason.
+    pub fn is_text_index(table: &str, index: &str, columns: &[String]) -> bool {
+        crate::search::is_text_index(table, index, columns)
+    }
 }
 
 /// The experimental part of [`crate::throttle`]: the result of `Throttle::take` (several hits at once). With the
@@ -86,15 +106,10 @@ pub mod flags {
     pub use crate::ops::flags::{FeatureFlags, Flag, FlagSubject};
 }
 
-/// Bulk import of CSV / Excel files: a module declares an [`imports::Importer`] in `Manifest::importers` (its columns
-/// and the permission it needs) and registers an [`imports::ImportHandler`] with `StartContext::import_handler` (check
-/// one row, write a batch in the kernel's transaction). Runs, progress and errors are the kernel's
-/// (`/api/v1/kernel/imports`).
+/// Where a bulk import reads a file a user already uploaded (`file_id`): the contract between the kernel and the one
+/// module that keeps uploads (`files`). Offering an importer is stable, in [`crate::imports`].
 pub mod imports {
-    pub use crate::ops::imports::{
-        ColumnKind, ImportBatch, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
-        UploadedFile, UploadedFiles,
-    };
+    pub use crate::ops::imports::{UploadedFile, UploadedFiles};
 }
 
 /// The experimental part of time: a clock moved by hand, which [`crate::time::Timestamp::now`] reads in work run
@@ -198,6 +213,7 @@ pub mod config {
 /// tool), the sections a module adds to the client configuration, and the UI navigation a module declares.
 pub mod module {
     pub use crate::module::dormant::installed;
+    pub use crate::module::later::LaterContributions;
     pub use crate::module::registry::Modules;
     pub use crate::ops::client_config::{ClientSection, TenantClientSection};
 
@@ -225,7 +241,7 @@ pub mod http {
     pub use crate::http::raw_body::RawBody;
     pub use crate::http::reply::Reply;
     pub use crate::http::security_headers::{API_CSP, DOCS_CSP};
-    pub use crate::http::upload::{IsHead, StreamedDownload, Upload, UploadFailure};
+    pub use crate::http::upload::{Upload, UploadFailure};
     pub use crate::http::webhook::Webhook;
 }
 
@@ -237,7 +253,7 @@ pub mod access {
     pub use crate::security::access::authenticator::Authenticator;
     pub use crate::security::access::catalog::{PermissionCatalog, PermissionConflict};
     pub use crate::security::access::holders::{
-        Holder, HolderKind, HolderQuery, MemberQuery, PermissionHolders,
+        Holder, HolderKind, HolderQuery, MemberQuery, PermissionHolders, Reach, ReachQuery,
     };
     pub use crate::security::access::oauth::{
         AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows,
@@ -298,7 +314,7 @@ pub mod tenancy {
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,
     };
     pub use crate::data::tenancy::settings::{
-        CONNECTION_GROUP, SettingGuard, StaleReport, StaleSetting, StaleTenantSettings,
+        CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
     };
     pub use crate::data::tenancy::status::{
         DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,

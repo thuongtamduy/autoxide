@@ -84,6 +84,28 @@ fn permission_revoked(permission: &Permission) -> Error {
     .with_param("permission", permission.name())
 }
 
+impl Recheck {
+    /// Whether `now` still reaches everything `then` did (both the same person): every permission, at every unit and
+    /// depth, within the same fences, with the same roles for record shares. Compares what they HOLD: a unit moved out
+    /// of a branch, or a share that ended, is for the caller to look for. For something made of what `then` could
+    /// see, before it is handed to `now`.
+    pub(crate) async fn keeps_reach(
+        &self,
+        tenant: &TenantContext,
+        then: &Principal,
+        now: &Principal,
+    ) -> Result<bool, Error> {
+        // Key chỉ-bản-ghi-đã-chọn: hai key cùng chủ có grant và rào y hệt nhau, chỉ khác bản ghi được chia cho từng key.
+        let other_key = now.has_record_fence() && then.api_key_id() != now.api_key_id();
+        if then.user_id() != now.user_id() || then.tenant_id() != now.tenant_id() || other_key {
+            return Ok(false);
+        }
+        let mut both = then.clone().bounded_by(tenant, now, &self.catalog).await?;
+        both.narrow_sharing_to(now);
+        Ok(both.covers_grants_of(then))
+    }
+}
+
 impl PrincipalSnapshot {
     /// The snapshotted caller as they may act NOW, for work that runs later in their name (taken with
     /// [`Principal::snapshot`] when the work is queued, stored as JSON): the snapshot narrowed to what the person's
@@ -233,6 +255,56 @@ mod tests {
         ) -> Result<bool, Error> {
             Ok(!self.ended.lock().unwrap().contains(&session))
         }
+    }
+
+    // "Còn với tới mọi thứ đã với tới" chỉ hỏng khi MẤT gì đó: permission, nút, role chia sẻ, hay thêm rào; được thêm thì vẫn
+    // còn đủ.
+    #[tokio::test]
+    async fn con_du_pham_vi_chi_hong_khi_mat_gi_do() {
+        use crate::access::{Grant, Scope};
+        use crate::database::Database;
+        use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, OrgId, TenantStatus, root_of};
+        let tenant = TenantContext::new(
+            DEFAULT_TENANT,
+            "acme",
+            "Acme",
+            TenantStatus::Active,
+            MAIN_PLACEMENT,
+            Database::detached(),
+        );
+        let recheck = Recheck::new(Later::empty(), catalog());
+        let (user, role) = (Uuid::now_v7(), Uuid::now_v7());
+        let unit = Grant::new(OrgId::from_uuid(Uuid::now_v7()), Scope::Unit);
+        let whole = Grant::new(root_of(DEFAULT_TENANT), Scope::Tenant);
+        let holding = |grants: &[(&str, Grant)]| {
+            Principal::with_grants(
+                user,
+                grants.iter().map(|(name, grant)| ((*name).to_owned(), *grant)),
+            )
+        };
+        let then = holding(&[("lab.read", unit)]).with_roles([role]);
+        let more = holding(&[("lab.read", unit), ("lab.write", whole)]);
+        for (now, keeps) in [
+            (then.clone(), true),
+            (more.clone().with_roles([role, Uuid::now_v7()]), true),
+            (Principal::with_all_permissions(user).with_roles([role]), true),
+            (more, false),
+            (holding(&[("lab.write", whole)]).with_roles([role]), false),
+            (then.clone().with_fence(OrgId::from_uuid(Uuid::now_v7())), false),
+            (then.clone().with_record_fence(["lab.read".to_owned()]), false),
+            (Principal::with_all_permissions(Uuid::now_v7()).with_roles([role]), false),
+        ] {
+            assert_eq!(recheck.keeps_reach(&tenant, &then, &now).await.unwrap(), keeps, "{now:?}");
+        }
+        // Hai key "chỉ bản ghi đã chọn" của cùng chủ: chỉ chính key đó còn với tới.
+        let key = |id: u128| {
+            then.clone().via_api_key(Uuid::from_u128(id)).with_record_fence(["lab.read".to_owned()])
+        };
+        assert!(recheck.keeps_reach(&tenant, &key(1), &key(1)).await.unwrap());
+        assert!(!recheck.keeps_reach(&tenant, &key(1), &key(2)).await.unwrap());
+        let everything = Principal::with_all_permissions(user);
+        assert!(!recheck.keeps_reach(&tenant, &everything, &then).await.unwrap());
+        assert!(recheck.keeps_reach(&tenant, &everything, &everything).await.unwrap());
     }
 
     // Việc bắt đầu từ một phiên đăng nhập dừng khi phiên đó kết thúc; việc không mang phiên (key, job hệ thống) không bị

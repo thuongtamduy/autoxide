@@ -3,7 +3,7 @@
 //! có thương hiệu kèm bản chữ thuần, gửi thử chỉ tới chính người gọi, mẫu hỏng lúc gửi thì dùng mẫu mặc định, giới hạn chạy, permission kiểm trước.
 
 use super::*;
-use autoxide_kernel::unstable::template::Variable;
+use autoxide_kernel::template::Variable;
 
 // Tin giao dịch có link (HTML tự soạn được); tin bảo mật thì không — xem `tin_bao_mat_khong_nhan_html_tu_soan`.
 const RESET: NotificationKind = NotificationKind::new(

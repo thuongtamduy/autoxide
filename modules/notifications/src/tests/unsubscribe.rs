@@ -153,8 +153,8 @@ async fn tin_bao_mat_khong_co_link_huy() {
 
 /// Gói giả: `locked` → khách chỉ đọc (khách mặc định không chịu gói, nên test dùng khách `other`).
 #[derive(Default)]
-struct Plan {
-    locked: std::sync::atomic::AtomicBool,
+pub(super) struct Plan {
+    pub(super) locked: std::sync::atomic::AtomicBool,
 }
 
 #[autoxide_kernel::async_trait]

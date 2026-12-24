@@ -34,10 +34,8 @@ mod values;
 pub(crate) use contracts::{accounts, provider, push, resource, sms, storage};
 pub use contracts::{mail, privacy};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use data::search;
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use data::sync;
-pub use data::{database, db, migration, pagination, tenancy, version};
+pub use data::{database, db, migration, pagination, search, tenancy, version};
 // Hạng nội bộ: chính kernel chạy `backup` (backup theo lịch) và `transfer` (dời / tách / xuất khách) nên code ở đây,
 // nhưng chỉ binary dùng — bên ngoài đi qua `autoxide_kernel::host::…` khi bật feature `host` (chỉ `autoxide-host`
 // bật). Tắt feature thì phần chỉ binary gọi thành "không ai gọi": `allow` là vì thế, không phải mã chết.
@@ -52,15 +50,16 @@ pub(crate) use ops::work;
 pub(crate) use ops::{builtin, module_catalog, user_flags};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use ops::{doctor, task};
+pub use ops::{figures, find};
 pub use security::{access, antispam, secret, throttle};
 // `tls`: cài provider của rustls trước khi dựng HTTP client — hạng thử nghiệm (`unstable::tls`).
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use security::tls;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use security::{entitlement, idempotency, ip_hash, net};
-pub use values::{currency, public_url, time};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use values::{email, template};
+pub(crate) use values::email;
+pub use values::{currency, public_url, time};
 // Hạng thử nghiệm: các mô-đun trên ở `pub(crate) use` chỉ cho mã bên trong kernel
 // (`crate::blocks::…`); bên ngoài đi qua `autoxide_kernel::unstable::…` khi bật feature `unstable`. Tắt feature thì
 // phần mà chỉ module dùng thành "không ai gọi" — `allow` ở trên và ở chỗ khai mô-đun là vì thế, không phải mã chết.
@@ -68,17 +67,46 @@ pub(crate) use values::{email, template};
 pub mod config;
 pub mod error;
 pub mod event;
+/// Bulk export to CSV files, the counterpart of [`imports`]: a module declares an [`Exporter`](exports::Exporter) in
+/// [`Manifest::exporters`](crate::module::Manifest::exporters) (its columns and the permission it needs) and registers an
+/// [`ExportHandler`](exports::ExportHandler) with
+/// [`StartContext::export_handler`](crate::module::StartContext::export_handler) (read one page of rows as the person
+/// exporting). The job, the permission checks, the file, its download and its deletion are the kernel's
+/// (`/api/v1/kernel/exports`). Column types are [`imports::ColumnKind`].
+pub mod exports {
+    pub use crate::ops::exports::{
+        ExportColumn, ExportContext, ExportHandler, ExportRow, ExportValue, Exporter,
+    };
+}
 pub mod graphql;
 #[cfg(feature = "host")]
 pub mod host;
 pub mod http;
 pub mod i18n;
+/// Bulk import of CSV / Excel files: a module declares an [`Importer`](imports::Importer) in
+/// [`Manifest::importers`](crate::module::Manifest::importers) (its columns and the permission it needs) and registers an
+/// [`ImportHandler`](imports::ImportHandler) with
+/// [`StartContext::import_handler`](crate::module::StartContext::import_handler) (check one row, write a batch in the
+/// kernel's transaction). Files, runs, progress and errors are the kernel's (`/api/v1/kernel/imports`).
+pub mod imports {
+    pub use crate::ops::imports::{
+        ColumnKind, ImportBatch, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
+    };
+}
 pub mod job;
 pub mod mcp;
 pub mod module;
 pub mod program;
 pub mod response;
 pub mod stream;
+/// Templates written by tenants: the variables a kind of template may use. The engine itself is
+/// `unstable::template`.
+pub mod template {
+    pub use crate::values::template_variable::Variable;
+
+    #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+    pub(crate) use crate::values::template::{TemplateEngine, read_setting};
+}
 #[cfg(feature = "unstable")]
 pub mod unstable;
 

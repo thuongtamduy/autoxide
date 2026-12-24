@@ -72,6 +72,11 @@ fn wait(failures: u32) -> Duration {
 }
 
 impl DatabaseRegistry {
+    /// Placement `id` failed recently: the worker's rounds skip it until its wait ends.
+    pub(crate) fn is_failing(&self, id: PlacementId) -> bool {
+        self.0.outages.waiting(id)
+    }
+
     /// Like [`databases`](Self::databases), for the worker and the event dispatcher: a placement whose own
     /// database cannot be opened is left out of this round (logged), and so is one that failed recently, until
     /// its wait ends. Errors of the control database are returned.

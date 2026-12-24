@@ -169,6 +169,19 @@ async fn goi_bo_tinh_nang_thi_khong_duyet_duoc_key_dang_cho() {
             send(&app, Method::GET, "/api/v1/auth/all-api-keys?status=pending", &admin, None).await;
         assert_eq!(status, StatusCode::OK, "{inbox}");
         assert_eq!(inbox["data"].as_array().unwrap().len(), 1, "key vẫn chờ: {inbox}");
+        // Số liệu tổng quan: người duyệt thấy đúng số đó; người không duyệt được thì không có con số.
+        let figures = "/api/v1/kernel/figures";
+        let waiting = |body: &Value| -> Vec<i64> {
+            let all = body["data"].as_array().unwrap().iter();
+            all.filter(|figure| figure["id"] == "auth.pending_api_keys")
+                .map(|figure| figure["count"].as_i64().unwrap())
+                .collect()
+        };
+        let (_, shown) = send(&app, Method::GET, figures, &admin, None).await;
+        assert_eq!(waiting(&shown), [1], "{shown}");
+        let staff = login(&app, "eve@alpha.example").await;
+        let (_, shown) = send(&app, Method::GET, figures, &staff, None).await;
+        assert!(waiting(&shown).is_empty(), "{shown}");
 
         // Gói có lại tính năng: duyệt được.
         plan.api_keys.store(true, Ordering::SeqCst);

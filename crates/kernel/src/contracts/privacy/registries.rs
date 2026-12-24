@@ -143,6 +143,13 @@ impl PersonalDataExport {
 pub struct SubjectDataRegistry(Arc<Parts<dyn SubjectData>>);
 
 impl SubjectDataRegistry {
+    /// Names of the modules that registered a part (turned-off modules included), in registration order.
+    // Cho đồ thử (`TestApp::subject_data_modules`); không thuộc hợp đồng.
+    #[doc(hidden)]
+    pub fn modules(&self) -> Result<Vec<&'static str>, Error> {
+        self.0.modules()
+    }
+
     /// Registers the part for module `module`. Modules use `context.contribute::<dyn SubjectData>(…)`; calling this
     /// function directly is for tests only.
     pub fn register(&self, module: &'static str, part: Arc<dyn SubjectData>) -> Result<(), Error> {

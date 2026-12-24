@@ -56,6 +56,7 @@ impl<H: Handle, R: Record> Find<'_, H, R> {
             return Ok(Vec::new());
         }
         self.settle();
+        self.forget_start();
         // Values one branch binds: those of this query's filters, plus the key.
         let base = self
             .handle

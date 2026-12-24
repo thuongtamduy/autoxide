@@ -3469,6 +3469,15 @@
                 },
                 "type": "array"
               },
+              "removed_links": {
+                "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "scopes": {
                 "description": "Space-separated scopes asked for.",
                 "type": "string"
@@ -4946,6 +4955,15 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "removed_links": {
+                "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "scopes": {
                 "description": "Space-separated scopes asked for.",
@@ -8858,6 +8876,15 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "removed_links": {
+                "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "scopes": {
                 "description": "Space-separated scopes asked for.",
@@ -13804,6 +13831,15 @@
                 },
                 "type": "array"
               },
+              "removed_links": {
+                "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "scopes": {
                 "description": "Space-separated scopes asked for.",
                 "type": "string"
@@ -14884,7 +14920,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Move a file to the trash; restore it with `restore_file` until the daily purge deletes it for good (30 days by default). Same access as `get_file`.",
+      "description": "Move a file to the trash; restore it with `restore_file` until the daily purge deletes it for good (30 days by default). Refused with `files.file_kept` while a record must keep the file. Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
@@ -16857,7 +16893,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Delete a file in the trash for good, with its content; it cannot be restored. Same access as `get_file`.",
+      "description": "Delete a file in the trash for good, with its content; it cannot be restored. Refused with `files.file_kept` while a record must keep the file. Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
@@ -18487,6 +18523,7 @@
                 "type": "string"
               },
               "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
                 "type": "string"
               }
             },
@@ -18808,7 +18845,7 @@
         "maxProperties": 1000,
         "properties": {
           "org_id": {
-            "description": "The organization unit chosen; omitted: the whole tenant.",
+            "description": "The organization unit chosen; omitted: every unit where you may work.",
             "format": "uuid",
             "type": [
               "string",
@@ -18858,6 +18895,150 @@
       "permissions": [],
       "stability": "official",
       "title": "Count work"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Start a bulk export of the rows you may see into a CSV file with an exporter; needs the exporter's permission. It runs in the background: follow it with `get_export`, then read the file with `download_export`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "What to export.",
+        "maxProperties": 1000,
+        "properties": {
+          "exporter": {
+            "description": "Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`).",
+            "example": "notes.notes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exporter"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.create_export",
+      "output_schema": {
+        "$defs": {
+          "ExportFailure": {
+            "description": "Why an export failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A bulk export: the rows of one exporter you could see, as a CSV file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ExportFailure",
+                    "description": "Why the export failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expires_at": {
+                "description": "The export and its file are deleted from this moment.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "exporter": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "file_size": {
+                "description": "Bytes of the file, once made.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "rows_written": {
+                "description": "Rows in the file so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "exporter",
+              "status",
+              "created_by",
+              "rows_written",
+              "created_at",
+              "updated_at",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Create export"
     },
     {
       "annotations": {
@@ -18947,6 +19128,7 @@
                 "type": "string"
               },
               "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
                 "type": "string"
               }
             },
@@ -19902,7 +20084,7 @@
             "description": "What the command would do, for the person who decides.",
             "properties": {
               "fields": {
-                "description": "`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never\ncut).",
+                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
                 "items": {
                   "$ref": "#/$defs/ApprovalField"
                 },
@@ -19931,7 +20113,7 @@
                 "type": "object"
               },
               "name": {
-                "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
+                "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
                 "example": "bcc",
                 "type": "string"
               },
@@ -19981,7 +20163,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/$defs/ApprovalDetails",
-                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked, or a person the\ncommand names, was deleted)."
                   },
                   {
                     "type": "null"
@@ -20012,7 +20194,7 @@
                 "type": "array"
               },
               "reason": {
-                "description": "Why it was rejected.",
+                "description": "Why it was rejected; `null` again 30 days after the request expired.",
                 "type": [
                   "string",
                   "null"
@@ -20031,12 +20213,12 @@
                 "type": "string"
               },
               "status": {
-                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).",
+                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
                 "example": "pending",
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -20065,6 +20247,61 @@
       "permissions": [],
       "stability": "official",
       "title": "Decide approval"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Delete a bulk export and its file now instead of when it expires; one still running stops.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which export.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the export.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.delete_export",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Delete export"
     },
     {
       "annotations": {
@@ -20300,6 +20537,65 @@
       ],
       "stability": "official",
       "title": "Delete setting of tenant"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": true
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Read the CSV file of a `succeeded` bulk export you started, up to 1 MiB; download a larger one over REST. The download is recorded in the audit log.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which export.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the export.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.download_export",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The file of an export, as text.",
+            "properties": {
+              "content": {
+                "description": "The CSV: the column names, then one line per row.",
+                "type": "string"
+              },
+              "file_name": {
+                "description": "The name REST gives the file, e.g. `notes-notes-2026-12-24.csv`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "file_name",
+              "content"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Download export"
     },
     {
       "annotations": {
@@ -20774,7 +21070,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Find records across modules whose title (or name, email…) contains `q`, among the types you may read at `org_id`; grouped by type, each with the screen that opens it. Operators: `is:<type>`, `field:value`, `field>value`, `field:from..to`, `-` to exclude. Sources that failed are named in `incomplete`.",
+      "description": "Find records across modules whose title (or name, email…) contains `q`, among the types you may read (in the units you may see, or at `org_id`); grouped by type. Operators: `is:<type>`, `field:value`, `field>value`, `field:from..to`, `-` to exclude. Sources that failed are named in `incomplete`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "What to find, for the MCP tool `kernel.find_records` (the query parameters of `GET /kernel/find`).",
@@ -20791,7 +21087,7 @@
             ]
           },
           "org_id": {
-            "description": "The organization unit chosen; omitted: the whole tenant.",
+            "description": "The organization unit chosen; omitted: every unit you may see.",
             "format": "uuid",
             "type": [
               "string",
@@ -20799,11 +21095,11 @@
             ]
           },
           "q": {
-            "description": "Words (at least 2 characters; any case, with or without accents) and operators:\n`is:<type>` / `-is:<type>` (e.g. `is:entry`), `field:value`, `field>value`, `field<value`,\n`field>=value`, `field<=value`, `field:from..to`, and `-` before a filter to exclude. Quote a\nphrase to search it as written.",
+            "description": "Words (at least 2 characters; any case, with or without accents) and operators:\n`is:<type>` / `-is:<type>` (e.g. `is:entry`), `field:value`, `field>value`, `field<value`,\n`field>=value`, `field<=value`, `field:from..to`, and `-` before a filter to exclude. Quote a\nphrase or a value with spaces (`status:\"in review\"`).",
             "type": "string"
           },
           "scope": {
-            "description": "`accessible` (the default: every unit you may see), `node` (only records of `org_id`) or\n`subtree` (records of `org_id` and the units below it); the last two need `org_id`.",
+            "description": "`subtree` (the default: records of `org_id` and the units below it) or `unit` (only records of `org_id`); needs\n`org_id`.",
             "type": [
               "string",
               "null"
@@ -20845,9 +21141,12 @@
                 "type": "string"
               },
               "screen": {
-                "description": "Screen id of the navigation that opens the record.",
+                "description": "Screen id of the navigation that opens the record; `null` when the module names none.",
                 "example": "notes.notes",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "subtitle": {
                 "type": [
@@ -20861,8 +21160,7 @@
             },
             "required": [
               "id",
-              "title",
-              "screen"
+              "title"
             ],
             "type": "object"
           }
@@ -20879,7 +21177,7 @@
                 "type": "array"
               },
               "ignored": {
-                "description": "Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search.",
+                "description": "Parts of the request left out of the search: what no type you may read understands (unknown fields, `-word`), and\n`scope` when a searched type belongs to no unit.",
                 "items": {
                   "type": "string"
                 },
@@ -20945,7 +21243,7 @@
             "description": "What the command would do, for the person who decides.",
             "properties": {
               "fields": {
-                "description": "`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never\ncut).",
+                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
                 "items": {
                   "$ref": "#/$defs/ApprovalField"
                 },
@@ -20974,7 +21272,7 @@
                 "type": "object"
               },
               "name": {
-                "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
+                "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
                 "example": "bcc",
                 "type": "string"
               },
@@ -21024,7 +21322,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/$defs/ApprovalDetails",
-                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked, or a person the\ncommand names, was deleted)."
                   },
                   {
                     "type": "null"
@@ -21055,7 +21353,7 @@
                 "type": "array"
               },
               "reason": {
-                "description": "Why it was rejected.",
+                "description": "Why it was rejected; `null` again 30 days after the request expired.",
                 "type": [
                   "string",
                   "null"
@@ -21074,12 +21372,12 @@
                 "type": "string"
               },
               "status": {
-                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).",
+                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
                 "example": "pending",
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -21120,6 +21418,150 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get a bulk export: its status, the rows written so far, when it expires.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which export.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the export.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.get_export",
+      "output_schema": {
+        "$defs": {
+          "ExportFailure": {
+            "description": "Why an export failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A bulk export: the rows of one exporter you could see, as a CSV file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ExportFailure",
+                    "description": "Why the export failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expires_at": {
+                "description": "The export and its file are deleted from this moment.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "exporter": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "file_size": {
+                "description": "Bytes of the file, once made.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "rows_written": {
+                "description": "Rows in the file so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "exporter",
+              "status",
+              "created_by",
+              "rows_written",
+              "created_at",
+              "updated_at",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get export"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Get a bulk import: its status and progress (rows read, valid, failed, written).",
       "input_schema": {
         "additionalProperties": false,
@@ -21147,6 +21589,7 @@
                 "type": "string"
               },
               "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
                 "type": "string"
               }
             },
@@ -21895,6 +22338,18 @@
           "ModuleSchedule": {
             "description": "A recurring job.",
             "properties": {
+              "daily_at": {
+                "description": "Local time (`HH:MM`, in `time_zone`) of a schedule that runs once a day; absent for one that runs every\n`every_seconds`.",
+                "example": "00:00",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "each_tenant": {
+                "description": "Each active tenant gets its own job; otherwise one job covers a whole database.",
+                "type": "boolean"
+              },
               "every_seconds": {
                 "description": "Seconds between two runs.",
                 "format": "int64",
@@ -21907,6 +22362,14 @@
               },
               "name": {
                 "type": "string"
+              },
+              "time_zone": {
+                "description": "IANA time zone of `daily_at`.",
+                "example": "Asia/Ho_Chi_Minh",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -24034,7 +24497,7 @@
             "description": "What the command would do, for the person who decides.",
             "properties": {
               "fields": {
-                "description": "`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never\ncut).",
+                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
                 "items": {
                   "$ref": "#/$defs/ApprovalField"
                 },
@@ -24063,7 +24526,7 @@
                 "type": "object"
               },
               "name": {
-                "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
+                "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
                 "example": "bcc",
                 "type": "string"
               },
@@ -24111,7 +24574,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/$defs/ApprovalDetails",
-                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked, or a person the\ncommand names, was deleted)."
                   },
                   {
                     "type": "null"
@@ -24142,7 +24605,7 @@
                 "type": "array"
               },
               "reason": {
-                "description": "Why it was rejected.",
+                "description": "Why it was rejected; `null` again 30 days after the request expired.",
                 "type": [
                   "string",
                   "null"
@@ -24161,12 +24624,12 @@
                 "type": "string"
               },
               "status": {
-                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).",
+                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
                 "example": "pending",
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -25012,6 +25475,401 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the exporters you may run (bulk export to a CSV file), by key, with the columns each writes and their types.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_exporters",
+      "output_schema": {
+        "$defs": {
+          "Exporter": {
+            "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes.",
+            "properties": {
+              "columns": {
+                "items": {
+                  "$ref": "#/$defs/ExporterColumn"
+                },
+                "type": "array"
+              },
+              "description": {
+                "type": "string"
+              },
+              "key": {
+                "description": "`<module>.<kind>`.",
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "module": {
+                "description": "The module whose data it exports.",
+                "type": "string"
+              },
+              "permission": {
+                "description": "The permission a person needs to start it and to download its file.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "module",
+              "description",
+              "permission",
+              "columns"
+            ],
+            "type": "object"
+          },
+          "ExporterColumn": {
+            "description": "A column an exporter writes.",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "name": {
+                "description": "The header of the column in the file.",
+                "example": "title",
+                "type": "string"
+              },
+              "type": {
+                "description": "`text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "description"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/Exporter"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List exporters"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List bulk exports, newest first: your own, or every one of your tenant with `kernel.exports.manage`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_exports",
+      "output_schema": {
+        "$defs": {
+          "Export": {
+            "description": "A bulk export: the rows of one exporter you could see, as a CSV file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ExportFailure",
+                    "description": "Why the export failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expires_at": {
+                "description": "The export and its file are deleted from this moment.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "exporter": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "file_size": {
+                "description": "Bytes of the file, once made.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "rows_written": {
+                "description": "Rows in the file so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "exporter",
+              "status",
+              "created_by",
+              "rows_written",
+              "created_at",
+              "updated_at",
+              "expires_at"
+            ],
+            "type": "object"
+          },
+          "ExportFailure": {
+            "description": "Why an export failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/Export"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List exports"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the feature flags of the installed modules, by key, with each one's platform-wide default and rollout percentage and your tenant's override.",
       "input_schema": {
         "additionalProperties": false,
@@ -25197,6 +26055,227 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the key figures of the modules you have permission for (work waiting, totals), counted over the units you may see or `org_id`. A figure with `available: false` could not be read now.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which units, and which page of the figures (the query parameters of `GET /kernel/figures`).",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of figures to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (by id, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "org_id": {
+            "description": "The organization unit chosen; omitted: every unit you may see.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "description": "`subtree` (the default: `org_id` and the units below it) or `unit` (only `org_id`); needs `org_id`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_figures",
+      "output_schema": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "FigureAmount": {
+            "description": "A total in one currency.",
+            "properties": {
+              "amount_minor": {
+                "description": "In the smallest unit of the currency (cents for USD, dong for VND).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency",
+                "description": "ISO 4217 code."
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency"
+            ],
+            "type": "object"
+          },
+          "FigureKind": {
+            "description": "What a figure measures.",
+            "enum": [
+              "count",
+              "money"
+            ],
+            "type": "string"
+          },
+          "FigureView": {
+            "description": "One key figure of a module.",
+            "properties": {
+              "amounts": {
+                "description": "The totals, for the kind `money`: one per currency, by currency code; empty when there is nothing to add up.",
+                "items": {
+                  "$ref": "#/$defs/FigureAmount"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "available": {
+                "description": "`false`: the module failed or did not answer in time, so `count` and `amounts` are `null`; ask again later.",
+                "type": "boolean"
+              },
+              "count": {
+                "description": "The number, for the kind `count`.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "`<module>.<name>`; never changes.",
+                "example": "organizations.pending_units",
+                "type": "string"
+              },
+              "kind": {
+                "$ref": "#/$defs/FigureKind"
+              },
+              "label": {
+                "description": "What it is, in the language of `Accept-Language`.",
+                "type": "string"
+              },
+              "screen": {
+                "description": "Screen id of the navigation that shows what the figure counts; `null` when the module names none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "kind",
+              "available"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/FigureView"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List figures"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the errors of the rows of a bulk import, by row: the row number, the column and what to fix.",
       "input_schema": {
         "additionalProperties": false,
@@ -25256,6 +26335,7 @@
                 ]
               },
               "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "row": {
@@ -25721,6 +26801,7 @@
                 "type": "string"
               },
               "message": {
+                "description": "What to fix, in the language of `Accept-Language`.",
                 "type": "string"
               }
             },
@@ -26504,6 +27585,18 @@
           "ModuleSchedule": {
             "description": "A recurring job.",
             "properties": {
+              "daily_at": {
+                "description": "Local time (`HH:MM`, in `time_zone`) of a schedule that runs once a day; absent for one that runs every\n`every_seconds`.",
+                "example": "00:00",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "each_tenant": {
+                "description": "Each active tenant gets its own job; otherwise one job covers a whole database.",
+                "type": "boolean"
+              },
               "every_seconds": {
                 "description": "Seconds between two runs.",
                 "format": "int64",
@@ -26516,6 +27609,14 @@
               },
               "name": {
                 "type": "string"
+              },
+              "time_zone": {
+                "description": "IANA time zone of `daily_at`.",
+                "example": "Asia/Ho_Chi_Minh",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -29398,7 +30499,7 @@
             ]
           },
           "org_id": {
-            "description": "The organization unit chosen; omitted: the whole tenant.",
+            "description": "The organization unit chosen; omitted: every unit where you may work.",
             "format": "uuid",
             "type": [
               "string",
@@ -34486,7 +35587,7 @@
                 ]
               },
               "status": {
-                "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the\naddress is suppressed).",
+                "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the\naddress is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the\nperson unsubscribed meanwhile).",
                 "example": "sent",
                 "type": "string"
               },
@@ -34795,7 +35896,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List this tenant's outgoing mail, newest first: masked recipient, template, status (`queued`, `waiting` for the sending limit, `sent`, `failed`, `bounced`, `complained`, `skipped`) and provider code — never the subject or body; mail whose sender marked its recipient private is not listed. Filter by `email` to answer \"did the mail to this person go out\". Follow `pagination.next_cursor` for more.",
+      "description": "List this tenant's outgoing mail, newest first: masked recipient, template, status (`queued`, `waiting` for the sending limit, `sent`, `failed`, `bounced`, `complained`, `skipped`, `withdrawn`) and provider code — never the subject or body; mail whose sender marked its recipient private is not listed. Filter by `email` to answer \"did the mail to this person go out\". Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Filters and paging of the mail log.",
@@ -34848,7 +35949,7 @@
             ]
           },
           "status": {
-            "description": "Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained` or `skipped`.",
+            "description": "Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped` or\n`withdrawn`.",
             "type": [
               "string",
               "null"
@@ -34915,7 +36016,7 @@
                 ]
               },
               "status": {
-                "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the\naddress is suppressed).",
+                "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the\naddress is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the\nperson unsubscribed meanwhile).",
                 "example": "sent",
                 "type": "string"
               },

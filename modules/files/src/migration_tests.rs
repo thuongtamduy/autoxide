@@ -96,7 +96,7 @@ async fn nang_cap_dien_ten_tim_kiem_va_phien_ban_cho_file_co_san() {
 #[tokio::test]
 async fn nang_cap_qua_nhieu_lo_va_tim_theo_ten_ngay() {
     use autoxide_kernel::db::Queries as _;
-    use autoxide_kernel::unstable::search::word_key;
+    use autoxide_kernel::search::word_key;
 
     use crate::entity::FileRow;
     use crate::filter::NAME_SEARCH;
@@ -272,6 +272,45 @@ async fn cot_kich_thuoc_anh_len_xuong_duoc() {
         assert!(all.read().sql(unknown).all::<(i64,)>().await.is_err());
         migrator(before + 1).up(&database).await.unwrap();
         assert_eq!(all.read().sql(unknown).all::<(i64,)>().await.unwrap(), [(1,)]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Migration `m0010`, `m0011`: liên kết có sẵn không mượn, không phải giữ; chứng cứ là bảng mới; `down` gỡ hẳn, `up` lại
+/// chạy được (cả hai database).
+#[tokio::test]
+async fn file_phai_giu_va_chung_cu_len_xuong_duoc() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        migrator(9).up(&database).await.unwrap();
+        let file = insert(&database, "logo.png", false).await;
+        let all = autoxide_testkit::all_tenants(&database);
+        let transaction = all.begin_write().await.unwrap();
+        transaction
+            .sql(
+                "INSERT INTO files_attachments (tenant_id, record, file_id, created_at) \
+                 VALUES (:t, 'shop.order:1', :id, :at)",
+            )
+            .bind("t", Uuid::now_v7())
+            .bind("id", file)
+            .bind("at", Timestamp::now())
+            .execute()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let plain =
+            "SELECT COUNT(*) FROM files_attachments WHERE kept IS NULL AND borrowed IS NULL";
+        let evidence = "SELECT COUNT(*) FROM files_evidence";
+        for _ in 0..2 {
+            migrator(11).up(&database).await.unwrap();
+            assert_eq!(all.read().sql(plain).all::<(i64,)>().await.unwrap(), [(1,)]);
+            assert_eq!(all.read().sql(evidence).all::<(i64,)>().await.unwrap(), [(0,)]);
+            migrator(11).down(&database, "files", 2).await.unwrap();
+            for gone in [plain, evidence] {
+                assert!(all.read().sql(gone).all::<(i64,)>().await.is_err(), "{gone}");
+            }
+        }
     })
     .await
     .unwrap();

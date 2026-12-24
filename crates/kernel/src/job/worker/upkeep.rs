@@ -5,7 +5,9 @@ use crate::time::Timestamp;
 use jiff::SignedDuration;
 use std::time::{Duration, Instant};
 
+use super::super::each_tenant::first_page;
 use super::super::execute::{Ending, cleanup_table, dead_letter_stranded, stranded};
+use super::super::schedule::slot_key;
 use super::super::{EnqueueOptions, JobQueue, module_of, table_name};
 use super::{CLEANUP_EVERY, Placement, Worker};
 use crate::database::Database;
@@ -14,7 +16,9 @@ use crate::tenancy::{NO_TENANT, PlacementId};
 
 impl Worker {
     /// For each schedule, each database, each time slot: one database-wide job (`NO_TENANT`),
-    /// deduplicated by `unique_key` - several workers running together still produce only one job per slot.
+    /// deduplicated by `unique_key` - several workers running together still produce only one job per slot. For a
+    /// schedule for each tenant that job, on the control database only, queues the tenants' jobs
+    /// ([`EachTenant`](super::super::each_tenant::EachTenant)).
     pub(super) async fn enqueue_schedules(&self, databases: &[Placement]) -> Result<(), Error> {
         let now = Timestamp::now();
         for target in databases {
@@ -31,13 +35,14 @@ impl Worker {
         database: &Database,
         now: Timestamp,
     ) -> Result<(), Error> {
-        for schedule in &self.schedules {
-            if schedule.control_only && placement != crate::tenancy::MAIN_PLACEMENT {
+        for schedule in self.schedules.iter() {
+            let per_tenant = schedule.is_for_each_tenant();
+            if (schedule.control_only || per_tenant) && placement != crate::tenancy::MAIN_PLACEMENT
+            {
                 continue;
             }
-            let every =
-                i64::try_from(std::cmp::max(schedule.every.as_secs(), 1)).unwrap_or(i64::MAX);
-            let slot = now.as_unix_seconds().div_euclid(every);
+            let Some(turn) = schedule.slot(now) else { continue };
+            let slot = turn.at.as_unix_seconds();
             let key = (placement, schedule.name);
             {
                 let last = self.last_slots.lock().map_err(|_| Error::internal("schedule lock"))?;
@@ -60,22 +65,13 @@ impl Worker {
             if dormant && !self.dormant_on(placement, database).await?.contains(&module) {
                 continue;
             }
-            let options = EnqueueOptions {
-                run_at: Timestamp::from_unix_seconds(slot * every),
-                max_attempts: None,
-                unique_key: Some(format!("schedule:{}:{slot}", schedule.name)),
-                unique_while_pending: false,
-                unique_aliases: Vec::new(),
-                hidden: false,
-            };
+            let options = EnqueueOptions::default()
+                .run_at(turn.at)
+                .unique_key(slot_key(schedule.name, &turn.key));
+            let payload =
+                if per_tenant { first_page(schedule, &turn)? } else { schedule.payload.clone() };
             let queued = JobQueue::new(module)
-                .enqueue_value(
-                    database.write(),
-                    NO_TENANT,
-                    schedule.kind,
-                    schedule.payload.clone(),
-                    options,
-                )
+                .enqueue_value(database.write(), NO_TENANT, schedule.kind, payload, options)
                 .await;
             match queued {
                 Ok(_) => {}

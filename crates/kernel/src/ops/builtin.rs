@@ -24,6 +24,14 @@ mod serve;
 
 pub(crate) const NAME: &str = "kernel";
 
+/// The services that ask the sources contributed by every module.
+#[derive(Clone)]
+struct Gathered {
+    work: crate::ops::work::WorkState,
+    find: crate::ops::find::FindState,
+    figures: crate::ops::figures::FiguresState,
+}
+
 pub(crate) struct KernelModule {
     /// Values of `AUTOXIDE_SECRET_KEY` and `AUTOXIDE_SECRET_KEY_PREVIOUS`; filled at `configure`, shared
     /// with `Migrator`.
@@ -78,6 +86,8 @@ pub(crate) struct KernelModule {
     plans: crate::entitlement::plans::Wiring,
     /// Bulk import of CSV / Excel files: settings, service, routes, tools, jobs.
     imports: crate::ops::imports::Wiring,
+    /// Bulk export of modules' rows to CSV files: settings, service, routes, tools, jobs.
+    row_exports: crate::ops::exports::Wiring,
     /// Tenant data export; available after `start`.
     exports: Option<Arc<crate::tenancy::TenantExports>>,
     /// Placement migration through the API; available after `start`.
@@ -112,10 +122,10 @@ pub(crate) struct KernelModule {
     shares: Option<crate::access::Shares>,
     /// Feature flags service; available after `start`.
     feature_flags: Option<Arc<crate::ops::flags::FlagService>>,
-    /// Work inbox and cross-module search, built once on first use after `start`: REST and MCP share one instance
+    /// What gathers the sources of every module, built once on first use after `start`: REST and MCP share one instance
     /// (one cache of work counts).
     // `OnceLock`: dựng một lần dù `routes` và `tools` đều hỏi; lần đầu chỉ xảy ra sau khi mọi module đã start.
-    work: std::sync::OnceLock<(crate::ops::work::WorkState, crate::ops::find::FindState)>,
+    gathered: std::sync::OnceLock<Gathered>,
 }
 
 impl KernelModule {
@@ -145,6 +155,7 @@ impl KernelModule {
             sandboxes: Default::default(),
             plans: Default::default(),
             imports: Default::default(),
+            row_exports: Default::default(),
             exports: None,
             migration_runs: None,
             export_days: 30,
@@ -179,7 +190,7 @@ impl KernelModule {
             data_keys: None,
             shares: None,
             feature_flags: None,
-            work: std::sync::OnceLock::new(),
+            gathered: std::sync::OnceLock::new(),
         }
     }
 
@@ -243,6 +254,7 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::ops::imports::rows::ImportRunRow>(),
             crate::db::RecordInfo::of::<crate::ops::imports::rows::ChunkRow>(),
             crate::db::RecordInfo::of::<crate::ops::imports::rows::ErrorRow>(),
+            crate::db::RecordInfo::of::<crate::ops::exports::rows::ExportRunRow>(),
             crate::db::RecordInfo::of::<crate::job::runs::JobRunRow>(),
             crate::db::RecordInfo::of::<crate::event::deliveries::DeliveryRow>(),
         ])
@@ -294,6 +306,7 @@ impl Module for KernelModule {
             crate::ops::flags::FLAGS_MANAGE,
             crate::ops::flags::FLAGS_ROLLOUT,
             crate::ops::imports::IMPORTS_MANAGE,
+            crate::ops::exports::EXPORTS_MANAGE,
         ])
         .events([
             crate::tenancy::settings::SETTING_CHANGED,
@@ -330,6 +343,10 @@ impl Module for KernelModule {
             crate::ops::imports::IMPORT_CREATED,
             crate::ops::imports::IMPORT_FINISHED,
             crate::ops::imports::IMPORT_CANCELLED,
+            crate::ops::exports::EXPORT_CREATED,
+            crate::ops::exports::EXPORT_FINISHED,
+            crate::ops::exports::EXPORT_DOWNLOADED,
+            crate::ops::exports::EXPORT_DELETED,
         ])
         .limits([
             crate::entitlement::API_REQUESTS,
@@ -341,6 +358,7 @@ impl Module for KernelModule {
         // Nhập hàng loạt: lượt và lỗi dòng giữ `AUTOXIDE_IMPORT_RETENTION_DAYS` ngày (job dọn theo từng khách, tự hoãn
         // mỗi ngày).
         .retention(self.imports.retention_policies())
+        .retention([self.row_exports.retention_policy()])
         // Nội dung lệnh của agent chờ duyệt (người nhận, bcc…): job dọn của từng khách, tự hoãn mỗi ngày.
         .retention([crate::ops::approvals::retention_policy()])
         // Lịch phụ thuộc tên miền riêng và kho file: manifest được đọc lại sau `start`.
@@ -380,6 +398,7 @@ impl Module for KernelModule {
         let relocation_drain = crate::tenancy::relocate::Wiring::read(reader);
         let sandbox = crate::tenancy::sandbox::Wiring::read(reader);
         let imports = crate::ops::imports::ImportSettings::read(reader);
+        let row_exports = crate::ops::exports::ExportSettings::read(reader);
         let source_timeout = crate::ops::work::read_source_timeout(reader);
         let backup_config = crate::backup::scheduled::BackupConfig::read(reader);
         let provider_bytes = crate::contracts::provider::read_setting(reader);
@@ -401,6 +420,7 @@ impl Module for KernelModule {
         self.relocations.set(relocation_drain?);
         self.sandboxes.set(sandbox?);
         self.imports.set(imports?);
+        self.row_exports.set(row_exports?);
         Ok(())
     }
 
@@ -424,12 +444,21 @@ impl Module for KernelModule {
         context.provide::<crate::graphql::GraphqlConfig>(Arc::new(self.graphql.clone()))?;
         // Yêu cầu duyệt của agent vào hộp việc của người quyết được.
         context.contribute::<dyn crate::ops::work::WorkSource>(Arc::new(
-            crate::ops::approvals::ApprovalsWork,
+            crate::ops::approvals::ApprovalsWork(crate::ops::approvals::ApprovalsState {
+                outbox: context.outbox()?,
+                permissions: Some(context.permissions().clone()),
+                resources: None,
+            }),
         ))?;
         let flags = Arc::new(UserFlags::new(self.max_flags));
-        // Phần xuất dữ liệu cá nhân của kernel: cờ giao diện, và yêu cầu duyệt do agent của người đó xin.
-        context.contribute::<dyn crate::privacy::PersonalData>(Arc::new(
-            crate::ops::approvals::WithApprovals(flags.clone()),
+        // Phần xuất dữ liệu cá nhân của kernel: cờ giao diện, yêu cầu duyệt do agent của người đó xin, các lượt xuất.
+        context.contribute::<dyn crate::privacy::PersonalData>(personal(
+            flags.clone(),
+            context.tenancy(),
+        ))?;
+        // Người không có tài khoản: nội dung lệnh chờ duyệt nêu email, số điện thoại hay bản ghi của họ.
+        context.contribute::<dyn crate::privacy::SubjectData>(Arc::new(
+            crate::ops::approvals::ApprovalSubjects,
         ))?;
         self.flags.fill(flags);
         // Feature flag: danh mục đã dựng từ manifest của mọi module; dịch vụ gắn vào handle mà module khác nhận.
@@ -485,6 +514,7 @@ impl Module for KernelModule {
         self.sandboxes.start(context, admin.clone())?;
         self.plans.start(context)?;
         self.imports.start(context)?;
+        self.row_exports.start(context)?;
         context.provide::<crate::tenancy::TenantAdmin>(admin)?;
         let platform_host =
             self.public_url.base().ok().and_then(crate::tenancy::domains::host_of_url);
@@ -560,6 +590,16 @@ impl Module for KernelModule {
     }
 }
 
+/// What the kernel holds about one user — the interface flags, the approval requests their agents raised, their bulk
+/// exports — as one part: a module contributes and subscribes once.
+fn personal(
+    flags: Arc<UserFlags>,
+    databases: crate::tenancy::DatabaseRegistry,
+) -> Arc<crate::ops::exports::WithExports<crate::ops::approvals::WithApprovals<UserFlags>>> {
+    let inner = Arc::new(crate::ops::approvals::WithApprovals(flags));
+    Arc::new(crate::ops::exports::WithExports { inner, databases })
+}
+
 /// The menu of the kernel module.
 fn navigation() -> crate::module::navigation::Navigation {
     use crate::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
@@ -607,6 +647,8 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(schema::RetainedDataKeys),
         Box::new(schema::ShareLifecycle),
         Box::new(schema::RelocationMerges),
+        Box::new(schema::ImportErrorParams),
+        Box::new(schema::RowExports),
     ]
 }
 

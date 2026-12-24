@@ -108,6 +108,9 @@ entered by staff.
 
   `privacy.consent_recorded` carries `subject_id` and `subject_kind`; `api::subject_withdrawal(&event)` reads a
   withdrawal of any subject (`api::withdrawal` keeps returning users only).
+- **Exported files**: a [bulk export](guides/bulk-export.md) made by a member of staff may name people. Deleting an account
+  deletes the files that person made; erasing someone does not reach into files others made, which is why the server
+  keeps them only `AUTOXIDE_EXPORT_RETENTION_DAYS` days (7).
 - **Withdrawing without an account**: put a withdrawal link in every mail. Its token comes from
   `SubjectConsents::withdrawal_token` or `GET /subjects/{id}/withdrawal-token?purpose_id=…`; the page behind the link
   sends it to the public `POST /withdrawals`. The token is signed per tenant, never expires and can only withdraw, so a
@@ -137,6 +140,12 @@ entered by staff.
     Erasing closes the subject's open requests like an account deletion (evidence
     `{"subject_erased": {"by": …, "modules": ["forms"]}}`, `modules: null` when they were left out).
   - Users are exported and erased through their account instead (`409 privacy.subject_is_user`).
+- **Commands of AI agents waiting for a person** (kernel): erasing clears the content of every approval request that
+  names the email address, phone number or record, masks the address or number in its summary and reason, and expires it
+  if it has not run; who decided what, and when, stays. The export of a command that also names somebody else holds only
+  the parts that name the person (`left_out` lists what was left out, by path: `contact.name`, `to[]`); a name with no address, number or id next to it is not
+  recognized as somebody else, so read the export before handing it over. A name alone, without one of those, is not found. A user is
+  found by account id: an email address of theirs typed into a command is cleared 30 days after the request expired.
 - **A module takes part** by contributing the stable kernel contract `dyn autoxide_kernel::privacy::SubjectData`
   ([module guide](MODULE_GUIDE.md#personal-data)). The core modules `mail`, `notifications` and `auth` do not
   take part yet: their delivery logs and invitations are not in the export and expire with their own retention periods.

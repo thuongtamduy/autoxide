@@ -10,12 +10,12 @@ use autoxide_kernel::http::NoStore;
 use autoxide_kernel::http::{
     Headers, NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
+use autoxide_kernel::http::{IsHead, StreamedDownload};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::{OptionalTenant, TenantDirectory};
-use autoxide_kernel::unstable::http::{IsHead, StreamedDownload};
 use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -482,7 +482,7 @@ async fn download_by_link(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see (or it is already in the trash); code `files.file_not_found`.", body = Problem),
-        (status = 409, description = "The file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`.", body = Problem),
+        (status = 409, description = "A record of a module must keep the file, whoever asks; code `files.file_kept`, and the message names the kind of the record. Or the file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`.", body = Problem),
     )
 )]
 async fn delete_file(

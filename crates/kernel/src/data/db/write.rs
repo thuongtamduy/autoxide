@@ -355,34 +355,6 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
         })
     }
 
-    // Các câu `INSERT`, mỗi câu ≤ `MAX_INSERT_PARAMETERS` giá trị, cùng mệnh đề `ON CONFLICT`.
-    // Lấy hẳn giá trị ra khỏi `self.rows` (không chép): bộ nhớ đỉnh như khi câu dựng sẵn.
-    fn chunks(&mut self) -> Result<Vec<Chunk>, Error> {
-        let mut template = Query::insert();
-        template.into_table(table::<R>()).columns(R::COLUMNS.iter().map(|c| Alias::new(*c)));
-        let per_statement = usize::try_from(rows_per_statement(R::COLUMNS.len())).unwrap_or(1);
-        let mut chunks: Vec<Chunk> = Vec::new();
-        for row in std::mem::take(&mut self.rows) {
-            if chunks.last().is_none_or(|chunk| chunk.rows as usize == per_statement) {
-                chunks.push(Chunk { statement: template.clone(), rows: 0 });
-            }
-            if let Some(chunk) = chunks.last_mut() {
-                // Chỉ lỗi khi số giá trị khác số cột; derive sinh cả hai từ cùng danh sách trường.
-                chunk
-                    .statement
-                    .values(row.into_iter().map(sea_query::Expr::val))
-                    .map_err(|failure| Error::internal(failure.to_string()))?;
-                chunk.rows += 1;
-            }
-        }
-        if let Some(conflict) = &self.conflict {
-            for chunk in &mut chunks {
-                chunk.statement.on_conflict(conflict.clone());
-            }
-        }
-        Ok(chunks)
-    }
-
     /// Runs it; the number of rows inserted or updated (summed over the statements of a long list). An upsert that
     /// updates on a collision (`on_conflict_update`, `on_conflict_set`) refuses two rows with the same target key, on
     /// both databases.
@@ -390,7 +362,7 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
         if let Some(error) = self.error.take().or_else(|| self.duplicate_key()) {
             return Err(error);
         }
-        let chunks = self.chunks()?;
+        let chunks = insert_chunks::<R>(std::mem::take(&mut self.rows), self.conflict.as_ref())?;
         let connection = self.tx.connection();
         match chunks.as_slice() {
             [] => Ok(0),
@@ -428,6 +400,54 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
             }
         }
     }
+}
+
+// Các câu `INSERT` của `rows` (giá trị theo thứ tự `R::COLUMNS`), mỗi câu ≤ `MAX_INSERT_PARAMETERS` giá trị, cùng mệnh
+// đề `ON CONFLICT`. Nhận hẳn `rows` (không chép): bộ nhớ đỉnh như khi câu dựng sẵn.
+fn insert_chunks<R: Record>(
+    rows: Vec<Vec<sea_query::Value>>,
+    conflict: Option<&OnConflict>,
+) -> Result<Vec<Chunk>, Error> {
+    let mut template = Query::insert();
+    template.into_table(table::<R>()).columns(R::COLUMNS.iter().map(|c| Alias::new(*c)));
+    let per_statement = usize::try_from(rows_per_statement(R::COLUMNS.len())).unwrap_or(1);
+    let mut chunks: Vec<Chunk> = Vec::new();
+    for row in rows {
+        if chunks.last().is_none_or(|chunk| chunk.rows as usize == per_statement) {
+            chunks.push(Chunk { statement: template.clone(), rows: 0 });
+        }
+        if let Some(chunk) = chunks.last_mut() {
+            // Chỉ lỗi khi số giá trị khác số cột; derive sinh cả hai từ cùng danh sách trường.
+            chunk
+                .statement
+                .values(row.into_iter().map(sea_query::Expr::val))
+                .map_err(|failure| Error::internal(failure.to_string()))?;
+            chunk.rows += 1;
+        }
+    }
+    if let Some(conflict) = conflict {
+        for chunk in &mut chunks {
+            chunk.statement.on_conflict(conflict.clone());
+        }
+    }
+    Ok(chunks)
+}
+
+// `INSERT` thuần (không `ON CONFLICT`) của `rows`, cho bước dữ liệu của migration (`MigrationDb::insert_many`). Không
+// savepoint: lỗi nào cũng huỷ cả transaction của migration.
+pub(super) async fn insert_plain<R: Record>(
+    connection: &super::handle::Connection<'_>,
+    rows: impl IntoIterator<Item = R>,
+) -> Result<u64, Error> {
+    let rows = rows
+        .into_iter()
+        .map(|row| row.values().into_iter().map(|value| value.0).collect())
+        .collect();
+    let mut inserted = 0;
+    for chunk in insert_chunks::<R>(rows, None)? {
+        inserted += run_chunk(connection, &chunk, false).await?;
+    }
+    Ok(inserted)
 }
 
 // Chạy một lô; `guarded` (upsert có điều kiện khách): đổi ít dòng hơn số gửi là đụng dòng của khách khác.

@@ -3,7 +3,7 @@
 use super::*;
 
 /// Work inbox: pending requests the caller can decide.
-pub(crate) struct ApprovalsWork;
+pub(crate) struct ApprovalsWork(pub(crate) ApprovalsState);
 
 #[async_trait::async_trait]
 impl crate::ops::work::WorkSource for ApprovalsWork {
@@ -26,7 +26,7 @@ impl crate::ops::work::WorkSource for ApprovalsWork {
         principal: &Principal,
         _target: crate::access::OrgTarget,
     ) -> Result<u64, Error> {
-        let mine = decidable(tenant, principal).await?;
+        let mine = decidable(&self.0, tenant, principal).await?;
         Ok(<u64 as TryFrom<usize>>::try_from(mine.len()).unwrap_or(u64::MAX))
     }
 
@@ -37,7 +37,7 @@ impl crate::ops::work::WorkSource for ApprovalsWork {
         _target: crate::access::OrgTarget,
         limit: u16,
     ) -> Result<Vec<crate::ops::work::WorkItem>, Error> {
-        let mine = decidable(tenant, principal).await?;
+        let mine = decidable(&self.0, tenant, principal).await?;
         Ok(mine
             .into_iter()
             .take(usize::from(limit))

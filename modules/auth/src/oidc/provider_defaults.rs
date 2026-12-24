@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::{Principal, Realm};
+use autoxide_kernel::db::{Executor, Handle, InTenant};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::tenancy::TenantContext;
 
@@ -11,8 +12,10 @@ use super::provider::{Provider, ProviderService};
 impl ProviderService {
     /// Nút và role mặc định cho tài khoản mới: role phải có, nút trong khách, người khai phải có
     /// mọi permission của role (không tự nâng quyền qua người đăng ký); người dùng cuối không có role.
-    pub(super) async fn check_defaults(
+    /// `latest`: `read_latest()` hay transaction ghi — kết quả quyết một lần ghi.
+    pub(super) async fn check_defaults<H: Handle<Access = InTenant> + Executor>(
         &self,
+        latest: &H,
         tenant: &TenantContext,
         principal: &Principal,
         row: &Provider,
@@ -38,10 +41,8 @@ impl ProviderService {
             .default_org_id
             .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid());
         let roles = BTreeSet::from([role]);
-        // Bản vừa commit: kiểm role mặc định quyết một lần ghi.
-        let read = tenant.db().read_latest();
         let problems = crate::role::grant_problems(
-            &read,
+            latest,
             tenant,
             &self.catalog,
             principal,

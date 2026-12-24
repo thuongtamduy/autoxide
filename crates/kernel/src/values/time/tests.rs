@@ -6,7 +6,7 @@
 use jiff::{SignedDuration, Unit};
 use serde_json::Value;
 
-use super::{Date, Precision, Timestamp};
+use super::{Date, Duration, Precision, Timestamp};
 
 /// Reference table generated from `chrono`.
 fn golden() -> Value {
@@ -40,11 +40,11 @@ fn text(value: &Value) -> Option<&str> {
     value.as_str()
 }
 
-/// Like [`text`], but a date after year 9999 (`+10000-…`, which `chrono` can represent) becomes `None`:
-/// outside the range of `jiff`, the add-days / add-months functions return `None` instead of a value that
-/// cannot be stored.
+/// Like [`text`], but a date outside years 0001 to 9999 (`0000-…`, `-0001-…`, `+10000-…`, which `chrono` can
+/// represent) becomes `None`: the add-days / add-months functions return `None` instead of a value that cannot be
+/// stored in both databases.
 fn date_text(value: &Value) -> Option<&str> {
-    value.as_str().filter(|day| !day.starts_with('+'))
+    value.as_str().filter(|day| !day.starts_with(['+', '-']) && !day.starts_with("0000"))
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn ngay_giong_het_chrono() {
         let show = |day: Option<Date>| day.map(|day| day.to_string());
         assert_eq!(show(ours.checked_add_days(40)).as_deref(), date_text(&row["add_days_40"]));
         assert_eq!(show(ours.succ()).as_deref(), date_text(&row["succ"]), "{row}");
-        assert_eq!(show(ours.pred()).as_deref(), text(&row["pred"]), "{row}");
+        assert_eq!(show(ours.pred()).as_deref(), date_text(&row["pred"]), "{row}");
         assert_eq!(ours.format("%d/%m/%Y"), row["ddmmyyyy"].as_str().unwrap());
         // 9999-12-31T00:00Z vượt giới hạn trên của `jiff`: kẹp về `Timestamp::MAX`.
         let start = row["start_of_day"].as_str().unwrap().parse().unwrap_or(Timestamp::MAX);
@@ -355,6 +355,29 @@ fn dau_vao_cat_micro_giay_va_nam_tu_1() {
     assert!("0001-01-01T00:00:00Z".parse::<Timestamp>().is_ok());
     assert!("0000-01-01".parse::<Date>().is_err());
     assert!("0001-01-01".parse::<Date>().is_ok());
+    // Không cách dựng nào cho ra giá trị mà một trong hai database không giữ được.
+    let first = Date::new(1, 1, 1).unwrap();
+    assert_eq!(Date::new(0, 12, 31), None);
+    assert_eq!(Date::new(-1, 1, 1), None);
+    assert!(Date::parse_from_str("0000-12-31", "%Y-%m-%d").is_err());
+    assert_eq!(
+        (first.pred(), first.checked_sub_days(1), first.checked_add_months(-1)),
+        (None, None, None)
+    );
+    assert_eq!(Date::from(jiff::civil::date(0, 6, 1)), first);
+    assert_eq!(Timestamp::MIN.to_json_string(), "0001-01-01T00:00:00Z");
+    assert_eq!(Timestamp::MAX.to_json_string(), "9999-12-30T22:00:00.999999Z");
+    assert_eq!(Timestamp::from_utc(0, 12, 31, 23, 0, 0), None);
+    assert_eq!(Timestamp::from_unix_seconds(-62_135_596_801), None);
+    assert_eq!(Timestamp::from_unix(253_402_207_200, 999_999_001), None);
+    assert_eq!(Timestamp::from_unix_nanos(-62_135_596_800_000_000_001), None);
+    assert_eq!(Timestamp::from_unix_nanos(-62_135_596_800_000_000_000), Some(Timestamp::MIN));
+    assert_eq!(Timestamp::MIN.checked_sub(Duration::from_micros(1)), None);
+    assert_eq!(Timestamp::MAX.checked_add(Duration::from_micros(1)), None);
+    assert_eq!(Timestamp::from(jiff::Timestamp::MIN), Timestamp::MIN);
+    assert_eq!(Timestamp::from(jiff::Timestamp::MAX), Timestamp::MAX);
+    assert_eq!(first.start_of_day_utc(), Timestamp::MIN);
+    assert_eq!(first.start_of_day_in(&super::TimeZone::fixed(3600).unwrap()), None);
     let hour = jiff::SignedDuration::from_hours(1);
     assert_eq!(Timestamp::MAX + hour, Timestamp::MAX);
     assert_eq!(Timestamp::MIN - hour, Timestamp::MIN);

@@ -22,6 +22,7 @@ impl Modules {
         let database = registry.control();
         let work = self.catalog.work_sources();
         let finders = self.catalog.finder_sources();
+        let figures = self.catalog.figure_sources();
         let probes = self.catalog.connection_probes();
         let shareables = self.catalog.shareables();
         let mut apis = Apis::default();
@@ -73,6 +74,7 @@ impl Modules {
                 resources: &self.resources,
                 work: &work,
                 finders: &finders,
+                figures: &figures,
                 probes: &probes,
                 shareables: &shareables,
                 resource_events: &self.resource_events,
@@ -83,6 +85,7 @@ impl Modules {
                 entitlements: &self.entitlements,
                 flags: &self.flags,
                 imports: &self.imports,
+                exports: &self.exports,
                 counters: &mut counters,
                 sync_keep: self.sync_keep,
                 sync_resources: manifest.unstable.sync_resources.clone(),
@@ -296,6 +299,15 @@ impl Modules {
                 .map(|(_, job)| job.kind())
                 .collect();
             policies.add_dormant(module.name(), kinds);
+        }
+        // Job mỗi khách của lịch, và job đối chiếu sau khi module tắt: kernel xếp nên kernel biết chúng đi theo thế nào.
+        for module in every() {
+            let manifest = module.manifest();
+            let each_tenant = manifest.schedules.iter().filter(|one| one.is_for_each_tenant());
+            policies.add_kernel_jobs(
+                each_tenant.map(|schedule| schedule.kind),
+                manifest.after_missed_events,
+            );
         }
         let dormant = crate::module::dormant::migrators(&self.dormant, &self.keys, registry)?;
         // Hook trước khi xoá khách: của module bật (đóng góp trong `start`) rồi của module tắt.

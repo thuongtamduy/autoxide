@@ -84,14 +84,16 @@ impl Entitlements for Ledger {
     }
 }
 
+/// Người đăng ký endpoint nghe `*`: gồm `kernel.setting_changed`, event mang giá trị cài đặt nên cần quyền quản lý cài đặt.
+fn admin() -> Principal {
+    let permissions = ["webhooks.manage", "kernel.settings.manage"];
+    Principal::new(Uuid::from_u128(1), permissions.map(str::to_owned))
+}
+
 async fn app_with(test: &TestDatabase, ledger: &Arc<Ledger>) -> TestApp {
     let provided: Arc<dyn Entitlements> = ledger.clone();
     TestApp::builder(test)
-        .principal_in(
-            TENANT,
-            "admin",
-            Principal::new(Uuid::from_u128(1), ["webhooks.manage".to_owned()]),
-        )
+        .principal_in(TENANT, "admin", admin())
         .provide::<dyn Entitlements>(provided)
         // Khách mặc định là khách nền tảng, không chịu hạn mức: dùng một khách thường.
         .tenant(TENANT)
@@ -254,11 +256,7 @@ async fn goi_that_tao_dong_thoi_khong_vuot_tran() {
         let app = TestApp::builder(test)
             // Nhân sự nền tảng (khách mặc định) gán gói.
             .user("platform", 9, &["kernel.plans.manage", "kernel.plans.read"])
-            .principal_in(
-                TENANT,
-                "admin",
-                Principal::new(Uuid::from_u128(1), ["webhooks.manage".to_owned()]),
-            )
+            .principal_in(TENANT, "admin", admin())
             .tenant(TENANT)
             .module(crate::module())
             .build()
@@ -321,11 +319,7 @@ async fn doi_soat_tren_ban_sao_tre_khong_mo_them_cho() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .user("platform", 9, &["kernel.plans.manage", "kernel.plans.read"])
-            .principal_in(
-                TENANT,
-                "admin",
-                Principal::new(Uuid::from_u128(1), ["webhooks.manage".to_owned()]),
-            )
+            .principal_in(TENANT, "admin", admin())
             .tenant(TENANT)
             .module(crate::module())
             .build()

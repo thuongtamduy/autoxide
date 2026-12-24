@@ -43,7 +43,7 @@ use uuid::Uuid;
 
 use crate::api::{PublicFile, PublicThumbnail};
 use crate::downloads::Download;
-use crate::entity::{FileRow, VariantRow};
+use crate::entity::{AttachmentRow, FileRow, VariantRow};
 use crate::events;
 use crate::permissions::{FILES_SHARE, FILES_SHARE_PERMANENT};
 use crate::range::RangeRequest;
@@ -158,6 +158,14 @@ impl FileService {
             .into_iter()
             .next()
             .ok_or_else(|| Error::internal("locked file row vanished"))?;
+        // Rút lại là rút với mọi bản ghi mượn, kể cả bản ghi được đọc tiếp sau một lượt gộp khách.
+        transaction
+            .update::<AttachmentRow>()
+            .set(AttachmentRow::LENT_ELSEWHERE, None)
+            .filter(AttachmentRow::FILE_ID.eq(id))
+            .filter(AttachmentRow::BORROWED.is_not_null())
+            .exec()
+            .await?;
         let event = events::FileUnpublished {
             file_id: file.id,
             file: details(&file),
@@ -295,7 +303,7 @@ pub(crate) fn address_token(tenant: TenantId, id: Uuid) -> String {
 
 /// File `file` có đang được phục vụ ở địa chỉ công khai không: đã đánh dấu, không trong thùng rác, không bị giữ lại vì bản ghi đang
 /// ẩn (`takedown.rs`), và tải được.
-fn served_publicly(file: &FileRecord) -> bool {
+pub(crate) fn served_publicly(file: &FileRecord) -> bool {
     file.published_at.is_some()
         && file.deleted_at.is_none()
         && file.withheld_at.is_none()

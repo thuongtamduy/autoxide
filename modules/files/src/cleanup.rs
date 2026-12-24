@@ -40,6 +40,8 @@ const PREFIX: &str = "files/";
 const PARTS_PREFIX: &str = "files-parts/";
 /// Ảnh thu nhỏ (`variants.rs`): `files-variants/<file>/<cỡ>-<id dòng>`, mồ côi khi dòng không còn.
 const VARIANTS_PREFIX: &str = "files-variants/";
+/// Chứng cứ (`evidence.rs`): `files-evidence/<id dòng>`, mồ côi khi dòng không còn.
+const EVIDENCE_PREFIX: &str = "files-evidence/";
 
 /// Khách mà dòng và nội dung file không đang được chép đi đâu hay từ đâu tới.
 fn settled(status: TenantStatus) -> bool {
@@ -59,6 +61,7 @@ enum Candidate {
         file: Uuid,
         row: Uuid,
     },
+    Evidence(Uuid),
 }
 
 impl Candidate {
@@ -66,6 +69,7 @@ impl Candidate {
     fn created_id(self) -> Uuid {
         match self {
             Candidate::File(id)
+            | Candidate::Evidence(id)
             | Candidate::Part { part: id, .. }
             | Candidate::Variant { row: id, .. } => id,
         }
@@ -95,6 +99,9 @@ fn parse_key(key: &str) -> Option<(TenantId, Candidate)> {
     };
     if let Some(id) = own.strip_prefix(PREFIX) {
         return Some((tenant, Candidate::File(Uuid::parse_str(id).ok()?)));
+    }
+    if let Some(id) = own.strip_prefix(EVIDENCE_PREFIX) {
+        return Some((tenant, Candidate::Evidence(Uuid::parse_str(id).ok()?)));
     }
     if let Some(rest) = own.strip_prefix(VARIANTS_PREFIX) {
         let (file, name) = rest.split_once('/')?;
@@ -139,9 +146,11 @@ impl FileService {
             key.contains("/files/")
                 || key.contains("/files-parts/")
                 || key.contains("/files-variants/")
+                || key.contains("/files-evidence/")
         }));
         keys.extend(storage.keys_with_prefix(PARTS_PREFIX).await?);
         keys.extend(storage.keys_with_prefix(VARIANTS_PREFIX).await?);
+        keys.extend(storage.keys_with_prefix(EVIDENCE_PREFIX).await?);
         // Theo khách: (khoá, nội dung) đủ cũ.
         let mut by_tenant: std::collections::BTreeMap<TenantId, Vec<(String, Candidate)>> =
             std::collections::BTreeMap::new();
@@ -172,6 +181,7 @@ impl FileService {
                     .iter()
                     .map(|(_, candidate)| match candidate {
                         Candidate::File(id)
+                        | Candidate::Evidence(id)
                         | Candidate::Part { upload: id, .. }
                         | Candidate::Variant { file: id, .. } => *id,
                     })
@@ -224,12 +234,29 @@ impl FileService {
                     .all()
                     .await?;
                 let variants: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
+                let evidence_ids: Vec<Uuid> = chunk
+                    .iter()
+                    .filter_map(|(_, candidate)| match candidate {
+                        Candidate::Evidence(id) => Some(*id),
+                        _ => None,
+                    })
+                    .collect();
+                let rows: Vec<(Uuid,)> = tenant
+                    .db()
+                    .read_latest()
+                    .find::<crate::entity::EvidenceRow>()
+                    .filter(crate::entity::EvidenceRow::ID.is_in(evidence_ids))
+                    .select((crate::entity::EvidenceRow::ID,))
+                    .all()
+                    .await?;
+                let evidence: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
                 for (key, candidate) in chunk {
                     let kept = match candidate {
                         Candidate::File(id) => files.contains(id) || live.contains(id),
                         Candidate::Part { upload, .. } => live.contains(upload),
                         // Dòng ảnh còn (file trong thùng rác giữ ảnh thu nhỏ như giữ nội dung).
                         Candidate::Variant { row, .. } => variants.contains(row),
+                        Candidate::Evidence(id) => evidence.contains(id),
                     };
                     if kept {
                         continue;

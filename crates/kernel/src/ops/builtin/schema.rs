@@ -5,6 +5,7 @@
 //! control database) and [`tenant`] (tenant level, on every database of data). The helper tables (`kernel_events`,
 //! `kernel_jobs`, `kernel_throttle`) come from the same functions modules use.
 
+mod bulk;
 mod control;
 mod tenant;
 
@@ -15,6 +16,8 @@ use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT};
 use crate::time::Timestamp;
 
 use super::NAME;
+
+pub(crate) use bulk::{ImportErrorParams, RowExports};
 
 /// Helper tables of the kernel module itself: `kernel.setting_changed` and the other kernel events, the kernel's jobs
 /// (`kernel.verify_domains`…), the shared rate-limit counters.

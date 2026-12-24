@@ -10,6 +10,8 @@ pub mod api;
 mod config;
 mod entity;
 mod events;
+mod export;
+mod figures;
 mod http;
 mod import;
 mod listing;
@@ -21,6 +23,10 @@ mod tools;
 
 #[cfg(test)]
 mod branch_tests;
+#[cfg(test)]
+mod export_tests;
+#[cfg(test)]
+mod figures_tests;
 #[cfg(test)]
 mod flag_tests;
 #[cfg(test)]
@@ -56,6 +62,7 @@ use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::trash::Trash;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
+use autoxide_kernel::figures::FigureSource;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
 use autoxide_kernel::tenancy::CrossTenant;
@@ -115,6 +122,8 @@ impl Module for NotesModule {
         .flags([service::NOTE_STATS])
         // Nhập hàng loạt từ CSV / Excel qua `/api/v1/kernel/imports`: khai cột ở đây, phần kiểm và ghi đăng ký ở `start`.
         .importers([import::NOTES_IMPORT])
+        // Xuất ra CSV chạy nền qua `/api/v1/kernel/exports`: khai cột ở đây, phần đọc từng trang đăng ký ở `start`.
+        .exporters([export::NOTES_EXPORT])
         // Thùng rác: job dọn hằng ngày (kernel cài sẵn), với lý do xuyên khách của nó.
         .schedules([Trash::schedule(PURGE_TRASH)])
         .cross_tenant([PURGE_TRASH_REASON])
@@ -164,6 +173,8 @@ impl Module for NotesModule {
         // `contribute::<dyn …>`: một cách cắm vào mọi điểm mở rộng của kernel (dữ liệu cá nhân, seed cho khách mới,
         // hộp việc…); kernel nhận ra trait và gửi vào đúng chỗ.
         context.contribute::<dyn PersonalData>(service.clone())?;
+        // Con số của module trên trang tổng quan (`GET /api/v1/kernel/figures`).
+        context.contribute::<dyn FigureSource>(Arc::new(figures::NoteCount))?;
         // Tài khoản bị xoá: xoá ghi chú của người đó.
         context.subscribe(Subscription::new(
             autoxide_kernel::privacy::USER_DELETED,
@@ -174,6 +185,10 @@ impl Module for NotesModule {
         context.import_handler(
             &import::NOTES_IMPORT,
             Arc::new(import::NotesImport(service.clone())),
+        )?;
+        context.export_handler(
+            &export::NOTES_EXPORT,
+            Arc::new(export::NotesExport(service.clone())),
         )?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;

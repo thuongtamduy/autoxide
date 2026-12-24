@@ -102,7 +102,7 @@ impl<S: Record, T> Sub<S, T> {
 /// A `SELECT` of rows of `R`, built step by step.
 #[non_exhaustive]
 pub struct Find<'h, H, R> {
-    pub(super) handle: &'h H,
+    pub(crate) handle: &'h H,
     pub(super) statement: SelectStatement,
     pub(super) joined: Vec<&'static str>,
     pub(super) left_joined: Vec<&'static str>,
@@ -119,7 +119,7 @@ pub struct Find<'h, H, R> {
     pub(super) split: Option<(sea_query::Condition, Keys)>,
     // Khách mà `find` đã lọc bảng theo (bảng cấp khách trên handle một khách): câu con của nhánh khoá lọc lại theo nó.
     pub(super) tenant: Option<Uuid>,
-    // FROM đã bị thay bởi đường chỉ mục chữ (`narrow_contains`): trang không chạy hai nhánh (nhánh khoá thay FROM).
+    // FROM đã bị thay bởi đường chỉ mục chữ (`start_from`): trang không chạy hai nhánh (nhánh khoá thay FROM).
     pub(super) narrowed: bool,
     _marker: PhantomData<fn() -> R>,
 }
@@ -162,9 +162,16 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
 
     /// Adds a condition (AND).
     #[must_use]
-    pub fn filter(mut self, condition: Cond<R>) -> Self {
+    pub fn filter(mut self, mut condition: Cond<R>) -> Self {
         self.check(&condition.subs);
         let backend = self.backend();
+        // Điều kiện tìm chữ mang sẵn dòng khớp của chỉ mục (`TextSearch::matches`): câu đi từ đó. Hai điều kiện như vậy
+        // thì cái đầu; cái sau vẫn lọc bằng `LIKE` của nó.
+        if let Some(matches) = condition.matching_rows.take()
+            && !self.narrowed
+        {
+            self.start_from(*matches);
+        }
         let (condition, split) = condition.take_split();
         if let Some(Split { a, keys }) = split {
             let a = a.render(backend);

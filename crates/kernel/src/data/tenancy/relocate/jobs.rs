@@ -28,6 +28,8 @@ pub(crate) enum JobPolicy {
     Follow { field: &'static str, table: &'static str, copies: bool },
     /// Work of the whole tenant: stays on a split, goes on a merge.
     Stay,
+    /// Work each tenant needs on its own data: a split gives the new tenant a copy, a merge takes it along.
+    Both,
     /// Work on data that goes nowhere: stays on a split, never runs after a merge.
     Ephemeral,
 }
@@ -107,6 +109,12 @@ impl Policies {
                     Some(JobPolicy::Stay) => {
                         if context.kind() == RelocationKind::Merge {
                             waiting.going.push(job);
+                        }
+                    }
+                    Some(JobPolicy::Both) => {
+                        waiting.going.push(job);
+                        if context.kind() == RelocationKind::Split {
+                            waiting.copied.insert(job);
                         }
                     }
                     Some(JobPolicy::Follow { field, table, copies }) => {

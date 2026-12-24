@@ -53,6 +53,13 @@ curl -sS "$API/api/v1/auth/oidc-providers" -H "Authorization: Bearer $TOKEN" -H 
   `auth.oidc_default_role_unavailable` until someone saves the provider again.
 - Provider addresses on private networks are refused (`AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=true` for tests only).
 - `PATCH` / `DELETE /api/v1/auth/oidc-providers/{id}`; deleting removes every account link to it.
+- An account link is valid only with the `issuer` and `client_id` that created it. Changing either removes every link
+  to the provider (`removed_links` in the answer and in `auth.oidc_provider_updated`) and ends sign-ins in progress
+  (`400 auth.oidc_state_invalid`, `reason` `provider_changed`). People are linked again as at a first sign-in (below).
+  People who signed in only with it reset their password by email, which staff cannot while `auth.sso_only` is on: to
+  move to another issuer without a gap, add it as a second provider, let people link it, then delete the old one.
+- Changing `issuer` while a secret is stored needs the new `client_secret` in the same request (`""` for a public
+  client): a stored secret is never sent to another issuer.
 
 ## 3. Sign in
 

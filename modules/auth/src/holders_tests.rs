@@ -6,6 +6,7 @@ mod bulk;
 mod member_tests;
 mod mfa_policy;
 mod oracle;
+mod reach_tests;
 
 use std::collections::BTreeSet;
 

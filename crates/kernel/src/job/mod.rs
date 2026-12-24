@@ -5,7 +5,8 @@
 //! 2. A module puts a job on the queue with [`JobQueue::enqueue`] - inside the transaction of the data
 //!    change if there is one, so the job exists only when the change is saved.
 //! 3. A module declares the runner for each job kind (`StartContext::job`) and the periodic schedules
-//!    (`Manifest::schedules`).
+//!    (`Manifest::schedules`): one job for the whole database or one per tenant ([`Schedule::for_each_tenant`]), every so
+//!    often or daily at a local time ([`Schedule::daily`]).
 //! 4. The kernel's [`Worker`] claims jobs (the `Claim` trait: Postgres uses `FOR UPDATE SKIP LOCKED`,
 //!    SQLite uses a single `UPDATE … RETURNING` statement), runs them and records the result. On
 //!    failure it retries with backoff; beyond the allowed number of attempts the job stays with `failed_at`
@@ -23,14 +24,17 @@
 pub(crate) mod backlog;
 pub(crate) mod backlog_api;
 pub(crate) mod backoff;
+pub(crate) mod catch_up;
 pub(crate) mod claim;
 pub(crate) mod dead_letter;
 pub(crate) mod defer;
+pub(crate) mod each_tenant;
 mod execute;
 pub(crate) mod migration;
 pub(crate) mod queue;
 mod running;
 pub(crate) mod runs;
+mod schedule;
 pub(crate) mod worker;
 
 use std::collections::HashMap;
@@ -51,6 +55,7 @@ pub(crate) use claim::{ClaimRequest, claim_for};
 pub(crate) use execute::MERGED;
 pub(crate) use queue::JobRecord;
 pub use queue::{EnqueueOptions, JobQueue, JobStatus};
+pub use schedule::Schedule;
 pub(crate) use worker::{DEFAULT_MAX_ATTEMPTS, Worker};
 
 /// The content of a job: a type convertible to JSON, tied to a job kind.
@@ -84,7 +89,8 @@ pub struct JobContext {
     /// Which run this is (starting from 1).
     pub attempt: i32,
     /// The job's tenant; `None`: a job of the whole database (cleanup schedules,
-    /// [`JobQueue::enqueue_database`]).
+    /// [`JobQueue::enqueue_database`]). A schedule [`for_each_tenant`](Schedule::for_each_tenant) gives each tenant its
+    /// own job.
     pub tenant: Option<TenantContext>,
     /// The database holding the job (the tenant's, or the database a schedule job is sweeping).
     pub database: Database,
@@ -312,34 +318,6 @@ impl JobRegistration {
 impl std::fmt::Debug for JobRegistration {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("JobRegistration").field("kind", &self.kind).finish_non_exhaustive()
-    }
-}
-
-/// A periodic schedule: every `every`, puts one job of kind `kind` on the queue. Even with several workers
-/// running at once there is only one job per interval.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub struct Schedule {
-    /// The schedule name, unique within the module: `<module>.<name>`.
-    pub name: &'static str,
-    pub kind: &'static str,
-    pub every: Duration,
-    pub payload: Value,
-    /// Only puts jobs on the queue of the control database (placement `main`), not every database: for work
-    /// that touches only control-plane tables (e.g. re-checking a tenant's custom domain).
-    pub control_only: bool,
-}
-
-impl Schedule {
-    pub fn new(name: &'static str, kind: &'static str, every: Duration) -> Self {
-        Schedule { name, kind, every, payload: Value::Null, control_only: false }
-    }
-
-    /// Runs only on the control database (see [`Schedule::control_only`]).
-    #[must_use]
-    pub const fn on_control_only(mut self) -> Self {
-        self.control_only = true;
-        self
     }
 }
 

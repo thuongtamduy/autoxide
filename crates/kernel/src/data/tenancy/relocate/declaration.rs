@@ -59,8 +59,10 @@ pub enum TablePolicy {
     /// and is copied when the record is.
     ByRecord { column: &'static str },
     /// A row that rows of `by_table` use (`by_column` holds its `id`): it goes when the last row that uses it goes, is
-    /// copied while a row that stays uses it too, and stays when none that goes does.
-    HeldBy { by_table: &'static str, by_column: &'static str },
+    /// copied while a row that stays uses it too, and stays when none that goes does. `lent`: a boolean column of `by_table`,
+    /// true on a row that only borrows what it uses. Such a row takes nothing away: when only borrowers go, what they use is
+    /// copied.
+    HeldBy { by_table: &'static str, by_column: &'static str, lent: Option<&'static str> },
     /// Like `FollowParent`, but a row whose parent is only copied stays.
     FollowLeaving { parent_table: &'static str, column: &'static str, parent_column: &'static str },
     /// Whole tenant, not by node.
@@ -361,7 +363,7 @@ impl Relocation {
         by_table: &'static str,
         by_column: &'static str,
     ) -> Self {
-        self.table(table, TablePolicy::HeldBy { by_table, by_column })
+        self.table(table, TablePolicy::HeldBy { by_table, by_column, lent: None })
     }
 
     /// Jobs of `kind` that wait for a later time (a publication, a reminder, a retry) go with the record they are about:

@@ -82,6 +82,53 @@ impl<T: ?Sized> Later<T> {
     }
 }
 
+/// What modules contributed for the trait `T` ([`StartContext::contribute`](super::StartContext::contribute)), including
+/// those started after the holder, by contributing module. Filled like [`Later`]; read it while serving.
+//
+// `Weak` như `Later`: bên giữ (vd `mail`) và bên đóng góp giữ lẫn nhau thì không bên nào được giải phóng.
+pub struct LaterContributions<T: ?Sized> {
+    slot: Arc<OnceLock<Named<T>>>,
+}
+
+/// Each contributing module with its contribution.
+type Named<T> = Vec<(&'static str, Weak<T>)>;
+
+impl<T: ?Sized> Clone for LaterContributions<T> {
+    fn clone(&self) -> Self {
+        LaterContributions { slot: Arc::clone(&self.slot) }
+    }
+}
+
+impl<T: ?Sized> std::fmt::Debug for LaterContributions<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let modules = self.slot.get().map(|found| found.iter().map(|(name, _)| *name));
+        formatter
+            .debug_struct("LaterContributions")
+            .field("contract", &std::any::type_name::<T>())
+            .field("modules", &modules.map(Iterator::collect::<Vec<_>>))
+            .finish()
+    }
+}
+
+impl<T: ?Sized> LaterContributions<T> {
+    pub(crate) fn empty() -> Self {
+        LaterContributions { slot: Arc::new(OnceLock::new()) }
+    }
+
+    /// The contribution of module `module`: `Ok(None)` when it made none (not installed, turned off), and always before
+    /// every module has finished starting. The error `shutting_down` (503) once the program has been dropped.
+    pub fn of(&self, module: &str) -> Result<Option<Arc<T>>, Error> {
+        let found = self.slot.get().and_then(|all| all.iter().find(|(name, _)| *name == module));
+        found.map(|(_, api)| api.upgrade().ok_or_else(stopped)).transpose()
+    }
+
+    /// Fills the slot, once, after every module has started; the module registry owns the contributions.
+    pub(crate) fn fill(&self, contributed: &[(&'static str, Arc<T>)]) {
+        let held = contributed.iter().map(|(module, api)| (*module, Arc::downgrade(api)));
+        let _ = self.slot.set(held.collect());
+    }
+}
+
 /// A kernel slot filled once after every module has started, pointing at a trait a module published WITHOUT
 /// owning it: the module registry (`Modules`) owns every published trait. A service that publishes `T` often also
 /// holds the slot for `T` (e.g. `plans` publishes `dyn Entitlements` and keeps an `EntitlementsHandle`); a slot
@@ -180,6 +227,23 @@ mod tests {
         assert!(slot.is_filled());
         assert_eq!(
             slot.get().err().map(|error| error.code().to_owned()).as_deref(),
+            Some("shutting_down")
+        );
+    }
+
+    #[test]
+    fn dong_gop_tim_theo_module() {
+        let later: LaterContributions<dyn Greeter> = LaterContributions::empty();
+        let copy = later.clone();
+        assert!(matches!(later.of("news"), Ok(None)));
+        let english: Arc<dyn Greeter> = Arc::new(English);
+        later.fill(&[("news", english.clone())]);
+        assert_eq!(copy.of("news").ok().flatten().map(|api| api.hello()), Some("hello"));
+        assert!(matches!(copy.of("orders"), Ok(None)));
+        assert!(format!("{later:?}").contains("news"));
+        drop(english);
+        assert_eq!(
+            copy.of("news").err().map(|error| error.code().to_owned()).as_deref(),
             Some("shutting_down")
         );
     }

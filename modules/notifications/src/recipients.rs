@@ -83,7 +83,7 @@ pub(crate) async fn recipient_key(
             Some(phone) => address_key(secret, tenant, "phone", phone.as_str()).await.map(Some),
             None => Ok(None),
         },
-        Recipient::TenantAdmins | Recipient::Holders(_) => Ok(None),
+        Recipient::TenantAdmins | Recipient::Holders(_) | Recipient::HoldersAcross(_) => Ok(None),
     }
 }
 

@@ -26,11 +26,12 @@ use crate::access::{OrgTarget, Permission, Principal};
 use crate::entitlement::EntitlementsHandle;
 use crate::error::Error;
 use crate::i18n::{Language, Translations};
+use crate::ops::sources::{Gate, TenantWide};
 use crate::response::{Data, Problem};
-use crate::tenancy::{OrgId, TenantContext, root_of};
+use crate::tenancy::{OrgId, TenantContext, UnitScope, root_of};
 
-/// Timeout of one work source in one collection (shared by the work inbox, global search, summary,
-/// setup steps, open-by-code).
+/// Timeout of one work source in one collection (shared by the work inbox, global search, overview
+/// figures).
 ///
 /// Release build: 300 ms. Debug builds (tests, `cargo run`) are many times slower and tests run in parallel
 /// on busy CI machines, so 300 ms occasionally put a normal source into `incomplete` — the work inbox and
@@ -44,8 +45,8 @@ pub const SOURCE_TIMEOUT: Duration =
 /// `AUTOXIDE_SOURCE_TIMEOUT_MS`: overrides [`SOURCE_TIMEOUT`] for this process.
 pub const SOURCE_TIMEOUT_MS: crate::config::Setting = crate::config::Setting::new(
     "AUTOXIDE_SOURCE_TIMEOUT_MS",
-    "Milliseconds one module source may take in the work inbox, global search, summary, setup steps and \
-     open-by-code before it is skipped and listed in `incomplete` (50 to 60000). Unset: 300 (1500 in debug builds).",
+    "Milliseconds one module source may take in the work inbox, global search and the overview \
+     figures before it is skipped and reported as such (50 to 60000). Unset: 300 (1500 in debug builds).",
 );
 
 /// Reads [`SOURCE_TIMEOUT_MS`]; unset gives [`SOURCE_TIMEOUT`].
@@ -121,7 +122,13 @@ impl WorkItem {
 
 /// A work source a module declares with [`StartContext::contribute::<dyn WorkSource>`](crate::module::StartContext).
 ///
-/// The count statement must run on an index. The source applies the caller's (`principal`) scope at the node `target` itself.
+/// The count statement must run on an index.
+///
+/// **The source filters by the caller's reach itself.** The kernel only checked that the caller holds the permission at
+/// the unit asked about or, when none is asked about (`target` is then the tenant's root unit), *somewhere*: someone who
+/// works at one branch asks too. For a record of a unit, keep the rows of both conditions, in [`count`](Self::count) and
+/// [`items`](Self::items) alike: `principal.scope(&REVIEW, Row::ORG_ID, None)?` (what they may see) and
+/// `OrgTree::subtree(tenant, &[target.org], Row::ORG_ID)` unless `target.org` is the root (what they asked about).
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -230,7 +237,7 @@ pub(crate) struct WorkCounts {
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct WorkQuery {
-    /// The organization unit chosen; omitted: the whole tenant.
+    /// The organization unit chosen; omitted: every unit where you may work.
     pub(crate) org_id: Option<Uuid>,
     /// At most this many items, 1 to 200. Defaults to 50.
     pub(crate) limit: Option<u16>,
@@ -260,25 +267,26 @@ impl WorkState {
         WorkState { sources, entitlements, translations, timeout, counts: Arc::default() }
     }
 
-    /// Sources the caller may see at `target`: the module is enabled for the tenant and the caller has the source's permission.
+    /// Sources the caller may ask at unit `org_id` (`None`: wherever they may work): the module is enabled for the
+    /// tenant and the caller has the source's permission.
     async fn allowed(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        target: OrgTarget,
+        org_id: Option<Uuid>,
     ) -> Result<Vec<Entry>, Error> {
-        let read = tenant.database().read();
+        let units =
+            org_id.map_or(UnitScope::Accessible, |unit| UnitScope::Subtree(OrgId::from_uuid(unit)));
+        let mut gate =
+            Gate::new(&self.entitlements, tenant, principal, units, TenantWide::HeldAnywhere);
         let mut allowed = Vec::new();
         for (module, source) in self.sources.all() {
-            if !self.entitlements.module_enabled(tenant.id(), module).await? {
-                continue;
-            }
-            if source.for_any_signed_in()
-                || principal
-                    .require_at(&crate::db::Raw::of(read), &source.permission(), target)
-                    .await
-                    .is_ok()
-            {
+            let admitted = if source.for_any_signed_in() {
+                gate.includes(module).await?
+            } else {
+                gate.admits(module, source.permission()).await?
+            };
+            if admitted {
                 allowed.push((module, source));
             }
         }
@@ -302,7 +310,7 @@ impl WorkState {
             )]));
         }
         let target = target_of(tenant, org_id);
-        let sources = self.allowed(tenant, principal, target).await?;
+        let sources = self.allowed(tenant, principal, org_id).await?;
         let answers =
             futures_util::future::join_all(sources.iter().map(|(_, source)| async move {
                 let found = tokio::time::timeout(
@@ -379,7 +387,7 @@ impl WorkState {
             }
         }
         let target = target_of(tenant, org_id);
-        let sources = self.allowed(tenant, principal, target).await?;
+        let sources = self.allowed(tenant, principal, org_id).await?;
         let answers =
             futures_util::future::join_all(sources.iter().map(|(_, source)| async move {
                 (
@@ -420,7 +428,7 @@ impl WorkState {
 /// SHA-256 of the caller's [`PrincipalSnapshot`](crate::access::PrincipalSnapshot): equal only for callers with the
 /// same access. `None` (not cached) if it cannot be serialized.
 fn access_fingerprint(principal: &Principal) -> Option<[u8; 32]> {
-    let snapshot = serde_json::to_vec(&principal.snapshot()).ok()?;
+    let snapshot = serde_json::to_vec(&principal.snapshot().access_only()).ok()?;
     Some(Sha256::digest(&snapshot).into())
 }
 
@@ -439,7 +447,7 @@ pub(crate) fn routes(state: WorkState) -> OpenApiRouter {
 ///
 /// Any signed-in user. Work that modules compute from their data (comments waiting for approval,
 /// new form submissions, entries waiting for a review…) from the sources you have permission for
-/// at `org_id`, most urgent first. Work disappears when the record is handled; there is no "done"
+/// at `org_id` (omitted: in every unit you may work in), most urgent first. Work disappears when the record is handled; there is no "done"
 /// to set. A source that is slow or failing is skipped and named in `incomplete`.
 #[utoipa::path(
     get,
@@ -493,7 +501,7 @@ async fn count_work(
 #[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WorkInput {
-    /// The organization unit chosen; omitted: the whole tenant.
+    /// The organization unit chosen; omitted: every unit where you may work.
     #[serde(default)]
     org_id: Option<Uuid>,
     /// At most this many items, 1 to 200. Defaults to 50.
@@ -506,7 +514,7 @@ pub(crate) struct WorkInput {
 #[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WorkCountInput {
-    /// The organization unit chosen; omitted: the whole tenant.
+    /// The organization unit chosen; omitted: every unit where you may work.
     #[serde(default)]
     org_id: Option<Uuid>,
 }

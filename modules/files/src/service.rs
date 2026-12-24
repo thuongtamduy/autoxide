@@ -25,8 +25,8 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
+use autoxide_kernel::search::word_key;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::search::word_key;
 use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
 use serde_json::json;
 use uuid::Uuid;
@@ -227,10 +227,19 @@ impl FileService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let file = self.get(tenant, principal, id).await?;
-        crate::scan::ensure_removable(principal, &file)?;
         let actor = Actor::from(principal);
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng rồi mới kiểm: module đánh dấu "phải giữ" cùng lúc (`keep.rs`) thì hoặc ta thấy dấu, hoặc nó thấy file đã
+        // vào thùng rác.
+        let locked =
+            transaction.find::<FileRow>().filter(FileRow::ID.eq(id)).for_update().one().await?;
+        let file = match removable(&transaction, visible(principal, locked, id), principal).await {
+            Ok(file) => file,
+            Err(error) => {
+                transaction.rollback().await?;
+                return Err(error);
+            }
+        };
         let trashed =
             transaction.trash::<FileRow>(actor.user_id).filter(FileRow::ID.eq(id)).exec().await?;
         if trashed == 0 {
@@ -266,18 +275,6 @@ impl FileService {
         find.filter(FileRow::OWNER_ID.eq(principal.user_id())).page(FileRow::ID, page).await
     }
 
-    /// File `id` trong thùng rác, nếu người gọi được xem (như [`get`](Self::get)); đọc trong `transaction`.
-    async fn trashed(
-        &self,
-        transaction: &autoxide_kernel::db::TenantTx,
-        principal: &Principal,
-        id: Uuid,
-    ) -> Result<FileRecord, Error> {
-        let file =
-            transaction.find::<FileRow>().only_deleted().filter(FileRow::ID.eq(id)).one().await?;
-        visible(principal, file, id)
-    }
-
     /// Khôi phục file `id` từ thùng rác (nội dung chưa từng bị xoá; hạn mức vẫn đang tính).
     pub(crate) async fn restore(
         &self,
@@ -308,6 +305,8 @@ impl FileService {
             let held = transaction
                 .find::<AttachmentRow>()
                 .filter(AttachmentRow::FILE_ID.eq(id))
+                // Bản ghi chỉ mượn không giữ file: cả bản chép của file mà người tải lên đã rút lại (`relocation.rs`).
+                .filter(AttachmentRow::BORROWED.is_null())
                 .exists()
                 .await?;
             if !held {
@@ -336,11 +335,20 @@ impl FileService {
     ) -> Result<(), Error> {
         let actor = Actor::from(principal);
         let transaction = tenant.db().begin_write().await?;
-        let file = self.trashed(&transaction, principal, id).await?;
-        if let Err(error) = crate::scan::ensure_removable(principal, &file) {
-            transaction.rollback().await?;
-            return Err(error);
-        }
+        let locked = transaction
+            .find::<FileRow>()
+            .only_deleted()
+            .filter(FileRow::ID.eq(id))
+            .for_update()
+            .one()
+            .await?;
+        let file = match removable(&transaction, visible(principal, locked, id), principal).await {
+            Ok(file) => file,
+            Err(error) => {
+                transaction.rollback().await?;
+                return Err(error);
+            }
+        };
         if transaction.purge::<FileRow>().filter(FileRow::ID.eq(id)).exec().await? == 0 {
             transaction.rollback().await?;
             return Err(file_not_found(id));
@@ -396,6 +404,18 @@ impl FileService {
             Some(kind) => Some(kind),
         }
     }
+}
+
+/// `file` (đã khoá trong `transaction`, đã qua luật xem) xoá được: không bị cách ly, không bản ghi nào phải giữ.
+async fn removable(
+    transaction: &autoxide_kernel::db::TenantTx,
+    file: Result<FileRecord, Error>,
+    principal: &Principal,
+) -> Result<FileRecord, Error> {
+    let file = file?;
+    crate::scan::ensure_removable(principal, &file)?;
+    crate::keep::ensure_deletable(transaction, file.id).await?;
+    Ok(file)
 }
 
 pub(crate) fn info(file: &FileRecord) -> crate::api::FileInfo {
@@ -564,8 +584,14 @@ impl autoxide_kernel::unstable::entitlement::UsageCounter for StorageCounter {
             .select((sum(crate::entity::VariantRow::BYTES),))
             .all()
             .await?;
+        // Chứng cứ là bản riêng, có nội dung riêng (`evidence.rs`).
+        let evidence: Vec<(i64,)> = read
+            .find::<crate::entity::EvidenceRow>()
+            .select((sum(crate::entity::EvidenceRow::SIZE),))
+            .all()
+            .await?;
         let total = |rows: &[(i64,)]| rows.first().map_or(0, |(total,)| *total);
-        Ok(total(&totals) + total(&held) + total(&variants))
+        Ok(total(&totals) + total(&held) + total(&variants) + total(&evidence))
     }
 }
 
@@ -585,18 +611,22 @@ impl Purge for FileService {
         // ngay lúc đọc — trên Postgres (READ COMMITTED) một lệnh khôi phục commit xen giữa câu đọc và câu xoá thì dòng
         // đó bị loại khỏi kết quả đọc, nên không bao giờ xoá nội dung hay trả hạn mức của một file đang sống.
         let due = FileRow::DELETED_AT.lt(Some(trashed_before));
-        let ids = FileRow::ID.is_in(ids.iter().copied());
-        let files = transaction
+        let mut files = transaction
             .find::<FileRow>()
             .only_deleted()
-            .filter(ids.clone())
+            .filter(FileRow::ID.is_in(ids.iter().copied()))
             .filter(due.clone())
             .order_asc(FileRow::ID)
             .for_update()
             .all()
             .await?;
-        transaction.purge::<FileRow>().filter(ids).filter(due).exec().await?;
+        // File một bản ghi phải giữ không vào thùng rác được; có thì cũng không xoá.
+        let found: Vec<Uuid> = files.iter().map(|file| file.id).collect();
+        let kept = crate::keep::kept_among(&transaction, &found).await?;
+        files.retain(|file| !kept.contains(&file.id));
         let purged: Vec<Uuid> = files.iter().map(|file| file.id).collect();
+        let doomed = FileRow::ID.is_in(purged.iter().copied());
+        transaction.purge::<FileRow>().filter(doomed).filter(due).exec().await?;
         let variants = crate::variants::drop_dependents(&transaction, &purged).await?;
         crate::attachments::drop_links(&transaction, &purged).await?;
         for file in &files {

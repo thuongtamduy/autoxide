@@ -25,6 +25,7 @@ mod digest;
 mod entity;
 mod events;
 mod group;
+mod group_units;
 mod http_admin;
 mod http_group;
 mod http_inbox;
@@ -130,6 +131,9 @@ impl Module for NotificationsModule {
         .permissions(permissions::all())
         // Gửi theo nhóm người giữ quyền: có `auth` thì dùng, không thì gửi theo nhóm báo lỗi.
         .optional::<dyn autoxide_kernel::unstable::access::PermissionHolders>()
+        // Module gửi thông báo khai `optional::<dyn Notifier>()` thì kernel khởi động nó sau module này, và nó vẫn chạy khi
+        // `notifications` tắt.
+        .provides::<dyn api::Notifier>()
         .events(events::all())
         .schedules([Schedule::new(purge::PURGE, purge::PURGE, Duration::from_secs(86_400))])
         .cross_tenant(cross_tenant::ALL.into_iter().chain([BENCH_SEED]))
@@ -239,6 +243,10 @@ impl Module for NotificationsModule {
         context.job(JobRegistration::new(
             group::GroupSend::KIND,
             Arc::new(group::GroupSendRunner(service.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            group_units::UnitsSend::KIND,
+            Arc::new(group_units::UnitsSendRunner(service.clone())),
         ))?;
         context
             .job(JobRegistration::new(purge::PURGE, Arc::new(purge::PurgeJob(service.clone()))))?;
@@ -409,7 +417,11 @@ fn relocation() -> autoxide_kernel::tenancy::Relocation {
         // (`merge_content.rs`) nên job cũng không sang. Gửi theo nhóm dở dang nhắm tới người của khách nguồn: không sang.
         .follow_jobs(Deliver::KIND, "message_id", "notifications_messages")
         .follow_jobs(crate::service::SendDigest::KIND, "message_id", "notifications_messages")
-        .ephemeral_jobs(&[group::GroupSend::KIND, platform::PlatformNoticeJob::KIND])
+        .ephemeral_jobs(&[
+            group::GroupSend::KIND,
+            group_units::UnitsSend::KIND,
+            platform::PlatformNoticeJob::KIND,
+        ])
         // Trình duyệt và máy nhận thông báo đẩy: tách thì ở lại khách nguồn. Gộp thì không sang — tài khoản hai khách
         // cùng có sẽ nhận thêm một nơi giao thông báo của khách nhận. Phiên đăng nhập cũng không sang: người dùng đăng
         // nhập lại và ứng dụng đăng ký lại máy.

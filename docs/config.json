@@ -604,6 +604,24 @@
       "tier": "advanced"
     },
     {
+      "default": "100000",
+      "description": "Most rows one bulk export writes (1 to 10000000); an export of more fails and keeps no file.",
+      "name": "AUTOXIDE_EXPORT_MAX_ROWS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "7",
+      "description": "Days a bulk export and its file, which may hold personal data, are kept before they are deleted (1 to 30); at most AUTOXIDE_SYNC_RETENTION_DAYS.",
+      "name": "AUTOXIDE_EXPORT_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": null,
       "description": "Media types that may be uploaded, comma-separated; `image/*` allows every image type. Unset: every type. Checked against the declared type when an upload starts and against the real type (read from the content) when it completes.",
       "name": "AUTOXIDE_FILES_ALLOWED_TYPES",
@@ -1487,7 +1505,7 @@
     },
     {
       "default": null,
-      "description": "Milliseconds one module source may take in the work inbox, global search, summary, setup steps and open-by-code before it is skipped and listed in `incomplete` (50 to 60000). Unset: 300 (1500 in debug builds).",
+      "description": "Milliseconds one module source may take in the work inbox, global search and the overview figures before it is skipped and reported as such (50 to 60000). Unset: 300 (1500 in debug builds).",
       "name": "AUTOXIDE_SOURCE_TIMEOUT_MS",
       "old_names": [],
       "required": false,

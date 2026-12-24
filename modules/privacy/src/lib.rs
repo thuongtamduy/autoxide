@@ -29,6 +29,7 @@ mod dossier_updates;
 mod dossiers;
 mod entity;
 mod events;
+mod figures;
 mod forget;
 mod http;
 mod intake;
@@ -216,6 +217,12 @@ impl Module for PrivacyModule {
         );
         context.job(send_link.allowed_while_read_only())?;
         context.contribute::<dyn PersonalData>(service.clone())?;
+        context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
+            figures::OpenRequests,
+        ))?;
+        context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
+            figures::OpenBreaches,
+        ))?;
         context.subscribe(Subscription::new(
             autoxide_kernel::privacy::USER_DELETED,
             service.clone(),

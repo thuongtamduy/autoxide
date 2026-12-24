@@ -4,7 +4,8 @@
 //! Every query parameter is shown first, then every top-level field of the body: nothing the command carries is left
 //! out, so nothing runs that the person did not see. Each value is shown as JSON (a text in quotes, so `"true"` never
 //! reads like `true`), with invisible and direction-changing characters written as `\uXXXX`. A path longer than the
-//! summary holds comes first, as `@path`.
+//! summary holds, or naming a person (an email address, a phone number), comes first, as `@path`; then the version of
+//! the record the command is bound to, as `@if_match`.
 //!
 //! A secret is masked (`"•••"`) at any depth: a field the request schema marks `writeOnly` or `format: password`, or a
 //! field the schema declares under a name like a password, token, API key or card (`mcp::sensitive_name`, a safety
@@ -37,8 +38,9 @@ pub(super) const MAX_BYTES: usize = 32 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = ApprovalDetails)]
 pub(crate) struct ApprovalDetails {
-    /// `@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
-    /// cut).
+    /// `@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
+    /// approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
+    /// (never cut).
     pub fields: Vec<ApprovalField>,
 }
 
@@ -46,7 +48,8 @@ pub(crate) struct ApprovalDetails {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = ApprovalField)]
 pub(crate) struct ApprovalField {
-    /// `@path`, a query parameter (`?force`), or a body field (`cc`).
+    /// `@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+    /// starts with `@`, `?` or `body.`, so it never passes for one of the others).
     #[schema(example = "bcc")]
     pub name: String,
     /// The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
@@ -100,21 +103,32 @@ impl BodySchema {
     }
 }
 
-/// The details of the command whose query is `query` (without `?`) and body `body`; `path`: the full path, when the
-/// summary cut it. Too many fields or too large: a validation error.
+/// What a command carries besides its body.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Shown<'a> {
+    /// The full path, when the summary does not hold it.
+    pub path: Option<&'a str>,
+    /// The version of the record (`ETag`) the approval is bound to.
+    pub version: Option<&'a str>,
+    /// The query, without `?`.
+    pub query: Option<&'a str>,
+}
+
+/// The details of the command `shown` with body `body`. Too many fields or too large: a validation error.
 pub(super) fn build(
     schema: &BodySchema,
-    path: Option<&str>,
-    query: Option<&str>,
+    shown: &Shown<'_>,
     body: &[u8],
 ) -> Result<ApprovalDetails, Error> {
     let mut fields: Vec<(String, Value)> = Vec::new();
-    if let Some(path) = path {
-        fields.push(("@path".to_owned(), Value::String(path.to_owned())));
+    for (name, value) in [("@path", shown.path), ("@if_match", shown.version)] {
+        if let Some(value) = value {
+            fields.push((name.to_owned(), Value::String(value.to_owned())));
+        }
     }
     // Tham số query là tham số đã khai của endpoint: che theo tên như trường đã khai.
     let named = BodySchema::default();
-    for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+    for (name, value) in url::form_urlencoded::parse(shown.query.unwrap_or_default().as_bytes()) {
         let value = masked(&named, &name, Value::String(value.into_owned()));
         fields.push((format!("?{name}"), value));
     }
@@ -123,6 +137,14 @@ pub(super) fn build(
             Ok(Value::Object(object)) => {
                 for (name, value) in object {
                     let value = masked(schema, &name, value);
+                    // Tên trường do agent đặt: `@if_match`, `@path`, `?force` trong thân không được trông như dòng của
+                    // chính lớp duyệt (người duyệt tưởng lệnh đã gắn phiên bản).
+                    let name = match name.trim_start().starts_with(['@', '?'])
+                        || name.starts_with("body.")
+                    {
+                        true => format!("body.{name}"),
+                        false => name,
+                    };
                     fields.push((name, value));
                 }
             }
@@ -268,7 +290,7 @@ mod tests {
     }
 
     fn of(schema: &BodySchema, query: Option<&str>, body: &Value) -> ApprovalDetails {
-        build(schema, None, query, body.to_string().as_bytes()).unwrap()
+        build(schema, &Shown { query, ..Shown::default() }, body.to_string().as_bytes()).unwrap()
     }
 
     fn pairs(details: &ApprovalDetails) -> Vec<(&str, &str)> {
@@ -415,8 +437,7 @@ mod tests {
         // serde_json (và `Json<Value>` của handler) giữ giá trị cuối; struct có `deny_unknown_fields` từ chối key trùng.
         let details = build(
             &BodySchema::default(),
-            None,
-            Some("tag=a&tag=b"),
+            &Shown { query: Some("tag=a&tag=b"), ..Shown::default() },
             br#"{"to": "first@example.com", "to": "last@example.com"}"#,
         )
         .unwrap();
@@ -428,8 +449,12 @@ mod tests {
 
     #[test]
     fn duong_dan_dai_nam_trong_details() {
-        let details = build(&BodySchema::default(), Some("/api/v1/x/long"), None, b"").unwrap();
-        assert_eq!(pairs(&details), [("@path", "\"/api/v1/x/long\"")]);
+        let shown = Shown { path: Some("/api/v1/x/long"), version: Some("\"17\""), query: None };
+        let details = build(&BodySchema::default(), &shown, b"").unwrap();
+        assert_eq!(
+            pairs(&details),
+            [("@path", "\"/api/v1/x/long\""), ("@if_match", "\"\\\"17\\\"\"")]
+        );
     }
 
     #[test]
@@ -439,22 +464,38 @@ mod tests {
             body.insert(format!("f{index:03}"), json!(index));
         }
         let body = Value::Object(body).to_string();
-        let error = build(&BodySchema::default(), None, None, body.as_bytes()).unwrap_err();
+        let error = build(&BodySchema::default(), &Shown::default(), body.as_bytes()).unwrap_err();
         assert_eq!(error.code(), "validation_failed");
         let long = json!({"bcc": vec!["someone@example.com"; 2000]}).to_string();
-        assert!(build(&BodySchema::default(), None, None, long.as_bytes()).is_err());
+        assert!(build(&BodySchema::default(), &Shown::default(), long.as_bytes()).is_err());
         let fits = json!({"bcc": vec!["someone@example.com"; 100]}).to_string();
-        assert!(build(&BodySchema::default(), None, None, fits.as_bytes()).is_ok());
+        assert!(build(&BodySchema::default(), &Shown::default(), fits.as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn truong_than_khong_gia_dong_cua_lop_duyet() {
+        let details = of(
+            &BodySchema::default(),
+            None,
+            &json!({"@if_match": "1", "?force": 1, " @path": 3, "a": 2}),
+        );
+        assert_eq!(
+            pairs(&details),
+            [("body. @path", "3"), ("body.?force", "1"), ("body.@if_match", "\"1\""), ("a", "2")]
+        );
     }
 
     #[test]
     fn than_khong_phai_json_hay_rong() {
         let none = BodySchema::default();
-        assert_eq!(pairs(&build(&none, None, None, b"").unwrap()), Vec::<(&str, &str)>::new());
         assert_eq!(
-            pairs(&build(&none, None, None, b"password=x").unwrap()),
+            pairs(&build(&none, &Shown::default(), b"").unwrap()),
+            Vec::<(&str, &str)>::new()
+        );
+        assert_eq!(
+            pairs(&build(&none, &Shown::default(), b"password=x").unwrap()),
             [("body", "\"(10 bytes, not JSON)\"")]
         );
-        assert_eq!(pairs(&build(&none, None, None, b"[1,2]").unwrap()), [("body", "[1,2]")]);
+        assert_eq!(pairs(&build(&none, &Shown::default(), b"[1,2]").unwrap()), [("body", "[1,2]")]);
     }
 }

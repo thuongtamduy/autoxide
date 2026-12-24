@@ -546,6 +546,10 @@ pub(crate) struct UpdatedOidcProvider {
     /// account was locked or recovered.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub configured_by: Option<Option<Uuid>>,
+    /// Present only when `issuer` or `client_id` changed: how many account links to the provider were removed with
+    /// the change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed_links: Option<u64>,
 }
 
 // --- SCIM ---

@@ -180,7 +180,7 @@ async fn xuat_gom_moi_module_roi_xoa_het() {
         assert_eq!(status, StatusCode::OK, "{exported}");
         assert_eq!(
             exported["data"]["modules"],
-            json!({"forms": ["quote request"], "orders": ["order 7"]})
+            json!({"kernel": null, "forms": ["quote request"], "orders": ["order 7"]})
         );
         assert_eq!(exported["data"]["consents"][0]["channel"], "web");
         assert_eq!(exported["data"]["requests"][0]["kind"], "delete", "{exported}");
@@ -196,7 +196,7 @@ async fn xuat_gom_moi_module_roi_xoa_het() {
         let (_, listed) = rest(&app, "GET", &format!("/requests?user_id={id}"), "dpo", None).await;
         assert_eq!(
             listed["data"][0]["evidence"]["subject_erased"],
-            json!({"by": Uuid::from_u128(super::DPO), "modules": ["forms", "orders"]}),
+            json!({"by": Uuid::from_u128(super::DPO), "modules": ["kernel", "forms", "orders"]}),
             "{listed}"
         );
         assert_eq!(listed["data"][0]["status"], "completed");
@@ -351,8 +351,10 @@ async fn so_dien_thoai_ban_ghi_nguoi_va_bo_qua_module() {
         assert_eq!(forms.texts(), BTreeSet::from(["call me", "quote request"]));
         // Event nói rõ module nào đã được hỏi, và lần nào bỏ qua chúng.
         let reached: Vec<Value> = subject_events(&app).await;
-        let asked = json!(["forms", "orders"]);
-        assert_eq!(reached, [asked.clone(), asked.clone(), asked, Value::Null, Value::Null]);
+        // Bản xuất gom theo tên module, lần xoá theo thứ tự đăng ký.
+        let exported = json!(["forms", "kernel", "orders"]);
+        let erased = json!(["kernel", "forms", "orders"]);
+        assert_eq!(reached, [exported.clone(), exported, erased, Value::Null, Value::Null]);
     })
     .await
     .unwrap();

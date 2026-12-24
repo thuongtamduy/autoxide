@@ -218,20 +218,25 @@ fn bad_file(problem: crate::error::FieldError, row: u64) -> Error {
     Error::validation(vec![problem.with_param("row", row)])
 }
 
-/// One CSV cell. Values come from users: a cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return is read
-/// by spreadsheets as a formula (CSV injection), so it gets a `'` in front — also when those characters come after
-/// leading spaces (spreadsheets drop them before looking for a formula); a cell with a comma, a quote or a line break
-/// is quoted.
-pub(crate) fn cell(text: &str) -> String {
-    const TRIGGERS: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];
+/// Whether a spreadsheet would run `text` as a formula once the `'` in front of it are gone: it starts with `=`, `+`,
+/// `-`, `@`, a tab or a carriage return, also after leading spaces (spreadsheets drop them before looking for one).
+//
+// Bỏ qua các dấu `'` ở đầu để thêm và gỡ dấu chặn là hai phép ngược nhau với MỌI chuỗi: chữ vốn đã là `'=x` được thêm
+// một dấu nữa khi ghi, nên lúc đọc gỡ đúng một dấu thì ra lại chính nó.
+fn runs_as_formula(text: &str) -> bool {
+    // Bốn ký tự cuối: dạng toàn khổ của `=`, `+`, `-`, `@` (bảng tính bản tiếng Nhật, Trung đọc như dạng thường).
+    const TRIGGERS: [char; 10] = ['=', '+', '-', '@', '\t', '\r', '＝', '＋', '－', '＠'];
+    let bare = text.trim_start_matches('\'');
     // Bỏ khoảng trắng đầu, kể cả ký tự vô hình không tính là khoảng trắng (U+200B, U+FEFF).
-    let lead = text
+    let lead = bare
         .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{feff}'));
-    let guarded = if text.starts_with(TRIGGERS) || lead.starts_with(TRIGGERS) {
-        format!("'{text}")
-    } else {
-        text.to_owned()
-    };
+    bare.starts_with(TRIGGERS) || lead.starts_with(TRIGGERS)
+}
+
+/// One CSV cell of text. Values come from users: a cell a spreadsheet would run as a formula (CSV injection) gets a `'`
+/// in front; a cell with a comma, a quote or a line break is quoted.
+pub(crate) fn cell(text: &str) -> String {
+    let guarded = if runs_as_formula(text) { format!("'{text}") } else { text.to_owned() };
     if guarded.contains([',', ';', '"', '\n', '\r']) {
         format!("\"{}\"", guarded.replace('"', "\"\""))
     } else {
@@ -239,9 +244,22 @@ pub(crate) fn cell(text: &str) -> String {
     }
 }
 
+/// The text of a cell [`cell`] wrote: without the `'` it put in front of a formula. Any other text is left as it is.
+pub(crate) fn unguarded(text: &str) -> &str {
+    match text.strip_prefix('\'') {
+        Some(rest) if runs_as_formula(rest) => rest,
+        _ => text,
+    }
+}
+
 /// One CSV line of `cells` (each through [`cell`]), ending with CRLF.
 pub(crate) fn line<'a>(cells: impl IntoIterator<Item = &'a str>) -> String {
-    let mut out = cells.into_iter().map(cell).collect::<Vec<_>>().join(",");
+    joined(&cells.into_iter().map(cell).collect::<Vec<_>>())
+}
+
+/// One CSV line of cells already written with [`cell`], or that need no quoting, ending with CRLF.
+pub(crate) fn joined(cells: &[String]) -> String {
+    let mut out = cells.join(",");
     out.push_str("\r\n");
     out
 }

@@ -5,7 +5,7 @@
 #   - mục `pub` mới đi tới được ở bản dựng mặc định mà KHÔNG có ở đây → gate đỏ (luật `stable-surface`): phải làm nó
 #     `pub(crate)`, đưa sang `unstable::` / `host::`, hay thêm vào file này có chủ ý — thêm vào là hứa SemVer;
 #   - dòng không khớp đường công khai nào (gõ sai, mục ổn định bị xoá / đổi tên) → đỏ (luật `stable-surface-list`);
-#   - `cargo xtask semver` so cả bốn crate (kernel, testkit, `autoxide`, `autoxide-files`) với tag trước.
+#   - `cargo xtask semver` so cả năm crate (kernel, testkit, `autoxide`, `autoxide-files`, `autoxide-notifications`) với tag trước.
 #
 # Mỗi dòng một đường đầy đủ; một dòng phủ chính nó và mọi thứ nằm dưới nó (mô-đun, hay hàm / trường / biến thể của một
 # kiểu). Đường do `pub use` tạo ra là đường riêng (`migration::Plan` và `migration::prelude::Plan` đều phải có mặt).
@@ -123,6 +123,18 @@ autoxide_kernel::migration::drop_helper_tables
 autoxide_kernel::migration::DataUpgrade
 autoxide_kernel::migration::UpgradeContext
 
+# ---- tìm chữ ----
+autoxide_kernel::search::fold
+autoxide_kernel::search::normalize
+autoxide_kernel::search::word_key
+autoxide_kernel::search::TextSearch
+autoxide_kernel::search::TextQuery
+autoxide_kernel::search::create_text_index
+autoxide_kernel::search::drop_text_index
+
+# ---- mẫu do khách soạn: biến được dùng (hợp đồng của `autoxide_notifications::api`) ----
+autoxide_kernel::template::Variable
+
 # ---- phân trang, vỏ response ----
 autoxide_kernel::pagination::Page
 autoxide_kernel::pagination::PageQuery
@@ -163,9 +175,30 @@ autoxide_kernel::http::NoContent
 autoxide_kernel::http::Download
 autoxide_kernel::http::Disposition
 autoxide_kernel::http::Redirect
+autoxide_kernel::http::StreamedDownload
+autoxide_kernel::http::RangeRequest
+autoxide_kernel::http::RequestedRange
+autoxide_kernel::http::IsHead
 autoxide_kernel::http::NoStore
 autoxide_kernel::http::PublicCache
 autoxide_kernel::http::Queued
+
+# ---- nhập hàng loạt (`UploadedFiles` của module `files` ở `unstable::imports`) ----
+autoxide_kernel::imports::Importer
+autoxide_kernel::imports::ImportColumn
+autoxide_kernel::imports::ColumnKind
+autoxide_kernel::imports::ImportHandler
+autoxide_kernel::imports::ImportContext
+autoxide_kernel::imports::ImportBatch
+autoxide_kernel::imports::ImportRow
+
+# ---- xuất hàng loạt (kiểu cột dùng chung `imports::ColumnKind`) ----
+autoxide_kernel::exports::Exporter
+autoxide_kernel::exports::ExportColumn
+autoxide_kernel::exports::ExportHandler
+autoxide_kernel::exports::ExportContext
+autoxide_kernel::exports::ExportRow
+autoxide_kernel::exports::ExportValue
 
 # ---- event, job ----
 autoxide_kernel::event::Outbox
@@ -228,6 +261,10 @@ autoxide_kernel::tenancy::TenantSetting
 autoxide_kernel::tenancy::TenantSettings
 autoxide_kernel::tenancy::SettingValue
 autoxide_kernel::tenancy::parsed_setting
+# Bộ kiểm giá trị mới bằng dữ liệu của khách, và payload của event `kernel.setting_changed`.
+autoxide_kernel::tenancy::SettingGuard
+autoxide_kernel::tenancy::ProposedSetting
+autoxide_kernel::tenancy::SettingChanged
 # Link trong thư: token mang khách, tìm khách từ token (`TenantDirectory` ở bản dựng mặc định chỉ có
 # `resolve_link_token`, `link_tenants` và `ensure_writable`; các cửa rộng hơn sau feature `unstable`), link theo tên miền của khách.
 autoxide_kernel::tenancy::link_token
@@ -237,10 +274,26 @@ autoxide_kernel::tenancy::TenantDirectory
 autoxide_kernel::tenancy::LinkTenants
 autoxide_kernel::tenancy::SiteLinks
 
+# Người gọi và phạm vi đơn vị mà kernel đưa cho nguồn tìm kiếm / số liệu tổng quan.
+autoxide_kernel::tenancy::CallerScope
+autoxide_kernel::tenancy::UnitScope
+
+# ---- tìm kiếm chung, số liệu tổng quan ----
+autoxide_kernel::find::FinderSource
+autoxide_kernel::find::Found
+autoxide_kernel::find::SearchQuery
+autoxide_kernel::find::SearchFilter
+autoxide_kernel::find::SearchOp
+autoxide_kernel::figures::FigureSource
+autoxide_kernel::figures::Figure
+autoxide_kernel::figures::FigureValue
+
 # ---- gửi thư, địa chỉ công khai của API ----
 autoxide_kernel::mail::Mailer
 autoxide_kernel::mail::Mail
 autoxide_kernel::mail::MailPriority
+autoxide_kernel::mail::MailRate
+autoxide_kernel::mail::MailRecheck
 autoxide_kernel::mail::MailTemplate
 autoxide_kernel::mail::Rendered
 autoxide_kernel::mail::DELIVERY_FAILED
@@ -347,6 +400,7 @@ autoxide_testkit::module_openapi
 autoxide_testkit::check_openapi_snapshot
 # Đồ giả của hợp đồng ổn định `tenancy::TenantSettings`, `mail::Mailer`.
 autoxide_testkit::FakeTenantSettings
+autoxide_testkit::FakePlans
 autoxide_testkit::FakeMailer
 # Đồ giả của hợp đồng ổn định `access::AccountVerification` và `access::IdentityRecorder`.
 autoxide_testkit::FakeAccountVerification
@@ -371,7 +425,7 @@ autoxide_testkit::mcp::PromptMessage
 # ---- autoxide (thư viện): chỉ `Autoxide` ----
 autoxide::Autoxide
 
-# ---- autoxide-files: hợp đồng Rust của module `files` (ngoại lệ duy nhất trong các crate module, xem
+# ---- autoxide-files: hợp đồng Rust của module `files` (ngoại lệ trong các crate module, cùng `notifications`, xem
 # docs/COMPATIBILITY.md); dòng phủ cả hàm / trường / biến thể bên dưới ----
 autoxide_files::module
 autoxide_files::api::Files
@@ -385,6 +439,30 @@ autoxide_files::api::RecordFiles
 autoxide_files::api::Which
 autoxide_files::api::Stopped
 autoxide_files::api::Shown
+autoxide_files::api::Kept
+autoxide_files::api::Held
+autoxide_files::api::Evidence
 autoxide_files::api::Scanner
 autoxide_files::api::ScanVerdict
 autoxide_files::api::ScanError
+
+# ---- autoxide-notifications: hợp đồng gửi thông báo cho module khác (cùng ngoại lệ với `files`); `testing` sau feature
+# cùng tên ----
+autoxide_notifications::module
+autoxide_notifications::api::Notifier
+autoxide_notifications::api::NotificationKind
+autoxide_notifications::api::NotificationTemplate
+autoxide_notifications::api::Variable
+autoxide_notifications::api::Category
+autoxide_notifications::api::Channel
+autoxide_notifications::api::Notification
+autoxide_notifications::api::Reason
+autoxide_notifications::api::Recipient
+autoxide_notifications::api::HolderGroup
+autoxide_notifications::api::HolderUnits
+autoxide_notifications::api::UnitShare
+autoxide_notifications::api::MAX_UNITS
+autoxide_notifications::api::Outcome
+autoxide_notifications::api::Skipped
+autoxide_notifications::api::SkipReason
+autoxide_notifications::api::testing::FakeNotifier

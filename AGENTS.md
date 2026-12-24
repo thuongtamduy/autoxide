@@ -66,6 +66,10 @@ confirm.
     `how to fix:` line.
 14. **Keep the kernel clean.** Changing how something is done removes the old way in the same change: no parallel paths,
     dead code or temporary bridges. What cannot go yet is in an `xtask/` baseline (shrink only) with the reason.
+15. **Six things every module covers**, or its docs say why it does not need one: MCP tools, AI (each user-entered field
+    declares whether content scanning may read it; ready to use once a tenant turns AI on, and the module works fully
+    while it is off; the core itself calls no AI provider), notifications, file import
+    and export, global search, overview figures. Details: `docs/MODULE_GUIDE.md`, "What every module covers".
 
 ## Before you push
 

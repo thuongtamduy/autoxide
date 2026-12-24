@@ -37,7 +37,7 @@ use crate::privacy::PersonalDataExport;
 mod apis;
 mod contribute;
 pub(crate) mod dormant;
-mod later;
+pub(crate) mod later;
 mod manifest;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod navigation;
@@ -50,6 +50,7 @@ use apis::Apis;
 pub use dormant::DormantContext;
 pub(crate) use dormant::installed;
 pub use later::Later;
+pub(crate) use later::LaterContributions;
 pub(crate) use later::{WeakSlot, stopped};
 pub use manifest::Manifest;
 pub(crate) use registry::ModuleError;
@@ -149,6 +150,7 @@ pub struct StartContext<'a> {
     resources: &'a crate::resource::ResourceDirectory,
     work: &'a crate::ops::work::WorkSources,
     finders: &'a crate::ops::find::FinderSources,
+    figures: &'a crate::ops::figures::FigureSources,
     probes: &'a crate::ops::connections::ConnectionProbes,
     shareables: &'a crate::ops::shares::Shareables,
     resource_events: &'a [crate::resource::ResourceEvent],
@@ -163,9 +165,11 @@ pub struct StartContext<'a> {
     flags: &'a crate::ops::flags::FeatureFlags,
     /// Importers of every module (`Manifest::importers`) and the handlers registered at start.
     imports: &'a crate::ops::imports::ImportRegistry,
+    /// Exporters of every module (`Manifest::exporters`) and the handlers registered at start.
+    exports: &'a crate::ops::exports::ExportRegistry,
     counters:
         &'a mut std::collections::BTreeMap<&'static str, Arc<dyn crate::entitlement::UsageCounter>>,
-    sync_keep: SignedDuration,
+    pub(crate) sync_keep: SignedDuration,
     /// The module's syncable kinds (`UnstableManifest::sync_resources`): a shareable kind that is also one of them
     /// gets a change row when it is shared, so the new subject's device receives it.
     sync_resources: Vec<crate::sync::SyncResource>,
@@ -235,13 +239,27 @@ impl StartContext<'_> {
 
     /// Registers what checks and writes the rows of `importer`, an importer this module declares in
     /// `Manifest::importers` (bulk import of CSV / Excel files, `POST /api/v1/kernel/imports`).
-    #[autoxide_macros::unstable_pub]
     pub fn import_handler<H: crate::ops::imports::ImportHandler>(
         &mut self,
         importer: &crate::ops::imports::Importer,
         handler: Arc<H>,
     ) -> Result<(), Error> {
         self.imports.register(self.module, importer, crate::ops::imports::erase(handler))
+    }
+
+    /// The exporters of every module and their handlers, for the kernel's export service.
+    pub(crate) fn exports(&self) -> crate::ops::exports::ExportRegistry {
+        self.exports.clone()
+    }
+
+    /// Registers what reads the rows of `exporter`, an exporter this module declares in `Manifest::exporters` (bulk
+    /// export to CSV files, `POST /api/v1/kernel/exports`).
+    pub fn export_handler<H: crate::ops::exports::ExportHandler>(
+        &mut self,
+        exporter: &crate::ops::exports::Exporter,
+        handler: Arc<H>,
+    ) -> Result<(), Error> {
+        self.exports.register(self.module, exporter, handler)
     }
 
     /// Registers a real counter for the quota `limit` of this module (the reconciliation job fixes any
@@ -505,6 +523,16 @@ impl StartContext<'_> {
         self.apis.later()
     }
 
+    /// A handle to what each module contributes for `T`, including modules that start AFTER; read it with
+    /// `LaterContributions::of` while serving, not in `start`.
+    #[autoxide_macros::unstable_pub]
+    pub fn later_contributions<T>(&mut self) -> LaterContributions<T>
+    where
+        T: ?Sized + Send + Sync + 'static,
+    {
+        self.apis.later_contributions()
+    }
+
     /// Contributes an implementation for a trait that MANY modules provide, e.g. each SMS
     /// connector module contributes a `dyn SmsSender`:
     /// `context.contribute::<dyn SmsSender>(Arc::new(sender))?`. Unlike [`provide`](Self::provide)
@@ -513,7 +541,9 @@ impl StartContext<'_> {
     ///
     /// It is also the one way to plug into the kernel's extension points: initial data for a new tenant
     /// (`dyn TenantSeed`), sandbox copy (`dyn SandboxCopy`), personal data
-    /// (`dyn PersonalData`, `dyn SubjectData`), data processors (`dyn DataProcessors`), relocation switch hooks (`dyn SwitchHook`),
+    /// (`dyn PersonalData`, `dyn SubjectData`), data processors (`dyn DataProcessors`), checks of a setting's
+    /// new value (`dyn SettingGuard`), relocation switch hooks (`dyn SwitchHook`),
+    /// the answer to "is this queued mail still wanted" (`dyn MailRecheck`),
     /// work inbox, find and connection probes — see the table in the `module::contribute` source,
     /// and `docs/MODULE_GUIDE.md`.
     ///

@@ -2,7 +2,7 @@
 
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
-use autoxide_kernel::unstable::search::{create_text_index, drop_text_index};
+use autoxide_kernel::search::{create_text_index, drop_text_index};
 
 const MODULE: &str = "organizations";
 

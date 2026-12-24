@@ -24,7 +24,7 @@ use serde_json::json;
 
 use super::mailbox::{HeldChannel, HeldMessage, HeldReason, hold_back, hold_back_in};
 use crate::error::Error;
-use crate::mail::{Mail, Mailer};
+use crate::mail::{Mail, MailRate, Mailer};
 use crate::push::{
     DeviceToken, MobilePushSender, PushContent, PushDelivery, WebPushSender, WebPushSubscription,
 };
@@ -332,6 +332,11 @@ impl Mailer for GuardedMailer {
             return self.inner.send_in(transaction, tenant, mail).await;
         }
         hold_back_in(transaction, tenant, held_mail(mail)).await
+    }
+
+    // Sandbox theo cùng hạn mức với khách thật: module chia đợt thư như nhau ở cả hai.
+    async fn rate(&self, tenant: &TenantContext) -> Result<MailRate, Error> {
+        self.inner.rate(tenant).await
     }
 }
 

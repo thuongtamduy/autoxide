@@ -9,17 +9,28 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::ParseError;
 use super::format;
 
-/// A calendar date (`2026-11-21`). Replaces `chrono::NaiveDate`.
+/// A calendar date (`2026-11-21`), from 0001-01-01 to 9999-12-31. Replaces `chrono::NaiveDate`.
+///
+/// Every `Date` can be written to a column and read back unchanged on SQLite and Postgres: a day outside that range
+/// cannot be built (the constructors and the calendar arithmetic return `None` or an error).
 ///
 /// JSON and database column (`schema::date`): `YYYY-MM-DD`, as before. Calendar arithmetic (add days,
 /// weekday, start of month…) goes through `Date::to_jiff` and wraps back with `From`.
+//
+// Chặn ở lúc DỰNG giá trị, không ở lúc ghi: Postgres không có năm 0, SQLite ghi được năm âm mà đọc lại lỗi, và
+// đường ghi (SeaORM) không trả lỗi được từ phép đổi giá trị. Giá trị không tồn tại thì mọi đường ghi đều an toàn.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Date(civil::Date);
 
 impl Date {
-    /// A date from year, month (1–12), day (1–31); `None` when no such date exists.
+    /// A date from year (1–9999), month (1–12), day (1–31); `None` when no such date exists.
     pub fn new(year: i16, month: i8, day: i8) -> Option<Self> {
-        civil::Date::new(year, month, day).ok().map(Date)
+        civil::Date::new(year, month, day).ok().and_then(Date::from_civil)
+    }
+
+    /// `None` before year 1 (`jiff` itself stops at year 9999).
+    pub(super) fn from_civil(date: civil::Date) -> Option<Self> {
+        (date.year() >= 1).then_some(Date(date))
     }
 
     pub(crate) fn to_jiff(self) -> civil::Date {
@@ -41,8 +52,9 @@ impl Date {
     /// Parses with a `strptime` pattern (`%Y-%m-%d`, `%d/%m/%Y`…) like `chrono::NaiveDate::parse_from_str`.
     pub fn parse_from_str(input: &str, pattern: &str) -> Result<Self, ParseError> {
         civil::Date::strptime(pattern, input)
-            .map(Date)
-            .map_err(|_| ParseError::new(input, "a date in the expected format"))
+            .ok()
+            .and_then(Date::from_civil)
+            .ok_or_else(|| ParseError::new(input, "a date in the expected format"))
     }
 
     /// Today in UTC.
@@ -66,9 +78,10 @@ impl Date {
         self.0.day_of_year()
     }
 
-    /// Adds `days` days (negative: subtract); `None` when it falls outside year ±9999.
+    /// Adds `days` days (negative: subtract); `None` when it falls outside years 0001 to 9999.
     pub fn checked_add_days(self, days: i64) -> Option<Self> {
-        self.0.checked_add(jiff::Span::new().try_days(days).ok()?).ok().map(Date)
+        let span = jiff::Span::new().try_days(days).ok()?;
+        self.0.checked_add(span).ok().and_then(Date::from_civil)
     }
 
     /// Subtracts `days` days.
@@ -79,7 +92,8 @@ impl Date {
     /// Adds `months` months (negative: subtract). A day that does not exist in the target month becomes the
     /// last day of the month (31/1 + 1 month = 28 or 29/2), like `chrono::NaiveDate::checked_add_months`.
     pub fn checked_add_months(self, months: i32) -> Option<Self> {
-        self.0.checked_add(jiff::Span::new().try_months(months).ok()?).ok().map(Date)
+        let span = jiff::Span::new().try_months(months).ok()?;
+        self.0.checked_add(span).ok().and_then(Date::from_civil)
     }
 
     /// The next day.
@@ -89,7 +103,7 @@ impl Date {
 
     /// The previous day.
     pub fn pred(self) -> Option<Self> {
-        self.0.yesterday().ok().map(Date)
+        self.0.yesterday().ok().and_then(Date::from_civil)
     }
 
     /// Number of days from `earlier` to `self` (negative when `earlier` is later).
@@ -107,22 +121,22 @@ impl Date {
         Date(self.0.last_of_month())
     }
 
-    /// 00:00 of this date in UTC. Dates at the calendar limits (9999-12-31, -9999-01-01) have no
-    /// representable instant: clamped to [`Timestamp::MAX`](super::Timestamp::MAX) /
-    /// [`MIN`](super::Timestamp::MIN), so "before / after this date" comparisons still go the right way.
+    /// 00:00 of this date in UTC. 9999-12-31 is past the last instant a [`Timestamp`](super::Timestamp) holds:
+    /// clamped to [`Timestamp::MAX`](super::Timestamp::MAX), so "before / after this date" comparisons still go the
+    /// right way.
     pub fn start_of_day_utc(self) -> super::Timestamp {
-        match self.0.to_zoned_datetime(jiff::tz::TimeZone::UTC) {
-            Ok(zoned) => super::Timestamp::exact(zoned.timestamp()),
-            Err(_) if self.0.year() > 0 => super::Timestamp::MAX,
-            Err(_) => super::Timestamp::MIN,
-        }
+        self.0
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .ok()
+            .and_then(|zoned| super::Timestamp::checked(zoned.timestamp()))
+            .unwrap_or(super::Timestamp::MAX)
     }
 
     /// The instant this date starts in time zone `zone` (a day where daylight saving starts at 01:00 gives
-    /// that time).
+    /// that time). `None` when that instant is outside the range of [`Timestamp`](super::Timestamp).
     pub fn start_of_day_in(self, zone: &impl super::Zone) -> Option<super::Timestamp> {
         let zoned = self.0.to_zoned_datetime(zone.jiff_zone().clone()).ok()?;
-        zoned.start_of_day().ok().map(|start| super::Timestamp::exact(start.timestamp()))
+        zoned.start_of_day().ok().and_then(|start| super::Timestamp::checked(start.timestamp()))
     }
 
     /// Formats with a `strftime` pattern (`%d/%m/%Y`, `%Y%m%d`…). A bad pattern (a coding error) gives an
@@ -140,8 +154,9 @@ impl Default for Date {
 }
 
 impl From<civil::Date> for Date {
+    /// A day before year 1 becomes 0001-01-01.
     fn from(value: civil::Date) -> Self {
-        Date(value)
+        Date::from_civil(value).unwrap_or(Date(civil::Date::constant(1, 1, 1)))
     }
 }
 
@@ -170,8 +185,7 @@ impl FromStr for Date {
     /// keep the same dates.
     fn from_str(input: &str) -> Result<Self, ParseError> {
         format::parse_date(input)
-            .filter(|date| date.year() >= 1)
-            .map(Date)
+            .and_then(Date::from_civil)
             .ok_or_else(|| ParseError::new(input, "a date (YYYY-MM-DD, year 0001 to 9999)"))
     }
 }

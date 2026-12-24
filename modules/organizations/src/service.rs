@@ -19,9 +19,9 @@ use autoxide_kernel::db::{Col, Queries, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::search::{TextSearch, word_key};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::search::{TextSearch, word_key};
 use autoxide_kernel::unstable::tenancy::root_immutable;
 
 use uuid::Uuid;

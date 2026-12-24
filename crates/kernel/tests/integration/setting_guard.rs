@@ -1,4 +1,4 @@
-//! Bộ kiểm cài đặt cấp khách có ngữ cảnh khách (`SettingSystem::guard`): chạy ở mọi lần đặt / gỡ qua REST và MCP,
+//! Bộ kiểm cài đặt cấp khách có ngữ cảnh khách (`contribute::<dyn SettingGuard>`): chạy ở mọi lần đặt / gỡ qua REST và MCP,
 //! nhận đúng khách và giá trị (gỡ: `None`), từ chối thì lỗi của module tới người gọi nguyên vẹn và không lưu gì.
 //! Chạy trên SQLite và Postgres.
 
@@ -8,8 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::tenancy::{TenantContext, TenantSetting};
-use autoxide_kernel::unstable::tenancy::{SettingGuard, SettingSystem};
+use autoxide_kernel::tenancy::{ProposedSetting, SettingGuard, TenantContext, TenantSetting};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
@@ -24,16 +23,42 @@ struct Guard(Calls);
 
 #[async_trait::async_trait]
 impl SettingGuard for Guard {
+    fn settings(&self) -> Vec<&'static str> {
+        vec![STRICT.name()]
+    }
+
     async fn check(
         &self,
         _: &autoxide_kernel::db::TenantTx,
         tenant: &TenantContext,
-        value: Option<&str>,
+        proposed: &ProposedSetting<'_>,
     ) -> Result<(), Error> {
+        assert_eq!((proposed.name(), proposed.unit()), (STRICT.name(), None));
+        let value = proposed.text();
+        assert_eq!(proposed.is_removal(), value.is_none());
         self.0.lock().unwrap().push((tenant.id().as_uuid(), value.map(str::to_owned)));
         if value == Some("on") {
             return Err(Error::conflict("guardz.not_ready", "Not ready for strict mode."));
         }
+        Ok(())
+    }
+}
+
+/// Bộ kiểm cho cài đặt module không khai.
+struct Stray(&'static str);
+
+#[async_trait::async_trait]
+impl SettingGuard for Stray {
+    fn settings(&self) -> Vec<&'static str> {
+        vec![self.0]
+    }
+
+    async fn check(
+        &self,
+        _: &autoxide_kernel::db::TenantTx,
+        _: &TenantContext,
+        _: &ProposedSetting<'_>,
+    ) -> Result<(), Error> {
         Ok(())
     }
 }
@@ -46,11 +71,11 @@ impl Module for Guardz {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let system = context.require::<SettingSystem>()?;
-        system.guard(STRICT.name(), Arc::new(Guard(self.0.clone())))?;
-        // Tên chưa khai: khởi động báo lỗi.
-        assert!(system.guard("guardz.unknown", Arc::new(Guard(self.0.clone()))).is_err());
-        Ok(())
+        // Tên chưa khai, hay cài đặt của module khác (kernel): khởi động báo lỗi.
+        for stray in ["guardz.unknown", "kernel.public_url"] {
+            assert!(context.contribute::<dyn SettingGuard>(Arc::new(Stray(stray))).is_err());
+        }
+        context.contribute::<dyn SettingGuard>(Arc::new(Guard(self.0.clone())))
     }
 }
 
@@ -139,26 +164,23 @@ async fn bo_kiem_cai_dat_nhan_khach_va_gia_tri() {
 const FIRST: TenantSetting = TenantSetting::new("guardx.first", "First of two exclusive modes.");
 const SECOND: TenantSetting = TenantSetting::new("guardx.second", "Second of two exclusive modes.");
 
-/// Bật `name` bị từ chối khi cài đặt kia (`other`) đang bật — đọc thẳng giá trị đã lưu trong transaction ghi.
-struct Exclusive(&'static str);
+/// Bật một trong hai bị từ chối khi cài đặt kia đang bật — `other` đọc giá trị đã lưu trong transaction ghi.
+struct Exclusive;
 
 #[async_trait::async_trait]
 impl SettingGuard for Exclusive {
+    fn settings(&self) -> Vec<&'static str> {
+        vec![FIRST.name(), SECOND.name()]
+    }
+
     async fn check(
         &self,
-        transaction: &autoxide_kernel::db::TenantTx,
+        _: &autoxide_kernel::db::TenantTx,
         _: &TenantContext,
-        value: Option<&str>,
+        proposed: &ProposedSetting<'_>,
     ) -> Result<(), Error> {
-        use autoxide_kernel::unstable::db::SqlQueries as _;
-        if value != Some("on") {
-            return Ok(());
-        }
-        let sql =
-            "SELECT value FROM kernel_tenant_settings WHERE tenant_id = :tenant AND name = :name";
-        let rows: Vec<(String,)> =
-            transaction.sql(sql).bind("name", self.0.to_owned()).all().await?;
-        if rows.iter().any(|(value,)| value == "on") {
+        let other = if proposed.name() == FIRST.name() { SECOND } else { FIRST };
+        if proposed.text() == Some("on") && proposed.other(&other) == Some("on") {
             return Err(Error::conflict("guardx.exclusive", "The other mode is on."));
         }
         Ok(())
@@ -173,9 +195,7 @@ impl Module for Guardx {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let system = context.require::<SettingSystem>()?;
-        system.guard(FIRST.name(), Arc::new(Exclusive(SECOND.name())))?;
-        system.guard(SECOND.name(), Arc::new(Exclusive(FIRST.name())))
+        context.contribute::<dyn SettingGuard>(Arc::new(Exclusive))
     }
 }
 

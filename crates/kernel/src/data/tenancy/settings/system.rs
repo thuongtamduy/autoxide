@@ -25,6 +25,7 @@ use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use serde_json::Value;
 
 use super::SettingsService;
+use super::guard::{Proposed, ProposedSetting, TIME_LIMIT, in_time};
 use crate::error::{Error, FieldError};
 use crate::tenancy::{
     OrgId, OrgSettingCatalog, OrgTree, TenantContext, TenantId, nearest, root_of,
@@ -131,7 +132,7 @@ pub(super) struct Tree {
     catalog: OnceLock<OrgSettingCatalog>,
     store: OnceLock<Arc<dyn OrgSettingStore>>,
     rules: RwLock<Vec<Arc<SettingRule>>>,
-    /// Checks with the tenant's data, by per-tenant setting name ([`super::SettingGuard`]).
+    /// Checks with the tenant's data, by setting name or key ([`super::SettingGuard`]).
     guards: RwLock<HashMap<&'static str, Vec<Arc<dyn super::SettingGuard>>>>,
     // `Mutex` chuẩn: chỉ giữ trong vài phép tính, không qua `.await`.
     cache: Mutex<HashMap<TenantId, (Instant, Arc<TreeEntry>)>>,
@@ -174,9 +175,13 @@ impl std::fmt::Debug for SettingSystem {
     }
 }
 
-/// Name of the per-tenant lock taken before cross-checked settings are saved.
-fn lock_name(tenant: TenantId) -> String {
-    format!("kernel.settings:{tenant}")
+/// Takes the per-tenant lock every save of a setting takes, until `transaction` ends.
+pub(super) async fn lock(
+    transaction: &impl crate::db::Executor,
+    tenant: &TenantContext,
+) -> Result<(), Error> {
+    let name = format!("kernel.settings:{}", tenant.id());
+    Ok(crate::rows::lock_key(&crate::db::Via::of(transaction), &name).await?)
 }
 
 impl SettingSystem {
@@ -214,20 +219,40 @@ impl SettingSystem {
         Ok(())
     }
 
-    /// Registers `guard` for per-tenant setting `name` (in `start`): see [`SettingGuard`](super::SettingGuard).
-    /// `name` must be a declared per-tenant setting (`Manifest::tenant_settings`), normally the calling module's own;
-    /// several guards of one setting all run, in registration order.
-    pub fn guard(
+    /// Registers `guard` of `module` for the settings it names (`StartContext::contribute`): each must be declared by
+    /// that module, in either scope. Several guards of one setting all run, in registration order.
+    pub(crate) fn register(
         &self,
-        name: &'static str,
+        module: &'static str,
         guard: Arc<dyn super::SettingGuard>,
     ) -> Result<(), Error> {
-        self.0.catalog.find(name).map_err(|_| {
-            Error::internal(format!("setting guard for `{name}`, which no module declares"))
-        })?;
-        let mut guards = self.0.tree.guards.write().unwrap_or_else(PoisonError::into_inner);
-        guards.entry(name).or_default().push(guard);
+        let catalog = self.0.tree.catalog();
+        for name in guard.settings() {
+            let own = name.strip_prefix(module).is_some_and(|rest| rest.starts_with('.'));
+            if !own || (self.0.catalog.find(name).is_err() && catalog.get(name).is_none()) {
+                return Err(Error::internal(format!(
+                    "module `{module}` contributes a setting guard for `{name}`, which it does not declare \
+                     (`Manifest::tenant_settings`, `Manifest::org_settings`)"
+                )));
+            }
+            let mut guards = self.0.tree.guards.write().unwrap_or_else(PoisonError::into_inner);
+            guards.entry(name).or_default().push(guard.clone());
+        }
         Ok(())
+    }
+
+    /// Runs the guards ([`SettingGuard`](super::SettingGuard)) of per-unit setting `key` before unit `unit` sets it to
+    /// `value` (`None`: removes it): the module that stores the values calls it in its write transaction, after
+    /// [`lock`](Self::lock), on every save made by a person or a program.
+    pub async fn check_org_guards(
+        &self,
+        transaction: &crate::db::TenantTx,
+        tenant: &TenantContext,
+        unit: OrgId,
+        key: &str,
+        value: Option<&Value>,
+    ) -> Result<(), Error> {
+        self.0.run_guards(transaction, tenant, key, Proposed::Unit(unit, value)).await
     }
 
     /// Whether saving `key` runs a cross-check (then the saver calls [`lock`](Self::lock) and
@@ -246,8 +271,7 @@ impl SettingSystem {
         transaction: &impl crate::db::Executor,
         tenant: &TenantContext,
     ) -> Result<(), Error> {
-        let via = crate::db::Via::of(transaction);
-        Ok(crate::rows::lock_key(&via, &lock_name(tenant.id())).await?)
+        lock(transaction, tenant).await
     }
 
     /// Runs the cross-checks of per-node setting `key` before node `node` sets it to `value` (`None`: removes it).
@@ -486,8 +510,31 @@ fn run(
 }
 
 impl SettingsService {
-    /// Runs the cross-checks of per-tenant setting `name` inside `transaction` before it is set to `value`
-    /// (`None`: removed). Takes the per-tenant lock first, so two saves cannot both pass a rule.
+    /// Runs every guard of setting `name` on `value`, in a bounded time.
+    async fn run_guards(
+        &self,
+        transaction: &crate::db::TenantTx,
+        tenant: &TenantContext,
+        name: &str,
+        value: Proposed<'_>,
+    ) -> Result<(), Error> {
+        let guards = self.tree.guards_for(name);
+        if guards.is_empty() {
+            return Ok(());
+        }
+        in_time(TIME_LIMIT, async {
+            let others = plain_values(&crate::db::Via::of(transaction), tenant).await?;
+            let proposed = ProposedSetting::new(name, value, &others);
+            for guard in &guards {
+                guard.check(transaction, tenant, &proposed).await?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Runs the guards and cross-checks of per-tenant setting `setting` inside `transaction` before it is set to `value`
+    /// (`None`: removed). The caller holds the per-tenant lock ([`lock`]), so two saves cannot both pass a rule.
     pub(super) async fn check_tenant_change(
         &self,
         transaction: &crate::db::TenantTx,
@@ -496,15 +543,8 @@ impl SettingsService {
         value: Option<&str>,
     ) -> Result<(), Error> {
         let rules = self.tree.rules_for(setting.name);
-        let guards = self.tree.guards_for(setting.name);
-        if rules.is_empty() && guards.is_empty() {
-            return Ok(());
-        }
-        crate::rows::lock_key(&crate::db::Via::of(transaction), &lock_name(tenant.id())).await?;
         // Bộ kiểm của module (đọc dữ liệu của khách) chạy sau khoá, trong cùng transaction ghi.
-        for guard in guards {
-            guard.check(transaction, tenant, value).await?;
-        }
+        self.run_guards(transaction, tenant, setting.name, Proposed::Tenant(value)).await?;
         if rules.is_empty() {
             return Ok(());
         }

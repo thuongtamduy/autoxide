@@ -105,7 +105,8 @@ async fn restore_file(
 
 /// Delete a file in the trash for good.
 ///
-/// Its content is deleted too and the storage quota freed; it cannot be restored afterwards.
+/// Its content is deleted too and the storage quota freed; it cannot be restored afterwards. A copy a module holds as
+/// evidence (a reported picture) stays, for that module only, until its date.
 /// Requires `files.upload` for your own files, `files.manage` for anyone's. A file that is not
 /// in the trash answers 404: delete it first. An AI agent's call waits for a person's approval
 /// (202).
@@ -121,7 +122,7 @@ async fn restore_file(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id in the trash that you may see; code `files.file_not_found`.", body = Problem),
-        (status = 409, description = "The file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`.", body = Problem),
+        (status = 409, description = "A record of a module must keep the file; code `files.file_kept`. Or the file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`.", body = Problem),
     )
 )]
 async fn purge_file(
@@ -168,8 +169,8 @@ pub(crate) fn tools(service: &Arc<FileService>) -> Vec<Tool> {
         .or_requires(FILES_MANAGE),
         Tool::new(
             "purge_file",
-            "Delete a file in the trash for good, with its content; it cannot be restored. Same access as \
-             `get_file`.",
+            "Delete a file in the trash for good, with its content; it cannot be restored. Refused with \
+             `files.file_kept` while a record must keep the file. Same access as `get_file`.",
             move |tenant: TenantContext, principal: Principal, input: FileId| {
                 let service = purge.clone();
                 async move {

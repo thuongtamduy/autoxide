@@ -134,6 +134,8 @@ pub struct Principal {
     /// An agent's command a person approved (approval layer): the approver confirmed it was them, so the command's
     /// own re-confirmation ([`Principal::require_fresh`]) does not refuse the agent's credential.
     approved: bool,
+    /// The call came through the MCP endpoint ([`Principal::via_mcp`]); set by the kernel's MCP layer only.
+    via_mcp: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,6 +220,7 @@ impl Principal {
             unconfirmed: false,
             session: None,
             approved: false,
+            via_mcp: false,
         }
     }
 
@@ -440,6 +443,38 @@ impl Principal {
         }
     }
 
+    /// The branches the caller reaches through a `subtree` grant or their unit fence, the whole tenant left out: what
+    /// they reach there also changes when a unit is moved, with no change to the grants.
+    pub(crate) fn branches(&self) -> Vec<OrgId> {
+        let granted = match &self.grants {
+            Grants::All => Vec::new(),
+            Grants::Only(map) => map
+                .values()
+                .flatten()
+                .filter(|grant| grant.scope == Scope::Subtree)
+                .map(|grant| grant.org)
+                .collect(),
+        };
+        let root = root_of(self.tenant);
+        let mut branches: Vec<OrgId> =
+            granted.into_iter().chain(self.fence).filter(|org| *org != root).collect();
+        branches.sort_by_key(OrgId::as_uuid);
+        branches.dedup();
+        branches
+    }
+
+    /// Whether this caller, narrowed from `other`, lost nothing of it: every grant, the fences, the roles of record shares.
+    pub(super) fn covers_grants_of(&self, other: &Principal) -> bool {
+        let grants = match (&self.grants, &other.grants) {
+            (Grants::All, _) => true,
+            (Grants::Only(_), Grants::All) => false,
+            (Grants::Only(mine), Grants::Only(theirs)) => theirs.iter().all(|(name, list)| {
+                mine.get(name).is_some_and(|kept| list.iter().all(|grant| kept.contains(grant)))
+            }),
+        };
+        grants && self.fence == other.fence && self.keeps_shares_of(other)
+    }
+
     /// Whether the caller works at node `org`: any grant (any permission) at depth
     /// `tenant`, or `unit` / `subtree` covering that node, and `org` inside the fence of a node-bound API key. Used
     /// when the caller names a node for something not tied to one particular permission (e.g. a node-bound API key).
@@ -541,6 +576,24 @@ impl Principal {
     /// ID of the API key if the request arrived with an API key.
     pub fn api_key_id(&self) -> Option<Uuid> {
         self.api_key
+    }
+
+    /// Marks that the call came through the MCP endpoint (its authentication layer).
+    // Chỉ `pub(crate)`: module không tự đặt, client không có header hay tham số nào chạm tới; không có hàm bỏ dấu.
+    #[must_use]
+    pub(crate) fn through_mcp(mut self) -> Self {
+        self.via_mcp = true;
+        self
+    }
+
+    /// Whether the call came through the MCP endpoint: a tool of any module (the kernel's `create_import` included),
+    /// a resource or a prompt, or work running later from the snapshot of such a call. An AI agent or an MCP client
+    /// made it, whatever the credential: a person's own session calling a tool is [`ActorKind::Human`] here and
+    /// `via_mcp`. Set by the kernel; a client can neither claim nor drop it. `false` for REST and GraphQL, so an
+    /// agent calling those is told by [`actor_kind`](Self::actor_kind): ask both to know that a person acted
+    /// directly.
+    pub fn via_mcp(&self) -> bool {
+        self.via_mcp
     }
 
     /// Marks that the request arrived with the sign-in session `id` (the authenticating module attaches it).

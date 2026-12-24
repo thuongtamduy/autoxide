@@ -13,6 +13,7 @@ use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::OrgId;
 use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
+use autoxide_kernel::unstable::entitlement::Entitlements;
 use autoxide_kernel::unstable::http::Extras;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_kernel::unstable::module::Modules;
@@ -20,8 +21,11 @@ use autoxide_kernel::unstable::tenancy::TenantDomains;
 use autoxide_kernel::unstable::tenancy::{
     NewTenant, PlacementKind, TenancyConfig, TenancyMode, TenantAdmin,
 };
+use sea_orm::ConnectionTrait as _;
+use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use uuid::Uuid;
 
+use crate::FakePlans;
 use crate::dns::FakeDns;
 
 use super::{Provision, ScratchDir, TestApp, TestAppBuilder, TestAppError, fail};
@@ -179,8 +183,23 @@ impl<'a> TestAppBuilder<'a> {
     /// real way — add, set the TXT record on `FakeDns`, verify. Turns on multi-tenant mode.
     pub fn domain(mut self, slug: &str, domain: &str) -> Self {
         self.multi = true;
-        self.domains.push((slug.to_owned(), domain.to_owned()));
+        self.domains.push((slug.to_owned(), domain.to_owned(), None));
         self
+    }
+
+    /// Like [`domain`](Self::domain), with the domain attached to organization unit `org`, so `RequestDomain::org`
+    /// answers `org` for a request to it. The unit is NOT checked against the organization tree (no module that keeps
+    /// one is needed): pass the id of a unit the test creates, or any id when only the domain's side matters.
+    pub fn domain_on(mut self, slug: &str, domain: &str, org: OrgId) -> Self {
+        self.multi = true;
+        self.domains.push((slug.to_owned(), domain.to_owned(), Some(org)));
+        self
+    }
+
+    /// Takes the tenants' plans from `plans` instead of the kernel's, so the test can put a tenant in read-only — see
+    /// [`FakePlans`].
+    pub fn plans(self, plans: &FakePlans) -> Self {
+        self.provide::<dyn Entitlements>(Arc::new(plans.clone()))
     }
 
     /// Runs every migration on the test's empty database, without copying the migrated template database
@@ -337,7 +356,7 @@ impl<'a> TestAppBuilder<'a> {
             let domains = modules
                 .api::<TenantDomains>()
                 .ok_or_else(|| fail("domains", "the kernel did not start its domain service"))?;
-            for (slug, domain) in &self.domains {
+            for (slug, domain, org) in &self.domains {
                 let tenant = registry.tenant_by_slug(slug).await.map_err(|e| fail("domain", e))?;
                 let actor = autoxide_kernel::event::Actor::system;
                 let added =
@@ -349,6 +368,18 @@ impl<'a> TestAppBuilder<'a> {
                     .map_err(|e| fail("domain", e))?;
                 if verified.status != "verified" {
                     return Err(fail("domain", format!("`{domain}` was not verified")));
+                }
+                // Ghi thẳng cột thay vì `assign_org`: lệnh đó hỏi cây tổ chức của một module, còn nút của test chỉ
+                // được tạo SAU khi app dựng xong.
+                if let Some(org) = org {
+                    let update = Query::update()
+                        .table(Alias::new("kernel_tenant_domains"))
+                        .value(Alias::new("org_id"), org.as_uuid())
+                        .and_where(Expr::col(Alias::new("id")).eq(added.id))
+                        .to_owned();
+                    let control = registry.control().write();
+                    control.execute(&update).await.map_err(|e| fail("domain_on", e))?;
+                    registry.invalidate_domain(&verified.domain);
                 }
             }
         }

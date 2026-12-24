@@ -482,3 +482,128 @@ async fn khoa_chi_duy_nhat_trong_mot_khach_khong_ghi_sang_khach_khac() {
     .await
     .unwrap();
 }
+
+/// Dòng thêm mới, chỉ các cột bắt buộc.
+#[derive(Record, Debug, Clone)]
+#[record(table = "kernel_fill_item", scope = tenant)]
+struct NewItem {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: TenantKey,
+    title: String,
+    rank: i64,
+    small: i32,
+    flag: bool,
+    note: Option<String>,
+}
+
+/// Thêm một dòng cho mỗi dòng có sẵn, giữ khách của dòng gốc (`title_folded` để database điền mặc định).
+struct CopyItems {
+    /// Thêm một dòng trùng khoá ở cuối: cả bước phải hỏng.
+    clash: bool,
+    added: Arc<AtomicU64>,
+}
+
+#[autoxide_kernel::async_trait]
+impl DataStep for CopyItems {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        assert_eq!(db.insert_many(Vec::<NewItem>::new()).await?, 0);
+        let rows = db.find::<Fill>().order_asc(Fill::ID).all().await?;
+        let copy = |row: &Fill, id: Uuid| NewItem {
+            id,
+            tenant_id: row.tenant_id,
+            title: format!("{} bis", row.title),
+            rank: -1,
+            small: row.small,
+            flag: true,
+            note: None,
+        };
+        let mut copies: Vec<NewItem> = rows
+            .iter()
+            .map(|row| copy(row, Uuid::from_u128(row.id.as_u128() + (1 << 100))))
+            .collect();
+        if self.clash {
+            copies.push(copy(&rows[0], rows[0].id));
+        }
+        self.added.store(db.insert_many(copies).await?, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+struct CopyMigration {
+    clash: bool,
+    added: Arc<AtomicU64>,
+}
+
+impl Migration for CopyMigration {
+    fn name(&self) -> &'static str {
+        "m0002_copy_items"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.data(CopyItems { clash: self.clash, added: Arc::clone(&self.added) });
+    }
+
+    fn down(&self, _plan: &mut Plan) {}
+}
+
+#[tokio::test]
+async fn insert_many_them_dong_bang_record_giu_khach_va_go_het_khi_trung_khoa() {
+    // Hơn 10 000 giá trị (7 cột × 1 700 dòng): kernel phải chia nhiều câu, và lỗi ở câu cuối gỡ cả câu trước.
+    const SEEDED: u128 = 1_700;
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        let up = async |clash: bool, added: &Arc<AtomicU64>| {
+            let copy = CopyMigration { clash, added: Arc::clone(added) };
+            Migrator::new(vec![ModuleMigrations::new(
+                "fill",
+                vec![Box::new(CreateItems), Box::new(copy)],
+            )])
+            .unwrap()
+            .up(&db)
+            .await
+        };
+        Migrator::new(vec![ModuleMigrations::new("fill", vec![Box::new(CreateItems)])])
+            .unwrap()
+            .up(&db)
+            .await
+            .unwrap();
+        let tx = all_tenants(&db).begin_write().await.unwrap();
+        let seeded = (1..=SEEDED).map(|n| Item {
+            id: Uuid::from_u128(n),
+            tenant_id: if n % 2 == 0 { tenant_a() } else { tenant_b() },
+            title: format!("item {n}"),
+            title_folded: "seeded".to_owned(),
+            rank: 0,
+            small: i32::try_from(n).unwrap(),
+            flag: false,
+            note: None,
+            ref_id: None,
+            seen_at: None,
+        });
+        tx.insert_many(seeded).exec().await.unwrap();
+        tx.commit().await.unwrap();
+        let count = async || all_tenants(&db).read().find::<Item>().count().await.unwrap();
+
+        let added = Arc::new(AtomicU64::new(0));
+        assert!(up(true, &added).await.is_err());
+        assert_eq!(added.load(Ordering::SeqCst), 0);
+        assert_eq!(count().await, 1_700, "không dòng nào ở lại sau lỗi");
+
+        up(false, &added).await.unwrap();
+        assert_eq!(added.load(Ordering::SeqCst), 1_700);
+        assert_eq!(count().await, 3_400);
+        for (tenant, parity) in [(tenant_a(), 0), (tenant_b(), 1)] {
+            let read = all_tenants(&db).read();
+            let copies = read.find::<Item>().filter(Item::RANK.eq(-1)).all().await.unwrap();
+            let copies: Vec<Item> =
+                copies.into_iter().filter(|row| row.tenant_id == tenant).collect();
+            assert_eq!(copies.len(), 850);
+            assert!(copies.iter().all(|row| row.small % 2 == parity
+                && row.title == format!("item {} bis", row.small)
+                && row.title_folded.is_empty()));
+        }
+    })
+    .await
+    .unwrap();
+}

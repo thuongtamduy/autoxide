@@ -19,19 +19,98 @@ use crate::user::entity::UserRow;
 const BARE: u64 = 31_337;
 
 /// Bộ sinh số giả ngẫu nhiên có hạt cố định (xorshift): test lặp lại được, không cần thư viện.
-struct Seeded(u64);
+pub(super) struct Seeded(pub u64);
 
 impl Seeded {
-    fn next(&mut self, below: usize) -> usize {
+    pub(super) fn next(&mut self, below: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         (self.0 % below as u64) as usize
     }
 
-    fn chance(&mut self, percent: usize) -> bool {
+    pub(super) fn chance(&mut self, percent: usize) -> bool {
         self.next(100) < percent
     }
+}
+
+/// Role, người dùng, membership, kích hoạt, MFA sinh ngẫu nhiên trên cây `units` (gốc đầu). Trả mọi người đã tạo.
+pub(super) async fn random_people(
+    tenant: &TenantContext,
+    random: &mut Seeded,
+    units: &[OrgId],
+) -> Vec<Uuid> {
+    let scopes = ["own", "unit", "subtree", "tenant", "deny", "odd"];
+    // Role toàn quyền chỉ có dòng cấm: luôn có trong mỗi lượt (sinh ngẫu nhiên hiếm khi ra).
+    let deny_only = RoleSpec { rules: &[("notes.read", "deny")], mfa: false, all: true };
+    let mut roles = vec![make_role(tenant, deny_only).await];
+    for _ in 0..6 {
+        let mut rules = Vec::new();
+        for permission in ["notes.read", "notes.write", "auth.users.read"] {
+            if random.chance(60) {
+                rules.push((permission, scopes[random.next(scopes.len())]));
+            }
+        }
+        let spec = RoleSpec { rules: &rules, mfa: random.chance(25), all: random.chance(10) };
+        roles.push(make_role(tenant, spec).await);
+    }
+    let now = Timestamp::now();
+    let hour = Duration::from_hours(1);
+    let mut users = Vec::new();
+    for _ in 0..12 {
+        let realm = if random.chance(10) { "end_user" } else { "staff" };
+        let kind = if random.chance(15) { "service" } else { "person" };
+        let user = make_user(tenant, realm, kind, random.chance(10)).await;
+        match random.next(4) {
+            0 => second_factor(tenant, user, "totp").await,
+            1 => second_factor(tenant, user, "unconfirmed").await,
+            2 => second_factor(tenant, user, "passkey").await,
+            _ => {}
+        }
+        let mut held = BTreeSet::new();
+        for _ in 0..random.next(4) {
+            let role = roles[random.next(roles.len())];
+            let index = random.next(units.len());
+            // Cột NULL là nút gốc: thỉnh thoảng ghi NULL thay cho id gốc.
+            let unit = if index == 0 && random.chance(50) { None } else { Some(units[index]) };
+            let place = unit.unwrap_or(units[0]);
+            if !held.insert((role, place.as_uuid())) {
+                continue;
+            }
+            let eligible = random.chance(30);
+            let conditions = random.chance(15).then_some(r#"{"allowed_ips":["203.0.113.0/24"]}"#);
+            member(tenant, user, role, unit, eligible, conditions).await;
+            if eligible {
+                match random.next(3) {
+                    0 => {
+                        activation(tenant, (user, role, place), ACTIVE, now - hour, now + hour)
+                            .await
+                    }
+                    1 => {
+                        activation(
+                            tenant,
+                            (user, role, place),
+                            ACTIVE,
+                            now - hour - hour,
+                            now - hour,
+                        )
+                        .await
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // Lần kích hoạt mồ côi (membership không có).
+        if random.chance(10) {
+            let place = units[random.next(units.len())];
+            let role = roles[random.next(roles.len())];
+            if !held.contains(&(role, place.as_uuid())) {
+                activation(tenant, (user, role, place), ACTIVE, now - hour, now + hour).await;
+            }
+        }
+        users.push(user);
+    }
+    users
 }
 
 /// Đối chiếu: với cây, role, membership, kích hoạt, MFA sinh ngẫu nhiên, mỗi (người, nút, permission) được liệt kê khi
@@ -54,86 +133,7 @@ async fn khop_voi_require_that() {
                 let parents: Vec<usize> = (1..7).map(|index| random.next(index)).collect();
                 tree(&services, tenant.id(), &parents).await
             };
-            let scopes = ["own", "unit", "subtree", "tenant", "deny", "odd"];
-            // Role toàn quyền chỉ có dòng cấm: luôn có trong mỗi lượt (sinh ngẫu nhiên hiếm khi ra).
-            let deny_only = RoleSpec { rules: &[("notes.read", "deny")], mfa: false, all: true };
-            let mut roles = vec![make_role(&tenant, deny_only).await];
-            for _ in 0..6 {
-                let mut rules = Vec::new();
-                for permission in ["notes.read", "notes.write", "auth.users.read"] {
-                    if random.chance(60) {
-                        rules.push((permission, scopes[random.next(scopes.len())]));
-                    }
-                }
-                let spec =
-                    RoleSpec { rules: &rules, mfa: random.chance(25), all: random.chance(10) };
-                roles.push(make_role(&tenant, spec).await);
-            }
-            let now = Timestamp::now();
-            let hour = Duration::from_hours(1);
-            let mut users = Vec::new();
-            for _ in 0..12 {
-                let realm = if random.chance(10) { "end_user" } else { "staff" };
-                let kind = if random.chance(15) { "service" } else { "person" };
-                let user = make_user(&tenant, realm, kind, random.chance(10)).await;
-                match random.next(4) {
-                    0 => second_factor(&tenant, user, "totp").await,
-                    1 => second_factor(&tenant, user, "unconfirmed").await,
-                    2 => second_factor(&tenant, user, "passkey").await,
-                    _ => {}
-                }
-                let mut held = BTreeSet::new();
-                for _ in 0..random.next(4) {
-                    let role = roles[random.next(roles.len())];
-                    let index = random.next(units.len());
-                    // Cột NULL là nút gốc: thỉnh thoảng ghi NULL thay cho id gốc.
-                    let unit =
-                        if index == 0 && random.chance(50) { None } else { Some(units[index]) };
-                    let place = unit.unwrap_or(units[0]);
-                    if !held.insert((role, place.as_uuid())) {
-                        continue;
-                    }
-                    let eligible = random.chance(30);
-                    let conditions =
-                        random.chance(15).then_some(r#"{"allowed_ips":["203.0.113.0/24"]}"#);
-                    member(&tenant, user, role, unit, eligible, conditions).await;
-                    if eligible {
-                        match random.next(3) {
-                            0 => {
-                                activation(
-                                    &tenant,
-                                    (user, role, place),
-                                    ACTIVE,
-                                    now - hour,
-                                    now + hour,
-                                )
-                                .await
-                            }
-                            1 => {
-                                activation(
-                                    &tenant,
-                                    (user, role, place),
-                                    ACTIVE,
-                                    now - hour - hour,
-                                    now - hour,
-                                )
-                                .await
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                // Lần kích hoạt mồ côi (membership không có).
-                if random.chance(10) {
-                    let place = units[random.next(units.len())];
-                    let role = roles[random.next(roles.len())];
-                    if !held.contains(&(role, place.as_uuid())) {
-                        activation(&tenant, (user, role, place), ACTIVE, now - hour, now + hour)
-                            .await;
-                    }
-                }
-                users.push(user);
-            }
+            let users = random_people(&tenant, &mut random, &units).await;
             let allowed: Option<BTreeSet<String>> = random
                 .chance(50)
                 .then(|| ["notes.read".to_owned(), "notes.write".to_owned()].into());

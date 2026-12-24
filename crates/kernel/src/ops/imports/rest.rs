@@ -16,6 +16,7 @@ use crate::access::Principal;
 use crate::error::{Error, FieldError};
 use crate::http::Download;
 use crate::http::upload::{Upload, UploadFailure};
+use crate::i18n::Language;
 use crate::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::TenantContext;
@@ -145,6 +146,7 @@ async fn create_import(
     State(service): State<Arc<ImportService>>,
     tenant: TenantContext,
     principal: Principal,
+    language: Language,
     Query(query): Query<CreateImportQuery>,
     upload: Upload,
 ) -> Result<Created<ImportView>, Error> {
@@ -169,8 +171,10 @@ async fn create_import(
         mapping: parse_mapping(query.mapping.as_deref())?,
     };
     let import = match query.file_id {
-        Some(file_id) => service.create_from_upload(&tenant, &principal, input, file_id).await?,
-        None => service.create(&tenant, &principal, input, content).await?,
+        Some(file_id) => {
+            service.create_from_upload(&tenant, &principal, input, file_id, language).await?
+        }
+        None => service.create(&tenant, &principal, input, content, language).await?,
     };
     Ok(Created::new(format!("/kernel/imports/{}", import.id), import))
 }
@@ -195,9 +199,10 @@ async fn list_imports(
     State(service): State<Arc<ImportService>>,
     tenant: TenantContext,
     principal: Principal,
+    language: Language,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ImportView>, Error> {
-    service.list(&tenant, &principal, &PageRequest::try_from(page)?).await
+    service.list(&tenant, &principal, &PageRequest::try_from(page)?, language).await
 }
 
 /// Get a bulk import.
@@ -220,9 +225,10 @@ async fn get_import(
     State(service): State<Arc<ImportService>>,
     tenant: TenantContext,
     principal: Principal,
+    language: Language,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ImportView>, Error> {
-    Ok(Data { data: service.get(&tenant, &principal, id).await? })
+    Ok(Data { data: service.get(&tenant, &principal, id, language).await? })
 }
 
 /// Cancel a bulk import.
@@ -247,14 +253,16 @@ async fn cancel_import(
     State(service): State<Arc<ImportService>>,
     tenant: TenantContext,
     principal: Principal,
+    language: Language,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ImportView>, Error> {
-    Ok(Data { data: service.cancel(&tenant, &principal, id).await? })
+    Ok(Data { data: service.cancel(&tenant, &principal, id, language).await? })
 }
 
 /// List the row errors of a bulk import.
 ///
 /// Your own import, or any with `kernel.imports.manage`. In row order; at most `AUTOXIDE_IMPORT_MAX_ERRORS` are kept.
+/// Each `message` is in the language of `Accept-Language`, whatever the language of the person who imported.
 #[utoipa::path(
     get,
     path = "/imports/{id}/errors",
@@ -273,16 +281,17 @@ async fn list_import_errors(
     State(service): State<Arc<ImportService>>,
     tenant: TenantContext,
     principal: Principal,
+    language: Language,
     Path(id): Path<Uuid>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<ErrorView>, Error> {
-    service.errors(&tenant, &principal, id, &PageRequest::try_from(page)?).await
+    service.errors(&tenant, &principal, id, &PageRequest::try_from(page)?, language).await
 }
 
 /// Download the row errors of a bulk import as CSV.
 ///
-/// Your own import, or any with `kernel.imports.manage`. Columns `row`, `column`, `code`, `message`; a cell a
-/// spreadsheet would run as a formula starts with `'`.
+/// Your own import, or any with `kernel.imports.manage`. Columns `row`, `column`, `code`, `message` (in the
+/// language of `Accept-Language`); a cell a spreadsheet would run as a formula starts with `'`.
 #[utoipa::path(
     get,
     path = "/imports/{id}/errors/download",
@@ -300,9 +309,10 @@ async fn download_import_errors(
     State(service): State<Arc<ImportService>>,
     tenant: TenantContext,
     principal: Principal,
+    language: Language,
     Path(id): Path<Uuid>,
 ) -> Result<Download, Error> {
-    let csv = service.errors_csv(&tenant, &principal, id).await?;
+    let csv = service.errors_csv(&tenant, &principal, id, language).await?;
     Ok(Download::new(
         csv.into_bytes(),
         "text/csv; charset=utf-8",

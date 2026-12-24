@@ -9,12 +9,12 @@ use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::access::Permission;
 use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::imports::{
+    ImportBatch, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
+};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::imports::{
-    ImportBatch, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
-};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;

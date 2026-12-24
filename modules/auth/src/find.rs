@@ -3,16 +3,16 @@
 //! `auth.read_personal` thì chỉ tìm theo tên (cột `name_folded`, chữ tìm cũng `fold`: không phân biệt hoa thường và dấu,
 //! cùng kết quả trên hai database; quét, không qua chỉ mục: chỉ mục gồm cả email) và email đã che.
 
-use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::access::Permission;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::find::{FinderSource, Found, SearchQuery};
 use autoxide_kernel::pagination::{Order, PageRequest};
-use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::find::{FinderSource, Found};
+use autoxide_kernel::tenancy::CallerScope;
 
 use crate::permissions::USERS_READ;
 use crate::user::USER_SEARCH;
-use crate::user::entity::{UserRow, realm_str};
+use crate::user::entity::{PERSON, UserRow, realm_str};
 
 pub(crate) struct Users;
 
@@ -28,34 +28,34 @@ impl FinderSource for Users {
 
     async fn find(
         &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        _: OrgTarget,
-        query: &str,
-        limit: u16,
+        scope: &CallerScope<'_>,
+        query: &SearchQuery,
     ) -> Result<Vec<Found>, Error> {
+        let (principal, text) = (scope.principal(), query.text.as_str());
         // thiếu `auth.read_personal` thì chỉ tìm theo tên (tìm theo email làm lộ email) và email đã che.
         let personal = principal.sees_personal(&crate::permissions::READ_PERSONAL)?;
-        if query.trim().is_empty() {
+        if text.trim().is_empty() {
             return Ok(Vec::new());
         }
-        let read = tenant.db().read();
+        let read = scope.tenant().db().read();
         let staff = read
             .find::<UserRow>()
-            .filter(UserRow::REALM.eq(realm_str(autoxide_kernel::access::Realm::Staff).to_owned()));
+            .filter(UserRow::REALM.eq(realm_str(autoxide_kernel::access::Realm::Staff).to_owned()))
+            // Cùng tập với `GET /api/v1/auth/users`.
+            .filter(UserRow::KIND.eq(PERSON.to_owned()));
         let rows = if personal {
-            let page = PageRequest::first(u32::from(limit), Order::Desc);
-            USER_SEARCH.page(staff, Some(query), &page).await?.data
+            let page = PageRequest::first(u32::from(query.limit), Order::Desc);
+            USER_SEARCH.page(staff, Some(text), &page).await?.data
         } else {
             // Chữ tìm chỉ có dấu ghép thì rỗng sau `fold`: không tìm (chuỗi rỗng khớp mọi dòng).
-            let folded = crate::user::name_folded(query);
+            let folded = crate::user::name_folded(text);
             if folded.is_empty() {
                 return Ok(Vec::new());
             }
             staff
                 .filter(UserRow::NAME_FOLDED.contains_verbatim(&folded))
                 .order_desc(UserRow::ID)
-                .limit(u64::from(limit))
+                .limit(u64::from(query.limit))
                 .all()
                 .await?
         };
@@ -68,7 +68,7 @@ impl FinderSource for Users {
                 } else {
                     autoxide_kernel::privacy::mask_email(&row.email)
                 };
-                Found::new(row.id.to_string(), row.name, "organization.access").subtitle(email)
+                Found::new(row.id, row.name).subtitle(email).screen("organization.access")
             })
             .collect())
     }

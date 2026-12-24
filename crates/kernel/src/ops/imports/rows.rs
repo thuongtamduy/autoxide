@@ -36,7 +36,10 @@ pub(crate) struct ImportRunRow {
     pub errors_stored: i64,
     /// Why the whole run failed: an error code.
     pub error_code: Option<String>,
+    /// The English template of the reason (a sentence already filled in when `error_params` is `NULL`).
     pub error_message: Option<String>,
+    /// JSON: the values of the template, pairs in order.
+    pub error_params: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub started_at: Option<Timestamp>,
@@ -67,5 +70,9 @@ pub(crate) struct ErrorRow {
     /// Declared column; `None`: the whole row.
     pub column_name: Option<String>,
     pub code: String,
+    /// The English template of the problem (a sentence already filled in when `params` is `NULL`): rendered in the
+    /// language of whoever reads it.
     pub message: String,
+    /// JSON: the values of the template, pairs in order.
+    pub params: Option<String>,
 }

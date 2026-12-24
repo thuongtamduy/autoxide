@@ -5,7 +5,7 @@
 use super::*;
 use autoxide_kernel::unstable::access::MemberQuery;
 
-fn provider(services: &Services) -> crate::holders::Holders {
+pub(super) fn provider(services: &Services) -> crate::holders::Holders {
     crate::holders::Holders {
         roles: services.roles.clone(),
         guardrails: crate::testing::guardrails(services),
@@ -30,7 +30,7 @@ async fn all_members(tenant: &TenantContext, query: MemberQuery, limit: u32) -> 
     found
 }
 
-async fn member_ids(tenant: &TenantContext, query: MemberQuery) -> BTreeSet<Uuid> {
+pub(super) async fn member_ids(tenant: &TenantContext, query: MemberQuery) -> BTreeSet<Uuid> {
     all_members(tenant, query, 50).await.into_iter().map(|h| h.user_id).collect()
 }
 

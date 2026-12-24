@@ -342,7 +342,7 @@ impl AddressService {
                         .update::<Unit>()
                         .set(Unit::LEVEL, new.level)
                         .set(Unit::NAME, new.name.clone())
-                        .set(Unit::NAME_FOLDED, autoxide_kernel::unstable::search::fold(&new.name))
+                        .set(Unit::NAME_FOLDED, autoxide_kernel::search::fold(&new.name))
                         .set(Unit::KIND, new.kind.clone())
                         .set(Unit::PARENT_CODE, new.parent_code.clone())
                         .set(Unit::DATASET_ID, dataset_id)
@@ -359,7 +359,7 @@ impl AddressService {
                             level: new.level,
                             code: new.code.clone(),
                             name: new.name.clone(),
-                            name_folded: autoxide_kernel::unstable::search::fold(&new.name),
+                            name_folded: autoxide_kernel::search::fold(&new.name),
                             kind: new.kind.clone(),
                             parent_code: new.parent_code.clone(),
                             valid_from: from.to_owned(),

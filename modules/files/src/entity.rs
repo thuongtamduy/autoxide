@@ -241,6 +241,76 @@ pub(crate) struct AttachmentRow {
     /// Module chủ đang ẩn file này ở bản ghi (`takedown.rs`): [`HIDDEN_WITH_RECORD`] hay [`HIDDEN_BY_NAME`]; `None`:
     /// không ẩn.
     pub hidden: Option<String>,
+    /// Module chủ cần file này (`keep.rs`): còn liên kết thì không ai xoá được file. `None` là "không".
+    pub kept: Option<bool>,
+    /// Gắn được chỉ vì file đang công khai, người gắn không có quyền xem file (xem [`Self::is_borrowed`]). `None` là
+    /// "không".
+    pub borrowed: Option<bool>,
+    /// Lượt tách đưa bản ghi sang khách này mà không có người tải lên, nên nó được giao bản chép của file; ở khách cũ nó chỉ
+    /// mượn. Gộp về nơi file còn người tải lên thì lại là mượn (`relocation.rs`). Còn dấu này trên một liên kết mượn: lúc gộp
+    /// bản ghi đang đọc được file mà file không mở công khai, nên nó đọc tiếp được ([`Self::reads`]) tới khi chủ thôi công khai file. `None` là "không".
+    pub lent_elsewhere: Option<bool>,
+}
+
+impl AttachmentRow {
+    /// Liên kết này chỉ MƯỢN file: của người tải lên, hay của bản ghi được giao nó khi không còn người tải lên. Bản ghi đọc
+    /// được file chừng nào nó còn công khai, không giữ được file khi chủ xoá, và số phận của bản ghi không đóng / mở file.
+    /// File không còn chủ lẫn bản ghi nào được giao thì các bản ghi đang mượn thành được giao (`attachments::settle_unowned`).
+    pub(crate) fn is_borrowed(&self) -> bool {
+        self.borrowed == Some(true)
+    }
+
+    /// Bản ghi đọc được nội dung `file` qua liên kết này. File mượn: chỉ khi ai cũng tải được nó (chủ file thôi công khai, hay
+    /// một bản ghi khác đang giữ nó lại, thì thôi), trừ bản ghi từng được giao bản chép ([`Self::lent_elsewhere`]).
+    pub(crate) fn reads(&self, file: &FileRow) -> bool {
+        self.lent_elsewhere == Some(true) || self.outlives_owner(file)
+    }
+
+    /// Liên kết giữ được `file` khi tài khoản người tải lên bị xoá: được giao, hay mượn một file ai cũng tải được.
+    pub(crate) fn outlives_owner(&self, file: &FileRow) -> bool {
+        !self.is_borrowed() || (file.published_at.is_some() && file.withheld_at.is_none())
+    }
+
+    /// Chủ `file` chưa rút nó lại: file mượn còn dấu công khai, dù một bản ghi đang giữ nó khỏi mắt người lạ. Đủ để giữ làm
+    /// chứng cứ và để bản chép sang khách mới khi tách thuộc về bản ghi.
+    pub(crate) fn still_lent(&self, file: &FileRow) -> bool {
+        !self.is_borrowed()
+            || file.published_at.is_some()
+            || (self.lent_elsewhere == Some(true) && file.deleted_at.is_none())
+    }
+}
+
+/// Bản giữ làm chứng cứ của một file, cho bản ghi `record` của module khác (`evidence.rs`), nội dung riêng ở
+/// [`EvidenceRow::storage_key`]. Khoá chính (`tenant_id`, `id`). Không mang ai tải lên hay ai giữ.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "files_evidence", scope = tenant)]
+pub(crate) struct EvidenceRow {
+    pub tenant_id: TenantKey,
+    pub id: Uuid,
+    pub record: String,
+    /// File gốc, có thể không còn.
+    pub file_id: Uuid,
+    pub name: String,
+    pub content_type: String,
+    pub size: i64,
+    pub sha256: String,
+    /// Kết quả quét của nội dung này: chép từ file gốc, rồi theo kết quả các lần quét sau của file gốc.
+    pub scan_status: String,
+    pub file_created_at: Timestamp,
+    pub created_at: Timestamp,
+    /// Giữ tới lúc này; `None`: tới khi module bỏ giữ.
+    pub held_until: Option<Timestamp>,
+}
+
+impl EvidenceRow {
+    /// Khoá nội dung. ID của dòng nằm ngay sau thư mục: tách / gộp khách chép nội dung theo dòng.
+    pub(crate) fn storage_key(&self) -> String {
+        evidence_key(self.id)
+    }
+}
+
+pub(crate) fn evidence_key(id: Uuid) -> String {
+    format!("files-evidence/{id}")
 }
 
 /// Ẩn cùng cả bản ghi: bản ghi khác đang dùng file thì file vẫn mở.

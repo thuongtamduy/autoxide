@@ -126,7 +126,8 @@ impl FileService {
     }
 
     /// Dọn trên database của `sweep` (mọi khách), từng lô tới hết: lượt `pending` quá hạn (như huỷ), lượt `completing`
-    /// quá hạn hoàn tất (thành `failed`), dòng của lượt đã kết thúc cũ, file chờ quét quá lâu (`scan.rs`). Một lượt lỗi
+    /// quá hạn hoàn tất (thành `failed`), dòng của lượt đã kết thúc cũ, file chờ quét quá lâu (`scan.rs`), chứng cứ quá ngày
+    /// giữ (`evidence.rs`). Một lượt lỗi
     /// (khách không mở được, database bận) không chặn lượt khác: đi tiếp theo con trỏ (`expires_at`, `id`), lần chạy
     /// sau thử lại. Chạy lại được. Trả số lượt bỏ dở / kẹt đã dọn.
     pub(crate) async fn sweep_uploads(
@@ -199,8 +200,15 @@ impl FileService {
             .await?;
         transaction.commit().await?;
         let stale = self.sweep_stale_scans(tenants, &sweep, now).await?;
-        if removed > 0 || failed > 0 || stale > 0 {
-            tracing::info!(uploads = removed, failed, stale_scans = stale, "uploads swept");
+        let evidence = self.sweep_evidence(tenants, &sweep, now).await?;
+        if removed > 0 || failed > 0 || stale > 0 || evidence > 0 {
+            tracing::info!(
+                uploads = removed,
+                failed,
+                stale_scans = stale,
+                evidence,
+                "uploads swept"
+            );
         }
         Ok(removed)
     }

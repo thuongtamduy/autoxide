@@ -35,6 +35,10 @@ pub struct ClaimedJob {
     /// Including this attempt.
     pub attempts: i32,
     pub max_attempts: i32,
+    /// The job's deduplication key, if it has one (`EnqueueOptions::unique_key`).
+    pub unique_key: Option<String>,
+    /// What its last failed run recorded, if one failed.
+    pub last_error: Option<String>,
     /// Trace context of the request that put the job in the queue (`traceparent`), when the table stores it.
     pub traceparent: Option<String>,
 }
@@ -202,8 +206,18 @@ fn update(request: &ClaimRequest<'_>, candidates: SelectStatement) -> UpdateStat
 
 /// The columns a claim returns; `traceparent` only when table `table` has it.
 pub(super) fn returned_columns(table: &str) -> Vec<Alias> {
-    let mut columns =
-        ["tenant_id", "id", "kind", "payload", "attempts", "max_attempts"].map(Alias::new).to_vec();
+    let mut columns = [
+        "tenant_id",
+        "id",
+        "kind",
+        "payload",
+        "attempts",
+        "max_attempts",
+        "unique_key",
+        "last_error",
+    ]
+    .map(Alias::new)
+    .to_vec();
     if crate::telemetry::carries_trace(table) {
         columns.push(Alias::new(crate::telemetry::TRACEPARENT));
     }
@@ -226,6 +240,8 @@ pub(super) async fn run(
                 payload: row.try_get("", "payload")?,
                 attempts: row.try_get("", "attempts")?,
                 max_attempts: row.try_get("", "max_attempts")?,
+                unique_key: row.try_get("", "unique_key")?,
+                last_error: row.try_get("", "last_error")?,
                 // Cột không có trong câu trả về (bảng chưa có cột): không có trace để nối.
                 traceparent: row
                     .try_get::<Option<String>>("", crate::telemetry::TRACEPARENT)

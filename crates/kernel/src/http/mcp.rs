@@ -169,7 +169,8 @@ async fn authenticate(
     let mut request = Request::from_parts(parts, body);
     match authenticated {
         Ok((principal, tenant)) => {
-            request.extensions_mut().insert(principal);
+            // Chỗ duy nhất đặt dấu: mọi tool, resource, prompt đọc người gọi từ đây.
+            request.extensions_mut().insert(principal.through_mcp());
             request.extensions_mut().insert(tenant);
             next.run(request).await
         }

@@ -549,8 +549,9 @@ What the command would do, for the person who decides.
 """
 type ApprovalDetails {
 	"""
-	`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
-	cut).
+	`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
+	approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
+	(never cut).
 	"""
 	fields: [ApprovalField]
 }
@@ -565,7 +566,8 @@ type ApprovalField {
 	"""
 	labels: JSON
 	"""
-	`@path`, a query parameter (`?force`), or a body field (`cc`).
+	`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+	starts with `@`, `?` or `body.`, so it never passes for one of the others).
 	"""
 	name: String
 	"""
@@ -595,7 +597,7 @@ type ApprovalRequest {
 	"""
 	permissions: [String]
 	"""
-	Why it was rejected.
+	Why it was rejected; `null` again 30 days after the request expired.
 	"""
 	reason: String
 	"""
@@ -607,11 +609,13 @@ type ApprovalRequest {
 	"""
 	requested_by: ID
 	"""
-	`pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).
+	`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
+	it did).
 	"""
 	status: String
 	"""
-	The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.
+	The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
+	the full path is in `details`), or what a module asks.
 	"""
 	summary: String
 	"""
@@ -1960,6 +1964,16 @@ input CreateEndpointRequestInput {
 }
 
 """
+What to export.
+"""
+input CreateExportInput {
+	"""
+	Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`).
+	"""
+	exporter: String!
+}
+
+"""
 A new unit group.
 """
 input CreateGroupRequestInput {
@@ -2913,6 +2927,71 @@ type EventTypeResponseEdge {
 }
 
 """
+A bulk export: the rows of one exporter you could see, as a CSV file.
+"""
+type Export {
+	created_at: String
+	created_by: ID
+	error: ExportFailure
+	"""
+	The export and its file are deleted from this moment.
+	"""
+	expires_at: String
+	exporter: String
+	"""
+	Bytes of the file, once made.
+	"""
+	file_size: Int64
+	finished_at: String
+	id: ID
+	"""
+	Rows in the file so far.
+	"""
+	rows_written: Int64
+	started_at: String
+	"""
+	`queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).
+	"""
+	status: String
+	updated_at: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ExportConnection {
+	edges: [ExportEdge!]!
+	nodes: [Export]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ExportEdge {
+	node: Export
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+Why an export failed.
+"""
+type ExportFailure {
+	code: String
+	"""
+	What to fix, in the language of `Accept-Language`.
+	"""
+	message: String
+}
+
+"""
 One item of an exported dossier, in the order of the legal form.
 """
 type ExportItem {
@@ -2930,6 +3009,65 @@ type ExportItem {
 	The text, or the list of lines; `null` when not filled in.
 	"""
 	value: JSON
+}
+
+"""
+An exporter you may run: what it exports, the permission it needs, the columns it writes.
+"""
+type Exporter {
+	columns: [ExporterColumn]
+	description: String
+	"""
+	`<module>.<kind>`.
+	"""
+	key: String
+	"""
+	The module whose data it exports.
+	"""
+	module: String
+	"""
+	The permission a person needs to start it and to download its file.
+	"""
+	permission: String
+}
+
+"""
+A column an exporter writes.
+"""
+type ExporterColumn {
+	description: String
+	"""
+	The header of the column in the file.
+	"""
+	name: String
+	"""
+	`text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
+	"""
+	type: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ExporterConnection {
+	edges: [ExporterEdge!]!
+	nodes: [Exporter]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ExporterEdge {
+	node: Exporter
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """
@@ -2998,6 +3136,75 @@ type FeedbackResponse {
 	(cleared, sent to another address, not marked sent yet), what a first hard bounce of an address answers.
 	"""
 	suppressed: Boolean
+}
+
+"""
+A total in one currency.
+"""
+type FigureAmount {
+	"""
+	In the smallest unit of the currency (cents for USD, dong for VND).
+	"""
+	amount_minor: Int64
+	"""
+	ISO 4217 code.
+	"""
+	currency: String
+}
+
+"""
+One key figure of a module.
+"""
+type FigureView {
+	"""
+	The totals, for the kind `money`: one per currency, by currency code; empty when there is nothing to add up.
+	"""
+	amounts: [FigureAmount]
+	"""
+	`false`: the module failed or did not answer in time, so `count` and `amounts` are `null`; ask again later.
+	"""
+	available: Boolean
+	"""
+	The number, for the kind `count`.
+	"""
+	count: Int64
+	"""
+	`<module>.<name>`; never changes.
+	"""
+	id: String
+	kind: String
+	"""
+	What it is, in the language of `Accept-Language`.
+	"""
+	label: String
+	"""
+	Screen id of the navigation that shows what the figure counts; `null` when the module names none.
+	"""
+	screen: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type FigureViewConnection {
+	edges: [FigureViewEdge!]!
+	nodes: [FigureView]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type FigureViewEdge {
+	node: FigureView
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """
@@ -3095,7 +3302,8 @@ type FindView {
 	"""
 	groups: [FoundGroup]
 	"""
-	Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search.
+	Parts of the request left out of the search: what no type you may read understands (unknown fields, `-word`), and
+	`scope` when a searched type belongs to no unit.
 	"""
 	ignored: [String]
 	"""
@@ -3138,7 +3346,7 @@ One record found.
 type FoundView {
 	id: String
 	"""
-	Screen id of the navigation that opens the record.
+	Screen id of the navigation that opens the record; `null` when the module names none.
 	"""
 	screen: String
 	subtitle: String
@@ -3448,6 +3656,9 @@ Why a whole import failed.
 """
 type ImportFailure {
 	code: String
+	"""
+	What to fix, in the language of `Accept-Language`.
+	"""
 	message: String
 }
 
@@ -3460,6 +3671,9 @@ type ImportRowError {
 	The column of the importer; `null`: the whole row.
 	"""
 	column: String
+	"""
+	What to fix, in the language of `Accept-Language`.
+	"""
 	message: String
 	"""
 	The row in the file (the header is row 1).
@@ -4057,8 +4271,9 @@ type MailMessageResponse {
 	"""
 	`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),
 	`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as
-	bounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the
-	address is suppressed).
+	bounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the
+	address is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the
+	person unsubscribed meanwhile).
 	"""
 	status: String
 	"""
@@ -4761,6 +4976,15 @@ A recurring job.
 """
 type ModuleSchedule {
 	"""
+	Local time (`HH:MM`, in `time_zone`) of a schedule that runs once a day; absent for one that runs every
+	`every_seconds`.
+	"""
+	daily_at: String
+	"""
+	Each active tenant gets its own job; otherwise one job covers a whole database.
+	"""
+	each_tenant: Boolean
+	"""
 	Seconds between two runs.
 	"""
 	every_seconds: Int64
@@ -4769,6 +4993,10 @@ type ModuleSchedule {
 	"""
 	kind: String
 	name: String
+	"""
+	IANA time zone of `daily_at`.
+	"""
+	time_zone: String
 }
 
 """
@@ -6856,6 +7084,11 @@ type Mutation {
 	`allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`
 	cannot change.
 	
+	An account link is valid only with the `issuer` and `client_id` that created it. Changing either removes every
+	account link to the provider (`removed_links` in the answer) and ends sign-ins in progress: people are linked
+	again as at a first sign-in, and those who signed in only with it may have to reset their password by email (not
+	possible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.
+	
 	REST: `PATCH /api/v1/auth/oidc-providers/{id}`. Permission: `auth.oidc.manage`.
 	"""
 	auth_update_oidc_provider(
@@ -7048,7 +7281,8 @@ type Mutation {
 	"""
 	Delete a file in the trash for good.
 	
-	Its content is deleted too and the storage quota freed; it cannot be restored afterwards.
+	Its content is deleted too and the storage quota freed; it cannot be restored afterwards. A copy a module holds as
+	evidence (a reported picture) stays, for that module only, until its date.
 	Requires `files.upload` for your own files, `files.manage` for anyone's. A file that is not
 	in the trash answers 404: delete it first. An AI agent's call waits for a person's approval
 	(202).
@@ -7289,6 +7523,23 @@ type Mutation {
 		idempotency_key: String!
 	): TenantExport
 	"""
+	Start a bulk export.
+	
+	Needs the permission of the exporter. Writes the rows you may see into a CSV file (UTF-8 with a BOM, `,` between
+	cells, column names in the first row) in the background, at most `AUTOXIDE_EXPORT_MAX_ROWS` rows: follow it with
+	`GET /kernel/exports/{id}`, then download the file. Your permissions are checked again while it runs. A text cell a
+	spreadsheet would run as a formula starts with `'`; bulk import takes it off again. Retry safely with an
+	`Idempotency-Key` header.
+	
+	REST: `POST /api/v1/kernel/exports`.
+	"""
+	kernel_create_export(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: CreateExportInput!
+	): Export
+	"""
 	Create a plan.
 	
 	Requires `kernel.plans.manage` and an account of the platform tenant. Modules and features default to
@@ -7404,6 +7655,28 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: NewSandboxInput!
 	): JSON
+	"""
+	Delete a bulk export.
+	
+	Your own export, or any with `kernel.exports.manage`: its file is deleted now instead of at `expires_at`, and an
+	export still running stops. An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `DELETE /api/v1/kernel/exports/{id}`.
+	"""
+	kernel_delete_export(
+		"""
+		Id of the export.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
 	"""
 	Delete a plan.
 	
@@ -11768,7 +12041,8 @@ input ProviderPatchInput {
 	allowed_email_domains: [String]
 	client_id: String
 	"""
-	A new client secret (write-only).
+	A new client secret (write-only). Required when `issuer` changes and a secret is stored; an empty string
+	removes it (`oidc` public clients).
 	"""
 	client_secret: String
 	default_org_id: ID
@@ -11893,6 +12167,10 @@ type ProviderResponse {
 	Pages of the interface the provider may send the browser back to.
 	"""
 	redirect_uris: [String]
+	"""
+	Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.
+	"""
+	removed_links: Int64
 	"""
 	Space-separated scopes asked for.
 	"""
@@ -13986,7 +14264,7 @@ type Query {
 	"""
 	kernel_count_work(
 		"""
-		The organization unit chosen; omitted: the whole tenant.
+		The organization unit chosen; omitted: every unit where you may work.
 		"""
 		org_id: ID,
 		"""
@@ -13999,8 +14277,10 @@ type Query {
 	
 	Any signed-in user. Asks every module's finder for records whose title (or name, email…)
 	contains `q`, in any case and with or without accents, among the types the caller has
-	permission for at `org_id`; results are grouped by type, each record with the screen that
-	opens it. A slow or failing source is skipped and named in `incomplete`.
+	permission for (at `org_id` when given) and only the records they may see; results are grouped by type.
+	While `q` filters by a field, types without that field are left out. A slow or failing source is skipped
+	and named in `incomplete`. A type whose permission needs a fresh sign-in confirmation or two-step sign-in is
+	left out until you give it.
 	
 	REST: `GET /api/v1/kernel/find`.
 	"""
@@ -14009,16 +14289,16 @@ type Query {
 		Words (at least 2 characters; any case, with or without accents) and operators:
 		`is:<type>` / `-is:<type>` (e.g. `is:entry`), `field:value`, `field>value`, `field<value`,
 		`field>=value`, `field<=value`, `field:from..to`, and `-` before a filter to exclude. Quote a
-		phrase to search it as written.
+		phrase or a value with spaces (`status:"in review"`).
 		"""
 		q: String,
 		"""
-		The organization unit chosen; omitted: the whole tenant.
+		The organization unit chosen; omitted: every unit you may see.
 		"""
 		org_id: ID,
 		"""
-		`accessible` (the default: every unit you may see), `node` (only records of `org_id`) or
-		`subtree` (records of `org_id` and the units below it); the last two need `org_id`.
+		`subtree` (the default: records of `org_id` and the units below it) or `unit` (only records of `org_id`); needs
+		`org_id`.
 		"""
 		scope: String,
 		"""
@@ -14062,6 +14342,19 @@ type Query {
 	REST: `GET /api/v1/kernel/tenant`.
 	"""
 	kernel_get_current_tenant: CurrentTenant
+	"""
+	Get a bulk export.
+	
+	Your own export, or any export of your tenant with `kernel.exports.manage`: its status and progress.
+	
+	REST: `GET /api/v1/kernel/exports/{id}`.
+	"""
+	kernel_get_export(
+		"""
+		Id of the export.
+		"""
+		id: ID!
+	): Export
 	"""
 	Get a bulk import.
 	
@@ -14438,6 +14731,57 @@ type Query {
 		count: Boolean
 	): DeadJobViewConnection
 	"""
+	List the exporters you may run.
+	
+	Any signed-in caller: the exporters of the installed modules whose permission you have, by key, with the columns
+	each writes.
+	
+	REST: `GET /api/v1/kernel/exports/exporters`.
+	"""
+	kernel_list_exporters(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ExporterConnection
+	"""
+	List bulk exports.
+	
+	Any signed-in caller: your own exports, or every export of your tenant with `kernel.exports.manage`; newest first.
+	
+	REST: `GET /api/v1/kernel/exports`.
+	"""
+	kernel_list_exports(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ExportConnection
+	"""
 	List the feature flags.
 	
 	Requires `kernel.flags.read`. Every flag the installed modules declare, by key, with its platform-wide
@@ -14464,9 +14808,47 @@ type Query {
 		count: Boolean
 	): JSONConnection
 	"""
+	List the key figures of the modules.
+	
+	Any signed-in user; only the figures you have permission for (at `org_id` when given), counted over the
+	units you may see. A figure of the whole tenant needs its permission at the root unit and is left out when
+	`org_id` and `scope` choose less than the whole tenant. A figure whose permission needs a fresh sign-in
+	confirmation or two-step sign-in is left out until you give it. By id (`order=desc` reverses it); paged with `limit` / `cursor`; only the
+	figures of the page are read. A figure whose module failed or was too slow has `available: false`.
+	
+	REST: `GET /api/v1/kernel/figures`.
+	"""
+	kernel_list_figures(
+		"""
+		The organization unit chosen; omitted: every unit you may see.
+		"""
+		org_id: ID,
+		"""
+		`subtree` (the default: `org_id` and the units below it) or `unit` (only `org_id`); needs `org_id`.
+		"""
+		scope: String,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): FigureViewConnection
+	"""
 	List the row errors of a bulk import.
 	
 	Your own import, or any with `kernel.imports.manage`. In row order; at most `AUTOXIDE_IMPORT_MAX_ERRORS` are kept.
+	Each `message` is in the language of `Accept-Language`, whatever the language of the person who imported.
 	
 	REST: `GET /api/v1/kernel/imports/{id}/errors`.
 	"""
@@ -15144,14 +15526,14 @@ type Query {
 	
 	Any signed-in user. Work that modules compute from their data (comments waiting for approval,
 	new form submissions, entries waiting for a review…) from the sources you have permission for
-	at `org_id`, most urgent first. Work disappears when the record is handled; there is no "done"
+	at `org_id` (omitted: in every unit you may work in), most urgent first. Work disappears when the record is handled; there is no "done"
 	to set. A source that is slow or failing is skipped and named in `incomplete`.
 	
 	REST: `GET /api/v1/kernel/work`.
 	"""
 	kernel_list_work(
 		"""
-		The organization unit chosen; omitted: the whole tenant.
+		The organization unit chosen; omitted: every unit where you may work.
 		"""
 		org_id: ID,
 		"""
@@ -15242,7 +15624,8 @@ type Query {
 	"""
 	mail_list_mail_messages(
 		"""
-		Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained` or `skipped`.
+		Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped` or
+		`withdrawn`.
 		"""
 		status: String,
 		"""

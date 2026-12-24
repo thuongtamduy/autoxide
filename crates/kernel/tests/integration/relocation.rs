@@ -28,6 +28,7 @@ mod links;
 mod narrow;
 mod provision_target;
 mod remap;
+mod row_exports;
 mod sealed;
 mod shop;
 mod split_rows;

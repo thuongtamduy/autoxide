@@ -93,6 +93,15 @@ async fn group_app(
     holders: Option<Arc<FakeHolders>>,
     max: &str,
 ) -> Group {
+    group_app_with(test, people, holders.map(|holders| holders as _), max).await
+}
+
+async fn group_app_with(
+    test: &TestDatabase,
+    people: Arc<People>,
+    holders: Option<Arc<dyn PermissionHolders>>,
+    max: &str,
+) -> Group {
     let root = root_of(DEFAULT_TENANT);
     let units =
         Units { root, a: OrgId::from_uuid(Uuid::now_v7()), b: OrgId::from_uuid(Uuid::now_v7()) };
@@ -124,8 +133,7 @@ async fn group_app(
         .provide::<dyn Mailer>(mailer)
         .provide::<dyn Consents>(consents);
     if let Some(holders) = holders {
-        let provided: Arc<dyn PermissionHolders> = holders;
-        builder = builder.provide::<dyn PermissionHolders>(provided);
+        builder = builder.provide::<dyn PermissionHolders>(holders);
     }
     let app = builder.module(crate::module()).build().await.unwrap();
     let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
@@ -570,3 +578,4 @@ async fn dong_thoi_va_khoa_dai_khong_trung() {
 }
 
 mod members;
+mod units;

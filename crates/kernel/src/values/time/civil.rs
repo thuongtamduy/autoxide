@@ -54,13 +54,14 @@ impl TimeZone {
     /// The instant of local time `local` in this zone. A local time that does not exist (clocks jump
     /// forward) gives `None`; a local time that happens twice (clocks set back) takes the earlier instant.
     pub fn to_timestamp(&self, local: DateTime) -> Option<Timestamp> {
+        // `DateTime` chỉ tới giây (`from_jiff` bỏ phần lẻ) nên không cần cắt về micro giây như `Timestamp::from`.
         let offset = match self.0.to_ambiguous_timestamp(local.0).offset() {
             AmbiguousOffset::Unambiguous { offset } => offset,
             // Hai lần cùng giờ: lần đầu còn mang độ lệch trước khi đổi giờ.
             AmbiguousOffset::Fold { before, .. } => before,
             AmbiguousOffset::Gap { .. } => return None,
         };
-        offset.to_timestamp(local.0).ok().map(Timestamp::from)
+        offset.to_timestamp(local.0).ok().and_then(Timestamp::checked)
     }
 }
 

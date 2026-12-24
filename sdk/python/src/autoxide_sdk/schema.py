@@ -392,8 +392,9 @@ class AppliedGuardrailsResponse(TypedDict):
 class ApprovalDetails(TypedDict):
     """What the command would do, for the person who decides."""
 
-    #: `@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
-    #: cut).
+    #: `@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
+    #: approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
+    #: (never cut).
     fields: list[ApprovalField]
 
 
@@ -404,7 +405,8 @@ class ApprovalField(TypedDict):
     #: may see, read when shown (never stored). Absent when there are none.
     labels: NotRequired[dict[str, str]]
 
-    #: `@path`, a query parameter (`?force`), or a body field (`cc`).
+    #: `@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+    #: starts with `@`, `?` or `body.`, so it never passes for one of the others).
     name: str
 
     #: The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
@@ -435,7 +437,7 @@ class ApprovalRequest(TypedDict):
     #: Any of these permissions may approve it.
     permissions: list[str]
 
-    #: Why it was rejected.
+    #: Why it was rejected; `null` again 30 days after the request expired.
     reason: NotRequired[str | None]
 
     #: The module's record the request is about (e.g. the id of the role activation), with `kind`.
@@ -444,10 +446,12 @@ class ApprovalRequest(TypedDict):
     #: The user whose agent key asked.
     requested_by: str
 
-    #: `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).
+    #: `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
+    #: it did).
     status: str
 
-    #: The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.
+    #: The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
+    #: the full path is in `details`), or what a module asks.
     summary: str
 
     #: Where to look at it and decide.
@@ -1412,6 +1416,13 @@ class CreateEndpointRequest(TypedDict):
     url: str
 
 
+class CreateExport(TypedDict):
+    """What to export."""
+
+    #: Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`).
+    exporter: str
+
+
 class CreateGroupRequest(TypedDict):
     """A new unit group."""
 
@@ -1739,6 +1750,10 @@ class CreatedScimTokenResponse(TypedDict):
     token_secret: str
 
 
+# ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.
+Currency: TypeAlias = 'str'
+
+
 class CurrentTenant(TypedDict):
     """The tenant of the caller."""
 
@@ -2039,6 +2054,13 @@ class Data_EventExampleResponse(TypedDict):
 
     #: An example of the body sent for one kind of event.
     data: EventExampleResponse
+
+
+class Data_Export(TypedDict):
+    """Envelope of a single result."""
+
+    #: A bulk export: the rows of one exporter you could see, as a CSV file.
+    data: Export
 
 
 class Data_FeatureFlag(TypedDict):
@@ -3339,6 +3361,47 @@ class EventTypeResponse(TypedDict):
     payload_schema: NotRequired[Any]
 
 
+class Export(TypedDict):
+    """A bulk export: the rows of one exporter you could see, as a CSV file."""
+
+    created_at: str
+
+    created_by: str
+
+    error: NotRequired[ExportFailure | None]
+
+    #: The export and its file are deleted from this moment.
+    expires_at: str
+
+    exporter: str
+
+    #: Bytes of the file, once made.
+    file_size: NotRequired[int | None]
+
+    finished_at: NotRequired[str | None]
+
+    id: str
+
+    #: Rows in the file so far.
+    rows_written: int
+
+    started_at: NotRequired[str | None]
+
+    #: `queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).
+    status: str
+
+    updated_at: str
+
+
+class ExportFailure(TypedDict):
+    """Why an export failed."""
+
+    code: str
+
+    #: What to fix, in the language of `Accept-Language`.
+    message: str
+
+
 class ExportItem(TypedDict):
     """One item of an exported dossier, in the order of the legal form."""
 
@@ -3354,6 +3417,35 @@ class ExportItem(TypedDict):
 
     #: The text, or the list of lines; `null` when not filled in.
     value: Any
+
+
+class Exporter(TypedDict):
+    """An exporter you may run: what it exports, the permission it needs, the columns it writes."""
+
+    columns: list[ExporterColumn]
+
+    description: str
+
+    #: `<module>.<kind>`.
+    key: str
+
+    #: The module whose data it exports.
+    module: str
+
+    #: The permission a person needs to start it and to download its file.
+    permission: str
+
+
+class ExporterColumn(TypedDict):
+    """A column an exporter writes."""
+
+    description: str
+
+    #: The header of the column in the file.
+    name: str
+
+    #: `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
+    type: str
 
 
 class ExtendRequest(TypedDict):
@@ -3436,6 +3528,44 @@ class FeedbackResponse(TypedDict):
     suppressed: bool
 
 
+class FigureAmount(TypedDict):
+    """A total in one currency."""
+
+    #: In the smallest unit of the currency (cents for USD, dong for VND).
+    amount_minor: int
+
+    #: ISO 4217 code.
+    currency: Currency
+
+
+# What a figure measures.
+FigureKind: TypeAlias = 'Literal["count", "money"]'
+
+
+class FigureView(TypedDict):
+    """One key figure of a module."""
+
+    #: The totals, for the kind `money`: one per currency, by currency code; empty when there is nothing to add up.
+    amounts: NotRequired[list[FigureAmount] | None]
+
+    #: `false`: the module failed or did not answer in time, so `count` and `amounts` are `null`; ask again later.
+    available: bool
+
+    #: The number, for the kind `count`.
+    count: NotRequired[int | None]
+
+    #: `<module>.<name>`; never changes.
+    id: str
+
+    kind: FigureKind
+
+    #: What it is, in the language of `Accept-Language`.
+    label: str
+
+    #: Screen id of the navigation that shows what the figure counts; `null` when the module names none.
+    screen: NotRequired[str | None]
+
+
 class FileResponse(TypedDict):
     """An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
     `POST /api/v1/files/uploads`.
@@ -3494,7 +3624,8 @@ class FindView(TypedDict):
     #: One group per record type that found something, in the order modules start.
     groups: list[FoundGroup]
 
-    #: Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search.
+    #: Parts of the request left out of the search: what no type you may read understands (unknown fields, `-word`), and
+    #: `scope` when a searched type belongs to no unit.
     ignored: list[str]
 
     #: Sources that did not answer in time or failed.
@@ -3530,8 +3661,8 @@ class FoundView(TypedDict):
 
     id: str
 
-    #: Screen id of the navigation that opens the record.
-    screen: str
+    #: Screen id of the navigation that opens the record; `null` when the module names none.
+    screen: NotRequired[str | None]
 
     subtitle: NotRequired[str | None]
 
@@ -3795,6 +3926,7 @@ class ImportFailure(TypedDict):
 
     code: str
 
+    #: What to fix, in the language of `Accept-Language`.
     message: str
 
 
@@ -3806,6 +3938,7 @@ class ImportRowError(TypedDict):
     #: The column of the importer; `null`: the whole row.
     column: NotRequired[str | None]
 
+    #: What to fix, in the language of `Accept-Language`.
     message: str
 
     #: The row in the file (the header is row 1).
@@ -4174,8 +4307,9 @@ class MailMessageResponse(TypedDict):
 
     #: `queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),
     #: `sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as
-    #: bounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the
-    #: address is suppressed).
+    #: bounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the
+    #: address is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the
+    #: person unsubscribed meanwhile).
     status: str
 
     #: What the mail was, from the sender's key, e.g. `auth.password_reset`; `null` when the sender gave no key.
@@ -4712,6 +4846,13 @@ class ModuleResource(TypedDict):
 class ModuleSchedule(TypedDict):
     """A recurring job."""
 
+    #: Local time (`HH:MM`, in `time_zone`) of a schedule that runs once a day; absent for one that runs every
+    #: `every_seconds`.
+    daily_at: NotRequired[str | None]
+
+    #: Each active tenant gets its own job; otherwise one job covers a whole database.
+    each_tenant: NotRequired[bool]
+
     #: Seconds between two runs.
     every_seconds: int
 
@@ -4719,6 +4860,9 @@ class ModuleSchedule(TypedDict):
     kind: str
 
     name: str
+
+    #: IANA time zone of `daily_at`.
+    time_zone: NotRequired[str | None]
 
 
 class ModuleTool(TypedDict):
@@ -5968,7 +6112,19 @@ Page_EventTypeResponse: TypeAlias = 'Page[EventTypeResponse]'
 
 
 # One page of a list.
+Page_Export: TypeAlias = 'Page[Export]'
+
+
+# One page of a list.
+Page_Exporter: TypeAlias = 'Page[Exporter]'
+
+
+# One page of a list.
 Page_FeatureFlag: TypeAlias = 'Page[FeatureFlag]'
+
+
+# One page of a list.
+Page_FigureView: TypeAlias = 'Page[FigureView]'
 
 
 # One page of a list.
@@ -6581,7 +6737,8 @@ class ProviderPatch(TypedDict):
 
     client_id: NotRequired[str | None]
 
-    #: A new client secret (write-only).
+    #: A new client secret (write-only). Required when `issuer` changes and a secret is stored; an empty string
+    #: removes it (`oidc` public clients).
     client_secret: NotRequired[str | None]
 
     default_org_id: NotRequired[str | None]
@@ -6690,6 +6847,9 @@ class ProviderResponse(TypedDict):
 
     #: Pages of the interface the provider may send the browser back to.
     redirect_uris: list[str]
+
+    #: Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.
+    removed_links: NotRequired[int | None]
 
     #: Space-separated scopes asked for.
     scopes: str

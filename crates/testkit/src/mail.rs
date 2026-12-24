@@ -4,6 +4,9 @@
 //! has been accepted, later mail of the tenant with the same key is ignored. `reject_reply_to` simulates a mail server
 //! rejecting the `reply_to` address (`validation_failed`, field `reply_to`).
 //!
+//! Mail with `Mail::recheck` is accepted like any other; `wanted` asks the modules again, as the `mail` module does right
+//! before sending.
+//!
 //! It cannot see the end of a transaction: mail given to `send_in` counts as sent at once, even when the transaction
 //! rolls back later.
 
@@ -12,8 +15,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::mail::{Mail, Mailer};
+use autoxide_kernel::mail::{Mail, MailRate, MailRecheck, Mailer};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+
+use crate::TestApp;
 
 #[derive(Default)]
 struct State {
@@ -54,6 +59,7 @@ struct State {
 pub struct FakeMailer {
     state: Mutex<State>,
     reject_reply_to: AtomicBool,
+    rate: Mutex<MailRate>,
 }
 
 // Khoá `Mutex` mà không `unwrap`: test khác panic giữa chừng thì vẫn đọc tiếp dữ liệu bên trong.
@@ -100,6 +106,38 @@ impl FakeMailer {
     pub fn reject_reply_to(&self, reject: bool) {
         self.reject_reply_to.store(reject, Ordering::SeqCst);
     }
+
+    /// The limits [`Mailer::rate`] answers from now on (none until set). The fake holds no mail back.
+    pub fn set_rate(&self, rate: MailRate) {
+        *lock(&self.rate) = rate;
+    }
+
+    /// The mail of `tenant` accepted so far that would still go out if it left the queue now, in order: mail with
+    /// `Mail::recheck` only when the [`MailRecheck`] of the module named by its dedupe key says so. Change the data
+    /// (unsubscribe, cancel), then check that the mail is not in here any more. An error when `app` has no such module, or
+    /// it contributes no [`MailRecheck`]: the real module refuses that mail when it is queued.
+    pub async fn wanted(&self, app: &TestApp, tenant: &TenantContext) -> Result<Vec<Mail>, Error> {
+        // Chép danh sách rồi thả khoá: khoá của `std` không được giữ qua `.await`.
+        let sent = lock(&self.state).sent.clone();
+        let mut wanted = Vec::new();
+        for (_, mail) in sent.into_iter().filter(|(owner, _)| *owner == tenant.id()) {
+            let keep = match (mail.recheck_module()?, mail.dedupe_key.as_deref()) {
+                (Some(module), Some(key)) => {
+                    let asked = app.contribution_of::<dyn MailRecheck>(module).ok_or_else(|| {
+                        Error::internal(format!(
+                            "module `{module}` contributes no `dyn MailRecheck` to answer for the mail `{key}`"
+                        ))
+                    })?;
+                    asked.still_wanted(tenant, key).await?
+                }
+                _ => true,
+            };
+            if keep {
+                wanted.push(mail);
+            }
+        }
+        Ok(wanted)
+    }
 }
 
 #[async_trait::async_trait]
@@ -111,10 +149,16 @@ impl Mailer for FakeMailer {
     async fn send_in(&self, _: &TenantTx, tenant: &TenantContext, mail: Mail) -> Result<(), Error> {
         self.accept(tenant.id(), mail)
     }
+
+    async fn rate(&self, _: &TenantContext) -> Result<MailRate, Error> {
+        Ok(*lock(&self.rate))
+    }
 }
 
 impl FakeMailer {
     fn accept(&self, tenant: TenantId, mail: Mail) -> Result<(), Error> {
+        // Như module thật: thư cần hỏi lại mà khoá không nêu module là lỗi lập trình.
+        mail.recheck_module()?;
         let mut state = lock(&self.state);
         state.calls += 1;
         if mail.reply_to.is_some() && self.reject_reply_to.load(Ordering::SeqCst) {

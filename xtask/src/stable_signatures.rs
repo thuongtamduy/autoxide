@@ -1,6 +1,7 @@
 //! `cargo xtask stable-signatures`: chữ ký của phần ổn
-//! định trong các crate của [`CRATES`] (kernel, testkit, `autoxide`, và `autoxide-files` — crate module duy nhất có
-//! `api` là hợp đồng), đọc từ rustdoc JSON với **feature mặc định**.
+//! định trong các crate của [`CRATES`] (kernel, testkit, `autoxide`, và các crate module có `api` là hợp đồng:
+//! [`CONTRACT_MODULES`]), đọc từ rustdoc JSON với **feature mặc định** (cộng `testing` của crate module có bản giả là
+//! hợp đồng).
 //!
 //! Hai loại vi phạm, cùng tên luật `stable-signatures`:
 //!
@@ -44,19 +45,21 @@ pub mod command;
 pub mod modules;
 mod skeleton;
 
-/// Crate có phần ổn định được kiểm: (tên package, tên crate trong JSON).
-const CRATES: [(&str, &str); 4] = [
-    ("autoxide-kernel", "autoxide_kernel"),
-    ("autoxide-testkit", "autoxide_testkit"),
+/// Crate có phần ổn định được kiểm: (tên package, tên crate trong JSON, feature bật thêm).
+const CRATES: [(&str, &str, &[&str]); 5] = [
+    ("autoxide-kernel", "autoxide_kernel", &[]),
+    ("autoxide-testkit", "autoxide_testkit", &[]),
     // Phần công khai của crate `autoxide` chỉ có `Autoxide`; kiểm để mục `pub` mới không lọt vào im lặng.
-    ("autoxide", "autoxide"),
-    // Module duy nhất có `api` Rust là hợp đồng (module nghiệp vụ ở repo khác dùng `Files`, `Attachments`): kiểm như
+    ("autoxide", "autoxide", &[]),
+    // Module có `api` Rust là hợp đồng (module nghiệp vụ ở repo khác dùng `Files`, `Attachments`, `Notifier`): kiểm như
     // kernel, nên `pub` mới ở đây cũng phải vào `xtask/stable-surface.txt`.
-    (CONTRACT_MODULE, "autoxide_files"),
+    ("autoxide-files", "autoxide_files", &[]),
+    // `testing`: `api::testing::FakeNotifier` cho test của module khác cũng là hợp đồng.
+    ("autoxide-notifications", "autoxide_notifications", &["testing"]),
 ];
 
 /// Crate module có `api` Rust thuộc hợp đồng.
-pub const CONTRACT_MODULE: &str = "autoxide-files";
+pub const CONTRACT_MODULES: [&str; 2] = ["autoxide-files", "autoxide-notifications"];
 
 /// Dựng rustdoc JSON của các crate trong [`CRATES`] rồi kiểm. `Err` là lỗi dựng / đọc, không phải vi phạm.
 pub fn run(workspace: &Workspace) -> Result<Vec<Violation>, String> {
@@ -77,9 +80,11 @@ pub fn run(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     );
     let target_dir = root.join("target").join("rustdoc-json");
     let mut violations = Vec::new();
-    for (package, krate) in CRATES {
+    for (package, krate, features) in CRATES {
         let status = Command::new("cargo")
-            .args(["rustdoc", "-q", "--locked", "-p", package, "--lib", "--"])
+            .args(["rustdoc", "-q", "--locked", "-p", package, "--lib"])
+            .args(features.iter().flat_map(|feature| ["--features", feature]))
+            .arg("--")
             .args(["-Z", "unstable-options", "--output-format", "json"])
             .current_dir(root)
             // Toolchain ghim là bản stable; rustdoc JSON còn sau `-Z` (như cargo-semver-checks làm).
