@@ -141,7 +141,10 @@ Quy trình (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `main`, phát 
    không làm được; permission REST giới hạn theo phạm vi thì tool truyền `principal` vào service (gate `mcp-principal`).
    GraphQL (`/api/v1/graphql`) không có resolver riêng: kernel chiếu từ OpenAPI, mỗi field chạy chính handler REST trong
    tiến trình; module chỉ khai thêm quan hệ nạp theo lô nếu muốn (`Manifest::graphql`).
-9. **Core chỉ có API** — không giao diện web hay trang quản trị (trang tài liệu API sinh tự động thì được).
+9. **Mỗi module phủ đủ sáu thứ** (chủ dự án): MCP, AI (khai trường nào được quét nội dung), thông báo, nhập / xuất file,
+   tìm kiếm chung, số liệu tổng quan. Không cần thứ nào thì ghi lý do; thiếu mà không có lý do là chưa xong. Core không
+   gọi AI: module ngoài gọi. Nghĩa, thứ nào đã có chỗ cắm: `docs/DECISIONS.md`, "Sáu thứ mỗi module phủ đủ".
+10. **Core chỉ có API** — không giao diện web hay trang quản trị (trang tài liệu API sinh tự động thì được).
 
 ## Luật dữ liệu
 

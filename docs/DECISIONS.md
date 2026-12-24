@@ -154,6 +154,25 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lại, không ghi vào khách đang chép hay sắp xoá.
   Giới hạn: module mới bật lần đầu không gieo cho khách có từ trước khi module có trong chương trình.
 
+### Sáu thứ mỗi module phủ đủ
+- **Luật cho mọi module**, module nền lẫn module ở repo riêng: phủ đủ sáu thứ dưới, hay ghi lý do "không cần" trong tài
+  liệu của module. Thiếu mà không có lý do là chưa xong. (chủ dự án, 24/12/2026)
+  1. **MCP:** việc làm được qua REST có tool cùng permission, cùng service (gate `mcp-parity`).
+  2. **AI:** mỗi trường người dùng nhập được khai một trong ba: AI quét, chỉ quét từ khoá, không quét kèm lý do (dữ liệu
+     cá nhân, secret, không phải chữ hay ảnh). Phủ đủ là trường nào cũng đã xét, không phải trường nào cũng gửi cho AI.
+  3. **Thông báo:** việc quan trọng tự xảy ra hay cần người xử lý thì báo đúng người có quyền (module `notifications`).
+  4. **Nhập / xuất file:** dữ liệu chính nhập được và lấy ra được bằng file, đúng quyền; nhập qua khung `imports`.
+  5. **Tìm kiếm chung:** khai `FinderSource` cho thứ người dùng hay tìm (`GET /kernel/find`).
+  6. **Số liệu tổng quan:** khai vài con số chính, đúng quyền và đúng nút tổ chức.
+- **Có hiệu lực theo chỗ cắm:** MCP, thông báo, nhập file, tìm kiếm chung đã có chỗ cắm nên áp dụng ngay với module mới.
+  AI, xuất file và số liệu tổng quan chưa có chỗ cắm chung; thêm vào kernel khi chủ dự án giao và có module thật cần.
+  Giới hạn: module nền chưa rà theo luật này; rà và làm bù là việc riêng, khi chủ dự án giao.
+- **Phủ AI là việc bắt buộc khi làm module; bật là quyền của từng khách** (chủ dự án, 24/12/2026). Khách chưa bật thì phần AI
+  nằm yên, mọi việc khác của module chạy đủ. Khách bật và gắn tài khoản của mình là dùng được ngay, cả với dữ liệu đã có,
+  không phải viết thêm code. Có test cho cả hai trạng thái, và cho lúc nhà cung cấp lỗi (việc chính không hỏng theo).
+- **AI không đổi quyết định "Không gọi nhà cung cấp AI":** core chỉ giữ luật và (sau này) chỗ khai; lời gọi mô hình nằm ở
+  module ngoài repo này.
+
 ### Hợp đồng công khai và cô lập thư viện
 - **Thư viện bên thứ ba chỉ qua lớp kernel** (chủ dự án); kiểu thư viện không ở chữ ký ổn định. Gate `wrapped-libraries`
   (`crates/cli/wrapped-libraries.txt`, gồm driver / ORM database khác vì module không tự mở kết nối) chặn cả module

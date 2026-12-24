@@ -1126,8 +1126,27 @@ Its tests reach further into the experimental tier than a module's tests need to
 `unstable::access::{StepUp, PermissionCatalog}`, and the test kit's `unstable` feature (`MemoryIdempotencyStore`). The
 module in `examples/external-module/bookmarks` tests with the stable contract only.
 
+## What every module covers
+
+A module is finished when it covers each row, or its docs say why it does not need one.
+
+| Area | Covered when | Extension point |
+| --- | --- | --- |
+| MCP | What REST can do has a tool with the same permission and service | [MCP tools](#mcp-tools) |
+| AI | Each field a user fills in is marked: scanned by AI, by keywords only, or not scanned and why (personal data, secrets) | none yet: keep the list in the module docs |
+| Notifications | Important automatic changes, and work waiting for someone, reach the people allowed to act | the `notifications` module |
+| Files | Main records can be imported from a file and exported again, within the caller's permissions | import: [bulk import](guides/bulk-import.md); export: the module's own route |
+| Global search | Records people look for are found, within the caller's permissions | `FinderSource` |
+| Overview | A few key figures, limited to the caller's permissions and units | none yet: the module's own route |
+
+The core calls no AI provider: a module outside this repository does the scanning. Covering AI is part of building a
+module; turning it on is each tenant's choice. While it is off, everything else in the module works. Once a tenant turns
+it on with its own provider account, it works at once, existing records included, with no further development. Test both
+states, and a provider failure, which must not break the main operation.
+
 ## Checklist
 
+- [ ] [Six areas](#what-every-module-covers) covered, or the reason written down
 - [ ] Only `pub mod api` and `pub fn module`; registered once
 - [ ] Tables `<module>_…`, UUIDv7 ids, `tenant_id` first in every key and index, indexes for lists and lookups,
       migrations with `down`; event and job tables from `helper_tables`
