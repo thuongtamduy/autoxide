@@ -199,7 +199,7 @@ once ("orders wait at 12 branches"), do not send once per unit: whoever holds th
 per unit, and the hourly limit drops the rest. Send once, with each unit's numbers and link:
 
 ```rust
-let mut units = HolderUnits::holders("orders.approve"); // or HolderUnits::members()
+let mut units = HolderUnits::new("orders.approve"); // or HolderUnits::members()
 for branch in waiting {
     units = units.unit(
         UnitShare::new(branch.id)

@@ -39,7 +39,7 @@ impl autoxide_kernel::migration::Migration for Migration {
     fn down(&self, plan: &mut Plan) {
         autoxide_kernel::unstable::tokens::drop_table(plan, MODULE);
         drop_helper_tables(plan, MODULE, HELPERS);
-        autoxide_kernel::unstable::search::drop_text_index(plan, "auth_user", "search_text");
+        autoxide_kernel::search::drop_text_index(plan, "auth_user", "search_text");
         for table in [
             "auth_scim_grants",
             "auth_scim_group_mappings",

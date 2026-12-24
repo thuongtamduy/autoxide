@@ -27,11 +27,11 @@ async fn own_policy() -> axum::response::Response {
 
 /// Download a file sent as a stream.
 #[autoxide_kernel::http::endpoint(get, path = "/stream", public, responses((status = 200, description = "A file.", body = String, content_type = "text/html")))]
-async fn streamed() -> autoxide_kernel::unstable::http::StreamedDownload {
+async fn streamed() -> autoxide_kernel::http::StreamedDownload {
     use futures_util::StreamExt as _;
     let content =
         futures_util::stream::iter([Ok(bytes::Bytes::from("<script>1</script>"))]).boxed();
-    autoxide_kernel::unstable::http::StreamedDownload::new(content, "text/html", "a.html").inline()
+    autoxide_kernel::http::StreamedDownload::new(content, "text/html", "a.html").inline()
 }
 
 /// Module thử: một route tự đặt CSP, một route tải file dạng stream.

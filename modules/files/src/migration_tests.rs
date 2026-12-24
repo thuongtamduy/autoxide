@@ -96,7 +96,7 @@ async fn nang_cap_dien_ten_tim_kiem_va_phien_ban_cho_file_co_san() {
 #[tokio::test]
 async fn nang_cap_qua_nhieu_lo_va_tim_theo_ten_ngay() {
     use autoxide_kernel::db::Queries as _;
-    use autoxide_kernel::unstable::search::word_key;
+    use autoxide_kernel::search::word_key;
 
     use crate::entity::FileRow;
     use crate::filter::NAME_SEARCH;

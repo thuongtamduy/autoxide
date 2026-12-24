@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use autoxide_kernel::error::FieldError;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -27,7 +26,7 @@ pub const MAX_UNITS: usize = 500;
 ///
 /// let (north, south) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
 /// // Text of the kind: "{waiting} orders wait in {units} branches".
-/// let units = HolderUnits::holders("orders.approve")
+/// let units = HolderUnits::new("orders.approve")
 ///     .unit(UnitShare::new(north).number("waiting", 3).number("units", 1).link("/orders?unit=north"))
 ///     .unit(UnitShare::new(south).number("waiting", 5).number("units", 1).link("/orders?unit=south"));
 /// let notification =
@@ -35,7 +34,7 @@ pub const MAX_UNITS: usize = 500;
 ///         .link("/orders");
 /// # assert!(notification.link.is_some());
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct HolderUnits {
     /// A permission some enabled module declares (`orders.approve`); empty with [`members`](Self::members).
@@ -51,7 +50,7 @@ pub struct HolderUnits {
 }
 
 /// One unit of a [`HolderUnits`]: its numbers and its link.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct UnitShare {
     pub unit: Uuid,
@@ -84,7 +83,7 @@ impl UnitShare {
 
 impl HolderUnits {
     /// Everyone for whom the check of `permission` passes at one or more of the units.
-    pub fn holders(permission: impl Into<String>) -> Self {
+    pub fn new(permission: impl Into<String>) -> Self {
         HolderUnits {
             permission: permission.into(),
             inherited: true,
@@ -129,7 +128,7 @@ impl HolderUnits {
     /// The values and link of the message of a person who reaches exactly the units `reached`, given the `params` and link
     /// of the notification; `None` when they reach none of these units (they get nothing).
     // Chỗ DUY NHẤT ghép số liệu các nút vào tin của một người: chỉ đọc nút trong `reached`.
-    pub fn content_for(
+    pub(super) fn content_for(
         &self,
         reached: &[Uuid],
         params: &Value,
@@ -152,7 +151,7 @@ impl HolderUnits {
 
     /// Why the server would refuse this list of units with the notification's `params`; empty when it is valid. The
     /// server also checks each link, that the units exist and how many people they add up to.
-    pub fn problems(&self, params: &Value) -> Vec<FieldError> {
+    pub(super) fn problems(&self, params: &Value) -> Vec<FieldError> {
         let mut problems = Vec::new();
         if self.members && !self.permission.is_empty() {
             problems.push(FieldError::new(
@@ -229,7 +228,7 @@ impl HolderUnits {
 }
 
 // Trần của tham số một tin (JSON, byte), như `params` của mọi thông báo.
-const MAX_PARAMS_BYTES: usize = 10_000;
+pub(super) const MAX_PARAMS_BYTES: usize = 10_000;
 // Trần của cả danh sách nút (ước lượng, byte): mỗi trang người nhận chép danh sách này sang job kế.
 const MAX_UNITS_BYTES: usize = 250_000;
 
@@ -241,7 +240,7 @@ mod tests {
 
     fn three() -> ([Uuid; 3], HolderUnits) {
         let ids = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
-        let units = HolderUnits::holders("orders.approve")
+        let units = HolderUnits::new("orders.approve")
             .unit(UnitShare::new(ids[0]).number("n", 3).link("/a"))
             .unit(UnitShare::new(ids[1]).number("n", 50).link("/b"))
             .unit(UnitShare::new(ids[2]).number("n", 700));

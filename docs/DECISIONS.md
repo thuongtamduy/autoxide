@@ -60,7 +60,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Ngôn ngữ tài liệu** (chủ dự án, 11/12/2026): luật ở `CLAUDE.md`; thêm: `README.vi.md` giữ cùng khung tiêu đề với
   `README.md`, website tài liệu chỉ dựng bản `en`, vì hai bản gấp đôi việc sửa và hay lệch nhau.
 - **Tra cứu API Rust trên website tài liệu.** `scripts/build-docs-site.py --api` dựng rustdoc của `autoxide-kernel`,
-  `autoxide-testkit`, `autoxide`, `autoxide-files` vào `/<tag>/api/` (feature mặc định, không dựng phần phụ thuộc);
+  `autoxide-testkit`, `autoxide`, `autoxide-files`, `autoxide-notifications` vào `/<tag>/api/` (feature mặc định, không dựng phần phụ thuộc);
   `latest/api/` theo bản mới nhất.
   Vì: người viết module ở repo riêng chỉ phụ thuộc các crate này (chưa đăng crates.io nên không có docs.rs).
   Link doc hỏng (`rustdoc::broken_intra_doc_links`) làm đỏ lần dựng, kể cả trên PR chạm các crate đó.
@@ -236,12 +236,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
   chỉ áp cho giao thức ngoài và dữ liệu. Không có gate `module-api-tier`, `semver` không kiểm crate module trừ
-  `autoxide-files` (chủ dự án 05/12). **Ngoại lệ** (chủ dự án, 21/12/2026): `autoxide_files::api` và
+  hai ngoại lệ dưới (chủ dự án 05/12). **Ngoại lệ** (chủ dự án, 21/12/2026): `autoxide_files::api` và
   `autoxide_files::module` là hợp đồng ổn định, vì module nghiệp vụ ở repo riêng cần đọc file, gắn file và lấy địa chỉ
   công khai qua Rust; `stable-signatures` và `semver` kiểm crate `autoxide-files`, mọi mục `pub` của nó (cả `Scanner`) ở
   `xtask/stable-surface.txt`. Vì `Files::open`, `Attachments::open`, `Scanner::scan` nhận / trả luồng byte, `ByteStream`
   lên ổn định ở `autoxide_kernel::stream` (đường `unstable::storage::ByteStream` đã gỡ; trait `Storage` vẫn ở
-  `unstable::storage`).
+  `unstable::storage`). **Ngoại lệ thứ hai** (chủ dự án, 24/12/2026): `autoxide_notifications::api` và
+  `autoxide_notifications::module`, vì "báo đúng người có quyền" là việc mọi module phải làm và đây là đường duy nhất. Kiểm
+  như `files`, thêm feature `testing` để bản giả `FakeNotifier` cũng là hợp đồng. `Variable` lên ổn định ở
+  `autoxide_kernel::template`; bộ dựng mẫu vẫn ở `unstable::template`. Giới hạn (cả hai crate): chính chúng bật feature
+  `unstable` của kernel nên bản dựng nào có chúng cũng bật theo; mã của module ngoài vẫn bị luật `unstable-feature` chặn.
+  Muốn hết hẳn phải tách `api` thành crate riêng, chưa đáng: thêm hai crate phát hành mà module ngoài không được lợi gì.
+- **Tìm chữ, gửi file dạng luồng lên ổn định** (24/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
+  `autoxide_kernel::search` (kết quả của `fold`, `normalize`, `word_key` là hợp đồng vì module lưu chúng);
+  `http::{StreamedDownload, RangeRequest, RequestedRange, IsHead}`. `StreamedDownload::resumable` nhận luồng của cả file rồi
+  đọc bỏ phần đầu, vì `Attachments::open` không mở được từ giữa; nơi mở được thì dùng `RangeRequest::resolve` + `range`.
 - **`#[non_exhaustive]`** cho kiểu sẽ lớn thêm; `match` ngoài crate có `_` an toàn (bỏ qua + `warn`, hay từ chối). Enum
   quyết định cho / không cho và tiền giữ exhaustive (`xtask/exhaustive-allow.txt`, `match` không `_`), vì biến thể mới
   phải làm vỡ biên dịch ở chỗ quyết định.
@@ -367,7 +376,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bộ chỉ ghi bước, kernel dựng SQL. Kế hoạch là dữ liệu: `rollback` chạy thử `down`, gate `migration-safety` đọc thân
   `fn up`.
 - **Bước dữ liệu là `DataStep`** (`db::MigrationDb`, quét mọi khách, trong transaction của migration): đọc `find`, ghi
-  theo lô `update_by_key` (record cấp khách khớp cả `tenant_id`) qua record riêng tư khai **trong file migration**
+  theo lô `update_by_key` (record cấp khách khớp cả `tenant_id`), thêm bằng `insert_many`, qua record riêng tư khai **trong file migration**
   (chỉ cột cần, theo schema lúc đó, không khai `Manifest::records`, không dùng record của module); `sql(…)` chỉ cho việc
   record không diễn đạt được. Test bằng `TestDatabase::run_upgrade` trên cả hai database. Gate `raw-sql` không tính
   file migration (`src/migration.rs`, `src/migration/**`), `record-registered` không tính record riêng tư ở đó;
@@ -667,6 +676,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đầu một từ; xếp ba tầng, trong tầng theo id, vì điểm không làm khoá keyset được. Không dùng `SearchIndex` cho danh
   sách (ghi sau commit nên không thấy ngay, lặp dữ liệu cá nhân, phá bộ lọc / phạm vi / thứ tự). Đo:
   `docs/BENCHMARKS.md`.
+- **Tìm rồi sắp theo cột khác, hay đếm: `TextSearch::matches` trả `Cond`**. Trên SQLite điều kiện mang kèm một gợi ý (câu
+  chọn dòng khớp của chỉ mục) và `Find::filter` đổi `FROM` theo nó, vì bộ lập kế hoạch của SQLite không tự chọn đường đó;
+  gợi ý chỉ đi theo trong nhóm AND, rơi mất ở `any`, `!`, câu con, `UPDATE` mà không đổi kết quả. Không viết thành `rowid IN
+  (…)` ngay trong điều kiện: không buộc được SQLite đi từ đó, và phải nới chốt chặn khách. `matches` là `async` vì đi
+  chỉ mục hay không do mẫu dòng của chính khách quyết. Test kế hoạch: `text_search_condition.rs`.
 - **Không phân biệt hoa thường / dấu, tính trong Rust**: khoá tìm lưu `search::fold` (cột `<cột>_folded` hay
   `search_text`) ghi cùng lúc với cột gốc, khoá chặn trùng `search::normalize`; không `LOWER` của SQL — SQLite chỉ hạ
   ASCII, Postgres theo locale, nên `ưu` tìm ra `Ưu đãi` ở bên này mà không ở bên kia. Kernel không có bộ lọc dựa
@@ -3869,7 +3883,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   Đúng nhờ luật `rust-free-paths`: danh sách không chứa đầu vào của fmt / api-diff / deny (`SKIPPED_STEP_INPUTS`), file
   Rust đọc lúc chạy khai ở `READERS` (`xtask/src/affected/readers.rs`).
 - **Bỏ `stable-signatures`** (chỉ gate nhanh; gate đầy đủ, `--pr`, CI luôn chạy) khi chỉ chạm crate ngoài cây phụ thuộc
-  của kernel / testkit / `autoxide` / `autoxide-files` / xtask (phần ổn định không được nhắc kiểu của module khác), hay
+  của kernel / testkit / `autoxide` / `autoxide-files` / `autoxide-notifications` / xtask (phần ổn định không được nhắc kiểu của module khác), hay
   khi file `.rs` thường của kernel / testkit / `autoxide` / host chỉ đổi thân hàm / comment: "khung" (token trừ
   comment, thân `fn`) ở mốc và hiện tại bằng nhau (`xtask/src/stable_signatures/skeleton.rs`) (chủ dự án chấp nhận,
   14/12/2026; phạm vi thêm `autoxide-files` 21/12/2026).
@@ -4029,7 +4043,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   khi bộ đọc cũ không đọc được nữa; bố cục là hợp đồng, bảng / cột bên trong thì không. Mỗi định dạng có file mẫu
   (`crates/app/fixtures/backup-v<N>/`, `crates/kernel/fixtures/tenant-export-v<N>.jsonl`) đọc lại trên cả hai database; từ
   `1.x` không sửa file mẫu. Khi `0.x`, `backup-v1` được làm lại khi migration chưa phát hành đổi tên (test `backup_format`).
-- **`semver`** (`cargo-semver-checks`) chỉ cho kernel, testkit, `autoxide`, `autoxide-files`; `0.x` cảnh báo, `1.x` chặn.
+- **`semver`** (`cargo-semver-checks`) chỉ cho kernel, testkit, `autoxide`, `autoxide-files`, `autoxide-notifications`; `0.x` cảnh báo, `1.x` chặn.
 - **`stable-signatures`:** chữ ký mục trong `xtask/stable-surface.txt` không lộ kiểu thư viện bọc
   (`crates/cli/wrapped-libraries.txt`) hay kiểu chỉ có qua `unstable::`; đường công khai ngoài danh sách là vi phạm
   (không baseline).

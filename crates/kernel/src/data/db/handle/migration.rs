@@ -15,8 +15,8 @@ use crate::error::Error;
 /// The handle of a migration's data step (`plan.data(…)`), on the migration's own transaction, across every tenant
 /// (a migration runs once for the whole database): no tenant filter, no trash filter.
 ///
-/// Read with [`find`](crate::db::Queries::find) and write with [`update_by_key`](Self::update_by_key), through a
-/// record declared **in the migration file**, with only the columns the step needs as they were at that migration.
+/// Read with [`find`](crate::db::Queries::find) and write with [`update_by_key`](Self::update_by_key) and
+/// [`insert_many`](Self::insert_many), through a record declared **in the migration file**, with only the columns the step needs as they were at that migration.
 /// Never use the module's own records: they follow the current schema, while a migration runs forever on the schema
 /// of its own time. Such a record is not listed in `Manifest::records` (the startup check compares records with the
 /// current schema) and has no `#[record(soft_delete)]` (a data step fills trashed rows too).
@@ -95,6 +95,31 @@ impl<'a> MigrationDb<'a> {
             changed += connection.execute(connection.build(&statement)).await?;
         }
         Ok(changed)
+    }
+
+    /// Adds `rows` (an empty list does nothing) and returns how many. The record names every `NOT NULL` column without
+    /// a default; a row of a tenant record carries its own `tenant_id` (`TenantKey`, read from the row it is made
+    /// from), because this handle has no tenant.
+    ///
+    /// A long list is sent as several statements of at most 10 000 bound values each, so it works on both databases;
+    /// still read and add in batches rather than holding a large table in memory. A row that breaks a unique index is
+    /// an error: return it, never go on after it. The migration's transaction, hence the whole step, is then rolled back;
+    /// a step that went on would keep some of the rows on SQLite and fail on Postgres. A step that may find some rows already there reads them first.
+    ///
+    /// Errors before anything is sent: `R` is a `global` record on a tenant table.
+    ///
+    /// ```ignore
+    /// let spans = batch.iter().map(|price| Span { id: Uuid::now_v7(), tenant_id: price.tenant_id, /* … */ });
+    /// db.insert_many(spans).await?;
+    /// ```
+    pub async fn insert_many<R: Record>(
+        &self,
+        rows: impl IntoIterator<Item = R>,
+    ) -> Result<u64, Error> {
+        if let Some(error) = scope_error::<R>(&self.access) {
+            return Err(error);
+        }
+        super::super::write::insert_plain(&self.connection(), rows).await
     }
 }
 

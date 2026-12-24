@@ -33,7 +33,7 @@ pub(super) fn create(plan: &mut Plan) {
     );
     plan.create_index(Index::new("auth_user_tenant_list_idx").on("auth_user", ["tenant_id", "id"]));
     // Tìm toàn văn trong danh sách người dùng (`search_text`, dạng `search::word_key`): chỉ mục "chứa" của kernel.
-    autoxide_kernel::unstable::search::create_text_index(plan, "auth_user", "search_text");
+    autoxide_kernel::search::create_text_index(plan, "auth_user", "search_text");
     plan.create_table(
         Table::new("auth_refresh_token")
             .column(schema::uuid("tenant_id"))

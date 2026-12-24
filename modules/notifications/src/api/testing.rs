@@ -3,14 +3,14 @@
 //!
 //! Behaves like the real `notifications` in the way other modules rely on: the same tenant, kind, recipient and `dedupe_key`
 //! does not create a second message (recipients compared as given: the real module also folds email case and phone
-//! formats). A [`Recipient::HoldersAcross`] with an invalid list of units is refused as the real module does (links are not checked: which hosts
-//! are allowed is the server's setting), and
+//! formats). A notification with an invalid `dedupe_key`, `params` or list of units is refused as the real module does
+//! (links are not checked: which hosts are allowed is the server's setting), and
 //! [`FakeNotifier::content_for`] shows what one person of it would get. It sends nothing, looks nobody up and does not
-//! validate declared kinds: it only remembers, so tests can read back.
+//! validate declared kinds: it only remembers, so tests can read back. The [`Outcome`] is always empty.
 //!
 //! ```ignore
 //! let notifier = Arc::new(FakeNotifier::new());
-//! let app = TestApp::builder(test).provide::<dyn Notifier>(notifier.clone()).module(my_module())…;
+//! let app = TestApp::builder(test).provide::<dyn Notifier>(notifier.clone()).module(my_module()).build().await?;
 //! assert_eq!(notifier.sent()[0].kind, "orders.order_shipped");
 //! ```
 
@@ -54,6 +54,12 @@ impl FakeNotifier {
     /// `notifications`.
     pub fn sent(&self) -> Vec<Notification> {
         lock(&self.state).sent.iter().map(|(_, notification)| notification.clone()).collect()
+    }
+
+    /// Like [`sent`](Self::sent), only those sent to `tenant`.
+    pub fn sent_to(&self, tenant: TenantId) -> Vec<Notification> {
+        let state = lock(&self.state);
+        state.sent.iter().filter(|(of, _)| *of == tenant).map(|(_, sent)| sent.clone()).collect()
     }
 
     /// Every `notify` call, including duplicate `dedupe_key` and refused ones (counts how many times the module called).
@@ -115,11 +121,9 @@ impl Notifier for FakeNotifier {
     async fn notify(&self, tenant: TenantId, notification: Notification) -> Result<Outcome, Error> {
         let mut state = lock(&self.state);
         state.calls.push(notification.clone());
-        if let Recipient::HoldersAcross(to) = &notification.recipient {
-            let problems = to.problems(&notification.params);
-            if !problems.is_empty() {
-                return Err(Error::validation(problems));
-            }
+        let problems = notification.problems();
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
         }
         if !state.sent.iter().any(|(of, old)| {
             *of == tenant

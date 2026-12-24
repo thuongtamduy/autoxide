@@ -2,8 +2,8 @@
 
 use autoxide_kernel::db::{Find, Handle};
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::search::TextSearch;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::search::TextSearch;
 use uuid::Uuid;
 
 use crate::config::normalize_type;

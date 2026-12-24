@@ -159,6 +159,7 @@ mod tenant_rate_limit;
 mod tenant_settings;
 mod tenant_settings_stale;
 mod text_search;
+mod text_search_condition;
 mod throttle;
 mod throttle_keys;
 mod time;

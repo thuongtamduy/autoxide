@@ -16,16 +16,17 @@
 //!   not on the row), so results come in fixed tiers, each ordered by ID (`Find::page_tiers`): the words typed
 //!   as whole words in that order, then as word starts in that order, then in any order. The cursor holds the
 //!   tier and the last ID, so every page is a bounded query, with no `OFFSET`.
+//! - **As a condition.** [`TextSearch::matches`] gives the same "matches what was typed" as a [`Cond`], for a list
+//!   ordered by another column (price, date) and for counts.
 //!
 //! Tenant isolation: the index is shared by every tenant of the database, but a search only reads it joined back
 //! to the source table under the caller's tenant condition (SQLite), or as a condition on the source table itself
 //! (Postgres); the rows returned always come from the caller's tenant.
 
-use sea_orm::sea_query::ExprTrait as _;
 use uuid::Uuid;
 
-use super::text_index::{TextColumn, text_index};
-use crate::db::{Col, Cond, Find, Handle, HasId, Record};
+use super::text_index::{TextColumn, contains, text_index};
+use crate::db::{AcceptedBy, Col, Cond, Find, Handle, HasId, Record, rare_matches};
 use crate::error::Error;
 use crate::migration::Plan;
 use crate::pagination::{Page, PageRequest};
@@ -151,11 +152,52 @@ impl<R: Record> TextSearch<R> {
             Some(query) => self.ranked(select, &query, request).await,
             // Không có từ nào: không khớp dòng nào. Vẫn chạy câu (điều kiện luôn sai, database trả ngay) để lỗi đã ghi
             // trên `select` (phạm vi, handle) được báo như mọi danh sách.
-            None => {
-                let never = sea_orm::sea_query::Expr::val(1).eq(0);
-                select.filter(Cond::wrap(never)).page(self.id, request).await
-            }
+            None => select.filter(Cond::any()).page(self.id, request).await,
         }
+    }
+
+    /// The condition "the row matches what the user typed (`q`)": the rows [`page`](Self::page) would list, without
+    /// its ranking. Add it to any query of `R` — a list ordered by another column, a count, an export — next to the
+    /// other conditions. No `q`, or only whitespace, matches every row; text without any word matches none.
+    ///
+    /// ```ignore
+    /// let read = tenant.db().read();
+    /// let matching = SEARCH.matches(&read, q).await?;
+    /// let found = read.find::<ProductRow>().filter(ProductRow::ACTIVE.eq(true)).filter(matching.clone());
+    /// let page = found.page_by(ProductRow::PRICE, |row| row.price, ProductRow::ID, &request).await?;
+    /// let count = read.find::<ProductRow>().filter(matching).count().await?;
+    /// ```
+    ///
+    /// Pass the handle the query runs on: on SQLite this reads a sample of its rows (one short query) to choose
+    /// between the text index and the list's own index. The index serves the condition passed to `Find::filter`, alone
+    /// or in a [`Cond::all`] group. Inside [`Cond::any`], negated, in a subquery, or on an `UPDATE` / `DELETE` the same
+    /// rows match, but SQLite checks every row the other conditions leave.
+    pub async fn matches<H: Handle>(&self, handle: &H, q: Option<&str>) -> Result<Cond<R>, Error>
+    where
+        R::Scope: AcceptedBy<H::Access>,
+    {
+        let Some(text) = q.map(str::trim).filter(|text| !text.is_empty()) else {
+            return Ok(Cond::all());
+        };
+        match TextQuery::parse(text) {
+            Some(query) => self.every_word(handle, &query).await,
+            None => Ok(Cond::any()),
+        }
+    }
+
+    fn contains(&self, key: &str) -> Cond<R> {
+        Cond::wrap(contains(self.target(), key))
+    }
+
+    // Điều kiện "có từ này ở đầu một từ" cho mọi từ gõ, kèm dòng khớp của chỉ mục khi đi từ đó là đáng.
+    async fn every_word<H: Handle>(&self, handle: &H, query: &TextQuery) -> Result<Cond<R>, Error> {
+        let longest = format!(" {}", query.longest());
+        let matches = rare_matches::<H, R>(handle, self.target(), &longest).await?;
+        let every = query
+            .words
+            .iter()
+            .fold(Cond::all(), |every, word| every.with(self.contains(&format!(" {word}"))));
+        Ok(every.starting_from(matches.map(Box::new)))
     }
 
     // Trang theo tầng khớp của `query`.
@@ -168,34 +210,14 @@ impl<R: Record> TextSearch<R> {
     where
         R: HasId,
     {
-        let target = self.target();
-        let index = text_index(select.backend());
-        let longest = format!(" {}", query.longest());
-        // Postgres: điều kiện thẳng trên cột, bộ lập kế hoạch tự chọn GIN hay khoá chính. SQLite: `narrow` quyết theo
-        // mẫu dòng của chính khách (bộ lọc khách do `narrow_contains` tự thêm) và nối bảng FTS5 vào câu khi đáng.
-        let plain = index.planner_handles_word_keys();
-        let (select, narrowed) = if plain {
-            (select, Cond::wrap(index.contains(target, &longest, true)))
-        } else {
-            let (select, narrowed, _) =
-                select.narrow_contains(target, &longest, Cond::all()).await?;
-            (select, narrowed)
-        };
-        // Điều kiện "có từ này ở đầu một từ" cho mọi từ gõ.
-        let mut every = Cond::all().with(narrowed);
-        for word in &query.words {
-            let key = format!(" {word}");
-            if key != longest {
-                every = every.with(Cond::wrap(index.contains(target, &key, plain)));
-            }
-        }
+        let mut every = self.every_word(select.handle, query).await?;
+        // Dòng khớp của chỉ mục áp cho cả câu, không chỉ tầng "đủ từ": mọi tầng đều kéo theo "đủ từ".
+        let matches = every.matching_rows.take();
+        let select = select.filter(Cond::all().starting_from(matches));
         // Tầng cụm chỉ mang cụm (cụm đã kéo theo mọi từ): thêm điều kiện thừa thì Postgres nhân độ chọn lọc, ước vài
         // dòng và quét cả bảng (đo: 0,06 → 7 ms). SQLite đã nối FTS5 vào `FROM` khi đáng, điều kiện nào cũng đúng.
-        let mut tiers: Vec<Cond<R>> = query
-            .tiers()
-            .iter()
-            .map(|phrase| Cond::wrap(index.contains(target, phrase, plain)))
-            .collect();
+        let mut tiers: Vec<Cond<R>> =
+            query.tiers().iter().map(|phrase| self.contains(phrase)).collect();
         tiers.push(every);
         select.page_tiers(&tiers, self.id, request).await
     }

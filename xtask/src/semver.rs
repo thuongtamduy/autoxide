@@ -2,7 +2,7 @@
 //! hợp đồng Rust so với tag phát hành trước, bằng `cargo semver-checks`.
 //!
 //! - Hợp đồng (`docs/COMPATIBILITY.md`): `autoxide-kernel`, `autoxide-testkit`, crate `autoxide` (thư viện,
-//!   `autoxide::Autoxide`) và `autoxide-files` (`api` và `module`). `api` Rust của crate module khác không là hợp đồng
+//!   `autoxide::Autoxide`) và `autoxide-files`, `autoxide-notifications` (`api` và `module`). `api` Rust của crate module khác không là hợp đồng
 //!   nên không kiểm; hợp đồng của module official là REST / MCP / event, do `api-diff` giữ.
 //! - Chữ ký nào của các crate này thuộc hạng ổn định do `xtask/stable-surface.txt` quyết (gate `stable-signatures`
 //!   chặn mục `pub` mới nằm ngoài danh sách); `semver-checks` so cả crate bằng feature mặc định.
@@ -33,16 +33,28 @@ use std::process::Command;
 use crate::affected::Shard;
 
 /// Crate nền luôn là hợp đồng, kèm đường dẫn của phần
-/// công khai: sửa file ở đó thì job CI của pull request kiểm crate này.
-const BASE_CRATES: [(&str, &[&str]); 4] = [
-    ("autoxide-kernel", &["crates/kernel/"]),
-    ("autoxide-testkit", &["crates/testkit/"]),
+/// công khai: sửa file ở đó thì job CI của pull request kiểm crate này. Cột cuối: feature bật thêm ngoài feature mặc định.
+const BASE_CRATES: [(&str, &[&str], &[&str]); 5] = [
+    ("autoxide-kernel", &["crates/kernel/"], &[]),
+    ("autoxide-testkit", &["crates/testkit/"], &[]),
     // Phần công khai của crate `autoxide` chỉ có `Autoxide` ở `lib.rs`; phần còn lại là `mod` riêng.
-    ("autoxide", &["crates/app/src/lib.rs"]),
+    ("autoxide", &["crates/app/src/lib.rs"], &[]),
     // Phần công khai của `files`: `api` và `module` (ở `lib.rs`).
     (
         "autoxide-files",
         &["modules/files/src/api.rs", "modules/files/src/lib.rs", "modules/files/Cargo.toml"],
+        &[],
+    ),
+    // Như `files`; `testing` để `api::testing::FakeNotifier` (bản giả cho test của module khác) cũng được so.
+    (
+        "autoxide-notifications",
+        &[
+            "modules/notifications/src/api.rs",
+            "modules/notifications/src/api/",
+            "modules/notifications/src/lib.rs",
+            "modules/notifications/Cargo.toml",
+        ],
+        &["testing"],
     ),
 ];
 
@@ -68,11 +80,16 @@ impl Contract {
 pub fn contract() -> Vec<Contract> {
     BASE_CRATES
         .iter()
-        .map(|(krate, paths)| Contract {
+        .map(|(krate, paths, _)| Contract {
             krate: (*krate).to_owned(),
             paths: paths.iter().map(|path| (*path).to_owned()).collect(),
         })
         .collect()
+}
+
+/// Feature bật thêm khi so `krate`.
+fn extra_features(krate: &str) -> &'static [&'static str] {
+    BASE_CRATES.iter().find(|(name, ..)| *name == krate).map_or(&[], |(_, _, features)| features)
 }
 
 /// Phiên bản công cụ đã thử (ghi ở `docs/STACK.md`).
@@ -362,6 +379,7 @@ pub fn run(
                 // quen (`unstable`, `nightly`…), nên `testing` của kernel sẽ bị tính.
                 "--default-features",
             ])
+            .args(extra_features(krate).iter().flat_map(|feature| ["--features", feature]))
             .current_dir(root)
             .env("CARGO_TARGET_DIR", &target_dir)
             .output()
@@ -477,7 +495,18 @@ Failed in:
     #[test]
     fn semver_hop_dong_chi_co_cac_crate_nen() {
         let crates: Vec<String> = contract().into_iter().map(|contract| contract.krate).collect();
-        assert_eq!(crates, ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-files"]);
+        assert_eq!(
+            crates,
+            [
+                "autoxide-kernel",
+                "autoxide-testkit",
+                "autoxide",
+                "autoxide-files",
+                "autoxide-notifications"
+            ]
+        );
+        assert_eq!(extra_features("autoxide-notifications"), ["testing"]);
+        assert!(extra_features("autoxide-kernel").is_empty());
     }
 
     #[test]

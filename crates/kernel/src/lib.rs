@@ -34,10 +34,8 @@ mod values;
 pub(crate) use contracts::{accounts, provider, push, resource, sms, storage};
 pub use contracts::{mail, privacy};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use data::search;
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use data::sync;
-pub use data::{database, db, migration, pagination, tenancy, version};
+pub use data::{database, db, migration, pagination, search, tenancy, version};
 // Hạng nội bộ: chính kernel chạy `backup` (backup theo lịch) và `transfer` (dời / tách / xuất khách) nên code ở đây,
 // nhưng chỉ binary dùng — bên ngoài đi qua `autoxide_kernel::host::…` khi bật feature `host` (chỉ `autoxide-host`
 // bật). Tắt feature thì phần chỉ binary gọi thành "không ai gọi": `allow` là vì thế, không phải mã chết.
@@ -58,9 +56,9 @@ pub use security::{access, antispam, secret, throttle};
 pub(crate) use security::tls;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use security::{entitlement, idempotency, ip_hash, net};
-pub use values::{currency, public_url, time};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use values::{email, template};
+pub(crate) use values::email;
+pub use values::{currency, public_url, time};
 // Hạng thử nghiệm: các mô-đun trên ở `pub(crate) use` chỉ cho mã bên trong kernel
 // (`crate::blocks::…`); bên ngoài đi qua `autoxide_kernel::unstable::…` khi bật feature `unstable`. Tắt feature thì
 // phần mà chỉ module dùng thành "không ai gọi" — `allow` ở trên và ở chỗ khai mô-đun là vì thế, không phải mã chết.
@@ -79,6 +77,14 @@ pub mod module;
 pub mod program;
 pub mod response;
 pub mod stream;
+/// Templates written by tenants: the variables a kind of template may use. The engine itself is
+/// `unstable::template`.
+pub mod template {
+    pub use crate::values::template_variable::Variable;
+
+    #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+    pub(crate) use crate::values::template::{TemplateEngine, read_setting};
+}
 #[cfg(feature = "unstable")]
 pub mod unstable;
 

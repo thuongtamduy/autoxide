@@ -34,7 +34,7 @@ fn shares(units: &Units) -> [UnitShare; 3] {
 }
 
 fn across(units: &Units) -> HolderUnits {
-    shares(units).into_iter().fold(HolderUnits::holders(HELD), HolderUnits::unit)
+    shares(units).into_iter().fold(HolderUnits::new(HELD), HolderUnits::unit)
 }
 
 fn late(to: HolderUnits, key: &str) -> Notification {
@@ -197,7 +197,7 @@ async fn nhieu_trang_dong_thoi_chay_lai_khong_trung_khong_sot() {
         // Chạy lại trang đầu, và bên gọi chạy lại việc của mình với số vừa đếm lại, ít đơn vị hơn.
         service.send_units_page(&tenant, &page).await.unwrap();
         let recounted = shares(&fx.units).into_iter().take(1);
-        let recounted = recounted.fold(HolderUnits::holders(HELD), HolderUnits::unit);
+        let recounted = recounted.fold(HolderUnits::new(HELD), HolderUnits::unit);
         fx.notifier.notify(DEFAULT_TENANT, late(recounted, "day-1")).await.unwrap();
         drain(&fx.app).await;
 
@@ -328,7 +328,7 @@ async fn tran_loi_va_hai_khach() {
         assert_eq!(error(across(&fx.units), "big").await.code(), "notifications.group_too_large");
         // Danh sách sai và link của một đơn vị sai: báo một lần, bản giả từ chối danh sách sai như bản thật.
         let [a, ..] = shares(&fx.units);
-        let wrong = HolderUnits::holders(HELD)
+        let wrong = HolderUnits::new(HELD)
             .unit(a.clone().link("https://evil.example/x"))
             .unit(UnitShare::new(fx.units.b.as_uuid()));
         let problem = error(wrong.clone(), "wrong").await;
@@ -337,7 +337,7 @@ async fn tran_loi_va_hai_khach() {
         let fake = FakeNotifier::new();
         assert!(fake.notify(DEFAULT_TENANT, late(wrong, "wrong")).await.is_err());
         assert!(fake.sent().is_empty());
-        for (key, units) in [("k", across(&fx.units)), ("k", HolderUnits::holders(HELD).unit(a))] {
+        for (key, units) in [("k", across(&fx.units)), ("k", HolderUnits::new(HELD).unit(a))] {
             fake.notify(DEFAULT_TENANT, late(units, key)).await.unwrap();
         }
         assert_eq!(fake.sent().len(), 1, "cùng khoá, danh sách đơn vị khác: một lần gửi");

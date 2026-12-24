@@ -8,7 +8,7 @@
 //!
 //! What lives here may change in a minor release (recorded in the changelog); it is not covered by
 //! `cargo semver-checks`, which runs with the default features. Moving an item to the stable tier is a new decision:
-//! the stable path is added and the `unstable::` path stays as a deprecated alias for one minor release.
+//! the stable path is added and, from `1.x` on, the `unstable::` path stays as a deprecated alias for one minor release.
 //!
 //! A module that uses these parts turns the `unstable` feature on (`cargo xtask check`, rule `unstable-feature`).
 
@@ -19,7 +19,6 @@
 pub use crate::contracts::{provider, push, sms};
 // Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng.
 pub use crate::contracts::{accounts, resource, storage};
-pub use crate::data::search;
 pub use crate::ops::{doctor, task};
 pub use crate::security::{entitlement, idempotency, ip_hash, net, tls, tokens};
 pub use crate::values::{email, phone, template};
@@ -47,6 +46,27 @@ pub mod antispam {
         ChallengeOutcome, ChallengeVerifier, Classification, ContentClassifier, IssuedToken,
         content_hash,
     };
+}
+
+/// For checks of a database schema (the test kit's): which tables and indexes are the text index of
+/// [`crate::search::create_text_index`]. Searching stays in [`crate::search`].
+pub mod search {
+    /// Whether the table `name` belongs to the text index of `table.column` (SQLite: the FTS5 table
+    /// `<table>_<column>_text` and its shadow tables, exact names; Postgres builds an index, no table). Such a table is
+    /// derived data, not tenant data: it has no `tenant_id` and no rows of its own, is kept in step with the source
+    /// table by triggers, and every search reads it only joined back to the source table by `rowid`, under the caller's
+    /// tenant condition. Schema checks skip it, provided `table` really has `column`.
+    pub fn is_text_index_table(name: &str, table: &str, column: &str) -> bool {
+        crate::search::is_text_index_table(name, table, column)
+    }
+
+    /// Whether `index` on `table`, over `columns`, is a text index (Postgres: the GIN trigram index
+    /// `<table>_<column>_text` over exactly that one column of its source table). It indexes a text column, not the
+    /// tenant: every search through it keeps the caller's tenant condition on the same table. Schema checks skip it for
+    /// that reason.
+    pub fn is_text_index(table: &str, index: &str, columns: &[String]) -> bool {
+        crate::search::is_text_index(table, index, columns)
+    }
 }
 
 /// The experimental part of [`crate::throttle`]: the result of `Throttle::take` (several hits at once). With the
@@ -225,7 +245,7 @@ pub mod http {
     pub use crate::http::raw_body::RawBody;
     pub use crate::http::reply::Reply;
     pub use crate::http::security_headers::{API_CSP, DOCS_CSP};
-    pub use crate::http::upload::{IsHead, StreamedDownload, Upload, UploadFailure};
+    pub use crate::http::upload::{Upload, UploadFailure};
     pub use crate::http::webhook::Webhook;
 }
 

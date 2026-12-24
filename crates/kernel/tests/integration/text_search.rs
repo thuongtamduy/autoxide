@@ -9,12 +9,12 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::migration::{Index, Migration, ModuleMigrations, Plan, Table, schema};
 use autoxide_kernel::pagination::{Order, PageQuery, PageRequest};
+use autoxide_kernel::search::{
+    TextQuery, TextSearch, create_text_index, drop_text_index, word_key,
+};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::migration::Migrator;
-use autoxide_kernel::unstable::search::{
-    TextQuery, TextSearch, create_text_index, drop_text_index, word_key,
-};
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::{TestDatabase, register_tenant_tables};
 use uuid::Uuid;

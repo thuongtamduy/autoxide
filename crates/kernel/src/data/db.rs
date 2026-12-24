@@ -174,6 +174,7 @@ pub use record::{
 };
 pub(crate) use record::{texts_in, uuids_in};
 pub(crate) use sql::SqlQueries;
+pub(crate) use text::rare_matches;
 pub use trash::SoftDelete;
 pub use value::{DbValue, Row, TenantKey, Text, Value};
 pub use write::{Bounds, Delete, Insert, Update, is_unique_violation};

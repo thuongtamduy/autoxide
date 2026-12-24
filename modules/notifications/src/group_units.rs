@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::api::{HolderUnits, Notification, NotificationKind, Reason, Recipient};
+use crate::api::{HolderUnits, Notification, NotificationKind, Reason, Recipient, units_content};
 use crate::group::{Addressed, PAGE, SendOf, group_unavailable, hashed_id, permission_unknown};
 use crate::service::NotificationsService;
 
@@ -29,6 +29,7 @@ use crate::service::NotificationsService;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct UnitsSend {
     pub kind: String,
+    #[serde(with = "stored")]
     pub to: HolderUnits,
     pub params: Value,
     /// Link chung của thông báo.
@@ -42,6 +43,51 @@ pub(crate) struct UnitsSend {
     /// Mã lần gửi ([`units_send_id`]).
     pub send: String,
     pub page: u32,
+}
+
+/// Dạng JSON của `HolderUnits` trong payload. Tách khỏi kiểu công khai: dạng này là của job, không phải hợp đồng với
+/// module khác. Job đang chờ lúc nâng cấp vẫn phải đọc được, nên trường thêm sau này cần `#[serde(default)]`.
+mod stored {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use uuid::Uuid;
+
+    use crate::api::{HolderUnits, UnitShare};
+
+    #[derive(Serialize, Deserialize)]
+    struct Units {
+        permission: String,
+        inherited: bool,
+        below: bool,
+        members: bool,
+        units: Vec<Share>,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    struct Share {
+        unit: Uuid,
+        numbers: BTreeMap<String, i64>,
+        link: Option<String>,
+    }
+
+    pub(super) fn serialize<S: Serializer>(to: &HolderUnits, out: S) -> Result<S::Ok, S::Error> {
+        let HolderUnits { permission, inherited, below, members, units } = to.clone();
+        let units = units
+            .into_iter()
+            .map(|UnitShare { unit, numbers, link }| Share { unit, numbers, link })
+            .collect();
+        Units { permission, inherited, below, members, units }.serialize(out)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<HolderUnits, D::Error> {
+        let Units { permission, inherited, below, members, units } = Units::deserialize(from)?;
+        let units = units
+            .into_iter()
+            .map(|Share { unit, numbers, link }| UnitShare { unit, numbers, link })
+            .collect();
+        Ok(HolderUnits { permission, inherited, below, members, units })
+    }
 }
 
 impl Job for UnitsSend {
@@ -159,7 +205,7 @@ impl NotificationsService {
             .filter_map(|person| {
                 let reached: Vec<Uuid> = person.units.iter().map(|unit| unit.as_uuid()).collect();
                 let (params, link) =
-                    job.to.content_for(&reached, &job.params, job.link.as_deref())?;
+                    units_content(&job.to, &reached, &job.params, job.link.as_deref())?;
                 Some(Addressed { user: person.user_id, params, link })
             })
             .collect();
