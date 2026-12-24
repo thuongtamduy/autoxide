@@ -8,6 +8,165 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
+### Upgrade notes
+
+- **Webhooks**: event `kernel.setting_changed` now carries values. An endpoint that listens to it, or to `*`, no
+  longer receives this event unless the person responsible for the endpoint holds `kernel.settings.manage`; its other
+  events still arrive. Creating or editing such an endpoint needs that permission too.
+- **AI agents**: a request for approval of `PUT /api/v1/auth/roles/{id}` or `PATCH /api/v1/auth/service-accounts/{id}`
+  (or of a module's endpoint that takes `If-Match`) still open at the upgrade can no longer be used. The agent asks
+  again, with the record's `ETag` in `If-Match`.
+- **Clients of global search**: replace `scope=node` with `scope=unit`; for `scope=accessible`, leave out `scope` and
+  `org_id`.
+- **Modules in their own repository**: change the paths and signatures listed under **Changed** and **Removed**. Check
+  every `WorkSource` first: it is now also asked for people who hold its permission at some units only, so one that
+  does not filter its rows by the caller's reach shows them the work of other units.
+
+### Added
+
+- Bulk export: a module declares an exporter (`Manifest::exporters`, `StartContext::export_handler`,
+  `autoxide_kernel::exports`) and the core builds its CSV file in the background, checks the person again before each
+  page, serves the file only to them and deletes it after `AUTOXIDE_EXPORT_RETENTION_DAYS` (7), with their account, or
+  when the tenant is split or merged. REST under `/api/v1/kernel/exports`, MCP tools `kernel.create_export`,
+  `kernel.download_export`…, permission `kernel.exports.manage`, events `kernel.export_*`, setting
+  `AUTOXIDE_EXPORT_MAX_ROWS` ([guide](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/bulk-export.md)).
+- Overview figures: `GET /api/v1/kernel/figures` and the MCP tool `kernel.list_figures` list the key numbers modules
+  declare, limited to the caller's permissions and units. A module contributes an
+  `autoxide_kernel::figures::FigureSource` (stable) per number. First figures: open personal data requests and
+  breaches (`privacy`), units waiting for approval (`organizations`), API keys waiting for approval (`auth`).
+- Approval requests of AI agents: what a command contains is exported and erased for the people it names - by email
+  address, phone number or record id through the `privacy` module, and by account id for a user
+  (`approval_requests_about` in their export, cleared when their account is deleted). A command that has not run then
+  expires; the record of the decision stays. An email address or phone number in the path no longer appears in
+  `summary`, and the reason of a rejection is cleared 30 days after the request expired.
+- Module `files`: a module can make a file on its record impossible to delete (`RecordFiles::keep`, `unkeep`).
+  Meanwhile `DELETE /files/{id}`, `DELETE /files/trash/{id}` and their MCP tools answer `409 files.file_kept`, which
+  names the kind of the record, to the uploader and `files.manage` too. Events `files.file_kept` and
+  `files.file_unkept`.
+- Module `files`: a module can hold a copy of a file as evidence until a date or until it releases it
+  (`RecordFiles::hold_evidence`, `evidence`, `open_evidence`, `release_evidence`). The file itself can be deleted as
+  usual; only the module reads the copy. Events `files.evidence_held` and `files.evidence_released`.
+- Module `files`: `Attachments::attach` takes a file that is public now even from a caller who may not view it. The
+  record borrows it: the uploader still controls the file, the picture stays public while a record shows it, and it
+  survives the deletion of the uploader's account.
+- Module `notifications`: one notification about several units (`Recipient::HoldersAcross`, `HolderUnits`,
+  `UnitShare`). Each person gets one message whose numbers add up exactly the units they reach, with the unit's own
+  link when they reach only one. `FakeNotifier::content_for` shows what a person would get.
+- Module `notifications` declares `Manifest::provides::<dyn Notifier>()`: a module can take it with
+  `Manifest::optional::<dyn Notifier>()` and `context.optional::<dyn Notifier>()`.
+- Mail: a module can have a queued mail checked again right before it is sent (`Mail::recheck`, `mail::MailRecheck`),
+  so a refusal it has committed holds for mail still waiting for the sending limit or a retry. Such a mail is not
+  sent; the mail log shows the new status `withdrawn`. While the module is not running the mail waits, for up to 30
+  days, then fails with `mail.sender_module_absent`.
+- Mail: `Mailer::rate` tells a module the sending limits in force for a tenant (`MailRate`).
+- `Schedule::daily` runs a job once a day at a local time of an IANA time zone, exactly once per local date across
+  daylight saving time; a turn missed while no server ran is made up for once.
+- `Schedule::for_each_tenant` queues one job per active tenant each turn (`JobContext::tenant` is that tenant), in
+  batches, once however many servers run; `spread_over` spreads the runs. `GET /api/v1/kernel/modules` shows
+  `daily_at`, `time_zone` and `each_tenant` of a schedule.
+- `Manifest::after_missed_events` names a job the kernel runs for a tenant after the module missed events while it was
+  turned off, not in the tenant's plan or held read-only by it, so the module can compare its state with the current
+  one.
+- `Principal::via_mcp()`: a module sees whether a call came through the MCP endpoint, the kernel's own tools included,
+  also in a job started by such a call (bulk import). The kernel sets it; a client cannot claim or drop it.
+- Rust API for modules: `autoxide_notifications::api` (and its `testing::FakeNotifier`) is now stable, like
+  `autoxide_files::api`.
+- Rust API for modules: bulk import is stable. `autoxide_kernel::imports` (`Importer`, `ImportColumn`, `ColumnKind`,
+  `ImportHandler`, `ImportContext`, `ImportBatch`, `ImportRow`), `Manifest::importers` and
+  `StartContext::import_handler` need no `unstable` feature.
+- Rust API for modules: `TextSearch::matches` gives a text search as a condition, for a list sorted by another column
+  and for counts; a rare word still goes through the text index on SQLite and PostgreSQL.
+- Rust API for modules: `autoxide_kernel::http::RangeRequest` reads the `Range` and `If-Range` of a request;
+  `StreamedDownload::resumable` answers them, so an interrupted download can resume.
+- Rust API for modules: `MigrationDb::insert_many` adds rows from a migration's data step.
+- Test kit, without the `unstable` feature: `TestAppBuilder::domain_on` (a domain attached to an organization unit),
+  `FakePlans` with `TestAppBuilder::plans` (a tenant in read-only), `TestApp::deliver_events`,
+  `TestApp::personal_data_modules`, `TestApp::subject_data_modules`, `FakeMailer::wanted` and `FakeMailer::set_rate`.
+
+### Changed
+
+REST, MCP and events:
+
+- An AI agent's command that waits for approval must send `If-Match` where the endpoint takes it (428
+  `kernel.approval_version_required`), and the approval is for that version only: if the record changed, nothing is
+  done and the answer is 412 `kernel.approval_outdated`.
+- `GET /api/v1/kernel/find` and `kernel.find_records`: `scope` is `subtree` (the default with `org_id`) or `unit`;
+  `accessible` and `node` are gone — omit `org_id` to search every unit you may see. While `q` filters by a field,
+  types without that field are left out instead of returned unfiltered. A value may hold spaces: `status:"in review"`.
+  `screen` of a record may be `null`.
+- Event `kernel.setting_changed` carries the old and new value (`before`, `after`), never those of a secret setting
+  (`secret: true`); a webhook receives it only when its creator holds `kernel.settings.manage`. Modules read it as
+  `tenancy::SettingChanged`.
+- The audit log keeps the `reason` of event `kernel.approval_decided` as a hash only; read it on the request (30
+  days).
+- The row errors of a bulk import (`GET /kernel/imports/{id}/errors`, its CSV download, the MCP tool) and the reason a
+  whole import failed are told in the language of whoever reads them (`Accept-Language`), not in English only.
+- Bulk import takes off the `'` that bulk export puts before a cell a spreadsheet would run as a formula, so an
+  exported file imports with its old values.
+
+Rust API for modules, moved to the stable tier. Change the `use` lines; the old paths are gone:
+
+| Before | Now |
+| ------ | --- |
+| `autoxide_kernel::unstable::search` | `autoxide_kernel::search` |
+| `autoxide_kernel::unstable::find` | `autoxide_kernel::find` (new signatures, below) |
+| `autoxide_kernel::unstable::imports` | `autoxide_kernel::imports`; only `UploadedFiles` and `UploadedFile` stay |
+| `autoxide_kernel::unstable::http::{StreamedDownload, IsHead}` | `autoxide_kernel::http::{StreamedDownload, IsHead}` |
+| `autoxide_kernel::unstable::template::Variable` | `autoxide_kernel::template::Variable` |
+| `autoxide_kernel::unstable::tenancy::SettingGuard` | `autoxide_kernel::tenancy::SettingGuard` (new signature, below) |
+
+Rust API for modules, new signatures and rules:
+
+- `SettingGuard` checks settings per tenant and per unit, for at most 2 seconds. Replace
+  `SettingSystem::guard("news.section", guard)` with `context.contribute::<dyn SettingGuard>(guard)`, name the
+  settings in the new function `settings()`, and take `proposed: &ProposedSetting<'_>` in `check` instead of `value:
+  Option<&str>` (`proposed.text()` is the old `value`).
+- `FinderSource` (global search) implements one function, `find(&self, scope: &CallerScope<'_>, query: &SearchQuery)`,
+  instead of `find` and `find_query`. Filter with `scope.filter(org, owner)`; the limit is `query.limit`. Remove
+  `scoped()` (the permission tells). `Found::new(id, title, screen)` is `Found::new(id, title).screen(screen)`.
+- `WorkSource` (unstable) must filter its rows by the caller's reach, as its contract says, in `count` and `items`
+  alike: `principal.scope(…)` for what they may see and `OrgTree::subtree(…)` for the unit asked about. It is now
+  asked for callers who hold the permission at some units only.
+- `PermissionHolders` (unstable) has a new required function `reach`: the people who hold a permission at (or are
+  members of) any of several units, with the units each one reaches. A provider of your own must implement it.
+- `TablePolicy::HeldBy` (unstable) has a new field `lent`, a column that marks rows which only borrow what they use,
+  so that a split copies it instead of moving it; `None` keeps the old behavior.
+- `approvals::raise` (unstable) refuses a `reference` that holds an email address: use an id or a code.
+- `autoxide_notifications::api`: `Reason::ALL` and `Channel::ALL` are slices (`&'static [Reason]`), so a new value
+  does not change their type. `FakeNotifier` refuses a notification with an invalid `dedupe_key` or `params`, as the
+  real module does; its new `sent_to` lists what one tenant was sent.
+- `Date` holds years 0001 to 9999 and `Timestamp` runs from 0001-01-01T00:00:00Z (`MIN`) to
+  9999-12-30T22:00:00.999999Z (`MAX`): constructors and arithmetic return `None` or an error outside that range, the
+  conversions from `jiff` types and the `+` / `-` operators clamp to it.
+- `search::normalize` writes a letter with its accents one way (Unicode NFC), so two names that look the same give the
+  same key. `normalize(text)` is what `exact_key(text)` was. A module that stores such keys recomputes them once in a
+  migration's data step; no module of the core stores any.
+
+### Removed
+
+- Rust API for modules (unstable): `search::exact_key` (use `search::normalize`) and `search::text_index_name`, which
+  nothing used.
+- Rust API for modules (unstable), with the new global search: `find::SearchScope` (now `tenancy::UnitScope`, from
+  `scope.units()`), `FinderSource::{find_query, scoped}`, `SearchQuery::{keywords, wants}` and the fields `kinds`,
+  `excluded_kinds`, `ignored` and `scope` of `SearchQuery`, which the kernel now applies itself.
+- Rust API for modules (unstable): `SettingSystem::guard` (contribute a `SettingGuard` instead).
+
+### Fixed
+
+- Work inbox: someone who holds a permission in one unit only sees that unit's work without naming `org_id`.
+- Work inbox: approval requests the caller cannot decide (an agent reaching another branch) are no longer shown or
+  counted.
+- `GET /api/v1/kernel/find` without `org_id` finds records for people who hold a permission only at some units; it
+  used to leave those types out unless they held it at the root unit.
+- Global search: a source that does not answer no longer makes the ones after it miss the time limit.
+- Resending an approved command before anyone approved it no longer locks its `Idempotency-Key` to the refusal.
+- Dates up to 9999-12-31 are read back from PostgreSQL; a row holding one no longer makes every query of its table
+  fail. `Timestamp::MAX` is now stored and read back on PostgreSQL too.
+- `TenantDirectory::link_tenants` no longer leads to a tenant split off before the data of the link reached the tenant
+  it left: it follows splits and merges in the order they ran.
+
 ## [0.5.0] - 2026-12-23
 
 ### Upgrade notes
@@ -2401,7 +2560,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/thuongtamduy/autoxide/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/thuongtamduy/autoxide/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/thuongtamduy/autoxide/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/thuongtamduy/autoxide/compare/v0.2.0...v0.3.0
